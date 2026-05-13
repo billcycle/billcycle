@@ -27,6 +27,7 @@ const invoice: SheetInvoice = {
   amount_credit: 0,
   balance: draft.total,
   paid_on: "",
+  late_fees: [],
 };
 
 function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) {
@@ -274,6 +275,40 @@ describe("an invoice as the customer reads it", () => {
     });
     expect(texts(credit, ".bc-totals dt").slice(2)).toEqual(["Total", "Credit applied", "Balance"]);
     expect(texts(credit, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "-$1,038.69", "$0.00"]);
+  });
+
+  it("puts each late fee standing between the taxes and the total, with the day it was added, and a taxed one's tax", () => {
+    const w = sheet({
+      invoice: {
+        ...invoice,
+        status: "overdue",
+        total: 108675,
+        balance: 108675,
+        late_fees: [
+          { fee_no: 1, added_on: "2026-11-28", amount: 2500, tax: 0, total: 2500 },
+          { fee_no: 3, added_on: "2026-12-28", amount: 2200, tax: 106, total: 2306 },
+        ],
+      },
+    });
+    expect(texts(w, ".bc-totals dt")).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $558.00",
+      "Late fee, added Nov 28",
+      "Late fee, added Dec 28",
+      "Tax on the late fee",
+      "Total",
+      "Balance due",
+    ]);
+    expect(texts(w, ".bc-totals dd")).toEqual([
+      "$1,008.00",
+      "$30.69",
+      "$25.00",
+      "$22.00",
+      "$1.06",
+      "$1,086.75",
+      "$1,086.75",
+    ]);
+    expect(w.findAll(".bc-totals dt")[2]!.classes()).toEqual([]);
   });
 
   it("stamps one late Overdue however much of it is paid, since that it is late matters most", () => {

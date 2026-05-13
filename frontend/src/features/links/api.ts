@@ -2,7 +2,7 @@
 // The calls an invoice's link makes, with what they answer (api/v1/links). The link is the credential: nobody signs in.
 
 import { apiURL, call } from "@/api/http";
-import type { Line, SentAs, Standing, Tax } from "@/features/invoices/api";
+import type { LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
 import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
@@ -33,6 +33,8 @@ export interface Opened {
   clearing: number;
   paid_on: string;
   sent_as: SentAs;
+  // The late fees standing on it, which total includes, the first added first.
+  late_fees: LateFee[];
 }
 
 // Stopped is what a link that has run out says of itself, in its refusal's details (link_expired): which invoice it

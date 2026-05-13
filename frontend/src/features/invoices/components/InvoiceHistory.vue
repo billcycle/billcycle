@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 
 import type { HistoryEntry } from "@/features/invoices/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
@@ -19,9 +20,13 @@ import { startSentence } from "@/utils/words";
 // Autopay's work at it is there too: a payment it made says "(autopay)", as drawn; each try the bank declined is in red,
 // in the bank's words; and autopay giving up after the last try (in red) and a new card asked for (in blue), which are
 // not drawn, say what became of the invoice and whom staff asked.
+//
+// So are its late fees: each added (in amber), with the rule it was worked out by, as drawn, and each staff removed,
+// with who did, which is not drawn.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
 const { t, te } = useI18n();
 const payWords = usePaymentWords();
+const taxWords = useTaxWords();
 
 const TONES: Record<string, string> = {
   "invoices.sent": "accent",
@@ -38,6 +43,7 @@ const TONES: Record<string, string> = {
   "payments.autopay_declined": "danger",
   "payments.autopay_gave_up": "danger",
   "payments.autopay_asked": "accent",
+  "invoices.late_fee_added": "warn",
 };
 
 // The entries of a payment that say "(autopay)" when autopay made it, by their words under invoices.history.autopay: the
@@ -60,6 +66,10 @@ const NOT_ACTIONS = new Set([
   "creditApplied",
   "creditAtSend",
   "autopay",
+  "lateFeeAdded",
+  "lateFeeAddedFixed",
+  "lateFeeRule",
+  "lateFeeRemoved",
 ]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
@@ -125,6 +135,29 @@ function credited(e: HistoryEntry): string {
     : t("invoices.history.creditApplied", { amount, who: e.actor_name });
 }
 
+// fee is what a late fee's entry says: added, how much, by the rule it was worked out by, its percent and the smallest
+// fee, "(1.5%, at least $25.00)", or the percent alone when the rule had no smallest, and a fixed fee as itself; and
+// removed, how much, and who removed it. The amount is the fee before any tax on it, as the sheet prints it.
+function fee(e: HistoryEntry): string {
+  if (typeof e.details.amount !== "number") {
+    return "";
+  }
+  const currency = text(e.details.currency) || props.currency;
+  const amount = payWords.amount(e.details.amount, currency);
+  if (e.action === "invoices.late_fee_removed") {
+    return t("invoices.history.lateFeeRemoved", { amount, who: e.actor_name });
+  }
+  const rate = typeof e.details.rate === "number" ? e.details.rate : 0;
+  const least = typeof e.details.smallest === "number" ? e.details.smallest : 0;
+  if (rate === 0) {
+    return t("invoices.history.lateFeeAddedFixed", { amount });
+  }
+  const percent = taxWords.percent(String(rate / 1000));
+  const rule =
+    least > 0 ? t("invoices.history.lateFeeRule", { percent, least: payWords.amount(least, currency) }) : percent;
+  return t("invoices.history.lateFeeAdded", { amount, rule });
+}
+
 // tried is what autopay's try at the invoice came to, in the bank's words, and who tried it now when staff did, which
 // follows the bank's sentence, or the word alone when the bank gave no reason.
 function tried(e: HistoryEntry): string {
@@ -157,6 +190,9 @@ function said(e: HistoryEntry): string {
         e.details.method === "bank_account" ? "invoices.history.autopay.askedBank" : "invoices.history.autopay.asked",
         { who: e.actor_name, to: text(e.details.to) },
       );
+    case "invoices.late_fee_added":
+    case "invoices.late_fee_removed":
+      return fee(e);
   }
   if (e.action === "payments.paid_online" && charged) {
     return paid(e, "invoices.history.charged");

@@ -144,6 +144,7 @@ export const choices: Choices = {
   paying: null,
   bank_currency: "USD",
   customers: [harborRef, kestrelRef],
+  late_fee: null,
 };
 
 // draft is the draft listed above as the editor opens it: a service, a taxed workstation, and 10% off both, with
@@ -209,6 +210,7 @@ export const draft: Draft = {
   reminders: true,
   autopay: false,
   subscription: null,
+  late_fees: true,
 };
 
 // schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,
@@ -349,6 +351,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       },
     ],
     autopay: "",
+    late_fees: [],
     ...more,
   };
 }
@@ -401,6 +404,7 @@ export function openedInvoice(more: Partial<Opened> = {}): Opened {
     clearing: 0,
     paid_on: s.paid_on,
     sent_as: s.sent_as,
+    late_fees: s.late_fees,
     ...more,
   };
 }

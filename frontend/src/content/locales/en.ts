@@ -2818,6 +2818,13 @@ export const en = {
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
       creditAtSend: "Paid {amount} from account credit as it was sent",
+      // A late fee added, by the fee before any tax on it and the rule it was worked out by: "Late fee of $25.00 added
+      // (1.5%, at least $25.00)", the percent alone when the rule had no smallest fee, and a fixed fee as itself; and
+      // one staff removed: "Late fee of $25.00 removed by Sam Ortiz".
+      lateFeeAdded: "Late fee of {amount} added ({rule})",
+      lateFeeAddedFixed: "Late fee of {amount} added",
+      lateFeeRule: "{percent}, at least {least}",
+      lateFeeRemoved: "Late fee of {amount} removed by {who}",
       // What autopay did: a payment it made, "Paid $950.00 by Visa ••4242 (autopay)", or a bank payment it started,
       // with who tried it now when staff did; each try the bank declined, in the bank's words: "Autopay tried Mastercard
       // ••5100: declined. Your card has insufficient funds."; giving up after the last try, by what became of the
@@ -2848,6 +2855,24 @@ export const en = {
       void: "Void invoice",
       voided: "{number} is void.",
     },
+    // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
+    // was added on Nov 28. Reminders went out 3, 7, and 14 days after the due date." Several: "2 late fees, $50.00 in
+    // all, were added, the latest on Dec 28." Remove the fee removes the latest, once its window has asked.
+    lateFee: {
+      late: "{n} days overdue. | 1 day overdue. | {n} days overdue.",
+      one: "A late fee of {fee} was added on {day}.",
+      several: "{n} late fees, {fees} in all, were added, the latest on {day}.",
+      reminder:
+        "A reminder went out {n} days after the due date. | A reminder went out 1 day after the due date. | A reminder went out {n} days after the due date.",
+      reminders: "Reminders went out {list} days after the due date.",
+      remove: "Remove the fee",
+      removeTitle: "Remove the late fee?",
+      // "The late fee of $25.00 added on Nov 28 comes off INV-2026-0358, which then owes $1,450.00. Nobody is emailed."
+      removeBody:
+        "The late fee of {fee} added on {day} comes off {number}, which then owes {balance}. Nobody is emailed.",
+      cancel: "Cancel",
+      removed: "Removed the late fee of {fee} from {number}.",
+    },
     // The sheet: an invoice as the customer reads it, in their language.
     sheet: {
       word: "Invoice",
@@ -2866,6 +2891,10 @@ export const en = {
       subtotal: "Subtotal",
       // A tax on what it is charged on: "Vermont sales tax 6% on $1,116.00".
       taxOn: "{tax} on {base}",
+      // A late fee standing on it, between the taxes and the total, as the PDF prints it: "Late fee, added Nov 28"; and
+      // under one that was taxed, the tax on it.
+      lateFee: "Late fee, added {day}",
+      lateFeeTax: "Tax on the late fee",
       total: "Total",
       balanceDue: "Balance due",
       // What is left of a void or a paid invoice: nothing.

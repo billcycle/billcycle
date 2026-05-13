@@ -135,6 +135,9 @@ export interface InvoiceForm {
   // Whether autopay charges it once sent, as the customer agreed; left out, a draft's stays as it is and a new one is
   // paid by hand.
   autopay?: boolean;
+  // Whether it is sent under the late fee's rule, or left out of late fees; left out, a draft's stays as it is and a
+  // new one takes them.
+  late_fees?: boolean;
 }
 
 // Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
@@ -198,6 +201,8 @@ export interface Draft {
   // whose charging itself puts it on autopay too.
   autopay: boolean;
   subscription: number | null;
+  // False for a draft left out of late fees, which it is sent without.
+  late_fees: boolean;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
@@ -234,6 +239,31 @@ export interface Choices {
   paying: SentPaying | null;
   bank_currency: string;
   customers: CustomerRef[];
+  // The late fee's rule a draft is sent under unless it or its customer is left out, which its terms state; null while
+  // late fees are off.
+  late_fee: LateFeeRule | null;
+}
+
+// LateFeeRule is the late fee's rule (sheet.LateFeeRule): percent of what an invoice owes, to three places, never less
+// than smallest, in minor units; the first fee after days after the due date, then one every every days, most at most.
+export interface LateFeeRule {
+  percent: number;
+  smallest: number;
+  after: number;
+  every: number;
+  most: number;
+}
+
+// LateFee is a late fee standing on a sent invoice, as its sheet prints it between the taxes and the total (sheet.
+// LateFee): fee_no is its place among the invoice's fees, from 1, which staff remove it by; added_on the day it was
+// added, as YYYY-MM-DD; amount the fee and tax the tax on it, 0 for none; total what it added to the invoice's total,
+// which with prices that include the tax is the fee alone. Amounts are in minor units of the invoice's currency.
+export interface LateFee {
+  fee_no: number;
+  added_on: string;
+  amount: number;
+  tax: number;
+  total: number;
 }
 
 // Email is an invoice's email as the send window offers it, and Preview shows it (emailResponse): the addresses it goes
@@ -363,6 +393,8 @@ export interface Sent {
   history: HistoryEntry[];
   // Where autopay is with it, "" when autopay never charged it, which its Autopay card says more of.
   autopay: AutopayState;
+  // The late fees standing on it, which total includes, the first added first.
+  late_fees: LateFee[];
 }
 
 // PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number
@@ -516,4 +548,10 @@ export function invoicePDF(number: string): string {
 
 export function voidInvoice(number: string, voiding: Voiding): Promise<Sent> {
   return call<Sent>("PUT", `${sentPath(number)}/void`, voiding);
+}
+
+// removeLateFee removes the late fee numbered fee from a sent invoice, and answers with the invoice as its page shows
+// it then. Nobody is emailed.
+export function removeLateFee(number: string, fee: number): Promise<Sent> {
+  return call<Sent>("DELETE", `${sentPath(number)}/late-fees/${fee}`);
 }

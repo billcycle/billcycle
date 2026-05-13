@@ -243,6 +243,52 @@ describe("what happened to an invoice", () => {
     expect(said([entry("invoices.creditApplied"), entry("invoices.creditAtSend")])).toEqual([]);
   });
 
+  it("says in amber each late fee added, by the rule it was worked out by, and who removed one", () => {
+    const fee = (action: string, day: number, more: Record<string, unknown> = {}, by: Partial<HistoryEntry> = {}) =>
+      entry(
+        action,
+        {
+          number: "INV-2026-0004",
+          title: "Website care, December",
+          currency: "USD",
+          fee_no: 1,
+          added_on: "2026-12-05",
+          amount: 2500,
+          tax: 0,
+          fee_total: 2500,
+          total: 106369,
+          rate: 1500,
+          smallest: 2500,
+          ...more,
+        },
+        day,
+        by,
+      );
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        fee("invoices.late_fee_removed", 8),
+        fee("invoices.late_fee_added", 7, { amount: 3006, smallest: 0, rate: 2250 }, system),
+        fee("invoices.late_fee_added", 6, { rate: 0 }, system),
+        fee("invoices.late_fee_added", 5, {}, system),
+        fee("invoices.late_fee_added", 4, { amount: "2500" }, system),
+      ]),
+    ).toEqual([
+      ["Late fee of $25.00 removed by Sam Ortiz", "Today, 9:30 AM", ""],
+      ["Late fee of $30.06 added (2.25%)", "Yesterday, 9:30 AM", "warn"],
+      ["Late fee of $25.00 added", "Dec 6, 9:30 AM", "warn"],
+      ["Late fee of $25.00 added (1.5%, at least $25.00)", "Dec 5, 9:30 AM", "warn"],
+    ]);
+    // A rule it cannot read is no rule: the fee alone.
+    expect(said([fee("invoices.late_fee_added", 8, { rate: "1500", smallest: null }, system)])).toEqual([
+      ["Late fee of $25.00 added", "Today, 9:30 AM", "warn"],
+    ]);
+    // Its words are no action of an invoice's own.
+    expect(
+      said([entry("invoices.lateFeeAdded"), entry("invoices.lateFeeRule"), entry("invoices.lateFeeRemoved")]),
+    ).toEqual([]);
+  });
+
   it("says nothing of a payment that lists no share of this invoice it can read", () => {
     const recorded = (invoices: unknown) =>
       entry("payments.recorded", { currency: "USD", method: "cash", reference: "", invoices });

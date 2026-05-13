@@ -24,6 +24,7 @@ import {
 import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
 import InvoicePayments from "@/features/invoices/components/InvoicePayments.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import RemoveLateFeeModal from "@/features/invoices/components/RemoveLateFeeModal.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
@@ -87,6 +88,10 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 //
 // The customer's account credit, what their payments left over, is on a card of its own while the invoice is owed, as
 // the drawing's, and is applied to it in a window over it for a role that may record payments.
+//
+// An overdue invoice with a late fee standing says so over the page, as the drawing's: how late it is, the fee and the
+// day it was added, and the days after the due date its reminders went out, with Remove the fee for a role that may
+// give money back, which removes the latest fee standing once a window has asked.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -444,6 +449,55 @@ const autopayNotice = computed(() => {
   };
 });
 
+// ---- late fees
+// The notice over an overdue invoice with a late fee standing: "22 days overdue. A late fee of $25.00 was added on Nov
+// 28. Reminders went out 3, 7, and 14 days after the due date." Several fees are said together, by how many, what they
+// come to, and when the latest was added. The reminders are those its history says went out after the due date, each
+// day once, whoever sent them; with none, the notice says nothing of reminders. Each fee is said before any tax on it,
+// as the sheet prints it. It comes under autopay's notice when both stand, as when autopay gave up and kept the
+// invoice due and a fee followed: the drawing has one notice at a time, but the fee must still be there to remove.
+const fees = computed(() => inv.value?.late_fees ?? []);
+const latestFee = computed(() => fees.value.at(-1) ?? null);
+const removingFee = ref(false);
+const feeNotice = computed(() => {
+  const x = inv.value;
+  const last = latestFee.value;
+  if (!x || x.status !== "overdue" || !last) {
+    return null;
+  }
+  const day = calendarDay(last.added_on);
+  const fee =
+    fees.value.length === 1
+      ? t("invoices.lateFee.one", { fee: amount(last.amount), day })
+      : t("invoices.lateFee.several", {
+          n: fees.value.length,
+          fees: amount(fees.value.reduce((sum, f) => sum + f.amount, 0)),
+          day,
+        });
+  const after = [
+    ...new Set(
+      x.history
+        .filter((e) => e.action === "invoices.reminded" && e.details.step === "after")
+        .map((e) => e.details.days)
+        .filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0),
+    ),
+  ].sort((a, b) => a - b);
+  const reminders =
+    after.length === 0
+      ? ""
+      : after.length === 1
+        ? t("invoices.lateFee.reminder", { n: after[0] }, after[0]!)
+        : t("invoices.lateFee.reminders", { list: and(after.map(String)) });
+  return {
+    lead: t("invoices.lateFee.late", { n: late.value }, late.value),
+    rest: [fee, reminders].filter(Boolean).join(" "),
+  };
+});
+function feeRemoved(s: Sent): void {
+  invoice.data.value = s;
+  void overdue.load();
+}
+
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
 // this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
@@ -654,6 +708,23 @@ function wasVoided(s: Sent): void {
           @click="trying.run()"
         >
           {{ t("autopayTries.tryNow") }}
+        </button>
+      </div>
+    </div>
+    <div
+      v-if="feeNotice"
+      class="alert alert-warning d-flex gap-2 align-items-start"
+      :class="{ 'bc-alert-acts': mayRefund }"
+      role="alert"
+      data-test="late-fee-notice"
+    >
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ feeNotice.lead }}</b> {{ feeNotice.rest }}
+      </div>
+      <div v-if="mayRefund" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button type="button" class="btn btn-outline-secondary btn-sm" @click="removingFee = true">
+          {{ t("invoices.lateFee.remove") }}
         </button>
       </div>
     </div>
@@ -893,6 +964,13 @@ function wasVoided(s: Sent): void {
       :payable="payable"
       :currency="inv.currency"
       @applied="applied"
+    />
+    <RemoveLateFeeModal
+      v-if="mayRefund && feeNotice && latestFee"
+      v-model:open="removingFee"
+      :invoice="inv"
+      :fee="latestFee"
+      @done="feeRemoved"
     />
     <RefundModal
       v-if="mayRefund && refundable"

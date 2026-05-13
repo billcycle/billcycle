@@ -1081,6 +1081,242 @@ describe("money given back from an invoice", () => {
   });
 });
 
+describe("late fees on an invoice", () => {
+  // A member of Billing who records payments and gives money back, which taking a late fee off is.
+  const refunder: Staff = { ...recorder, permissions: [...recorder.permissions, "payments.refund"] };
+  const REMOVE = "DELETE /admin/invoices/INV-2026-0004/late-fees/1";
+  // reminded is a reminder BillCycle sent at 9:30 AM, the days after the due date, or before it.
+  const reminded = (days: number, step = "after"): HistoryEntry => ({
+    occurred_at: new Date(2026, 10, 16 + (step === "after" ? days : -days), 9, 30).toISOString(),
+    actor_kind: "system",
+    actor_name: "BillCycle",
+    action: "invoices.reminded",
+    details: { step, days },
+  });
+  // fee is the late fee BillCycle added 14 days after the due date, $25.00, the least its rule adds.
+  const fee = { fee_no: 1, added_on: "2026-11-30", amount: 2500, tax: 0, total: 2500 };
+  const feeAdded: HistoryEntry = {
+    occurred_at: new Date(2026, 10, 30, 7, 0).toISOString(),
+    actor_kind: "system",
+    actor_name: "BillCycle",
+    action: "invoices.late_fee_added",
+    details: { number: "INV-2026-0004", fee_no: 1, amount: 2500, tax: 0, fee_total: 2500, rate: 1500, smallest: 2500 },
+  };
+  // late is the invoice 22 days after its due date with its fee standing, and the reminders that went out three, seven
+  // and fourteen days after the due date, and three days before it; more changes it.
+  const late = (more: Partial<Sent> = {}): Sent =>
+    sentInvoice({
+      status: "overdue",
+      issued_on: "2026-10-17",
+      due_on: "2026-11-16",
+      total: 106369,
+      balance: 106369,
+      late_fees: [fee],
+      history: [reminded(14), feeAdded, reminded(7), reminded(3), reminded(3, "before"), ...due.history],
+      ...more,
+    });
+  const notice = () => wrapper!.get('[data-test="late-fee-notice"]');
+  const noticed = () => wrapper!.find('[data-test="late-fee-notice"]').exists();
+  const removeAt = () => windows().findIndex((w) => w.get(".modal-title").text() === "Remove the late fee?");
+
+  it("says over an overdue invoice how late it is, its late fee and the reminders that went out, as the drawing has it", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late() }, refunder);
+    expect(notice().classes()).toEqual(expect.arrayContaining(["alert", "alert-warning", "bc-alert-acts"]));
+    expect(notice().attributes("role")).toBe("alert");
+    expect(notice().find(".bi-exclamation-triangle-fill").exists()).toBe(true);
+    expect(notice().get("b").text()).toBe("22 days overdue.");
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "22 days overdue. A late fee of $25.00 was added on Nov 30. Reminders went out 3, 7, and 14 days after the due date.",
+    );
+    expect(notice().get(".bc-alert-act button").text()).toBe("Remove the fee");
+    expect(notice().get(".bc-alert-act button").classes()).toEqual(
+      expect.arrayContaining(["btn-outline-secondary", "btn-sm"]),
+    );
+    // The sheet has the fee before its total, and History says it was added, in amber.
+    expect(wrapper!.get("article").text()).toContain("Late fee, added Nov 30$25.00");
+    expect(history()[1]).toBe("Late fee of $25.00 added (1.5%, at least $25.00) | Nov 30, 7:00 AM");
+    expect(summary().get(".bc-figure").text()).toBe("$1,063.69");
+  });
+
+  it("offers Remove the fee only to a role that may give money back", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late() }, recorder);
+    expect(notice().classes()).not.toContain("bc-alert-acts");
+    expect(notice().find("button").exists()).toBe(false);
+    expect(removeAt()).toBe(-1);
+  });
+
+  it.each<[string, Partial<Sent>, string]>([
+    [
+      "several fees together, by what they come to and the latest",
+      {
+        late_fees: [fee, { ...fee, fee_no: 2, added_on: "2026-12-01", amount: 2550, total: 2550 }],
+      },
+      "22 days overdue. 2 late fees, $50.50 in all, were added, the latest on Dec 1. Reminders went out 3, 7, and 14 days after the due date.",
+    ],
+    [
+      "one reminder after the due date, sent twice",
+      { history: [reminded(14), reminded(14), reminded(2, "before")] },
+      "22 days overdue. A late fee of $25.00 was added on Nov 30. A reminder went out 14 days after the due date.",
+    ],
+    [
+      "a reminder the day after the due date",
+      { history: [reminded(1)] },
+      "22 days overdue. A late fee of $25.00 was added on Nov 30. A reminder went out 1 day after the due date.",
+    ],
+    [
+      "no reminders after the due date",
+      { history: [reminded(3, "before"), reminded(0)] },
+      "22 days overdue. A late fee of $25.00 was added on Nov 30.",
+    ],
+    [
+      "a fee and its tax, a day overdue",
+      { due_on: "2026-12-07", late_fees: [{ ...fee, added_on: "2026-12-08", tax: 206, total: 2706 }] },
+      "1 day overdue. A late fee of $25.00 was added on Dec 8. Reminders went out 3, 7, and 14 days after the due date.",
+    ],
+  ])("says %s", async (_, more, said) => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late(more) }, refunder);
+    expect(notice().get(".flex-grow-1").text()).toBe(said);
+  });
+
+  it("says nothing of a fee on an invoice no longer overdue, nor on one without a fee", async () => {
+    for (const more of [
+      {
+        status: "paid",
+        amount_paid: 106369,
+        balance: 0,
+        paid_on: "2026-12-08",
+        payments: [paidBy({ amount: 106369 })],
+      },
+      { status: "void", balance: 0, voided_at: "2026-12-08T17:00:00Z", voided_by: "Sam Ortiz" },
+      { late_fees: [] },
+    ] as Partial<Sent>[]) {
+      await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late(more) }, refunder);
+      expect(noticed()).toBe(false);
+      expect(removeAt()).toBe(-1);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("stands under autopay's notice when autopay gave up and kept the invoice due, and a fee followed", async () => {
+    const four = [1, 2, 3, 4].map((n) => declinedTry(n, n + 1));
+    await open(
+      "/invoices/INV-2026-0004",
+      {
+        [`GET ${INVOICE}`]: late({ autopay: "kept_due" }),
+        "GET /admin/payments/methods/harbor-pine-dental": kept(),
+        "GET /admin/payments/tries/INV-2026-0004": retryingAutopay({ state: "kept_due", next: "", tries: four }),
+        "GET /admin/subscriptions/failing": { count: 0 },
+      },
+      { ...refunder, permissions: [...refunder.permissions, "payments.charge"] },
+    );
+    const alerts = wrapper!.findAll(".alert").map((a) => a.attributes("data-test"));
+    expect(alerts).toEqual(["autopay-notice", "late-fee-notice"]);
+    expect(notice().get(".bc-alert-act button").text()).toBe("Remove the fee");
+  });
+
+  it("takes the latest fee off once the window has asked, and says so", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late() }, refunder);
+    const without = late({
+      total: 103869,
+      balance: 103869,
+      late_fees: [],
+      history: [
+        {
+          occurred_at: new Date(2026, 11, 8, 12, 0).toISOString(),
+          actor_kind: "staff",
+          actor_name: "Sam Ortiz",
+          action: "invoices.late_fee_removed",
+          details: { ...feeAdded.details },
+        },
+        ...late().history,
+      ],
+    });
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: late(),
+      "GET /admin/invoices/overdue": { count: 1 },
+      [REMOVE]: without,
+    });
+    fetchMock.mockClear();
+    const at = removeAt();
+    const shown = once("shown.bs.modal", at);
+    await notice().get(".bc-alert-act button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-body p").text()).toBe(
+      "The late fee of $25.00 added on Nov 30 comes off INV-2026-0004, which then owes $1,038.69. Nobody is emailed.",
+    );
+    expect(dialog.findAll(".modal-footer button").map((b) => b.text())).toEqual(["Cancel", "Remove the fee"]);
+    expect(dialog.get('.modal-footer [type="submit"]').classes()).toContain("btn-danger");
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["Removed the late fee of $25.00 from INV-2026-0004."]);
+    // The rail's count is asked for again, since the invoice may owe nothing once the fee is off.
+    expect(asked(fetchMock)).toEqual([REMOVE, "GET /admin/invoices/overdue"]);
+    expect(noticed()).toBe(false);
+    expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
+    expect(wrapper!.get("article").text()).not.toContain("Late fee");
+    expect(history()[0]).toBe("Late fee of $25.00 removed by Sam Ortiz | Today, 12:00 PM");
+  });
+
+  it("says in the window why a fee cannot come off, and starts afresh when it opens again", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late() }, refunder);
+    const refused =
+      "INV-2026-0004 has been paid $1,050.00, more than it comes to without the late fee: refund the payment instead.";
+    answer(fetchMock, { [REMOVE]: () => json({ error: refused, code: "conflict" }, 409) });
+    const at = removeAt();
+    let shown = once("shown.bs.modal", at);
+    await notice().get(".bc-alert-act button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(dialog.get(".alert-danger").text()).toBe(refused);
+    expect(toasts()).toEqual([]);
+    expect(noticed()).toBe(true);
+
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    shown = once("shown.bs.modal", at);
+    await notice().get(".bc-alert-act button").trigger("click");
+    await shown;
+    expect(dialog.find(".alert-danger").exists()).toBe(false);
+  });
+
+  // Cancel, Escape and a click beside the window still close it while the fee is being taken off. It comes off all the
+  // same, and the page says so when the server answers.
+  it("tells of a fee taken off after the window was closed while it was being taken off", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late() }, refunder);
+    let give: (r: Response) => void = () => {};
+    const waiting = new Promise<Response>((resolve) => (give = resolve));
+    answer(fetchMock, {
+      "GET /admin/invoices/overdue": { count: 1 },
+      [REMOVE]: () => waiting as unknown as Response,
+    });
+    const at = removeAt();
+    const shown = once("shown.bs.modal", at);
+    await notice().get(".bc-alert-act button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(dialog.get<HTMLButtonElement>('.modal-footer [type="submit"]').element.disabled).toBe(true);
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    give(json(late({ total: 103869, balance: 103869, late_fees: [] })));
+    await flushPromises();
+    expect(toasts()).toEqual(["Removed the late fee of $25.00 from INV-2026-0004."]);
+    expect(noticed()).toBe(false);
+    expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
+  });
+});
+
 describe("charging a saved card or bank account for an invoice", () => {
   // A member of Billing, who records payments and charges saved cards.
   const charger: Staff = { ...recorder, permissions: [...recorder.permissions, "payments.charge"] };

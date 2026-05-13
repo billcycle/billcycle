@@ -9,13 +9,14 @@ import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords
 import { partPaid } from "@/features/invoices/paid";
 import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
-import { longDay } from "@/utils/dates";
+import { longDay, monthDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { either } from "@/utils/ways";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
-// days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on;
-// how to pay and whom to ask; and at the foot, the business, the number and the page.
+// days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on, and
+// one for each late fee standing, with the day it was added and, on one taxed, the tax on it under it, as the PDF
+// prints them; how to pay and whom to ask; and at the foot, the business, the number and the page.
 //
 // It prints what the editor's fields say they print, each only when it has something to say: the invoice's note under
 // the totals, its terms at the foot, and the note Settings puts on every invoice under them; the business's legal name
@@ -199,6 +200,14 @@ const payingNote = computed(() => {
       <template v-for="(x, i) in taxes" :key="i">
         <dt>{{ t("invoices.sheet.taxOn", { tax: words.taxName(x), base: amount(x.base) }) }}</dt>
         <dd>{{ amount(x.amount) }}</dd>
+      </template>
+      <template v-for="f in inv.late_fees" :key="f.fee_no">
+        <dt>{{ t("invoices.sheet.lateFee", { day: monthDay(f.added_on) }) }}</dt>
+        <dd>{{ amount(f.amount) }}</dd>
+        <template v-if="f.tax !== 0">
+          <dt>{{ t("invoices.sheet.lateFeeTax") }}</dt>
+          <dd>{{ amount(f.tax) }}</dd>
+        </template>
       </template>
       <dt class="total">{{ t("invoices.sheet.total") }}</dt>
       <dd class="total">{{ amount(inv.total) }}</dd>

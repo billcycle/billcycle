@@ -865,6 +865,7 @@ const sheet = computed<SheetInvoice | null>(() => {
     amount_credit: 0,
     balance: w.total,
     paid_on: "",
+    late_fees: [],
   };
 });
 
