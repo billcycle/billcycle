@@ -65,6 +65,7 @@ func newRouter(t *testing.T) *gin.Engine {
 func TestRouteTable(t *testing.T) {
 	want := []string{
 		"DELETE /api/v1/admin/customers/:slug/archive",
+		"DELETE /api/v1/admin/invoices/:number/late-fees/:fee",
 		"DELETE /api/v1/admin/invoices/drafts/:id",
 		"DELETE /api/v1/admin/invoices/drafts/:id/schedule",
 		"DELETE /api/v1/admin/payments/autopay/:customer",
@@ -304,6 +305,7 @@ func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 		"POST /api/v1/admin/dev/payment-events/tries",
 		"POST /api/v1/admin/dev/subscriptions/runs",
 		"POST /api/v1/admin/dev/cards/reminders",
+		"POST /api/v1/admin/dev/reminders",
 		"POST /api/v1/admin/dev/autopay",
 	} {
 		if !found[want] {

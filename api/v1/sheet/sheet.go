@@ -222,6 +222,9 @@ type Invoice struct {
 	Clearing     int64  `json:"clearing"`
 	PaidOn       string `json:"paid_on"`
 	SentAs       SentAs `json:"sent_as"`
+	// LateFees are the late fees standing on it, which Total includes, the
+	// first added first.
+	LateFees []LateFee `json:"late_fees"`
 }
 
 // NewInvoice is o, a sent invoice, as its customer is shown it on today, the
@@ -233,6 +236,6 @@ func NewInvoice(o *invsvc.Opened, today string) Invoice {
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
 		Total: inv.Total, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
-		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs),
+		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs), LateFees: LateFees(o.Fees),
 	}
 }

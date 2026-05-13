@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
 )
 
 // A reminder before the due date goes one of the few days offered before
@@ -208,5 +209,31 @@ func TestTheLateFeeAsFirstStartLeavesIt(t *testing.T) {
 	taxed, err := s.Save(t.Context(), edit(SectionTaxes, map[string]any{"tax_late_fees": true}))
 	if err != nil || !taxed.Values.Taxes.LateFees {
 		t.Errorf("Save of tax on late fees = %+v, %v", taxed.Values.Taxes, err)
+	}
+}
+
+// The rule an invoice sent now is sent under is the one set, its percent in
+// thousandths of one, which a percent to two places always is to the unit;
+// while late fees are off there is none.
+func TestTheRuleAnInvoiceIsSentUnder(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(*LateFees)
+		want   *models.SentLateFee
+	}{
+		{"off", func(*LateFees) {}, nil},
+		{"as drawn", func(l *LateFees) { l.AddFees = true },
+			&models.SentLateFee{Rate: 1500, Smallest: 2500, After: 14, Every: 30, Most: 3}},
+		{"a percent a float cannot hold", func(l *LateFees) { l.AddFees, l.FeePercent, l.FeeLeast = true, 2.01, 0 },
+			&models.SentLateFee{Rate: 2010, After: 14, Every: 30, Most: 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := defaults().LateFees
+			tt.change(&l)
+			if got := l.Rule(); (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("Rule = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

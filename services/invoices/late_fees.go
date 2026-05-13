@@ -17,7 +17,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/mail"
 	"slices"
 
@@ -46,13 +45,10 @@ const (
 // Settings › Late fees, l, has it: nil while fees are off, and for an invoice
 // or a customer left out of them, which no fee is ever added to then.
 func lateFeeRule(l settings.LateFees, inv *models.Invoice, c models.Customer) *models.SentLateFee {
-	if !l.AddFees || inv.LateFeesOff || c.LateFeesOff {
+	if inv.LateFeesOff || c.LateFeesOff {
 		return nil
 	}
-	return &models.SentLateFee{
-		Rate: int(math.Round(l.FeePercent * 1000)), Smallest: int64(l.FeeLeast),
-		After: l.FeeAfter, Every: l.FeeEvery, Most: l.FeeMost,
-	}
+	return l.Rule()
 }
 
 // underRule has inv, being sent to c, keep the late fee's rule it is sent
@@ -302,7 +298,7 @@ func (s *Service) queueLateFee(ctx context.Context, tx *gorm.DB, inv *models.Inv
 // more than it comes to without the fee: that money would pay nothing, so the
 // payment is refunded instead. An invoice that owes nothing more once the fee
 // is off is paid, on the day the last of its money came in.
-func (s *Service) RemoveLateFee(ctx context.Context, by audit.Actor, number string, fee int) (*Sent, error) {
+func (s *Service) RemoveLateFee(ctx context.Context, by audit.Actor, number string, fee uint64) (*Sent, error) {
 	var out *Sent
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		inv, err := lockedSent(ctx, tx, number)

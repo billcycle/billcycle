@@ -21,12 +21,13 @@ import "github.com/gin-gonic/gin"
 // write may work a draft's totals out, save drafts and delete them; send may
 // send a draft, now or later, call a later send off, send an invoice again,
 // send it a reminder, or several chosen, or every one overdue, and make staff
-// a fresh link to it; void may void one.
+// a fresh link to it; void may void one; and refund may remove a late fee
+// from one, as it may refund what was paid towards it.
 //
 // A draft is under drafts/ by its ID, and a sent invoice by its number. A
 // number always has a digit in it, so it is never one of the words beside
 // it here.
-func RegisterRoutes(see, write, send, void *gin.RouterGroup, h *Handler) {
+func RegisterRoutes(see, write, send, void, refund *gin.RouterGroup, h *Handler) {
 	see.GET("/invoices", h.getInvoices)
 	see.GET("/invoices/choices", h.getChoices)
 	see.GET("/invoices/overdue", h.getOverdue)
@@ -49,4 +50,5 @@ func RegisterRoutes(see, write, send, void *gin.RouterGroup, h *Handler) {
 	send.POST("/invoices/overdue/reminders", h.postOverdueReminders)
 	send.POST("/invoices/:number/link", h.postLink)
 	void.PUT("/invoices/:number/void", h.putVoid)
+	refund.DELETE("/invoices/:number/late-fees/:fee", h.deleteLateFee)
 }

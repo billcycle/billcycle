@@ -71,6 +71,10 @@ type invoiceRequest struct {
 	// Autopay has autopay charge it once sent, as the customer agreed; left
 	// out of the body, a draft's stays as it is and a new one is not.
 	Autopay *bool `json:"autopay"`
+	// LateFees sends it under the late fee's rule, or leaves it out of late
+	// fees; left out of the body, a draft's stays as it is and a new one
+	// takes them.
+	LateFees *bool `json:"late_fees"`
 }
 
 // lineRequest is one line. Every amount is a whole number, worked out by the
@@ -96,7 +100,7 @@ func (r invoiceRequest) input() invsvc.Input {
 	in := invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
-		Reminders: r.Reminders, Autopay: r.Autopay,
+		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -167,10 +171,12 @@ type draftResponse struct {
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
-	// Reminders is false for a draft left out of reminders.
+	// Reminders is false for a draft left out of reminders, and LateFees
+	// for one left out of late fees.
 	Reminders    bool    `json:"reminders"`
 	Autopay      bool    `json:"autopay"`
 	Subscription *uint64 `json:"subscription"`
+	LateFees     bool    `json:"late_fees"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -209,7 +215,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
-		Subscription: inv.SubscriptionID,
+		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff,
 	}
 }
 
@@ -288,8 +294,10 @@ type countsResponse struct {
 // has a customer; the terms offered, and those a draft starts with before it
 // has a customer; how tax is charged, and whether the sheet shows each
 // line's rate; the note on every invoice; who invoices are from; how an
-// invoice sent now could be paid online, null while it could not be; and the
-// customers a draft can be to, those on the lists.
+// invoice sent now could be paid online, null while it could not be; the
+// customers a draft can be to, those on the lists; and the late fee's rule a
+// draft is sent under unless it or its customer is left out, which its terms
+// state, null while late fees are off.
 type choicesResponse struct {
 	Today      string         `json:"today"`
 	TimeZone   string         `json:"time_zone"`
@@ -307,6 +315,7 @@ type choicesResponse struct {
 	// other, as the server does once it is sent.
 	BankCurrency string             `json:"bank_currency"`
 	Customers    []customerResponse `json:"customers"`
+	LateFee      *sheet.LateFeeRule `json:"late_fee"`
 }
 
 // emailRequest is the send window: the addresses the email goes to, its
@@ -444,6 +453,9 @@ type sentResponse struct {
 	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
 	// when autopay never charged it, which its Autopay card says more of.
 	Autopay string `json:"autopay"`
+	// LateFees are the late fees standing on it, which Total includes, the
+	// first added first.
+	LateFees []sheet.LateFee `json:"late_fees"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -507,7 +519,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
-		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState,
+		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{

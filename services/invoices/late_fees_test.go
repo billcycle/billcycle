@@ -459,7 +459,7 @@ func TestRemovingALateFee(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		number string
-		fee    int
+		fee    uint64
 		code   apierr.Code
 	}{
 		{"removed already", number, 1, apierr.CodeConflict},

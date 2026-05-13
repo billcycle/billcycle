@@ -476,6 +476,10 @@ type Choices struct {
 	// it, which are never nil.
 	RemindBefore bool
 	RemindAfter  []int
+	// LateFee is the late fee's rule, which the form says beside the switch
+	// that leaves a customer out of late fees; nil while they are off, when
+	// the switch is not offered (Settings › Late fees).
+	LateFee *models.SentLateFee
 }
 
 // Choices says what the customer form offers.
@@ -493,5 +497,6 @@ func (s *Service) Choices() Choices {
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
 		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
+		LateFee: v.LateFees.Rule(),
 	}
 }

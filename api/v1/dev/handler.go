@@ -29,11 +29,14 @@
 // six, for whoever may set subscriptions up; autopay's charges, rather than
 // at seven, for whoever may charge a saved card; and sends the morning's
 // reminders of saved cards about to run out, rather than at nine, for whoever
-// may send reminders: a development server's clock is the computer's, and a
-// run, a try or a reminder is otherwise a day's wait.
+// may send reminders. So, for them too, does it make the reminders worker's
+// morning pass, the day's late fees and the reminders after them, rather
+// than at seven: a development server's clock is the computer's, and a run,
+// a try, a fee or a reminder is otherwise a day's wait.
 package dev
 
 import (
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -44,11 +47,13 @@ type Handler struct {
 	bank          *devpay.Provider
 	payments      *payments.Service
 	subscriptions *subscriptions.Service
+	invoices      *invoices.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(p *devpay.Provider, pays *payments.Service, subs *subscriptions.Service) *Handler {
-	return &Handler{bank: p, payments: pays, subscriptions: subs}
+func NewHandler(p *devpay.Provider, pays *payments.Service, subs *subscriptions.Service,
+	inv *invoices.Service) *Handler {
+	return &Handler{bank: p, payments: pays, subscriptions: subs, invoices: inv}
 }
 
 // authenticationRequest is the customer's answer in the stand-in's bank
@@ -94,6 +99,14 @@ type autopayResponse struct {
 	Charged  int `json:"charged"`
 	Declined int `json:"declined"`
 	Told     int `json:"told"`
+}
+
+// morningResponse is what the reminders worker's morning pass did: the late
+// fees it added, and how many invoices have been reminded today, by it or a
+// pass before it.
+type morningResponse struct {
+	Fees     int `json:"fees"`
+	Reminded int `json:"reminded"`
 }
 
 // expiryResponse is what the card reminders found: how many saved cards end

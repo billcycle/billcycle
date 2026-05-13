@@ -16,6 +16,7 @@ package customers
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
@@ -28,5 +29,6 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Languages: ch.Languages, Language: ch.Language, Terms: ch.Terms, TermsDays: ch.TermsDays,
 		Countries: ch.Countries, USRegions: ch.USRegions, AskCertificate: ch.AskCertificate,
 		Reminders: remindersResponse{Before: ch.RemindBefore, After: ch.RemindAfter},
+		LateFee:   sheet.NewLateFeeRule(ch.LateFee),
 	})
 }
