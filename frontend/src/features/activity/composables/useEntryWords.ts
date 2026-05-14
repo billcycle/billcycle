@@ -47,7 +47,8 @@ const TEAM = new Set([
 // one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the morning's
 // runs, as drawn; amber for one that
 // takes away, turns off or calls off a send, money given back, somebody seeing a customer's portal who is not the
-// customer, or a reminder after the due date; blue for a sign-in, an invoice sent or scheduled to be, or a way into the
+// customer, a reminder after the due date, or a late fee added, as the invoice's History has it; blue for a sign-in, an
+// invoice sent or scheduled to be, or a way into the
 // portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made.
 // Anything else has no colour.
 const TONES: Record<string, string> = {
@@ -80,6 +81,7 @@ const TONES: Record<string, string> = {
   "invoices.scheduled": "accent",
   "invoices.unscheduled": "warn",
   "invoices.not_sent": "danger",
+  "invoices.late_fee_added": "warn",
   "payments.recorded": "ok",
   "payments.paid_online": "ok",
   "payments.bank_started": "accent",
@@ -431,6 +433,13 @@ export function useEntryWords() {
         }
         break;
       }
+      // A late fee added or taken off: the fee, as the invoice's line prints it, before any tax on it.
+      case "invoices.late_fee_added":
+      case "invoices.late_fee_removed":
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        break;
       // Which address's link the customer opened the invoice by, or had a fresh one sent to. Someone known only by that
       // address is already named by it, so it is not said twice.
       case "invoices.viewed":

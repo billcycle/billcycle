@@ -346,18 +346,23 @@ describe("Emails", () => {
     expect(lists().at(-1)).toEqual({ template: "invoice", since: ago(30), limit: "50", offset: "0" });
   });
 
-  it("names each reminder by its kind, and lists both kinds under Reminders", async () => {
+  it("names each reminder by its kind, and lists both kinds under Reminders, with the late fee's email", async () => {
     serve(
       page([
         email(9, { template: "reminder", subject: "Payment reminder: due in 3 days" }),
         email(8, { template: "overdue", subject: "Overdue: invoice was due Nov 24" }),
+        email(7, { template: "late_fee", subject: "Late fee added to your invoice" }),
       ]),
     );
     const w = await open();
-    expect(rows(w).map((r) => r[2])).toEqual(["Reminder · Dec 2, 9:12 AM", "Overdue reminder · Dec 2, 9:12 AM"]);
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Reminder · Dec 2, 9:12 AM",
+      "Overdue reminder · Dec 2, 9:12 AM",
+      "Late fee · Dec 2, 9:12 AM",
+    ]);
     await w.get('select[aria-label="Kind"]').setValue("reminders");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["reminder", "overdue"]);
+    expect(kindsAsked()).toEqual(["reminder", "overdue", "late_fee"]);
     await w.get('select[aria-label="Kind"]').setValue("");
     await flushPromises();
     expect(kindsAsked()).toEqual([]);
