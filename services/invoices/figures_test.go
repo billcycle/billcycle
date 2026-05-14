@@ -187,6 +187,10 @@ func TestFiguresThatCannotBeRead(t *testing.T) {
 			_, err := w.svc.NotSent(t.Context())
 			return err
 		}, "find the sends not made"},
+		{"the late fees added", testsupport.Fault{Op: testsupport.Row, Table: "late_fees"}, func(t *testing.T, w *world) error {
+			_, err := w.svc.FeesAdded(t.Context(), "2026-11-25")
+			return err
+		}, "find the late fees added"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

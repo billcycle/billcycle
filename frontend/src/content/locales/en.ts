@@ -1706,6 +1706,12 @@ export const en = {
     farOverdueDetail: "{number} · {amount} · {reminders}",
     reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
+    // A late fee the morning added in the last two weeks, while its invoice is owed: "INV-2026-0358 · $25.00 on Nov 28 ·
+    // 22 days overdue".
+    lateFee: "Late fee added for {customer}",
+    lateFeeDetail: "{number} · {amount} on {day} · {overdue}",
+    daysOverdue: "{n} days overdue | {n} day overdue | {n} days overdue",
+    moreLateFees: "{n} more late fees added | {n} more late fee added | {n} more late fees added",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
     disputed: "{customer} disputed a payment",

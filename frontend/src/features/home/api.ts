@@ -101,6 +101,17 @@ export interface FarOverdue {
   reminders: number;
 }
 
+// LateFee is a late fee just added to an invoice still owed: what it added to the invoice, the day, and how many days
+// past its due date the invoice is (lateFeeResponse).
+export interface LateFee {
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  added_on: string;
+  days: number;
+}
+
 // NotSent is a draft whose scheduled send could not be made, when it was to go, and why (notSentResponse).
 export interface NotSent {
   invoice_id: number;
@@ -165,14 +176,17 @@ export interface Failing {
 }
 
 // Attention is what needs somebody among the invoices, the payments and the subscriptions (attentionResponse): the
-// invoices far overdue, the longest overdue first, five at most, with how many more there are; the scheduled sends that
-// could not be made; the payments disputed over the last three weeks, the latest dispute first, five at most, with how
+// invoices far overdue, the longest overdue first, five at most, with how many more there are; the late fees added over
+// the last two weeks that stand on invoices still owed, the newest first, five at most, with how many more; the
+// scheduled sends that could not be made; the payments disputed over the last three weeks, the latest dispute first, five at most, with how
 // many more; the subscriptions their customers cancelled that are yet to end, the soonest to end first, five at most,
 // with how many more; the bank payments clearing, the earliest started first, five at most, with how many more; and the
 // invoices autopay could not charge, those it is retrying first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
   more_overdue: number;
+  late_fees: LateFee[];
+  more_late_fees: number;
   not_sent: NotSent[];
   disputed: Disputed[];
   more_disputed: number;

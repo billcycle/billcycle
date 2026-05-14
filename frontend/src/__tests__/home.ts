@@ -25,6 +25,8 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "runs" |
     attention: {
       overdue: [],
       more_overdue: 0,
+      late_fees: [],
+      more_late_fees: 0,
       not_sent: [],
       disputed: [],
       more_disputed: 0,
@@ -82,6 +84,16 @@ export const farOverdue: Attention["overdue"][number] = {
   due_on: "2026-10-25",
   days: 45,
   reminders: 3,
+};
+
+// copperlineFee is the late fee Copperline Logistics' invoice had on November 28, 22 days past its due date by now.
+export const copperlineFee: Attention["late_fees"][number] = {
+  number: "INV-2026-0358",
+  customer: { slug: "copperline-logistics", name: "Copperline Logistics" },
+  currency: "USD",
+  amount: 2500,
+  added_on: "2026-11-28",
+  days: 22,
 };
 
 // notSent is a draft for Wren Bakery, scheduled for this morning and not sent, as the customer was archived since.
@@ -152,6 +164,8 @@ export function normalDay(more: Partial<Home> = {}): Home {
     attention: {
       overdue: [farOverdue],
       more_overdue: 0,
+      late_fees: [],
+      more_late_fees: 0,
       not_sent: [notSent],
       disputed: [],
       more_disputed: 0,

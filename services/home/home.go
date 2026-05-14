@@ -44,14 +44,20 @@ const CollectedDays = 30
 const FarOverdueDays = 30
 
 // Listed is how many invoices far overdue home lists, the longest overdue
-// first, how many payments disputed, the latest first, how many bank
-// payments clearing, the earliest started first, and how many invoices
-// autopay could not charge; how many more there are is said under them.
+// first, how many late fees just added, the newest first, how many payments
+// disputed, the latest first, how many bank payments clearing, the earliest
+// started first, and how many invoices autopay could not charge; how many
+// more there are is said under them.
 const Listed = 5
 
 // NextRuns is how many days Next runs lists, the soonest first: four, as
 // drawn.
 const NextRuns = 4
+
+// LateFeeDays is how many days, the day it was added among them, home lists
+// a late fee while it stands and its invoice is owed: two weeks, long enough
+// for whoever looks to see it, and over before the next comes.
+const LateFeeDays = 14
 
 // DisputedDays is how many days after the day a dispute arrived, where the
 // business is, home lists the payment disputed: the card networks give from
@@ -85,6 +91,7 @@ type Invoices interface {
 	Billed(ctx context.Context, from, to string) ([]invoices.Billed, error)
 	RemindersSent(ctx context.Context, ids []uint64) (map[uint64]int, error)
 	NotSent(ctx context.Context) ([]invoices.NotSent, error)
+	FeesAdded(ctx context.Context, since string) ([]invoices.FeeAdded, error)
 }
 
 // Payments are the money that came in, the payments disputed since a moment,
@@ -254,6 +261,8 @@ type Other struct {
 type Attention struct {
 	Overdue       []FarOverdue
 	MoreOverdue   int
+	LateFees      []LateFee
+	MoreLateFees  int
 	NotSent       []invoices.NotSent
 	Disputed      []payments.Disputed
 	MoreDisputed  int
@@ -271,6 +280,13 @@ type FarOverdue struct {
 	invoices.Owing
 	Days      int
 	Reminders int
+}
+
+// LateFee is a late fee just added to an invoice still owed, and how many
+// days past its due date the invoice is.
+type LateFee struct {
+	invoices.FeeAdded
+	Days int
 }
 
 // Home reads what the home page shows.
@@ -303,8 +319,8 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		Figures: Figures{Others: []Other{}},
 		Runs:    []subscriptions.Day{},
 		Attention: Attention{
-			Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
-			Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
+			Overdue: []FarOverdue{}, LateFees: []LateFee{}, NotSent: []invoices.NotSent{},
+			Disputed: []payments.Disputed{}, Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
 			Autopay: []payments.FailingInvoice{},
 		},
 	}
@@ -342,6 +358,9 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		return Home{}, err
 	}
 	if h.Attention.NotSent, err = s.invoices.NotSent(ctx); err != nil {
+		return Home{}, err
+	}
+	if h, err = s.lateFees(ctx, h, today); err != nil {
 		return Home{}, err
 	}
 	// The disputes that arrived on the day DisputedDays ago or since, by the
@@ -447,6 +466,25 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		f.Reminders = reminded[f.ID]
 		h.Attention.Overdue = append(h.Attention.Overdue, f)
 	}
+	return h, nil
+}
+
+// lateFees adds to h the late fees added over the last LateFeeDays days,
+// today among them, that stand on invoices still owed.
+func (s *Service) lateFees(ctx context.Context, h Home, today time.Time) (Home, error) {
+	added, err := s.invoices.FeesAdded(ctx, today.AddDate(0, 0, 1-LateFeeDays).Format(time.DateOnly))
+	if err != nil {
+		return Home{}, err
+	}
+	fees := []LateFee{}
+	for _, f := range added {
+		due, err := time.Parse(time.DateOnly, f.DueOn)
+		if err != nil {
+			return Home{}, fmt.Errorf("read %s's due date: %w", f.Number, err)
+		}
+		fees = append(fees, LateFee{FeeAdded: f, Days: int(today.Sub(due).Hours() / 24)})
+	}
+	h.Attention.LateFees, h.Attention.MoreLateFees = listed(fees)
 	return h, nil
 }
 
