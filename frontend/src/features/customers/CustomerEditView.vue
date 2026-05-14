@@ -28,6 +28,7 @@ import RecipientsField from "@/features/customers/components/RecipientsField.vue
 import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
 import { useClashCheck } from "@/features/customers/composables/useClashCheck";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { useLateFeeWords } from "@/features/invoices/composables/useLateFeeWords";
 import { getAutopay, type StaffAutopay } from "@/features/payments/api";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
@@ -47,8 +48,9 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
 // would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
 // changes, or Exempt, with the certificate's number and the last day it holds. Reminders can be turned off for the
-// customer alone, under when they go as Settings › Late fees sets them; the drawing's card is "Reminders and late
-// fees", whose late fees come with theirs.
+// customer alone, under when they go as Settings › Late fees sets them, and so can late fees while it adds them, under
+// its rule, in the customer's currency, which their invoices take the fees in. The card is the drawing's "Reminders and
+// late fees" then, and "Reminders" while there are none to turn off, as their switch is hidden.
 //
 // Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off; a saved
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
@@ -61,6 +63,7 @@ const session = useAdminSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const words = useCustomerWords();
+const feeWords = useLateFeeWords();
 const taxWords = useTaxWords();
 const formId = useId();
 const ids = {
@@ -97,6 +100,8 @@ const ids = {
   expiresHelp: useId(),
   reminders: useId(),
   remindersHelp: useId(),
+  lateFees: useId(),
+  lateFeesHelp: useId(),
   invite: useId(),
   inviteHelp: useId(),
 };
@@ -124,6 +129,7 @@ const blank = () => ({
   certificate: "",
   expires: "",
   reminders: true,
+  lateFees: true,
   invite: true,
 });
 const form = reactive(blank());
@@ -185,6 +191,7 @@ function fill(x: Customer): void {
     certificate: x.exemption_certificate,
     expires: x.exemption_expires,
     reminders: x.reminders,
+    lateFees: x.late_fees,
   });
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
@@ -405,6 +412,9 @@ const remindersHelp = computed(() => {
   }
   return { key: r.after.length > 0 ? "customers.remindersAfter" : "customers.remindersNone", after, n };
 });
+// The late fee's rule while Settings › Late fees adds them, for the help under its switch, in the customer's currency.
+const feeRule = computed(() => o.value?.late_fee ?? null);
+const feeCurrency = computed(() => form.currency || o.value?.currency || "USD");
 // Whose rates they are, as a list says where a customer is ("Portland, ME"), or the state's name with no town typed.
 const taxPlace = computed(() => {
   const region = taxWords.regionCode(form.country, form.region);
@@ -462,6 +472,7 @@ function sent(): CustomerForm {
     exemption_certificate: form.certificate,
     exemption_expires: form.expires,
     reminders: form.reminders,
+    late_fees: form.lateFees,
     // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
     invite: editing.value ? undefined : form.invite,
   };
@@ -970,8 +981,8 @@ function turnedOff(now: StaffAutopay): void {
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
-              <h2>{{ t("customers.remindersCard") }}</h2>
-              <p class="bc-sub">{{ t("customers.remindersSub") }}</p>
+              <h2>{{ feeRule ? t("customers.remindersFeesCard") : t("customers.remindersCard") }}</h2>
+              <p class="bc-sub">{{ feeRule ? t("customers.remindersFeesSub") : t("customers.remindersSub") }}</p>
             </div>
           </div>
           <div class="card-body">
@@ -995,6 +1006,32 @@ function turnedOff(now: StaffAutopay): void {
                     <template v-else>{{ t("customers.settingsLateFees") }}</template>
                   </template>
                 </I18nT>
+              </div>
+            </div>
+            <div v-if="feeRule" class="mt-3">
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.lateFees"
+                  v-model="form.lateFees"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="ids.lateFeesHelp"
+                />
+                <label class="form-check-label" :for="ids.lateFees">{{ t("customers.addLateFees") }}</label>
+                <div :id="ids.lateFeesHelp" class="form-text mt-0">
+                  <I18nT keypath="customers.lateFeesHelp" scope="global">
+                    <template #rule>{{ feeWords.rule(feeRule, feeCurrency) }}</template>
+                    <template #after>{{ feeWords.after(feeRule) }}</template>
+                    <template #most>{{ feeWords.most(feeRule) }}</template>
+                    <template #settings>
+                      <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-late-fees' }">{{
+                        t("customers.settingsLateFees")
+                      }}</RouterLink>
+                      <template v-else>{{ t("customers.settingsLateFees") }}</template>
+                    </template>
+                  </I18nT>
+                </div>
               </div>
             </div>
           </div>

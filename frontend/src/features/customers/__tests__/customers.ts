@@ -30,6 +30,7 @@ export const harbor: Customer = {
   exemption_certificate: "",
   exemption_expires: "",
   reminders: true,
+  late_fees: true,
   portal: { standing: "visited", at: "2026-12-04T19:12:00Z", password: false },
   tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
@@ -127,6 +128,7 @@ export const choices: Choices = {
   us_regions: ["ME", "NH", "VT"],
   ask_certificate: true,
   reminders: { before: true, after: [3, 7, 14] },
+  late_fee: null,
 };
 
 // The notes on harbor: one pinned, one not.

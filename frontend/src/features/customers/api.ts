@@ -2,6 +2,7 @@
 // The calls the customer pages make, with what they answer (api/v1/admin/customers).
 
 import { apiURL, call } from "@/api/http";
+import type { LateFeeRule } from "@/features/invoices/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Tax } from "@/features/taxes/api";
@@ -44,6 +45,8 @@ export interface Customer {
   exemption_expires: string;
   // Whether their invoices are reminded of, on the days Settings › Late fees sets; false once they are left out.
   reminders: boolean;
+  // Whether their invoices take late fees, as Settings › Late fees sets them; false once they are left out.
+  late_fees: boolean;
   // How their contact gets into the portal.
   portal: PortalUse;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
@@ -89,6 +92,8 @@ export interface CustomerForm {
   exemption_expires: string;
   // Left out, a customer's stays as it is, and a new one is reminded.
   reminders?: boolean;
+  // Left out, a customer's stays as it is, and a new one takes late fees.
+  late_fees?: boolean;
   // Emails a new customer's contact a link to sign in to the portal; a change leaves it out.
   invite?: boolean;
 }
@@ -189,7 +194,8 @@ export interface Filter {
 // billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
 // places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
 // whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
-// Settings › Late fees sets them: before the due date or not, and the days after it, in order.
+// Settings › Late fees sets them: before the due date or not, and the days after it, in order; late_fee is the late
+// fee's rule it sets, null while late fees are off.
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -202,6 +208,7 @@ export interface Choices {
   us_regions: string[];
   ask_certificate: boolean;
   reminders: { before: boolean; after: number[] };
+  late_fee: LateFeeRule | null;
 }
 
 // Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a

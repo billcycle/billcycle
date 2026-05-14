@@ -166,6 +166,7 @@ describe("the form for a new customer", () => {
       exemption_certificate: "",
       exemption_expires: "",
       reminders: true,
+      late_fees: true,
       invite: true,
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
@@ -200,6 +201,8 @@ describe("the form for a new customer", () => {
     await open("/customers/new", admin, { "POST /admin/customers": () => json(harbor, 201) });
     const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Reminders")!;
     expect(card.get(".bc-sub").text()).toBe("They follow the settings, and can be turned off for this customer alone.");
+    // While Settings › Late fees adds none, there are none to turn off.
+    expect(card.findAll("input[role=switch]")).toHaveLength(1);
     expect(field("Send payment reminders").element.checked).toBe(true);
     expect(remindersHelp().text()).toBe(
       "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them.",
@@ -243,6 +246,51 @@ describe("the form for a new customer", () => {
   ])("says when reminders go with %s", async (_, reminders, words) => {
     await open("/customers/new", admin, { "GET /admin/customers/choices": { ...choices, reminders } });
     expect(remindersHelp().text()).toBe(words);
+  });
+
+  // Settings › Late fees adding them as the drawing has it: 1.5% a month, at least $25.00, from 14 days after the due
+  // date, at most 3 times.
+  const rule = { percent: 1.5, smallest: 2500, after: 14, every: 30, most: 3 };
+  const lateFeesHelp = () => wrapper!.get(`[id="${field("Add late fees").attributes("aria-describedby")}"]`);
+
+  it("says the late fee's rule while Settings › Late fees adds them, and can leave the customer out of them, as the drawing has it", async () => {
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": { ...choices, late_fee: rule },
+      "POST /admin/customers": () => json(harbor, 201),
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Reminders and late fees")!;
+    expect(card.get(".bc-sub").text()).toBe(
+      "Both follow the settings. Either can be turned off for this customer alone.",
+    );
+    expect(card.findAll("label").map((l) => l.text())).toEqual(["Send payment reminders", "Add late fees"]);
+    expect(field("Add late fees").element.checked).toBe(true);
+    expect(field("Add late fees").attributes("role")).toBe("switch");
+    expect(lateFeesHelp().text()).toBe(
+      "1.5% a month, at least $25.00, from 14 days after the due date, at most 3 times, as Settings › Late fees sets them.",
+    );
+    expect(lateFeesHelp().get("a").attributes("href")).toBe("/settings/late-fees");
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Email").setValue("billing@harborpine.example");
+    await field("Add late fees").setValue(false);
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers")).toMatchObject({ reminders: true, late_fees: false });
+  });
+
+  it("says the late fee's rule in the currency chosen, once, and without a link for a role that cannot open the settings", async () => {
+    await open("/customers/new", staff, {
+      "GET /admin/customers/choices": {
+        ...choices,
+        choose: true,
+        currencies: ["USD", "CAD"],
+        late_fee: { ...rule, after: 1, most: 1 },
+      },
+    });
+    await field("Currency").setValue("CAD");
+    expect(lateFeesHelp().text()).toBe(
+      "1.5%, at least CA$25.00, from 1 day after the due date, once, as Settings › Late fees sets them.",
+    );
+    expect(lateFeesHelp().find("a").exists()).toBe(false);
   });
 
   it("invites the contact to the portal when saved, naming them once typed, unless the switch is turned off", async () => {
@@ -500,6 +548,33 @@ describe("the form for a customer being changed", () => {
     await save().trigger("click");
     await flushPromises();
     expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ reminders: false });
+  });
+
+  it("is filled in left out of late fees when they are, and puts them back under the rule", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/customers/choices": {
+        ...choices,
+        late_fee: { percent: 1.5, smallest: 2500, after: 14, every: 30, most: 3 },
+      },
+      [`GET ${HARBOR}`]: { ...harbor, late_fees: false },
+    });
+    expect(field("Add late fees").element.checked).toBe(false);
+    expect(field("Send payment reminders").element.checked).toBe(true);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ late_fees: false });
+    await field("Add late fees").setValue(true);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ late_fees: true });
+  });
+
+  it("keeps a customer out of late fees while Settings › Late fees adds none", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, { [`GET ${HARBOR}`]: { ...harbor, late_fees: false } });
+    expect(() => field("Add late fees")).toThrow();
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ late_fees: false });
   });
 
   it("puts a customer left out of reminders back in them", async () => {

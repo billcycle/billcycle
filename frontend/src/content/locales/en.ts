@@ -2217,6 +2217,12 @@ export const en = {
       "{after} day after the due date, as {settings} sets them. | {after} days after the due date, as {settings} sets them.",
     remindersNone: "None go at the moment: {settings} has them turned off.",
     settingsLateFees: "Settings › Late fees",
+    // The card while Settings › Late fees adds late fees, and its second switch, with the rule under it: "1.5% a month,
+    // at least $25.00, from 14 days after the due date, at most 3 times, as Settings › Late fees sets them."
+    remindersFeesCard: "Reminders and late fees",
+    remindersFeesSub: "Both follow the settings. Either can be turned off for this customer alone.",
+    addLateFees: "Add late fees",
+    lateFeesHelp: "{rule}, from {after} after the due date, {most}, as {settings} sets them.",
     // On their page: whether they are in reminders.
     remindersRow: "Reminders",
     remindersOn: "On",
@@ -2560,6 +2566,9 @@ export const en = {
     remindersAsSetFor: "As set for {name}.",
     remindersAsSet: "As set for the customer.",
     remindersLeftOut: "{name} is left out of reminders, on their page.",
+    addLateFees: "Add late fees if it goes overdue",
+    lateFeesLeftOut: "{name} is left out of late fees, on their page.",
+    bothLeftOut: "{name} is left out of reminders and late fees, on their page.",
     // The editor's Autopay card: the card or bank account the customer's autopay charges, and what it pays ("Pays
     // Managed IT by autopay, on the issue date, their choice"), with the tick that charges this invoice to it too, as
     // the customer agreed; or why it cannot.
@@ -4851,6 +4860,17 @@ export const en = {
     warning:
       "Some states cap late fees, or allow them only when your terms say so. Put the rule in the note on invoices, under {link}.",
     warningLink: "Invoices & quotes",
+  },
+  // The late fee's rule in words, as an invoice's terms state it in the words its PDF prints them in, and as the pages
+  // that name it say it: "1.5% a month, at least $25.00".
+  lateFeeRule: {
+    month: "{fee} a month",
+    every: "{fee} every {n} days | {fee} every day | {fee} every {n} days",
+    least: "{rule}, at least {least}",
+    days: "{n} days | {n} day | {n} days",
+    most: "at most {n} times | once | at most {n} times",
+    terms: "A late fee of {rule} is added from {after} after the due date.",
+    termsLeast: "A late fee of {rule}, at least {least}, is added from {after} after the due date.",
   },
   // The foot of a list too long for one page.
   pager: {
