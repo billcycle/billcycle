@@ -40,7 +40,10 @@ func statement() Statement {
 			{Day: "2026-12-01", Number: "INV-2026-0407", Title: "Managed IT & website care", Amount: 95000},
 			{Day: "2026-12-03", Number: "INV-2026-0435", Title: "Patient portal integration, November", Amount: 195750},
 		},
-		Open: []OpenInvoice{{"INV-2026-0406", "2026-12-18", 233730}, {"INV-2026-0435", "2027-01-02", 195750}},
+		Open: []OpenInvoice{
+			{Number: "INV-2026-0406", DueOn: "2026-12-18", Owed: 233730},
+			{Number: "INV-2026-0435", DueOn: "2027-01-02", Owed: 195750},
+		},
 	}
 }
 
@@ -174,6 +177,111 @@ func TestStatementLines(t *testing.T) {
 	}
 	if f := pages[0].frames; len(f) != 1 || !near(f[0].w, sheetRight-sheetLeft) {
 		t.Errorf("on paper Settings does not know, the sheet is %v wide", f[0].w)
+	}
+}
+
+// copperline is Copperline Logistics' account from October 1 to December 6,
+// as the drawing's overdue statement has it: paid up on October 11, then two
+// invoices, the first late with a late fee standing on it, and another fee
+// to come.
+func copperline() Statement {
+	st := statement()
+	st.Customer = models.SentCustomer{Name: "Copperline Logistics", Contact: "Marcus Bell", City: "Albany", Region: "NY"}
+	st.From, st.Opening = "2026-10-01", 145000
+	rule := &models.SentLateFee{Rate: 1500, Smallest: 2500, After: 14, Every: 30, Most: 3}
+	st.Lines = []StatementLine{
+		{Day: "2026-10-11", Number: "PAY-2026-0388", Amount: -145000, Payment: true, Method: models.MethodTransfer},
+		{Day: "2026-10-15", Number: "INV-2026-0358", Title: "Fleet dashboard hosting", Amount: 145000},
+		{Day: "2026-11-15", Number: "INV-2026-0402", Title: "Fleet dashboard hosting", Amount: 145000},
+		{Day: "2026-11-28", Number: "INV-2026-0358", Amount: 2500, Fee: true, Rule: rule},
+	}
+	st.Open = []OpenInvoice{
+		{Number: "INV-2026-0358", DueOn: "2026-11-14", Owed: 147500, Fees: 1, FeesTotal: 2500, FeeOn: "2026-11-28",
+			NextOn: "2026-12-28", Next: 2500, Every: 30, Most: 3},
+		{Number: "INV-2026-0402", DueOn: "2026-12-15", Owed: 145000},
+	}
+	return st
+}
+
+// A late fee is a line of its own, as drawn, on the day it was added, with
+// the rule it came by under it, raising the balance; the note on the late
+// invoice says the fee and how often another comes.
+func TestStatementLateFees(t *testing.T) {
+	got := saidOn(statementPages(t, copperline(), stamped))
+	for _, want := range [][]string{
+		{"Balance due", "$2,925.00"},
+		{"2 invoices", "$1,475.00 overdue"},
+		{"Nov 28", "Late fee on INV-2026-0358", "1.5% a month, at least $25.00", "$25.00", "$2,925.00"},
+		{"Invoices and fees", "$2,925.00", "Payments", "-$1,450.00", "Balance due", "$2,925.00"},
+		{"Overdue", "INV-2026-0358 was due November 14, 2026. A late", "fee of $25.00 was added on November 28, 2026;",
+			"another is added every 30 days while it stays unpaid,", "3 at most.", "Paying"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the statement does not say %q in\n%q", want, got)
+		}
+	}
+}
+
+// What the note says of each late invoice's fees, and what a fee's line says
+// of its rule, by what stands and what comes: several fees, what they came
+// to; none to come, nothing of another; daily fees, every day; none yet, the
+// first; and none, as before. Any invoice telling of fees makes each its own
+// sentences.
+func TestStatementLateFeeWords(t *testing.T) {
+	late := func(o OpenInvoice) OpenInvoice {
+		o.Number, o.DueOn, o.Owed = "INV-2026-0358", "2026-11-14", 150000
+		return o
+	}
+	tests := []struct {
+		name string
+		open []OpenInvoice
+		want []string
+	}{
+		{"several, more to come", []OpenInvoice{late(OpenInvoice{
+			Fees: 2, FeesTotal: 5000, FeeOn: "2026-12-01", NextOn: "2026-12-31", Next: 2500, Every: 30, Most: 3,
+		})}, []string{"INV-2026-0358 was due November 14, 2026. Late", "fees of $50.00 were added, the last on December 1,",
+			"2026; another is added every 30 days while it stays", "unpaid, 3 at most."}},
+		{"none to come", []OpenInvoice{late(OpenInvoice{Fees: 1, FeesTotal: 2500, FeeOn: "2026-11-28"})},
+			[]string{"INV-2026-0358 was due November 14, 2026. A late", "fee of $25.00 was added on November 28, 2026.", "Paying"}},
+		{"daily", []OpenInvoice{late(OpenInvoice{
+			Fees: 1, FeesTotal: 2500, FeeOn: "2026-12-05", NextOn: "2026-12-07", Next: 2500, Every: 1, Most: 5,
+		})}, []string{"INV-2026-0358 was due November 14, 2026. A late", "fee of $25.00 was added on December 5, 2026;",
+			"another is added every day while it stays unpaid, 5 at", "most."}},
+		{"the first to come, beside one that takes none", []OpenInvoice{
+			late(OpenInvoice{NextOn: "2026-11-28", Next: 2500, Every: 30, Most: 3}),
+			{Number: "INV-2026-0402", DueOn: "2026-11-20", Owed: 145000},
+		}, []string{"INV-2026-0358 was due November 14, 2026. A late", "fee of $25.00 is added on November 28, 2026 if it",
+			"stays unpaid. INV-2026-0402 was due November 20,", "2026."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := copperline()
+			st.Open = tt.open
+			if got := saidOn(statementPages(t, st, stamped)); !follows(got, tt.want...) {
+				t.Errorf("the note does not say %q in\n%q", tt.want, got)
+			}
+		})
+	}
+
+	// A fee's line says its rule as the terms do; one without a rule says
+	// none under it.
+	st := copperline()
+	rules := []struct {
+		rule *models.SentLateFee
+		says string
+	}{
+		{&models.SentLateFee{Rate: 2000, After: 10, Every: 14, Most: 2}, "2% every 14 days"},
+		{&models.SentLateFee{Smallest: 4000, After: 10, Every: 30, Most: 1}, "$40.00"},
+	}
+	for _, r := range rules {
+		st.Lines[3].Rule = r.rule
+		if got := saidOn(statementPages(t, st, stamped)); !follows(got, "Late fee on INV-2026-0358", r.says, "$25.00") {
+			t.Errorf("the fee's line does not say %q in\n%q", r.says, got)
+		}
+	}
+	st.Lines[3].Rule = nil
+	if got := saidOn(statementPages(t, st, stamped)); !follows(got, "Nov 28", "Late fee on INV-2026-0358", "$25.00") {
+		t.Errorf("a fee's line without a rule says %q", got)
 	}
 }
 

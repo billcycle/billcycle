@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // Statement is the account of the customer whose address name is slug, from
@@ -40,6 +41,12 @@ import (
 // An invoice is open until it is paid, owing what is left to pay of it. The
 // statement is drawn from the business and the customer as they are now, on
 // the paper and with the stamps Settings › Invoices & quotes gives documents.
+//
+// An invoice raises the balance by what it came to as it was sent, and each
+// late fee standing on it by what the fee added, on the day it was added, as
+// a line of its own under the rule it came by; a fee removed is left out, as
+// it no longer counts. An open invoice tells the notes of its fees, and of
+// the next to come if it stays unpaid (nextFee).
 func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.File, error) {
 	today := s.Today()
 	switch {
@@ -70,19 +77,45 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
 		Today: today, From: from,
 	}
+	ids := make([]uint64, len(sent))
+	for i, inv := range sent {
+		ids[i] = inv.ID
+	}
+	fees, err := feesOfEach(ctx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, inv := range sent {
+		standing := slices.DeleteFunc(slices.Clone(fees[inv.ID]), func(f models.LateFee) bool { return !f.Standing() })
 		if inv.Status == models.InvoiceDue {
-			st.Open = append(st.Open, documents.OpenInvoice{Number: *inv.Number, DueOn: inv.DueOn, Owed: inv.Balance()})
+			o, err := s.openOn(ctx, v, &inv, &c, fees[inv.ID], standing)
+			if err != nil {
+				return nil, err
+			}
+			st.Open = append(st.Open, o)
+		}
+		// A fee is only ever added under the rule the invoice was sent
+		// under, so one that has fees has its rule.
+		for _, f := range standing {
+			if f.AddedOn < from {
+				st.Opening += f.Total
+				continue
+			}
+			st.Lines = append(st.Lines, documents.StatementLine{
+				Day: f.AddedOn, Number: *inv.Number, Amount: f.Total, Fee: true, Rule: inv.SentAs.LateFee,
+			})
 		}
 		if inv.IssuedOn < from {
-			st.Opening += inv.Total
+			st.Opening += inv.Total - inv.AmountFees
 			continue
 		}
 		title, err := s.titleOf(ctx, inv)
 		if err != nil {
 			return nil, err
 		}
-		st.Lines = append(st.Lines, documents.StatementLine{Day: inv.IssuedOn, Number: *inv.Number, Title: title, Amount: inv.Total})
+		st.Lines = append(st.Lines, documents.StatementLine{
+			Day: inv.IssuedOn, Number: *inv.Number, Title: title, Amount: inv.Total - inv.AmountFees,
+		})
 	}
 	var paid []models.Payment
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status IN ?", c.ID, paidIn).
@@ -125,6 +158,25 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	return s.sending.Documents.Statement(st, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps})
 }
 
+// openOn is inv, sent to c and still owed, as a statement's notes tell it:
+// what is owed, the fees standing on it (standing, of fees, all of its
+// fees), and the next to come if it stays unpaid, as the settings v stand,
+// with how often more come and how many at most by its rule.
+func (s *Service) openOn(ctx context.Context, v settings.Values, inv *models.Invoice, c *models.Customer,
+	fees, standing []models.LateFee,
+) (documents.OpenInvoice, error) {
+	o := documents.OpenInvoice{Number: *inv.Number, DueOn: inv.DueOn, Owed: inv.Balance(), Fees: len(standing)}
+	for _, f := range standing {
+		o.FeesTotal, o.FeeOn = o.FeesTotal+f.Total, f.AddedOn
+	}
+	next, err := s.nextFee(ctx, v, inv, c, fees)
+	if err != nil || next == nil {
+		return o, err
+	}
+	o.NextOn, o.Next, o.Every, o.Most = next.On, next.Amount, inv.SentAs.LateFee.Every, inv.SentAs.LateFee.Most
+	return o, nil
+}
+
 // givenBack is money given back from a payment, as a statement lists it: the
 // day it went back, how much, but for the card fee, and the number of the
 // payment it came from.
@@ -142,14 +194,16 @@ var paidIn = []string{
 	models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded, models.PaymentDisputed,
 }
 
-// rank is where a line goes among a day's: the invoices, then the payments,
-// then the refunds.
+// rank is where a line goes among a day's: the invoices, then the late fees,
+// then the payments, then the refunds.
 func rank(l documents.StatementLine) int {
 	switch {
-	case l.Payment:
+	case l.Fee:
 		return 1
-	case l.Refund:
+	case l.Payment:
 		return 2
+	case l.Refund:
+		return 3
 	}
 	return 0
 }

@@ -28,8 +28,9 @@ import (
 // doc-statement prints it, in the parts every document is laid out in (doc):
 // from what they owed when the period began, everything that raised what
 // they owe, by day, with the balance after each, to what they owe today;
-// what they owe by how late it is; and which invoices are late. Payments,
-// which lower it, and late fees, which raise it, join as each is built.
+// what they owe by how late it is; and which invoices are late, with their
+// late fees and when the next comes. Invoices and late fees raise it, and
+// payments lower it.
 
 // Statement is a customer's account as its PDF prints it: who it is from and
 // for, as they are today, in the customer's language and currency; the day
@@ -58,7 +59,10 @@ type Statement struct {
 // with it), and what it paid, below zero; or, when Refund, money given back
 // from a payment, which raised it again: the day it went back, the number
 // of the payment it came from, and how much. A refund is a payment taken
-// back, so it is in the Payments column, below zero there.
+// back, so it is in the Payments column, below zero there. When Fee, it is a
+// late fee, which raised it: the day it was added, the number of the invoice
+// it is on, what it added, and the rule it came by (Rule), which is said
+// under it.
 type StatementLine struct {
 	Day       string
 	Number    string
@@ -68,14 +72,27 @@ type StatementLine struct {
 	Method    string
 	Reference string
 	Refund    bool
+	Fee       bool
+	Rule      *models.SentLateFee
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
-// what is owed on it.
+// what is owed on it. Fees are how many late fees stand on it, FeesTotal
+// what they added and FeeOn the day the last was added. NextOn is the day
+// the next fee is added if it stays unpaid, "" while none is to come, and
+// Next what it adds; Every is how many days come between fees, and Most how
+// many it takes at most, by its rule.
 type OpenInvoice struct {
-	Number string
-	DueOn  string
-	Owed   int64
+	Number    string
+	DueOn     string
+	Owed      int64
+	Fees      int
+	FeesTotal int64
+	FeeOn     string
+	NextOn    string
+	Next      int64
+	Every     int
+	Most      int
 }
 
 // Statement draws st as a PDF, in the customer's language (English when
@@ -245,8 +262,9 @@ func (s *statementSheet) parties() block {
 
 // lines is the statement's table: from the opening balance, each invoice by
 // the day it was issued, with what it was for under it, what it charged, and
-// the balance after it. A payment, which lowers the balance, is said in
-// Payments.
+// the balance after it. A late fee is a line of its own, on the day it was
+// added, with the rule it came by under it. A payment, which lowers the
+// balance, is said in Payments.
 func (s *statementSheet) lines() lineTable {
 	body, sub := s.text(400, sizeText, inkText), s.text(400, sizeNote, inkMuted)
 	amounts := s.figures(400, sizeText, inkText)
@@ -267,6 +285,11 @@ func (s *statementSheet) lines() lineTable {
 			what, title = column{line(s.w.t("statement.payment"), body)}, s.w.method(l.Method, l.Reference)
 		case l.Refund:
 			what = column{line(s.w.t("statement.refund", "number", l.Number), body)}
+		case l.Fee:
+			what = column{line(s.w.t("statement.lateFee", "number", l.Number), body)}
+			if l.Rule != nil {
+				title = s.w.lateFeeRule(*l.Rule, s.currency)
+			}
 		}
 		if title != "" {
 			what = append(what, line(title, sub))
@@ -355,15 +378,11 @@ func lateness(due, today string) int {
 }
 
 // notes are the statement's notes: which invoices are late, and since when,
-// while any are; how to pay by check; and whom to ask.
+// while any are, with their late fees; how to pay by check; and whom to ask.
 func (s *statementSheet) notes() block {
 	var notes []note
 	if late := s.late(); len(late) > 0 {
-		said := make([]string, len(late))
-		for i, o := range late {
-			said[i] = s.w.t("statement.wasDue", "number", o.Number, "date", longDay(o.DueOn))
-		}
-		notes = append(notes, note{s.w.t("statement.overdue"), strings.Join(said, "; ") + "."})
+		notes = append(notes, note{s.w.t("statement.overdue"), s.lateSaid(late)})
 	}
 	if n, ok := s.paying(); ok {
 		notes = append(notes, n)
@@ -372,6 +391,51 @@ func (s *statementSheet) notes() block {
 		notes = append(notes, n)
 	}
 	return s.doc.notes(notes)
+}
+
+// lateSaid is what the note on the late invoices says: which are late, and
+// since when, each a clause of one sentence, "INV-2026-0406 was due December
+// 18, 2026; INV-2026-0435 was due January 2, 2027."; or, when any has late
+// fees to tell, each its own sentences, as drawn: "INV-2026-0358 was due
+// November 14, 2026. A late fee of $25.00 was added on November 28, 2026;
+// another is added every 30 days while it stays unpaid, 3 at most."
+func (s *statementSheet) lateSaid(late []OpenInvoice) string {
+	said := make([]string, len(late))
+	sep := "; "
+	for i, o := range late {
+		said[i] = s.w.t("statement.wasDue", "number", o.Number, "date", longDay(o.DueOn))
+		if fees := s.feesSaid(o); fees != "" {
+			said[i], sep = said[i]+". "+fees, ". "
+		}
+	}
+	return strings.Join(said, sep) + "."
+}
+
+// feesSaid is what the note says of the late fees of o, a late invoice: the
+// fee standing and the day it was added, or what several came to and the
+// day of the last, then how often another is added while one is to come; or,
+// with none standing, the first to come and its day. It is "" for one that
+// has none and takes none.
+func (s *statementSheet) feesSaid(o OpenInvoice) string {
+	var out string
+	switch {
+	case o.Fees == 1:
+		out = s.w.t("statement.feeAdded", "amount", s.amount(o.FeesTotal), "date", longDay(o.FeeOn))
+	case o.Fees > 1:
+		out = s.w.t("statement.feesAdded", "amount", s.amount(o.FeesTotal), "date", longDay(o.FeeOn))
+	case o.NextOn != "":
+		return s.w.t("statement.firstFee", "amount", s.amount(o.Next), "date", longDay(o.NextOn))
+	default:
+		return ""
+	}
+	if o.NextOn == "" {
+		return out
+	}
+	key := "statement.anotherEvery"
+	if o.Every == 1 {
+		key = "statement.anotherDaily"
+	}
+	return out + "; " + s.w.t(key, "n", strconv.Itoa(o.Every), "most", strconv.Itoa(o.Most))
 }
 
 // short is a day as the statement writes the days of its period, as the
