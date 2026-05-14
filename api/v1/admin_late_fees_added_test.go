@@ -170,6 +170,16 @@ func TestLateFeesThroughTheAPI(t *testing.T) {
 	morning(1)
 	morning(0)
 
+	// The Overdue tab's notice says when the first fee comes, as Settings
+	// says it now.
+	notice := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
+	expect(t, notice, http.StatusOK, "")
+	if got := decode[struct {
+		FeesAfter *int `json:"fees_after"`
+	}](t, notice); got.FeesAfter == nil || *got.FeesAfter != 14 {
+		t.Fatalf("overdue: %s", notice.Body)
+	}
+
 	// 1.5% of $2,274.12 is $34.11.
 	fee := lateFeeBody{FeeNo: 1, AddedOn: today, Amount: 3411, Total: 3411}
 	got := read(page, sam)

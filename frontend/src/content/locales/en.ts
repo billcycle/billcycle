@@ -2469,6 +2469,11 @@ export const en = {
       reminders:
         "Reminders go out on their own, {list} day after the due date. | Reminders go out on their own, {list} days after the due date.",
       noReminders: "No reminders go out on their own after the due date.",
+      // The same while late fees are added, with when the first comes: "…; late fees are added after 14 days."
+      remindersFees:
+        "Reminders go out on their own, {list} day after the due date; late fees are added after {after}. | Reminders go out on their own, {list} days after the due date; late fees are added after {after}.",
+      noRemindersFees: "No reminders go out on their own after the due date; late fees are added after {after}.",
+      days: "{n} day | {n} days",
       rules: "Change the rules",
       remindAll: "Remind all now",
     },

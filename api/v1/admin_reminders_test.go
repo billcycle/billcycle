@@ -164,7 +164,7 @@ func TestRemindingEveryOverdueThroughTheAPI(t *testing.T) {
 
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[3,7,14]}` {
+	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[3,7,14],"fees_after":null}` {
 		t.Fatalf("overdue: %s", got)
 	}
 
@@ -189,7 +189,7 @@ func TestRemindingEveryOverdueThroughTheAPI(t *testing.T) {
 		body: map[string]any{"remind_after": ""}}), http.StatusOK, "")
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[]}` {
+	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[],"fees_after":null}` {
 		t.Fatalf("overdue with no reminders after: %s", got)
 	}
 }
