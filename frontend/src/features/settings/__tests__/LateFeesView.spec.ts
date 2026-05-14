@@ -171,7 +171,7 @@ describe("Settings › Late fees", () => {
     );
     expect(w.findAll("section.card h2").map((h) => h.text())).toEqual(["Reminders", "Late fees"]);
     expect(w.findAll("section.card .bc-sec-head p").map((p) => p.text())).toEqual([
-      "Emails that ask for payment, before and after the due date.",
+      "Emails that ask for payment, before and after the due date. Each says how to pay, and when a late fee would be added.",
       "An amount added to an invoice that stays unpaid.",
     ]);
     // Off, as first start leaves it, the Late fees section is its switch alone.

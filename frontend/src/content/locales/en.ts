@@ -4798,7 +4798,8 @@ export const en = {
   lateFees: {
     sub: "Reminders before and after the due date, and the fee added when an invoice stays unpaid.",
     reminders: "Reminders",
-    remindersSub: "Emails that ask for payment, before and after the due date.",
+    remindersSub:
+      "Emails that ask for payment, before and after the due date. Each says how to pay, and when a late fee would be added.",
     before: "Before the due date",
     beforeSwitch: "Remind before it is due",
     howLong: "How long before",

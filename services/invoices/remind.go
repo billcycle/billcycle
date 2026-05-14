@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/mail"
 	"strconv"
 	"time"
@@ -366,7 +367,9 @@ func (s *Service) recordReminder(ctx context.Context, tx *gorm.DB, by audit.Acto
 // queueReminder queues r's email of inv, sent to c, to each address the
 // invoice goes to, each with a fresh link, through tx. Before the due date
 // it is the reminder, which carries nothing; after, the overdue email, which
-// carries the PDF when Settings › Invoices & quotes says invoices do. Each is
+// carries the PDF when Settings › Invoices & quotes says invoices do. Each
+// says the late fees standing on it and the one it takes next, if any
+// (lateFeeParams). Each is
 // keyed by what key makes of the address's place among those the invoice goes
 // to and its link: the worker keys them by the invoice, the day and the
 // place, so that each is queued once that day; one sent by hand, by its link,
@@ -379,9 +382,14 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 	if r.step == StepAfter {
 		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
 	}
-	_, err := s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
+	fees, err := s.lateFeeParams(ctx, tx, v, inv, &c)
+	if err != nil {
+		return err
+	}
+	_, err = s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
 		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
 		reminderParams(params, *inv, r)
+		maps.Copy(params, fees)
 		return mailer.Message{
 			Template: template, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
 			Document:  &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},

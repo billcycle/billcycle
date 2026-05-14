@@ -16,7 +16,7 @@ Balance: {{.Params.amount}}
 
 {{with index .Params "paying"}}{{template "ways" .}}
 
-{{end}}Paid already? Thank you; it can take a moment to show.
+{{end}}{{with index .Params "next_long"}}If it is still unpaid on {{.}}, a late fee of {{$.Params.next_fee}} is added. {{end}}Paid already? Thank you; it can take a moment to show.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

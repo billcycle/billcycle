@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -231,7 +232,8 @@ func (s *Service) ComingReminder(ctx context.Context, number, day string, within
 }
 
 // comingEmail is the email of c's step to l's invoice, as queueReminder would
-// queue it to the first address the invoice goes to.
+// queue it to the first address the invoice goes to, with what it would say
+// of its late fees now.
 func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEmail, error) {
 	v := s.settings.Current()
 	inv, cust := l.Invoice, l.Customer
@@ -241,6 +243,11 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 	}
 	params := s.emailParams(inv, cust, v.General.DateFormat, "")
 	reminderParams(params, inv, reminder{step: c.Step, days: c.Days, dueOn: c.DueOn})
+	fees, err := s.lateFeeParams(ctx, s.db, v, &inv, &cust)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	maps.Copy(params, fees)
 	out := ComingEmail{
 		Message: mailer.Message{
 			Template: template, Language: cust.Language, To: addressed(inv.SendTo[0], cust), Params: params,
