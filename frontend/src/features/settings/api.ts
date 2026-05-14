@@ -57,6 +57,30 @@ export interface Settings {
   // The last time staff turned a customer's autopay on with a support code, which Autopay & retries says under its
   // switch; null before the first.
   last_code: LastCode | null;
+  // The late fees added this year, and the invoice Late fees works its rule out on.
+  late_fee_figures: LateFeeFigures;
+}
+
+// LateFeeFigures are what Settings › Late fees says of the fees added (lateFeeFiguresResponse): how many this year,
+// and what they come to in each currency, the business's first, in its minor units; and the invoice it works the rule
+// out on, null when there is none.
+export interface LateFeeFigures {
+  count: number;
+  totals: { currency: string; total: number }[];
+  example: LateFeeExample | null;
+}
+
+// LateFeeExample is the invoice Settings › Late fees works its rule out on (lateFeeExampleResponse): base is what a fee
+// is a percent of, in minor units of its currency, and due_on the day it was due. fee is the latest fee standing on it,
+// with the day it was added and the percent and smallest fee it was worked out by; null for an invoice no fee was added
+// to, of which the page says what one would be.
+export interface LateFeeExample {
+  number: string;
+  customer: { slug: string; name: string };
+  currency: string;
+  due_on: string;
+  base: number;
+  fee: { added_on: string; percent: number; smallest: number } | null;
 }
 
 // LastCode is a customer's autopay turned on with a support code (lastCodeResponse): who took the code, for which
@@ -105,16 +129,17 @@ export interface InUse {
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
-// changed, and every setting as it now stands (savedResponse). How the sections stand, who each setting reaches and the
-// cards that expire are null when they could not be read after the save, which stands all the same: the page keeps
-// those it had.
+// changed, and every setting as it now stands (savedResponse). How the sections stand, who each setting reaches, the
+// cards that expire and the late fees' figures are null when they could not be read after the save, which stands all
+// the same: the page keeps those it had.
 export interface Saved {
   changed: string[];
   cleared: string[];
-  settings: Omit<Settings, "health" | "in_use" | "expiring"> & {
+  settings: Omit<Settings, "health" | "in_use" | "expiring" | "late_fee_figures"> & {
     health: Settings["health"] | null;
     in_use: InUse | null;
     expiring: ExpiringCard[] | null;
+    late_fee_figures: LateFeeFigures | null;
   };
 }
 

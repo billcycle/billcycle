@@ -12,6 +12,7 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
+import { calendarDay } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
 // Settings › Late fees: what happens to an invoice that is not paid on time. Reminders ask for payment, before an
@@ -38,6 +39,12 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // The drawing's On the invoice is left out: a fee is a line of the overdue invoice, and the other choice, an invoice of
 // its own, is not built.
+//
+// Worked example works the rule out on an invoice, as the server picks it: the one the latest fee standing was added
+// to, saying what came of it, while the form holds the rule it was worked out by; else, as the rule is typed, or for an
+// invoice no fee was added to yet, what the rule above would add. It follows the form as it is typed, and is left out
+// while a figure it needs does not read as one, or there is no invoice to work it out on. This year counts the fees
+// added this year that stand on invoices not voided, and what they come to in each currency, before any tax on them.
 const BEFORE = ["remind_before", "remind_before_days"];
 const SKIP = ["skip_autopay", "skip_clearing"];
 const HOW_MUCH = ["fee_percent", "fee_least"];
@@ -246,6 +253,55 @@ const howMuchRow = computed(() => rowOf(HOW_MUCH, howMuchSaid));
 const whenRow = computed(() => rowOf(WHEN, whenSaid));
 const tellRow = computed(() => rowOf(["tell_customer"], (v) => onOff(v("tell_customer"))));
 const resetAll = (names: string[]): void => names.forEach((n) => form.reset(n));
+
+// ---- what the fees come to
+const figures = form.lateFeeFigures;
+// The worked example, in words, with the invoice it is worked out on; null when there is nothing to say.
+const example = computed(() => {
+  const e = figures.value?.example;
+  const pct = values.fee_percent;
+  const least = values.fee_least;
+  const after = values.fee_after;
+  if (!e || typeof pct !== "number" || typeof least !== "number" || typeof after !== "number") {
+    return null;
+  }
+  const amount = (minor: number): string => money(minor, e.currency, locale.value);
+  const asAdded =
+    e.fee !== null &&
+    !["fee_percent", "fee_least", "fee_after"].some((n) => form.isDirty(n)) &&
+    e.fee.percent === pct &&
+    e.fee.smallest === least;
+  // A fee is the percent of the base, rounded half up to the currency's smallest unit as the server works it out, in
+  // thousandths of a percent, and never less than the smallest fee.
+  const byRate = Math.floor((e.base * Math.round(pct * 1000) + 50_000) / 100_000);
+  const fee = Math.max(byRate, least);
+  const kind = pct === 0 ? "Fixed" : byRate < least ? "Least" : "";
+  const said = {
+    base: amount(e.base),
+    day: calendarDay(e.due_on),
+    percent: percentSaid(pct),
+    byRate: amount(byRate),
+    least: amount(least),
+    fee: amount(fee),
+    added: e.fee ? calendarDay(e.fee.added_on) : "",
+    after: t("lateFeeRule.days", { n: after }, after),
+  };
+  return {
+    number: e.number,
+    customer: e.customer,
+    words: t(`lateFees.example${asAdded ? "Added" : "Would"}${kind}`, said),
+  };
+});
+// This year's fees in words: "1 late fee, $25.00", what they come to said in each currency they were added in.
+const yearSaid = computed(() => {
+  const f = figures.value;
+  const n = f?.count ?? 0;
+  return t(
+    "lateFees.yearSaid",
+    { n, amounts: list((f?.totals ?? []).map((x) => money(x.total, x.currency, locale.value))) },
+    n,
+  );
+});
 
 // What the bar counts is rows, as the person changed them: the settings of a row of more than one are one change.
 const groups = [BEFORE, SKIP, HOW_MUCH, WHEN];
@@ -480,6 +536,26 @@ async function submit(): Promise<void> {
                 </div>
               </div>
             </SettingRow>
+            <SettingRow v-if="example" :title="t('lateFees.example')">
+              <template #help>
+                <I18nT keypath="lateFees.exampleOf" scope="global">
+                  <template #number>
+                    <RouterLink
+                      v-if="session.can('customers.read')"
+                      class="fw-semibold"
+                      :to="{ name: 'admin-invoice', params: { number: example.number } }"
+                      >{{ example.number }}</RouterLink
+                    >
+                    <span v-else class="fw-semibold">{{ example.number }}</span>
+                  </template>
+                  <template #customer>{{ example.customer.name }}</template>
+                </I18nT>
+              </template>
+              <p class="small mb-0">{{ example.words }}</p>
+              <template #source>
+                <span>{{ t("lateFees.exampleSource") }}</span>
+              </template>
+            </SettingRow>
             <SettingRow
               v-slot="c"
               v-bind="tellRow"
@@ -498,6 +574,19 @@ async function submit(): Promise<void> {
                 />
                 <label class="form-check-label" :for="ids.tell">{{ t("lateFees.tellSwitch") }}</label>
               </div>
+            </SettingRow>
+            <SettingRow v-if="figures" :title="t('lateFees.year')">
+              <span class="fw-semibold">{{ yearSaid }}</span>
+              ·
+              <RouterLink
+                v-if="session.can('customers.read')"
+                :to="{ name: 'admin-invoices', query: { status: 'overdue' } }"
+                >{{ t("lateFees.overdue") }}</RouterLink
+              >
+              <template v-else>{{ t("lateFees.overdue") }}</template>
+              <template #source>
+                <span>{{ t("lateFees.yearSource") }}</span>
+              </template>
             </SettingRow>
             <div class="bc-set-pad py-3 border-top">
               <div class="alert alert-warning d-flex gap-2 align-items-start mb-0" role="note">

@@ -4855,6 +4855,25 @@ export const en = {
     tell: "Tell the customer",
     tellHelp: "Emails them the fee and the new balance.",
     tellSwitch: "Email the customer",
+    // The worked example, of the invoice the rule is worked out on ("INV-2026-0358, Copperline Logistics."): what came
+    // of the fee added to it, or what the rule as typed would add; each with the smallest fee, when the percent comes
+    // to less, and for a fixed fee, of no percent.
+    example: "Worked example",
+    exampleOf: "{number}, {customer}.",
+    exampleSource: "Worked out from the rule above",
+    exampleAdded: "{base} was due {day}. {percent} of it is {byRate}, so {fee} was added on {added}.",
+    exampleAddedLeast:
+      "{base} was due {day}. {percent} of it is {byRate}, less than {least}, so {fee} was added on {added}.",
+    exampleAddedFixed: "{base} was due {day}, so {fee} was added on {added}.",
+    exampleWould: "{percent} of {base} is {byRate}, so {fee} would be added {after} after the due date.",
+    exampleWouldLeast:
+      "{percent} of {base} is {byRate}, less than {least}, so {fee} would be added {after} after the due date.",
+    exampleWouldFixed: "{fee} would be added {after} after the due date.",
+    // This year's fees: "1 late fee, $25.00", what they come to in each currency.
+    year: "This year",
+    yearSaid: "No late fees | 1 late fee, {amounts} | {n} late fees, {amounts}",
+    yearSource: "Added up from the invoices",
+    overdue: "Overdue invoices",
     on: "on",
     off: "off",
     warning:

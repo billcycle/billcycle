@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Setting, Settings, Value } from "@/features/settings/api";
+import type { LateFeeFigures, Setting, Settings, Value } from "@/features/settings/api";
 import LateFeesView from "@/features/settings/LateFeesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -46,11 +46,26 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
   ...more,
 });
 
+// drawn are the late fees the drawing counts this year: one, of $25.00, added on Nov 28 to Copperline Logistics'
+// INV-2026-0358, $1,450.00 due Nov 14, 1.5% of which is less than the smallest fee.
+const drawn: LateFeeFigures = {
+  count: 1,
+  totals: [{ currency: "USD", total: 2500 }],
+  example: {
+    number: "INV-2026-0358",
+    customer: { slug: "copperline-logistics", name: "Copperline Logistics" },
+    currency: "USD",
+    due_on: "2026-11-14",
+    base: 145_000,
+    fee: { added_on: "2026-11-28", percent: 1.5, smallest: 2500 },
+  },
+};
+
 // settings are Settings › Late fees as first start leaves them: a reminder 3 days before the due date, and 3, 7 and
 // 14 days after it, none while autopay is collecting an invoice or a bank payment towards it is clearing; late fees
 // off, and when they are on, 1.5% of what is overdue, at least $25.00, from 14 days after the due date, every 30 days,
-// 3 at most, each emailed to the customer.
-function settings(change: Record<string, Partial<Setting>> = {}): Settings {
+// 3 at most, each emailed to the customer; with the fees added this year, as the drawing has them unless figures says.
+function settings(change: Record<string, Partial<Setting>> = {}, figures: LateFeeFigures = drawn): Settings {
   const lateFees = [
     setting("remind_before", true),
     setting("remind_before_days", 3, { choices: ["1", "3", "7"] }),
@@ -73,6 +88,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    late_fee_figures: figures,
     last_code: null,
   };
 }
@@ -108,6 +124,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/server", name: "admin-settings-server", component: Blank },
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/invoices", name: "admin-invoices", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
   await router.push("/settings/late-fees");
@@ -233,7 +250,9 @@ describe("Settings › Late fees", () => {
       "Add late fees",
       "How much",
       "When",
+      "Worked example",
       "Tell the customer",
+      "This year",
     ]);
     expect(row(w, "Add late fees").find("p").exists()).toBe(false);
     expect(source(w, "Add late fees")).toBe("Changed by Alex Rivera, Nov 2 · default off Reset");
@@ -259,10 +278,25 @@ describe("Settings › Late fees", () => {
     ).toEqual(["after", "days", "every", "days", "at most", "times"]);
     expect(source(w, "When")).toBe("Default: after 14 days, every 30, 3 times at most");
 
+    expect(help(w, "Worked example")).toBe("INV-2026-0358, Copperline Logistics.");
+    expect(row(w, "Worked example").get("h3 + p a").attributes("href")).toBe("/invoices/INV-2026-0358");
+    expect(row(w, "Worked example").get("p.small").text()).toBe(
+      "$1,450.00 was due Nov 14. 1.5% of it is $21.75, less than $25.00, so $25.00 was added on Nov 28.",
+    );
+    expect(source(w, "Worked example")).toBe("Worked out from the rule above");
+
     expect(help(w, "Tell the customer")).toBe("Emails them the fee and the new balance.");
     expect(row(w, "Tell the customer").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(true);
     expect(row(w, "Tell the customer").get("label").text()).toBe("Email the customer");
     expect(source(w, "Tell the customer")).toBe("Default: on");
+
+    expect(row(w, "This year").find("h3 + p").exists()).toBe(false);
+    expect(
+      row(w, "This year").get(".src").element.previousElementSibling!.textContent!.replace(/\s+/g, " ").trim(),
+    ).toBe("1 late fee, $25.00 · Overdue invoices");
+    expect(row(w, "This year").get(".fw-semibold").text()).toBe("1 late fee, $25.00");
+    expect(row(w, "This year").get("a").attributes("href")).toBe("/invoices?status=overdue");
+    expect(source(w, "This year")).toBe("Added up from the invoices");
 
     const warning = w.get(".alert-warning");
     expect(warning.text()).toBe(
@@ -325,6 +359,104 @@ describe("Settings › Late fees", () => {
     );
     expect(box(w, "Most fees on one invoice").classes()).toContain("is-invalid");
     expect(box(w, "Days after the due date").classes()).not.toContain("is-invalid");
+  });
+
+  it("works the rule out on the invoice as it is typed, as the drawing's unsaved changes do", async () => {
+    const w = await open({ "GET /admin/settings": settings(on) });
+    const worked = () => row(w, "Worked example").get("p.small").text();
+    await box(w, "Percent of the overdue balance").setValue("2");
+    expect(worked()).toBe("2% of $1,450.00 is $29.00, so $29.00 would be added 14 days after the due date.");
+    await box(w, "Percent of the overdue balance").setValue("1.5");
+    expect(worked()).toBe(
+      "$1,450.00 was due Nov 14. 1.5% of it is $21.75, less than $25.00, so $25.00 was added on Nov 28.",
+    );
+    await box(w, "Days after the due date").setValue("1");
+    expect(worked()).toBe(
+      "1.5% of $1,450.00 is $21.75, less than $25.00, so $25.00 would be added 1 day after the due date.",
+    );
+    // Rounded half up, as the server works it out: 1.25% of $1,450.00 is $18.125.
+    await box(w, "Smallest late fee").setValue("0");
+    await box(w, "Percent of the overdue balance").setValue("1.25");
+    expect(worked()).toBe("1.25% of $1,450.00 is $18.13, so $18.13 would be added 1 day after the due date.");
+    await box(w, "Percent of the overdue balance").setValue("0");
+    await box(w, "Smallest late fee").setValue("40");
+    expect(worked()).toBe("$40.00 would be added 1 day after the due date.");
+    // A figure it needs that does not read leaves it out until it does.
+    await box(w, "Days after the due date").setValue("soon");
+    expect(titles(w)).not.toContain("Worked example");
+    await box(w, "Days after the due date").setValue("14");
+    expect(titles(w)).toContain("Worked example");
+  });
+
+  it.each<[string, Record<string, Partial<Setting>>, LateFeeFigures["example"], string]>([
+    [
+      "what a fee over the smallest came to",
+      { fee_percent: { value: 2 } },
+      { ...drawn.example!, fee: { added_on: "2026-11-28", percent: 2, smallest: 2500 } },
+      "$1,450.00 was due Nov 14. 2% of it is $29.00, so $29.00 was added on Nov 28.",
+    ],
+    [
+      "what a fixed fee came to",
+      { fee_percent: { value: 0 } },
+      { ...drawn.example!, fee: { added_on: "2026-11-28", percent: 0, smallest: 2500 } },
+      "$1,450.00 was due Nov 14, so $25.00 was added on Nov 28.",
+    ],
+    [
+      "what the rule would add to a fee added by another",
+      { fee_percent: { value: 2 } },
+      drawn.example,
+      "2% of $1,450.00 is $29.00, so $29.00 would be added 14 days after the due date.",
+    ],
+    [
+      "what the rule would add to an invoice with none yet",
+      {},
+      { ...drawn.example!, fee: null },
+      "1.5% of $1,450.00 is $21.75, less than $25.00, so $25.00 would be added 14 days after the due date.",
+    ],
+  ])("says %s", async (_, change, example, said) => {
+    const w = await open({ "GET /admin/settings": settings({ ...on, ...change }, { ...drawn, example }) });
+    expect(row(w, "Worked example").get("p.small").text()).toBe(said);
+  });
+
+  it("counts no fees, or fees in several currencies, and works the rule out on no invoice when there is none", async () => {
+    let w = await open({
+      "GET /admin/settings": settings(on, { count: 0, totals: [], example: null }),
+    });
+    expect(titles(w)).not.toContain("Worked example");
+    expect(row(w, "This year").get(".fw-semibold").text()).toBe("No late fees");
+    w.unmount();
+
+    w = await open({
+      "GET /admin/settings": settings(on, {
+        ...drawn,
+        count: 3,
+        totals: [
+          { currency: "USD", total: 5000 },
+          { currency: "EUR", total: 2500 },
+        ],
+      }),
+    });
+    expect(row(w, "This year").get(".fw-semibold").text()).toBe("3 late fees, $50.00 and €25.00");
+  });
+
+  it("keeps the figures it had when a save could not read them again", async () => {
+    const w = await open({
+      "GET /admin/settings": settings(on),
+      [SAVE]: () =>
+        json({
+          changed: ["tell_customer"],
+          cleared: [],
+          settings: {
+            ...settings({ ...on, tell_customer: { value: false, changed: now } }),
+            late_fee_figures: null,
+          },
+        }),
+    });
+    await row(w, "Tell the customer").get("input[role=switch]").setValue(false);
+    await save(w);
+    expect(toasts()).toEqual(["Saved."]);
+    expect(row(w, "This year").get(".fw-semibold").text()).toBe("1 late fee, $25.00");
+    expect(titles(w)).toContain("Worked example");
   });
 
   it("shows the rule as late fees are turned on, and says a refusal of a row it hides above the bar", async () => {
@@ -499,6 +631,13 @@ describe("Settings › Late fees", () => {
     const fees = await open({ "GET /admin/settings": settings(on) }, viewer);
     expect(titles(fees)).toContain("When");
     expect(fees.get(".alert-warning a").attributes("href")).toBe("/settings/invoicing");
+    // The invoice the rule is worked out on, and the overdue invoices, are named without links.
+    expect(help(fees, "Worked example")).toBe("INV-2026-0358, Copperline Logistics.");
+    expect(row(fees, "Worked example").findAll("a")).toHaveLength(0);
+    expect(row(fees, "This year").findAll("a")).toHaveLength(0);
+    expect(
+      row(fees, "This year").get(".src").element.previousElementSibling!.textContent!.replace(/\s+/g, " ").trim(),
+    ).toBe("1 late fee, $25.00 · Overdue invoices");
   });
 });
 
