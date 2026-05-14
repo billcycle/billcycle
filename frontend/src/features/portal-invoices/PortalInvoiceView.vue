@@ -15,8 +15,9 @@ import { stamped } from "@/features/invoices/paid";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
 import { receiptPDF } from "@/features/portal-payments/api";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
-import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear } from "@/utils/dates";
+import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear, monthDay } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
 import { every } from "@/utils/ways";
 
@@ -53,13 +54,17 @@ import { every } from "@/utils/ways";
 // One made by hand, and not put on autopay, says under the box while it is owed and the customer's autopay is on that
 // autopay pays their subscription invoices only, so this one waits for them, as the drawing's due invoice does.
 //
-// What waits on later work is left out: the late fee's lines and the next one's warning. An invoice the customer does
-// not have (a void one is no longer theirs to see) is the not-found page, at the address asked for.
+// With late fees standing and nothing paid yet, the box says, as the drawing's overdue invoice does, what the invoice
+// came to, each fee with the day it was added, and the balance due, in place of what paying costs each way. While it is
+// overdue, a line under the box warns of the fee it takes next if it stays unpaid, and the day, with the business's
+// phone for questions while it has one: "another" once a fee stands. An invoice the customer does not have (a void one
+// is no longer theirs to see) is the not-found page, at the address asked for.
 const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
 const router = useRouter();
 const account = usePortalAccountStore();
+const business = useBusinessStore();
 const words = useInvoiceWords();
 
 const number = computed(() => String(route.params.number ?? ""));
@@ -153,10 +158,26 @@ const ways = computed((): [string, string][] => {
   return out;
 });
 
+// The box's lines with late fees standing and nothing paid: what the invoice came to as it was sent, each fee by the day
+// it was added, and, set in bold, the balance due.
+const feeLines = computed((): Fact[] => {
+  const i = inv.value!;
+  const fees = i.late_fees.reduce((sum, f) => sum + f.total, 0);
+  return [
+    [t("portalInvoice.invoice"), amount(i.total - fees, i.currency)],
+    ...i.late_fees.map((f): Fact => [
+      t("portalInvoice.lateFee", { day: monthDay(f.added_on) }),
+      amount(f.total, i.currency),
+    ]),
+    [t("portalInvoice.balanceDue"), amount(i.balance, i.currency), true],
+  ];
+});
+
 // What the box lists beside the figure: how the one payment that paid it came, and its receipt, with the card fee and
 // what was charged in all for a card's; or each payment so far, by its day and how, with how much of it went here; or,
-// with nothing paid yet, what paying comes to by each way.
-const facts = computed((): [string, string][] => {
+// with nothing paid yet, the late fees standing, or else what paying comes to by each way. A line set in bold says so.
+type Fact = [string, string, boolean?];
+const facts = computed((): Fact[] => {
   const i = inv.value!;
   const one = single.value;
   if (one?.credit) {
@@ -180,7 +201,7 @@ const facts = computed((): [string, string][] => {
     ];
   }
   if (i.payments.length === 0) {
-    return ways.value;
+    return i.late_fees.length > 0 ? feeLines.value : ways.value;
   }
   return i.payments.map((p) => [
     p.credit
@@ -207,6 +228,17 @@ const least = computed(() =>
     ? t("portalInvoice.partLeast", { amount: amount(offer.value.least, inv.value!.currency) })
     : "",
 );
+// The line warning of the next late fee while the invoice is overdue, and whom to ask, when the business has a phone.
+const nextFee = computed(() => {
+  const i = inv.value;
+  if (!i?.next_fee || !late.value) {
+    return "";
+  }
+  const said = { day: longDay(i.next_fee.on), amount: amount(i.next_fee.amount, i.currency) };
+  const warning = i.late_fees.length > 0 ? t("portalInvoice.nextFee", said) : t("portalInvoice.firstFee", said);
+  const phone = business.facts?.phone;
+  return phone ? `${warning} ${t("portalInvoice.feeQuestions", { phone })}` : warning;
+});
 // waits is whether to say that autopay leaves this one for the customer to pay: it is owed, it is not one autopay is
 // for, and their autopay is on with a card or bank account.
 const waits = computed(() => {
@@ -329,8 +361,14 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </p>
             </div>
             <div v-if="facts.length > 0" class="col-md-5 order-2 order-md-1">
-              <div v-for="[what, value] in facts" :key="what" class="bc-row-line">
-                <span class="text-body-secondary">{{ what }}</span><span class="text-end">{{ value }}</span>
+              <div v-for="[what, value, bold] in facts" :key="what" class="bc-row-line">
+                <span class="text-body-secondary"
+                  ><b v-if="bold">{{ what }}</b
+                  ><template v-else>{{ what }}</template></span
+                ><span class="text-end"
+                  ><b v-if="bold">{{ value }}</b
+                  ><template v-else>{{ value }}</template></span
+                >
               </div>
             </div>
             <div class="col-md-3 ms-auto order-1 order-md-2">
@@ -357,7 +395,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
-          <template v-if="clearing || least || autopaid || waits">
+          <template v-if="clearing || least || autopaid || waits || nextFee">
             <hr class="my-3" />
             <p v-if="autopaid" class="small text-body-secondary mb-0" data-test="autopaid">
               <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid + " "
@@ -371,6 +409,14 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
             </p>
             <p v-if="waits" class="small text-body-secondary mb-0" :class="{ 'mt-1': clearing || least }">
               <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ t("portalInvoice.autopayOnly") }}
+            </p>
+            <p
+              v-if="nextFee"
+              class="small text-body-secondary mb-0"
+              :class="{ 'mt-1': clearing || least || waits }"
+              data-test="next-fee"
+            >
+              <i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>{{ nextFee }}
             </p>
           </template>
         </div>

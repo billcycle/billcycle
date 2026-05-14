@@ -65,6 +65,10 @@ export const en = {
     nothingOwed: "Nothing owed",
     due: "Due {date}",
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
+    // After it, with a late fee standing: "A late fee of $25.00 was added on Nov 28."; with several, what they come to
+    // and the day of the last.
+    feeAdded: "A late fee of {amount} was added on {day}.",
+    feesAdded: "Late fees of {amount} were added, the last on {day}.",
     voided: "This invoice was voided, so nothing is owed on it.",
     // Paid in full: stamped, thanked, with what it came to and the day it was paid: "$2,337.30, paid in full on
     // December 6, 2026."
@@ -1195,6 +1199,15 @@ export const en = {
     overdue: "Overdue",
     // Once payments have paid some of it, what is left; and once paid in full, what it came to, over the day it was paid.
     balanceDue: "Balance due",
+    // Beside the figure while late fees stand and nothing is paid: "Invoice … $1,450.00", "Late fee, added Nov 28 …
+    // $25.00", then the balance due.
+    invoice: "Invoice",
+    lateFee: "Late fee, added {day}",
+    // Under the box while it is overdue: "If it is still unpaid on December 28, 2026, another late fee of $25.00 is
+    // added. Questions about it? Call (802) 555-0142." Before any fee, the first: "… a late fee of $25.00 is added."
+    nextFee: "If it is still unpaid on {day}, another late fee of {amount} is added.",
+    firstFee: "If it is still unpaid on {day}, a late fee of {amount} is added.",
+    feeQuestions: "Questions about it? Call {phone}.",
     paid: "Paid",
     // Under what is left: "$147.50 of $295.00 paid · was due November 16, 2026", with a bar of what is paid.
     partDue: "{paid} of {total} paid · due {day}",

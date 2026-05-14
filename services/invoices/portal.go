@@ -41,6 +41,9 @@ type PortalInvoice struct {
 	// says under autopay's payment; one whose receipt went nowhere is not
 	// among them.
 	ReceiptTo map[uint64][]string
+	// NextFee is the late fee it takes next if it stays unpaid, which the
+	// page warns of while it is overdue; nil when none is to come.
+	NextFee *NextFee
 }
 
 // PortalInvoice is the invoice numbered number as the portal shows it to
@@ -77,12 +80,20 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 	if err != nil {
 		return nil, err
 	}
-	fees, err := standingFees(ctx, s.db, inv.ID)
+	fees, err := feesOf(ctx, s.db, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	next, err := s.nextFee(ctx, s.settings.Current(), &inv, &c, fees)
 	if err != nil {
 		return nil, err
 	}
 	return &PortalInvoice{
-		Opened: Opened{Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid, Fees: fees}, SentOn: sent, ReceiptTo: to,
+		Opened: Opened{
+			Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid,
+			Fees: slices.DeleteFunc(fees, func(f models.LateFee) bool { return !f.Standing() }),
+		},
+		SentOn: sent, ReceiptTo: to, NextFee: next,
 	}, nil
 }
 

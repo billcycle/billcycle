@@ -22,7 +22,7 @@ import {
 } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { daysApart, localDay, longDay, weekdayAndDay } from "@/utils/dates";
+import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
@@ -48,6 +48,9 @@ import { feeTerms } from "@/utils/fees";
 // copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead, to see every invoice
 // they have. A link that opens nothing is the not-found page, at the address asked for. The drawing's Pay joins with
 // payments.
+//
+// An overdue invoice with a late fee standing says, after how late it is, as drawn, the fee and the day it was added;
+// with several, what they come to and the day the last was.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -135,7 +138,19 @@ const line = computed(() => {
     return t("links.voided");
   }
   const date = longDay(o.due_on);
-  return late.value ? t("links.wasDue", { date, n: late.value }, late.value) : t("links.due", { date });
+  if (!late.value) {
+    return t("links.due", { date });
+  }
+  const was = t("links.wasDue", { date, n: late.value }, late.value);
+  const fees = o.late_fees;
+  if (fees.length === 0) {
+    return was;
+  }
+  const said = {
+    amount: amount(fees.reduce((sum, f) => sum + f.total, 0)),
+    day: monthDay(fees[fees.length - 1]!.added_on),
+  };
+  return `${was} ${fees.length === 1 ? t("links.feeAdded", said) : t("links.feesAdded", said)}`;
 });
 
 // Once paid on the page, the invoice is read again, for what it owes now and how it was paid.

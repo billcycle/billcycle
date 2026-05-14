@@ -8,8 +8,10 @@ import { offered, owing } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import type { LateFee } from "@/features/invoices/api";
 import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type AutopayGlance, type PayOffer } from "@/stores/portalAccount";
 import { useTitleStore } from "@/stores/title";
 
@@ -38,8 +40,22 @@ const website = (more: Partial<PortalInvoice> = {}): PortalInvoice => ({
   subscription: null,
   run_on: "",
   for_autopay: false,
+  next_fee: null,
   ...more,
 });
+
+// lateFee is a late fee of $25.00 standing on the invoice, numbered n and added on day.
+const lateFee = (n: number, day: string): LateFee => ({ fee_no: n, added_on: day, amount: 2500, tax: 0, total: 2500 });
+// feeing is the invoice overdue since Nov 14 with the fees given standing on it, and the next to come on Dec 28.
+const feeing = (...fees: LateFee[]) =>
+  website({
+    status: "overdue",
+    due_on: "2026-11-14",
+    total: 103869 + 2500 * fees.length,
+    balance: 103869 + 2500 * fees.length,
+    late_fees: fees,
+    next_fee: { on: "2026-12-28", amount: 2500 },
+  });
 
 // paidBy is a payment towards the invoice, numbered n, received on day, by method, of which amount went to it.
 const paidBy = (n: number, day: string, method: string, reference: string, amount: number): PaidToward => ({
@@ -195,6 +211,57 @@ describe("an invoice in the portal", () => {
   it("says a day late in the singular", async () => {
     await open({ [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-12-07" }) });
     expect(box().get("p").text()).toBe("Was due December 7, 2026, 1 day ago");
+  });
+
+  it("says each late fee standing and the balance due beside the figure, and when the next comes, as drawn", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "(802) 555-0142",
+      version: "",
+    };
+    await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-11-28")) }, undefined, undefined, payable());
+    expect(box().get(".bc-figure-plain").text()).toBe("$1,063.69");
+    expect(facts()).toEqual([
+      ["Invoice", "$1,038.69"],
+      ["Late fee, added Nov 28", "$25.00"],
+      ["Balance due", "$1,063.69"],
+    ]);
+    expect(
+      box()
+        .findAll(".bc-row-line")
+        .map((l) => l.findAll("b").length),
+    ).toEqual([0, 0, 2]);
+    expect(box().get("[data-test=next-fee]").text()).toBe(
+      "If it is still unpaid on December 28, 2026, another late fee of $25.00 is added. Questions about it? Call " +
+        "(802) 555-0142.",
+    );
+    expect(box().get("[data-test=next-fee] i").classes()).toContain("bi-exclamation-circle");
+  });
+
+  it("lists each fee of several, and warns of the first while none stands, without a phone the business has not given", async () => {
+    await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-10-29"), lateFee(2, "2026-11-28")) });
+    expect(facts()).toEqual([
+      ["Invoice", "$1,038.69"],
+      ["Late fee, added Oct 29", "$25.00"],
+      ["Late fee, added Nov 28", "$25.00"],
+      ["Balance due", "$1,088.69"],
+    ]);
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: feeing() });
+    expect(box().find(".col-md-5").exists()).toBe(false);
+    expect(box().get("[data-test=next-fee]").text()).toBe(
+      "If it is still unpaid on December 28, 2026, a late fee of $25.00 is added.",
+    );
+  });
+
+  it("says nothing of a late fee to come before the invoice is overdue, or when none is", async () => {
+    await open({ [`GET ${INVOICE}`]: website({ next_fee: { on: "2027-01-05", amount: 2500 } }) });
+    expect(box().find("[data-test=next-fee]").exists()).toBe(false);
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-11-19" }) });
+    expect(box().find("[data-test=next-fee]").exists()).toBe(false);
+    expect(box().find("hr").exists()).toBe(false);
   });
 
   it("says what is left of a part-paid invoice, with a bar of what is paid, badged Part paid beside where it stands", async () => {

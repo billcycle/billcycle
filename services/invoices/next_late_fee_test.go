@@ -146,9 +146,9 @@ func TestAnOverdueEmailSaysEachFeeStanding(t *testing.T) {
 	}
 }
 
-// What a reminder and Coming up's copy of one say of the late fees fails,
-// saying so, when the fees cannot be read, or the next fee's tax cannot be
-// worked out.
+// What a reminder, Coming up's copy of one and the portal say of the late
+// fees fails, saying so, when the fees cannot be read, or the next fee's tax
+// cannot be worked out.
 func TestWhatIsSaidOfTheLateFeesWhenTheDatabaseFails(t *testing.T) {
 	remind := func(t *testing.T, w *world, _ *models.Customer, _ *invoices.Sent) error {
 		_, err := w.svc.RemindDue(t.Context())
@@ -156,6 +156,10 @@ func TestWhatIsSaidOfTheLateFeesWhenTheDatabaseFails(t *testing.T) {
 	}
 	coming := func(t *testing.T, w *world, _ *models.Customer, s *invoices.Sent) error {
 		_, err := w.svc.ComingReminder(t.Context(), *s.Invoice.Number, "2026-12-14", 7*24*time.Hour)
+		return err
+	}
+	portal := func(t *testing.T, w *world, c *models.Customer, s *invoices.Sent) error {
+		_, err := w.svc.PortalInvoice(t.Context(), *c, *s.Invoice.Number)
 		return err
 	}
 	tests := []struct {
@@ -167,6 +171,7 @@ func TestWhatIsSaidOfTheLateFeesWhenTheDatabaseFails(t *testing.T) {
 		{"a reminder: the fees", "late_fees", remind, "read the invoices' late fees"},
 		{"a reminder: the next fee's tax", "tax_regions", remind, "find the tax rates"},
 		{"Coming up: the fees", "late_fees", coming, "read the invoices' late fees"},
+		{"the portal: the next fee's tax", "tax_regions", portal, "find the tax rates"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

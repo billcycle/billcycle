@@ -36,13 +36,22 @@ export interface PaidToward {
 // the sheet prints as it was sent and where it stands on today, the business's day, the day it was sent, and the
 // payments whose money came in towards it, the first first; the subscription that issued it, null for one made by
 // hand, whose page is where autopay is managed, and the day of the run that made it, as YYYY-MM-DD, whose month names
-// it, "" for one made by hand; and whether it is one autopay is for, a run's or one staff put on autopay.
+// it, "" for one made by hand; whether it is one autopay is for, a run's or one staff put on autopay; and the late fee it
+// takes next if it stays unpaid, null when none is to come.
 export interface PortalInvoice extends Opened {
   sent_on: string;
   payments: PaidToward[];
   subscription: number | null;
   run_on: string;
   for_autopay: boolean;
+  next_fee: NextFee | null;
+}
+
+// NextFee is the late fee an invoice takes next if it stays unpaid (nextFeeResponse): the day it is added, as
+// YYYY-MM-DD, and what it adds to the invoice, in minor units of its currency.
+export interface NextFee {
+  on: string;
+  amount: number;
 }
 
 // PaidInvoice is a paid invoice as the Invoices page lists it under Paid (paidInvoiceResponse): its number, which opens

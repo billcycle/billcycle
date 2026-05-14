@@ -46,7 +46,12 @@ type feesBody struct {
 	Balance   int64         `json:"balance"`
 	TermsText string        `json:"terms_text"`
 	LateFees  []lateFeeBody `json:"late_fees"`
-	History   []struct {
+	// NextFee is the portal's: the late fee to come if it stays unpaid.
+	NextFee *struct {
+		On     string `json:"on"`
+		Amount int64  `json:"amount"`
+	} `json:"next_fee"`
+	History []struct {
 		ActorName string         `json:"actor_name"`
 		Action    string         `json:"action"`
 		Details   map[string]any `json:"details"`
@@ -122,7 +127,9 @@ func (a *api) figures(cookie *http.Cookie) figuresBody {
 // saying so. Fourteen days overdue, the morning's pass, asked for on the
 // development server, adds it a fee of 1.5% of what it owes, which is more
 // than the smallest, and emails the firm, then sends the day's reminder;
-// asked for again, it adds none, and the reminder stays sent. The invoice's page, the portal's and Settings › Late fees say so.
+// asked for again, it adds none, and the reminder stays sent. The invoice's
+// page, the portal's, which says when the next comes, and Settings › Late
+// fees say so.
 //
 // Billing removes the fee, which nobody is emailed of. Removing it again is
 // refused, and so are a fee the invoice never had and a number that is not
@@ -181,9 +188,10 @@ func TestLateFeesThroughTheAPI(t *testing.T) {
 		t.Errorf("emailed %q", templates)
 	}
 	kestrel := a.kestrelSignedIn()
+	next := time.Now().UTC().AddDate(0, 0, 30).Format(time.DateOnly)
 	if got := read("/api/v1/portal/invoices/"+sent.Number, kestrel); len(got.LateFees) != 1 || got.LateFees[0] != fee ||
-		got.Total != 230823 {
-		t.Errorf("the portal's: %+v, total %d", got.LateFees, got.Total)
+		got.Total != 230823 || got.NextFee == nil || got.NextFee.On != next || got.NextFee.Amount != 3411 {
+		t.Errorf("the portal's: %+v, total %d, next %+v", got.LateFees, got.Total, got.NextFee)
 	}
 	f := a.figures(kim).LateFeeFigures
 	if f == nil || f.Count != 1 || len(f.Totals) != 1 || f.Totals[0].Currency != "USD" || f.Totals[0].Total != 3411 {
