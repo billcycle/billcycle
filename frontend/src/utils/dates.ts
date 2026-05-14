@@ -143,6 +143,15 @@ export function dayAndYear(day: string): string {
   );
 }
 
+// monthDay is a day the server sends as a date alone ("2026-11-28"), short and without its year, as a document prints the
+// day a late fee was added beside it: "Nov 28", as the PDF does. Like calendarDay, it is read as it is written.
+export function monthDay(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric" }).format(
+    new Date(year!, month! - 1, date!),
+  );
+}
+
 // addDays is the day n days after a day the server sends as a date alone ("2026-12-08"), written the same way: the day
 // an invoice dated then falls due on terms of n days. It is counted on the calendar alone, so that no time zone or
 // change of the clocks can move it.

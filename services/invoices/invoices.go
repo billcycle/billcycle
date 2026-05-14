@@ -125,6 +125,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if in.Autopay == nil {
 			inv.AutopayAgreed = before.AutopayAgreed
 		}
+		if in.LateFees == nil {
+			inv.LateFeesOff = before.LateFeesOff
+		}
 		totals(&inv, worked)
 		if same(*before, beforeLines, beforeTaxes, inv, d.lines, worked.Taxes) {
 			out, err = s.read(ctx, tx, before)
@@ -427,6 +430,7 @@ func same(before models.Invoice, beforeLines []models.InvoiceLine, beforeTaxes [
 		before.TermsDays != after.TermsDays || before.DueOn != after.DueOn || before.Currency != after.Currency ||
 		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note || before.TermsText != after.TermsText ||
 		before.RemindersOff != after.RemindersOff || before.AutopayAgreed != after.AutopayAgreed ||
+		before.LateFeesOff != after.LateFeesOff ||
 		before.Total != after.Total || before.TaxTotal != after.TaxTotal ||
 		len(beforeLines) != len(lines) || len(beforeTaxes) != len(taxes) {
 		return false

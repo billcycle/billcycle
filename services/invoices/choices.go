@@ -50,6 +50,10 @@ type Choices struct {
 	// the editor leaves a bank account out for any other.
 	Paying       *models.SentPaying
 	BankCurrency string
+	// LateFee is the late fee's rule a draft is sent under unless it or its
+	// customer is left out, which its terms state; nil while late fees are
+	// off (Settings › Late fees).
+	LateFee *models.SentLateFee
 }
 
 // Choices says what the editor offers and the sheet prints.
@@ -59,7 +63,7 @@ func (s *Service) Choices() Choices {
 		Today: s.Today(), Currency: v.General.Currency, Terms: slices.Clone(settings.PaymentTermsDays),
 		TermsDays: v.Invoicing.PaymentTerms, TaxBy: v.Taxes.By, ShowRates: v.Taxes.ShowRates,
 		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
-		BankCurrency: models.BankCurrency,
+		BankCurrency: models.BankCurrency, LateFee: v.LateFees.Rule(),
 	}
 }
 

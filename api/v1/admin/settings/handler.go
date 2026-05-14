@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
@@ -58,12 +59,17 @@ type Handler struct {
 	// retries shows under the reminder sent before they do, and says when
 	// staff last turned autopay on with a support code.
 	payments *payments.Service
+	// invoices adds up the late fees added this year, and finds the invoice
+	// Late fees works its rule out on.
+	invoices *invoices.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
-	cs *customers.Service, cn *connect.Service, ps *payments.Service) *Handler {
-	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps}
+	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service) *Handler {
+	return &Handler{
+		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
+	}
 }
 
 // expiringWithin is how many days ahead the saved cards that expire are
@@ -107,6 +113,10 @@ type settingsResponse struct {
 	// support code, which Autopay & retries says under its switch; null
 	// before the first, and after a save when it could not be read.
 	LastCode *lastCodeResponse `json:"last_code"`
+	// LateFeeFigures are the late fees added this year, and the invoice Late
+	// fees works its rule out on. After a save they are null when they could
+	// not be read, as Health is.
+	LateFeeFigures *lateFeeFiguresResponse `json:"late_fee_figures"`
 }
 
 // lastCodeResponse is a customer's autopay turned on with a support code:
@@ -303,7 +313,12 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	fees, err := h.invoices.LateFeeFigures(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	out := h.values()
+	out.LateFeeFigures = lateFeeFigures(fees)
 	out.LastCode = lastCode(used)
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
@@ -345,6 +360,11 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but when a support code was last used could not be read",
 			"error", err)
+	}
+	if fees, err := h.invoices.LateFeeFigures(ctx); err == nil {
+		out.LateFeeFigures = lateFeeFigures(fees)
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but the late fees added could not be read", "error", err)
 	}
 	return out
 }

@@ -79,11 +79,12 @@ func remindersOn(l settings.LateFees, day time.Time) []reminder {
 	return out
 }
 
-// RunReminders sends the day's reminders once a day, from 7:00 where the
-// business is, looking every minute until ctx ends, and records how each run
-// went for Settings › Server. A server that was down at 7:00 sends them when
-// it is back, that day; a day it is down throughout, its reminders are not
-// sent, as one a day late would say the wrong thing.
+// RunReminders adds the day's late fees and sends the day's reminders once a
+// day (MorningPass), from 7:00 where the business is, looking every minute until
+// ctx ends, and records how each run went for Settings › Server. A server
+// that was down at 7:00 does both when it is back, that day; a day it is down
+// throughout, its reminders are not sent, as one a day late would say the
+// wrong thing, and its fees are added the next.
 func (s *Service) RunReminders(ctx context.Context) {
 	tick := time.NewTicker(RemindEvery)
 	defer tick.Stop()
@@ -100,9 +101,10 @@ func (s *Service) RunReminders(ctx context.Context) {
 	}
 }
 
-// lookForReminders sends today's reminders when they are due, unless they went
-// already (done, or the job's last run says so), and records the run. It
-// returns the day the reminders are known to have gone.
+// lookForReminders adds today's late fees and sends today's reminders when
+// they are due (MorningPass), unless they went already (done, or the job's last
+// run says so), and records the run by the reminders it sent. It returns the
+// day the reminders are known to have gone.
 //
 // Whether they went is the last run's to say, as it is kept for every
 // instance: one that started after another sent them sends nothing. Two
@@ -122,16 +124,42 @@ func (s *Service) lookForReminders(ctx context.Context, done string) string {
 	if gone {
 		return today
 	}
-	n, err := s.RemindDue(ctx)
+	m, err := s.MorningPass(ctx)
 	if err != nil {
 		s.remindingFailed(ctx, err)
 		return done
 	}
-	s.log.Info("the day's reminders went", "invoices", n)
+	s.log.Info("the day's reminders went", "invoices", m.Reminded, "late_fees", m.Fees)
 	if s.runs != nil {
-		s.runs.Counted(ctx, jobs.Reminders, n)
+		s.runs.Counted(ctx, jobs.Reminders, m.Reminded)
 	}
 	return today
+}
+
+// Morning is what a morning's pass did: the late fees it added, and the
+// invoices it reminded, by this pass or one before it that day.
+type Morning struct {
+	Fees     int
+	Reminded int
+}
+
+// MorningPass is the day's pass of the reminders worker: it adds the late fees
+// due (AddLateFees), then sends the reminders due (RemindDue), which say what
+// is owed with them. Each is safe to repeat the same day. Trouble with the
+// fees leaves the reminders to go, and is returned once they have, so that
+// the next look tries what met it again.
+func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
+	var m Morning
+	var trouble error
+	m.Fees, trouble = s.AddLateFees(ctx)
+	if ctx.Err() != nil {
+		return m, ctx.Err()
+	}
+	var err error
+	if m.Reminded, err = s.RemindDue(ctx); err != nil {
+		return m, err
+	}
+	return m, trouble
 }
 
 // remindingFailed records a run that met trouble, which the next look tries
@@ -168,19 +196,16 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 //
 // An invoice is reminded while it is open, its customer is on the lists, and
 // neither it nor its customer is left out of reminders; and only from the day
-// after it was sent, so that a reminder never arrives with the invoice. Nor
-// is one a bank payment towards it is clearing, as the drawing's Late fees
-// leaves out by default: the customer has paid what they mean to, and the
-// bank has yet to say whether it went through. Nor is one autopay is
-// collecting, or marked uncollectible after its last try
-// (models.Invoice.AutopayQuiet): the customer is asked to pay it by
-// autopay's own emails, and an uncollectible one is no longer chased. Each
-// is its own transaction (remind). One that meets trouble, such as the
-// database, is left to the next run, and the others still go; the last such
-// trouble is returned.
+// after it was sent, so that a reminder never arrives with the invoice. Nor is
+// one marked uncollectible after autopay's last try, which is no longer
+// chased, nor those Settings › Late fees leaves out (remindable). Each is its
+// own transaction (remind). One that meets trouble, such as the database, is
+// left to the next run, and the others still go; the last such trouble is
+// returned.
 func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	today := s.midnight()
-	steps := remindersOn(s.settings.Current().LateFees, today)
+	lf := s.settings.Current().LateFees
+	steps := remindersOn(lf, today)
 	if len(steps) == 0 {
 		return 0, nil
 	}
@@ -193,10 +218,9 @@ func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
 		Where("archived_at IS NULL AND reminders_off = ?", false)
 	var ids []uint64
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
-		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ? AND amount_clearing = ?",
-			models.InvoiceDue, false, days, today.UTC(), 0).
-		Where("autopay_state NOT IN ?", models.AutopayQuietStates).
+	if err := remindableIn(s.db.WithContext(ctx).Model(&models.Invoice{}), lf).
+		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ?",
+			models.InvoiceDue, false, days, today.UTC()).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Pluck("id", &ids).Error; err != nil {
 		return 0, fmt.Errorf("find the invoices to remind: %w", err)
 	}
@@ -243,7 +267,7 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		}
 		r, ok := steps[inv.DueOn]
 		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) ||
-			inv.AmountClearing > 0 || inv.AutopayQuiet() {
+			!remindable(s.settings.Current().LateFees, &inv) {
 			return nil
 		}
 		var c models.Customer
@@ -273,6 +297,38 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		return nil
 	})
 	return reminded, err
+}
+
+// remindable reports whether the daily reminders may go to inv, a due
+// invoice, as Settings › Late fees, l, says. One marked uncollectible after
+// autopay's last try never is, as it is no longer chased. Unless l says
+// otherwise, nor is one autopay is collecting, waiting for the day it charges
+// it or with tries left, whose customer is asked by autopay's own emails; nor
+// one a bank payment towards it is clearing, whose customer paid what they
+// meant to while the bank has yet to say whether it went through.
+func remindable(l settings.LateFees, inv *models.Invoice) bool {
+	switch {
+	case inv.AutopayState == models.AutopayUncollectible:
+		return false
+	case l.SkipAutopay && inv.AutopayTrying():
+		return false
+	default:
+		return !l.SkipClearing || inv.AmountClearing == 0
+	}
+}
+
+// remindableIn narrows q, a query of due invoices, to those remindable says
+// the daily reminders may go to, as Settings › Late fees, l, says.
+func remindableIn(q *gorm.DB, l settings.LateFees) *gorm.DB {
+	quiet := []string{models.AutopayUncollectible}
+	if l.SkipAutopay {
+		quiet = models.AutopayQuietStates
+	}
+	q = q.Where("autopay_state NOT IN ?", quiet)
+	if l.SkipClearing {
+		q = q.Where("amount_clearing = ?", 0)
+	}
+	return q
 }
 
 // midnight is when today began where the business is, from which a reminder

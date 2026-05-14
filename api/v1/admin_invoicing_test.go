@@ -175,7 +175,7 @@ func TestRaisingTheNextInvoiceNumber(t *testing.T) {
 		{"lower", path + "/invoice", map[string]any{"next": 400}, http.StatusUnprocessableEntity, "validation_failed",
 			fmt.Sprintf("The next invoice is already INV-%d-0500: a number can go up, never down.", year)},
 		{"not a number", path + "/invoice", map[string]any{"next": "five hundred"}, http.StatusUnprocessableEntity, "validation_failed", ""},
-		{"of quotes", path + "/quote", map[string]any{"next": 10}, http.StatusNotFound, "not_found", ""},
+		{"of estimates", path + "/estimate", map[string]any{"next": 10}, http.StatusNotFound, "not_found", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

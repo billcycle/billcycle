@@ -18,10 +18,10 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the stand-in's bank to site, the site's own group with
 // no credential, as a bank's window has none of BillCycle's; its dashboard to
 // dashboard, for whoever holds the provider's keys; the hurrying of the
-// events' tries to replay, for whoever may replay an event; the runs and the
-// card reminders to send, for whoever may set subscriptions up and send
-// reminders; and autopay's charges to charge, for whoever may charge a saved
-// card.
+// events' tries to replay, for whoever may replay an event; the runs, the
+// card reminders and the morning's late fees and reminders to send, for
+// whoever may set subscriptions up and send reminders; and autopay's charges
+// to charge, for whoever may charge a saved card.
 func RegisterRoutes(site, dashboard, replay, send, charge *gin.RouterGroup, h *Handler) {
 	site.POST("/dev/authentications", h.postAuthentications)
 	dashboard.POST("/dev/payments/:number/events", h.postPaymentEvents)
@@ -29,5 +29,6 @@ func RegisterRoutes(site, dashboard, replay, send, charge *gin.RouterGroup, h *H
 	replay.POST("/dev/payment-events/tries", h.postPaymentEventTries)
 	send.POST("/dev/subscriptions/runs", h.postSubscriptionRuns)
 	send.POST("/dev/cards/reminders", h.postCardReminders)
+	send.POST("/dev/reminders", h.postReminders)
 	charge.POST("/dev/autopay", h.postAutopay)
 }

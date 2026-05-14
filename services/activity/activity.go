@@ -54,6 +54,10 @@ const (
 	AreaInvoices = "invoices"
 	// AreaPayments is the money that came in from customers.
 	AreaPayments = "payments"
+	// AreaLateFees is the late fees added to invoices that stayed unpaid,
+	// and those staff removed: what an invoice came to owe beyond what it
+	// was sent for, which the page offers apart from the invoices.
+	AreaLateFees = "late_fees"
 	// AreaSubscriptions is the subscriptions: setting them up and changing
 	// them.
 	AreaSubscriptions = "subscriptions"
@@ -71,7 +75,8 @@ const (
 
 // areas are the areas in the order the page offers them.
 var areas = []string{
-	AreaSignIns, AreaSettings, AreaInvoices, AreaPayments, AreaSubscriptions, AreaCustomers, AreaPortal, AreaProducts,
+	AreaSignIns, AreaSettings, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCustomers, AreaPortal,
+	AreaProducts,
 }
 
 // actions are every action the trail records, by the area it is in. An
@@ -168,6 +173,9 @@ var actions = map[string]string{
 	invoices.ActionUnscheduled: AreaInvoices,
 	invoices.ActionNotSent:     AreaInvoices,
 	invoices.ActionReminded:    AreaInvoices,
+	// A late fee BillCycle added, and one staff removed.
+	invoices.ActionLateFeeAdded:   AreaLateFees,
+	invoices.ActionLateFeeRemoved: AreaLateFees,
 
 	subscriptions.ActionMade:    AreaSubscriptions,
 	subscriptions.ActionChanged: AreaSubscriptions,

@@ -19,9 +19,11 @@ import (
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 )
 
-// patchLateFees changes when reminders ask for payment: whether one goes
-// before an invoice is due and how long before, and the days after its due
-// date that the others go.
+// patchLateFees changes when reminders ask for payment (whether one goes
+// before an invoice is due and how long before, the days after its due date
+// that the others go, and the invoices they leave alone) and the late fee
+// added while an invoice stays unpaid: whether one is, how much, when, and
+// whether the customer is told.
 func (h *Handler) patchLateFees(c *gin.Context) {
 	h.save(c, settingsvc.SectionLateFees)
 }

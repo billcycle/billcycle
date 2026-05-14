@@ -79,6 +79,9 @@ type Invoice struct {
 	// PaidOn is the day it was paid in full, where the business is, as
 	// 2006-01-02; "" while anything is owed.
 	PaidOn string
+	// Fees are the late fees standing on it, the first added first, which
+	// its totals print under its taxes.
+	Fees []models.LateFee
 }
 
 // File is a drawn document: its file's name, the PDF, and how many pages it

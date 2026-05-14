@@ -132,7 +132,7 @@ func TestLinksAreSignedForWhatTheyOpen(t *testing.T) {
 	if len(first) != 32 || !bytes.Equal(first, again) {
 		t.Fatalf("SignLink = %x then %x, want the same 32 bytes each time", first, again)
 	}
-	for _, other := range []string{"invoice:43", "quote:42", ""} {
+	for _, other := range []string{"invoice:43", "estimate:42", ""} {
 		if bytes.Equal(s.SignLink(other), first) {
 			t.Errorf("SignLink(%q) is the signature of invoice:42", other)
 		}

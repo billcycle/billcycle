@@ -126,7 +126,7 @@ func TestATokenThatNamesNoLink(t *testing.T) {
 		{"a signature changed", models.LinkInvoice, id + "-" + string(flipped)},
 		{"a signature cut short", models.LinkInvoice, id + "-" + mac[:10]},
 		{"signed under another key", models.LinkInvoice, other.Token(l)},
-		{"for another kind of document", "quote", token},
+		{"for another kind of document", "estimate", token},
 		{"a link that is gone", models.LinkInvoice, svc.Token(gone)},
 	}
 	for _, tt := range tests {

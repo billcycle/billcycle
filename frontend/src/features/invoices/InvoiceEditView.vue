@@ -41,6 +41,7 @@ import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { useLateFeeWords } from "@/features/invoices/composables/useLateFeeWords";
 import { getAutopay, type StaffAutopay } from "@/features/payments/api";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
@@ -87,7 +88,11 @@ import { upperFirst } from "@/utils/words";
 // Reminders, beside the notes, leaves this invoice out of the reminders Settings › Late fees sends, or keeps it in them;
 // the invoice keeps the choice once sent. A customer left out of reminders, on their page, leaves out every invoice of
 // theirs, so the switch is shown off and cannot be changed while they are, and says so; what the invoice was set to is
-// kept, for if they are put back.
+// kept, for if they are put back. While Settings › Late fees adds late fees, the card has Add late fees if it goes
+// overdue too, which leaves this invoice out of them, or keeps it under the rule, as reminders are; a customer left out
+// of late fees leaves out every invoice of theirs in the same way. An invoice sent under the rule states it in its
+// terms, which the terms box shows while they are written from the terms, in the words the invoice prints, so that what
+// the box shows is what it prints.
 //
 // The send window also sends a draft later. A draft scheduled to be sent is badged so, says over its form when it
 // goes, to whom, and who scheduled it, and is kept as it is until it goes: its form is shown but cannot be changed,
@@ -101,6 +106,7 @@ const router = useRouter();
 const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
+const feeWords = useLateFeeWords();
 const customerWords = useCustomerWords();
 // A draft read or first kept is among what the search box lists as opened lately.
 const recent = useOpened();
@@ -118,6 +124,7 @@ const ids = {
   termsTextHelp: useId(),
   reminders: useId(),
   remindersHelp: useId(),
+  lateFees: useId(),
   autopay: useId(),
   autopayHelp: useId(),
 };
@@ -148,6 +155,8 @@ const form = reactive({
   termsText: "",
   // Whether this invoice is reminded, which a new one is.
   reminders: true,
+  // Whether this invoice takes late fees while Settings › Late fees adds them, which a new one does.
+  lateFees: true,
   // Whether autopay charges it once sent, which it does not a new one.
   autopay: false,
 });
@@ -156,8 +165,26 @@ const rows = ref<Row[]>([]);
 // currency.
 const chosen = ref<Customer | null>(null);
 const customerError = ref("");
-// A customer left out of reminders leaves out every invoice of theirs, whatever the invoice says.
+// A customer left out of reminders leaves out every invoice of theirs, whatever the invoice says, and one left out of
+// late fees, of those.
 const leftOut = computed(() => chosen.value?.reminders === false);
+const feesLeftOut = computed(() => chosen.value?.late_fees === false);
+// The late fee's rule an invoice is sent under while Settings › Late fees adds them, and whether this one would be.
+const feeRule = computed(() => choices.data.value?.late_fee ?? null);
+const underRule = computed(() => feeRule.value !== null && form.lateFees && !feesLeftOut.value);
+// The line under the Reminders card's switches: as set for the customer, or what they are left out of, of what the
+// card offers.
+const remindersLine = computed(() => {
+  const name = chosen.value?.name;
+  const fees = feeRule.value !== null && feesLeftOut.value;
+  if (leftOut.value) {
+    return fees ? t("invoices.bothLeftOut", { name }) : t("invoices.remindersLeftOut", { name });
+  }
+  if (fees) {
+    return t("invoices.lateFeesLeftOut", { name });
+  }
+  return name ? t("invoices.remindersAsSetFor", { name }) : t("invoices.remindersAsSet");
+});
 
 const currency = computed(
   () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
@@ -174,7 +201,11 @@ const paying = computed(() => {
 });
 const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));
 const dueShown = computed(() => form.dueOn || dueFollows.value);
-const termsFollow = computed(() => words.termsWords(form.termsDays));
+const termsFollow = computed(() =>
+  underRule.value
+    ? `${words.termsWords(form.termsDays)} ${feeWords.sentence(feeRule.value!, currency.value)}`
+    : words.termsWords(form.termsDays),
+);
 const termsShown = computed(() => form.termsText || termsFollow.value);
 
 // A new invoice is dated today, on the terms new customers start with, with one empty line to type on.
@@ -190,6 +221,7 @@ function startNew(): void {
     note: "",
     termsText: "",
     reminders: true,
+    lateFees: true,
     autopay: false,
   });
   rows.value = [blankRow(locale.value)];
@@ -217,6 +249,7 @@ function fill(d: Draft): void {
     note: d.note,
     termsText: d.terms_text,
     reminders: d.reminders,
+    lateFees: d.late_fees,
     autopay: d.autopay,
   });
   rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
@@ -590,6 +623,7 @@ function sent(lines: Line[]): InvoiceForm {
     note: form.note,
     terms_text: form.termsText,
     reminders: form.reminders,
+    late_fees: form.lateFees,
     autopay: autopaySent.value,
     lines,
   };
@@ -865,6 +899,7 @@ const sheet = computed<SheetInvoice | null>(() => {
     amount_credit: 0,
     balance: w.total,
     paid_on: "",
+    late_fees: [],
   };
 });
 
@@ -1299,15 +1334,22 @@ watch(
                   />
                   <label class="form-check-label" :for="ids.reminders">{{ t("invoices.sendReminders") }}</label>
                 </div>
-                <p :id="ids.remindersHelp" class="small text-body-secondary mt-2 mb-0">
-                  {{
-                    leftOut
-                      ? t("invoices.remindersLeftOut", { name: chosen?.name })
-                      : chosen
-                        ? t("invoices.remindersAsSetFor", { name: chosen.name })
-                        : t("invoices.remindersAsSet")
-                  }}
-                </p>
+                <div v-if="feeRule" class="mt-2">
+                  <div class="form-check form-switch">
+                    <input
+                      :id="ids.lateFees"
+                      class="form-check-input"
+                      type="checkbox"
+                      role="switch"
+                      :checked="form.lateFees && !feesLeftOut"
+                      :disabled="feesLeftOut"
+                      :aria-describedby="ids.remindersHelp"
+                      @change="form.lateFees = ($event.target as HTMLInputElement).checked"
+                    />
+                    <label class="form-check-label" :for="ids.lateFees">{{ t("invoices.addLateFees") }}</label>
+                  </div>
+                </div>
+                <p :id="ids.remindersHelp" class="small text-body-secondary mt-2 mb-0">{{ remindersLine }}</p>
               </div>
             </div>
           </div>

@@ -191,7 +191,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.PaymentSettings),
 		can(staff.ProviderSettings), can(staff.ServerSettings),
-		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments))
+		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments,
+			d.Invoices))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions))
@@ -205,7 +206,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
-		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
+		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
 		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
@@ -232,6 +233,6 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	// server whose payments it takes, which production refuses.
 	if d.DevPay != nil {
 		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.Payments, d.Subscriptions))
+			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.Payments, d.Subscriptions, d.Invoices))
 	}
 }

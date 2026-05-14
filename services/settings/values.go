@@ -210,6 +210,10 @@ type Taxes struct {
 	// AskCertificate asks for the certificate's number, and when it runs
 	// out, for a customer marked exempt.
 	AskCertificate bool `setting:"tax_ask_certificate"`
+	// LateFees taxes a late fee at the customer's rates on the day it is
+	// added, as Settings says then. Off, a fee is not taxed, which is what
+	// most states ask of a charge for paying late.
+	LateFees bool `setting:"tax_late_fees"`
 }
 
 // ByLocation reports whether each customer pays the rates where they are.
@@ -334,8 +338,8 @@ func (a Autopay) Retries() []int {
 }
 
 // LateFees is what happens to an invoice that is not paid on time: the
-// reminders that ask for payment, before its due date and after it. The
-// late fee itself joins them on the same page later.
+// reminders that ask for payment, before its due date and after it, and the
+// fee added while it stays unpaid.
 type LateFees struct {
 	// RemindBefore sends a reminder while an invoice is not due yet,
 	// RemindBeforeDays before its due date.
@@ -347,6 +351,33 @@ type LateFees struct {
 	// and separated by commas: "3,7,14". Then they stop, and the invoice
 	// waits for a person. Empty, none goes once an invoice is overdue.
 	RemindAfter string `setting:"remind_after"`
+	// SkipAutopay leaves out of reminders an invoice autopay is collecting,
+	// waiting for the day it charges it or with tries left: its customer is
+	// asked by autopay's own emails. SkipClearing leaves out one a bank
+	// payment towards it is clearing: the customer paid what they meant to,
+	// and the bank has yet to say whether it went through. Off, such an
+	// invoice is reminded as any other. Neither touches late fees, which
+	// are never added to either.
+	SkipAutopay  bool `setting:"skip_autopay"`
+	SkipClearing bool `setting:"skip_clearing"`
+
+	// AddFees adds a late fee to an invoice sent while it was on that stays
+	// unpaid: FeePercent of what it owes, less any fee added before, and
+	// never less than FeeLeast, in the currency's smallest unit. The first
+	// is added FeeAfter days after the due date, and another every
+	// FeeEvery days after the last, FeeMost at most. An invoice keeps the
+	// rule as it was when it was sent, which its terms state; one sent while
+	// it was off, or left out of it, gets none. Turned off, no fee is added
+	// to any invoice, and those added stay.
+	AddFees    bool    `setting:"add_fees"`
+	FeePercent float64 `setting:"fee_percent"`
+	FeeLeast   int     `setting:"fee_least"`
+	FeeAfter   int     `setting:"fee_after"`
+	FeeEvery   int     `setting:"fee_every"`
+	FeeMost    int     `setting:"fee_most"`
+	// TellCustomer emails the customer each fee and what the invoice owes
+	// with it.
+	TellCustomer bool `setting:"tell_customer"`
 }
 
 // After is the days after the due date that reminders go, rising. An item
@@ -559,7 +590,12 @@ func numbers(list []int) []string {
 // email that sends it, named by its number and customer, and stamped.
 //
 // Reminders go 3 days before an invoice is due, and 3, 7 and 14 days after
-// its due date, as the businesses BillCycle was made for send them.
+// its due date, as the businesses BillCycle was made for send them, though
+// not while autopay is collecting an invoice or a bank payment towards it is
+// clearing. Late fees are off until a business turns them on, as some states
+// allow them only when the terms say so; then 1.5% of what is overdue, at
+// least 25.00, from 14 days after the due date, every 30 days, 3 at most, and
+// the customer is told of each. A fee is not taxed until that is turned on.
 //
 // Customers may pay online by card or from a bank account, with no fee
 // until one is turned on (3% when it is, the most the card networks allow on
@@ -630,7 +666,19 @@ func FromConfig(cfg config.Config) Values {
 			TellStaff:       true,
 			ExpiryReminder:  30,
 		},
-		LateFees: LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"},
+		LateFees: LateFees{
+			RemindBefore:     true,
+			RemindBeforeDays: 3,
+			RemindAfter:      "3,7,14",
+			SkipAutopay:      true,
+			SkipClearing:     true,
+			FeePercent:       1.5,
+			FeeLeast:         2500,
+			FeeAfter:         14,
+			FeeEvery:         30,
+			FeeMost:          3,
+			TellCustomer:     true,
+		},
 		Mail: Mail{
 			SMTPPort:     587,
 			SMTPSecurity: "starttls",
@@ -1037,10 +1085,56 @@ const (
 	maxReminderDay = 365
 )
 
+// The bounds of a late fee: a percent, to two decimal places, that is a
+// charge for paying late rather than a second bill; a smallest fee that is a
+// few hundred at most; and days within a year. A dozen fees, a year's at a
+// fee a month, is the most one invoice may take before it is a matter for a
+// person rather than a rule.
+const (
+	maxLateFeePercent = 25
+	maxLateFeeLeast   = 100_000
+	maxLateFeeDay     = 365
+	maxLateFees       = 12
+)
+
 func checkLateFees(l LateFees) error {
 	if err := oneOf(SectionLateFees, "remind_before_days", strconv.Itoa(l.RemindBeforeDays)); err != nil {
 		return err
 	}
+	if err := checkRemindAfter(l); err != nil {
+		return err
+	}
+	hundredths := l.FeePercent * 100
+	if l.FeePercent < 0 || l.FeePercent > maxLateFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
+		return invalid(SectionLateFees, "fee_percent", "%s must be from 0 to %d, to two decimal places at most.",
+			maxLateFeePercent)
+	}
+	if l.FeeLeast < 0 || l.FeeLeast > maxLateFeeLeast {
+		return invalid(SectionLateFees, "fee_least", "%s must be from 0 to %d of the currency's smallest unit.",
+			maxLateFeeLeast)
+	}
+	// A fee of nothing would be promised on every invoice's terms, and add
+	// nothing.
+	if l.AddFees && l.FeePercent == 0 && l.FeeLeast == 0 {
+		return invalid(SectionLateFees, "fee_percent", "%s or the smallest late fee must be more than nothing, "+
+			"or late fees turned off.")
+	}
+	for _, c := range []struct {
+		name       string
+		value, max int
+	}{
+		{"fee_after", l.FeeAfter, maxLateFeeDay}, {"fee_every", l.FeeEvery, maxLateFeeDay}, {"fee_most", l.FeeMost, maxLateFees},
+	} {
+		if c.value < 1 || c.value > c.max {
+			return invalid(SectionLateFees, c.name, "%s must be a whole number from 1 to %d.", c.max)
+		}
+	}
+	return nil
+}
+
+// checkRemindAfter refuses days after the due date that are not up to
+// maxReminders whole days, rising, within maxReminderDay.
+func checkRemindAfter(l LateFees) error {
 	items := splitList(l.RemindAfter)
 	if len(items) > maxReminders {
 		return invalid(SectionLateFees, "remind_after", "%s are %d at most.", maxReminders)
@@ -1248,6 +1342,7 @@ var labels = map[string]string{
 	"taxes.tax_rounding":                "The rounding",
 	"taxes.tax_show_rates":              "Whether documents show each rate",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
+	"taxes.tax_late_fees":               "Whether late fees are taxed",
 	"payments.offer_cards":              "Whether cards are offered",
 	"payments.offer_bank_accounts":      "Whether bank accounts are offered",
 	"payments.card_fee":                 "Whether card payments have a fee",
@@ -1277,6 +1372,15 @@ var labels = map[string]string{
 	"late_fees.remind_before":           "Whether a reminder goes before the due date",
 	"late_fees.remind_before_days":      "The days before the due date",
 	"late_fees.remind_after":            "The days after the due date",
+	"late_fees.skip_autopay":            "Whether invoices on autopay are left out of reminders",
+	"late_fees.skip_clearing":           "Whether invoices with a bank payment clearing are left out of reminders",
+	"late_fees.add_fees":                "Whether late fees are added",
+	"late_fees.fee_percent":             "The late fee's percent",
+	"late_fees.fee_least":               "The smallest late fee",
+	"late_fees.fee_after":               "The days after the due date before a late fee",
+	"late_fees.fee_every":               "The days between late fees",
+	"late_fees.fee_most":                "The most late fees on one invoice",
+	"late_fees.tell_customer":           "Whether the customer is emailed a late fee",
 	"mail.from_name":                    "The from name",
 	"mail.from_address":                 "The from address",
 	"mail.reply_to":                     "The reply-to address",

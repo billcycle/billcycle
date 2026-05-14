@@ -19,8 +19,8 @@ import (
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 )
 
-// patchTaxes changes how tax is charged and worked out, and whether an
-// exempt customer's certificate is asked for.
+// patchTaxes changes how tax is charged and worked out, whether a late fee
+// is taxed, and whether an exempt customer's certificate is asked for.
 func (h *Handler) patchTaxes(c *gin.Context) {
 	h.save(c, settingsvc.SectionTaxes)
 }

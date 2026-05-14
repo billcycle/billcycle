@@ -101,6 +101,7 @@ function settings(
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online,
     expiring,
+    late_fee_figures: { count: 0, totals: [], example: null },
     last_code: lastCode,
   };
 }

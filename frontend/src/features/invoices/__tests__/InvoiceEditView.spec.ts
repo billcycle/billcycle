@@ -543,6 +543,7 @@ describe("a new invoice", () => {
       note: "",
       terms_text: "",
       reminders: true,
+      late_fees: true,
       autopay: false,
       lines: [
         {
@@ -1324,6 +1325,119 @@ describe("a draft", () => {
     expect(works()).toHaveLength(before);
     const last = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)!;
     expect(last[1]!.signal!.aborted).toBe(true);
+  });
+});
+
+describe("the editor's late fees", () => {
+  // Settings › Late fees adding them as the drawing has it: 1.5% a month, at least $25.00, from 14 days after the due
+  // date, at most 3 times.
+  const rule = { percent: 1.5, smallest: 2500, after: 14, every: 30, most: 3 };
+  const adding = { "GET /admin/invoices/choices": { ...choices, late_fee: rule } };
+  const fees = () => field("Add late fees if it goes overdue").element as HTMLInputElement;
+  const terms = () => value("Terms", "textarea");
+  const sentence = "A late fee of 1.5% a month, at least $25.00, is added from 14 days after the due date.";
+
+  it("offers to leave it out of late fees, and states the rule in its terms while it takes them, as the drawing has it", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental", adding);
+    expect(fees().checked).toBe(true);
+    expect(fees().disabled).toBe(false);
+    expect(fees().getAttribute("role")).toBe("switch");
+    // One line under both switches says they are as set for the customer.
+    expect(field("Add late fees if it goes overdue").attributes("aria-describedby")).toBe(
+      field("Send reminders").attributes("aria-describedby"),
+    );
+    expect(remindersLine()).toBe("As set for Harbor & Pine Dental.");
+    expect(terms()).toBe(`Payment is due within 15 days. ${sentence}`);
+    // On other terms, the terms say so before the rule.
+    await field("Terms", "select").setValue("0");
+    expect(terms()).toBe(`Payment is due on receipt. ${sentence}`);
+    await field("Terms", "select").setValue("15");
+    // Left out, the terms say nothing of a late fee, and the draft is kept so.
+    await field("Add late fees if it goes overdue").setValue(false);
+    expect(terms()).toBe("Payment is due within 15 days.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({ late_fees: false, terms_text: "" });
+  });
+
+  it("keeps the terms written from the terms when the rule's sentence is typed back", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental", adding);
+    await field("Terms", "textarea").setValue("Payment is due within 15 days.");
+    await field("Terms", "textarea").trigger("blur");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({
+      late_fees: true,
+      terms_text: "Payment is due within 15 days.",
+    });
+    await field("Terms", "textarea").setValue(`Payment is due within 15 days. ${sentence}`);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ terms_text: "" });
+  });
+
+  it("has no late fees while Settings › Late fees adds none, nor a word of them in its terms", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental");
+    expect(() => field("Add late fees if it goes overdue")).toThrow();
+    expect(terms()).toBe("Payment is due within 15 days.");
+    expect(remindersLine()).toBe("As set for Harbor & Pine Dental.");
+    // A customer left out of late fees is not said to be, as there are none to be left out of.
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/invoices/new?customer=harbor-pine-dental", {
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, late_fees: false },
+    });
+    expect(remindersLine()).toBe("As set for Harbor & Pine Dental.");
+  });
+
+  it.each<[string, Partial<Customer>, string, boolean]>([
+    ["late fees", { late_fees: false }, "Harbor & Pine Dental is left out of late fees, on their page.", true],
+    [
+      "reminders and late fees",
+      { late_fees: false, reminders: false },
+      "Harbor & Pine Dental is left out of reminders and late fees, on their page.",
+      false,
+    ],
+  ])(
+    "is left out of %s with a customer who is, and keeps what it was set to for if they are put back",
+    async (_, more, line, reminded) => {
+      await open("/invoices/new?customer=harbor-pine-dental", {
+        ...adding,
+        "GET /admin/customers/harbor-pine-dental": { ...harbor, ...more },
+      });
+      expect(fees().checked).toBe(false);
+      expect(fees().disabled).toBe(true);
+      expect(reminding().checked).toBe(reminded);
+      expect(remindersLine()).toBe(line);
+      expect(terms()).toBe("Payment is due within 15 days.");
+      await saveButton().trigger("click");
+      await settle();
+      expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({ late_fees: true, reminders: true });
+      // Another customer, who takes late fees, has it take them again.
+      await field("Customer").setValue("kestrel-law");
+      await settle();
+      expect(fees().checked).toBe(true);
+      expect(fees().disabled).toBe(false);
+      expect(remindersLine()).toBe("As set for Kestrel Law.");
+      expect(terms()).toBe(`Payment is due within 30 days. ${sentence}`);
+    },
+  );
+
+  it("opens left out of late fees when it was kept so, and is put back under the rule", async () => {
+    await open("/invoices/drafts/4", {
+      ...adding,
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}`]: { ...draft, late_fees: false },
+      [`PUT ${DRAFT}`]: { ...draft, late_fees: false },
+    });
+    expect(fees().checked).toBe(false);
+    expect(fees().disabled).toBe(false);
+    expect(terms()).toBe("Payment is due within 15 days.");
+    await field("Add late fees if it goes overdue").setValue(true);
+    expect(terms()).toBe(`Payment is due within 15 days. ${sentence}`);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ late_fees: true });
   });
 });
 

@@ -107,6 +107,11 @@ type Customer struct {
 	// to true would be turned on again by GORM, which leaves a false with a
 	// default out of an insert.
 	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
+	// LateFeesOff leaves the customer out of late fees: no invoice sent to
+	// them while it is on is sent under the rule, and none of theirs takes a
+	// fee while it is, whatever Settings › Late fees says. Unlike reminders,
+	// it is staff's alone to turn off.
+	LateFeesOff bool `gorm:"column:late_fees_off;not null;default:false"`
 
 	// The contact's way into the portal. PortalPasswordHash is the password
 	// they chose for it, hashed (services/password), or "" while they sign

@@ -161,6 +161,20 @@
     "now": "Due on receipt",
     "net": "Net {n}"
   },
+  "lateFee": {
+    "dueNow": "Payment is due on receipt.",
+    "dueOne": "Payment is due within 1 day.",
+    "dueMany": "Payment is due within {n} days.",
+    "month": "{fee} a month",
+    "daily": "{fee} every day",
+    "every": "{fee} every {n} days",
+    "terms": "A late fee of {rule} is added from {after} after the due date.",
+    "termsLeast": "A late fee of {rule}, at least {least}, is added from {after} after the due date.",
+    "afterOne": "1 day",
+    "afterMany": "{n} days",
+    "line": "Late fee, added {date}",
+    "tax": "Tax on the late fee"
+  },
   "taxes": {
     "state": "{state} sales tax",
     "local": "{town} local tax",

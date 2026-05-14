@@ -78,6 +78,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
   };
 }
@@ -465,7 +466,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(row(w, "Invoice numbers").get("input").classes()).toContain("is-invalid");
     expect(w.find(".alert-danger").exists()).toBe(false);
 
-    answer(fetchMock, answers({ [SAVE]: refusal("quote_format", "That is not a setting.") }));
+    answer(fetchMock, answers({ [SAVE]: refusal("estimate_format", "That is not a setting.") }));
     await save(w);
     expect(w.get(".alert-danger").text()).toBe("That is not a setting.");
     expect(toasts()).toEqual([]);

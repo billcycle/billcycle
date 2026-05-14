@@ -204,7 +204,7 @@ func TestVerifyNamesTheMissingTables(t *testing.T) {
 	if err == nil {
 		t.Fatal("Verify passed a database with no tables")
 	}
-	for _, says := range []string{"36 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
+	for _, says := range []string{"37 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
 		if !strings.Contains(err.Error(), says) {
 			t.Errorf("Verify = %q, which does not say %q", err, says)
 		}

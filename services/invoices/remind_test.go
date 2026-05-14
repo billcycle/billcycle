@@ -31,9 +31,13 @@ import (
 )
 
 // remindsAt are reminders as Settings › Late fees sets them unless changed:
-// three days before the due date, and three, seven and fourteen days after.
+// three days before the due date, and three, seven and fourteen days after,
+// none while autopay is collecting an invoice or a bank payment towards it is
+// clearing.
 func remindsAt() settings.LateFees {
-	return settings.LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"}
+	return settings.LateFees{
+		RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14", SkipAutopay: true, SkipClearing: true,
+	}
 }
 
 // reminding is a world whose business reminds as remindsAt says, with a
@@ -278,6 +282,58 @@ func TestWhoIsLeftOutOfReminders(t *testing.T) {
 	if got := w.reminders(t); len(got) != 2 || got[0].Params["title"] != "In reminders" ||
 		got[1].Params["title"] != "Kept due" {
 		t.Fatalf("reminded %d, want the one in reminders and the one kept due", len(got))
+	}
+}
+
+// Settings › Late fees' No reminders for says which of the invoices autopay
+// is collecting and those with a bank payment clearing are left alone: each
+// kind it does not name is reminded as any other, and Coming up says so. An
+// invoice marked uncollectible after autopay's last try is never reminded,
+// whatever it says.
+func TestNoRemindersForWhatLateFeesNames(t *testing.T) {
+	const due = "2026-12-11"
+	to := []string{"billing@kestrel.example"}
+	tests := []struct {
+		name              string
+		autopay, clearing bool
+		want              []string
+	}{
+		{"both kinds left out", true, true, []string{"In reminders"}},
+		{"autopay's reminded", false, true, []string{"In reminders", "Autopay waiting", "Autopay retrying"}},
+		{"those clearing reminded", true, false, []string{"In reminders", "A bank payment clearing"}},
+		{"neither left out", false, false,
+			[]string{"In reminders", "A bank payment clearing", "Autopay waiting", "Autopay retrying"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := reminding(t)
+			w.rules.v.LateFees.SkipAutopay, w.rules.v.LateFees.SkipClearing = tt.autopay, tt.clearing
+			w.owing(t, w.fields(t), "In reminders", due, to)
+			w.clearing(t, w.owing(t, w.customer(t, "Juniper Gym", "", ""), "A bank payment clearing", due, to), 100)
+			for i, state := range models.AutopayQuietStates {
+				name := []string{"Kite Surf", "Lark Press", "Marten Bakery"}[i]
+				w.autopayAt(t, w.owing(t, w.customer(t, name, "", ""), "Autopay "+state, due, to), state)
+			}
+
+			coming, err := w.svc.RemindersComing(t.Context(), time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed := []string{}
+			for _, c := range coming {
+				for _, l := range c.Invoices {
+					listed = append(listed, l.Invoice.Title)
+				}
+			}
+			w.remindDue(t, len(tt.want))
+			got := []string{}
+			for _, m := range w.reminders(t) {
+				got = append(got, fmt.Sprint(m.Params["title"]))
+			}
+			if !slices.Equal(got, tt.want) || !slices.Equal(listed, tt.want) {
+				t.Fatalf("reminded %q and Coming up listed %q, want %q", got, listed, tt.want)
+			}
+		})
 	}
 }
 

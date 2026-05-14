@@ -630,6 +630,42 @@ describe("an entry in words", () => {
       "To dana@harborpine.example",
     ],
     ["a reminder that records nothing more", entry(1, "invoices.reminded"), "reminded  to pay invoice ", ""],
+    [
+      "a late fee added, by the fee as the invoice's line prints it",
+      entry(1, "invoices.late_fee_added", {
+        ...bySystem,
+        customer: harbor,
+        details: {
+          number: "INV-2026-0003",
+          title: "Front desk refresh",
+          total: 106_975,
+          currency: "USD",
+          fee_no: 1,
+          amount: 2500,
+          tax: 606,
+          fee_total: 3106,
+          rate: 1500,
+          smallest: 2500,
+        },
+      }),
+      "added a late fee to invoice INV-2026-0003 for Harbor & Pine Dental",
+      "$25.00",
+    ],
+    [
+      "a late fee taken off",
+      entry(1, "invoices.late_fee_removed", {
+        customer: harbor,
+        details: { number: "INV-2026-0003", currency: "EUR", amount: 2500 },
+      }),
+      "removed a late fee from invoice INV-2026-0003 for Harbor & Pine Dental",
+      "€25.00",
+    ],
+    [
+      "a late fee that records nothing more",
+      entry(1, "invoices.late_fee_added", { details: { amount: "25.00", currency: "USD" } }),
+      "added a late fee to invoice  for ",
+      "",
+    ],
     ["an invoice entry that records nothing more", entry(1, "invoices.sent_again"), "sent invoice  to  again", ""],
     ["a viewing that records no address", entry(1, "invoices.viewed"), "opened invoice  from its email", ""],
     [
@@ -1719,6 +1755,11 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "subscriptions.cancelled"))).toBe("warn");
     expect(entryTone(entry(1, "subscriptions.kept"))).toBe("ok");
     expect(entryTone(entry(1, "subscriptions.change_asked"))).toBe("accent");
+  });
+
+  it("colours a late fee added amber, as the invoice's History does, and one taken off not at all", () => {
+    expect(entryTone(entry(1, "invoices.late_fee_added"))).toBe("warn");
+    expect(entryTone(entry(1, "invoices.late_fee_removed"))).toBe("");
   });
 
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {

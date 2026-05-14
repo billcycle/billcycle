@@ -73,6 +73,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
   };
 }

@@ -2217,6 +2217,12 @@ export const en = {
       "{after} day after the due date, as {settings} sets them. | {after} days after the due date, as {settings} sets them.",
     remindersNone: "None go at the moment: {settings} has them turned off.",
     settingsLateFees: "Settings › Late fees",
+    // The card while Settings › Late fees adds late fees, and its second switch, with the rule under it: "1.5% a month,
+    // at least $25.00, from 14 days after the due date, at most 3 times, as Settings › Late fees sets them."
+    remindersFeesCard: "Reminders and late fees",
+    remindersFeesSub: "Both follow the settings. Either can be turned off for this customer alone.",
+    addLateFees: "Add late fees",
+    lateFeesHelp: "{rule}, from {after} after the due date, {most}, as {settings} sets them.",
     // On their page: whether they are in reminders.
     remindersRow: "Reminders",
     remindersOn: "On",
@@ -2560,6 +2566,9 @@ export const en = {
     remindersAsSetFor: "As set for {name}.",
     remindersAsSet: "As set for the customer.",
     remindersLeftOut: "{name} is left out of reminders, on their page.",
+    addLateFees: "Add late fees if it goes overdue",
+    lateFeesLeftOut: "{name} is left out of late fees, on their page.",
+    bothLeftOut: "{name} is left out of reminders and late fees, on their page.",
     // The editor's Autopay card: the card or bank account the customer's autopay charges, and what it pays ("Pays
     // Managed IT by autopay, on the issue date, their choice"), with the tick that charges this invoice to it too, as
     // the customer agreed; or why it cannot.
@@ -2818,6 +2827,13 @@ export const en = {
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
       creditAtSend: "Paid {amount} from account credit as it was sent",
+      // A late fee added, by the fee before any tax on it and the rule it was worked out by: "Late fee of $25.00 added
+      // (1.5%, at least $25.00)", the percent alone when the rule had no smallest fee, and a fixed fee as itself; and
+      // one staff removed: "Late fee of $25.00 removed by Sam Ortiz".
+      lateFeeAdded: "Late fee of {amount} added ({rule})",
+      lateFeeAddedFixed: "Late fee of {amount} added",
+      lateFeeRule: "{percent}, at least {least}",
+      lateFeeRemoved: "Late fee of {amount} removed by {who}",
       // What autopay did: a payment it made, "Paid $950.00 by Visa ••4242 (autopay)", or a bank payment it started,
       // with who tried it now when staff did; each try the bank declined, in the bank's words: "Autopay tried Mastercard
       // ••5100: declined. Your card has insufficient funds."; giving up after the last try, by what became of the
@@ -2848,6 +2864,24 @@ export const en = {
       void: "Void invoice",
       voided: "{number} is void.",
     },
+    // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
+    // was added on Nov 28. Reminders went out 3, 7, and 14 days after the due date." Several: "2 late fees, $50.00 in
+    // all, were added, the latest on Dec 28." Remove the fee removes the latest, once its window has asked.
+    lateFee: {
+      late: "{n} days overdue. | 1 day overdue. | {n} days overdue.",
+      one: "A late fee of {fee} was added on {day}.",
+      several: "{n} late fees, {fees} in all, were added, the latest on {day}.",
+      reminder:
+        "A reminder went out {n} days after the due date. | A reminder went out 1 day after the due date. | A reminder went out {n} days after the due date.",
+      reminders: "Reminders went out {list} days after the due date.",
+      remove: "Remove the fee",
+      removeTitle: "Remove the late fee?",
+      // "The late fee of $25.00 added on Nov 28 comes off INV-2026-0358, which then owes $1,450.00. Nobody is emailed."
+      removeBody:
+        "The late fee of {fee} added on {day} comes off {number}, which then owes {balance}. Nobody is emailed.",
+      cancel: "Cancel",
+      removed: "Removed the late fee of {fee} from {number}.",
+    },
     // The sheet: an invoice as the customer reads it, in their language.
     sheet: {
       word: "Invoice",
@@ -2866,6 +2900,10 @@ export const en = {
       subtotal: "Subtotal",
       // A tax on what it is charged on: "Vermont sales tax 6% on $1,116.00".
       taxOn: "{tax} on {base}",
+      // A late fee standing on it, between the taxes and the total, as the PDF prints it: "Late fee, added Nov 28"; and
+      // under one that was taxed, the tax on it.
+      lateFee: "Late fee, added {day}",
+      lateFeeTax: "Tax on the late fee",
       total: "Total",
       balanceDue: "Balance due",
       // What is left of a void or a paid invoice: nothing.
@@ -4458,6 +4496,9 @@ export const en = {
     onDocuments: "On documents",
     onDocumentsHelp: "Each rate is its own line under the subtotal: the state’s, then the town’s.",
     showRates: "Show the rate on each line",
+    lateFees: "Tax on late fees",
+    lateFeesHelp: "Whether tax is worked out on a late fee too.",
+    lateFeesSwitch: "Tax late fees",
     // Exemptions.
     exemptions: "Exemptions",
     exemptCustomers: "Exempt customers",
@@ -4755,7 +4796,7 @@ export const en = {
     byStripe: "Done by Stripe",
   },
   lateFees: {
-    sub: "Reminders before and after the due date.",
+    sub: "Reminders before and after the due date, and the fee added when an invoice stays unpaid.",
     reminders: "Reminders",
     remindersSub: "Emails that ask for payment, before and after the due date.",
     before: "Before the due date",
@@ -4770,11 +4811,85 @@ export const en = {
     // The days after the due date as a list: "3, 7, and 14 days after".
     daysAfter: "{list} day after | {list} days after",
     noneAfter: "none after",
+    // No reminders for: the invoices the daily reminders leave alone, each kind a checkbox.
+    skip: "No reminders for",
+    skipAutopay: "Invoices on autopay while tries are left",
+    skipClearing: "Invoices with a bank payment clearing",
+    // The kinds left out in words, as the source line says them: "Default: both kinds of invoice".
+    skipBoth: "both kinds of invoice",
+    skipAutopaySaid: "invoices on autopay",
+    skipClearingSaid: "invoices with a bank payment clearing",
+    skipNeither: "neither kind of invoice",
     optOut: "Opting out",
-    optOutHelp: "A customer, or a single invoice, can be left out of reminders, on its own page.",
+    optOutHelp: "A customer, or a single invoice, can be left out of reminders and late fees, on its own page.",
     onCustomer: "On the customer",
     onInvoice: "on the invoice",
     perEach: "Per customer and per invoice",
+    // The Late fees section.
+    fees: "Late fees",
+    feesSub: "An amount added to an invoice that stays unpaid.",
+    add: "Add late fees",
+    addSwitch: "Add late fees",
+    addOff: "Overdue invoices get reminders only.",
+    howMuch: "How much",
+    howMuchHelp: "A percent of what is overdue, and never less than a set amount.",
+    percentLabel: "Percent of the overdue balance",
+    atLeast: "at least {symbol}",
+    leastLabel: "Smallest late fee",
+    // The amount in words, as the source line says it: "1.5%, at least $25.00"; the part changed alone after "was".
+    howMuchSaid: "{percent}, at least {least}",
+    leastSaid: "at least {least}",
+    when: "When",
+    whenHelp: "The first fee, then again while it stays unpaid.",
+    afterWord: "after",
+    everyWord: "every",
+    mostWord: "at most",
+    times: "times",
+    afterFeeLabel: "Days after the due date",
+    everyLabel: "Days between fees",
+    mostLabel: "Most fees on one invoice",
+    // When in words, as the source line says it: "after 14 days, every 30, 3 times at most".
+    afterSaid: "after {n} days | after {n} day | after {n} days",
+    everySaid: "every {n}",
+    mostSaid: "{n} times at most | {n} time at most | {n} times at most",
+    tell: "Tell the customer",
+    tellHelp: "Emails them the fee and the new balance.",
+    tellSwitch: "Email the customer",
+    // The worked example, of the invoice the rule is worked out on ("INV-2026-0358, Copperline Logistics."): what came
+    // of the fee added to it, or what the rule as typed would add; each with the smallest fee, when the percent comes
+    // to less, and for a fixed fee, of no percent.
+    example: "Worked example",
+    exampleOf: "{number}, {customer}.",
+    exampleSource: "Worked out from the rule above",
+    exampleAdded: "{base} was due {day}. {percent} of it is {byRate}, so {fee} was added on {added}.",
+    exampleAddedLeast:
+      "{base} was due {day}. {percent} of it is {byRate}, less than {least}, so {fee} was added on {added}.",
+    exampleAddedFixed: "{base} was due {day}, so {fee} was added on {added}.",
+    exampleWould: "{percent} of {base} is {byRate}, so {fee} would be added {after} after the due date.",
+    exampleWouldLeast:
+      "{percent} of {base} is {byRate}, less than {least}, so {fee} would be added {after} after the due date.",
+    exampleWouldFixed: "{fee} would be added {after} after the due date.",
+    // This year's fees: "1 late fee, $25.00", what they come to in each currency.
+    year: "This year",
+    yearSaid: "No late fees | 1 late fee, {amounts} | {n} late fees, {amounts}",
+    yearSource: "Added up from the invoices",
+    overdue: "Overdue invoices",
+    on: "on",
+    off: "off",
+    warning:
+      "Some states cap late fees, or allow them only when your terms say so. Put the rule in the note on invoices, under {link}.",
+    warningLink: "Invoices & quotes",
+  },
+  // The late fee's rule in words, as an invoice's terms state it in the words its PDF prints them in, and as the pages
+  // that name it say it: "1.5% a month, at least $25.00".
+  lateFeeRule: {
+    month: "{fee} a month",
+    every: "{fee} every {n} days | {fee} every day | {fee} every {n} days",
+    least: "{rule}, at least {least}",
+    days: "{n} days | {n} day | {n} days",
+    most: "at most {n} times | once | at most {n} times",
+    terms: "A late fee of {rule} is added from {after} after the due date.",
+    termsLeast: "A late fee of {rule}, at least {least}, is added from {after} after the due date.",
   },
   // The foot of a list too long for one page.
   pager: {
@@ -4805,6 +4920,7 @@ export const en = {
       invoice: "Invoice",
       reminder: "Reminder",
       overdue: "Overdue reminder",
+      late_fee: "Late fee",
       signin_link: "Sign-in link",
       portal_invite: "Portal invitation",
       password_reset: "Password reset",
@@ -4873,6 +4989,7 @@ export const en = {
       invoice: "An invoice could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
+      late_fee: "An email saying a late fee was added could not be delivered.",
       signin_link: "A sign-in link could not be delivered.",
       portal_invite: "A portal invitation could not be delivered.",
       password_reset: "A password reset could not be delivered.",
@@ -5184,6 +5301,7 @@ export const en = {
       sign_ins: "in sign-ins",
       settings: "in settings",
       invoices: "about invoices",
+      late_fees: "about late fees",
       payments: "about payments",
       subscriptions: "about subscriptions",
       customers: "about customers",
@@ -5203,6 +5321,7 @@ export const en = {
       sign_ins: "Sign-ins",
       settings: "Settings",
       invoices: "Invoices",
+      late_fees: "Late fees",
       payments: "Payments",
       subscriptions: "Subscriptions",
       customers: "Customers",
@@ -5273,6 +5392,9 @@ export const en = {
         unscheduled: "cancelled sending an invoice for {customer}",
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
+        // A late fee added to an overdue invoice by its rule, and one staff removed, with the fee under it.
+        late_fee_added: "added a late fee to invoice {number} for {customer}",
+        late_fee_removed: "removed a late fee from invoice {number} for {customer}",
       },
       // A payment, by its number and whom it came from, as they are now; one paid online, or a bank payment started,
       // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the
@@ -5517,9 +5639,19 @@ export const en = {
       tax_rounding: "tax rounding",
       tax_show_rates: "rates on documents",
       tax_ask_certificate: "certificate asked of exempt customers",
+      tax_late_fees: "tax on late fees",
       remind_before: "reminder before the due date",
       remind_before_days: "days before the due date for reminders",
       remind_after: "days after the due date for reminders",
+      skip_autopay: "reminders for invoices on autopay",
+      skip_clearing: "reminders for invoices with a payment clearing",
+      add_fees: "late fees",
+      fee_percent: "late fee’s percent",
+      fee_least: "smallest late fee",
+      fee_after: "days after the due date for a late fee",
+      fee_every: "days between late fees",
+      fee_most: "most late fees on one invoice",
+      tell_customer: "email to the customer of a late fee",
       offer_cards: "cards offered",
       offer_bank_accounts: "bank accounts offered",
       card_fee: "card fee",

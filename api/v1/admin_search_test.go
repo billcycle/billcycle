@@ -426,7 +426,7 @@ func TestTheSearchRefusesWhatItCannotRead(t *testing.T) {
 	sam := billing(t, a)
 	for name, path := range map[string]string{
 		"a search too long":   "/api/v1/admin/search?q=" + strings.Repeat("a", 101),
-		"a record of no kind": "/api/v1/admin/search/opened?r=quote:4",
+		"a record of no kind": "/api/v1/admin/search/opened?r=estimate:4",
 		"a payment unnamed":   "/api/v1/admin/search/opened?r=payment:",
 		"too many records":    "/api/v1/admin/search/opened?" + strings.Repeat("r=invoice:1&", 11),
 	} {

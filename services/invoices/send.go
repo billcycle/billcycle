@@ -239,6 +239,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
 		inv.SentAs = s.sentAs(s.settings.Current(), c, inv.Currency)
+		s.underRule(s.settings.Current(), inv, c)
 		if err := s.onAutopay(ctx, tx, inv, c); err != nil {
 			return err
 		}

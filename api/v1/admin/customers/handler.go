@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
@@ -85,6 +86,10 @@ type customerRequest struct {
 	// out; left out of the body, a customer's stays as it is and a new one
 	// is reminded.
 	Reminders *bool `json:"reminders"`
+	// LateFees keeps the customer's invoices under the late fee's rule, or
+	// leaves them out of late fees; left out of the body, a customer's
+	// stays as it is and a new one takes them.
+	LateFees *bool `json:"late_fees"`
 	// Invite emails a new customer's contact a link to sign in to the
 	// portal, as the form's switch asks; left out, nobody is emailed. A
 	// change ignores it.
@@ -100,7 +105,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders, Invite: r.Invite,
+		Reminders: r.Reminders, LateFees: r.LateFees, Invite: r.Invite,
 	}
 }
 
@@ -129,8 +134,11 @@ type customerResponse struct {
 	ExemptionCertificate string `json:"exemption_certificate"`
 	ExemptionExpires     string `json:"exemption_expires"`
 	// Reminders is whether their invoices are reminded of, as Settings ›
-	// Late fees sets the days; false when they have been left out.
+	// Late fees sets the days; false when they have been left out. LateFees
+	// is whether invoices sent to them take late fees, by the rule they are
+	// sent under; false when they have been left out.
 	Reminders bool `json:"reminders"`
+	LateFees  bool `json:"late_fees"`
 	// Portal is how their contact gets into the portal.
 	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
@@ -172,8 +180,9 @@ func newCustomerResponse(c *models.Customer) customerResponse {
 		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
-		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Portal: newPortalResponse(c),
-		Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff,
+		Portal: newPortalResponse(c),
+		Since:  c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
@@ -494,8 +503,12 @@ type choicesResponse struct {
 	// certificate's number (Settings › Taxes).
 	AskCertificate bool `json:"ask_certificate"`
 	// Reminders are when reminders go, as Settings › Late fees sets them,
-	// which the form says beside the switch that leaves a customer out.
-	Reminders remindersResponse `json:"reminders"`
+	// which the form says beside the switch that leaves a customer out; and
+	// LateFee the late fee's rule, which it says beside the one that leaves
+	// a customer out of late fees, null while they are off, when that
+	// switch is not offered.
+	Reminders remindersResponse  `json:"reminders"`
+	LateFee   *sheet.LateFeeRule `json:"late_fee"`
 }
 
 // viewResponse is staff's view of the portal, started: when it ends, as

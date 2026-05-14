@@ -94,6 +94,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     setting("tax_prices", "before_tax", { choices: ["before_tax", "including_tax"] }),
     setting("tax_rounding", "total", { choices: ["total", "line"] }),
     setting("tax_show_rates", true, { kind: "boolean" }),
+    setting("tax_late_fees", false, { kind: "boolean" }),
     setting("tax_ask_certificate", true, { kind: "boolean" }),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
@@ -107,6 +108,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
   };
 }

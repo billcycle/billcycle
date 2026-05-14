@@ -53,7 +53,8 @@ const toasts = useToastsStore();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends so far, as the Kind filter offers them, each with the templates it lists: the
-// reminders are those before the due date and after it, the receipts include the emails saying a bank payment started,
+// reminders are those before the due date and after it, with the email saying a late fee was added, which the drawn
+// filter has no kind of its own for, the receipts include the emails saying a bank payment started,
 // whose receipt follows once it clears, or that the bank returned it, the subscriptions are a run skipped, an end, a
 // cancellation, with the emails that tell staff of one and of a change a customer asked for, and a new amount,
 // autopay's are those saying it is on, carrying a support code or a link to turn it on, or asking for the new card
@@ -61,7 +62,7 @@ const LIMIT = 50;
 // card, and telling staff it stopped, and the sign-in links include the portal's invitations, which are one too.
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice"],
-  reminders: ["reminder", "overdue"],
+  reminders: ["reminder", "overdue", "late_fee"],
   receipts: ["receipt", "bank_started", "bank_returned"],
   subscriptions: [
     "subscription_skipped",

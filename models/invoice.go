@@ -82,6 +82,10 @@ type Invoice struct {
 	Subtotal int64 `gorm:"column:subtotal;not null"`
 	TaxTotal int64 `gorm:"column:tax_total;not null"`
 	Total    int64 `gorm:"column:total;not null"`
+	// AmountFees is what the late fees standing on a sent invoice add to
+	// Total (LateFee), which is Subtotal and TaxTotal without them: so what
+	// the invoice is owed counts the fees.
+	AmountFees int64 `gorm:"column:amount_fees;not null;default:0"`
 	// AmountPaid is what payments have paid towards Total, less what refunds
 	// gave back, and PaidOn the day the last of it came in, where the
 	// business is, as 2006-01-02; "" while anything is owed. It is the day
@@ -115,6 +119,10 @@ type Invoice struct {
 	// is in them: turned off on the draft, and kept once it is sent. It says
 	// what is turned off for the reason Customer.RemindersOff does.
 	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
+	// LateFeesOff leaves the invoice out of late fees though its customer is
+	// in them: turned off on the draft, and kept once it is sent, when it
+	// keeps the invoice from being sent under the rule at all.
+	LateFeesOff bool `gorm:"column:late_fees_off;not null;default:false"`
 	// AmountClearing is what bank payments still clearing bring to Total, in
 	// minor units of Currency: left out of what can be paid (Payable) while
 	// they clear, so the invoice is not asked for it twice, and moved into
@@ -216,8 +224,9 @@ func (i *Invoice) AutopayTrying() bool {
 }
 
 // AutopayQuiet reports whether reminders leave the invoice alone for
-// autopay's sake: autopay is collecting it, waiting for the day it charges it
-// or with tries left (AutopayTrying), or it was marked uncollectible after the
+// autopay's sake, as Settings › Late fees has them unless it is told
+// otherwise: autopay is collecting it, waiting for the day it charges it or
+// with tries left (AutopayTrying), or it was marked uncollectible after the
 // last. One kept due after the last try is reminded as any other.
 func (i *Invoice) AutopayQuiet() bool {
 	return i.AutopayTrying() || (i.Status == InvoiceDue && i.AutopayState == AutopayUncollectible)
@@ -293,6 +302,12 @@ type SentAs struct {
 	// nil when it could not be when it was sent, which an invoice sent
 	// before it could be keeps saying.
 	Paying *SentPaying `json:"paying,omitempty"`
+	// LateFee is the late fee's rule it was sent under, which its terms
+	// state, and nil when it was sent with none: late fees were off, or it
+	// or its customer was left out of them. Only an invoice sent under a
+	// rule takes a fee, and by that rule, whatever Settings › Late fees says
+	// afterwards, but whether fees are added at all.
+	LateFee *SentLateFee `json:"late_fee,omitempty"`
 }
 
 // SentPaying is how an invoice said it could be paid online when it was

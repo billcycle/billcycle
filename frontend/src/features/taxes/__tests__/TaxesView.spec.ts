@@ -333,6 +333,14 @@ describe("how tax is worked out, and exemptions", () => {
     expect(source(w, "Rounding")).toBe("Default: on the taxable total");
     expect(row(w, "On documents").get<HTMLInputElement>("input").element.checked).toBe(true);
     expect(source(w, "On documents")).toBe("Default: on");
+    // Tax on late fees follows On documents, off as first start leaves it.
+    const lateFees = row(w, "Tax on late fees");
+    expect(lateFees.get("p").text()).toBe("Whether tax is worked out on a late fee too.");
+    expect(lateFees.get<HTMLInputElement>("input[role=switch]").element.checked).toBe(false);
+    expect(lateFees.get("label").text()).toBe("Tax late fees");
+    expect(source(w, "Tax on late fees")).toBe("Default: off");
+    const titles = w.findAll(".bc-set h3").map((h) => h.text());
+    expect(titles.indexOf("Tax on late fees")).toBe(titles.indexOf("On documents") + 1);
     const exempt = row(w, "Exempt customers");
     expect(exempt.findAll("li").map((li) => parts(li.element))).toEqual([
       "Mapleton Library Foundation / Certificate E-2291, until Jun 30, 2027",
@@ -386,6 +394,8 @@ describe("saving", () => {
     expect(row(w, "Tax by").get<HTMLInputElement>("input:checked").element.value).toBe("one_rate");
     await row(w, "Ask for the certificate").get("input").setValue(false);
     expect(source(w, "Ask for the certificate")).toBe("Not saved yet · was on");
+    await row(w, "Tax on late fees").get("input").setValue(true);
+    expect(source(w, "Tax on late fees")).toBe("Not saved yet · was off");
     await button(w, "Discard").trigger("click");
     expect(row(w, "Tax by").get<HTMLInputElement>("input:checked").element.value).toBe("location");
     expect(row(w, "Ask for the certificate").get<HTMLInputElement>("input").element.checked).toBe(true);

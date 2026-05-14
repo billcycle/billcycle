@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, useId, useSlots } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { Setting } from "@/features/settings/api";
@@ -18,7 +18,8 @@ import { shortDay } from "@/utils/dates";
 //   it was changed from its default: who changed it, when, what the default is, and Reset, which puts the default
 //   back as a change to save;
 //   it is its default, and what that is.
-// A row whose value is said some other way (a figure counted from the records) gives the source slot instead.
+// A row whose value is said some other way (a figure counted from the records) gives the source slot instead, and one
+// whose help names a record, to open it, the help slot.
 //
 // A setting the environment decides cannot be changed here, so its control is turned off; so is a row of what the
 // environment set.
@@ -60,6 +61,7 @@ const props = withDefaults(
   },
 );
 const emit = defineEmits<{ reset: [] }>();
+const slots = useSlots();
 const { t } = useI18n();
 const titleId = useId();
 const helpId = useId();
@@ -76,7 +78,8 @@ const source = computed<Source>(() => {
   return "default";
 });
 const when = computed(() => (props.setting?.changed ? shortDay(props.setting.changed.at) : ""));
-const describedBy = computed(() => [props.help ? helpId : "", props.error ? errorId : ""].filter(Boolean).join(" "));
+const helped = computed(() => !!props.help || !!slots.help);
+const describedBy = computed(() => [helped.value ? helpId : "", props.error ? errorId : ""].filter(Boolean).join(" "));
 const locked = computed(() => props.env.length > 0 || !!props.setting?.pinned);
 </script>
 
@@ -89,7 +92,9 @@ const locked = computed(() => props.env.length > 0 || !!props.setting?.pinned);
           <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("settings.recent") }}
         </span>
       </h3>
-      <p v-if="help" :id="helpId">{{ help }}</p>
+      <p v-if="helped" :id="helpId">
+        <slot name="help">{{ help }}</slot>
+      </p>
     </div>
     <div class="min-w-0">
       <fieldset class="min-w-0" :disabled="locked">
