@@ -215,6 +215,20 @@ describe("recording a payment", () => {
     expect(headings()).toEqual(["The payment", "Open invoices", "Summary"]);
   });
 
+  it("says the late fees each invoice is owed with after what it was for, as drawn", async () => {
+    const fee = { ...lateInvoice, total: 102500, balance: 102500, late_fees: 1, fees_total: 2500 };
+    await open("/payments/new", {
+      [OPEN]: openFor({
+        invoices: [fee, { ...soonInvoice, title: "", late_fees: 2, fees_total: 5000 }],
+      }),
+    });
+    await choose("osprey-charter");
+    expect(rows().map(([invoice]) => invoice)).toEqual([
+      "INV-2026-0281Charter software, September · with a $25.00 late feeOwes $1,025.00",
+      "INV-2026-0402with $50.00 in late feesOwes $1,499.00",
+    ]);
+  });
+
   it("fills the invoices with the amount received, the oldest first, each with no more than it owes", async () => {
     await open();
     await choose("osprey-charter");
@@ -673,6 +687,8 @@ describe("recording a payment", () => {
             currency: "USD",
             total: 80000,
             balance: 80000,
+            late_fees: 0,
+            fees_total: 0,
           },
         ],
       }),

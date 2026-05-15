@@ -391,6 +391,8 @@ export const lateInvoice: OpenInvoice = {
   currency: "USD",
   total: 100000,
   balance: 100000,
+  late_fees: 0,
+  fees_total: 0,
 };
 export const soonInvoice: OpenInvoice = {
   number: "INV-2026-0402",
@@ -399,6 +401,8 @@ export const soonInvoice: OpenInvoice = {
   currency: "USD",
   total: 200000,
   balance: 149900,
+  late_fees: 0,
+  fees_total: 0,
 };
 
 // openFor is the open invoices of Osprey Charter Services as recording a payment lists them, with the number the

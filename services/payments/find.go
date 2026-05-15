@@ -181,6 +181,9 @@ type Open struct {
 	// first, which is the order a payment fills them in; the first sent
 	// first of those due on one day.
 	Invoices []models.Invoice
+	// Fees is how many late fees stand on each of them that has any, which
+	// the page says beside it, as a payment pays them with the invoice.
+	Fees map[uint64]int
 	// Next is the number the next payment recorded takes, unless another is
 	// recorded first.
 	Next string
@@ -203,8 +206,39 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 	// An invoice a bank payment still clearing brings all it owes can be paid
 	// nothing more until the bank answers.
 	out.Invoices = slices.DeleteFunc(out.Invoices, func(inv models.Invoice) bool { return inv.Payable() == 0 })
+	if out.Fees, err = s.feesOn(ctx, out.Invoices); err != nil {
+		return nil, err
+	}
 	if out.Next, err = s.counters.NextNumber(ctx, models.CounterPayment); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// feesOn counts the late fees standing on each of invoices that has any.
+// Only those whose Total counts a fee are asked about, so a customer with
+// none costs no question.
+func (s *Service) feesOn(ctx context.Context, invoices []models.Invoice) (map[uint64]int, error) {
+	out := map[uint64]int{}
+	var ids []uint64
+	for _, inv := range invoices {
+		if inv.AmountFees != 0 {
+			ids = append(ids, inv.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		InvoiceID uint64
+		N         int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.LateFee{}).Select("invoice_id, COUNT(*) AS n").
+		Where("removed_at IS NULL AND invoice_id IN ?", ids).Group("invoice_id").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("count the open invoices' late fees: %w", err)
+	}
+	for _, r := range rows {
+		out[r.InvoiceID] = int(r.N)
 	}
 	return out, nil
 }

@@ -3954,6 +3954,8 @@ export const en = {
       owed: "Owed",
       // Under an invoice's number on a phone, where the Owed column is hidden: "Owes $2,420.00".
       owes: "Owes {amount}",
+      // After what an invoice was for, the late fees standing on it, which the payment pays with it.
+      withFees: "with a {amount} late fee | with {amount} in late fees",
       // Under an invoice: "93 days late", "in 10 days", "due today".
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",

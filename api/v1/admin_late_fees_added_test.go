@@ -197,6 +197,13 @@ func TestLateFeesThroughTheAPI(t *testing.T) {
 	if templates, _ := a.emailsTo("billing@kestrel.example"); !slices.Contains(templates, "late_fee") {
 		t.Errorf("emailed %q", templates)
 	}
+	// Record a payment says the fee beside the invoice, which it pays with it.
+	toPay := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law", cookie: sam})
+	expect(t, toPay, http.StatusOK, "")
+	if open := decode[openBody](t, toPay); len(open.Invoices) != 1 || open.Invoices[0].LateFees != 1 ||
+		open.Invoices[0].FeesTotal != 3411 || open.Invoices[0].Balance != 230823 {
+		t.Errorf("to pay: %s", toPay.Body)
+	}
 	kestrel := a.kestrelSignedIn()
 	next := time.Now().UTC().AddDate(0, 0, 30).Format(time.DateOnly)
 	if got := read("/api/v1/portal/invoices/"+sent.Number, kestrel); len(got.LateFees) != 1 || got.LateFees[0] != fee ||
