@@ -2,15 +2,18 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { inbox, newEmail } from "./mail";
+import { pdfText } from "./pdf";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Late fees through the real server: turned on on Settings › Late fees, an invoice sent under the rule and dated back
 // so that it is overdue past the day its first fee comes, and the morning's pass run there and then through the
 // development route. The fee is on the invoice's page, in its History and in the customer's inbox, Settings › Late fees
-// counts it and works the rule out on it, and Remove the fee takes it off again, emailing nobody. The rule is one per
-// install, and with it on the morning's pass would add fees to the overdue invoices other tests count, so this test has
-// a server to itself, with its first Admin, on a port no other test running at once has.
+// counts it and works the rule out on it, and Remove the fee takes it off again, emailing nobody. The customer sees the
+// fee in the portal, with the day the next comes, and the statement lists it under the rule it came by, with the day
+// the first comes on an invoice that has none yet. The rule is one per install, and with it on the morning's pass
+// would add fees to the overdue invoices other tests count, so each test has a server to itself, with its first Admin,
+// on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -66,6 +69,49 @@ const long = (day: string): string =>
     timeZone: "UTC",
   });
 
+// sendDatedBack sends the customer with slug, at email, an invoice for title of $500.00, dated issued and due 15 days
+// after it, and is what the send answers: its number, and the terms it was sent with.
+async function sendDatedBack(
+  api: APIRequestContext,
+  slug: string,
+  email: string,
+  title: string,
+  issued: string,
+): Promise<{ number: string; terms_text: string }> {
+  const made = await api.post("/api/v1/admin/invoices", {
+    data: {
+      customer: slug,
+      send_to: [email],
+      title,
+      issued_on: issued,
+      terms_days: 15,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: title,
+          details: "",
+          quantity: 1000,
+          unit_price: 50_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+    data: { to: [email], subject: `New invoice: ${title}`, message: "Here it is." },
+  });
+  expect(sent.status()).toBe(200);
+  return (await sent.json()) as { number: string; terms_text: string };
+}
+
 test("a late fee is added to an invoice overdue under the rule, told to the customer, and taken off again", async ({
   page,
 }) => {
@@ -87,38 +133,7 @@ test("a late fee is added to an invoice overdue under the rule, told to the cust
   const { slug } = (await added.json()) as { slug: string };
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
   const due = before(today, 15);
-  const made = await api.post("/api/v1/admin/invoices", {
-    data: {
-      customer: slug,
-      send_to: [email],
-      title: "Boundary survey",
-      issued_on: before(today, 30),
-      terms_days: 15,
-      due_on: "",
-      note: "",
-      terms_text: "",
-      lines: [
-        {
-          kind: "item",
-          product: "",
-          description: "Boundary survey",
-          details: "",
-          quantity: 1000,
-          unit_price: 50_000,
-          taxable: false,
-          discount_percent: 0,
-          discount_amount: 0,
-        },
-      ],
-    },
-  });
-  expect(made.status()).toBe(201);
-  const { id } = (await made.json()) as { id: number };
-  const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
-    data: { to: [email], subject: "New invoice: Boundary survey", message: "Here it is." },
-  });
-  expect(sent.status()).toBe(200);
-  const { number, terms_text } = (await sent.json()) as { number: string; terms_text: string };
+  const { number, terms_text } = await sendDatedBack(api, slug, email, "Boundary survey", before(today, 30));
   // Its terms state the rule it was sent under, which it keeps.
   expect(terms_text).toBe(
     "Payment is due within 15 days. A late fee of 1.5% a month, at least $25.00, is added from 14 days after the due date.",
@@ -176,5 +191,52 @@ test("a late fee is added to an invoice overdue under the rule, told to the cust
   // Taken off, it is counted no more.
   await page.goto(at("/admin/settings/late-fees"));
   await expect(row(page, "This year")).toContainText("No late fees · Overdue invoices");
+  await api.dispose();
+});
+
+test("the portal says the late fee and the day the next comes, and the statement lists it by its rule", async ({
+  page,
+}) => {
+  // Fees on, by the rule the settings start with: from 14 days after the due date, then every 30 days.
+  const api = await staff();
+  expect((await api.patch("/api/v1/admin/settings/late-fees", { data: { add_fees: true } })).status()).toBe(200);
+  const email = `osprey-charter-${test.info().project.name}@latefees.example`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name: "Osprey Charter", email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  // One 15 days overdue, a day past its first fee's day, and one 5 days overdue, whose first fee comes in 9 days.
+  const late = (await sendDatedBack(api, slug, email, "Charter software, October", before(today, 30))).number;
+  const lately = (await sendDatedBack(api, slug, email, "Charter software, November", before(today, 20))).number;
+  expect(await (await api.post("/api/v1/admin/dev/reminders")).json()).toEqual({ fees: 1, reminded: 0 });
+
+  // Viewed as the customer, the late invoice lists its fee beside what is owed, and says when the next comes.
+  await page.goto(at(`/admin/invoices/${late}`));
+  await signIn(page);
+  await page.getByRole("button", { name: "View as customer" }).click();
+  await expect(page).toHaveURL(at(`/invoices/${late}`));
+  await expect(page.locator(".bc-row-line")).toHaveText([
+    "Invoice$500.00",
+    `Late fee, added ${short(today)}$25.00`,
+    "Balance due$525.00",
+  ]);
+  await expect(page.locator("[data-test=next-fee]")).toHaveText(
+    `If it is still unpaid on ${long(before(today, -30))}, another late fee of $25.00 is added.`,
+  );
+
+  // The statement lists the fee on the day it was added, by the rule it came by; its notes say the fee added and how
+  // often another comes, and the day the first comes on the invoice that has none yet.
+  const statement = await api.get(`/api/v1/admin/customers/${slug}/statement`);
+  expect(statement.status()).toBe(200);
+  const said = pdfText(await statement.body());
+  expect(said).toContain(`${short(today)}Late fee on ${late} 1.5% a month, at least $25.00 $25.00`);
+  expect(said).toContain(
+    `${late} was due ${long(before(today, 15))}. A late fee of $25.00 was added on ${long(today)}; another is added ` +
+      "every 30 days while it stays unpaid, 3 at most.",
+  );
+  expect(said).toContain(
+    `${lately} was due ${long(before(today, 5))}. A late fee of $25.00 is added on ${long(before(today, -9))} if it ` +
+      "stays unpaid.",
+  );
   await api.dispose();
 });
