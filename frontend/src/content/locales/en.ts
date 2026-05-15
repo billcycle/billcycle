@@ -5926,8 +5926,8 @@ export const en = {
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {
-        name: "Reminders",
-        what: "Sends reminders, as Late fees sets them. Daily at 7:00 AM.",
+        name: "Reminders and late fees",
+        what: "Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM.",
         // What its last run did, by how many invoices it reminded.
         result: "No reminders due | {n} reminder sent | {n} reminders sent",
       },
