@@ -145,7 +145,7 @@ describe("Invoices", () => {
   it("lists the overdue ones on their tab, each saying how late it is on the business's today", async () => {
     await open("/invoices?status=overdue", biller, {
       "GET /admin/invoices": invoicePage([listedOverdue], { today: "2026-12-08" }),
-      "GET /admin/invoices/overdue": { count: 0, totals: [], remind_after: [3, 7, 14] },
+      "GET /admin/invoices/overdue": { count: 0, totals: [], remind_after: [3, 7, 14], fees_after: null },
     });
     // What is overdue is asked afresh for the tab's notice, which says nothing while nothing is.
     expect(asked(fetchMock)).toEqual([
@@ -362,7 +362,12 @@ describe("choosing several", () => {
 describe("the Overdue tab's notice", () => {
   const OVERDUE = "/invoices?status=overdue";
   const page = invoicePage([listedOverdue], { today: "2026-12-08" });
-  const sixOwed = { count: 6, totals: [{ currency: "USD", total: 611250 }], remind_after: [3, 7, 14] };
+  const sixOwed = {
+    count: 6,
+    totals: [{ currency: "USD", total: 611250 }],
+    remind_after: [3, 7, 14],
+    fees_after: null,
+  };
   // A role that may send invoices and read Settings.
   const admin: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send", "settings.read"] };
   const notice = () => wrapper!.find(".alert-warning");
@@ -411,6 +416,7 @@ describe("the Overdue tab's notice", () => {
           { currency: "USD", total: 611250 },
         ],
         remind_after: [1],
+        fees_after: null,
       },
     });
     expect(notice().get(".flex-grow-1").text()).toBe(
@@ -424,6 +430,29 @@ describe("the Overdue tab's notice", () => {
     });
     expect(notice().get(".flex-grow-1").text()).toBe(
       "$6,112.50 is overdue across 6 invoices. No reminders go out on their own after the due date. Change the rules.",
+    );
+  });
+
+  it("says when the first late fee comes while fees are added, as the drawing has it", async () => {
+    const said = async (owed: object): Promise<string> => {
+      wrapper?.unmount();
+      await open(OVERDUE, admin, {
+        "GET /admin/invoices": page,
+        "GET /admin/invoices/overdue": { ...sixOwed, ...owed },
+      });
+      return notice().get(".flex-grow-1").text();
+    };
+    expect(await said({ fees_after: 14 })).toBe(
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date; " +
+        "late fees are added after 14 days. Change the rules.",
+    );
+    expect(await said({ remind_after: [1], fees_after: 1 })).toBe(
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 1 day after the due date; " +
+        "late fees are added after 1 day. Change the rules.",
+    );
+    expect(await said({ remind_after: [], fees_after: 30 })).toBe(
+      "$6,112.50 is overdue across 6 invoices. No reminders go out on their own after the due date; " +
+        "late fees are added after 30 days. Change the rules.",
     );
   });
 

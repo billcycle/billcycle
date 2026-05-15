@@ -111,6 +111,27 @@ describe("an invoice opened from its email", () => {
     expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Overdue");
   });
 
+  it("says the late fee added to an overdue invoice, and what several came to, the last on its day", async () => {
+    const fee = (n: number, day: string) => ({ fee_no: n, added_on: day, amount: 2500, tax: 0, total: 2500 });
+    await open({
+      [`GET ${LINK}`]: linked({ status: "overdue", due_on: "2026-11-14", late_fees: [fee(1, "2026-11-28")] }),
+    });
+    expect(box().get("p").text()).toBe(
+      "Was due November 14, 2026, 24 days ago. A late fee of $25.00 was added on Nov 28.",
+    );
+    wrapper!.unmount();
+    await open({
+      [`GET ${LINK}`]: linked({
+        status: "overdue",
+        due_on: "2026-10-15",
+        late_fees: [fee(1, "2026-10-29"), { ...fee(2, "2026-11-28"), amount: 2500, tax: 175, total: 2675 }],
+      }),
+    });
+    expect(box().get("p").text()).toBe(
+      "Was due October 15, 2026, 54 days ago. Late fees of $51.75 were added, the last on Nov 28.",
+    );
+  });
+
   it("says a day late in the singular, on the day after it was due", async () => {
     await open({ [`GET ${LINK}`]: linked({ status: "overdue", due_on: "2026-12-08" }) });
     expect(box().get("p").text()).toBe("Was due December 8, 2026, 1 day ago.");

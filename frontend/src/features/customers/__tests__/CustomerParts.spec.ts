@@ -478,6 +478,31 @@ describe("a customer's details", () => {
     expect(wrapper.findAll("dd")[at]!.text()).toBe("Off");
   });
 
+  it("say whether the customer takes late fees under Reminders, as drawn, only while Settings adds them", () => {
+    const details = (customer: Customer): [string, string][] => {
+      const wrapper = mount(CustomerDetails, {
+        props: { customer, canEdit: false },
+        global: { plugins: [makeRouter()] },
+      });
+      const dd = wrapper.findAll("dd").map((d) => d.text());
+      return wrapper.findAll("dt").map((dt, i) => [dt.text(), dd[i]!] as [string, string]);
+    };
+    const around = (rows: [string, string][]) =>
+      rows.slice(
+        rows.findIndex(([dt]) => dt === "Reminders"),
+        -1,
+      );
+    expect(around(details({ ...harbor, adds_fees: true }))).toEqual([
+      ["Reminders", "On"],
+      ["Late fees", "On"],
+    ]);
+    expect(around(details({ ...harbor, adds_fees: true, late_fees: false }))).toEqual([
+      ["Reminders", "On"],
+      ["Late fees", "Off"],
+    ]);
+    expect(around(details({ ...harbor, adds_fees: false }))).toEqual([["Reminders", "On"]]);
+  });
+
   it("say a currency and a language the words have no name for by their codes", () => {
     const wrapper = mount(CustomerDetails, {
       props: { customer: { ...juniper, currency: "XTS", language: "tlh", country: "ZZ" }, canEdit: false },

@@ -82,7 +82,16 @@ type homeBody struct {
 			Reminders int       `json:"reminders"`
 		} `json:"overdue"`
 		MoreOverdue int `json:"more_overdue"`
-		NotSent     []struct {
+		LateFees    []struct {
+			Number   string    `json:"number"`
+			Customer namedBody `json:"customer"`
+			Currency string    `json:"currency"`
+			Amount   int64     `json:"amount"`
+			AddedOn  string    `json:"added_on"`
+			Days     int       `json:"days"`
+		} `json:"late_fees"`
+		MoreLateFees int `json:"more_late_fees"`
+		NotSent      []struct {
 			InvoiceID uint64    `json:"invoice_id"`
 			Customer  namedBody `json:"customer"`
 			Problem   string    `json:"problem"`
@@ -217,7 +226,8 @@ func TestHomeOnANormalDay(t *testing.T) {
 	h := home()
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
 		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
-		h.Attention.Overdue == nil || h.Attention.NotSent == nil || h.Attention.Disputed == nil ||
+		h.Attention.Overdue == nil || h.Attention.LateFees == nil || h.Attention.NotSent == nil ||
+		h.Attention.Disputed == nil ||
 		h.Attention.Clearing == nil || h.Attention.Autopay == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
@@ -234,6 +244,15 @@ func TestHomeOnANormalDay(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + late.Number + "/reminders",
 		cookie: sam}), http.StatusOK, "")
 	if err := a.db.Model(&models.Invoice{}).Where("id = ?", cad.ID).Update("currency", "CAD").Error; err != nil {
+		t.Fatal(err)
+	}
+	// A late fee the long overdue one had two days ago, written in alone, so
+	// that the figures are as they were.
+	feeOn := today.AddDate(0, 0, -2).Format(time.DateOnly)
+	if err := a.db.Create(&models.LateFee{
+		InvoiceID: late.ID, FeeNo: 1, AddedOn: feeOn, AddedAt: today, Base: late.Total, Rate: 1500, Smallest: 2500,
+		Amount: 2500, Taxes: []models.LateFeeTax{}, Total: 2500,
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -318,6 +337,11 @@ func TestHomeOnANormalDay(t *testing.T) {
 		o[0].Currency != "USD" || o[0].Total != late.Total || o[0].DueOn != lateOn || o[0].Days != 45 ||
 		o[0].Reminders != 1 || h.Attention.MoreOverdue != 0 {
 		t.Fatalf("far overdue: %+v", h.Attention)
+	}
+	if l := h.Attention.LateFees; len(l) != 1 || l[0].Number != late.Number || l[0].Customer != kestrel ||
+		l[0].Currency != "USD" || l[0].Amount != 2500 || l[0].AddedOn != feeOn || l[0].Days != 45 ||
+		h.Attention.MoreLateFees != 0 {
+		t.Fatalf("late fees: %+v", h.Attention)
 	}
 	if n := h.Attention.NotSent; len(n) != 1 || n[0].InvoiceID != draft.ID || n[0].Customer != kestrel ||
 		n[0].Problem != problem || !n[0].FailedAt.Equal(failedAt) {
@@ -440,6 +464,7 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		{"the invoices billed", testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
 		{"the money that came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}},
 		{"the sends not made", testsupport.Fault{Op: testsupport.Row, Table: "scheduled_sends"}},
+		{"the late fees added", testsupport.Fault{Op: testsupport.Row, Table: "late_fees"}},
 		// The payments disputed are found from the trail before the
 		// reminders are counted from it.
 		{"the payments disputed", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},

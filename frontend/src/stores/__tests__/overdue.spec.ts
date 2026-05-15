@@ -14,16 +14,17 @@ afterEach(() => {
 describe("what is overdue", () => {
   it("is nothing until the server has said, and then what it said", async () => {
     fetchMock.mockResolvedValue(
-      json({ count: 3, totals: [{ currency: "USD", total: 611250 }], remind_after: [3, 7, 14] }),
+      json({ count: 3, totals: [{ currency: "USD", total: 611250 }], remind_after: [3, 7, 14], fees_after: 14 }),
     );
     const overdue = useOverdueStore();
-    expect([overdue.count, overdue.totals, overdue.remindAfter]).toEqual([0, [], []]);
+    expect([overdue.count, overdue.totals, overdue.remindAfter, overdue.feesAfter]).toEqual([0, [], [], null]);
     await overdue.load();
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/admin/invoices/overdue");
-    expect([overdue.count, overdue.totals, overdue.remindAfter]).toEqual([
+    expect([overdue.count, overdue.totals, overdue.remindAfter, overdue.feesAfter]).toEqual([
       3,
       [{ currency: "USD", total: 611250 }],
       [3, 7, 14],
+      14,
     ]);
   });
 

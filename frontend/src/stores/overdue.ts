@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What is overdue: how many invoices, which admin's rail counts beside Invoices, what they come to in each currency, and
-// the days after the due date that reminders go out on their own, which the Overdue tab's notice says. The rail asks
+// the days after the due date that reminders go out on their own and the first late fee is added, which the Overdue
+// tab's notice says. The rail asks
 // once it is drawn, for a role that may see invoices; a page that sends or voids an invoice asks again, since either
 // can change the count, and the Overdue tab asks as it is shown. It is asked here rather than through the invoices' own
 // calls because the rail, which shows it, sits below the features.
@@ -21,6 +22,7 @@ interface Overdue {
   count: number;
   totals: Owed[];
   remind_after: number[];
+  fees_after: number | null;
 }
 
 export const useOverdueStore = defineStore("overdue", () => {
@@ -28,6 +30,8 @@ export const useOverdueStore = defineStore("overdue", () => {
   const count = ref(0);
   const totals = ref<Owed[]>([]);
   const remindAfter = ref<number[]>([]);
+  // null while no late fees are added.
+  const feesAfter = ref<number | null>(null);
   // asking numbers the questions, so that an answer to an older one, arriving late, does not undo a newer one's.
   let asking = 0;
 
@@ -39,6 +43,7 @@ export const useOverdueStore = defineStore("overdue", () => {
         count.value = answer.count;
         totals.value = answer.totals;
         remindAfter.value = answer.remind_after;
+        feesAfter.value = answer.fees_after;
       }
     } catch {
       // A count the server could not give is no reason to trouble the page: the rail keeps the one it has, and the
@@ -46,7 +51,7 @@ export const useOverdueStore = defineStore("overdue", () => {
     }
   }
 
-  return { count, totals, remindAfter, load };
+  return { count, totals, remindAfter, feesAfter, load };
 });
 
 if (import.meta.hot) {

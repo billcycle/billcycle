@@ -22,12 +22,13 @@ import (
 // getOverdue is what is overdue, however long ago it was dated: how many
 // invoices, which the rail counts beside Invoices, and what they come to in
 // each currency; with the days after the due date that reminders go out on
-// their own, which the Overdue tab's notice says beside it.
+// their own, and the day after it the first late fee is added, which the
+// Overdue tab's notice says beside it.
 func (h *Handler) getOverdue(c *gin.Context) {
 	o, err := h.invoices.Overdue(c.Request.Context())
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newOverdueResponse(o, h.invoices.RemindsAfter()))
+	response.OK(c, newOverdueResponse(o, h.invoices.RemindsAfter(), h.invoices.FeesAfter()))
 }

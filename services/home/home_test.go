@@ -75,10 +75,12 @@ type books struct {
 	billed   []invoices.Billed
 	reminded map[uint64]int
 	notSent  []invoices.NotSent
+	added    []invoices.FeeAdded
 	fail     string
 	asked    []uint64
-	// from and to are the period billing was read for.
-	from, to string
+	// from and to are the period billing was read for, and since the day
+	// the late fees were read from.
+	from, to, since string
 }
 
 // errBroken is what a read that fails meets.
@@ -121,6 +123,14 @@ func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
 		return nil, errBroken
 	}
 	return b.notSent, nil
+}
+
+func (b *books) FeesAdded(_ context.Context, since string) ([]invoices.FeeAdded, error) {
+	b.since = since
+	if b.fail == "fees added" {
+		return nil, errBroken
+	}
+	return append([]invoices.FeeAdded{}, b.added...), nil
 }
 
 // till is the money that came in as home reads it, the payments disputed,
@@ -262,8 +272,8 @@ func TestHome(t *testing.T) {
 			if got.Billed || !reflect.DeepEqual(got.Figures, Figures{Others: []Other{}}) ||
 				got.Runs == nil || len(got.Runs) != 0 || subs.days != 0 ||
 				!reflect.DeepEqual(got.Attention, Attention{
-					Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
-					Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
+					Overdue: []FarOverdue{}, LateFees: []LateFee{}, NotSent: []invoices.NotSent{},
+					Disputed: []payments.Disputed{}, Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
 					Autopay: []payments.FailingInvoice{},
 				}) {
 				t.Fatalf("the first day's figures are %+v, runs %v and %+v", got.Figures, got.Runs, got.Attention)
@@ -285,9 +295,10 @@ func owed(n uint64, currency string, total int64, due string) invoices.Owing {
 // how long past its due date each is, and what each month of the year billed;
 // other currencies are added up apart. The invoices more than a month past
 // their due dates need somebody, the longest overdue first, each with the
-// reminders it has had, and so do a send that could not be made, the
-// payments disputed since the day three weeks ago began, where the business
-// is, and an invoice autopay could not charge.
+// reminders it has had, and so do a late fee added over the last two weeks,
+// with how late its invoice is, a send that could not be made, the payments
+// disputed since the day three weeks ago began, where the business is, and an
+// invoice autopay could not charge.
 func TestHomeOnANormalDay(t *testing.T) {
 	failedAt := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
 	b := &books{
@@ -312,6 +323,10 @@ func TestHomeOnANormalDay(t *testing.T) {
 		reminded: map[uint64]int{1: 3, 3: 1},
 		notSent: []invoices.NotSent{{
 			InvoiceID: 9, Customer: "Kestrel Law", Slug: "kestrel-law", Problem: "Kestrel Law is archived.", FailedAt: failedAt,
+		}},
+		added: []invoices.FeeAdded{{
+			ID: 5, Number: "INV-2026-0005", Currency: "USD", DueOn: "2026-11-25", Customer: "Harbor & Pine Dental",
+			Slug: "harbor-pine-dental", Total: 2500, AddedOn: "2026-12-09",
 		}},
 	}
 	c := &till{came: []payments.Received{
@@ -388,10 +403,14 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{Owing: b.owing[3], Days: 50},
 	}
 	if !reflect.DeepEqual(got.Attention, Attention{
-		Overdue: late, NotSent: b.notSent, Disputed: c.disputed, Cancelled: subs.endings, Clearing: c.clearing,
-		Autopay: c.failing,
+		Overdue: late, LateFees: []LateFee{{FeeAdded: b.added[0], Days: 14}}, NotSent: b.notSent,
+		Disputed: c.disputed, Cancelled: subs.endings, Clearing: c.clearing, Autopay: c.failing,
 	}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
+	}
+	// The fees are those of the last two weeks, today among them.
+	if b.since != "2026-11-26" {
+		t.Fatalf("late fees read from %s", b.since)
 	}
 	if !reflect.DeepEqual(got.Runs, subs.runs) || subs.days != NextRuns {
 		t.Fatalf("the next runs are %+v, %d days of them asked for", got.Runs, subs.days)
@@ -435,6 +454,26 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	if n := len(got.Attention.Overdue); n != Listed || got.Attention.MoreOverdue != 2 ||
 		got.Attention.Overdue[0].Number != "INV-2026-0001" || !slices.Equal(b.asked, []uint64{1, 2, 3, 4, 5}) {
 		t.Fatalf("listed %d and %d more, counted %v", n, got.Attention.MoreOverdue, b.asked)
+	}
+}
+
+// Five late fees just added are listed, the newest first, as they are read,
+// and the rest are counted.
+func TestHomeListsFiveLateFees(t *testing.T) {
+	b := &books{today: "2026-12-09", sent: true}
+	for n := range 7 {
+		b.added = append(b.added, invoices.FeeAdded{
+			ID: uint64(n + 1), Number: fmt.Sprintf("INV-2026-%04d", n+1), Currency: "USD", DueOn: "2026-11-01",
+			Total: 2500, AddedOn: fmt.Sprintf("2026-12-%02d", 9-n),
+		})
+	}
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, &recurs{}).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Attention; len(a.LateFees) != Listed || a.MoreLateFees != 2 ||
+		a.LateFees[0].Number != "INV-2026-0001" || a.LateFees[0].Days != 38 {
+		t.Fatalf("listed %+v and %d more", a.LateFees, a.MoreLateFees)
 	}
 }
 
@@ -543,6 +582,10 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		{"what is owed", mailer{}, team{}, billed("owing"), nil, ""},
 		{"what was billed", mailer{}, team{}, billed("billed"), nil, ""},
 		{"the sends not made", mailer{}, team{}, billed("not sent"), nil, ""},
+		{"the late fees added", mailer{}, team{}, billed("fees added"), nil, ""},
+		{"a due date of a late fee's invoice that is no day", mailer{}, team{}, &books{
+			today: "2026-12-09", sent: true, added: []invoices.FeeAdded{{Number: "INV-2026-0002", DueOn: "soon"}},
+		}, nil, "read INV-2026-0002's due date"},
 		{"the reminders", mailer{}, team{}, billed("reminded"), nil, ""},
 		{"today, which is no day", mailer{}, team{}, &books{today: "soon", sent: true}, nil, "read today's date"},
 		{"a due date that is no day", mailer{}, team{}, &books{

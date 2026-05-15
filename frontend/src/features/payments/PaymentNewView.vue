@@ -21,8 +21,9 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // the soonest due first, are filled in that order with the amount received, each with no more than is left to pay of
 // it, and one the amount does not reach is left unticked, as the drawing has it. Any share can be changed and any
 // invoice left out, which the amount then passes over; ticking one again puts it back, with all it is owed when the
-// amount has nothing left for it, for the person to make the sums agree. Clear all leaves them all out. On a phone the
-// due day and what is owed are hidden, and the line under each number says what it owes in place of what it is for.
+// amount has nothing left for it, for the person to make the sums agree. Clear all leaves them all out. The line under
+// each number says what it was for, and the late fees it is owed with, as drawn, since a payment pays them with it. On a
+// phone the due day and what is owed are hidden, and the line says what it owes in their place.
 // What a payment smaller than what is owed leaves owed is said under them, and what it brings beyond what the invoices
 // take is kept as the customer's account credit, or marked to give back, under What is left over, as the drawing's two
 // choices there have it, credit unless the other is chosen. Money marked to give back is no credit: it is listed under
@@ -73,6 +74,8 @@ interface Row {
   title: string;
   due_on: string;
   balance: number;
+  late_fees: number;
+  fees_total: number;
   dropped: boolean;
   typed: string;
 }
@@ -147,6 +150,8 @@ async function choose(slug: string): Promise<void> {
       title: inv.title,
       due_on: inv.due_on,
       balance: inv.balance,
+      late_fees: inv.late_fees,
+      fees_total: inv.fees_total,
       dropped: false,
       typed: "",
     }));
@@ -185,6 +190,11 @@ function clearAll(): void {
 }
 
 // How late an invoice is, or how soon it is due, under its due day.
+// What an invoice was for, and the late fees it is owed with: "Fleet dashboard hosting · with a $25.00 late fee".
+function about(r: Row): string {
+  const fees = r.late_fees > 0 ? t("payments.new.withFees", { amount: amount(r.fees_total) }, r.late_fees) : "";
+  return [r.title, fees].filter(Boolean).join(" · ");
+}
 function dueWords(r: Row): { words: string; late: boolean } {
   const today = open.value?.today ?? "";
   const late = today && r.due_on < today ? Math.max(1, daysApart(r.due_on, today)) : 0;
@@ -428,13 +438,13 @@ async function submit(): Promise<void> {
                   <td>
                     <span class="fw-semibold text-nowrap">{{ r.number }}</span>
                     <span class="bc-cell-sub">
-                      <span class="d-none d-md-inline">{{ r.title }}</span>
+                      <span class="d-none d-md-inline">{{ about(r) }}</span>
                       <span class="d-md-none">{{ t("payments.new.owes", { amount: amount(r.balance) }) }}</span>
                     </span>
                   </td>
                   <td class="d-none d-md-table-cell">
                     <span class="bc-num">{{ calendarDay(r.due_on) }}</span>
-                    <span class="bc-cell-sub" :class="{ 'text-danger': dueWords(r).late }">{{
+                    <span class="bc-cell-sub text-nowrap" :class="{ 'text-danger': dueWords(r).late }">{{
                       dueWords(r).words
                     }}</span>
                   </td>

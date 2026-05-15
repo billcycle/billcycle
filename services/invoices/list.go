@@ -394,6 +394,16 @@ func (s *Service) Outstanding(ctx context.Context) ([]Owed, error) {
 // Overdue tab's notice says.
 func (s *Service) RemindsAfter() []int { return s.settings.Current().LateFees.After() }
 
+// FeesAfter is how many days after the due date the first late fee is
+// added, as Settings › Late fees sets it, which the Overdue tab's notice says
+// beside the reminders; 0 while no fees are added.
+func (s *Service) FeesAfter() int {
+	if l := s.settings.Current().LateFees; l.AddFees {
+		return l.FeeAfter
+	}
+	return 0
+}
+
 // Customers are the customers who have invoices, by name, archived or not,
 // which the list's Customer filter offers.
 func (s *Service) Customers(ctx context.Context) ([]models.Customer, error) {

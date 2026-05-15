@@ -47,14 +47,24 @@ func NewHandler(s *invsvc.Service) *Handler {
 // by hand. ForAutopay is whether it is one autopay is for, a run's or one
 // staff put on autopay (models.Invoice.ForAutopay): while the customer's
 // autopay is on, the page says that one that is not waits for them to pay
-// it.
+// it. NextFee is the late fee it takes next if it stays unpaid, which the
+// page warns of while it is overdue, null when none is to come.
 type invoiceResponse struct {
 	sheet.Invoice
-	SentOn       string         `json:"sent_on"`
-	Payments     []paidResponse `json:"payments"`
-	Subscription *uint64        `json:"subscription"`
-	RunOn        string         `json:"run_on"`
-	ForAutopay   bool           `json:"for_autopay"`
+	SentOn       string           `json:"sent_on"`
+	Payments     []paidResponse   `json:"payments"`
+	Subscription *uint64          `json:"subscription"`
+	RunOn        string           `json:"run_on"`
+	ForAutopay   bool             `json:"for_autopay"`
+	NextFee      *nextFeeResponse `json:"next_fee"`
+}
+
+// nextFeeResponse is the late fee an invoice takes next if it stays unpaid:
+// the day it is added, as YYYY-MM-DD, and what it adds to the invoice, in
+// minor units of its currency.
+type nextFeeResponse struct {
+	On     string `json:"on"`
+	Amount int64  `json:"amount"`
 }
 
 // paidResponse is a payment towards the invoice as the customer it came from
@@ -106,6 +116,9 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 		Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn,
 		Payments: make([]paidResponse, 0, len(p.Payments)), Subscription: p.Invoice.SubscriptionID,
 		RunOn: runOn(p.Invoice), ForAutopay: p.Invoice.ForAutopay(),
+	}
+	if p.NextFee != nil {
+		out.NextFee = &nextFeeResponse{On: p.NextFee.On, Amount: p.NextFee.Amount}
 	}
 	for _, x := range p.Payments {
 		paid := paidResponse{

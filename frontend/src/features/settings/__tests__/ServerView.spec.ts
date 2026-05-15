@@ -249,7 +249,7 @@ describe("Settings › Server", () => {
     ]);
     expect(items(w, "Workers")).toEqual([
       "Subscriptions | Issues the day’s subscription invoices and emails them. Daily at 6:00 AM. | Last run today, 6:00 AM | 12 invoices issued",
-      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
+      "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
       "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
       "Card expiry | Reminds customers whose saved card is about to expire. Daily at 9:00 AM. | Last run today, 9:00 AM | 1 card ending this month",
@@ -435,9 +435,9 @@ describe("Settings › Server", () => {
       }),
     );
     expect(items(w, "Workers")).toEqual([
-      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 1 reminder sent",
-      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | No reminders due",
-      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Not run yet",
+      "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 1 reminder sent",
+      "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | No reminders due",
+      "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Not run yet",
     ]);
   });
 

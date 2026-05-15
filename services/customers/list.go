@@ -482,6 +482,11 @@ type Choices struct {
 	LateFee *models.SentLateFee
 }
 
+// AddsFees is whether Settings › Late fees adds late fees now: while it does
+// not, whether a customer is left out of them changes nothing, and their page
+// does not say it.
+func (s *Service) AddsFees() bool { return s.settings.Current().LateFees.AddFees }
+
 // Choices says what the customer form offers.
 func (s *Service) Choices() Choices {
 	v := s.settings.Current()

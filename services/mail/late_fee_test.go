@@ -86,3 +86,93 @@ func TestTheLateFeeEmail(t *testing.T) {
 		t.Errorf("payable, with its PDF:\n%s", got.HTML)
 	}
 }
+
+// The reminder says when a late fee would be added, and what it would come
+// to; the overdue email, the fees its balance includes, in a fact of their
+// own, and when the next is added, which is "another" once one has been. An
+// email with no fee to say says none of it.
+func TestRemindersSayTheLateFees(t *testing.T) {
+	with := func(sample map[string]any, params map[string]any) map[string]any {
+		for k, v := range params {
+			sample[k] = v
+		}
+		return sample
+	}
+	tests := []struct {
+		name     string
+		template string
+		params   map[string]any
+		text     []string
+		html     []string
+		not      []string
+	}{
+		{"a reminder, the first fee to come", TemplateReminder, with(reminderSample(), map[string]any{
+			"next_fee": "$35.06", "next_full": "January 6, 2027", "next_long": "Wednesday, January 6",
+		}), []string{
+			"Balance: $1,038.69\n\nIf it is still unpaid on Wednesday, January 6, a late fee of $35.06 is added. " +
+				"Paid already? Thank you; it can take a moment to show.",
+		}, []string{
+			`<p style="margin:16px 0 16px 0;">If it is still unpaid on Wednesday, January 6, a late fee of $35.06 is ` +
+				`added. Paid already?`,
+		}, nil},
+		{"a reminder with none to come", TemplateReminder, reminderSample(), []string{
+			"Balance: $1,038.69\n\nPaid already?",
+		}, []string{`<p style="margin:16px 0 16px 0;">Paid already?`}, []string{"late fee"}},
+		{"overdue, with a fee and another to come", TemplateOverdue, with(overdueSample(), map[string]any{
+			"amount": "$1,063.69", "fee_total": "$25.00", "fee_on_full": "December 8, 2026", "fee_on_short": "Dec 8",
+			"next_fee": "$25.00", "next_full": "January 7, 2027", "next_long": "Thursday, January 7",
+		}), []string{
+			"$1,063.69\nThis includes a late fee of $25.00, added on December 8, 2026.\n\nView invoice:",
+			"Invoice: INV-2026-0042\nWas due: Nov 24, 2026\nLate fee: $25.00, added Dec 8\nBalance: $1,063.69\n\n" +
+				"Another late fee of $25.00 is added on January 7, 2027 if it is still unpaid. If something on the " +
+				"invoice is wrong",
+		}, []string{
+			`$1,063.69</div>` + "\n" + `<p style="margin:0;">This includes a late fee of $25.00, added on December 8, 2026.</p>`,
+			">Late fee</td>", ">$25.00, added Dec 8</td>",
+			`<p style="margin:16px 0 16px 0;">Another late fee of $25.00 is added on January 7, 2027 if it is still ` +
+				`unpaid. If something`,
+		}, nil},
+		{"overdue, with fees and none to come", TemplateOverdue, with(overdueSample(), map[string]any{
+			"amount": "$1,088.69", "fee_total": "$50.00", "fee_on_full": "January 7, 2027", "fee_on_short": "Jan 7",
+			"fees_many": true, "fees_n": "2",
+		}), []string{
+			"$1,088.69\nThis includes 2 late fees, $50.00 in all, the last added on January 7, 2027.\n\nView invoice:",
+			"Was due: Nov 24, 2026\nLate fees: $50.00, the last added Jan 7\nBalance: $1,088.69\n\nIf something",
+		}, []string{
+			"This includes 2 late fees, $50.00 in all, the last added on January 7, 2027.</p>",
+			">Late fees</td>", ">$50.00, the last added Jan 7</td>", `<p style="margin:16px 0 16px 0;">If something`,
+		}, []string{"is added on"}},
+		{"overdue, before the first fee", TemplateOverdue, with(overdueSample(), map[string]any{
+			"next_fee": "$25.00", "next_full": "December 8, 2026", "next_long": "Tuesday, December 8",
+		}), []string{
+			"$1,038.69\n\nView invoice:",
+			"Balance: $1,038.69\n\nA late fee of $25.00 is added on December 8, 2026 if it is still unpaid. If something",
+		}, []string{
+			`<p style="margin:16px 0 16px 0;">A late fee of $25.00 is added on December 8, 2026 if it is still unpaid.`,
+		}, []string{"This includes", "Another"}},
+	}
+	r := newRenderer(t, fjordWorks())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := r.Render("en", tt.template, tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.text {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("the text has no %q:\n%s", want, got.Text)
+				}
+			}
+			for _, want := range tt.html {
+				if !strings.Contains(got.HTML, want) {
+					t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+				}
+			}
+			for _, not := range tt.not {
+				if strings.Contains(got.Text, not) || strings.Contains(got.HTML, not) {
+					t.Errorf("it says %q:\n%s", not, got.Text)
+				}
+			}
+		})
+	}
+}

@@ -36,7 +36,7 @@ func (h *Handler) getOpen(c *gin.Context) {
 	for _, inv := range o.Invoices {
 		out.Invoices = append(out.Invoices, openInvoice{
 			Number: *inv.Number, Title: inv.Title, DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total,
-			Balance: inv.Payable(),
+			Balance: inv.Payable(), LateFees: o.Fees[inv.ID], FeesTotal: inv.AmountFees,
 		})
 	}
 	response.OK(c, out)

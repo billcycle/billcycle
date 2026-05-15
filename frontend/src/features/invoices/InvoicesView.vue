@@ -161,14 +161,19 @@ const overdueTitle = computed(() => {
   return t(key, { total, n: count(n) }, n);
 });
 // The days after the due date reminders go, as the source lines of Settings › Late fees say them: a day after is "1
-// day after", and any other list is days.
+// day after", and any other list is days; and, while late fees are added, the day after it the first comes, as drawn.
 const remindersLine = computed(() => {
   const days = overdue.remindAfter;
+  const fees = overdue.feesAfter;
+  const after = fees === null ? "" : t("invoices.overdueNotice.days", { n: count(fees) }, fees);
   if (days.length === 0) {
-    return t("invoices.overdueNotice.noReminders");
+    return fees === null
+      ? t("invoices.overdueNotice.noReminders")
+      : t("invoices.overdueNotice.noRemindersFees", { after });
   }
   const one = days.length === 1 && days[0] === 1;
-  return t("invoices.overdueNotice.reminders", { list: and(days.map(count)) }, one ? 1 : 2);
+  const key = fees === null ? "invoices.overdueNotice.reminders" : "invoices.overdueNotice.remindersFees";
+  return t(key, { list: and(days.map(count)), after }, one ? 1 : 2);
 });
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
 watch([status, customer, when, searched], () => {

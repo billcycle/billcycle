@@ -60,6 +60,21 @@ func (w words) lateFeeTerms(days int, r models.SentLateFee, currency string) str
 	return due + " " + w.t(key, "rule", w.lateFeeEvery(fee, r), "least", least, "after", after)
 }
 
+// lateFeeRule is the rule r as a statement says it under a fee it added, in
+// the words of the terms: how much each fee is and how often, "1.5% a month,
+// at least $25.00". A rule of no percent is a fixed fee, said as its
+// smallest; one of no smallest fee says none.
+func (w words) lateFeeRule(r models.SentLateFee, currency string) string {
+	least := utils.Money(r.Smallest, currency)
+	switch {
+	case r.Rate == 0:
+		return w.lateFeeEvery(least, r)
+	case r.Smallest > 0:
+		return w.t("lateFee.ruleLeast", "rule", w.lateFeeEvery(percent(r.Rate), r), "least", least)
+	}
+	return w.lateFeeEvery(percent(r.Rate), r)
+}
+
 // lateFeeEvery is fee, a percent or an amount, with how often the rule adds
 // it: "1.5% a month" while it is every 30 days, as a month is near enough,
 // and "1.5% every 14 days" otherwise. A rule of one fee at most adds it once,

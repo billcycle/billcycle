@@ -54,6 +54,9 @@ export interface Customer {
   // What fixes the currency they are billed in, once anything does: invoices sent them, or failing those a payment
   // they made, whose credit is in it. On a customer read alone, as tax is; left out while nothing does.
   fixed?: "invoices" | "payments";
+  // Whether Settings › Late fees adds late fees now, on a customer read alone, as tax is; late_fees is said only while
+  // it does.
+  adds_fees?: boolean;
 }
 
 // PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in

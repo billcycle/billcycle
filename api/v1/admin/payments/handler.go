@@ -632,14 +632,17 @@ func savedOf(m models.PaymentMethod) savedResponse {
 // openInvoice is an open invoice as the page lists it to be paid: its number
 // and what it was for, the day it is due, its total and what can still be
 // paid of it, in minor units of its currency. What can be paid leaves out
-// what a bank payment still clearing brings it.
+// what a bank payment still clearing brings it. LateFees is how many late
+// fees stand on it, and FeesTotal what they add to its total.
 type openInvoice struct {
-	Number   string `json:"number"`
-	Title    string `json:"title"`
-	DueOn    string `json:"due_on"`
-	Currency string `json:"currency"`
-	Total    int64  `json:"total"`
-	Balance  int64  `json:"balance"`
+	Number    string `json:"number"`
+	Title     string `json:"title"`
+	DueOn     string `json:"due_on"`
+	Currency  string `json:"currency"`
+	Total     int64  `json:"total"`
+	Balance   int64  `json:"balance"`
+	LateFees  int    `json:"late_fees"`
+	FeesTotal int64  `json:"fees_total"`
 }
 
 // autopayResponse is a customer's autopay as staff see it: its status (on,

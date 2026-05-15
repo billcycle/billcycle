@@ -149,8 +149,9 @@ type customerResponse struct {
 
 // attentionResponse is what needs somebody among the invoices, the payments
 // and the subscriptions: the invoices far overdue, the longest overdue
-// first, with how many more there are; the scheduled sends that could not be
-// made; the payments disputed over the last three weeks, the latest dispute
+// first, with how many more there are; the late fees added over the last two
+// weeks that stand on invoices still owed, the newest first, with how many
+// more there are; the scheduled sends that could not be made; the payments disputed over the last three weeks, the latest dispute
 // first, with how many more there are; the subscriptions their customers
 // cancelled that are yet to end, the soonest to end first, with how many
 // more there are; the bank payments clearing, the earliest started first,
@@ -159,6 +160,8 @@ type customerResponse struct {
 type attentionResponse struct {
 	Overdue       []farOverdueResponse `json:"overdue"`
 	MoreOverdue   int                  `json:"more_overdue"`
+	LateFees      []lateFeeResponse    `json:"late_fees"`
+	MoreLateFees  int                  `json:"more_late_fees"`
 	NotSent       []notSentResponse    `json:"not_sent"`
 	Disputed      []disputedResponse   `json:"disputed"`
 	MoreDisputed  int                  `json:"more_disputed"`
@@ -210,6 +213,19 @@ type farOverdueResponse struct {
 	DueOn     string           `json:"due_on"`
 	Days      int              `json:"days"`
 	Reminders int              `json:"reminders"`
+}
+
+// lateFeeResponse is a late fee just added to an invoice still owed: the
+// invoice's number, whose it is, what the fee added to it, in the invoice's
+// currency, the day it was added, and how many days past its due date the
+// invoice is.
+type lateFeeResponse struct {
+	Number   string           `json:"number"`
+	Customer customerResponse `json:"customer"`
+	Currency string           `json:"currency"`
+	Amount   int64            `json:"amount"`
+	AddedOn  string           `json:"added_on"`
+	Days     int              `json:"days"`
 }
 
 // notSentResponse is a draft whose scheduled send could not be made, when it
@@ -284,6 +300,8 @@ func toResponse(h home.Home) homeResponse {
 		Attention: attentionResponse{
 			Overdue:       make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
 			MoreOverdue:   h.Attention.MoreOverdue,
+			LateFees:      make([]lateFeeResponse, 0, len(h.Attention.LateFees)),
+			MoreLateFees:  h.Attention.MoreLateFees,
 			NotSent:       make([]notSentResponse, 0, len(h.Attention.NotSent)),
 			Disputed:      make([]disputedResponse, 0, len(h.Attention.Disputed)),
 			MoreDisputed:  h.Attention.MoreDisputed,
@@ -325,6 +343,12 @@ func toResponse(h home.Home) homeResponse {
 		out.Attention.Overdue = append(out.Attention.Overdue, farOverdueResponse{
 			Number: o.Number, Customer: customerResponse{Slug: o.Slug, Name: o.Customer},
 			Currency: o.Currency, Total: o.Total, DueOn: o.DueOn, Days: o.Days, Reminders: o.Reminders,
+		})
+	}
+	for _, f := range h.Attention.LateFees {
+		out.Attention.LateFees = append(out.Attention.LateFees, lateFeeResponse{
+			Number: f.Number, Customer: customerResponse{Slug: f.Slug, Name: f.Customer},
+			Currency: f.Currency, Amount: f.Total, AddedOn: f.AddedOn, Days: f.Days,
 		})
 	}
 	for _, n := range h.Attention.NotSent {

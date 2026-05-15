@@ -61,6 +61,7 @@
     "invoice": "Invoice {number}",
     "payment": "Payment, thank you",
     "refund": "Refund of {number}",
+    "lateFee": "Late fee on {number}",
     "openingOn": "Opening balance, {date}",
     "invoicesAndFees": "Invoices and fees",
     "paymentsTotal": "Payments",
@@ -70,7 +71,12 @@
     "late90": "61–90 days",
     "lateOver": "Over 90 days",
     "overdue": "Overdue",
-    "wasDue": "{number} was due {date}"
+    "wasDue": "{number} was due {date}",
+    "feeAdded": "A late fee of {amount} was added on {date}",
+    "feesAdded": "Late fees of {amount} were added, the last on {date}",
+    "anotherEvery": "another is added every {n} days while it stays unpaid, {most} at most",
+    "anotherDaily": "another is added every day while it stays unpaid, {most} at most",
+    "firstFee": "A late fee of {amount} is added on {date} if it stays unpaid"
   },
   "receipt": {
     "word": "Receipt",
@@ -170,6 +176,7 @@
     "every": "{fee} every {n} days",
     "terms": "A late fee of {rule} is added from {after} after the due date.",
     "termsLeast": "A late fee of {rule}, at least {least}, is added from {after} after the due date.",
+    "ruleLeast": "{rule}, at least {least}",
     "afterOne": "1 day",
     "afterMany": "{n} days",
     "line": "Late fee, added {date}",

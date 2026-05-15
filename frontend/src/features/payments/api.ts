@@ -262,7 +262,8 @@ export interface Choices {
 }
 
 // OpenInvoice is an open invoice as recording a payment lists it to be paid (openInvoice): its number and what it was
-// for, the day it is due, its total and what is left to pay of it, in minor units of its currency.
+// for, the day it is due, its total and what is left to pay of it, in minor units of its currency; and how many late
+// fees stand on it, and what they add to its total.
 export interface OpenInvoice {
   number: string;
   title: string;
@@ -270,6 +271,8 @@ export interface OpenInvoice {
   currency: string;
   total: number;
   balance: number;
+  late_fees: number;
+  fees_total: number;
 }
 
 // Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the

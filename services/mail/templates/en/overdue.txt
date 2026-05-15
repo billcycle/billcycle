@@ -6,15 +6,17 @@
 Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if .Params.yesterday}}was due yesterday, {{.Params.due_full}}{{else}}was due on {{.Params.due_full}}, {{.Params.days}} days ago{{end}}.
 
 {{.Params.amount}}
-
+{{with index .Params "fee_total"}}{{if index $.Params "fees_many"}}This includes {{$.Params.fees_n}} late fees, {{.}} in all, the last added on {{$.Params.fee_on_full}}.{{else}}This includes a late fee of {{.}}, added on {{$.Params.fee_on_full}}.{{end}}
+{{end}}
 {{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
 {{.Params.link}}
 
 Invoice: {{.Params.number}}
 Was due: {{.Params.due}}
-Balance: {{.Params.amount}}
+{{with index .Params "fee_total"}}{{if index $.Params "fees_many"}}Late fees: {{.}}, the last added {{$.Params.fee_on_short}}{{else}}Late fee: {{.}}, added {{$.Params.fee_on_short}}{{end}}
+{{end}}Balance: {{.Params.amount}}
 
-If something on the invoice is wrong, reply to this email and we will put it right.
+{{with index .Params "next_full"}}{{if index $.Params "fee_total"}}Another late fee{{else}}A late fee{{end}} of {{$.Params.next_fee}} is added on {{.}} if it is still unpaid. {{end}}If something on the invoice is wrong, reply to this email and we will put it right.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

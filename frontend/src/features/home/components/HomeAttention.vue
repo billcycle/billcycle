@@ -25,8 +25,9 @@ import { money } from "@/utils/money";
 // the drawing has it, an invoice autopay could not charge, retrying or given up on after its last try, whose rest lead
 // to Payments' Failed tab; then a payment the card holder's bank disputed in the last three weeks, the latest first,
 // for a role that may give money back: the Admins and Billing whom the drawing says a dispute's event tells; an invoice
-// more than 30 days overdue, the longest overdue first, with the reminders it has had; a scheduled send that could not
-// be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
+// more than 30 days overdue, the longest overdue first, with the reminders it has had; a late fee added in the last two
+// weeks that stands on an invoice still owed, the newest first, as the drawing words it, so that somebody sees what the
+// morning added before the customer asks; a scheduled send that could not be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
 // is yet to end, the soonest to end first, as the drawing words it, with what it bills, the day it ends and the month
 // of the invoice it leaves to pay, whose Open opens the subscription; a bank payment clearing, the earliest started
 // first, as the drawing has it, whose See leads to the payments clearing, so that nobody asks for money already on its
@@ -34,8 +35,8 @@ import { money } from "@/utils/money";
 // opens it beside Payment events (Open, for a role that may only read it), and an email that failed which nobody has
 // dealt with. Each kind lists five, then a row for the rest, leading to their list. The drawing lists no dispute: its
 // row opens the payment, whose trail leads to the dispute's event and on to the provider, where a dispute is answered,
-// and the rest of them lead to Payment events, searched for disputes, there being no list of disputed payments. Late
-// fees join as BillCycle comes to them.
+// and the rest of them lead to Payment events, searched for disputes, there being no list of disputed payments; the rest
+// of the late fees lead to the overdue invoices, which hold them all.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
 // what they count is the rail's count too. With nothing to show, the card says what was looked at.
@@ -83,6 +84,7 @@ onMounted(async () => {
 const AUTOPAY = { tone: "text-danger", icon: "credit-card" };
 const DISPUTED = { tone: "text-danger", icon: "shield-exclamation" };
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
+const LATE_FEE = { tone: "text-warning", icon: "hourglass-split" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
 const CANCELLED = { tone: "text-warning", icon: "calendar-x" };
 const CLEARING = { tone: "text-primary", icon: "bank" };
@@ -165,6 +167,29 @@ const rows = computed<Row[]>(() => {
   if (a.more_overdue > 0) {
     out.push(
       rest("overdue", OVERDUE, t("home.moreOverdue", a.more_overdue), {
+        name: "admin-invoices",
+        query: { status: "overdue" },
+      }),
+    );
+  }
+  for (const f of a.late_fees) {
+    out.push({
+      key: `late-fee-${f.number}`,
+      ...LATE_FEE,
+      what: t("home.lateFee", { customer: f.customer.name }),
+      detail: t("home.lateFeeDetail", {
+        number: f.number,
+        amount: money(f.amount, f.currency, locale.value),
+        day: calendarDay(f.added_on),
+        overdue: t("home.daysOverdue", f.days),
+      }),
+      label: t("home.open"),
+      to: { name: "admin-invoice", params: { number: f.number } },
+    });
+  }
+  if (a.more_late_fees > 0) {
+    out.push(
+      rest("late-fees", LATE_FEE, t("home.moreLateFees", a.more_late_fees), {
         name: "admin-invoices",
         query: { status: "overdue" },
       }),
@@ -289,6 +314,8 @@ const count = computed(() => {
     (mayAnswerDisputes.value ? a.disputed.length + a.more_disputed : 0) +
     a.overdue.length +
     a.more_overdue +
+    a.late_fees.length +
+    a.more_late_fees +
     a.not_sent.length +
     a.cancelled.length +
     a.more_cancelled +

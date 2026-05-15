@@ -550,12 +550,15 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 
 // overdueResponse is what is overdue: how many invoices, which the rail
 // counts beside Invoices, and what they come to in each currency, by its
-// code; and RemindAfter, the days after the due date that reminders go out
-// on their own, the soonest first, which is empty when none do.
+// code; RemindAfter, the days after the due date that reminders go out on
+// their own, the soonest first, which is empty when none do; and FeesAfter,
+// how many days after the due date the first late fee is added, null while
+// none are.
 type overdueResponse struct {
 	Count       int64          `json:"count"`
 	Totals      []owedResponse `json:"totals"`
 	RemindAfter []int          `json:"remind_after"`
+	FeesAfter   *int           `json:"fees_after"`
 }
 
 // owedResponse is what invoices come to in one currency, in its minor units.
@@ -564,10 +567,13 @@ type owedResponse struct {
 	Total    int64  `json:"total"`
 }
 
-func newOverdueResponse(o invsvc.OverdueSum, after []int) overdueResponse {
+func newOverdueResponse(o invsvc.OverdueSum, after []int, feesAfter int) overdueResponse {
 	out := overdueResponse{Count: o.Count, Totals: make([]owedResponse, 0, len(o.Totals)), RemindAfter: after}
 	if out.RemindAfter == nil {
 		out.RemindAfter = []int{}
+	}
+	if feesAfter > 0 {
+		out.FeesAfter = &feesAfter
 	}
 	out.Totals = append(out.Totals, owedOf(o.Totals)...)
 	return out

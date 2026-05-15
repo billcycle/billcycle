@@ -101,12 +101,14 @@ type paymentChoicesBody struct {
 
 // openInvoiceBody is an open invoice as a payment is shared between them.
 type openInvoiceBody struct {
-	Number   string `json:"number"`
-	Title    string `json:"title"`
-	DueOn    string `json:"due_on"`
-	Currency string `json:"currency"`
-	Total    int64  `json:"total"`
-	Balance  int64  `json:"balance"`
+	Number    string `json:"number"`
+	Title     string `json:"title"`
+	DueOn     string `json:"due_on"`
+	Currency  string `json:"currency"`
+	Total     int64  `json:"total"`
+	Balance   int64  `json:"balance"`
+	LateFees  int    `json:"late_fees"`
+	FeesTotal int64  `json:"fees_total"`
 }
 
 // openBody is a customer's open invoices, and the number a payment from them

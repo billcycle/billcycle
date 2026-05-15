@@ -65,6 +65,10 @@ export const en = {
     nothingOwed: "Nothing owed",
     due: "Due {date}",
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
+    // After it, with a late fee standing: "A late fee of $25.00 was added on Nov 28."; with several, what they come to
+    // and the day of the last.
+    feeAdded: "A late fee of {amount} was added on {day}.",
+    feesAdded: "Late fees of {amount} were added, the last on {day}.",
     voided: "This invoice was voided, so nothing is owed on it.",
     // Paid in full: stamped, thanked, with what it came to and the day it was paid: "$2,337.30, paid in full on
     // December 6, 2026."
@@ -1195,6 +1199,15 @@ export const en = {
     overdue: "Overdue",
     // Once payments have paid some of it, what is left; and once paid in full, what it came to, over the day it was paid.
     balanceDue: "Balance due",
+    // Beside the figure while late fees stand and nothing is paid: "Invoice … $1,450.00", "Late fee, added Nov 28 …
+    // $25.00", then the balance due.
+    invoice: "Invoice",
+    lateFee: "Late fee, added {day}",
+    // Under the box while it is overdue: "If it is still unpaid on December 28, 2026, another late fee of $25.00 is
+    // added. Questions about it? Call (802) 555-0142." Before any fee, the first: "… a late fee of $25.00 is added."
+    nextFee: "If it is still unpaid on {day}, another late fee of {amount} is added.",
+    firstFee: "If it is still unpaid on {day}, a late fee of {amount} is added.",
+    feeQuestions: "Questions about it? Call {phone}.",
     paid: "Paid",
     // Under what is left: "$147.50 of $295.00 paid · was due November 16, 2026", with a bar of what is paid.
     partDue: "{paid} of {total} paid · due {day}",
@@ -1693,6 +1706,12 @@ export const en = {
     farOverdueDetail: "{number} · {amount} · {reminders}",
     reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
+    // A late fee the morning added in the last two weeks, while its invoice is owed: "INV-2026-0358 · $25.00 on Nov 28 ·
+    // 22 days overdue".
+    lateFee: "Late fee added for {customer}",
+    lateFeeDetail: "{number} · {amount} on {day} · {overdue}",
+    daysOverdue: "{n} days overdue | {n} day overdue | {n} days overdue",
+    moreLateFees: "{n} more late fees added | {n} more late fee added | {n} more late fees added",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
     disputed: "{customer} disputed a payment",
@@ -2227,6 +2246,10 @@ export const en = {
     remindersRow: "Reminders",
     remindersOn: "On",
     remindersOff: "Off",
+    // Under it, while Settings adds late fees: whether theirs take any.
+    lateFeesRow: "Late fees",
+    lateFeesOn: "On",
+    lateFeesOff: "Off",
     // How far the contact has come into the portal: on their page, as the list's column says it, and under the contact
     // on their form ("billing@harborpine.example · signs in with an emailed link · last visit Dec 4").
     portal: {
@@ -2450,6 +2473,11 @@ export const en = {
       reminders:
         "Reminders go out on their own, {list} day after the due date. | Reminders go out on their own, {list} days after the due date.",
       noReminders: "No reminders go out on their own after the due date.",
+      // The same while late fees are added, with when the first comes: "…; late fees are added after 14 days."
+      remindersFees:
+        "Reminders go out on their own, {list} day after the due date; late fees are added after {after}. | Reminders go out on their own, {list} days after the due date; late fees are added after {after}.",
+      noRemindersFees: "No reminders go out on their own after the due date; late fees are added after {after}.",
+      days: "{n} day | {n} days",
       rules: "Change the rules",
       remindAll: "Remind all now",
     },
@@ -3930,6 +3958,8 @@ export const en = {
       owed: "Owed",
       // Under an invoice's number on a phone, where the Owed column is hidden: "Owes $2,420.00".
       owes: "Owes {amount}",
+      // After what an invoice was for, the late fees standing on it, which the payment pays with it.
+      withFees: "with a {amount} late fee | with {amount} in late fees",
       // Under an invoice: "93 days late", "in 10 days", "due today".
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",
@@ -4798,7 +4828,8 @@ export const en = {
   lateFees: {
     sub: "Reminders before and after the due date, and the fee added when an invoice stays unpaid.",
     reminders: "Reminders",
-    remindersSub: "Emails that ask for payment, before and after the due date.",
+    remindersSub:
+      "Emails that ask for payment, before and after the due date. Each says how to pay, and when a late fee would be added.",
     before: "Before the due date",
     beforeSwitch: "Remind before it is due",
     howLong: "How long before",
@@ -5895,8 +5926,8 @@ export const en = {
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {
-        name: "Reminders",
-        what: "Sends reminders, as Late fees sets them. Daily at 7:00 AM.",
+        name: "Reminders and late fees",
+        what: "Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM.",
         // What its last run did, by how many invoices it reminded.
         result: "No reminders due | {n} reminder sent | {n} reminders sent",
       },

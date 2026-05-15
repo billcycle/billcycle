@@ -46,7 +46,12 @@ type feesBody struct {
 	Balance   int64         `json:"balance"`
 	TermsText string        `json:"terms_text"`
 	LateFees  []lateFeeBody `json:"late_fees"`
-	History   []struct {
+	// NextFee is the portal's: the late fee to come if it stays unpaid.
+	NextFee *struct {
+		On     string `json:"on"`
+		Amount int64  `json:"amount"`
+	} `json:"next_fee"`
+	History []struct {
 		ActorName string         `json:"actor_name"`
 		Action    string         `json:"action"`
 		Details   map[string]any `json:"details"`
@@ -122,7 +127,9 @@ func (a *api) figures(cookie *http.Cookie) figuresBody {
 // saying so. Fourteen days overdue, the morning's pass, asked for on the
 // development server, adds it a fee of 1.5% of what it owes, which is more
 // than the smallest, and emails the firm, then sends the day's reminder;
-// asked for again, it adds none, and the reminder stays sent. The invoice's page, the portal's and Settings › Late fees say so.
+// asked for again, it adds none, and the reminder stays sent. The invoice's
+// page, the portal's, which says when the next comes, and Settings › Late
+// fees say so.
 //
 // Billing removes the fee, which nobody is emailed of. Removing it again is
 // refused, and so are a fee the invoice never had and a number that is not
@@ -163,6 +170,16 @@ func TestLateFeesThroughTheAPI(t *testing.T) {
 	morning(1)
 	morning(0)
 
+	// The Overdue tab's notice says when the first fee comes, as Settings
+	// says it now.
+	notice := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
+	expect(t, notice, http.StatusOK, "")
+	if got := decode[struct {
+		FeesAfter *int `json:"fees_after"`
+	}](t, notice); got.FeesAfter == nil || *got.FeesAfter != 14 {
+		t.Fatalf("overdue: %s", notice.Body)
+	}
+
 	// 1.5% of $2,274.12 is $34.11.
 	fee := lateFeeBody{FeeNo: 1, AddedOn: today, Amount: 3411, Total: 3411}
 	got := read(page, sam)
@@ -180,10 +197,18 @@ func TestLateFeesThroughTheAPI(t *testing.T) {
 	if templates, _ := a.emailsTo("billing@kestrel.example"); !slices.Contains(templates, "late_fee") {
 		t.Errorf("emailed %q", templates)
 	}
+	// Record a payment says the fee beside the invoice, which it pays with it.
+	toPay := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law", cookie: sam})
+	expect(t, toPay, http.StatusOK, "")
+	if open := decode[openBody](t, toPay); len(open.Invoices) != 1 || open.Invoices[0].LateFees != 1 ||
+		open.Invoices[0].FeesTotal != 3411 || open.Invoices[0].Balance != 230823 {
+		t.Errorf("to pay: %s", toPay.Body)
+	}
 	kestrel := a.kestrelSignedIn()
+	next := time.Now().UTC().AddDate(0, 0, 30).Format(time.DateOnly)
 	if got := read("/api/v1/portal/invoices/"+sent.Number, kestrel); len(got.LateFees) != 1 || got.LateFees[0] != fee ||
-		got.Total != 230823 {
-		t.Errorf("the portal's: %+v, total %d", got.LateFees, got.Total)
+		got.Total != 230823 || got.NextFee == nil || got.NextFee.On != next || got.NextFee.Amount != 3411 {
+		t.Errorf("the portal's: %+v, total %d, next %+v", got.LateFees, got.Total, got.NextFee)
 	}
 	f := a.figures(kim).LateFeeFigures
 	if f == nil || f.Count != 1 || len(f.Totals) != 1 || f.Totals[0].Currency != "USD" || f.Totals[0].Total != 3411 {
@@ -249,16 +274,32 @@ func TestLeavingOutOfLateFeesThroughTheAPI(t *testing.T) {
 			LateFee *ruleBody `json:"late_fee"`
 		}](t, rec).LateFee
 	}
+	// A customer's page says whether Settings adds fees, as it says
+	// whether theirs take any only while it does.
+	addsFees := func() *bool {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			AddsFees *bool `json:"adds_fees"`
+		}](t, rec).AddsFees
+	}
 	for _, path := range []string{"/api/v1/admin/invoices/choices", "/api/v1/admin/customers/choices"} {
 		if r := ruleOf(path); r != nil {
 			t.Errorf("%s while fees are off: %+v", path, r)
 		}
+	}
+	if adds := addsFees(); adds == nil || *adds {
+		t.Errorf("the customer's page while fees are off: %v", adds)
 	}
 	a.feesOn(sam)
 	for _, path := range []string{"/api/v1/admin/invoices/choices", "/api/v1/admin/customers/choices"} {
 		if r := ruleOf(path); r == nil || *r != drawnRule {
 			t.Errorf("%s: %+v", path, r)
 		}
+	}
+	if adds := addsFees(); adds == nil || !*adds {
+		t.Errorf("the customer's page while fees are on: %v", adds)
 	}
 
 	type draft struct {

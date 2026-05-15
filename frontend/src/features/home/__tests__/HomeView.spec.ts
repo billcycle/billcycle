@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import {
   clearingPayment,
+  copperlineFee,
   disputedPayment,
   failingCharge,
   figures,
@@ -593,6 +594,32 @@ describe("admin's home, on a normal day", () => {
       ["2 more emails not delivered", "", "See all /emails?status=failed"],
     ]);
     expect(attention(w)).toHaveLength(1 + 1 + 5 + 1 + 5 + 1 + 5 + 1);
+  });
+
+  it("lists a late fee just added after the invoices far overdue, as drawn, and leads the rest to the overdue", async () => {
+    const lately = { ...copperlineFee, number: "INV-2026-0359", added_on: "2026-12-08", days: 1 };
+    const w = await open(
+      normalDay({
+        attention: { ...normalDay().attention, late_fees: [copperlineFee, lately], more_late_fees: 2 },
+      }),
+      writer,
+    );
+    expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 2 + 2 + 1));
+    expect(attention(w).slice(1, 4)).toEqual([
+      [
+        "Late fee added for Copperline Logistics",
+        "INV-2026-0358 · $25.00 on Nov 28 · 22 days overdue",
+        "Open /invoices/INV-2026-0358",
+      ],
+      [
+        "Late fee added for Copperline Logistics",
+        "INV-2026-0359 · $25.00 on Dec 8 · 1 day overdue",
+        "Open /invoices/INV-2026-0359",
+      ],
+      ["2 more late fees added", "", "See all /invoices?status=overdue"],
+    ]);
+    const icon = card(w, "Needs attention").findAll(".list-group-item > i")[1]!;
+    expect(icon.classes()).toEqual(["bi", "bi-hourglass-split", "flex-none", "mt-1", "text-warning"]);
   });
 
   describe("with payments disputed", () => {
