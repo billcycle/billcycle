@@ -148,6 +148,9 @@ type customerResponse struct {
 	// payments (customers.Fixed), on their own page only, as Tax is; left
 	// out too while nothing does.
 	Fixed string `json:"fixed,omitempty"`
+	// AddsFees is whether Settings › Late fees adds late fees now, on their
+	// own page only, as Tax is, which says LateFees only while it does.
+	AddsFees *bool `json:"adds_fees,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`

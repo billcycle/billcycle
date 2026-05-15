@@ -36,5 +36,7 @@ func (h *Handler) getCustomer(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	adds := h.customers.AddsFees()
+	out.AddsFees = &adds
 	response.OK(c, out)
 }

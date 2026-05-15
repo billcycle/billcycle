@@ -13,10 +13,10 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
-// who is exempt, their certificate. Then whether they are in reminders, and how far their contact has come into the
+// who is exempt, their certificate. Then whether they are in reminders, and, as drawn, in late fees, said only while
+// Settings adds them, as being left out changes nothing until it does; and how far their contact has come into the
 // portal (their last visit, or since when they were invited). While their autopay is on or paused, the day it charges
-// each invoice is among them, as drawn: "On the issue date, Dana's choice". Late fees and custom fields join with
-// theirs.
+// each invoice is among them, as drawn: "On the issue date, Dana's choice". Custom fields join with theirs.
 const props = withDefaults(defineProps<{ customer: Customer; canEdit: boolean; autopay?: StaffAutopay | null }>(), {
   autopay: null,
 });
@@ -103,6 +103,10 @@ const taxFrom = computed(() => {
         </template>
         <dt>{{ t("customers.remindersRow") }}</dt>
         <dd>{{ customer.reminders ? t("customers.remindersOn") : t("customers.remindersOff") }}</dd>
+        <template v-if="customer.adds_fees">
+          <dt>{{ t("customers.lateFeesRow") }}</dt>
+          <dd>{{ customer.late_fees ? t("customers.lateFeesOn") : t("customers.lateFeesOff") }}</dd>
+        </template>
         <dt>{{ t("customers.portal.row") }}</dt>
         <dd>{{ words.portal(customer.portal) }}</dd>
       </dl>

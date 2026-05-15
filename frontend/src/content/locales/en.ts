@@ -2246,6 +2246,10 @@ export const en = {
     remindersRow: "Reminders",
     remindersOn: "On",
     remindersOff: "Off",
+    // Under it, while Settings adds late fees: whether theirs take any.
+    lateFeesRow: "Late fees",
+    lateFeesOn: "On",
+    lateFeesOff: "Off",
     // How far the contact has come into the portal: on their page, as the list's column says it, and under the contact
     // on their form ("billing@harborpine.example · signs in with an emailed link · last visit Dec 4").
     portal: {

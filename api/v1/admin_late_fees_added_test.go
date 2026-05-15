@@ -274,16 +274,32 @@ func TestLeavingOutOfLateFeesThroughTheAPI(t *testing.T) {
 			LateFee *ruleBody `json:"late_fee"`
 		}](t, rec).LateFee
 	}
+	// A customer's page says whether Settings adds fees, as it says
+	// whether theirs take any only while it does.
+	addsFees := func() *bool {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			AddsFees *bool `json:"adds_fees"`
+		}](t, rec).AddsFees
+	}
 	for _, path := range []string{"/api/v1/admin/invoices/choices", "/api/v1/admin/customers/choices"} {
 		if r := ruleOf(path); r != nil {
 			t.Errorf("%s while fees are off: %+v", path, r)
 		}
+	}
+	if adds := addsFees(); adds == nil || *adds {
+		t.Errorf("the customer's page while fees are off: %v", adds)
 	}
 	a.feesOn(sam)
 	for _, path := range []string{"/api/v1/admin/invoices/choices", "/api/v1/admin/customers/choices"} {
 		if r := ruleOf(path); r == nil || *r != drawnRule {
 			t.Errorf("%s: %+v", path, r)
 		}
+	}
+	if adds := addsFees(); adds == nil || !*adds {
+		t.Errorf("the customer's page while fees are on: %v", adds)
 	}
 
 	type draft struct {
