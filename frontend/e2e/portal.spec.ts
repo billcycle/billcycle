@@ -523,11 +523,7 @@ test("a customer sees their subscription, its next invoice and the invoices it s
   expect(made.status()).toBe(201);
   const { id } = (await made.json()) as { id: number };
   expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
-  const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
-    invoices: { number: string | null }[];
-  };
-  const number = read.invoices[0]?.number;
-  expect(number).toBeTruthy();
+  const number = await firstInvoiceOf(api, id);
   const recorded = await api.post("/api/v1/admin/payments", {
     data: {
       customer: slug,
@@ -566,13 +562,13 @@ test("a customer sees their subscription, its next invoice and the invoices it s
   await expect(coming).toContainText(`Website hosting, ${month(next)}$45.00`);
   const sent = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Invoices" }) });
   await expect(sent).toContainText("1 this year");
-  const row = sent.getByRole("row").filter({ hasText: number! });
+  const row = sent.getByRole("row").filter({ hasText: number });
   await expect(row).toContainText(month(today));
   await expect(row).toContainText("Check 2901");
   await expect(row).toContainText("$45.00");
 
   // The row opens the invoice, paid.
-  await row.getByRole("link", { name: number! }).click();
+  await row.getByRole("link", { name: number }).click();
   await expect(page).toHaveURL(`/invoices/${number}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid");
 
@@ -1424,11 +1420,7 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
 
   // The day's runs issue its invoice, which autopay charges the day it is issued, and the bank declines it.
   expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
-  const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
-    invoices: { number: string | null }[];
-  };
-  const number = read.invoices[0]?.number ?? "";
-  expect(number).toBeTruthy();
+  const number = await firstInvoiceOf(api, id);
   expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
   await api.dispose();
 
@@ -1544,3 +1536,20 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
     "Autopay pays your subscription invoices only, so this one waits for you to pay it.",
   );
 });
+
+// firstInvoiceOf waits for the first invoice of the subscription with id to be numbered, and returns its number. Another
+// test's pass of the day's runs, in the other browser or a repeat of this one, may make this test's run as well, and
+// this test's own pass then finds nothing due and comes back before the other has sent, and so numbered, the invoice.
+async function firstInvoiceOf(api: APIRequestContext, id: number): Promise<string> {
+  let number = "";
+  await expect
+    .poll(async () => {
+      const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
+        invoices: { number: string | null }[];
+      };
+      number = read.invoices[0]?.number ?? "";
+      return number;
+    })
+    .toBeTruthy();
+  return number;
+}
