@@ -16,6 +16,7 @@ package counters_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -101,8 +102,14 @@ func (w *world) count(t *testing.T) counters.Count {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 2 || cs[0].Kind != models.CounterInvoice || cs[1].Kind != models.CounterPayment {
-		t.Fatalf("counts = %+v, want the invoices' and the payments'", cs)
+	// One count of each kind, in the order the kinds are listed, the
+	// invoices' first.
+	kinds := make([]string, len(cs))
+	for i, c := range cs {
+		kinds[i] = c.Kind
+	}
+	if !slices.Equal(kinds, counters.Kinds()) || kinds[0] != models.CounterInvoice {
+		t.Fatalf("counts = %+v, want one of each kind, the invoices' first", cs)
 	}
 	return cs[0]
 }

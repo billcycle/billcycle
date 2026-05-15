@@ -468,6 +468,12 @@ describe("an entry in words", () => {
       "INV-2026-0436 skipped on purpose",
     ],
     [
+      "a raise of the credit notes' count, in words",
+      entry(1, "counters.raised", { details: { kind: "credit_note", number: "CN-2026-0010" } }),
+      "raised the next credit note number to CN-2026-0010",
+      "",
+    ],
+    [
       "a raise of a count with no words yet, by its name",
       entry(1, "counters.raised", { details: { kind: "quote", number: "QUO-2026-0100" } }),
       "raised the next quote number to QUO-2026-0100",

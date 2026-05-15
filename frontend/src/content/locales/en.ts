@@ -4332,6 +4332,13 @@ export const en = {
     paymentFormLabel: "Payment numbers, form",
     paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
     paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",
+    // The credit note number's row, as the payment number's, between the invoice's and the payment's as drawn.
+    creditNoteNumbers: "Credit note numbers",
+    creditNoteFormLabel: "Credit note numbers, form",
+    creditNoteFormNote:
+      "Credit notes already issued keep their numbers. The new form starts with the next one, {number}.",
+    creditNoteFormNoteNoNumber:
+      "Credit notes already issued keep their numbers. The new form starts with the next one.",
     why: "numbers already sent stay as they are",
     restart: "Start again each year",
     // When a year starts, by the business's time zone: its name, or its own when it has none.
@@ -5599,6 +5606,7 @@ export const en = {
     numberKinds: {
       invoice: "invoice",
       payment: "payment",
+      credit_note: "credit note",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
@@ -5640,6 +5648,8 @@ export const en = {
       invoice_digits: "invoice number’s digits",
       payment_format: "payment number’s form",
       payment_digits: "payment number’s digits",
+      credit_note_format: "credit note number’s form",
+      credit_note_digits: "credit note number’s digits",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

@@ -169,6 +169,11 @@ type Invoicing struct {
 	// is recorded, from a count of its own, and shared by its receipt.
 	PaymentFormat string `setting:"payment_format"`
 	PaymentDigits int    `setting:"payment_digits"`
+	// CreditNoteFormat and CreditNoteDigits are a credit note's number, as
+	// InvoiceFormat and InvoiceDigits are an invoice's: given when a credit
+	// note is issued, from a count of its own.
+	CreditNoteFormat string `setting:"credit_note_format"`
+	CreditNoteDigits int    `setting:"credit_note_digits"`
 
 	// PaymentTerms is how many days a new customer is given to pay, one of
 	// PaymentTermsDays: where their own terms start, which then win.
@@ -552,6 +557,7 @@ var choices = map[string][]string{
 	"general.language":             Languages,
 	"invoicing.invoice_digits":     numbers(NumberDigits),
 	"invoicing.payment_digits":     numbers(NumberDigits),
+	"invoicing.credit_note_digits": numbers(NumberDigits),
 	"invoicing.payment_terms":      numbers(PaymentTermsDays),
 	"invoicing.paper_size":         PaperSizes,
 	"taxes.tax_by":                 TaxBys,
@@ -629,17 +635,19 @@ func FromConfig(cfg config.Config) Values {
 			Currency:   "USD",
 			Language:   "en",
 		},
-		Invoicing: Invoicing{
-			InvoiceFormat:   "INV-{year}-{number}",
-			InvoiceDigits:   4,
-			RestartEachYear: true,
-			PaymentFormat:   "PAY-{year}-{number}",
-			PaymentDigits:   4,
-			PaymentTerms:    30,
-			PaperSize:       "letter",
-			AttachPDF:       true,
-			PDFName:         "{number} {customer}.pdf",
-			Stamps:          true,
+		Invoicing: Invoicing{ //nolint:gosec // a credit note number's form, not a credential
+			InvoiceFormat:    "INV-{year}-{number}",
+			InvoiceDigits:    4,
+			RestartEachYear:  true,
+			PaymentFormat:    "PAY-{year}-{number}",
+			PaymentDigits:    4,
+			CreditNoteFormat: "CN-{year}-{number}",
+			CreditNoteDigits: 4,
+			PaymentTerms:     30,
+			PaperSize:        "letter",
+			AttachPDF:        true,
+			PDFName:          "{number} {customer}.pdf",
+			Stamps:           true,
 		},
 		Taxes: Taxes{
 			By:             "one_rate",
@@ -719,6 +727,7 @@ func tidy(v Values) Values {
 
 	in := &v.Invoicing
 	in.InvoiceFormat, in.PaymentFormat = strings.TrimSpace(in.InvoiceFormat), strings.TrimSpace(in.PaymentFormat)
+	in.CreditNoteFormat = strings.TrimSpace(in.CreditNoteFormat)
 	in.InvoiceNote = tidyText(in.InvoiceNote)
 	in.PaperSize = strings.ToLower(strings.TrimSpace(in.PaperSize))
 	in.PDFName = strings.TrimSpace(in.PDFName)
@@ -1003,7 +1012,7 @@ func checkMail(m Mail) error {
 
 func checkInvoicing(in Invoicing) error {
 	// Each kind of document numbered has a form and digits, held to the same
-	// rules: an invoice's, and a payment's.
+	// rules: an invoice's, a payment's and a credit note's.
 	for _, n := range []struct {
 		form, digits string
 		value        string
@@ -1011,6 +1020,7 @@ func checkInvoicing(in Invoicing) error {
 	}{
 		{"invoice_format", "invoice_digits", in.InvoiceFormat, in.InvoiceDigits},
 		{"payment_format", "payment_digits", in.PaymentFormat, in.PaymentDigits},
+		{"credit_note_format", "credit_note_digits", in.CreditNoteFormat, in.CreditNoteDigits},
 	} {
 		if err := checkPattern(n.form, n.value, maxFormat, "{year}", "{number}"); err != nil {
 			return err
@@ -1330,6 +1340,8 @@ var labels = map[string]string{
 	"invoicing.invoice_digits":          "The invoice number's digits",
 	"invoicing.payment_format":          "The payment number",
 	"invoicing.payment_digits":          "The payment number's digits",
+	"invoicing.credit_note_format":      "The credit note number",
+	"invoicing.credit_note_digits":      "The credit note number's digits",
 	"invoicing.restart_each_year":       "Whether numbers start again each year",
 	"invoicing.payment_terms":           "The payment terms",
 	"invoicing.invoice_note":            "The note on invoices",
