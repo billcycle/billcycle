@@ -475,8 +475,13 @@ type sentResponse struct {
 // left, applied on the day AppliedOn, as AppliedBy, by name, applied it,
 // rather than as the payment came in. Autopay says autopay charged it, on
 // its own, in place of who recorded it.
+//
+// CreditNote says it is a credit note's credit, applied as FromCredit says,
+// whose number is Number; it came in as no payment did, so the rest is
+// empty.
 type paidByResponse struct {
 	Number     string `json:"number"`
+	CreditNote bool   `json:"credit_note"`
 	Status     string `json:"status"`
 	Method     string `json:"method"`
 	Reference  string `json:"reference"`
@@ -523,10 +528,10 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{
-			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
-			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
-			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount, FromCredit: p.Credit,
-			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy, Autopay: p.Payment.Autopay,
+			Number: p.Number(), CreditNote: p.CreditNote != nil, Status: p.Payment.Status, Method: p.Payment.Method,
+			Reference: p.Payment.Reference, ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy,
+			Provider: p.Payment.Provider, Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount,
+			FromCredit: p.Credit, AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy, Autopay: p.Payment.Autopay,
 		}
 		if p.Amount == p.Payment.Amount && !p.Credit {
 			paid.Fee = p.Payment.Fee

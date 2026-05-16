@@ -15,7 +15,9 @@ package migrations_test
 
 import (
 	"errors"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -204,10 +206,16 @@ func TestVerifyNamesTheMissingTables(t *testing.T) {
 	if err == nil {
 		t.Fatal("Verify passed a database with no tables")
 	}
-	for _, says := range []string{"37 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
+	for _, says := range []string{"settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
 		if !strings.Contains(err.Error(), says) {
 			t.Errorf("Verify = %q, which does not say %q", err, says)
 		}
+	}
+	// It counts the tables it names, which are every table there is, however
+	// many that comes to.
+	m := regexp.MustCompile(`(\d+) table\(s\): ([^.]+)\.`).FindStringSubmatch(err.Error())
+	if m == nil || m[1] != strconv.Itoa(len(strings.Split(m[2], ", "))) || !strings.Contains(m[2], "support_codes") {
+		t.Errorf("Verify = %q, which does not count the tables it names", err)
 	}
 }
 

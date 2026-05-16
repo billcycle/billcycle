@@ -30,7 +30,7 @@ import (
 // they owe, by day, with the balance after each, to what they owe today;
 // what they owe by how late it is; and which invoices are late, with their
 // late fees and when the next comes. Invoices and late fees raise it, and
-// payments lower it.
+// payments and credit notes lower it.
 
 // Statement is a customer's account as its PDF prints it: who it is from and
 // for, as they are today, in the customer's language and currency; the day
@@ -62,18 +62,21 @@ type Statement struct {
 // back, so it is in the Payments column, below zero there. When Fee, it is a
 // late fee, which raised it: the day it was added, the number of the invoice
 // it is on, what it added, and the rule it came by (Rule), which is said
-// under it.
+// under it. When CreditNote, it is a credit note, which lowered it: the day
+// it was issued, its number, why it was given (Title), and what it credited,
+// below zero, in the Payments column, as a payment is.
 type StatementLine struct {
-	Day       string
-	Number    string
-	Title     string
-	Amount    int64
-	Payment   bool
-	Method    string
-	Reference string
-	Refund    bool
-	Fee       bool
-	Rule      *models.SentLateFee
+	Day        string
+	Number     string
+	Title      string
+	Amount     int64
+	Payment    bool
+	Method     string
+	Reference  string
+	Refund     bool
+	Fee        bool
+	Rule       *models.SentLateFee
+	CreditNote bool
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
@@ -290,6 +293,8 @@ func (s *statementSheet) lines() lineTable {
 			if l.Rule != nil {
 				title = s.w.lateFeeRule(*l.Rule, s.currency)
 			}
+		case l.CreditNote:
+			what = column{line(s.w.t("statement.creditNote", "number", l.Number), body)}
 		}
 		if title != "" {
 			what = append(what, line(title, sub))

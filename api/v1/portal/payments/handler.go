@@ -62,9 +62,10 @@ type paymentsResponse struct {
 }
 
 // creditResponse is the customer's account credit: how much, in minor units
-// of the currency it is in; the payments it was left over from, the oldest
-// first, by their receipts, as the list of payments names them; and the
-// invoice it can be used on, null when none can take any now.
+// of the currency it is in; where it came from, the oldest first: the
+// payments it was left over from, by their receipts, as the list of payments
+// names them, and the credit notes that gave it; and the invoice it can be
+// used on, null when none can take any now.
 type creditResponse struct {
 	Amount   int64                `json:"amount"`
 	Currency string               `json:"currency"`
@@ -73,10 +74,15 @@ type creditResponse struct {
 }
 
 // creditFromResponse is a payment some of the credit was left over from: its
-// receipt's number and the day it came in, as YYYY-MM-DD.
+// receipt's number and the day it came in, as YYYY-MM-DD; or a credit note
+// that gave some: its number (CreditNote), the day it was issued, as
+// YYYY-MM-DD, and why, as the credit note says it, with the rest empty.
 type creditFromResponse struct {
 	Receipt    string `json:"receipt"`
 	ReceivedOn string `json:"received_on"`
+	CreditNote string `json:"credit_note"`
+	IssuedOn   string `json:"issued_on"`
+	Reason     string `json:"reason"`
 }
 
 // useOnResponse is the invoice account credit can be used on, the one owed
@@ -139,12 +145,18 @@ func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 		})
 	}
 	if p.Credit != nil && p.Credit.Amount > 0 {
+		held := p.Credit.Held()
 		credit := &creditResponse{
-			Amount: p.Credit.Amount, Currency: p.Credit.Currency,
-			From: make([]creditFromResponse, 0, len(p.Credit.On)),
+			Amount: p.Credit.Amount, Currency: p.Credit.Currency, From: make([]creditFromResponse, 0, len(held)),
 		}
-		for _, x := range p.Credit.On {
-			credit.From = append(credit.From, creditFromResponse{Receipt: x.Receipt(), ReceivedOn: x.ReceivedOn})
+		for _, h := range held {
+			from := creditFromResponse{}
+			if n := h.Note; n != nil {
+				from.CreditNote, from.IssuedOn, from.Reason = n.Number, n.IssuedOn, n.Reason
+			} else {
+				from.Receipt, from.ReceivedOn = h.Payment.Receipt(), h.Payment.ReceivedOn
+			}
+			credit.From = append(credit.From, from)
 		}
 		// An invoice owed was sent, and so numbered.
 		if inv := p.UseOn; inv != nil {

@@ -105,9 +105,10 @@ func newWorld(t *testing.T) *world {
 	}
 	// Whatever a test did, what of each payment went to no invoice is still
 	// what its shares and its refunds leave of it, what credit paid of each
-	// invoice what its shares of credit and its refunds leave of them, and
-	// what is marked to give back part of what went to no invoice.
-	t.Cleanup(func() { unappliedAddsUp(t, gdb); creditAddsUp(t, gdb); giveBackHolds(t, gdb) })
+	// invoice what its shares of credit and its refunds leave of them, what
+	// is marked to give back part of what went to no invoice, and what each
+	// credit note holds what invoices left of it.
+	t.Cleanup(func() { unappliedAddsUp(t, gdb); creditAddsUp(t, gdb); giveBackHolds(t, gdb); notesAddUp(t, gdb) })
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -182,11 +183,17 @@ func unappliedAddsUp(t *testing.T, gdb *gorm.DB) {
 // creditAddsUp fails t for each invoice whose AmountCredit is not what
 // account credit paid of it: for each payment that paid it, its shares of
 // credit, less what its refunds took off the invoice beyond what it paid the
-// invoice as it came in, which they came off first.
+// invoice as it came in, which they came off first; and each credit note's
+// share of it.
 func creditAddsUp(t *testing.T, gdb *gorm.DB) {
 	t.Helper()
 	var invs []models.Invoice
 	var shares []models.PaymentAllocation
+	var notes []models.CreditNoteAllocation
+	if err := gdb.Find(&notes).Error; err != nil {
+		t.Error(err)
+		return
+	}
 	var cameOff []struct {
 		PaymentID uint64
 		InvoiceID uint64
@@ -222,10 +229,46 @@ func creditAddsUp(t *testing.T, gdb *gorm.DB) {
 	for k, c := range credit {
 		want[k.invoice] += c - max(back[k]-direct[k], 0)
 	}
+	for _, n := range notes {
+		want[n.InvoiceID] += n.Amount
+	}
 	for _, inv := range invs {
 		if inv.AmountCredit != want[inv.ID] {
 			t.Errorf("invoice %d says credit paid %d of it, but its shares and refunds say %d", inv.ID, inv.AmountCredit,
 				want[inv.ID])
+		}
+	}
+}
+
+// notesAddUp fails t for each credit note whose Unused is not what invoices
+// left of its Total, or whose status does not follow it: open while any is
+// left, applied once none is.
+func notesAddUp(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	var ns []models.CreditNote
+	var shares []models.CreditNoteAllocation
+	if err := gdb.Find(&ns).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Find(&shares).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	left := map[uint64]int64{}
+	for _, n := range ns {
+		left[n.ID] = n.Total
+	}
+	for _, a := range shares {
+		left[a.CreditNoteID] -= a.Amount
+	}
+	for _, n := range ns {
+		status := models.CreditNoteApplied
+		if n.Unused > 0 {
+			status = models.CreditNoteOpen
+		}
+		if n.Unused != left[n.ID] || n.Status != status {
+			t.Errorf("%s holds %d, %s, but invoices left %d of it", n.Number, n.Unused, n.Status, left[n.ID])
 		}
 	}
 }
@@ -357,6 +400,8 @@ func check(c models.Customer, inv models.Invoice, amount int64) payments.Input {
 // bank accounts saved.
 type snapshot struct {
 	payments, shares, invoices, counts, activity, emails, links, refunds, tries string
+	// notes is the credit notes, and their shares of invoices.
+	notes string
 	// methods is the saved methods, and the customers they are kept with at
 	// the provider.
 	methods string
@@ -382,6 +427,7 @@ func (w *world) snapshot(t *testing.T) snapshot {
 		refunds: dump(&[]models.Refund{}, "id") + dump(&[]models.RefundAllocation{}, "id"),
 		tries:   dump(&[]models.PaymentTry{}, "id") + dump(&[]models.PaymentTryInvoice{}, "id"),
 		methods: dump(&[]models.PaymentMethod{}, "id") + dump(&[]models.Customer{}, "id"),
+		notes:   dump(&[]models.CreditNote{}, "id") + dump(&[]models.CreditNoteAllocation{}, "id"),
 	}
 }
 

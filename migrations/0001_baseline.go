@@ -87,6 +87,12 @@ func baselineTables() []any {
 		// off each invoice (services/payments).
 		&models.Refund{},
 		&models.RefundAllocation{},
+		// Credit given back against what customers were billed, the tax on
+		// it, and how much of each credit note went to each invoice
+		// (services/creditnotes; services/payments spends the credit).
+		&models.CreditNote{},
+		&models.CreditNoteTax{},
+		&models.CreditNoteAllocation{},
 		// Each try at paying online, and the invoices it was for: written
 		// before the payment provider is asked, and a payment once it is paid
 		// (services/payments).
