@@ -111,28 +111,42 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 		return nil, err
 	}
 	if out.Credit.Amount > 0 {
-		if out.UseOn, err = s.useOn(ctx, c, out.Credit.Currency); err != nil {
+		on, err := s.UseOn(ctx, []models.Customer{c})
+		if err != nil {
 			return nil, err
 		}
+		out.UseOn = on[c.ID]
 	}
 	return out, nil
 }
 
-// useOn is customer c's invoice their account credit, in currency, can be
-// used on, as Paying says (UseOn), or nil when there is none.
-func (s *Service) useOn(ctx context.Context, c models.Customer, currency string) (*models.Invoice, error) {
+// UseOn is the invoice each of the customers cs can use their account credit
+// on now, by the customer's ID, as the portal's Payments page offers it
+// (Paying.UseOn) and staff's pages offer to apply it: the one due first of
+// those they owe in the currency they are billed in, which is the credit's,
+// that can be paid any more of now. A customer with none is left out.
+func (s *Service) UseOn(ctx context.Context, cs []models.Customer) (map[uint64]*models.Invoice, error) {
+	out := map[uint64]*models.Invoice{}
+	if len(cs) == 0 {
+		return out, nil
+	}
+	billedIn := make(map[uint64]string, len(cs))
+	ids := make([]uint64, len(cs))
+	for i, c := range cs {
+		billedIn[c.ID], ids[i] = c.Currency, c.ID
+	}
 	var owed []models.Invoice
-	if err := s.db.WithContext(ctx).
-		Where("customer_id = ? AND status = ? AND currency = ?", c.ID, models.InvoiceDue, currency).
+	if err := s.db.WithContext(ctx).Where("customer_id IN ? AND status = ?", ids, models.InvoiceDue).
 		Order("due_on").Order("id").Find(&owed).Error; err != nil {
 		return nil, fmt.Errorf("find an invoice to use the credit on: %w", err)
 	}
 	for i := range owed {
-		if owed[i].Payable() > 0 {
-			return &owed[i], nil
+		inv := &owed[i]
+		if _, found := out[inv.CustomerID]; !found && inv.Currency == billedIn[inv.CustomerID] && inv.Payable() > 0 {
+			out[inv.CustomerID] = inv
 		}
 	}
-	return nil, nil
+	return out, nil
 }
 
 // PortalReceipt is the receipt of the payment numbered number, drawn as its

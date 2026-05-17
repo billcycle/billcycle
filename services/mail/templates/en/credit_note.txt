@@ -1,0 +1,20 @@
+{{define "subject"}}Credit note {{.Params.number}}{{end}}
+{{define "content"}}A credit of {{.Params.amount}} for you.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+We have issued credit note {{.Params.number}} to {{.Params.customer}}. It is attached to this email.
+
+{{.Params.amount}}
+
+Credit note: {{.Params.number}}
+Date: {{.Params.issued}}
+Reason: {{.Params.reason}}
+
+{{if and .Params.applied .Params.kept}}Some of it has been applied to {{range $i, $n := .Params.applied}}{{if $i}}, {{end}}{{$n}}{{end}}, and the {{.Params.kept}} left stays on your account and comes off your next invoice on its own{{with .Params.next}}, on {{.}}{{end}}.{{else if .Params.applied}}It has been applied to {{range $i, $n := .Params.applied}}{{if $i}}, {{end}}{{$n}}{{end}}{{if .Params.paid}}, which is now paid in full{{else if .Params.owes}}, which now owes {{.Params.owes}}{{end}}.{{else}}It stays on your account and comes off your next invoice on its own{{with .Params.next}}, on {{.}}{{end}}.{{end}}
+
+If you have a question for us, reply to this email.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, which {{or .Business.Name "BillCycle"}} credited, at {{.Host}}.{{end}}

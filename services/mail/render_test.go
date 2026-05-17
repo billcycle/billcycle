@@ -96,6 +96,11 @@ var samples = map[string]map[string]any{
 	TemplateSubscriptionEnded: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Managed IT & website care", "last": "Jan 1, 2027",
 	},
+	TemplateCreditNote: {
+		"customer": "Summit Peak HOA", "first": "Gerald", "number": "CN-2026-0007", "issued": "Dec 2, 2026",
+		"reason": "Community website down Nov 12–14", "amount": "$150.00", "applied": []string{}, "owes": "",
+		"paid": false, "kept": "$150.00", "next": "January 1, 2027",
+	},
 	TemplateSubscriptionAmount: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
 		"before": "$79.00 a month", "next": "Jan 1, 2027",

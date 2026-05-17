@@ -107,6 +107,12 @@ func Subscription(id, customerID uint64) Subject {
 	return Subject{Kind: models.SubjectSubscription, ID: id, CustomerID: customerID}
 }
 
+// CreditNote is a credit note as the subject of an entry, which concerns the
+// customer it credits.
+func CreditNote(id, customerID uint64) Subject {
+	return Subject{Kind: models.SubjectCreditNote, ID: id, CustomerID: customerID}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

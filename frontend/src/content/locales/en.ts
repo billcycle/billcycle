@@ -5342,6 +5342,7 @@ export const en = {
       late_fees: "about late fees",
       payments: "about payments",
       subscriptions: "about subscriptions",
+      credit_notes: "about credit notes",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -5362,6 +5363,7 @@ export const en = {
       late_fees: "Late fees",
       payments: "Payments",
       subscriptions: "Subscriptions",
+      credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
       products: "Products",
@@ -5505,6 +5507,12 @@ export const en = {
         // subscriptions due.
         ran: "invoiced {month}’s subscriptions",
         ranUndated: "invoiced the subscriptions due",
+      },
+      // A credit note, by its number, and the customer it credits: "issued credit note CN-2026-0007 to Summit Peak
+      // HOA", and emailed to them again from its page.
+      credit_notes: {
+        issued: "issued credit note {number} to {customer}",
+        sent: "emailed credit note {number} to {customer} again",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

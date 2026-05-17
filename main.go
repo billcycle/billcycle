@@ -49,6 +49,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/home"
@@ -462,10 +463,22 @@ func runContext(ctx context.Context) error {
 		Customers: customerService,
 	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
 
-	// An invoice's email and a receipt's carry their PDFs, which the mail
-	// worker, built before the invoices and the payments, asks them to draw
-	// when the email goes.
-	mailer.DrawWith(mail.Drawers{models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService})
+	// The credit notes, numbered from their own count, taxed as the tax
+	// engine says where the customer is, drawn by the documents and emailed
+	// through the outbox; their credit is the customer's account credit,
+	// which the payments hold and spend.
+	creditNoteService := creditnotes.New(gdb, store, creditnotes.Needs{
+		Taxes: taxService, Counters: counterService, Credit: paymentService, Documents: documentService,
+		Outbox: outbox,
+	}, creditnotes.Options{}, log)
+
+	// An invoice's email, a receipt's and a credit note's carry their PDFs,
+	// which the mail worker, built before the services that draw them, asks
+	// them to draw when the email goes.
+	mailer.DrawWith(mail.Drawers{
+		models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService,
+		models.DocumentCreditNote: creditNoteService,
+	})
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
@@ -519,6 +532,7 @@ func runContext(ctx context.Context) error {
 		Connect:       stripeKeys,
 		DevPay:        standIn,
 		Subscriptions: subscriptionService,
+		CreditNotes:   creditNoteService,
 	}
 
 	r := newEngine(cfg, log, reg)
