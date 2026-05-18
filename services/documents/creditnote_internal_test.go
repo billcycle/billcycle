@@ -75,7 +75,9 @@ func TestCreditNote(t *testing.T) {
 			t.Errorf("the credit note does not say %q in\n%q", want, got)
 		}
 	}
-	if s := creditNotePages(t, creditNote(), stamped)[0].stamps; len(s) != 1 || s[0].word != "OPEN" || s[0].art != nil {
+	// Open, it is stamped in the accent's ink, as the screen draws it.
+	if s := creditNotePages(t, creditNote(), stamped)[0].stamps; len(s) != 1 || s[0].word != "OPEN" || s[0].art != nil ||
+		s[0].st.ink != inkAccent {
 		t.Errorf("the credit note is stamped %+v", s)
 	}
 	if said := strings.Join(got, " "); !strings.Contains(said, "Credit note CN-2026-0007") {
@@ -168,6 +170,16 @@ func TestCreditNoteAsItStands(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A credit note used up is stamped Applied in the secondary text's ink, as
+// the screen draws a state with no colour of its own.
+func TestCreditNoteAppliedIsStampedMuted(t *testing.T) {
+	n := creditNote()
+	n.Note.Status, n.Note.Unused = models.CreditNoteApplied, 0
+	if s := creditNotePages(t, n, stamped)[0].stamps; len(s) != 1 || s[0].word != "APPLIED" || s[0].st.ink != inkMuted {
+		t.Errorf("the credit note used up is stamped %+v", s)
 	}
 }
 

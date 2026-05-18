@@ -28,11 +28,14 @@ type color struct{ r, g, b uint8 }
 
 // The light scheme's inks (_variables.scss), which a document always prints
 // in, as paper is: the text, the secondary text, the hairlines, and the
-// stamp of a state the brand gives no colour of its own.
+// stamp of a state the brand gives no colour of its own; and the accent, for
+// the stamp of a state the screen gives the accent's tone, as a credit note
+// still open is.
 var (
 	inkText   = color{0x0e, 0x10, 0x17}
 	inkMuted  = color{0x59, 0x60, 0x74}
 	inkBorder = color{0xe0, 0xe2, 0xe9}
+	inkAccent = color{0x2f, 0x5b, 0xff}
 )
 
 // style is how a piece of text is set: its face, its size, the letter

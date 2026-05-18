@@ -444,7 +444,9 @@ const (
 // worn as the screen wears them, which say their word in English; void, and
 // any state in another language, is the word drawn in the stamp's frame in
 // the secondary text's ink, as the screen draws a state the kit has no stamp
-// for. Its box is the one the screen lays the stamp out in.
+// for, but for a credit note still open, which the screen draws in the
+// accent's, as the drawing stamps it. Its box is the one the screen lays the
+// stamp out in.
 func (d *doc) stamp(standing string) (stampMark, bool) {
 	if !d.opt.Stamps {
 		return stampMark{}, false
@@ -454,6 +456,9 @@ func (d *doc) stamp(standing string) (stampMark, bool) {
 		word = d.w.t("sheet.void")
 	}
 	st := style{face: d.tf.stamp, size: stampSize, spacing: stampSpacing * stampSize, ink: inkMuted}
+	if standing == models.CreditNoteOpen {
+		st.ink = inkAccent
+	}
 	m := stampMark{word: strings.ToUpper(word), st: st}
 	m.w = (2*stampFrame+stampLeft+stampRight)*stampSize + st.width(m.word)
 	m.h = (2*stampFrame + stampTop + stampBottom + 1) * stampSize
