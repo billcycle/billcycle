@@ -149,6 +149,7 @@ export const en = {
     customers: "Customers",
     invoices: "Invoices",
     subscriptions: "Subscriptions",
+    creditNotes: "Credit notes",
     payments: "Payments",
     work: "Work",
     products: "Products",
@@ -169,6 +170,7 @@ export const en = {
       invoice: "Invoice",
       subscription: "Subscription",
       customer: "Customer",
+      creditNote: "Credit note",
       payment: "Payment",
     },
     breadcrumb: "Breadcrumb",
@@ -4129,6 +4131,160 @@ export const en = {
       applying: "Applying…",
       // Once it is done, over the invoice: "$120.00 of account credit applied to INV-2026-0432."
       applied: "{amount} of account credit applied to {number}.",
+    },
+  },
+
+  // ---- credit notes
+  // A credit note gives a customer money back against what they were billed: applied to an invoice as it is issued, or
+  // kept as their account credit, which comes off their next invoice on its own.
+  creditNotes: {
+    title: "Credit notes",
+    new: "New credit note",
+    // The line under the title: "7 credit notes this year · $150.00 held as account credit", without the credit while
+    // nobody holds any.
+    sub: "{notes} this year",
+    subHeld: "{notes} this year · {amounts} held as account credit",
+    notes: "{n} credit note | {n} credit notes",
+    customers: "{n} customer | {n} customers",
+    tabs: "Sections",
+    notesTab: "Credit notes",
+    creditTab: "Account credit",
+    // The figures over the list, each with how many it counts under it.
+    issued: "Issued this year",
+    applied: "Applied to invoices",
+    held: "Held as credit",
+    // With no credit note yet, and nobody holding credit.
+    none: "No credit notes yet",
+    noneMore:
+      "A credit note gives money back against an invoice: applied to an invoice, or kept as credit for the next one.",
+    // The list's columns. Where a credit note's credit went: kept, applied to an invoice on a day, or to several, with
+    // what is left of one partly applied.
+    number: "Credit note",
+    customer: "Customer",
+    issuedOn: "Issued",
+    where: "Where it went",
+    amount: "Amount",
+    status: "Status",
+    statuses: {
+      open: "Open",
+      applied: "Applied",
+    },
+    kept: "Kept as account credit",
+    keptSub: "Comes off their next invoice",
+    appliedTo: "Applied to {invoice}",
+    appliedToMany: "Applied to {n} invoices",
+    left: "{amount} still kept as credit",
+    // Account credit: each customer holding credit, a row for each credit note with credit left and one for what their
+    // payments left over; their next invoice, which it comes off on its own ("Jan 1, 2027, $120.00"); and Apply, to the
+    // open invoice it can go to now, which a phone shortens to Apply.
+    holders: "Customers holding credit",
+    holdersSub: "Credit comes off the customer's next invoice on its own, or can be applied to an open one now.",
+    from: "From",
+    overpayment: "An overpayment",
+    nextInvoice: "Their next invoice",
+    nextOn: "{day}, {amount}",
+    nextSub: "It comes off on its own",
+    credit: "Credit",
+    apply: "Apply",
+    applyTo: "Apply to {number}",
+    nothing: "—",
+    nobody: "Nobody holds account credit.",
+    // New credit note: what it is for, what happens to it, and what it comes to when issued.
+    newView: {
+      sub: "It takes the number {number} when issued.",
+      crumb: "New",
+      cancel: "Cancel",
+      issue: "Issue credit note",
+      issuing: "Issuing…",
+      whatFor: "What it is for",
+      customer: "Customer",
+      chooseCustomer: "Choose a customer",
+      invoice: "For invoice",
+      optional: "(optional)",
+      noInvoice: "None",
+      invoiceOption: "{number} · {title}",
+      reason: "Reason",
+      reasonHelp: "Printed on the credit note the customer gets.",
+      amount: "Amount",
+      // The most it may come to, with its tax: the invoice's total, or what can be paid of the invoice now when that
+      // is less and it is applied now.
+      upToTotal: "Up to {amount}, the invoice's total",
+      upToOwed: "Up to {amount}, what {number} can be paid now",
+      tax: "Tax",
+      taxable: "Taxable",
+      notTaxable: "Not taxable",
+      // Tax starts as the invoice's lines were: taxable when any of them was. Taxable takes the customer's rates
+      // today off too: "Vermont sales tax 6% + Woodstock local tax 1%".
+      taxHelpInvoice: "As the invoice's lines were. Taxable takes off {rates} too.",
+      taxHelp: "Taxable takes off {rates} too.",
+      taxNone: "{customer} pays no sales tax, so it takes none off.",
+      whatHappens: "What happens to it",
+      applyNow: "Apply it to {number} now",
+      applyNowHelp: "The balance goes from {from} to {to}.",
+      applyNoInvoice: "Apply it to an invoice now",
+      applyNoInvoiceHelp: "Choose the invoice it is for to apply it now.",
+      keep: "Keep it as account credit",
+      keepHelp: "It comes off their next invoice on its own.",
+      email: "Email the credit note to {to}",
+      emailSomebody: "Email the credit note to the customer",
+      emailNowhere: "{customer} has no address their invoices go to, so it cannot be emailed.",
+      whenIssued: "When issued",
+      number: "Number",
+      credit: "Credit",
+      owesNow: "{number} owes now",
+      owesAfter: "Owes after",
+      keptAsCredit: "Kept as credit",
+      gaps: "Credit notes count up with no gaps, and one issued is never deleted.",
+      issued: "Credit note {number} issued.",
+    },
+    // A credit note's page.
+    view: {
+      // The line under its number: whose it is, and why it was given.
+      sub: "{customer} · {reason}",
+      send: "Send",
+      sending: "Sending…",
+      pdf: "PDF",
+      onItsWay: "{number} is on its way to {to}.",
+      // Over one with credit left: where it goes on its own, as the next invoice is sent, and Apply.
+      keptHead: "Kept as account credit.",
+      keptNextUse: "{amount} comes off {customer}'s next invoice on its own, on {day}, or apply it now to {number}.",
+      keptNext: "{amount} comes off {customer}'s next invoice on its own, on {day}.",
+      keptUse: "{amount} comes off {customer}'s next invoice on its own, or apply it now to {number}.",
+      kept: "{amount} comes off {customer}'s next invoice on its own.",
+      applyTo: "Apply to {number}",
+      // Over one used up: where it went, and how.
+      appliedHead: "Applied in full",
+      appliedSent: "{head} to {invoice} on {day}, the next invoice after it was issued.",
+      appliedIssued: "{head} to {invoice} as it was issued.",
+      appliedOn: "{head} to {invoice} on {day}.",
+      appliedMany: "{head} to {invoices}, the last of them on {day}.",
+      // The credit note as the customer gets it, and what of it was used.
+      document: "The credit note",
+      creditTo: "Credit to",
+      number: "Credit note",
+      issued: "Issued",
+      reason: "Reason",
+      credit: "Credit",
+      appliedLine: "Applied to {invoice}, {day}",
+      leftToUse: "Left to use",
+      // The card beside it: what is left, or that it was all used.
+      creditLeft: "Credit left",
+      used: "Used",
+      ofKept: "of {total}, kept for {customer}",
+      all: "all {total}",
+      download: "Download PDF",
+      // What happened to it, the latest first.
+      history: "History",
+      issuedKept: "{who} issued it, {amount} kept as credit",
+      issuedIt: "{who} issued it",
+      issuedApplied: "{who} issued it, applied to {invoice}",
+      sentAgain: "{who} emailed it again",
+      emailedTo: "Emailed to {to}",
+      appliedItself: "Applied to {invoice} on its own",
+      appliedItselfPart: "{amount} applied to {invoice} on its own",
+      appliedBy: "{who} applied {amount} to {invoice}",
+      appliedByCustomer: "{who} applied {amount} to {invoice} in the portal",
+      appliedSome: "{amount} applied to {invoice}",
     },
   },
 

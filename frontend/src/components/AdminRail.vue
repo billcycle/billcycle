@@ -19,12 +19,12 @@ import { useOverdueStore } from "@/stores/overdue";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, Invoices, Subscriptions and Payments, under Billing; Products, the last of Work; Emails, Payment
-// events and Activity, the first and last of Records. The rest of the drawing's places join as their pages do. Beside
-// Invoices is how many are overdue, and beside Emails and Payment events how many failed that nobody has dealt with,
-// each in red while any are, as the frame last asked (AdminLayout) or a page last counted. Beside Subscriptions is how
-// many autopay is failing for, in the warning colour. The place one is on is
-// marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
+// role; Customers, Invoices, Subscriptions, Credit notes and Payments, under Billing; Products, the last of Work;
+// Emails, Payment events and Activity, the first and last of Records. The rest of the drawing's places join as their
+// pages do. Beside Invoices is how many are overdue, and beside Emails and Payment events how many failed that nobody
+// has dealt with, each in red while any are, as the frame last asked (AdminLayout) or a page last counted. Beside
+// Subscriptions is how many autopay is failing for, in the warning colour. The place one is on is marked for a screen
+// reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
 // help is asked first.
@@ -39,6 +39,7 @@ const inSettings = computed(() => under("/settings"));
 const inCustomers = computed(() => under("/customers"));
 const inInvoices = computed(() => under("/invoices"));
 const inSubscriptions = computed(() => under("/subscriptions"));
+const inCreditNotes = computed(() => under("/credit-notes"));
 const inPayments = computed(() => under("/payments"));
 const inProducts = computed(() => under("/products"));
 
@@ -99,6 +100,11 @@ const product = computed(() => {
                 ><span aria-hidden="true">{{ failingAutopay.count }}</span
                 ><span class="visually-hidden">{{ t("admin.autopayFailing", { n: failingAutopay.count }) }}</span></span
               >
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-credit-notes' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inCreditNotes ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-file-earmark-minus" aria-hidden="true"></i><span>{{ t("admin.creditNotes") }}</span>
             </a>
           </RouterLink>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-payments' }" custom>

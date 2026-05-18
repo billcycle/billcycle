@@ -265,6 +265,35 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "subscriptions.title", name: "admin-subscriptions" }],
         },
       },
+      // Credit notes: the list, with Account credit at ?show=credit; New credit note at credit-notes/new; and one credit
+      // note at its number, which is never "new": every number has the counter's digits in it. Reading is for everybody
+      // who sees the customers; issuing one, for the roles that void invoices, as a credit note takes back part of one.
+      {
+        path: "credit-notes",
+        name: "admin-credit-notes",
+        component: () => import("@/features/credit-notes/CreditNotesView.vue"),
+        meta: { title: "creditNotes.title", permission: "customers.read" },
+      },
+      {
+        path: "credit-notes/new",
+        name: "admin-credit-note-new",
+        component: () => import("@/features/credit-notes/CreditNoteNewView.vue"),
+        meta: {
+          title: "creditNotes.new",
+          permission: "invoices.void",
+          crumbs: [{ title: "creditNotes.title", name: "admin-credit-notes" }],
+        },
+      },
+      {
+        path: "credit-notes/:number",
+        name: "admin-credit-note",
+        component: () => import("@/features/credit-notes/CreditNoteView.vue"),
+        meta: {
+          title: "creditNotes.title",
+          permission: "customers.read",
+          crumbs: [{ title: "creditNotes.title", name: "admin-credit-notes" }],
+        },
+      },
       // Payments: the money that came in, recording a check, a transfer or cash at payments/new, and one payment at its
       // number, which never holds a slash and is never "new": every number has the counter's digits in it. Reading is
       // for everybody who sees the customers; recording, for the roles that record payments.

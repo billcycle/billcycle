@@ -188,11 +188,12 @@ const idle = computed<Group[]>(() => {
   if (opens.length > 0) {
     groups.push({ id: "opened", heading: t("search.opened"), rows: opens });
   }
-  if (makes.value.length > 0) {
+  const creates = makes.value.filter((m) => !m.menuOnly);
+  if (creates.length > 0) {
     groups.push({
       id: "create",
       heading: t("search.create"),
-      rows: makes.value.map((m) => ({
+      rows: creates.map((m) => ({
         kind: "line",
         id: `${listId}-c-${m.id}`,
         to: m.to,
