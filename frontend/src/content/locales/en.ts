@@ -1852,18 +1852,22 @@ export const en = {
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
-    // The Credit tab: the customer's account credit, each payment that holds some, with the day it came in and how
-    // much of it is left, and what they come to; or, while they have none, where credit comes from. Credit notes join
-    // what it comes from once they are built.
+    // The Credit tab: the customer's account credit, each payment or credit note that holds some, with the day it came
+    // in or was issued, why a credit note was given, and how much of it is left, and what they come to; or, while they
+    // have none, where credit comes from, as drawn while they have no credit notes either. Their credit notes, when
+    // they have any, follow in a card of their own.
     accountCredit: {
       title: "Credit",
       sub: "It comes off their next invoice on its own, or can be applied to an open one from its page.",
-      payment: "Payment",
-      received: "Received",
+      from: "From",
+      on: "Date",
       credit: "Credit",
       total: "Account credit",
       none: "No account credit",
-      noneMore: "{name} has no credit. Credit comes from an overpayment, and comes off the next invoice on its own.",
+      noneMore:
+        "{name} has no credit and no credit notes. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
+      noneButNotes:
+        "{name} has no credit. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
     },
     // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
     // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by

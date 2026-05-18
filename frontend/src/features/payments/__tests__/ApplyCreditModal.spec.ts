@@ -26,8 +26,15 @@ const credit: Credit = {
   amount: 15000,
   currency: "USD",
   from: [
-    { number: "PAY-2026-0012", received_on: "2026-11-14", amount: 10000 },
-    { number: "PAY-2026-0015", received_on: "2026-11-20", amount: 5000 },
+    {
+      number: "PAY-2026-0012",
+      received_on: "2026-11-14",
+      credit_note: false,
+      issued_on: "",
+      reason: "",
+      amount: 10000,
+    },
+    { number: "PAY-2026-0015", received_on: "2026-11-20", credit_note: false, issued_on: "", reason: "", amount: 5000 },
   ],
 };
 // The invoice as $120.00 of credit left it: paid.

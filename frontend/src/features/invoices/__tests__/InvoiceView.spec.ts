@@ -1549,7 +1549,16 @@ describe("account credit on an invoice", () => {
   const held: Credit = {
     amount: 15000,
     currency: "USD",
-    from: [{ number: "PAY-2026-0012", received_on: "2026-11-14", amount: 15000 }],
+    from: [
+      {
+        number: "PAY-2026-0012",
+        received_on: "2026-11-14",
+        credit_note: false,
+        issued_on: "",
+        reason: "",
+        amount: 15000,
+      },
+    ],
   };
   const creditCard = () =>
     wrapper!.findAll(".card").find((c) => c.find(".card-header h2").exists() && c.get("h2").text() === "Credit");
