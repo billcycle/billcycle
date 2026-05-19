@@ -1074,6 +1074,59 @@ describe("an entry in words", () => {
       "$30.00 · From PAY-2026-0003 · $0.00 of credit left · Applied as the invoice was sent",
     ],
     [
+      "a credit note's credit applied to an invoice as the credit note was issued",
+      entry(1, "payments.credit_applied", {
+        customer: harbor,
+        invoice: { id: 2, number: "INV-2026-0002", status: "paid" },
+        details: {
+          number: "INV-2026-0002",
+          customer: "Harbor & Pine Dental",
+          amount: 6_000,
+          currency: "USD",
+          from: [{ number: "CN-2026-0002", amount: 6_000, credit_note: true }],
+          paid: true,
+          left: 0,
+          how: "issued",
+        },
+      }),
+      "applied account credit to invoice INV-2026-0002 for Harbor & Pine Dental",
+      "$60.00 · From CN-2026-0002 · $0.00 of credit left · Applied as the credit note was issued",
+    ],
+    [
+      "a credit note issued, to the customer it credits, by what it credits, as drawn",
+      entry(1, "credit_notes.issued", {
+        customer: { slug: "summit-peak-hoa", name: "Summit Peak HOA" },
+        credit_note: { number: "CN-2026-0007" },
+        details: {
+          number: "CN-2026-0007",
+          customer: "Summit Peak HOA",
+          amount: 15_000,
+          currency: "USD",
+          reason: "Community website down Nov 12–14",
+          to: ["board@summitpeak.example"],
+        },
+      }),
+      "issued credit note CN-2026-0007 to Summit Peak HOA",
+      "$150.00",
+    ],
+    [
+      "a credit note issued that records no currency it can write money in",
+      entry(1, "credit_notes.issued", {
+        details: { number: "CN-2026-0007", customer: "Summit Peak HOA", amount: 15_000, currency: "dollars" },
+      }),
+      "issued credit note CN-2026-0007 to Summit Peak HOA",
+      "",
+    ],
+    [
+      "a credit note emailed to its customer again",
+      entry(1, "credit_notes.sent", {
+        credit_note: { number: "CN-2026-0007" },
+        details: { number: "CN-2026-0007", customer: "Summit Peak HOA", to: ["board@summitpeak.example"] },
+      }),
+      "emailed credit note CN-2026-0007 to Summit Peak HOA again",
+      "",
+    ],
+    [
       "account credit applied that records no currency it can write money in",
       entry(1, "payments.credit_applied", { details: { amount: 3_000, currency: "dollars", left: 0, how: "sent" } }),
       "applied account credit to invoice  for ",
@@ -1740,6 +1793,45 @@ describe("where a subscription's entry leads", () => {
   });
 });
 
+describe("where a credit note's entry leads", () => {
+  it("leads to the credit note's page where there is one, even from an invoice it was applied to, and otherwise on", () => {
+    const about = entry(1, "credit_notes.issued", {
+      customer: harbor,
+      invoice: { id: 2, number: "INV-2026-0002", status: "paid" },
+      credit_note: { number: "CN-2026-0002" },
+      details: { number: "CN-2026-0002" },
+    });
+    // Without its page, it leads where the invoice's entry would.
+    expect(words().target(about)).toEqual({ name: "admin-invoice", params: { number: "INV-2026-0002" } });
+    useAdminSessionStore().me = { ...sam, permissions: ["customers.read"] };
+    const Blank = { template: "<p>page</p>" };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/credit-notes/:number", name: "admin-credit-note", component: Blank },
+        { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      ],
+    });
+    let got: ReturnType<typeof useEntryWords> | null = null;
+    createApp(
+      defineComponent({
+        setup() {
+          got = useEntryWords();
+          return () => h("div");
+        },
+      }),
+    )
+      .use(i18n)
+      .use(router)
+      .mount(document.createElement("div"));
+    expect(got!.target(about)).toEqual({ name: "admin-credit-note", params: { number: "CN-2026-0002" } });
+    expect(got!.target({ ...about, invoice: null, credit_note: null })).toEqual({
+      name: "admin-customer",
+      params: { slug: "harbor-pine-dental" },
+    });
+  });
+});
+
 describe("the colour of an entry's dot", () => {
   it("colours a subscription made green, one changed not at all, its runs green, as drawn, and its end amber", () => {
     expect(entryTone(entry(1, "subscriptions.made"))).toBe("ok");
@@ -1789,6 +1881,9 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.autopay_declined"))).toBe("danger");
     expect(entryTone(entry(1, "payments.autopay_asked"))).toBe("accent");
     expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
+    // A credit note issued gives money back, and one emailed again is sent, as an invoice is.
+    expect(entryTone(entry(1, "credit_notes.issued"))).toBe("warn");
+    expect(entryTone(entry(1, "credit_notes.sent"))).toBe("accent");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

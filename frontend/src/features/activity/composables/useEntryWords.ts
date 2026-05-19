@@ -46,9 +46,9 @@ const TEAM = new Set([
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
 // one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the morning's
 // runs, as drawn; amber for one that
-// takes away, turns off or calls off a send, money given back, somebody seeing a customer's portal who is not the
-// customer, a reminder after the due date, or a late fee added, as the invoice's History has it; blue for a sign-in, an
-// invoice sent or scheduled to be, or a way into the
+// takes away, turns off or calls off a send, money given back, a credit note issued, which gives some back, somebody
+// seeing a customer's portal who is not the customer, a reminder after the due date, or a late fee added, as the
+// invoice's History has it; blue for a sign-in, an invoice or a credit note sent or scheduled to be, or a way into the
 // portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made.
 // Anything else has no colour.
 const TONES: Record<string, string> = {
@@ -103,6 +103,8 @@ const TONES: Record<string, string> = {
   "payments.autopay_declined": "danger",
   "payments.autopay_gave_up": "danger",
   "payments.autopay_asked": "accent",
+  "credit_notes.issued": "warn",
+  "credit_notes.sent": "accent",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.autopay_link_sent": "accent",
@@ -578,8 +580,8 @@ export function useEntryWords() {
           parts.push(money(d.amount, text(d.currency), locale.value));
         }
         break;
-      // Account credit applied to an invoice: how much, the payments it came from, what of the customer's credit is
-      // left, and whether it came off as the invoice was sent.
+      // Account credit applied to an invoice: how much, the payments and credit notes it came from, what of the
+      // customer's credit is left, and whether it came off as the invoice was sent or as a credit note was issued.
       case "payments.credit_applied": {
         const currency = text(d.currency);
         if (!/^[A-Z]{3}$/.test(currency)) {
@@ -600,8 +602,17 @@ export function useEntryWords() {
         if (d.how === "sent") {
           parts.push(t("activity.detail.atSend"));
         }
+        if (d.how === "issued") {
+          parts.push(t("activity.detail.atIssue"));
+        }
         break;
       }
+      // A credit note issued: what it credits, its tax in, as drawn.
+      case "credit_notes.issued":
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        break;
       // What each invoice of a subscription bills and how often, and what it billed before, for a change that changed
       // it: "Was $900.00, now $950.00 a month".
       case "subscriptions.made":
@@ -712,6 +723,10 @@ export function useEntryWords() {
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
+    }
+    // A credit note's entry leads to the credit note, as drawn, even one applied to an invoice as it was issued.
+    if (e.credit_note && router.hasRoute("admin-credit-note")) {
+      return { name: "admin-credit-note", params: { number: e.credit_note.number } };
     }
     // A payment's entry leads to the payment, by the number it names. Account credit applied to an invoice, and
     // autopay's tries at one, are about the invoice, and the number they name is the invoice's, so they lead where an

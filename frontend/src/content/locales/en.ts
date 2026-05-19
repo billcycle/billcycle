@@ -5767,11 +5767,12 @@ export const en = {
       // What of a payment went to no invoice: "$75.00 kept as account credit".
       keptAsCredit: "{amount} kept as account credit",
       markedToGiveBack: "{amount} marked to give back",
-      // Account credit applied to an invoice: how much, the payments it came from (as from), what of the customer's
-      // credit is left, and whether it came off as the invoice was sent: "$120.00 · From PAY-2026-0012 · $30.00 of
-      // credit left".
+      // Account credit applied to an invoice: how much, the payments and credit notes it came from (as from), what of
+      // the customer's credit is left, and whether it came off as the invoice was sent or as a credit note was issued:
+      // "$120.00 · From PAY-2026-0012 · $30.00 of credit left".
       creditLeft: "{amount} of credit left",
       atSend: "Applied as the invoice was sent",
+      atIssue: "Applied as the credit note was issued",
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",
