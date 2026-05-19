@@ -361,6 +361,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
 export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
   return {
     number: "PAY-2026-0001",
+    credit_note: false,
     status: "succeeded",
     method: "check",
     reference: "3134",

@@ -403,9 +403,11 @@ export interface Sent {
 // and its card, by brand and last four digits; fee is the card fee on top of one that paid this invoice alone, and 0
 // for one that paid others with it, whose fee was for them all. from_credit marks what of the account credit the
 // payment left paid the invoice later, on the day applied_on, as applied_by, by name, applied it; such a share carries
-// no fee. autopay marks one autopay charged, on its own, which nobody recorded.
+// no fee. autopay marks one autopay charged, on its own, which nobody recorded. credit_note marks a credit note's
+// credit, applied as from_credit says, whose number is number; it came in as no payment did, so the rest is empty.
 export interface PaidBy {
   number: string;
+  credit_note: boolean;
   status: string;
   method: string;
   reference: string;

@@ -2773,11 +2773,13 @@ export const en = {
       paidByAutopay: "Paid by autopay",
       paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
       paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
-      // The customer's account credit, on its own card while the invoice is owed: how much, and the payments it came
-      // from ("From PAY-2026-0012."), with Apply for a role that may record payments.
+      // The customer's account credit, on its own card while the invoice is owed: how much, and the payments and credit
+      // notes it came from ("From PAY-2026-0012."), a credit note alone with why it was given ("From CN-2026-0007:
+      // Community website down Nov 12–14."), with Apply for a role that may record payments.
       credit: "Credit",
       accountCredit: "Account credit",
       creditFrom: "From {from}.",
+      creditFromNote: "From {number}: {reason}.",
       applyCredit: "Apply to this invoice",
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
