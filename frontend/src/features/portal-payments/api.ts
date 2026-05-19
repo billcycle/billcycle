@@ -31,10 +31,14 @@ export interface TheirPayment {
 }
 
 // CreditFrom is a payment some of the customer's account credit was left over from (creditFromResponse): its receipt's
-// number, as the list of payments names it, and the day it came in, as YYYY-MM-DD.
+// number, as the list of payments names it, and the day it came in, as YYYY-MM-DD; or a credit note that gave some: its
+// number (credit_note), the day it was issued, as YYYY-MM-DD, and why, with the rest empty.
 export interface CreditFrom {
   receipt: string;
   received_on: string;
+  credit_note: string;
+  issued_on: string;
+  reason: string;
 }
 
 // CreditUseOn is the invoice the customer's account credit can be used on, the one owed that is due first
@@ -89,6 +93,12 @@ export function spendCredit(invoice: string): Promise<CreditUsed> {
 }
 
 const receiptPath = (number: string): string => `/portal/payments/${encodeURIComponent(number)}/receipt`;
+
+// creditNotePDF is the address of a credit note that gave the customer credit, as its PDF, which opens in a tab of its
+// own.
+export function creditNotePDF(number: string): string {
+  return apiURL(`/portal/credit-notes/${encodeURIComponent(number)}/pdf`);
+}
 
 // receiptPDF is the address that saves a payment's receipt as its PDF, under the PDF's name.
 export function receiptPDF(number: string): string {

@@ -374,8 +374,16 @@ describe("Payments and autopay", () => {
 const credit: TheirCredit = {
   amount: 15000,
   currency: "USD",
-  from: [{ receipt: "RCT-2026-0412", received_on: "2026-12-02" }],
+  from: [{ receipt: "RCT-2026-0412", received_on: "2026-12-02", credit_note: "", issued_on: "", reason: "" }],
   use_on: { number: "INV-2026-0432", due_on: "2026-12-16", payable: 12000 },
+};
+// note is the drawing's credit note, CN-2026-0007, which gave Summit Peak HOA their credit.
+const note = {
+  receipt: "",
+  received_on: "",
+  credit_note: "CN-2026-0007",
+  issued_on: "2026-12-02",
+  reason: "Community website down Nov 12–14",
 };
 const withCredit = (more: Partial<TheirCredit> = {}): Paying => ({ ...harbor, credit: { ...credit, ...more } });
 
@@ -421,12 +429,66 @@ describe("account credit", () => {
     const w = await open(
       withCredit({
         from: [
-          { receipt: "RCT-2026-0398", received_on: "2026-11-14" },
-          { receipt: "RCT-2026-0412", received_on: "2026-12-02" },
+          { receipt: "RCT-2026-0398", received_on: "2026-11-14", credit_note: "", issued_on: "", reason: "" },
+          { receipt: "RCT-2026-0412", received_on: "2026-12-02", credit_note: "", issued_on: "", reason: "" },
         ],
       }),
     );
     expect(card(w).get(".col-md-5 p").text()).toBe("Left over from your payments RCT-2026-0398 and RCT-2026-0412.");
+    // Only a credit note has a PDF to open.
+    expect(card(w).find(".col-md-7 a").exists()).toBe(false);
+  });
+
+  it("names the credit note that gave the credit, as drawn, and opens its PDF", async () => {
+    const w = await open(withCredit({ from: [note] }));
+    expect(card(w).get(".col-md-5 p").text()).toBe(
+      "From credit note CN-2026-0007, December 2, 2026: Community website down Nov 12–14.",
+    );
+    const pdf = card(w).get(".col-md-7 a");
+    expect(pdf.text()).toBe("Credit note");
+    expect(pdf.attributes("href")).toBe("/api/v1/portal/credit-notes/CN-2026-0007/pdf");
+    expect(pdf.attributes("target")).toBe("_blank");
+    expect(pdf.classes()).toContain("btn-outline-secondary");
+    expect(pdf.find(".bi-file-earmark-pdf").exists()).toBe(true);
+    // After Use it, as drawn.
+    expect(
+      card(w)
+        .findAll(".col-md-7 .d-flex > *")
+        .map((b) => b.text()),
+    ).toEqual(["Use it on INV-2026-0432", "Credit note"]);
+  });
+
+  it("names each credit note among several by its number, and offers each one's PDF with no invoice to use it on", async () => {
+    const w = await open(
+      withCredit({
+        use_on: null,
+        from: [
+          credit.from[0]!,
+          { ...note, reason: "Community website down Nov 12–14." },
+          { ...note, credit_note: "CN-2026-0009" },
+        ],
+      }),
+    );
+    expect(card(w).get(".col-md-5 p").text()).toBe(
+      "From RCT-2026-0412, credit note CN-2026-0007, and credit note CN-2026-0009.",
+    );
+    expect(card(w).get(".col-md-7 p").text()).toBe("It comes off your next invoice on its own.");
+    expect(card(w).get(".col-md-7 p").classes()).toContain("mb-3");
+    expect(card(w).find("button").exists()).toBe(false);
+    expect(
+      card(w)
+        .findAll(".col-md-7 a")
+        .map((a) => [a.text(), a.attributes("href")]),
+    ).toEqual([
+      ["Credit note CN-2026-0007", "/api/v1/portal/credit-notes/CN-2026-0007/pdf"],
+      ["Credit note CN-2026-0009", "/api/v1/portal/credit-notes/CN-2026-0009/pdf"],
+    ]);
+    w.unmount();
+    // A reason that ends its own sentence is not ended twice.
+    const one = await open(withCredit({ from: [{ ...note, reason: "Community website down Nov 12–14." }] }));
+    expect(card(one).get(".col-md-5 p").text()).toBe(
+      "From credit note CN-2026-0007, December 2, 2026: Community website down Nov 12–14.",
+    );
   });
 
   it("says credit no invoice can take now comes off the next one, and offers nothing to use it on", async () => {

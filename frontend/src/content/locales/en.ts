@@ -873,9 +873,17 @@ export const en = {
     credit: "Credit",
     creditLabel: "Account credit",
     // Under the figure, the payment it was left over from, by its receipt and the day it came in, or each payment's
-    // receipt when there are several: "Left over from your payment RCT-2026-0412, December 2, 2026."
+    // receipt when there are several: "Left over from your payment RCT-2026-0412, December 2, 2026."; a credit note
+    // that gave it, by its number, the day it was issued and why, as drawn; or, with credit notes among several, each
+    // by its number: "From RCT-2026-0412 and credit note CN-2026-0007."
     creditFromOne: "Left over from your payment {receipt}, {day}.",
     creditFromSeveral: "Left over from your payments {receipts}.",
+    creditFromNote: "From credit note {number}, {day}: {reason}.",
+    creditFromMixed: "From {from}.",
+    creditNoteNamed: "credit note {number}",
+    // Beside Use it, each credit note that gave the credit, as its PDF: "Credit note", or by its number among several.
+    creditNote: "Credit note",
+    creditNoteNumbered: "Credit note {number}",
     // What using it would do: pay the invoice in full with some left for a later one, as the drawing words it, pay it
     // in full exactly, or pay part of it: "Use it on INV-2026-0432, due December 16, 2026: it pays $100.00 of the
     // $120.00 owed. Or keep it for later."

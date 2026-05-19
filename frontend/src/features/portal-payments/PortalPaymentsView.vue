@@ -9,7 +9,7 @@ import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { statementPDF } from "@/features/portal-invoices/api";
-import { getPayments, spendCredit } from "@/features/portal-payments/api";
+import { creditNotePDF, getPayments, spendCredit } from "@/features/portal-payments/api";
 import PortalPaymentTable from "@/features/portal-payments/components/PortalPaymentTable.vue";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -32,14 +32,14 @@ import { money } from "@/utils/money";
 // A customer with account credit has the drawing's Credit card above the payments: how much, where it came from, and
 // what using it on their invoice owed that is due first would do, with the button that does it. The drawing draws
 // that state without the figure over the payments; it stays where it is on every other customer's page. Credit comes
-// from what a payment brought beyond its invoices, so where the drawing names a credit note and why it was issued, the
-// card names the payment, by its receipt, and the day it came in. Using it pays as much of the invoice as it can, which
-// a toast says, and the page and the account card are read again; staff viewing the portal as the customer find the
-// button off, as the server would refuse it. With no invoice that can take any, the card says it comes off the next
-// one on its own, as it does when that is sent.
+// from a credit note, which the card names as drawn, by its number, the day it was issued and why, with Credit note
+// beside Use it, which opens its PDF; or from what a payment brought beyond its invoices, which it names by the
+// payment's receipt and the day it came in; and several, by their numbers. Using it pays as much of the invoice as it
+// can, which a toast says, and the page and the account card are read again; staff viewing the portal as the customer
+// find the button off, as the server would refuse it. With no invoice that can take any, the card says it comes off
+// the next one on its own, as it does when that is sent.
 //
-// What waits on later work is left out: the Credit card's Credit note (credit notes). A customer who has paid nothing
-// yet is told their payments will show here.
+// A customer who has paid nothing yet is told their payments will show here.
 const { t, locale } = useI18n();
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
@@ -114,10 +114,25 @@ const and = (items: string[]): string => new Intl.ListFormat(locale.value, { typ
 const from = computed(() => {
   const c = credit.value!;
   const [first] = c.from;
+  if (c.from.length === 1 && first!.credit_note) {
+    return t("portalPayments.creditFromNote", {
+      number: first!.credit_note,
+      day: longDay(first!.issued_on),
+      reason: first!.reason.replace(/\.$/, ""),
+    });
+  }
+  if (notes.value.length > 0) {
+    const named = c.from.map((f) =>
+      f.credit_note ? t("portalPayments.creditNoteNamed", { number: f.credit_note }) : f.receipt,
+    );
+    return t("portalPayments.creditFromMixed", { from: and(named) });
+  }
   return c.from.length === 1
     ? t("portalPayments.creditFromOne", { receipt: first!.receipt, day: longDay(first!.received_on) })
     : t("portalPayments.creditFromSeveral", { receipts: and(c.from.map((p) => p.receipt)) });
 });
+// The credit notes that gave the credit, each of which the card opens as its PDF.
+const notes = computed(() => (credit.value?.from ?? []).filter((f) => f.credit_note).map((f) => f.credit_note));
 
 // What using it on the invoice it can go on would do: pay that in full with some left for a later invoice, as the
 // drawing has it, pay it in full exactly, or pay part of it; with no invoice to use it on, that it comes off the next.
@@ -213,11 +228,32 @@ async function use(): Promise<void> {
               <p class="small text-body-secondary mt-1 mb-0">{{ from }}</p>
             </div>
             <div class="col-md-7">
-              <p :class="credit.use_on ? 'mb-3' : 'mb-0'">{{ offer }}</p>
-              <div v-if="credit.use_on" class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-primary" :disabled="viewing || using" @click="use">
+              <p :class="credit.use_on || notes.length > 0 ? 'mb-3' : 'mb-0'">{{ offer }}</p>
+              <div v-if="credit.use_on || notes.length > 0" class="d-flex flex-wrap gap-2">
+                <button
+                  v-if="credit.use_on"
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="viewing || using"
+                  @click="use"
+                >
                   {{ t("portalPayments.useOn", { number: credit.use_on.number }) }}
                 </button>
+                <a
+                  v-for="n in notes"
+                  :key="n"
+                  :href="creditNotePDF(n)"
+                  target="_blank"
+                  rel="noopener"
+                  class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                >
+                  <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i
+                  >{{
+                    notes.length === 1
+                      ? t("portalPayments.creditNote")
+                      : t("portalPayments.creditNoteNumbered", { number: n })
+                  }}
+                </a>
               </div>
             </div>
           </div>
