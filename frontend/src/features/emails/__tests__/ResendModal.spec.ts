@@ -39,6 +39,7 @@ const bounced: EmailRecord = {
   message_id: "",
   tries: [],
   invoice: { number: "INV-2026-0042", status: "due" },
+  credit_note: null,
   from_name: "Fjord Works",
   from_address: "billing@fjord.example",
   handled_at: null,

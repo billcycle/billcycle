@@ -75,6 +75,8 @@ export interface EmailRecord extends Email {
   tries: Try[];
   // The invoice it carried, by its number and its status now; null when it carried none.
   invoice: { number: string; status: string } | null;
+  // The credit note it carried, by its number; null when it carried none.
+  credit_note: { number: string } | null;
   // Who it was from when it was last tried; "" until it was.
   from_name: string;
   from_address: string;
@@ -135,6 +137,7 @@ export interface Message {
   sent_at: string | null;
   created_at: string;
   invoice: { number: string; status: string } | null;
+  credit_note: { number: string } | null;
   // Whether a link in it was not kept, so that its button leads nowhere here.
   hidden: boolean;
   html: string;
