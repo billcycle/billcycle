@@ -162,7 +162,7 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 		if err != nil {
 			return err
 		}
-		parts, err := partsOf(p, invs, rooms, amountLeft, strings.TrimSpace(in.Invoice))
+		parts, err := partsOf(p, invs, rooms, amountLeft+notesBack(before), strings.TrimSpace(in.Invoice))
 		if err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 	if err != nil {
 		return err
 	}
-	parts, err := partsOf(p, invs, rooms, amountLeft, "")
+	parts, err := partsOf(p, invs, rooms, amountLeft+notesBack(before), "")
 	if err != nil {
 		return err
 	}
@@ -504,8 +504,10 @@ type part struct {
 // partsOf is where a refund of p comes off, in order, as Refund says: the
 // invoice numbered first, when the refund was asked for from its page; then
 // what no invoice took of p's amountLeft, what can still go back of what it
-// paid; then the invoices it paid, invs in the order it paid them, the last
-// paid first. The room of each invoice is its own in rooms.
+// paid, with what went back of it as credit notes' credit counted in, as
+// that came off none of the parts; then the invoices it paid, invs in the
+// order it paid them, the last paid first. The room of each invoice is its
+// own in rooms.
 func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]room, amountLeft int64,
 	first string) ([]part, error) {
 	order := slices.Clone(invs)

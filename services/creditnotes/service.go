@@ -38,6 +38,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 )
@@ -73,16 +74,25 @@ type Counters interface {
 // Credit is the customers' account credit, which services/payments keeps and
 // spends: a credit note applied at once to the invoice it is issued for,
 // through the transaction it is issued in, and the invoice each customer can
-// apply what they hold to now.
+// apply what they hold to now; and the payments a credit note's credit goes
+// back through as money: the one it would go back through now, and the
+// refund through it, in the credit note's transaction.
 type Credit interface {
 	ApplyNote(ctx context.Context, tx *gorm.DB, by audit.Actor, inv models.Invoice, c models.Customer,
 		n models.CreditNote) error
 	UseOn(ctx context.Context, cs []models.Customer) (map[uint64]*models.Invoice, error)
+	NoteBackFor(ctx context.Context, tx *gorm.DB, customerID uint64, currency string, invoiceID *uint64) (
+		*payments.NoteBack, error)
+	RefundNote(ctx context.Context, tx *gorm.DB, by audit.Actor, n models.CreditNote, number string, amount int64) (
+		models.Refund, models.Payment, error)
 }
 
-// Documents draws a credit note as its PDF (services/documents).
+// Documents draws a credit note as its PDF (services/documents), and names
+// the card or bank account a payment came from as a customer reads it, as
+// the email says where a refund went.
 type Documents interface {
 	CreditNote(n documents.CreditNote, opt documents.Options) (*documents.File, error)
+	Method(lang string, p models.Payment) string
 }
 
 // Outbox queues email through the transaction of the change it is about

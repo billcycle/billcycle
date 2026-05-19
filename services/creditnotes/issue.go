@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -39,8 +40,9 @@ const maxReason = 1000
 // given, as the customer reads it on the credit note; the amount before tax,
 // in minor units of the currency; whether it is taxable, so that the
 // customer's rates on the day it is issued are taken off too; whether it is
-// applied now to the invoice it is for (Apply), or kept as account credit;
-// and whether it is emailed to the addresses the customer's invoices go to.
+// applied now to the invoice it is for (Apply), refunded at once through a
+// payment of the customer's (Refund), or kept as account credit; and whether
+// it is emailed to the addresses the customer's invoices go to.
 type Input struct {
 	Customer string
 	Invoice  string
@@ -48,6 +50,7 @@ type Input struct {
 	Amount   int64
 	Taxable  bool
 	Apply    bool
+	Refund   bool
 	Email    bool
 }
 
@@ -59,8 +62,11 @@ type Input struct {
 // none (None, as services/taxes says it); what it credits before tax, the
 // tax, and the two together; the most it may come to with its tax (Limit:
 // the invoice's total, or what can be paid of it now when it is applied now,
-// and 0 with no invoice); and what the invoice owes now (Owes), and would owe
-// once it is applied now (After).
+// and 0 with no invoice; refunded, no more than can go back through the
+// payment it would go back through either); what the invoice owes now
+// (Owes), and would owe once it is applied now (After); and the payment a
+// refund of it would go back through, with how much can, nil when there is
+// none to refund.
 type Worked struct {
 	Number   string
 	Customer *models.Customer
@@ -74,6 +80,7 @@ type Worked struct {
 	Limit    int64
 	Owes     int64
 	After    int64
+	Back     *payments.NoteBack
 }
 
 // WorkOut is in worked out, for New credit note to show as it is filled in,
@@ -113,11 +120,19 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (*Worked, error) {
 		out.TaxTotal += r.Amount
 	}
 	out.Total = amount + out.TaxTotal
+	currency, invoiceID := c.Currency, (*uint64)(nil)
 	if inv := out.Invoice; inv != nil {
 		out.Limit, out.Owes = limitOf(*inv, in.Apply), inv.Balance()
 		if in.Apply {
 			out.After = out.Owes - out.Total
 		}
+		currency, invoiceID = inv.Currency, &inv.ID
+	}
+	if out.Back, err = s.needs.Credit.NoteBackFor(ctx, s.db, c.ID, currency, invoiceID); err != nil {
+		return nil, err
+	}
+	if in.Refund && out.Back != nil && (out.Invoice == nil || out.Back.Room < out.Limit) {
+		out.Limit = out.Back.Room
 	}
 	return out, nil
 }
@@ -126,16 +141,18 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (*Worked, error) {
 // notes' count, dated today where the business is, and kept as it is issued,
 // never to change but for what of its credit is used. A taxable one takes
 // off the customer's rates on the day too, each kept on a line of its own.
-// It is then applied at once to the invoice it is for, when in says so, or
-// kept as the customer's account credit; and emailed, its PDF attached, to
-// the addresses the customer's invoices go to, when in says so. All of it
-// happens together, or none of it.
+// It is then applied at once to the invoice it is for, when in says so,
+// refunded at once through the payment a refund goes back through (Refund),
+// when in says that, or kept as the customer's account credit; and emailed,
+// its PDF attached, to the addresses the customer's invoices go to, when in
+// says so. All of it happens together, or none of it.
 //
 // It is refused, under the field to fix, for no customer or one nobody has,
 // no reason or one too long, an amount of nothing, an invoice that is not
 // one of the customer's open ones, or none to apply it to, a credit that
 // comes to more than the invoice it is for, or, applied now, than can be paid
-// of it now, and an email to a customer with no address to send it to.
+// of it now, or, refunded now, than can go back, or nothing to refund it
+// through, and an email to a customer with no address to send it to.
 func (s *Service) Issue(ctx context.Context, by audit.Actor, in Input) (*One, error) {
 	in.Reason = strings.TrimSpace(in.Reason)
 	if err := checkInput(in); err != nil {
@@ -179,7 +196,13 @@ func (s *Service) Issue(ctx context.Context, by audit.Actor, in Input) (*One, er
 				return err
 			}
 		}
-		if err := s.issue(ctx, tx, by, c, inv, &n, taxed, in); err != nil {
+		var back *payments.NoteBack
+		if in.Refund {
+			if back, err = s.backFor(ctx, tx, c, inv, n); err != nil {
+				return err
+			}
+		}
+		if err := s.issue(ctx, tx, by, c, inv, &n, taxed, in, back); err != nil {
 			return err
 		}
 		number = n.Number
@@ -193,9 +216,10 @@ func (s *Service) Issue(ctx context.Context, by audit.Actor, in Input) (*One, er
 
 // issue keeps n, numbered now, and its taxes, through tx, the transaction it
 // is issued in, as by issues it to customer c for inv, which may be nil; then
-// applies it to inv, or keeps it as credit, and emails it, as in says.
+// applies it to inv, refunds all of it through the payment back names, or
+// keeps it as credit, and emails it, as in says.
 func (s *Service) issue(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, inv *models.Invoice,
-	n *models.CreditNote, taxed []models.CreditNoteTax, in Input,
+	n *models.CreditNote, taxed []models.CreditNoteTax, in Input, back *payments.NoteBack,
 ) error {
 	num, err := s.needs.Counters.Issue(ctx, tx, models.CounterCreditNote)
 	if err != nil {
@@ -244,6 +268,11 @@ func (s *Service) issue(ctx context.Context, tx *gorm.DB, by audit.Actor, c mode
 			return fmt.Errorf("read %s once credited: %w", numberOf(*inv), err)
 		}
 	}
+	if back != nil {
+		if err := s.refund(ctx, tx, by, c, n, back, n.Total); err != nil {
+			return err
+		}
+	}
 	if !in.Email {
 		return nil
 	}
@@ -265,8 +294,35 @@ func checkInput(in Input) error {
 		return invalid("amount", "Give the amount the credit note is for.")
 	case in.Apply && in.Invoice == "":
 		return invalid("invoice", "Choose the invoice to apply the credit note to.")
+	case in.Apply && in.Refund:
+		return invalid("refund", "Apply it now or refund it, not both.")
 	}
 	return nil
+}
+
+// backFor is the payment of customer c's that credit note n, for inv, which
+// may be nil, goes back through as it is issued and refunded at once, read
+// through tx: refused when there is none, under the refund, or when n comes
+// to more than can go back through it, under the amount.
+func (s *Service) backFor(ctx context.Context, tx *gorm.DB, c models.Customer, inv *models.Invoice,
+	n models.CreditNote) (*payments.NoteBack, error) {
+	var invoiceID *uint64
+	if inv != nil {
+		invoiceID = &inv.ID
+	}
+	back, err := s.needs.Credit.NoteBackFor(ctx, tx, c.ID, n.Currency, invoiceID)
+	switch {
+	case err != nil:
+		return nil, err
+	case back == nil && inv != nil:
+		return nil, invalid("refund", "Nothing has been paid on %s to refund.", numberOf(*inv))
+	case back == nil:
+		return nil, invalid("refund", "%s has paid nothing to refund.", c.Name)
+	case n.Total > back.Room:
+		return nil, invalid("amount", "No more than %s can go back through %s.",
+			utils.Money(back.Room, n.Currency), back.Payment.Number)
+	}
+	return back, nil
 }
 
 // within refuses credit note n, issued for inv, for more than it may come to

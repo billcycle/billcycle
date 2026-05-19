@@ -5681,10 +5681,11 @@ export const en = {
         ranUndated: "invoiced the subscriptions due",
       },
       // A credit note, by its number, and the customer it credits: "issued credit note CN-2026-0007 to Summit Peak
-      // HOA", and emailed to them again from its page.
+      // HOA", emailed to them again from its page, and its credit given back to them as money.
       credit_notes: {
         issued: "issued credit note {number} to {customer}",
         sent: "emailed credit note {number} to {customer} again",
+        refunded: "refunded credit note {number} to {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

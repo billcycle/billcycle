@@ -137,6 +137,7 @@ func TestListAndFigures(t *testing.T) {
 	}
 	if said := fmt.Sprintf("%+v", f); said != "{Issued:{Count:3 Amounts:[{Currency:USD Amount:37100} {Currency:EUR Amount:9000}]} "+
 		"Applied:{Count:2 Amounts:[{Currency:USD Amount:22100} {Currency:EUR Amount:2000}]} "+
+		"Refunded:{Count:0 Amounts:[{Currency:USD Amount:0}]} "+
 		"Held:{Count:3 Amounts:[{Currency:USD Amount:18200} {Currency:EUR Amount:7000}]}}" {
 		t.Errorf("figures %s", said)
 	}
@@ -151,7 +152,7 @@ func TestFiguresOfNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	nothing := "{Count:0 Amounts:[{Currency:USD Amount:0}]}"
-	if said := fmt.Sprintf("%+v", f); said != "{Issued:"+nothing+" Applied:"+nothing+" Held:"+nothing+"}" {
+	if said := fmt.Sprintf("%+v", f); said != "{Issued:"+nothing+" Applied:"+nothing+" Refunded:"+nothing+" Held:"+nothing+"}" {
 		t.Errorf("figures %s, want nothing", said)
 	}
 	hs, err := w.svc.Holdings(t.Context())

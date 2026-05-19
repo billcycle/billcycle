@@ -35,6 +35,11 @@ var RefundReasons = []string{RefundBilledByMistake, RefundNotDelivered, RefundCu
 // where it was made instead.
 const RefundAtProvider = "at_provider"
 
+// RefundCreditNote is the credit left on a credit note given back to the
+// customer through one of their payments (Refund.CreditNoteID): the credit
+// note says why, and the refund keeps its reason as its note.
+const RefundCreditNote = "credit_note"
+
 // Refund is money given back from a payment: all of what it paid towards
 // invoices, or part. A payment recorded by hand is given back outside
 // BillCycle, by check or by transfer, and the refund is the record that it
@@ -67,6 +72,11 @@ type Refund struct {
 	RefundedOn string    `gorm:"column:refunded_on;size:10;not null;index:idx_refunds_refunded_on"`
 	RefundedBy string    `gorm:"column:refunded_by;size:255;not null"`
 	CreatedAt  time.Time `gorm:"column:created_at;not null"`
+	// CreditNoteID is the credit note whose credit this refund gave back,
+	// through the payment, nil for a refund of the payment itself. It pays
+	// back the credit, not the payment's invoices: none of them is owed
+	// anything again, and it has no RefundAllocation.
+	CreditNoteID *uint64 `gorm:"column:credit_note_id;index:idx_refunds_credit_note_id"`
 }
 
 // TableName is the refunds table.

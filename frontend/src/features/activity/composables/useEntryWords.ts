@@ -105,6 +105,7 @@ const TONES: Record<string, string> = {
   "payments.autopay_asked": "accent",
   "credit_notes.issued": "warn",
   "credit_notes.sent": "accent",
+  "credit_notes.refunded": "warn",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.autopay_link_sent": "accent",
@@ -607,8 +608,9 @@ export function useEntryWords() {
         }
         break;
       }
-      // A credit note issued: what it credits, its tax in, as drawn.
+      // A credit note issued: what it credits, its tax in, as drawn; and refunded, what went back.
       case "credit_notes.issued":
+      case "credit_notes.refunded":
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(money(d.amount, text(d.currency), locale.value));
         }

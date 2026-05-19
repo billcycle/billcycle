@@ -78,7 +78,8 @@ func TestIssueKeepsTheCreditForTheNextInvoice(t *testing.T) {
 		want := map[string]any{
 			"customer": "Summit Peak HOA", "first": "Gerald", "number": "CN-2026-0001", "issued": "Dec 8, 2026",
 			"reason": "Community website down Nov 12–14", "amount": "$150.00", "applied": []any{}, "owes": "",
-			"paid": false, "kept": "$150.00", "next": "January 1, 2027",
+			"paid": false, "kept": "$150.00", "next": "January 1, 2027", "refunded": "", "refunded_all": false,
+			"refunded_to": "",
 		}
 		if fmt.Sprint(m.Params) != fmt.Sprint(want) {
 			t.Errorf("email %d says %v, want %v", i, m.Params, want)

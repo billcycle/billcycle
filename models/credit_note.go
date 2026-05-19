@@ -16,12 +16,14 @@ package models
 import "time"
 
 // The states of a credit note. One is issued open, holding all its credit,
-// and stays open while any of it is left; it is applied once invoices have
-// taken all of it. A credit note is never changed once issued: one issued
-// by mistake is voided, and keeps its number.
+// and stays open while any of it is left; once none is, it is applied when
+// an invoice took the last of it, and refunded when the last of it went back
+// to the customer. A credit note is never changed once issued: one issued by
+// mistake is voided, and keeps its number.
 const (
-	CreditNoteOpen    = "open"
-	CreditNoteApplied = "applied"
+	CreditNoteOpen     = "open"
+	CreditNoteApplied  = "applied"
+	CreditNoteRefunded = "refunded"
 )
 
 // DocumentCreditNote is the kind of document an email about a credit note
@@ -65,8 +67,9 @@ type CreditNote struct {
 	TaxTotal int64 `gorm:"column:tax_total;not null;default:0"`
 	Total    int64 `gorm:"column:total;not null"`
 	// Unused is what of Total is still the customer's to use: Total less what
-	// invoices took of it (CreditNoteAllocation). A credit note is open while
-	// any is left.
+	// invoices took of it (CreditNoteAllocation) and what went back to the
+	// customer (Refund, by its CreditNoteID). A credit note is open while any
+	// is left.
 	Unused int64 `gorm:"column:unused;not null"`
 	// IssuedBy is who issued it, by name, and IssuedAt when.
 	IssuedBy string    `gorm:"column:issued_by;size:255;not null"`

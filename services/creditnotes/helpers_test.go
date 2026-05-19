@@ -159,17 +159,29 @@ func notesAddUp(t *testing.T, gdb *gorm.DB) {
 		t.Error(err)
 		return
 	}
-	took := map[uint64]int64{}
+	var refunds []models.Refund
+	if err := gdb.Where("credit_note_id IS NOT NULL").Find(&refunds).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	took, back := map[uint64]int64{}, map[uint64]int64{}
 	for _, s := range shares {
 		took[s.CreditNoteID] += s.Amount
 	}
+	for _, r := range refunds {
+		back[*r.CreditNoteID] += r.Amount
+	}
 	for _, n := range notes {
-		if n.Unused != n.Total-took[n.ID] || n.Total != n.Amount+n.TaxTotal {
-			t.Errorf("credit note %s: total %d (%d + %d tax), unused %d, but invoices took %d", n.Number, n.Total,
-				n.Amount, n.TaxTotal, n.Unused, took[n.ID])
+		if n.Unused != n.Total-took[n.ID]-back[n.ID] || n.Total != n.Amount+n.TaxTotal {
+			t.Errorf("credit note %s: total %d (%d + %d tax), unused %d, but invoices took %d and %d went back",
+				n.Number, n.Total, n.Amount, n.TaxTotal, n.Unused, took[n.ID], back[n.ID])
 		}
-		if want := map[bool]string{true: models.CreditNoteApplied, false: models.CreditNoteOpen}[n.Unused == 0]; n.Status != want {
-			t.Errorf("credit note %s holds %d and is %s, want %s", n.Number, n.Unused, n.Status, want)
+		switch {
+		case n.Status == models.CreditNoteOpen && n.Unused > 0:
+		case n.Unused == 0 && (n.Status == models.CreditNoteApplied && took[n.ID] > 0 ||
+			n.Status == models.CreditNoteRefunded && back[n.ID] > 0):
+		default:
+			t.Errorf("credit note %s holds %d and is %s", n.Number, n.Unused, n.Status)
 		}
 	}
 }
