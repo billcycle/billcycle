@@ -134,10 +134,15 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	}
 	// A card fee given back with a refund was never owed, as the payment's
 	// own line leaves it out too: only the rest of the refund is owed again.
+	// A credit note's credit given back is a refund of the credit note,
+	// which the customer knows it by, rather than of the payment it went
+	// back through.
 	var back []givenBack
 	if err := s.db.WithContext(ctx).Model(&models.Refund{}).
-		Select("refunds.refunded_on, refunds.amount - refunds.fee AS amount, payments.number").
+		Select("refunds.refunded_on, refunds.amount - refunds.fee AS amount, "+
+			"COALESCE(credit_notes.number, payments.number) AS number").
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Joins("LEFT JOIN credit_notes ON credit_notes.id = refunds.credit_note_id").
 		Where("payments.customer_id = ?", c.ID).Order("refunds.refunded_on, refunds.id").Scan(&back).Error; err != nil {
 		return nil, fmt.Errorf("read the customer's refunds: %w", err)
 	}
@@ -191,7 +196,7 @@ func (s *Service) openOn(ctx context.Context, v settings.Values, inv *models.Inv
 
 // givenBack is money given back from a payment, as a statement lists it: the
 // day it went back, how much, but for the card fee, and the number of the
-// payment it came from.
+// payment it came from, or of the credit note whose credit it was.
 type givenBack struct {
 	RefundedOn string
 	Amount     int64
@@ -207,7 +212,8 @@ var paidIn = []string{
 }
 
 // rank is where a line goes among a day's: the invoices, then the late fees,
-// then the payments, then the credit notes, then the refunds.
+// then the payments, then the credit notes, then the refunds, then what
+// voiding credit notes took back.
 func rank(l documents.StatementLine) int {
 	switch {
 	case l.Fee:
@@ -218,6 +224,8 @@ func rank(l documents.StatementLine) int {
 		return 3
 	case l.Refund:
 		return 4
+	case l.Voided:
+		return 5
 	}
 	return 0
 }
@@ -226,7 +234,9 @@ func rank(l documents.StatementLine) int {
 // the day each was issued, up to today: each lowers what they owe by all it
 // credits, on that day, as a payment lowers it by all it brought, whatever
 // invoices its credit went to since, so that what credit is left over shows
-// as the balance below nothing.
+// as the balance below nothing. A void one raises it again by what voiding
+// took back, on the day it was voided, as a line of its own: that much was
+// never theirs to use.
 func (s *Service) creditNoteLines(ctx context.Context, c models.Customer, today string) ([]documents.StatementLine, error) {
 	var notes []models.CreditNote
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND issued_on <= ?", c.ID, today).
@@ -238,6 +248,11 @@ func (s *Service) creditNoteLines(ctx context.Context, c models.Customer, today 
 		out = append(out, documents.StatementLine{
 			Day: n.IssuedOn, Number: n.Number, Title: n.Reason, Amount: -n.Total, CreditNote: true,
 		})
+		if n.TakenBack > 0 && n.VoidedOn <= today {
+			out = append(out, documents.StatementLine{
+				Day: n.VoidedOn, Number: n.Number, Amount: n.TakenBack, Voided: true,
+			})
+		}
 	}
 	return out, nil
 }

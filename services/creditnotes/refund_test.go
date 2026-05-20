@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/creditnotes"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -454,5 +455,43 @@ func TestRefundWhenTheDatabaseFails(t *testing.T) {
 					entriesAfter, refunds, entries)
 			}
 		})
+	}
+}
+
+// drawing draws credit notes as the documents do, keeping what it was given
+// to draw.
+type drawing struct {
+	*documents.Service
+	drawn []documents.CreditNote
+}
+
+func (d *drawing) CreditNote(n documents.CreditNote, opt documents.Options) (*documents.File, error) {
+	d.drawn = append(d.drawn, n)
+	return d.Service.CreditNote(n, opt)
+}
+
+// A credit note's PDF is drawn with what of it went back, each with the day
+// and the payment it went back through, which says where.
+func TestTheRefundedCreditNotePDF(t *testing.T) {
+	w := newWorld(t)
+	willow := w.customer(t, "Willow Creek Vineyard")
+	w.invoice(t, willow, "INV-2026-0401", 50000, 0)
+	w.paid(t, willow, "INV-2026-0401", "2026-12-01", 50000)
+	w.issue(t, creditnotes.Input{Customer: willow.Slug, Reason: "Wine club page late", Amount: 21000, Refund: true})
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &drawing{Service: docs}
+	svc := creditnotes.New(w.db, w.rules, creditnotes.Needs{Taxes: w.taxes, Credit: w.pays, Documents: d},
+		creditnotes.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	if _, err := svc.PDF(t.Context(), "CN-2026-0001"); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.drawn) != 1 || len(d.drawn[0].Refunds) != 1 {
+		t.Fatalf("drew %+v", d.drawn)
+	}
+	if r := d.drawn[0].Refunds[0]; r.On != "2026-12-08" || r.Amount != 21000 || r.Payment.Number != "PAY-2026-0001" {
+		t.Errorf("drew the refund %+v", r)
 	}
 }

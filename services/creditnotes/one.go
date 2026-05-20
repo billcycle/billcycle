@@ -444,6 +444,9 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, n models.CreditNote) (
 	for _, a := range o.Applied {
 		d.Applied = append(d.Applied, documents.CreditApplied{Number: a.Invoice, On: a.On, Amount: a.Amount})
 	}
+	for _, r := range o.Refunds {
+		d.Refunds = append(d.Refunds, documents.CreditRefunded{On: r.On, Amount: r.Amount, Payment: r.Payment})
+	}
 	if o.Next != nil {
 		d.NextOn = o.Next.On
 	}

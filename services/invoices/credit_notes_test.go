@@ -237,6 +237,66 @@ func TestAStatementWithCreditNotes(t *testing.T) {
 	}
 }
 
+// A credit note's credit given back is a refund of the credit note, by its
+// number, which raises the balance again as any refund does; and a void
+// credit note raises it by what voiding took back, on the day it was voided,
+// after the day's refunds. One voided before the statement begins counts in
+// the opening balance, and one voided after today is not on it yet.
+func TestAStatementWithCreditNotesRefundedOrVoided(t *testing.T) {
+	w := newWorld(t)
+	c := w.account(t)
+	drawn := w.drawing()
+	var sent []models.Invoice
+	if err := w.db.Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).Order("id").Find(&sent).Error; err != nil {
+		t.Fatal(err)
+	}
+	paid := w.pay(t, c, today, share(*sent[1].Number, 9000))
+	refunded := w.creditNote(t, c, "CN-2026-0001", 3000, today)
+	if err := w.db.Create(&models.Refund{
+		PaymentID: paid.Payment.ID, Amount: 3000, Reason: models.RefundCreditNote, Note: refunded.Reason,
+		RefundedOn: today, RefundedBy: "Sam Ortiz", CreatedAt: w.clock, CreditNoteID: &refunded.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	voids := []struct {
+		number, on string
+		back       int64
+	}{{"CN-2026-0002", "2026-10-30", 1000}, {"CN-2026-0003", today, 4000}, {"CN-2026-0004", "2026-12-31", 500}}
+	for _, v := range voids {
+		n := w.creditNote(t, c, v.number, 5000, "2026-10-29")
+		if err := w.db.Model(&n).Updates(map[string]any{
+			"status": models.CreditNoteVoid, "unused": 0, "taken_back": v.back, "voided_on": v.on,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
+		t.Fatal(err)
+	}
+	st := drawn.statements[0]
+	if want := sent[0].Total - 3*5000 + 1000; st.Opening != want {
+		t.Errorf("opening %d, want %d: October's invoice less the credit notes, and what one voided took back",
+			st.Opening, want)
+	}
+	type line struct {
+		number         string
+		amount         int64
+		refund, voided bool
+	}
+	var got []line
+	for _, l := range st.Lines[2:] {
+		got = append(got, line{l.Number, l.Amount, l.Refund, l.Voided})
+	}
+	want := []line{
+		{"PAY-2026-0001", -9000, false, false}, {"CN-2026-0001", -3000, false, false},
+		{"CN-2026-0001", 3000, true, false}, {"CN-2026-0003", 4000, false, true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("lines %+v,\nwant %+v", got, want)
+	}
+}
+
 // Each statement reading the credit notes an invoice's page, the customer's
 // account or their statement reads, failed, is an error that says what was
 // being read.

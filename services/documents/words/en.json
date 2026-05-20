@@ -63,6 +63,7 @@
     "refund": "Refund of {number}",
     "lateFee": "Late fee on {number}",
     "creditNote": "Credit note {number}",
+    "creditNoteVoided": "Credit note {number} voided",
     "openingOn": "Opening balance, {date}",
     "invoicesAndFees": "Invoices and fees",
     "paymentsTotal": "Payments",
@@ -134,7 +135,8 @@
     "paid": "Paid",
     "void": "Void",
     "open": "Open",
-    "applied": "Applied"
+    "applied": "Applied",
+    "refunded": "Refunded"
   },
   "methods": {
     "check": "Check",
@@ -520,6 +522,20 @@
     "leftNext": "The {amount} left stays on your account and comes off your next invoice on its own.",
     "applied": "It was applied to {parts}.",
     "appliedPart": "{number} on {date}",
+    "refundedTo": "Refunded to {method}",
+    "refunded": "Refunded",
+    "appliedRefundedTo": "Applied to {numbers} and refunded to {method}",
+    "appliedRefunded": "Applied to {numbers} and refunded",
+    "voided": "Voided",
+    "refundedToOn": "Refunded to {method}, {date}",
+    "refundedOn": "Refunded, {date}",
+    "voidedOn": "Voided, {date}",
+    "refund": "Refund",
+    "refundedCard": "Refunded to {method} on {date}. It can take 5 to 10 days to show on the card statement.",
+    "refundedOnline": "Refunded to {method} on {date}.",
+    "refundedHand": "Refunded on {date}.",
+    "void": "Void",
+    "voidedNote": "Voided on {date}, so the {amount} left of it is no longer on your account.",
     "and": "{first} and {last}"
   }
 }
