@@ -1147,6 +1147,31 @@ describe("an entry in words", () => {
       "$210.00",
     ],
     [
+      "a credit note voided, by what voiding took back",
+      entry(1, "credit_notes.voided", {
+        credit_note: { number: "CN-2026-0007" },
+        details: { number: "CN-2026-0007", customer: "Summit Peak HOA", amount: 4_500, currency: "USD" },
+      }),
+      "voided credit note CN-2026-0007, to Summit Peak HOA",
+      "$45.00",
+    ],
+    [
+      "a credit note given back its share of an invoice voided, by how much",
+      entry(1, "credit_notes.given_back", {
+        credit_note: { number: "CN-2026-0007" },
+        details: {
+          number: "CN-2026-0007",
+          invoice: "INV-2026-0042",
+          invoice_id: 42,
+          amount: 4_500,
+          currency: "USD",
+          void: false,
+        },
+      }),
+      "gave credit note CN-2026-0007 back its share of voided invoice INV-2026-0042",
+      "$45.00",
+    ],
+    [
       "account credit applied that records no currency it can write money in",
       entry(1, "payments.credit_applied", { details: { amount: 3_000, currency: "dollars", left: 0, how: "sent" } }),
       "applied account credit to invoice  for ",
@@ -1905,6 +1930,8 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "credit_notes.issued"))).toBe("warn");
     expect(entryTone(entry(1, "credit_notes.sent"))).toBe("accent");
     expect(entryTone(entry(1, "credit_notes.refunded"))).toBe("warn");
+    expect(entryTone(entry(1, "credit_notes.voided"))).toBe("danger");
+    expect(entryTone(entry(1, "credit_notes.given_back"))).toBe("warn");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

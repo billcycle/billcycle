@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -150,20 +151,34 @@ func (s *Service) one(ctx context.Context, tx *gorm.DB, n models.CreditNote) (*O
 }
 
 // history is what happened to credit note n, newest first: what the trail
-// says of it (issued, sent again, refunded, voided); each share of its credit
-// an invoice took after it was issued, which the trail says of the invoice,
-// as only what this credit note gave; each email carrying it that went; and
-// the payment provider's word that each of its refunds, refunds, went
-// through.
+// says of it (issued, sent again, refunded, voided, given back a share of an
+// invoice voided); each share of its credit an invoice took after it was
+// issued, which the trail says of the invoice, as only what this credit note
+// gave, an invoice voided since among them; each email carrying it that
+// went; and the payment provider's word that each of its refunds, refunds,
+// went through.
 func (s *Service) history(ctx context.Context, n models.CreditNote, refunds []Refunded) ([]Happened, error) {
 	var entries []models.Activity
-	took := s.db.Model(&models.CreditNoteAllocation{}).Select("invoice_id").Where("credit_note_id = ?", n.ID)
-	if err := s.db.WithContext(ctx).
-		Where("(subject_kind = ? AND subject_id = ?) OR (subject_kind = ? AND action = ? AND subject_id IN (?))",
-			models.SubjectCreditNote, n.ID, models.SubjectInvoice, payments.ActionCreditApplied, took).
-		Order("occurred_at").Order("id").Find(&entries).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectCreditNote, n.ID).
+		Find(&entries).Error; err != nil {
 		return nil, fmt.Errorf("read credit note %s's history: %w", n.Number, err)
 	}
+	took, err := s.tookOf(ctx, n, entries)
+	if err != nil {
+		return nil, err
+	}
+	if len(took) > 0 {
+		var applied []models.Activity
+		if err := s.db.WithContext(ctx).Where("subject_kind = ? AND action = ? AND subject_id IN ?",
+			models.SubjectInvoice, payments.ActionCreditApplied, took).Find(&applied).Error; err != nil {
+			return nil, fmt.Errorf("read what invoices took of credit note %s: %w", n.Number, err)
+		}
+		entries = append(entries, applied...)
+	}
+	// In the trail's own order, as one list.
+	slices.SortFunc(entries, func(a, b models.Activity) int {
+		return cmp.Or(a.OccurredAt.Compare(b.OccurredAt), cmp.Compare(a.ID, b.ID))
+	})
 	out := []Happened{}
 	for _, a := range entries {
 		h := Happened{At: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
@@ -199,6 +214,26 @@ func (s *Service) history(ctx context.Context, n models.CreditNote, refunds []Re
 	slices.Reverse(out)
 	slices.SortStableFunc(out, func(a, b Happened) int { return b.At.Compare(a.At) })
 	return out, nil
+}
+
+// tookOf are the ids of the invoices that took a share of credit note n:
+// those that hold one, and those voided since, which gave theirs back, as
+// n's own entries in the trail, entries, say.
+func (s *Service) tookOf(ctx context.Context, n models.CreditNote, entries []models.Activity) ([]uint64, error) {
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&models.CreditNoteAllocation{}).Where("credit_note_id = ?", n.ID).
+		Pluck("invoice_id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices credit note %s paid: %w", n.Number, err)
+	}
+	for _, a := range entries {
+		var d struct {
+			InvoiceID uint64 `json:"invoice_id"`
+		}
+		if a.Action == invoices.ActionNoteGivenBack && json.Unmarshal([]byte(a.Details), &d) == nil {
+			ids = append(ids, d.InvoiceID)
+		}
+	}
+	return unique(ids), nil
 }
 
 // confirmed is the payment provider's word that each of credit note n's

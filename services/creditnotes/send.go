@@ -21,6 +21,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -31,12 +32,16 @@ import (
 // SendAgain emails the credit note numbered number to its customer again, as
 // by sends it from its page: as it stands now, its PDF attached, to the
 // addresses the customer's invoices go to now. A customer with none to send
-// it to is refused.
+// it to is refused, and so is a void credit note, as a void invoice is: it
+// gives them nothing.
 func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string) (*One, error) {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		n, err := byNumber(ctx, tx, number)
 		if err != nil {
 			return err
+		}
+		if n.Status == models.CreditNoteVoid {
+			return apierr.Conflict("%s is void, so it is not sent again.", n.Number)
 		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, n.CustomerID).Error; err != nil {

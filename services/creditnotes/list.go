@@ -119,11 +119,13 @@ type Figure struct {
 }
 
 // Figures are Credit notes' figures, whatever the tab: what this year's
-// credit notes credit with their tax (Issued), what of that invoices took
-// (Applied), and what went back to the customers (Refunded), each counting
-// credit notes; and the account credit every customer holds now, in the
-// currency they are billed in, whatever it came from, a credit note or a
-// payment that left some over, counting the customers holding it (Held).
+// credit notes credit with their tax (Issued), less what voiding took back,
+// as a void invoice bills nothing, so that one voided before any of it was
+// used is not counted; what of that invoices took (Applied), and what went
+// back to the customers (Refunded), each counting credit notes; and the
+// account credit every customer holds now, in the currency they are billed
+// in, whatever it came from, a credit note or a payment that left some over,
+// counting the customers holding it (Held).
 type Figures struct {
 	Issued, Applied, Refunded, Held Figure
 }
@@ -137,8 +139,8 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 		Amount   int64
 	}
 	if err := s.db.WithContext(ctx).Model(&models.CreditNote{}).
-		Select("currency, COUNT(*) AS count, SUM(total) AS amount").Where("issued_on >= ?", from).
-		Group("currency").Scan(&issued).Error; err != nil {
+		Select("currency, COUNT(*) AS count, SUM(total - taken_back) AS amount").
+		Where("issued_on >= ? AND total > taken_back", from).Group("currency").Scan(&issued).Error; err != nil {
 		return Figures{}, fmt.Errorf("add up this year's credit notes: %w", err)
 	}
 	if err := s.db.WithContext(ctx).Model(&models.CreditNoteAllocation{}).

@@ -106,6 +106,8 @@ const TONES: Record<string, string> = {
   "credit_notes.issued": "warn",
   "credit_notes.sent": "accent",
   "credit_notes.refunded": "warn",
+  "credit_notes.voided": "danger",
+  "credit_notes.given_back": "warn",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.autopay_link_sent": "accent",
@@ -263,6 +265,8 @@ export function useEntryWords() {
       kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
       // The invoice autopay paused a customer's autopay or a subscription over is kept apart from a payment's number.
       number: text(e.details.number) || text(e.details.invoice) || text(e.details.autopay),
+      // The invoice an entry about a credit note names beside it.
+      invoice: text(e.details.invoice),
       month: isDay(text(e.details.on)) ? monthName(text(e.details.on)) : "",
       day: subscriptionDay(e),
       action: e.action,
@@ -608,9 +612,12 @@ export function useEntryWords() {
         }
         break;
       }
-      // A credit note issued: what it credits, its tax in, as drawn; and refunded, what went back.
+      // A credit note issued: what it credits, its tax in, as drawn; refunded, what went back; voided, what voiding
+      // took back; and given back its share of an invoice voided, how much.
       case "credit_notes.issued":
       case "credit_notes.refunded":
+      case "credit_notes.voided":
+      case "credit_notes.given_back":
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(money(d.amount, text(d.currency), locale.value));
         }

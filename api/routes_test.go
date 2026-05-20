@@ -259,6 +259,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/portal/subscriptions/:id/keep",
 		"POST /api/v1/webhooks/:provider",
 		"PUT /api/v1/admin/counters/:kind",
+		"PUT /api/v1/admin/credit-notes/:number/void",
 		"PUT /api/v1/admin/customers/:slug",
 		"PUT /api/v1/admin/customers/:slug/archive",
 		"PUT /api/v1/admin/emails/:id/handled",

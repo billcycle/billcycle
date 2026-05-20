@@ -172,16 +172,18 @@ func notesAddUp(t *testing.T, gdb *gorm.DB) {
 		back[*r.CreditNoteID] += r.Amount
 	}
 	for _, n := range notes {
-		if n.Unused != n.Total-took[n.ID]-back[n.ID] || n.Total != n.Amount+n.TaxTotal {
-			t.Errorf("credit note %s: total %d (%d + %d tax), unused %d, but invoices took %d and %d went back",
-				n.Number, n.Total, n.Amount, n.TaxTotal, n.Unused, took[n.ID], back[n.ID])
+		if n.Unused != n.Total-took[n.ID]-back[n.ID]-n.TakenBack || n.Total != n.Amount+n.TaxTotal {
+			t.Errorf("credit note %s: total %d (%d + %d tax), unused %d, but invoices took %d, %d went back and "+
+				"voiding took %d", n.Number, n.Total, n.Amount, n.TaxTotal, n.Unused, took[n.ID], back[n.ID],
+				n.TakenBack)
 		}
 		switch {
-		case n.Status == models.CreditNoteOpen && n.Unused > 0:
-		case n.Unused == 0 && (n.Status == models.CreditNoteApplied && took[n.ID] > 0 ||
+		case n.Status == models.CreditNoteVoid && n.Unused == 0 && n.VoidedOn != "":
+		case n.Status == models.CreditNoteOpen && n.Unused > 0 && n.VoidedOn == "":
+		case n.Unused == 0 && n.VoidedOn == "" && (n.Status == models.CreditNoteApplied && took[n.ID] > 0 ||
 			n.Status == models.CreditNoteRefunded && back[n.ID] > 0):
 		default:
-			t.Errorf("credit note %s holds %d and is %s", n.Number, n.Unused, n.Status)
+			t.Errorf("credit note %s holds %d and is %s (voided on %q)", n.Number, n.Unused, n.Status, n.VoidedOn)
 		}
 	}
 }

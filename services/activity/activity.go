@@ -62,8 +62,9 @@ const (
 	// AreaSubscriptions is the subscriptions: setting them up and changing
 	// them.
 	AreaSubscriptions = "subscriptions"
-	// AreaCreditNotes is the credit notes: issuing them, sending them and
-	// refunding them. What of their credit invoices took is the payments'
+	// AreaCreditNotes is the credit notes: issuing them, sending them,
+	// refunding them and voiding them, and the shares of them an invoice
+	// voided gave back. What of their credit invoices took is the payments'
 	// news.
 	AreaCreditNotes = "credit_notes"
 	// AreaCustomers is the customers, and the notes staff keep about them.
@@ -205,6 +206,10 @@ var actions = map[string]string{
 	creditnotes.ActionIssued:   AreaCreditNotes,
 	creditnotes.ActionSent:     AreaCreditNotes,
 	creditnotes.ActionRefunded: AreaCreditNotes,
+	creditnotes.ActionVoided:   AreaCreditNotes,
+	// An invoice voided gives credit notes back their shares of it, which
+	// is news of the credit notes.
+	invoices.ActionNoteGivenBack: AreaCreditNotes,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

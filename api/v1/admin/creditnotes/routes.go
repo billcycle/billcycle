@@ -16,10 +16,10 @@ package creditnotes
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the credit notes. see may read the list, Account
-// credit, each credit note and its PDF; issue may work New credit note out
-// and issue one; send may email one to its customer again; refund may give
-// one's credit back to its customer as money; and issueRefunded may issue
-// one refunded at once.
+// credit, each credit note and its PDF; issue may work New credit note out,
+// issue one and void one; send may email one to its customer again; refund
+// may give one's credit back to its customer as money; and issueRefunded may
+// issue one refunded at once.
 func RegisterRoutes(see, issue, send, refund, issueRefunded *gin.RouterGroup, h *Handler) {
 	see.GET("/credit-notes", h.getCreditNotes)
 	see.GET("/credit-notes/credit", h.getCredit)
@@ -27,6 +27,7 @@ func RegisterRoutes(see, issue, send, refund, issueRefunded *gin.RouterGroup, h 
 	see.GET("/credit-notes/:number/pdf", h.getCreditNotePDF)
 	issue.POST("/credit-notes", h.postCreditNote)
 	issue.POST("/credit-notes/work-out", h.postWorkOut)
+	issue.PUT("/credit-notes/:number/void", h.putVoid)
 	send.POST("/credit-notes/:number/send", h.postSend)
 	issueRefunded.POST("/credit-notes/refunded", h.postRefundedCreditNote)
 	refund.POST("/credit-notes/:number/refund", h.postRefund)

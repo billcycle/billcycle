@@ -18,12 +18,15 @@ import "time"
 // The states of a credit note. One is issued open, holding all its credit,
 // and stays open while any of it is left; once none is, it is applied when
 // an invoice took the last of it, and refunded when the last of it went back
-// to the customer. A credit note is never changed once issued: one issued by
-// mistake is voided, and keeps its number.
+// to the customer; an invoice voided gives back what it took, and the credit
+// note is open again. A credit note is never changed once issued: one
+// issued by mistake is voided, which takes back what is left of it and
+// keeps its number, and what invoices took of it before stays theirs.
 const (
 	CreditNoteOpen     = "open"
 	CreditNoteApplied  = "applied"
 	CreditNoteRefunded = "refunded"
+	CreditNoteVoid     = "void"
 )
 
 // DocumentCreditNote is the kind of document an email about a credit note
@@ -67,9 +70,9 @@ type CreditNote struct {
 	TaxTotal int64 `gorm:"column:tax_total;not null;default:0"`
 	Total    int64 `gorm:"column:total;not null"`
 	// Unused is what of Total is still the customer's to use: Total less what
-	// invoices took of it (CreditNoteAllocation) and what went back to the
-	// customer (Refund, by its CreditNoteID). A credit note is open while any
-	// is left.
+	// invoices took of it (CreditNoteAllocation), what went back to the
+	// customer (Refund, by its CreditNoteID) and what voiding took back
+	// (TakenBack). A credit note is open while any is left.
 	Unused int64 `gorm:"column:unused;not null"`
 	// IssuedBy is who issued it, by name, and IssuedAt when.
 	IssuedBy string    `gorm:"column:issued_by;size:255;not null"`
@@ -77,6 +80,16 @@ type CreditNote struct {
 	// UpdatedAt is when its credit last moved, by the service's clock rather
 	// than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// VoidedOn is the day a void one was voided, as YYYY-MM-DD in the
+	// business's time, "" while it is not; VoidedAt is when, and VoidedBy
+	// who voided it, by name. TakenBack is what of its credit voiding took
+	// back: what was left of it then, and any share an invoice voided since
+	// gave back to it. A statement raises what the customer owes by it, on
+	// the day it was voided.
+	VoidedOn  string     `gorm:"column:voided_on;size:10;not null;default:''"`
+	VoidedAt  *time.Time `gorm:"column:voided_at"`
+	VoidedBy  string     `gorm:"column:voided_by;size:255;not null;default:''"`
+	TakenBack int64      `gorm:"column:taken_back;not null;default:0"`
 }
 
 // TableName is the credit_notes table.

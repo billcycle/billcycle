@@ -332,7 +332,9 @@ func (s *Service) MakeLink(ctx context.Context, by audit.Actor, number string) (
 // is its number, as the page asks to be sure. A void invoice is owed nothing
 // and keeps its number, so the year's numbers have no gap; its links show it
 // as void. It cannot be undone: to bill again, a new invoice is made. One
-// that payments have paid any of is not voided.
+// that payments have paid any of, with their money or with the credit they
+// left, is not voided: that is refunded first. What credit notes paid of it
+// goes back to them (giveBackNotes).
 func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, typed string) (*Sent, error) {
 	why, err := paragraphsOf("reason", reason, maxVoidReason)
 	if err != nil {
@@ -353,11 +355,20 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 		if inv.Status == models.InvoiceVoid {
 			return apierr.Conflict("%s was voided already.", number)
 		}
-		// A payment's money went to it, and voiding would leave that money
-		// paying nothing: it is refunded first.
-		if inv.AmountPaid > 0 {
+		// A payment's money went to it, or its credit, and voiding would
+		// leave that money paying nothing: it is refunded first. A credit
+		// note's credit goes back to the credit note instead.
+		shares, err := notesOn(ctx, tx, inv)
+		if err != nil {
+			return err
+		}
+		var fromNotes int64
+		for _, a := range shares {
+			fromNotes += a.Amount
+		}
+		if paid := inv.AmountPaid - fromNotes; paid > 0 {
 			return apierr.Conflict("%s has been paid %s, so it cannot be voided: refund the payment first.",
-				number, utils.Money(inv.AmountPaid, inv.Currency))
+				number, utils.Money(paid, inv.Currency))
 		}
 		// Nor is one a bank payment is still clearing towards: if the bank
 		// confirms it, the money pays it, and if the bank returns it, the
@@ -367,6 +378,10 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 				"the bank answers.", utils.Money(inv.AmountClearing, inv.Currency), number)
 		}
 		now := s.now()
+		if err := giveBackNotes(ctx, tx, by, inv, shares, now); err != nil {
+			return err
+		}
+		inv.AmountPaid, inv.AmountCredit, inv.PaidOn = 0, inv.AmountCredit-fromNotes, ""
 		inv.Status, inv.VoidedAt, inv.VoidedBy, inv.VoidReason, inv.UpdatedAt = models.InvoiceVoid, &now, by.Name, why, now
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("void the invoice: %w", err)
