@@ -218,7 +218,10 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
 	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
 		adminsubscriptions.NewHandler(d.Subscriptions))
+	// Issuing a credit note refunded at once is issuing one and refunding
+	// it, so it needs both.
 	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
+		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
 		admincreditnotes.NewHandler(d.CreditNotes))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))

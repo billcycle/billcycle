@@ -22,15 +22,18 @@ import (
 
 // postCreditNote issues a credit note, numbered as it is, and answers with
 // its page: applied at once to the invoice it is for, or kept as the
-// customer's account credit, and emailed when asked. What cannot be issued
-// is refused with 422, naming the field.
+// customer's account credit, and emailed when asked; never refunded, which
+// postRefundedCreditNote does. What cannot be issued is refused with 422,
+// naming the field.
 func (h *Handler) postCreditNote(c *gin.Context) {
 	var req creditNoteRequest
 	if !response.Bind(c, &req) {
 		return
 	}
+	in := req.input()
+	in.Refund = false
 	p, _ := middlewares.Staff(c)
-	o, err := h.notes.Issue(c.Request.Context(), p.Actor(), req.input())
+	o, err := h.notes.Issue(c.Request.Context(), p.Actor(), in)
 	if err != nil {
 		response.Fail(c, err)
 		return

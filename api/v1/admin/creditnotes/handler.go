@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	cnsvc "github.com/billcycle/billcycle/services/creditnotes"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -44,9 +45,11 @@ func NewHandler(s *cnsvc.Service) *Handler {
 // creditNoteRequest is New credit note, every field each time it is sent:
 // the customer's slug; the number of the open invoice of theirs it is for,
 // "" for none; why it is given; the amount before tax, in minor units;
-// whether it is taxable; whether it is applied now to the invoice, or kept as
-// credit; and whether it is emailed. A refusal names the field to fix in its
-// details by these names.
+// whether it is taxable; whether it is applied now to the invoice, refunded
+// now, or kept as credit; and whether it is emailed. Refund is read only as
+// it is worked out: one is issued refunded at /credit-notes/refunded, whose
+// group allows refunds, and /credit-notes issues none refunded. A refusal
+// names the field to fix in its details by these names.
 type creditNoteRequest struct {
 	Customer string `json:"customer"`
 	Invoice  string `json:"invoice"`
@@ -54,14 +57,73 @@ type creditNoteRequest struct {
 	Amount   int64  `json:"amount"`
 	Taxable  bool   `json:"taxable"`
 	Apply    bool   `json:"apply"`
+	Refund   bool   `json:"refund"`
 	Email    bool   `json:"email"`
 }
 
 func (r creditNoteRequest) input() cnsvc.Input {
 	return cnsvc.Input{
 		Customer: r.Customer, Invoice: r.Invoice, Reason: r.Reason, Amount: r.Amount, Taxable: r.Taxable,
-		Apply: r.Apply, Email: r.Email,
+		Apply: r.Apply, Refund: r.Refund, Email: r.Email,
 	}
+}
+
+// paymentResponse is a payment a credit note's credit went back through, or
+// would: its number, how it came (method, with the card's brand or the
+// bank's name and the last four digits of one paid online, or what staff
+// wrote with one recorded by hand), whether it was paid online, so that the
+// money goes back the same way, and the day it came in.
+type paymentResponse struct {
+	Number     string `json:"number"`
+	Method     string `json:"method"`
+	Reference  string `json:"reference"`
+	Card       string `json:"card"`
+	Bank       string `json:"bank"`
+	Last4      string `json:"last4"`
+	Online     bool   `json:"online"`
+	ReceivedOn string `json:"received_on"`
+}
+
+func newPaymentResponse(p models.Payment) paymentResponse {
+	return paymentResponse{
+		Number: p.Number, Method: p.Method, Reference: p.Reference, Card: p.CardBrand, Bank: p.BankName,
+		Last4: p.Last4, Online: p.Provider != "", ReceivedOn: p.ReceivedOn,
+	}
+}
+
+// refundedResponse is a share of a credit note's credit that went back to
+// the customer: how much, the day it went back and the moment, who gave it,
+// by name, and the payment it went back through.
+type refundedResponse struct {
+	Amount  int64           `json:"amount"`
+	On      string          `json:"on"`
+	At      time.Time       `json:"at"`
+	By      string          `json:"by"`
+	Payment paymentResponse `json:"payment"`
+}
+
+func refundsOf(rs []cnsvc.Refunded) []refundedResponse {
+	out := make([]refundedResponse, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, refundedResponse{
+			Amount: r.Amount, On: r.On, At: r.At, By: r.By, Payment: newPaymentResponse(r.Payment),
+		})
+	}
+	return out
+}
+
+// backResponse is the payment a credit note's credit would go back through
+// if it were refunded now, and how much of the credit can (amount).
+type backResponse struct {
+	Payment paymentResponse `json:"payment"`
+	Amount  int64           `json:"amount"`
+}
+
+func newBackResponse(b *payments.NoteBack) *backResponse {
+	if b == nil {
+		return nil
+	}
+	return &backResponse{Payment: newPaymentResponse(b.Payment), Amount: b.Room}
 }
 
 // customerResponse is the customer a credit note credits, as its pages name
@@ -110,27 +172,30 @@ func appliedOf(as []cnsvc.Applied) []appliedResponse {
 }
 
 // listedResponse is a credit note as the lists show it: its number, where it
-// stands (open, applied), why it was given, the day it was issued, its
-// currency, what it credits before tax and with it (total), what is left of
-// it, its customer, and the shares of it invoices took, the first first.
+// stands (open, applied, refunded), why it was given, the day it was issued,
+// its currency, what it credits before tax and with it (total), what is left
+// of it, its customer, and the shares of it invoices took, and those that
+// went back to the customer, each the first first.
 type listedResponse struct {
-	Number   string            `json:"number"`
-	Status   string            `json:"status"`
-	Reason   string            `json:"reason"`
-	IssuedOn string            `json:"issued_on"`
-	Currency string            `json:"currency"`
-	Amount   int64             `json:"amount"`
-	Total    int64             `json:"total"`
-	Unused   int64             `json:"unused"`
-	Customer customerResponse  `json:"customer"`
-	Applied  []appliedResponse `json:"applied"`
+	Number   string             `json:"number"`
+	Status   string             `json:"status"`
+	Reason   string             `json:"reason"`
+	IssuedOn string             `json:"issued_on"`
+	Currency string             `json:"currency"`
+	Amount   int64              `json:"amount"`
+	Total    int64              `json:"total"`
+	Unused   int64              `json:"unused"`
+	Customer customerResponse   `json:"customer"`
+	Applied  []appliedResponse  `json:"applied"`
+	Refunds  []refundedResponse `json:"refunds"`
 }
 
-func newListedResponse(n models.CreditNote, c models.Customer, applied []cnsvc.Applied) listedResponse {
+func newListedResponse(n models.CreditNote, c models.Customer, applied []cnsvc.Applied,
+	refunds []cnsvc.Refunded) listedResponse {
 	return listedResponse{
 		Number: n.Number, Status: n.Status, Reason: n.Reason, IssuedOn: n.IssuedOn, Currency: n.Currency,
 		Amount: n.Amount, Total: n.Total, Unused: n.Unused, Customer: newCustomerResponse(c),
-		Applied: appliedOf(applied),
+		Applied: appliedOf(applied), Refunds: refundsOf(refunds),
 	}
 }
 
@@ -156,13 +221,14 @@ func newFigureResponse(f cnsvc.Figure) figureResponse {
 }
 
 // figuresResponse are the list's figures: this year's credit notes, what of
-// them invoices took, each counting credit notes, and the account credit
-// customers hold now, counting customers, which is the Account credit tab's
-// count too.
+// them invoices took, and what of them went back to the customers, each
+// counting credit notes, and the account credit customers hold now, counting
+// customers, which is the Account credit tab's count too.
 type figuresResponse struct {
-	Issued  figureResponse `json:"issued"`
-	Applied figureResponse `json:"applied"`
-	Held    figureResponse `json:"held"`
+	Issued   figureResponse `json:"issued"`
+	Applied  figureResponse `json:"applied"`
+	Refunded figureResponse `json:"refunded"`
+	Held     figureResponse `json:"held"`
 }
 
 // creditNotesResponse is a page of the list, with the figures and today
@@ -262,9 +328,10 @@ type historyResponse struct {
 // creditNoteResponse is a credit note as its page shows it: as the list
 // does, with whether it is taxable and the tax each rate took off, the
 // number of the invoice it was issued for ("" for none), who issued it and
-// when, the customer's next invoice and the open invoice their credit can be
-// applied to now (each null when there is none), and what happened to it,
-// the latest first.
+// when, the customer's next invoice, the open invoice their credit can be
+// applied to now and the payment what is left would go back through,
+// refunded now (each null when there is none), and what happened to it, the
+// latest first.
 type creditNoteResponse struct {
 	listedResponse
 	Taxable  bool              `json:"taxable"`
@@ -275,15 +342,17 @@ type creditNoteResponse struct {
 	IssuedAt time.Time         `json:"issued_at"`
 	Next     *nextResponse     `json:"next"`
 	UseOn    *string           `json:"use_on"`
+	Back     *backResponse     `json:"back"`
 	History  []historyResponse `json:"history"`
 }
 
 func newCreditNoteResponse(o *cnsvc.One) creditNoteResponse {
 	n := o.Note
 	out := creditNoteResponse{
-		listedResponse: newListedResponse(n, o.Customer, o.Applied), Taxable: n.Taxable, TaxTotal: n.TaxTotal,
-		Taxes: taxesOf(o.Taxes), Invoice: o.Invoice, IssuedBy: n.IssuedBy, IssuedAt: n.IssuedAt,
-		Next: newNextResponse(o.Next), UseOn: numberOf(o.UseOn), History: make([]historyResponse, 0, len(o.History)),
+		listedResponse: newListedResponse(n, o.Customer, o.Applied, o.Refunds), Taxable: n.Taxable,
+		TaxTotal: n.TaxTotal, Taxes: taxesOf(o.Taxes), Invoice: o.Invoice, IssuedBy: n.IssuedBy, IssuedAt: n.IssuedAt,
+		Next: newNextResponse(o.Next), UseOn: numberOf(o.UseOn), Back: newBackResponse(o.Back),
+		History: make([]historyResponse, 0, len(o.History)),
 	}
 	for _, h := range o.History {
 		// The details are written as a JSON object, and sent as they are;
@@ -332,8 +401,9 @@ func newInvoiceChoiceResponse(inv models.Invoice) invoiceChoiceResponse {
 // the currency it is in; each of the customer's rates with what it takes
 // off, nothing when it is not taxable, or why they pay none; what it credits
 // before tax, the tax, and both; the most it may come to with its tax, 0
-// with no invoice; and what the invoice owes now, and after when applied
-// now.
+// with no invoice and no refund; what the invoice owes now, and after when
+// applied now; and the payment a refund of it would go back through, null
+// when there is none.
 type workedResponse struct {
 	Number   string                  `json:"number"`
 	Customer *customerResponse       `json:"customer"`
@@ -348,13 +418,14 @@ type workedResponse struct {
 	Limit    int64                   `json:"limit"`
 	Owes     int64                   `json:"owes"`
 	After    int64                   `json:"after"`
+	Back     *backResponse           `json:"back"`
 }
 
 func newWorkedResponse(w *cnsvc.Worked) workedResponse {
 	out := workedResponse{
 		Number: w.Number, Invoices: make([]invoiceChoiceResponse, 0, len(w.Invoices)), Rates: taxesOf(w.Rates),
 		None: w.None, Amount: w.Amount, TaxTotal: w.TaxTotal, Total: w.Total, Limit: w.Limit, Owes: w.Owes,
-		After: w.After,
+		After: w.After, Back: newBackResponse(w.Back),
 	}
 	if w.Customer != nil {
 		c := newCustomerResponse(*w.Customer)
