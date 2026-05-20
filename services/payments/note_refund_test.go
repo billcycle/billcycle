@@ -15,12 +15,14 @@ package payments_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // A credit note's credit goes back to the card a payment made online came
@@ -127,6 +129,21 @@ func TestRefundNoteKeepsThePaymentsCredit(t *testing.T) {
 	if err != nil || len(credit.On) != 0 {
 		t.Errorf("the customer holds %+v (%v), want no payment holding credit", credit, err)
 	}
+
+	// The Refunds tab lists the credit note's refund by the credit note.
+	page, err := w.svc.Refunds(t.Context(), 10, 0)
+	if err != nil || len(page.Items) != 2 || page.Items[0].CreditNote != "" ||
+		page.Items[1].CreditNote != "CN-2026-0001" || page.Items[1].Payment.Number != p.Number {
+		t.Errorf("the refunds listed are %+v, %v", page, err)
+	}
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "credit_notes"})
+		_, err := w.svc.Refunds(t.Context(), 10, 0)
+		if !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "find the credit notes the refunds were of") {
+			t.Errorf("got %v, want the failure", err)
+		}
+	})
 }
 
 // A credit note's credit goes back through no payment that cannot take it: in

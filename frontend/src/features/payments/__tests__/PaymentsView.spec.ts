@@ -46,6 +46,7 @@ async function open(at = "/payments", me: Staff = biller, answers: Answers = {})
       { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/payments/tries/:invoice/:attempt", name: "admin-payment-try", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/credit-notes/:number", name: "admin-credit-note", component: Blank },
     ],
   });
   await router.push(at);
@@ -328,6 +329,7 @@ describe("Payments", () => {
 // unless more says otherwise.
 const refundOf = (more: Partial<ListedRefund> = {}): ListedRefund => ({
   payment: "PAY-2026-0222",
+  credit_note: "",
   customer: { slug: "pinecrest-montessori", name: "Pinecrest Montessori" },
   method: "check",
   reference: "2210",
@@ -469,6 +471,41 @@ describe("Payments' Refunds tab", () => {
     await rows[1]!.get("td:nth-child(3)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0417");
+  });
+
+  it("lists a credit note's credit given back by the credit note, with why it was given, and opens it", async () => {
+    const router = await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds({
+        items: [
+          refundOf({
+            payment: "PAY-2026-0301",
+            credit_note: "CN-2026-0006",
+            customer: { slug: "willow-creek-vineyard", name: "Willow Creek Vineyard" },
+            method: "card",
+            reference: "",
+            card: "mastercard",
+            last4: "8812",
+            amount: 21000,
+            reason: "credit_note",
+            note: "Wine club page late for the fall release",
+            refunded_on: "2026-11-27",
+          }),
+        ],
+      }),
+    });
+    const row = wrapper!.get(".card tbody tr");
+    expect(row.findAll("td").map((td) => td.text())).toEqual([
+      "CN-2026-0006By Sam OrtizWillow Creek Vineyard",
+      "WCWillow Creek Vineyard",
+      "Nov 27",
+      "MCMastercard ••8812",
+      "$210.00",
+      "Wine club page late for the fall release",
+    ]);
+    expect(row.get("a").attributes("href")).toBe("/credit-notes/CN-2026-0006");
+    await row.get("td:nth-child(3)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/credit-notes/CN-2026-0006");
   });
 
   it("says a refund of a payment paid online went back to its card", async () => {

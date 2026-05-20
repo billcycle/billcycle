@@ -190,4 +190,19 @@ func TestCreditNoteRefundsThroughTheAPI(t *testing.T) {
 		len(list.Figures.Refunded.Amounts) != 1 || list.Figures.Refunded.Amounts[0].Amount != 8000 {
 		t.Errorf("the list: %s", rec.Body)
 	}
+
+	// Payments' Refunds tab lists each by its credit note, and why it was given.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/refunds", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	tab := decode[struct {
+		Items []struct {
+			Payment    string `json:"payment"`
+			CreditNote string `json:"credit_note"`
+			Note       string `json:"note"`
+		} `json:"items"`
+	}](t, rec)
+	if len(tab.Items) != 2 || tab.Items[0].CreditNote != kept.Number || tab.Items[0].Payment != paid ||
+		tab.Items[0].Note != "Site down a day" || tab.Items[1].CreditNote != refunded.Number {
+		t.Errorf("the Refunds tab: %s", rec.Body)
+	}
 }

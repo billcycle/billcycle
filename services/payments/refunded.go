@@ -23,11 +23,14 @@ import (
 )
 
 // RefundListed is money given back from a payment as Payments' Refunds tab
-// lists it: the refund, the payment it came from, and whose payment it was.
+// lists it: the refund, the payment it came from, whose payment it was, and
+// for a credit note's credit that went back through it, the credit note's
+// number, which the tab lists it by ("" for any other refund).
 type RefundListed struct {
-	Refund   models.Refund
-	Payment  models.Payment
-	Customer models.Customer
+	Refund     models.Refund
+	Payment    models.Payment
+	Customer   models.Customer
+	CreditNote string
 }
 
 // RefundPage is a page of refunds, how many there are in all, and what this
@@ -75,9 +78,16 @@ func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, 
 		for _, l := range listed {
 			byID[l.Payment.ID] = l
 		}
+		notes, err := s.notesOf(ctx, found)
+		if err != nil {
+			return nil, err
+		}
 		for _, r := range found {
 			l := byID[r.PaymentID]
 			out.Items = append(out.Items, RefundListed{Refund: r, Payment: l.Payment, Customer: l.Customer})
+			if r.CreditNoteID != nil {
+				out.Items[len(out.Items)-1].CreditNote = notes[*r.CreditNoteID]
+			}
 		}
 	}
 	// This year's are added up here, a refund at a time in its payment's
@@ -113,6 +123,29 @@ func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, 
 		back[l.Payment.Currency] += l.Payment.GiveBack
 	}
 	out.ToGiveBack, out.GiveBack = listed, inOrder(back, first)
+	return out, nil
+}
+
+// notesOf are the numbers of the credit notes whose credit went back with
+// refunds rs, by their ids.
+func (s *Service) notesOf(ctx context.Context, rs []models.Refund) (map[uint64]string, error) {
+	var ids []uint64
+	for _, r := range rs {
+		if r.CreditNoteID != nil {
+			ids = append(ids, *r.CreditNoteID)
+		}
+	}
+	out := map[uint64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var ns []models.CreditNote
+	if err := s.db.WithContext(ctx).Select("id", "number").Where("id IN ?", ids).Find(&ns).Error; err != nil {
+		return nil, fmt.Errorf("find the credit notes the refunds were of: %w", err)
+	}
+	for _, n := range ns {
+		out[n.ID] = n.Number
+	}
 	return out, nil
 }
 
