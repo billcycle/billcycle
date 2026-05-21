@@ -6,11 +6,13 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { CreditNote, HistoryEntry } from "@/features/credit-notes/api";
+import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
+import VoidNoteModal from "@/features/credit-notes/components/VoidNoteModal.vue";
 import CreditNoteView from "@/features/credit-notes/CreditNoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { creditNote, used, vermont, woodstock } from "./creditNotes";
+import { check, creditNote, mastercard, refunded, used, vermont, woodstock } from "./creditNotes";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -34,6 +36,8 @@ const biller: Staff = {
   permissions: ["customers.read", "invoices.void", "invoices.send", "payments.record"],
 };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+// An admin may refund too, as the drawing's does.
+const admin: Staff = { ...biller, role: "admin", permissions: [...biller.permissions, "payments.refund"] };
 
 // at is a moment of 2026 in the tests' own time zone, as the API writes one, so that the page says it as written.
 const at = (month: number, day: number, hour: number, minute: number): string =>
@@ -68,6 +72,50 @@ const applied = (over: Partial<CreditNote> = {}): CreditNote =>
         to: "office@brightwaterortho.example",
       }),
       entry("credit_notes.issued", "staff", "Sam Ortiz", at(2, 10, 10, 11), { amount: 22_100, currency: "USD" }),
+    ],
+    ...over,
+  });
+
+// refundedNote is the drawing's CN-2026-0006, issued on October 12 and all of it refunded to Willow Creek Vineyard's
+// Mastercard on November 27, which Stripe confirmed three minutes later.
+const refundedNote = (over: Partial<CreditNote> = {}): CreditNote =>
+  creditNote({
+    ...refunded,
+    next: null,
+    use_on: null,
+    history: [
+      entry("credit_notes.confirmed", "system", "stripe", at(11, 27, 12, 44), {
+        provider: "stripe",
+        type: "charge.refunded",
+      }),
+      entry("credit_notes.refunded", "staff", "Sam Ortiz", at(11, 27, 12, 41), {
+        amount: 21_000,
+        payment: "PAY-2026-0301",
+        method: "card",
+        card: "mastercard",
+        last4: "8812",
+        online: true,
+      }),
+      entry("credit_notes.issued", "staff", "Sam Ortiz", at(10, 12, 9, 5), { amount: 21_000, currency: "USD" }),
+    ],
+    ...over,
+  });
+
+// voided is the drawing's CN-2026-0007 voided on December 8 with all $150.00 of it left.
+const voided = (over: Partial<CreditNote> = {}): CreditNote =>
+  kept({
+    status: "void",
+    unused: 0,
+    taken_back: 15_000,
+    voided_on: "2026-12-08",
+    voided_at: at(12, 8, 11, 0),
+    voided_by: "Sam Ortiz",
+    next: null,
+    use_on: null,
+    history: [
+      entry("credit_notes.voided", "staff", "Sam Ortiz", at(12, 8, 11, 0), { amount: 15_000 }),
+      { ...kept().history[0]!, occurred_at: at(12, 2, 14, 30) },
+      { ...kept().history[1]!, occurred_at: at(12, 2, 14, 29) },
     ],
     ...over,
   });
@@ -371,6 +419,212 @@ describe("A credit note", () => {
     await button.trigger("click");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toHaveLength(1);
+  });
+
+  it("shows one refunded as drawn: where it went and when, the refund on it, and the provider's word", async () => {
+    await open(refundedNote(), admin);
+    expect(wrapper!.get("h1").text()).toBe("CN-2026-0006 Refunded");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-tone")).toBeUndefined();
+    expect(wrapper!.findAll(".bc-acts .btn").map((b) => b.text())).toEqual(["Send", "PDF"]);
+    expect(notice().classes()).toContain("alert-secondary");
+    expect(notice().get("i").classes()).toContain("bi-info-circle");
+    expect(said()).toBe("Refunded to Mastercard ••8812 on November 27, 2026. Nothing is left to use.");
+    expect(notice().get("b").text()).toBe("Refunded");
+    expect(lines()).toEqual([
+      "Credit | $210.00",
+      "Refunded to Mastercard ••8812, Nov 27 | -$210.00",
+      "Left to use | $0.00",
+    ]);
+    expect(side().get(".bc-label").text()).toBe("Refunded");
+    expect(side().get(".bc-figure").text()).toBe("$210.00");
+    expect(side().get("p").text()).toBe("all $210.00");
+    expect(
+      side()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDF"]);
+    expect(history()).toEqual([
+      "Stripe confirmed the refund: charge.refunded | Nov 27, 12:44 PM",
+      "Sam Ortiz refunded it to Mastercard ••8812 | Nov 27, 12:41 PM",
+      "Sam Ortiz issued it | Oct 12, 9:05 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["ok"], [], []]);
+  });
+
+  it("says a refund by hand, and how much of it each refund gave back when it was not all of it", async () => {
+    const back = refunded.refunds[0]!;
+    await open(
+      refundedNote({
+        refunds: [
+          { ...back, amount: 10_000 },
+          { ...back, amount: 11_000, payment: check },
+        ],
+        history: [
+          entry("credit_notes.refunded", "staff", "Sam Ortiz", at(11, 28, 9, 0), {
+            amount: 11_000,
+            payment: "PAY-2026-0412",
+            method: "check",
+            reference: "3134",
+            online: false,
+          }),
+          entry("credit_notes.refunded", "staff", "Sam Ortiz", at(11, 27, 12, 41), {
+            amount: 10_000,
+            method: "card",
+            card: "mastercard",
+            last4: "8812",
+            online: true,
+          }),
+        ],
+      }),
+    );
+    expect(said()).toBe("Refunded by hand on November 27, 2026. Nothing is left to use.");
+    expect(lines()).toEqual([
+      "Credit | $210.00",
+      "Refunded to Mastercard ••8812, Nov 27 | -$100.00",
+      "Refunded by hand, Nov 27 | -$110.00",
+      "Left to use | $0.00",
+    ]);
+    expect(history()).toEqual([
+      "Sam Ortiz refunded $110.00 of it by hand | Nov 28, 9:00 AM",
+      "Sam Ortiz refunded $100.00 of it to Mastercard ••8812 | Nov 27, 12:41 PM",
+    ]);
+
+    // Partly applied first, what went back was not all of it.
+    wrapper!.unmount();
+    wrapper = null;
+    await open(
+      refundedNote({
+        applied: [{ invoice: "INV-2026-0410", on: "2026-11-02", at: "", amount: 5_000, by: "Sam Ortiz", how: "staff" }],
+        refunds: [{ ...back, amount: 16_000 }],
+      }),
+    );
+    expect(side().get(".bc-figure").text()).toBe("$160.00");
+    expect(side().get("p").text()).toBe("of $210.00");
+    wrapper!.unmount();
+
+    // All of it by hand.
+    await open(
+      refundedNote({
+        history: [
+          entry("credit_notes.refunded", "staff", "Sam Ortiz", at(11, 27, 12, 41), {
+            amount: 21_000,
+            method: "check",
+            reference: "3134",
+            online: false,
+          }),
+        ],
+      }),
+    );
+    expect(history()).toEqual(["Sam Ortiz refunded it by hand | Nov 27, 12:41 PM"]);
+  });
+
+  it("shows one void: who voided it and what that took back, with no Send", async () => {
+    await open(voided(), admin);
+    expect(wrapper!.get("h1").text()).toBe("CN-2026-0007 Void");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-tone")).toBeUndefined();
+    expect(wrapper!.findAll(".bc-acts .btn").map((b) => b.text())).toEqual(["PDF"]);
+    expect(notice().classes()).toContain("alert-secondary");
+    expect(said()).toBe(
+      "Void. Sam Ortiz voided it on December 8, 2026, taking back the $150.00 left of it. The number CN-2026-0007 " +
+        "stays used.",
+    );
+    expect(lines()).toEqual(["Credit | $150.00", "Voided, Dec 8 | -$150.00", "Left to use | $0.00"]);
+    expect(side().get(".bc-label").text()).toBe("Taken back");
+    expect(side().get(".bc-figure").text()).toBe("$150.00");
+    expect(side().get("p").text()).toBe("of $150.00");
+    expect(
+      side()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDF"]);
+    expect(history()[0]).toBe("Sam Ortiz voided it | Today, 11:00 AM");
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["danger"]);
+  });
+
+  it("says each invoice voided that gave its share back, to it or, void, taken back too", async () => {
+    const gave = (isVoid: boolean) =>
+      entry("credit_notes.given_back", "staff", "Sam Ortiz", at(12, 7, 10, 0), {
+        invoice: "INV-2026-0432",
+        amount: 5_000,
+        void: isVoid,
+      });
+    await open(kept({ history: [gave(true), gave(false)] }));
+    expect(history()).toEqual([
+      "Sam Ortiz voided INV-2026-0432, and the $50.00 it gave back was taken back too | Yesterday, 10:00 AM",
+      "Sam Ortiz voided INV-2026-0432, which gave $50.00 back to it | Yesterday, 10:00 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["warn"], ["warn"]]);
+  });
+
+  it("offers Apply, Refund it and Void while some is left, as drawn, each to the role that may", async () => {
+    const back = { payment: mastercard, amount: 21_000 };
+    await open(kept({ back }), admin);
+    expect(
+      side()
+        .findAll(".btn")
+        .map((b) => [b.text(), b.classes().includes("btn-primary"), b.classes()]),
+    ).toEqual([
+      ["Apply to INV-2026-0432", true, expect.arrayContaining(["btn-primary"])],
+      ["Refund it", false, expect.arrayContaining(["btn-outline-secondary"])],
+      ["Void", false, expect.arrayContaining(["btn-outline-danger"])],
+    ]);
+    expect(side().findAll(".btn")[1]!.get("i").classes()).toContain("bi-arrow-counterclockwise");
+    wrapper!.unmount();
+
+    // Billing may void but not refund; nor may anyone refund while no payment can take it.
+    await open(kept({ back }), biller);
+    expect(
+      side()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Apply to INV-2026-0432", "Void"]);
+    wrapper!.unmount();
+    await open(kept(), admin);
+    expect(
+      side()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Apply to INV-2026-0432", "Void"]);
+    wrapper!.unmount();
+    wrapper = null;
+  });
+
+  it("refunds it in its window, and says so with the page as it now is", async () => {
+    const back = { payment: mastercard, amount: 21_000 };
+    await open(kept({ back }), admin);
+    const modal = wrapper!.findComponent(RefundNoteModal);
+    expect(modal.props()).toMatchObject({ open: false, number: "CN-2026-0007", currency: "USD", unused: 15_000, back });
+    await side().findAll(".btn")[1]!.trigger("click");
+    expect(modal.props("open")).toBe(true);
+    modal.vm.$emit(
+      "refunded",
+      kept({
+        status: "refunded",
+        unused: 0,
+        back: null,
+        next: null,
+        use_on: null,
+        refunds: [{ amount: 15_000, on: "2026-12-08", at: at(12, 8, 11, 0), by: "Sam Ortiz", payment: mastercard }],
+      }),
+    );
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("CN-2026-0007 Refunded");
+    expect(said()).toBe("Refunded to Mastercard ••8812 on December 8, 2026. Nothing is left to use.");
+    expect(useToastsStore().items.map((x) => x.message)).toEqual(["$150.00 of CN-2026-0007 refunded."]);
+    expect(wrapper!.findComponent(RefundNoteModal).exists()).toBe(false);
+  });
+
+  it("voids it in its window, and says so with the page as it now is", async () => {
+    await open(kept(), biller);
+    const modal = wrapper!.findComponent(VoidNoteModal);
+    expect(modal.props()).toMatchObject({ open: false, number: "CN-2026-0007", left: "$150.00" });
+    await side().findAll(".btn")[1]!.trigger("click");
+    expect(modal.props("open")).toBe(true);
+    modal.vm.$emit("voided", voided());
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("CN-2026-0007 Void");
+    expect(useToastsStore().items.map((x) => x.message)).toEqual(["CN-2026-0007 is void."]);
+    expect(wrapper!.findComponent(VoidNoteModal).exists()).toBe(false);
   });
 
   it("is the not-found page for a number nobody has, at the address asked for", async () => {

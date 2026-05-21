@@ -9,7 +9,9 @@ import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { creditNotePDF, getCreditNote, sendCreditNote } from "@/features/credit-notes/api";
+import { creditNotePDF, getCreditNote, sendCreditNote, type CreditNote } from "@/features/credit-notes/api";
+import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
+import VoidNoteModal from "@/features/credit-notes/components/VoidNoteModal.vue";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -20,13 +22,16 @@ import { startSentence } from "@/utils/words";
 // One credit note, at /credit-notes/{number}, as the drawing's: its number and where it stands, whose it is and why it
 // was given. Over the page, while credit is left of it, that it is kept as account credit, which comes off the
 // customer's next invoice on its own, on the day their subscription makes it, with Apply to the invoice it can go to
-// now, for a role that may record payments, which opens that invoice; once all of it is used, where it went, and how.
+// now, for a role that may record payments, which opens that invoice; once all of it is used, where it went, and how;
+// once the rest of it was refunded, where to and when; and once void, who voided it, when, and what that took back.
 // On the left the credit note as the customer gets it: who it credits, its number and day, the reason, and its lines,
-// what it credits, any tax it takes off, each share an invoice took, each a link to the invoice, and what is left to
-// use. On the right what is left of it, or that it was all used, with Apply while some is left and an invoice can take
-// it, or its PDF to save; then its history, the latest first. The head's PDF opens it as it stands, and Send, for a role
-// that may send invoices, emails it to the customer again while their invoices go somewhere. A number nobody has is the
-// not-found page, at the address asked for.
+// what it credits, any tax it takes off, each share an invoice took, each a link to the invoice, each refund, what
+// voiding took back, and what is left to use. On the right what is left of it, or that it was all used, refunded or
+// taken back, with Apply while some is left and an invoice can take it, Refund it, for a role that may refund, while
+// a payment of the customer's can take some back, and Void, for a role that may void invoices, or else its PDF to
+// save; then its history, the latest first. The head's PDF opens it as it stands, and Send, for a role that may send
+// invoices, emails it to the customer again while their invoices go somewhere and it is not void. A number nobody has
+// is the not-found page, at the address asked for.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -95,12 +100,12 @@ const kept = computed(() => {
   return t(`creditNotes.view.${key}`, filled);
 });
 
-// Where all of it went, once it is used: to one invoice, as it was sent, as the credit note was issued, or otherwise
-// on a day; or to several, the last of them on a day.
+// Where all of it went, once invoices used it: to one invoice, as it was sent, as the credit note was issued, or
+// otherwise on a day; or to several, the last of them on a day.
 const went = computed(() => {
   const x = n.value;
   const last = x?.applied.at(-1);
-  if (!x || x.unused > 0 || !last) {
+  if (!x || x.status !== "applied" || !last) {
     return null;
   }
   const invoices = words.invoicesOf(x);
@@ -111,8 +116,42 @@ const went = computed(() => {
   return { key, invoice: last.invoice, invoices: "", day: longDay(last.on) };
 });
 
+// Where the rest of it went, once refunded, as drawn: to the card or bank account on the day of the last refund, or by
+// hand.
+const refunded = computed(() => {
+  const x = n.value;
+  const last = x?.refunds.at(-1);
+  if (!x || x.status !== "refunded" || !last) {
+    return null;
+  }
+  const to = words.to(last.payment);
+  return { key: to ? "refundedTo" : "refundedByHand", to, day: longDay(last.on) };
+});
+
+// What the refunds of it came to, for the card beside it.
+const refundedSum = computed(() => (n.value?.refunds ?? []).reduce((sum, r) => sum + r.amount, 0));
+
+// ---- refunding and voiding it
+const canRefund = computed(() => session.can("payments.refund") && (n.value?.unused ?? 0) > 0 && !!n.value?.back);
+const canVoid = computed(() => session.can("invoices.void") && (n.value?.unused ?? 0) > 0);
+const refunding = ref(false);
+const voiding = ref(false);
+
+function wasRefunded(x: CreditNote): void {
+  note.data.value = x;
+  const last = x.refunds.at(-1);
+  toasts.success(t("creditNotes.refunding.done", { amount: amount(last?.amount ?? 0), number: x.number }));
+}
+
+function wasVoided(x: CreditNote): void {
+  note.data.value = x;
+  toasts.success(t("creditNotes.voiding.voided", { number: x.number }));
+}
+
 // ---- sending it again
-const canSend = computed(() => session.can("invoices.send") && (n.value?.customer.send_to.length ?? 0) > 0);
+const canSend = computed(
+  () => session.can("invoices.send") && (n.value?.customer.send_to.length ?? 0) > 0 && n.value?.status !== "void",
+);
 const sending = ref(false);
 async function send(): Promise<void> {
   const x = n.value;
@@ -202,6 +241,42 @@ async function send(): Promise<void> {
         <template #day>{{ went.day }}</template>
       </I18nT>
     </div>
+    <div
+      v-else-if="refunded"
+      class="alert alert-secondary d-flex gap-2 align-items-start mb-3"
+      role="note"
+      data-test="refunded"
+    >
+      <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT :keypath="`creditNotes.view.${refunded.key}`" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #head
+          ><b>{{ t("creditNotes.view.refundedHead") }}</b></template
+        >
+        <template #to
+          ><span class="text-nowrap">{{ refunded.to }}</span></template
+        >
+        <template #day>{{ refunded.day }}</template>
+      </I18nT>
+    </div>
+    <div
+      v-else-if="n.status === 'void'"
+      class="alert alert-secondary d-flex gap-2 align-items-start mb-3"
+      role="note"
+      data-test="void"
+    >
+      <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT keypath="creditNotes.view.voidAlert" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #head
+          ><b>{{ t("creditNotes.view.voidHead") }}</b></template
+        >
+        <template #who>{{ n.voided_by }}</template>
+        <template #day>{{ longDay(n.voided_on) }}</template>
+        <template #amount>{{ amount(n.taken_back) }}</template>
+        <template #number
+          ><span class="text-nowrap">{{ n.number }}</span></template
+        >
+      </I18nT>
+    </div>
 
     <div class="row g-4">
       <div class="col-xl-8 d-grid gap-4 align-content-start">
@@ -256,6 +331,22 @@ async function send(): Promise<void> {
                   ><span class="bc-money">{{ amount(-a.amount) }}</span></span
                 >
               </div>
+              <div v-for="(r, i) in n.refunds" :key="`r${i}`" class="bc-row-line">
+                <span class="text-body-secondary">{{
+                  words.refundedTo(r.payment, "creditNotes.view.refundedLine", "creditNotes.view.refundedLineByHand", {
+                    day: calendarDay(r.on),
+                  })
+                }}</span><span class="text-end"
+                  ><span class="bc-money">{{ amount(-r.amount) }}</span></span
+                >
+              </div>
+              <div v-if="n.taken_back > 0" class="bc-row-line">
+                <span class="text-body-secondary">{{
+                  t("creditNotes.view.voidedLine", { day: calendarDay(n.voided_on) })
+                }}</span><span class="text-end"
+                  ><span class="bc-money">{{ amount(-n.taken_back) }}</span></span
+                >
+              </div>
               <div class="bc-row-line">
                 <span class="text-body-secondary"
                   ><b class="text-body">{{ t("creditNotes.view.leftToUse") }}</b></span
@@ -277,6 +368,24 @@ async function send(): Promise<void> {
                 {{ t("creditNotes.view.ofKept", { total: amount(n.total), customer: n.customer.name }) }}
               </p>
             </template>
+            <template v-else-if="n.status === 'void'">
+              <div class="bc-label">{{ t("creditNotes.view.takenBack") }}</div>
+              <div class="bc-figure">{{ amount(n.taken_back) }}</div>
+              <p class="small text-body-secondary mt-1 mb-3">
+                {{ t("creditNotes.view.of", { total: amount(n.total) }) }}
+              </p>
+            </template>
+            <template v-else-if="n.status === 'refunded'">
+              <div class="bc-label">{{ t("creditNotes.view.refunded") }}</div>
+              <div class="bc-figure">{{ amount(refundedSum) }}</div>
+              <p class="small text-body-secondary mt-1 mb-3">
+                {{
+                  t(refundedSum === n.total ? "creditNotes.view.all" : "creditNotes.view.of", {
+                    total: amount(n.total),
+                  })
+                }}
+              </p>
+            </template>
             <template v-else>
               <div class="bc-label">{{ t("creditNotes.view.used") }}</div>
               <div class="bc-figure">{{ amount(n.total) }}</div>
@@ -292,8 +401,19 @@ async function send(): Promise<void> {
               >
                 <i class="bi bi-receipt" aria-hidden="true"></i>{{ t("creditNotes.view.applyTo", { number: applyOn }) }}
               </RouterLink>
+              <button
+                v-if="canRefund"
+                type="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                @click="refunding = true"
+              >
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("creditNotes.view.refundIt") }}
+              </button>
+              <button v-if="canVoid" type="button" class="btn btn-outline-danger" @click="voiding = true">
+                {{ t("creditNotes.view.void") }}
+              </button>
               <a
-                v-else
+                v-if="!applyOn && !canRefund && !canVoid"
                 :href="creditNotePDF(n.number, true)"
                 class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
               >
@@ -321,7 +441,9 @@ async function send(): Promise<void> {
                   >
                   <template #to
                     ><span class="text-break">{{ words.said(e, n).to }}</span></template
-                  > </I18nT
+                  >
+                  <template #provider>{{ words.said(e, n).provider }}</template>
+                  <template #type>{{ words.said(e, n).type }}</template> </I18nT
                 ><span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
               </li>
             </ul>
@@ -329,5 +451,21 @@ async function send(): Promise<void> {
         </div>
       </div>
     </div>
+    <RefundNoteModal
+      v-if="canRefund && n.back"
+      v-model:open="refunding"
+      :number="n.number"
+      :currency="n.currency"
+      :unused="n.unused"
+      :back="n.back"
+      @refunded="wasRefunded"
+    />
+    <VoidNoteModal
+      v-if="canVoid"
+      v-model:open="voiding"
+      :number="n.number"
+      :left="amount(n.unused)"
+      @voided="wasVoided"
+    />
   </template>
 </template>
