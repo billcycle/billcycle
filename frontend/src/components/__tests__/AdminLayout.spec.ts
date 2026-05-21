@@ -81,6 +81,24 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
             component: Page,
             meta: { title: "subscriptions.title" },
           },
+          {
+            path: "credit-notes",
+            name: "admin-credit-notes",
+            component: Page,
+            meta: { title: "creditNotes.title" },
+          },
+          {
+            path: "credit-notes/new",
+            name: "admin-credit-note-new",
+            component: Page,
+            meta: { title: "creditNotes.new" },
+          },
+          {
+            path: "credit-notes/:number",
+            name: "admin-credit-note",
+            component: Page,
+            meta: { title: "creditNotes.title" },
+          },
           { path: "payments", name: "admin-payments", component: Page, meta: { title: "payments.title" } },
           {
             path: "payments/new",
@@ -229,6 +247,49 @@ describe("admin's bar", () => {
     await button.trigger("keydown", { key: "p" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-payment-new");
+  });
+
+  it("has Credit note under the rule, before Payment, for the roles that void invoices, which no key makes", async () => {
+    const router = await open("/", {
+      ...biller,
+      permissions: [...biller.permissions, "invoices.void", "payments.record"],
+    });
+    const button = wrapper!.find(".bc-top .btn-primary");
+    const menu = wrapper!.get(".bc-new-menu");
+    const items = menu.findAll("a.dropdown-item");
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "Credit note", "PaymentP"]);
+    expect(items[2]!.attributes("href")).toBe("/credit-notes/new");
+    expect(items[2]!.find(".bi-file-earmark-minus").exists()).toBe(true);
+    expect(items[2]!.find(".bc-kbd").exists()).toBe(false);
+    const lis = menu.findAll(":scope > li");
+    expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
+      "Create",
+      "InvoiceI",
+      "CustomerC",
+      "-",
+      "Credit note",
+      "PaymentP",
+    ]);
+    // Open, the menu follows the keys it shows, and a key it does not show makes nothing.
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "n" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-home");
+    await items[2]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-credit-note-new");
+  });
+
+  it("puts the rule over Credit note when nothing recorded follows it", async () => {
+    await open("/", { ...biller, permissions: [...biller.permissions, "invoices.void"] });
+    const lis = wrapper!.get(".bc-new-menu").findAll(":scope > li");
+    expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
+      "Create",
+      "InvoiceI",
+      "CustomerC",
+      "-",
+      "Credit note",
+    ]);
   });
 
   it("has no rule over Payment when it is all the New menu has", async () => {
@@ -392,7 +453,7 @@ describe("admin's rail", () => {
   it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
     const router = await open("/invoices/drafts/4", viewer);
     const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
-    expect(billing.slice(1, 5)).toEqual(["Customers", "Invoices", "Subscriptions", "Payments"]);
+    expect(billing.slice(1, 6)).toEqual(["Customers", "Invoices", "Subscriptions", "Credit notes", "Payments"]);
     expect(link("Invoices")!.attributes("href")).toBe("/invoices");
     expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
     expect(link("Invoices")!.attributes("aria-current")).toBe("page");
@@ -430,6 +491,25 @@ describe("admin's rail", () => {
     await router.push("/invoices");
     await flushPromises();
     expect(link("Payments")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Credit notes between Subscriptions and Payments for every role that may see customers, marked with one open", async () => {
+    const router = await open("/credit-notes/CN-2026-0001", viewer);
+    const links = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    expect(links.slice(links.indexOf("Subscriptions"), links.indexOf("Payments") + 1)).toEqual([
+      "Subscriptions",
+      "Credit notes",
+      "Payments",
+    ]);
+    expect(link("Credit notes")!.attributes("href")).toBe("/credit-notes");
+    expect(link("Credit notes")!.find(".bi-file-earmark-minus").exists()).toBe(true);
+    expect(link("Credit notes")!.attributes("aria-current")).toBe("page");
+    await router.push("/credit-notes/new");
+    await flushPromises();
+    expect(link("Credit notes")!.attributes("aria-current")).toBe("page");
+    await router.push("/payments");
+    await flushPromises();
+    expect(link("Credit notes")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Products under Work for every role that may see customers, marked with a product open", async () => {

@@ -40,6 +40,6 @@ func (h *Handler) getEmailMessage(c *gin.Context) {
 	response.OK(c, messageResponse{
 		ID: m.ID, Template: m.Template, Status: m.Status, Subject: m.Subject, FromName: m.FromName,
 		FromAddress: m.FromAddress, ToName: m.ToName, ToAddress: m.ToAddress, SentAt: m.SentAt, CreatedAt: m.CreatedAt,
-		Invoice: newInvoiceResponse(m.About), Hidden: m.Hidden, HTML: m.HTML,
+		Invoice: newInvoiceResponse(m.About), CreditNote: newCreditNoteResponse(m.About), Hidden: m.Hidden, HTML: m.HTML,
 	})
 }

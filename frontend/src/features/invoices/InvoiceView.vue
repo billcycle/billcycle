@@ -319,10 +319,10 @@ async function charged(c: Charged, m: KeptMethod): Promise<void> {
 
 // ---- account credit
 // The customer's account credit is read with an open invoice, and shown on its own card when they have some in the
-// invoice's currency (nothing is ever converted), with the payments it came from; a role that may record payments
-// applies it to the invoice, while the invoice can still be paid something, in a window over it, and the invoice and the
-// credit are then read again. Not read, nothing is shown: the invoice is there to be paid otherwise. A read overtaken by
-// another is let go.
+// invoice's currency (nothing is ever converted), with the payments and credit notes it came from, a credit note alone
+// with why it was given, as drawn; a role that may record payments applies it to the invoice, while the invoice can
+// still be paid something, in a window over it, and the invoice and the credit are then read again. Not read, nothing is
+// shown: the invoice is there to be paid otherwise. A read overtaken by another is let go.
 const credit = ref<Credit | null>(null);
 const crediting = ref(false);
 let creditReads = 0;
@@ -353,10 +353,31 @@ watch(
 const hasCredit = computed(
   () => !!credit.value && credit.value.amount > 0 && credit.value.currency === inv.value?.currency,
 );
-const creditFrom = computed(() =>
-  new Intl.ListFormat(locale.value, { type: "conjunction" }).format((credit.value?.from ?? []).map((p) => p.number)),
-);
+const creditFrom = computed(() => {
+  const from = credit.value?.from ?? [];
+  const only = from.length === 1 ? from[0]! : null;
+  return only?.credit_note
+    ? t("invoices.view.creditFromNote", { number: only.number, reason: only.reason.replace(/\.$/, "") })
+    : t("invoices.view.creditFrom", {
+        from: new Intl.ListFormat(locale.value, { type: "conjunction" }).format(from.map((p) => p.number)),
+      });
+});
 const mayApply = computed(() => canRecord.value && hasCredit.value && payable.value > 0);
+// The Account credit list's Apply leads here with ?apply=credit: the window opens once the credit is read, after it is
+// drawn, so that it starts afresh as it does when opened here, and the address loses the ask, so that coming back to it
+// does not open it again.
+watch(
+  [mayApply, () => route.query.apply],
+  ([may, ask]) => {
+    if (may && ask === "credit") {
+      crediting.value = true;
+      const rest = { ...route.query };
+      delete rest.apply;
+      void router.replace({ query: rest, hash: route.hash });
+    }
+  },
+  { flush: "post" },
+);
 async function applied(a: Applied, applied: number): Promise<void> {
   toasts.success(t("payments.credit.applied", { amount: amount(applied), number: a.number }));
   void overdue.load();
@@ -880,7 +901,7 @@ function wasVoided(s: Sent): void {
               <span>{{ t("invoices.view.accountCredit") }}</span><b class="bc-money">{{ amount(credit.amount) }}</b>
             </div>
             <p class="small text-body-secondary mt-2" :class="mayApply ? 'mb-3' : 'mb-0'">
-              {{ t("invoices.view.creditFrom", { from: creditFrom }) }}
+              {{ creditFrom }}
             </p>
             <button
               v-if="mayApply"

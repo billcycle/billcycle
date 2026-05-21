@@ -581,6 +581,11 @@ describe("the search box, with nothing typed", () => {
     expect(row(2).attributes("href")).toBe("/payments/new");
   });
 
+  it("leaves a credit note out of what can be made, as only the New menu has it", async () => {
+    await open({ ...recorder, permissions: [...recorder.permissions, "invoices.void"] });
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
+  });
+
   it("gives a Viewer nothing to make, no Go to while nothing is overdue, and passes over a draft they cannot open", async () => {
     keep(["invoice:40", "customer:harbor-pine-dental"]);
     await open(viewer, {

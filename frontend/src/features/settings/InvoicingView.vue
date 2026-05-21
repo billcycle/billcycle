@@ -24,20 +24,21 @@ import { namedZone } from "@/utils/zones";
 // see it.
 //
 // The invoice number's form and its digits are one row, as the drawing has them, with the next number under them
-// written as the form stands, saved or not; the payment number's are the row under it, with the next payment's. The
-// counts the numbers come from are read beside the settings (getCounters): the next number, how many were numbered this
-// year, and the raise, which is made in a window of its own and saved as it is made. The settings are saved together,
-// at the foot of the page.
+// written as the form stands, saved or not; the credit note number's and the payment number's are the rows under it,
+// each with its own next number. The counts the numbers come from are read beside the settings (getCounters): the next
+// number, how many were numbered this year, and the raise, which is made in a window of its own and saved as it is
+// made. The settings are saved together, at the foot of the page.
 //
-// The drawing's quote and credit note numbers join with the documents they number, and the payment row's sentence on
-// receipts with receipts; how long a quote is good for, a new quote's deposit and the terms on quotes join with quotes,
-// and how to pay with Payments' settings. The file name's example is written from the latest invoice sent, once
+// The drawing's quote numbers join with the quotes they number; how long a quote is good for, a new quote's deposit and
+// the terms on quotes join with quotes, and how to pay with Payments' settings. The file name's example is written from the latest invoice sent, once
 // invoices are; until then its help says what the names in it stand for.
 const NUMBER = ["invoice_format", "invoice_digits"];
 const PAYMENT = ["payment_format", "payment_digits"];
+const CREDIT_NOTE = ["credit_note_format", "credit_note_digits"];
 // The settings with a row here; a refusal that names another is said above the bar.
 const ROWS = [
   ...NUMBER,
+  ...CREDIT_NOTE,
   ...PAYMENT,
   "restart_each_year",
   "payment_terms",
@@ -48,7 +49,7 @@ const ROWS = [
   "stamps",
 ];
 // The settings whose change moves the numbers still to come, which the bar says leaves those sent as they are.
-const NUMBERING = [...NUMBER, ...PAYMENT, "restart_each_year"];
+const NUMBERING = [...NUMBER, ...CREDIT_NOTE, ...PAYMENT, "restart_each_year"];
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
@@ -66,6 +67,9 @@ onMounted(() => {
 const canChange = computed(() => session.can("settings.billing"));
 const invoices = computed<Count | null>(() => counts.data.value?.items.find((c) => c.kind === "invoice") ?? null);
 const payments = computed<Count | null>(() => counts.data.value?.items.find((c) => c.kind === "payment") ?? null);
+const creditNotes = computed<Count | null>(
+  () => counts.data.value?.items.find((c) => c.kind === "credit_note") ?? null,
+);
 
 // The form's values as the controls take them: text as text, a whole number as a number, a switch as on or off.
 const text = (name: string) =>
@@ -78,6 +82,8 @@ const format = text("invoice_format");
 const digits = whole("invoice_digits");
 const paymentFormat = text("payment_format");
 const paymentDigits = whole("payment_digits");
+const creditNoteFormat = text("credit_note_format");
+const creditNoteDigits = whole("credit_note_digits");
 const terms = whole("payment_terms");
 const note = text("invoice_note");
 const paper = text("paper_size");
@@ -95,6 +101,7 @@ function written(form: string, digits: number, c: Count | null = invoices.value)
 }
 const typedNext = computed(() => written(format.value, digits.value));
 const typedNextPayment = computed(() => written(paymentFormat.value, paymentDigits.value, payments.value));
+const typedNextCreditNote = computed(() => written(creditNoteFormat.value, creditNoteDigits.value, creditNotes.value));
 const savedForm = computed(() => String(settings.value.invoice_format?.value ?? ""));
 const savedDigits = computed(() => Number(settings.value.invoice_digits?.value ?? 4));
 const savedNext = computed(() => written(savedForm.value, savedDigits.value));
@@ -172,9 +179,11 @@ function numberRowOf(names: string[]) {
 }
 const numberRow = computed(() => numberRowOf(NUMBER));
 const paymentRow = computed(() => numberRowOf(PAYMENT));
+const creditNoteRow = computed(() => numberRowOf(CREDIT_NOTE));
 // Reset puts back both defaults, as the row stands for both.
 const resetNumber = (): void => NUMBER.forEach((n) => form.reset(n));
 const resetPayment = (): void => PAYMENT.forEach((n) => form.reset(n));
+const resetCreditNote = (): void => CREDIT_NOTE.forEach((n) => form.reset(n));
 
 // How many customers are on each terms, said with the terms a new customer starts on: "25 are on Net 15 and 15 on Net
 // 30", in the order the terms are offered. It says nothing while there are no customers.
@@ -218,7 +227,11 @@ const numberedLine = computed(() => {
 // What the bar counts is rows, as the person changed them: a form and its digits are one change.
 const changes = computed(
   () =>
-    new Set(form.dirty.value.map((n) => (NUMBER.includes(n) ? "number" : PAYMENT.includes(n) ? "payment" : n))).size,
+    new Set(
+      form.dirty.value.map((n) =>
+        NUMBER.includes(n) ? "number" : PAYMENT.includes(n) ? "payment" : CREDIT_NOTE.includes(n) ? "credit_note" : n,
+      ),
+    ).size,
 );
 const why = computed(() => (NUMBERING.some((n) => form.isDirty(n)) ? t("invoicing.why") : ""));
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
@@ -294,6 +307,59 @@ function raised(c: Count): void {
               <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
               <div class="flex-grow-1 min-w-0">
                 {{ typedNext ? t("invoicing.formNote", { number: typedNext }) : t("invoicing.formNoteNoNumber") }}
+              </div>
+            </div>
+          </div>
+          <SettingRow
+            v-slot="c"
+            v-bind="creditNoteRow"
+            :title="t('invoicing.creditNoteNumbers')"
+            @reset="resetCreditNote"
+          >
+            <div class="row g-2">
+              <div class="col-sm-7">
+                <input
+                  v-model="creditNoteFormat"
+                  class="form-control font-monospace"
+                  :class="{ 'is-invalid': c.invalid }"
+                  :aria-label="t('invoicing.creditNoteFormLabel')"
+                  :aria-describedby="c.describedby"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="col-sm-5">
+                <select
+                  v-model="creditNoteDigits"
+                  class="form-select"
+                  :class="{ 'is-invalid': c.invalid }"
+                  :aria-label="t('invoicing.digitsLabel')"
+                  :aria-describedby="c.describedby"
+                >
+                  <option v-for="d in numbersOf('credit_note_digits')" :key="d" :value="d">
+                    {{ t("invoicing.digits", { n: d }, d) }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div v-if="typedNextCreditNote" class="small mt-2">
+              <I18nT keypath="invoicing.next" scope="global">
+                <template #number>
+                  <b class="font-monospace">{{ typedNextCreditNote }}</b>
+                </template>
+              </I18nT>
+            </div>
+          </SettingRow>
+          <div v-if="creditNoteRow.dirty" class="bc-set-pad pb-3">
+            <div class="alert alert-info d-flex gap-2 align-items-start mb-0" role="note">
+              <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+              <div class="flex-grow-1 min-w-0">
+                {{
+                  typedNextCreditNote
+                    ? t("invoicing.creditNoteFormNote", { number: typedNextCreditNote })
+                    : t("invoicing.creditNoteFormNoteNoNumber")
+                }}
               </div>
             </div>
           </div>

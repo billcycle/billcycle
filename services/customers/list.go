@@ -269,20 +269,26 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		out[id] = Balance{Owed: inOrder(sums, own[id]), Overdue: inOrder(late[id], own[id])}
 	}
 	// What of a payment is marked to give back is not credit: it waits for a
-	// refund to take it.
-	var held []struct {
+	// refund to take it. What of a credit note no invoice has taken yet is
+	// credit too.
+	type holding struct {
 		CustomerID uint64
 		Currency   string
-		Unapplied  int64
-		GiveBack   int64
+		Credit     int64
 	}
+	var held, notes []holding
 	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
-		Select("customer_id", "currency", "unapplied", "give_back").
+		Select("customer_id", "currency", "unapplied - give_back AS credit").
 		Where("customer_id IN ? AND status IN ? AND unapplied > give_back", ids, models.HoldingCredit).
 		Scan(&held).Error; err != nil {
 		return nil, fmt.Errorf("find the customers' account credit: %w", err)
 	}
-	for _, h := range held {
+	if err := s.db.WithContext(ctx).Model(&models.CreditNote{}).Select("customer_id", "currency", "unused AS credit").
+		Where("customer_id IN ? AND status = ? AND unused > 0", ids, models.CreditNoteOpen).
+		Scan(&notes).Error; err != nil {
+		return nil, fmt.Errorf("find the customers' credit notes: %w", err)
+	}
+	for _, h := range append(held, notes...) {
 		// Credit in a currency the customer is no longer billed in comes
 		// off none of their invoices, as nothing is converted.
 		if h.Currency != own[h.CustomerID] {
@@ -292,7 +298,7 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		if !ok {
 			b = Balance{Owed: []Owed{}, Overdue: []Owed{}}
 		}
-		b.Credit += h.Unapplied - h.GiveBack
+		b.Credit += h.Credit
 		out[h.CustomerID] = b
 	}
 	return out, nil

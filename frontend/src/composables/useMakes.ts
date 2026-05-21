@@ -5,14 +5,17 @@ import type { RouteLocationRaw } from "vue-router";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Make is one thing admin makes from anywhere: what it is, its icon, the page that makes it, and the key that makes it
-// while the bar's New menu is open, which the search box shows beside it too. Apart is set on the first of the things
-// the drawing's New menu lists under a rule, after what is made from nothing: a payment is recorded, not written.
+// while the bar's New menu is open, which the search box shows beside it too; the drawing gives a credit note none.
+// Apart is set on the first of the things the drawing's New menu lists under a rule, after what is made from nothing:
+// a credit note is given against what was billed, and a payment is recorded, not written. menuOnly is set on what the
+// New menu has and the search box's Create list does not, as drawn: a credit note.
 export interface Make {
-  id: "invoice" | "subscription" | "customer" | "payment";
+  id: "invoice" | "subscription" | "customer" | "creditNote" | "payment";
   icon: string;
   to: RouteLocationRaw;
-  key: string;
+  key?: string;
   apart?: boolean;
+  menuOnly?: boolean;
 }
 
 // useMakes is what the person's role may make, in the order the bar's New menu and the search box's Create list it,
@@ -31,8 +34,21 @@ export function useMakes(): ComputedRef<Make[]> {
     if (session.can("customers.edit")) {
       makes.push({ id: "customer", icon: "person-plus", to: { name: "admin-customer-new" }, key: "C" });
     }
+    // What is made from what was billed or paid comes under the rule.
+    const written = makes.length;
+    if (session.can("invoices.void")) {
+      makes.push({
+        id: "creditNote",
+        icon: "file-earmark-minus",
+        to: { name: "admin-credit-note-new" },
+        menuOnly: true,
+      });
+    }
     if (session.can("payments.record")) {
-      makes.push({ id: "payment", icon: "cash-coin", to: { name: "admin-payment-new" }, key: "P", apart: true });
+      makes.push({ id: "payment", icon: "cash-coin", to: { name: "admin-payment-new" }, key: "P" });
+    }
+    if (makes.length > written) {
+      makes[written]!.apart = true;
     }
     return makes;
   });

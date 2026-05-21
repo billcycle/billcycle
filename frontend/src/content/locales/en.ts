@@ -149,6 +149,7 @@ export const en = {
     customers: "Customers",
     invoices: "Invoices",
     subscriptions: "Subscriptions",
+    creditNotes: "Credit notes",
     payments: "Payments",
     work: "Work",
     products: "Products",
@@ -169,6 +170,7 @@ export const en = {
       invoice: "Invoice",
       subscription: "Subscription",
       customer: "Customer",
+      creditNote: "Credit note",
       payment: "Payment",
     },
     breadcrumb: "Breadcrumb",
@@ -871,9 +873,17 @@ export const en = {
     credit: "Credit",
     creditLabel: "Account credit",
     // Under the figure, the payment it was left over from, by its receipt and the day it came in, or each payment's
-    // receipt when there are several: "Left over from your payment RCT-2026-0412, December 2, 2026."
+    // receipt when there are several: "Left over from your payment RCT-2026-0412, December 2, 2026."; a credit note
+    // that gave it, by its number, the day it was issued and why, as drawn; or, with credit notes among several, each
+    // by its number: "From RCT-2026-0412 and credit note CN-2026-0007."
     creditFromOne: "Left over from your payment {receipt}, {day}.",
     creditFromSeveral: "Left over from your payments {receipts}.",
+    creditFromNote: "From credit note {number}, {day}: {reason}.",
+    creditFromMixed: "From {from}.",
+    creditNoteNamed: "credit note {number}",
+    // Beside Use it, each credit note that gave the credit, as its PDF: "Credit note", or by its number among several.
+    creditNote: "Credit note",
+    creditNoteNumbered: "Credit note {number}",
     // What using it would do: pay the invoice in full with some left for a later one, as the drawing words it, pay it
     // in full exactly, or pay part of it: "Use it on INV-2026-0432, due December 16, 2026: it pays $100.00 of the
     // $120.00 owed. Or keep it for later."
@@ -1850,18 +1860,22 @@ export const en = {
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
-    // The Credit tab: the customer's account credit, each payment that holds some, with the day it came in and how
-    // much of it is left, and what they come to; or, while they have none, where credit comes from. Credit notes join
-    // what it comes from once they are built.
+    // The Credit tab: the customer's account credit, each payment or credit note that holds some, with the day it came
+    // in or was issued, why a credit note was given, and how much of it is left, and what they come to; or, while they
+    // have none, where credit comes from, as drawn while they have no credit notes either. Their credit notes, when
+    // they have any, follow in a card of their own.
     accountCredit: {
       title: "Credit",
       sub: "It comes off their next invoice on its own, or can be applied to an open one from its page.",
-      payment: "Payment",
-      received: "Received",
+      from: "From",
+      on: "Date",
       credit: "Credit",
       total: "Account credit",
       none: "No account credit",
-      noneMore: "{name} has no credit. Credit comes from an overpayment, and comes off the next invoice on its own.",
+      noneMore:
+        "{name} has no credit and no credit notes. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
+      noneButNotes:
+        "{name} has no credit. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
     },
     // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
     // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by
@@ -2767,11 +2781,13 @@ export const en = {
       paidByAutopay: "Paid by autopay",
       paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
       paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
-      // The customer's account credit, on its own card while the invoice is owed: how much, and the payments it came
-      // from ("From PAY-2026-0012."), with Apply for a role that may record payments.
+      // The customer's account credit, on its own card while the invoice is owed: how much, and the payments and credit
+      // notes it came from ("From PAY-2026-0012."), a credit note alone with why it was given ("From CN-2026-0007:
+      // Community website down Nov 12–14."), with Apply for a role that may record payments.
       credit: "Credit",
       accountCredit: "Account credit",
       creditFrom: "From {from}.",
+      creditFromNote: "From {number}: {reason}.",
       applyCredit: "Apply to this invoice",
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
@@ -4132,6 +4148,160 @@ export const en = {
     },
   },
 
+  // ---- credit notes
+  // A credit note gives a customer money back against what they were billed: applied to an invoice as it is issued, or
+  // kept as their account credit, which comes off their next invoice on its own.
+  creditNotes: {
+    title: "Credit notes",
+    new: "New credit note",
+    // The line under the title: "7 credit notes this year · $150.00 held as account credit", without the credit while
+    // nobody holds any.
+    sub: "{notes} this year",
+    subHeld: "{notes} this year · {amounts} held as account credit",
+    notes: "{n} credit note | {n} credit notes",
+    customers: "{n} customer | {n} customers",
+    tabs: "Sections",
+    notesTab: "Credit notes",
+    creditTab: "Account credit",
+    // The figures over the list, each with how many it counts under it.
+    issued: "Issued this year",
+    applied: "Applied to invoices",
+    held: "Held as credit",
+    // With no credit note yet, and nobody holding credit.
+    none: "No credit notes yet",
+    noneMore:
+      "A credit note gives money back against an invoice: applied to an invoice, or kept as credit for the next one.",
+    // The list's columns. Where a credit note's credit went: kept, applied to an invoice on a day, or to several, with
+    // what is left of one partly applied.
+    number: "Credit note",
+    customer: "Customer",
+    issuedOn: "Issued",
+    where: "Where it went",
+    amount: "Amount",
+    status: "Status",
+    statuses: {
+      open: "Open",
+      applied: "Applied",
+    },
+    kept: "Kept as account credit",
+    keptSub: "Comes off their next invoice",
+    appliedTo: "Applied to {invoice}",
+    appliedToMany: "Applied to {n} invoices",
+    left: "{amount} still kept as credit",
+    // Account credit: each customer holding credit, a row for each credit note with credit left and one for what their
+    // payments left over; their next invoice, which it comes off on its own ("Jan 1, 2027, $120.00"); and Apply, to the
+    // open invoice it can go to now, which a phone shortens to Apply.
+    holders: "Customers holding credit",
+    holdersSub: "Credit comes off the customer's next invoice on its own, or can be applied to an open one now.",
+    from: "From",
+    overpayment: "An overpayment",
+    nextInvoice: "Their next invoice",
+    nextOn: "{day}, {amount}",
+    nextSub: "It comes off on its own",
+    credit: "Credit",
+    apply: "Apply",
+    applyTo: "Apply to {number}",
+    nothing: "—",
+    nobody: "Nobody holds account credit.",
+    // New credit note: what it is for, what happens to it, and what it comes to when issued.
+    newView: {
+      sub: "It takes the number {number} when issued.",
+      crumb: "New",
+      cancel: "Cancel",
+      issue: "Issue credit note",
+      issuing: "Issuing…",
+      whatFor: "What it is for",
+      customer: "Customer",
+      chooseCustomer: "Choose a customer",
+      invoice: "For invoice",
+      optional: "(optional)",
+      noInvoice: "None",
+      invoiceOption: "{number} · {title}",
+      reason: "Reason",
+      reasonHelp: "Printed on the credit note the customer gets.",
+      amount: "Amount",
+      // The most it may come to, with its tax: the invoice's total, or what can be paid of the invoice now when that
+      // is less and it is applied now.
+      upToTotal: "Up to {amount}, the invoice's total",
+      upToOwed: "Up to {amount}, what {number} can be paid now",
+      tax: "Tax",
+      taxable: "Taxable",
+      notTaxable: "Not taxable",
+      // Tax starts as the invoice's lines were: taxable when any of them was. Taxable takes the customer's rates
+      // today off too: "Vermont sales tax 6% + Woodstock local tax 1%".
+      taxHelpInvoice: "As the invoice's lines were. Taxable takes off {rates} too.",
+      taxHelp: "Taxable takes off {rates} too.",
+      taxNone: "{customer} pays no sales tax, so it takes none off.",
+      whatHappens: "What happens to it",
+      applyNow: "Apply it to {number} now",
+      applyNowHelp: "The balance goes from {from} to {to}.",
+      applyNoInvoice: "Apply it to an invoice now",
+      applyNoInvoiceHelp: "Choose the invoice it is for to apply it now.",
+      keep: "Keep it as account credit",
+      keepHelp: "It comes off their next invoice on its own.",
+      email: "Email the credit note to {to}",
+      emailSomebody: "Email the credit note to the customer",
+      emailNowhere: "{customer} has no address their invoices go to, so it cannot be emailed.",
+      whenIssued: "When issued",
+      number: "Number",
+      credit: "Credit",
+      owesNow: "{number} owes now",
+      owesAfter: "Owes after",
+      keptAsCredit: "Kept as credit",
+      gaps: "Credit notes count up with no gaps, and one issued is never deleted.",
+      issued: "Credit note {number} issued.",
+    },
+    // A credit note's page.
+    view: {
+      // The line under its number: whose it is, and why it was given.
+      sub: "{customer} · {reason}",
+      send: "Send",
+      sending: "Sending…",
+      pdf: "PDF",
+      onItsWay: "{number} is on its way to {to}.",
+      // Over one with credit left: where it goes on its own, as the next invoice is sent, and Apply.
+      keptHead: "Kept as account credit.",
+      keptNextUse: "{amount} comes off {customer}'s next invoice on its own, on {day}, or apply it now to {number}.",
+      keptNext: "{amount} comes off {customer}'s next invoice on its own, on {day}.",
+      keptUse: "{amount} comes off {customer}'s next invoice on its own, or apply it now to {number}.",
+      kept: "{amount} comes off {customer}'s next invoice on its own.",
+      applyTo: "Apply to {number}",
+      // Over one used up: where it went, and how.
+      appliedHead: "Applied in full",
+      appliedSent: "{head} to {invoice} on {day}, the next invoice after it was issued.",
+      appliedIssued: "{head} to {invoice} as it was issued.",
+      appliedOn: "{head} to {invoice} on {day}.",
+      appliedMany: "{head} to {invoices}, the last of them on {day}.",
+      // The credit note as the customer gets it, and what of it was used.
+      document: "The credit note",
+      creditTo: "Credit to",
+      number: "Credit note",
+      issued: "Issued",
+      reason: "Reason",
+      credit: "Credit",
+      appliedLine: "Applied to {invoice}, {day}",
+      leftToUse: "Left to use",
+      // The card beside it: what is left, or that it was all used.
+      creditLeft: "Credit left",
+      used: "Used",
+      ofKept: "of {total}, kept for {customer}",
+      all: "all {total}",
+      download: "Download PDF",
+      // What happened to it, the latest first.
+      history: "History",
+      issuedKept: "{who} issued it, {amount} kept as credit",
+      issuedIt: "{who} issued it",
+      issuedApplied: "{who} issued it, applied to {invoice}",
+      sentAgain: "{who} emailed it again",
+      emailedTo: "Emailed to {to}",
+      appliedItself: "Applied to {invoice} on its own",
+      appliedItselfPart: "{amount} applied to {invoice} on its own",
+      appliedBy: "{who} applied {amount} to {invoice}",
+      appliedByCustomer: "{who} applied {amount} to {invoice} in the portal",
+      appliedSome: "{amount} applied to {invoice}",
+    },
+  },
+
   // ---- your profile
   profile: {
     title: "Your profile",
@@ -4332,6 +4502,13 @@ export const en = {
     paymentFormLabel: "Payment numbers, form",
     paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
     paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",
+    // The credit note number's row, as the payment number's, between the invoice's and the payment's as drawn.
+    creditNoteNumbers: "Credit note numbers",
+    creditNoteFormLabel: "Credit note numbers, form",
+    creditNoteFormNote:
+      "Credit notes already issued keep their numbers. The new form starts with the next one, {number}.",
+    creditNoteFormNoteNoNumber:
+      "Credit notes already issued keep their numbers. The new form starts with the next one.",
     why: "numbers already sent stay as they are",
     restart: "Start again each year",
     // When a year starts, by the business's time zone: its name, or its own when it has none.
@@ -4949,6 +5126,7 @@ export const en = {
       autopay_new_card: "New card asked for",
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
+      credit_note: "Credit note",
       reminder: "Reminder",
       overdue: "Overdue reminder",
       late_fee: "Late fee",
@@ -5018,6 +5196,7 @@ export const en = {
       autopay_new_card: "An email asking for another card could not be delivered.",
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
+      credit_note: "A credit note could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
       late_fee: "An email saying a late fee was added could not be delivered.",
@@ -5335,6 +5514,7 @@ export const en = {
       late_fees: "about late fees",
       payments: "about payments",
       subscriptions: "about subscriptions",
+      credit_notes: "about credit notes",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -5355,6 +5535,7 @@ export const en = {
       late_fees: "Late fees",
       payments: "Payments",
       subscriptions: "Subscriptions",
+      credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
       products: "Products",
@@ -5499,6 +5680,12 @@ export const en = {
         ran: "invoiced {month}’s subscriptions",
         ranUndated: "invoiced the subscriptions due",
       },
+      // A credit note, by its number, and the customer it credits: "issued credit note CN-2026-0007 to Summit Peak
+      // HOA", and emailed to them again from its page.
+      credit_notes: {
+        issued: "issued credit note {number} to {customer}",
+        sent: "emailed credit note {number} to {customer} again",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
@@ -5582,11 +5769,12 @@ export const en = {
       // What of a payment went to no invoice: "$75.00 kept as account credit".
       keptAsCredit: "{amount} kept as account credit",
       markedToGiveBack: "{amount} marked to give back",
-      // Account credit applied to an invoice: how much, the payments it came from (as from), what of the customer's
-      // credit is left, and whether it came off as the invoice was sent: "$120.00 · From PAY-2026-0012 · $30.00 of
-      // credit left".
+      // Account credit applied to an invoice: how much, the payments and credit notes it came from (as from), what of
+      // the customer's credit is left, and whether it came off as the invoice was sent or as a credit note was issued:
+      // "$120.00 · From PAY-2026-0012 · $30.00 of credit left".
       creditLeft: "{amount} of credit left",
       atSend: "Applied as the invoice was sent",
+      atIssue: "Applied as the credit note was issued",
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",
@@ -5599,6 +5787,7 @@ export const en = {
     numberKinds: {
       invoice: "invoice",
       payment: "payment",
+      credit_note: "credit note",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
@@ -5640,6 +5829,8 @@ export const en = {
       invoice_digits: "invoice number’s digits",
       payment_format: "payment number’s form",
       payment_digits: "payment number’s digits",
+      credit_note_format: "credit note number’s form",
+      credit_note_digits: "credit note number’s digits",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

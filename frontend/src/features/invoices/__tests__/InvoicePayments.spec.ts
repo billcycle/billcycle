@@ -24,6 +24,7 @@ async function open(payments: PaidBy[], recording = false, currency = "USD", cha
     routes: [
       { path: "/", component: Page },
       { path: "/payments/:number", name: "admin-payment", component: Page },
+      { path: "/credit-notes/:number", name: "admin-credit-note", component: Page },
     ],
   });
   await router.push("/");
@@ -130,6 +131,31 @@ describe("the payments towards an invoice", () => {
     expect(credit!.get("a").attributes("href")).toBe("/payments/PAY-2026-0001");
     expect(credit!.get(".small").text()).toBe("Dec 10, 2026 · Account credit from PAY-2026-0001 · applied by Lee Chen");
     expect(credit!.get(".bc-badge").text()).toBe("Succeeded");
+  });
+
+  it("lists what a credit note's credit paid the same way, leading to the credit note, which has no status", async () => {
+    await open([
+      paidBy({
+        number: "CN-2026-0007",
+        credit_note: true,
+        status: "",
+        method: "",
+        reference: "",
+        received_on: "",
+        recorded_by: "",
+        amount: 12000,
+        from_credit: true,
+        applied_on: "2026-12-10",
+        applied_by: "Sam Ortiz",
+      }),
+    ]);
+    const [note] = items();
+    expect(note!.get("a").text()).toBe("$120.00 · CN-2026-0007");
+    expect(note!.get("a").attributes("href")).toBe("/credit-notes/CN-2026-0007");
+    expect(note!.get(".small").text()).toBe("Dec 10, 2026 · Account credit from CN-2026-0007 · applied by Sam Ortiz");
+    // It is marked as a credit note is in the rail, and has no badge.
+    expect(note!.find(".bc-brand .bi-file-earmark-minus").exists()).toBe(true);
+    expect(note!.find(".bc-badge").exists()).toBe(false);
   });
 
   it("writes what went to the invoice in the invoice's currency, and badges a payment by where it stands", async () => {

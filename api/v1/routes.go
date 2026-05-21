@@ -27,6 +27,7 @@ import (
 
 	adminactivity "github.com/billcycle/billcycle/api/v1/admin/activity"
 	admincounters "github.com/billcycle/billcycle/api/v1/admin/counters"
+	admincreditnotes "github.com/billcycle/billcycle/api/v1/admin/creditnotes"
 	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
@@ -48,6 +49,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/links"
 	portalaccount "github.com/billcycle/billcycle/api/v1/portal/account"
 	portalautopay "github.com/billcycle/billcycle/api/v1/portal/autopay"
+	portalcreditnotes "github.com/billcycle/billcycle/api/v1/portal/creditnotes"
 	portalemails "github.com/billcycle/billcycle/api/v1/portal/emails"
 	portalinvoices "github.com/billcycle/billcycle/api/v1/portal/invoices"
 	portalmethods "github.com/billcycle/billcycle/api/v1/portal/methods"
@@ -63,6 +65,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -124,6 +127,9 @@ type Deps struct {
 	// Subscriptions keeps the subscriptions: what each invoice they make
 	// bills, and how often.
 	Subscriptions *subscriptions.Service
+	// CreditNotes are the credit notes: issuing them, their PDFs and the
+	// email that carries them, and the account credit customers hold.
+	CreditNotes *creditnotes.Service
 	// Connect tries Stripe's keys before Settings › Payments saves them, and
 	// puts them in force once it has.
 	Connect *connect.Service
@@ -212,6 +218,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
 	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
 		adminsubscriptions.NewHandler(d.Subscriptions))
+	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
+		admincreditnotes.NewHandler(d.CreditNotes))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
@@ -220,6 +228,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalsubscriptions.RegisterRoutes(customer, acting, portalsubscriptions.NewHandler(d.Subscriptions))
 	portalpayments.RegisterRoutes(customer, acting, portalpayments.NewHandler(d.Payments))
 	portalpay.RegisterRoutes(customer, portalpay.NewHandler(d.Payments))
+	portalcreditnotes.RegisterRoutes(customer, portalcreditnotes.NewHandler(d.CreditNotes))
 	portalmethods.RegisterRoutes(customer, acting, portalmethods.NewHandler(d.Payments))
 	portalautopay.RegisterRoutes(customer, acting, portalautopay.NewHandler(d.Payments))
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))

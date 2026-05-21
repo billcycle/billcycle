@@ -17,8 +17,9 @@ import "time"
 
 // The kinds of document a counter numbers.
 const (
-	CounterInvoice = "invoice"
-	CounterPayment = "payment"
+	CounterInvoice    = "invoice"
+	CounterPayment    = "payment"
+	CounterCreditNote = "credit_note"
 )
 
 // Counter is the count one kind of document is numbered by, which gives each

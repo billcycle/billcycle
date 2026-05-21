@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -61,6 +62,9 @@ const (
 	// AreaSubscriptions is the subscriptions: setting them up and changing
 	// them.
 	AreaSubscriptions = "subscriptions"
+	// AreaCreditNotes is the credit notes: issuing them and sending them.
+	// What of their credit invoices took is the payments' news.
+	AreaCreditNotes = "credit_notes"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
 	// AreaPortal is staff looking at the portal as a customer's contact sees
@@ -75,8 +79,8 @@ const (
 
 // areas are the areas in the order the page offers them.
 var areas = []string{
-	AreaSignIns, AreaSettings, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCustomers, AreaPortal,
-	AreaProducts,
+	AreaSignIns, AreaSettings, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCreditNotes,
+	AreaCustomers, AreaPortal, AreaProducts,
 }
 
 // actions are every action the trail records, by the area it is in. An
@@ -196,6 +200,9 @@ var actions = map[string]string{
 	// The morning's runs, one entry a pass: each invoice a run made is an
 	// entry of its own among the invoices.
 	subscriptions.ActionRan: AreaSubscriptions,
+
+	creditnotes.ActionIssued: AreaCreditNotes,
+	creditnotes.ActionSent:   AreaCreditNotes,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

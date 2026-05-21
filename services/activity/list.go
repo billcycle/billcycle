@@ -48,8 +48,8 @@ type ListOptions struct {
 // beside it as things are now — the username and role of the member of staff
 // who acted, the slug and name of the customer it concerns, those of the
 // product it is about, the ID, number and status of the invoice it is about,
-// and the ID and name of the subscription it is about, for the page to lead
-// to. Each is empty when there is none, or no longer one: the row keeps the
+// the ID and name of the subscription it is about, and the number of the
+// credit note it is about, for the page to lead to. Each is empty when there is none, or no longer one: the row keeps the
 // names as they were when it was written.
 type Entry struct {
 	models.Activity
@@ -64,6 +64,7 @@ type Entry struct {
 	InvoiceStatus    string
 	SubscriptionID   uint64
 	SubscriptionName string
+	CreditNoteNumber string
 }
 
 // List is the entries the options choose, the newest first, a page of them,
@@ -124,8 +125,8 @@ func (s *Service) Get(ctx context.Context, id uint64) (Entry, error) {
 	return out[0], nil
 }
 
-// joined is the trail with the staff, customers, products, invoices and
-// subscriptions it names joined, for what the page says of them now and for
+// joined is the trail with the staff, customers, products, invoices,
+// subscriptions and credit notes it names joined, for what the page says of them now and for
 // the filters by username and slug. No join can add a row: each meets at most
 // one of each, by their primary keys.
 func (s *Service) joined(ctx context.Context) *gorm.DB {
@@ -137,7 +138,9 @@ func (s *Service) joined(ctx context.Context) *gorm.DB {
 		Joins("LEFT JOIN invoices ON invoices.id = activity.subject_id AND activity.subject_kind = ?",
 			models.SubjectInvoice).
 		Joins("LEFT JOIN subscriptions ON subscriptions.id = activity.subject_id AND activity.subject_kind = ?",
-			models.SubjectSubscription)
+			models.SubjectSubscription).
+		Joins("LEFT JOIN credit_notes ON credit_notes.id = activity.subject_id AND activity.subject_kind = ?",
+			models.SubjectCreditNote)
 }
 
 // entryColumns are an Entry's, from the joined trail. What a join does not
@@ -147,7 +150,8 @@ const entryColumns = "activity.*, COALESCE(staff.username, '') AS actor_username
 	"COALESCE(customers.name, '') AS customer_name, COALESCE(products.slug, '') AS product_slug, " +
 	"COALESCE(products.name, '') AS product_name, COALESCE(invoices.id, 0) AS invoice_id, " +
 	"COALESCE(invoices.number, '') AS invoice_number, COALESCE(invoices.status, '') AS invoice_status, " +
-	"COALESCE(subscriptions.id, 0) AS subscription_id, COALESCE(subscriptions.name, '') AS subscription_name"
+	"COALESCE(subscriptions.id, 0) AS subscription_id, COALESCE(subscriptions.name, '') AS subscription_name, " +
+	"COALESCE(credit_notes.number, '') AS credit_note_number"
 
 // Choices are what the page's filters offer: only those who have acted, and
 // only the areas that have entries, so that no choice finds nothing.

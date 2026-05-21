@@ -35,7 +35,7 @@ import (
 // and the list is the caller's to keep.
 func TestKinds(t *testing.T) {
 	got := counters.Kinds()
-	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterPayment}) {
+	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterCreditNote, models.CounterPayment}) {
 		t.Fatalf("Kinds = %v", got)
 	}
 	got[0] = "estimate"
@@ -83,7 +83,7 @@ func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
 	before := time.Now().In(zone).Year()
 	cs, err := svc.Counts(t.Context())
 	after := time.Now().In(zone).Year()
-	if err != nil || len(cs) != 2 || (cs[0].Year != before && cs[0].Year != after) {
+	if err != nil || len(cs) != len(counters.Kinds()) || (cs[0].Year != before && cs[0].Year != after) {
 		t.Errorf("counts = %+v, %v, want this year's", cs, err)
 	}
 }

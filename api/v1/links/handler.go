@@ -68,7 +68,8 @@ type linkResponse struct {
 // paidResponse is a payment towards the invoice, as the page says how it was
 // paid: its number and its receipt's, the day its money came in, how, with
 // the card's brand in the provider's word ("visa") and its last four digits,
-// and how much of it went to this invoice.
+// and how much of it went to this invoice. A credit note's credit is one by
+// the credit note's number alone.
 type paidResponse struct {
 	Number     string `json:"number"`
 	Receipt    string `json:"receipt"`
@@ -106,8 +107,12 @@ type feeResponse struct {
 func newLinkResponse(o *invsvc.Opened, today string, pay *paysvc.ToPay) linkResponse {
 	out := linkResponse{Invoice: sheet.NewInvoice(o, today), Payments: make([]paidResponse, 0, len(o.Payments))}
 	for _, x := range o.Payments {
+		receipt := x.Payment.Receipt()
+		if x.CreditNote != nil {
+			receipt = ""
+		}
 		out.Payments = append(out.Payments, paidResponse{
-			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
+			Number: x.Number(), Receipt: receipt, ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Card: x.Payment.CardBrand, Last4: x.Payment.Last4, Amount: x.Amount,
 		})
 	}

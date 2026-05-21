@@ -260,8 +260,9 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 // bank payment's came in when it cleared, and any other's when it was
 // recorded, so that a card that paid what was left while a bank payment
 // cleared counts on the bank payment's receipt, and not the other way round.
-// Account credit paid an invoice when it was applied. A bank payment still
-// clearing, or one the bank returned, paid nothing.
+// Account credit paid an invoice when it was applied, a credit note's
+// included. A bank payment still clearing, or one the bank returned, paid
+// nothing.
 func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) (map[uint64]int64, error) {
 	var sums []struct {
 		InvoiceID uint64
@@ -282,6 +283,16 @@ func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) 
 	out := make(map[uint64]int64, len(sums))
 	for _, x := range sums {
 		out[x.InvoiceID] = x.Paid
+	}
+	// A credit note's share applied at the same moment as p came in counts
+	// after it, as nothing tells the two apart.
+	var credited []models.CreditNoteAllocation
+	if err := tx.WithContext(ctx).Where("invoice_id IN ? AND applied_at < ?", ids, at).
+		Find(&credited).Error; err != nil {
+		return nil, fmt.Errorf("find what credit notes had paid of the invoices: %w", err)
+	}
+	for _, x := range credited {
+		out[x.InvoiceID] += x.Amount
 	}
 	return out, nil
 }

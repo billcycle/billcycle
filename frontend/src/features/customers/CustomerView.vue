@@ -24,6 +24,7 @@ import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenIn
 import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
+import { getCreditNotes } from "@/features/credit-notes/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
@@ -39,8 +40,9 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // (/customers/{slug}/subscriptions), with how many they have, each of theirs and the invoices they issued lately;
 // Payments (/customers/{slug}/payments),
 // with how many they have made, every payment from them, under what this year's brought in; Credit
-// (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is opened, as an
-// invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how many they
+// (/customers/{slug}/credit), their account credit and the payments and credit notes that hold it, and every credit note
+// issued to them, read each time it is opened, as an invoice's page may have spent some since, or a credit note been
+// issued; Payment methods (/customers/{slug}/payment-methods), with how many they
 // have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove, and
 // their autopay, which the same role may turn off; Notes
 // (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
@@ -81,13 +83,14 @@ const canSeeActivity = computed(() => session.can("records.read"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const viewing = useViewAsCustomer();
 
-// The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices and Payments tabs a
-// page of them at a time.
+// The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices and Payments tabs, and
+// the Credit tab's credit notes, a page of them at a time.
 const RECENT = 4;
 const RECENT_PAYMENTS = 3;
 const SCREENFUL = 20;
 const INVOICES = 20;
 const PAYMENTS = 20;
+const NOTES = 20;
 // A customer has a handful of subscriptions: the tab shows them all, and under them the latest few invoices they issued.
 const SUBSCRIPTIONS = 50;
 const LATELY = 4;
@@ -150,8 +153,15 @@ const lately = useLoad(() =>
 // Overview, Details and the Payment methods tab.
 const kept = useLoad(() => getKept(slug.value));
 const autopay = useLoad(() => getAutopay(slug.value));
-// Their account credit, for the Credit tab, which has no count.
+// Their account credit, for the Credit tab, which has no count, and the credit notes issued to them, a page at a time,
+// from the first page for each customer.
 const credit = useLoad(() => getCredit(slug.value));
+const notesFrom = ref(0);
+const notes = useLoad(() => getCreditNotes({ customer: slug.value, limit: NOTES, offset: notesFrom.value }));
+function pageNotes(to: number): void {
+  notesFrom.value = to;
+  void notes.load();
+}
 watch(
   [slug, tab],
   ([now, on], before) => {
@@ -161,8 +171,12 @@ watch(
     if (now && on === "subscriptions" && (before?.[0] !== now || lately.data.value === null)) {
       void lately.load();
     }
+    if (before?.[0] !== now) {
+      notesFrom.value = 0;
+    }
     if (now && on === "credit") {
       void credit.load();
+      void notes.load();
     }
   },
   { immediate: true },
@@ -392,7 +406,16 @@ function noted(): void {
 
     <template v-else-if="tab === 'credit'">
       <div v-if="credit.error.value" class="alert alert-danger" role="alert">{{ credit.error.value }}</div>
-      <CustomerCredit v-if="credit.data.value" :name="c.name" :credit="credit.data.value" />
+      <div v-if="notes.error.value" class="alert alert-danger" role="alert">{{ notes.error.value }}</div>
+      <CustomerCredit
+        v-if="credit.data.value && notes.data.value"
+        :offset="notesFrom"
+        :customer="c"
+        :credit="credit.data.value"
+        :notes="notes.data.value"
+        :limit="NOTES"
+        @update:offset="pageNotes"
+      />
     </template>
 
     <template v-else-if="tab === 'methods'">

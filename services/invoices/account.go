@@ -116,6 +116,17 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 		Where("payments.customer_id = ? AND payments.status NOT IN ?", c.ID, uncollected).Scan(&paid).Error; err != nil {
 		return nil, fmt.Errorf("find what the customer paid: %w", err)
 	}
+	// A credit note's credit counts on the day it was applied, as a
+	// payment's credit does.
+	var credited []share
+	if err := s.db.WithContext(ctx).Model(&models.CreditNoteAllocation{}).
+		Select("credit_note_allocations.invoice_id, credit_note_allocations.amount, "+
+			"credit_note_allocations.applied_on AS received_on").
+		Joins("JOIN credit_notes ON credit_notes.id = credit_note_allocations.credit_note_id").
+		Where("credit_notes.customer_id = ?", c.ID).Scan(&credited).Error; err != nil {
+		return nil, fmt.Errorf("find the credit applied from the customer's credit notes: %w", err)
+	}
+	paid = append(paid, credited...)
 	// What went back is paid taken back: it comes off each invoice's share
 	// below zero, on the day it was given.
 	var back []share

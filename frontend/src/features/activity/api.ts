@@ -12,6 +12,7 @@ export type Area =
   | "late_fees"
   | "payments"
   | "subscriptions"
+  | "credit_notes"
   | "customers"
   | "portal"
   | "products"
@@ -40,6 +41,8 @@ export interface Entry {
   invoice: { id: number; number: string; status: string } | null;
   // The subscription it is about, as it is now, or null.
   subscription: { id: number; name: string } | null;
+  // The credit note it is about, by its number, or null.
+  credit_note: { number: string } | null;
   // Where the request came from; "" for what BillCycle did by itself.
   ip_address: string;
 }

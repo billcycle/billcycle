@@ -40,6 +40,7 @@ const invoice: Message = {
   sent_at: new Date(2026, 10, 18, 10, 24).toISOString(),
   created_at: new Date(2026, 10, 18, 10, 23).toISOString(),
   invoice: { number: "INV-2026-0042", status: "due" },
+  credit_note: null,
   hidden: true,
   html: HTML,
 };
@@ -57,6 +58,7 @@ async function open(answers: Record<string, unknown>, path = "/emails/8") {
       },
       { path: "/emails/coming-up/invoices/:id(\\d+)", name: "admin-email-coming-invoice", component: EmailMessageView },
       { path: "/invoices/:number", name: "admin-invoice", component: { template: "<p>invoice</p>" } },
+      { path: "/credit-notes/:number", name: "admin-credit-note", component: { template: "<p>note</p>" } },
       {
         path: "/emails/coming-up/runs/:id(\\d+)/:day",
         name: "admin-email-coming-run",
@@ -155,6 +157,28 @@ describe("See the message", () => {
     w = await open({ "GET /admin/emails/8/message": { ...invoice, invoice: null, html: carried } });
     links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
     expect(links.map((a) => a.getAttribute("href"))).toEqual([null, null]);
+  });
+
+  it("leads a credit note's email to the credit note, and points the file it carried at the note's PDF", async () => {
+    const carried =
+      '<!DOCTYPE html><html><body><a href="#">View credit note</a><p><a href="#" data-attachment>CN-2026-0007.pdf</a>' +
+      " · PDF, 1 page</p></body></html>";
+    const note: Message = {
+      ...invoice,
+      template: "credit_note",
+      subject: "Credit note CN-2026-0007",
+      invoice: null,
+      credit_note: { number: "CN-2026-0007" },
+      html: carried,
+    };
+    const w = await open({ "GET /admin/emails/8/message": note });
+    expect(head(w).at(-1)).toEqual(["Link", "Not kept, so its button leads nowhere here. Open CN-2026-0007"]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/credit-notes/CN-2026-0007");
+    const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual([
+      ["View credit note", null, null],
+      ["CN-2026-0007.pdf", "/api/v1/admin/credit-notes/CN-2026-0007/pdf", "_blank"],
+    ]);
   });
 
   it("is from whoever and to wherever by the address alone, dated when it was queued until it is sent", async () => {

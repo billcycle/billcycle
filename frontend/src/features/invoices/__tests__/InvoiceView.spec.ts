@@ -1549,7 +1549,16 @@ describe("account credit on an invoice", () => {
   const held: Credit = {
     amount: 15000,
     currency: "USD",
-    from: [{ number: "PAY-2026-0012", received_on: "2026-11-14", amount: 15000 }],
+    from: [
+      {
+        number: "PAY-2026-0012",
+        received_on: "2026-11-14",
+        credit_note: false,
+        issued_on: "",
+        reason: "",
+        amount: 15000,
+      },
+    ],
   };
   const creditCard = () =>
     wrapper!.findAll(".card").find((c) => c.find(".card-header h2").exists() && c.get("h2").text() === "Credit");
@@ -1666,6 +1675,45 @@ describe("account credit on an invoice", () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull, [CREDIT]: held }, recorder);
     expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
     expect(creditCard()).toBeUndefined();
+  });
+
+  it("says a credit note's credit by why it was given, as drawn, and the numbers of several", async () => {
+    // Summit Peak HOA's credit note, kept as their credit; a reason that ends its own sentence is not ended twice.
+    const note = {
+      number: "CN-2026-0007",
+      received_on: "",
+      credit_note: true,
+      issued_on: "2026-12-02",
+      reason: "Community website down Nov 12–14.",
+      amount: 15000,
+    };
+    await open("/invoices/INV-2026-0004", { [CREDIT]: { ...held, from: [note] } }, recorder);
+    expect(creditCard()!.get("p").text()).toBe("From CN-2026-0007: Community website down Nov 12–14.");
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [CREDIT]: { ...held, amount: 30000, from: [...held.from, { ...note, number: "CN-2026-0008" }] } },
+      recorder,
+    );
+    expect(creditCard()!.get("p").text()).toBe("From PAY-2026-0012 and CN-2026-0008.");
+  });
+
+  it("opens Apply on its own when the address asks, once, and leaves the ask be for a role that may not", async () => {
+    const shown = new Promise<void>((resolve) =>
+      document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }),
+    );
+    const router = await open("/invoices/INV-2026-0004?apply=credit#top", { [CREDIT]: held }, recorder);
+    await shown;
+    await flushPromises();
+    const dialog = windows()[creditAt()]!;
+    expect(dialog.element.classList).toContain("show");
+    // It starts afresh, as it does when Apply is clicked.
+    expect(dialog.get<HTMLInputElement>(".modal-body input").element.value).toBe("150.00");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004#top");
+    wrapper!.unmount();
+    const again = await open("/invoices/INV-2026-0004?apply=credit", { [CREDIT]: held }, biller);
+    expect(creditCard()!.find("button").exists()).toBe(false);
+    expect(again.currentRoute.value.query).toEqual({ apply: "credit" });
   });
 
   it("offers no Apply while what is left is a bank payment still clearing", async () => {

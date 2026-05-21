@@ -65,6 +65,9 @@ type entryResponse struct {
 	// Subscription is the subscription it is about, as it is now, for the
 	// page to lead to; null for none.
 	Subscription *subscriptionResponse `json:"subscription"`
+	// CreditNote is the credit note it is about, for the page to lead to;
+	// null for none.
+	CreditNote *creditNoteResponse `json:"credit_note"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
@@ -95,6 +98,11 @@ type subscriptionResponse struct {
 	Name string `json:"name"`
 }
 
+// creditNoteResponse is a credit note an entry is about, by its number.
+type creditNoteResponse struct {
+	Number string `json:"number"`
+}
+
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	// The details are written as a JSON object (services/audit), and sent
 	// as they are; an entry whose details are not one has none to give.
@@ -118,6 +126,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.SubscriptionID != 0 {
 		out.Subscription = &subscriptionResponse{ID: e.SubscriptionID, Name: e.SubscriptionName}
+	}
+	if e.CreditNoteNumber != "" {
+		out.CreditNote = &creditNoteResponse{Number: e.CreditNoteNumber}
 	}
 	return out
 }

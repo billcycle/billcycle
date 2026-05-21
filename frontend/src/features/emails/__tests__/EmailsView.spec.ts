@@ -64,6 +64,7 @@ const detail = (e: Email, more: Partial<EmailRecord> = {}): EmailRecord => ({
   message_id: "",
   tries: [],
   invoice: null,
+  credit_note: null,
   from_name: "",
   from_address: "",
   handled_at: null,
@@ -337,13 +338,18 @@ describe("Emails", () => {
     expect(rows(w).map((r) => r[1])).toEqual(["Choose a new password for BillCycle"]);
   });
 
-  it("names an invoice email as one, and offers invoices among the kinds", async () => {
-    serve(page([email(9, { template: "invoice", subject: "Invoice INV-2026-0004 from Fjord Works" })]));
+  it("names an invoice email as one, and offers invoices among the kinds, with the credit note's email", async () => {
+    serve(
+      page([
+        email(9, { template: "invoice", subject: "Invoice INV-2026-0004 from Fjord Works" }),
+        email(8, { template: "credit_note", subject: "Credit note CN-2026-0007" }),
+      ]),
+    );
     const w = await open();
-    expect(rows(w)[0]![2]).toBe("Invoice · Dec 2, 9:12 AM");
+    expect(rows(w).map((r) => r[2])).toEqual(["Invoice · Dec 2, 9:12 AM", "Credit note · Dec 2, 9:12 AM"]);
     await w.get('select[aria-label="Kind"]').setValue("invoice");
     await flushPromises();
-    expect(lists().at(-1)).toEqual({ template: "invoice", since: ago(30), limit: "50", offset: "0" });
+    expect(kindsAsked()).toEqual(["invoice", "credit_note"]);
   });
 
   it("names each reminder by its kind, and lists both kinds under Reminders, with the late fee's email", async () => {
@@ -1080,6 +1086,12 @@ describe("Failures", () => {
     serve(page([statement], { counts: { all: 1, queued: 0, failed: 1 } }));
     w = await open();
     expect(w.get(".alert-warning b").text()).toBe("An email could not be delivered.");
+    wrapper!.unmount();
+
+    const note = email(9, { template: "credit_note", status: "failed", sent_at: null });
+    serve(page([note], { counts: { all: 1, queued: 0, failed: 1 } }));
+    w = await open();
+    expect(w.get(".alert-warning b").text()).toBe("A credit note could not be delivered.");
   });
 
   it("warns of nothing when nothing has failed, nor on the other tabs", async () => {

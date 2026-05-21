@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -54,13 +55,28 @@ type Sent struct {
 
 // PaidBy is a payment towards an invoice, and how much of it went there: as
 // it came in, or, from the account credit it left (Credit), on the day
-// AppliedOn, as AppliedBy, by name, applied it.
+// AppliedOn, as AppliedBy, by name, applied it. A credit note's credit
+// applied to the invoice is one too, with CreditNote in place of Payment,
+// which is then empty, and Credit set.
 type PaidBy struct {
-	Payment   models.Payment
-	Amount    int64
-	Credit    bool
-	AppliedOn string
-	AppliedBy string
+	Payment    models.Payment
+	CreditNote *models.CreditNote
+	Amount     int64
+	Credit     bool
+	AppliedOn  string
+	AppliedBy  string
+	// at is the moment it paid the invoice, which places it among the
+	// others: when its credit was applied, or when a payment's money came
+	// in, a bank payment's when it cleared.
+	at time.Time
+}
+
+// Number is the number of the payment or the credit note p is.
+func (p PaidBy) Number() string {
+	if p.CreditNote != nil {
+		return p.CreditNote.Number
+	}
+	return p.Payment.Number
 }
 
 // paymentActions are what an invoice's page lists of the entries about the
@@ -141,7 +157,8 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 // paidBy is the payments towards the invoice whose key is id, the first
 // recorded first, each with how much of it went there and still does: what
 // went back of a payment from this invoice no longer pays it, so the shares
-// add up to what the invoice says was paid.
+// add up to what the invoice says was paid. The credit notes whose credit
+// paid some of it are among them, where they were applied.
 func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 	each, err := paidByEach(ctx, tx, []uint64{id})
 	if err != nil {
@@ -153,19 +170,33 @@ func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 }
 
 // paidByEach is paidBy for each of the invoices whose keys are ids, by key,
-// read through tx in three statements for them all, so that a list of
-// invoices reads its payments in as many statements as one invoice does.
+// read through tx in as many statements for them all as for one, so that a
+// list of invoices reads its payments in as many statements as one invoice
+// does.
 func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]PaidBy, error) {
 	out := make(map[uint64][]PaidBy, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
+	if err := paymentsEach(ctx, tx, ids, out); err != nil {
+		return nil, err
+	}
+	if err := creditNotesEach(ctx, tx, ids, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// paymentsEach adds to out the payments towards each of the invoices whose
+// keys are ids, in the order they paid them, read through tx in three
+// statements for them all.
+func paymentsEach(ctx context.Context, tx *gorm.DB, ids []uint64, out map[uint64][]PaidBy) error {
 	var shares []models.PaymentAllocation
 	if err := tx.WithContext(ctx).Where("invoice_id IN ?", ids).Order("id").Find(&shares).Error; err != nil {
-		return nil, fmt.Errorf("read the invoices' payments: %w", err)
+		return fmt.Errorf("read the invoices' payments: %w", err)
 	}
 	if len(shares) == 0 {
-		return out, nil
+		return nil
 	}
 	pids := make([]uint64, len(shares))
 	for i, a := range shares {
@@ -173,7 +204,7 @@ func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]Pa
 	}
 	var ps []models.Payment
 	if err := tx.WithContext(ctx).Where("id IN ?", pids).Find(&ps).Error; err != nil {
-		return nil, fmt.Errorf("find the invoices' payments: %w", err)
+		return fmt.Errorf("find the invoices' payments: %w", err)
 	}
 	byID := make(map[uint64]models.Payment, len(ps))
 	for _, p := range ps {
@@ -188,7 +219,7 @@ func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]Pa
 		Select("refunds.payment_id, refund_allocations.invoice_id, refund_allocations.amount").
 		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").
 		Where("refund_allocations.invoice_id IN ?", ids).Scan(&back).Error; err != nil {
-		return nil, fmt.Errorf("read what went back of the invoices' payments: %w", err)
+		return fmt.Errorf("read what went back of the invoices' payments: %w", err)
 	}
 	// What went back is kept by invoice and payment: a payment that paid two
 	// of the invoices may have gone back from one and still pay the other.
@@ -201,12 +232,59 @@ func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]Pa
 		k := share{a.InvoiceID, a.PaymentID}
 		off := min(gone[k], a.Amount)
 		gone[k] -= off
+		p := byID[a.PaymentID]
+		at := p.CreatedAt
+		switch {
+		case a.AppliedAt != nil:
+			at = *a.AppliedAt
+		case p.ClearedAt != nil:
+			at = *p.ClearedAt
+		}
 		out[a.InvoiceID] = append(out[a.InvoiceID], PaidBy{
-			Payment: byID[a.PaymentID], Amount: a.Amount - off, Credit: a.FromCredit, AppliedOn: a.AppliedOn,
-			AppliedBy: a.AppliedBy,
+			Payment: p, Amount: a.Amount - off, Credit: a.FromCredit, AppliedOn: a.AppliedOn, AppliedBy: a.AppliedBy,
+			at: at,
 		})
 	}
-	return out, nil
+	return nil
+}
+
+// creditNotesEach adds to out the credit notes whose credit paid each of the
+// invoices whose keys are ids, read through tx in two statements for them
+// all: each where it was applied among the payments, by the moment each paid
+// the invoice, a credit note after a payment of the same moment.
+func creditNotesEach(ctx context.Context, tx *gorm.DB, ids []uint64, out map[uint64][]PaidBy) error {
+	var shares []models.CreditNoteAllocation
+	if err := tx.WithContext(ctx).Where("invoice_id IN ?", ids).Order("id").Find(&shares).Error; err != nil {
+		return fmt.Errorf("read the credit notes applied to the invoices: %w", err)
+	}
+	if len(shares) == 0 {
+		return nil
+	}
+	nids := make([]uint64, len(shares))
+	for i, a := range shares {
+		nids[i] = a.CreditNoteID
+	}
+	var ns []models.CreditNote
+	if err := tx.WithContext(ctx).Where("id IN ?", nids).Find(&ns).Error; err != nil {
+		return fmt.Errorf("find the credit notes applied to the invoices: %w", err)
+	}
+	byID := make(map[uint64]*models.CreditNote, len(ns))
+	for i := range ns {
+		byID[ns[i].ID] = &ns[i]
+	}
+	for _, a := range shares {
+		paid := PaidBy{
+			CreditNote: byID[a.CreditNoteID], Amount: a.Amount, Credit: true, AppliedOn: a.AppliedOn,
+			AppliedBy: a.AppliedBy, at: a.AppliedAt,
+		}
+		list := out[a.InvoiceID]
+		i := slices.IndexFunc(list, func(p PaidBy) bool { return p.at.After(a.AppliedAt) })
+		if i < 0 {
+			i = len(list)
+		}
+		out[a.InvoiceID] = slices.Insert(list, i, paid)
+	}
+	return nil
 }
 
 // lockedSent is the sent invoice numbered number, its row locked for the rest

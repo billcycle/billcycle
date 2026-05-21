@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
+import { kept as keptNote, noteList, used as usedNote } from "@/features/credit-notes/__tests__/creditNotes";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft, listedOverdue } from "@/features/invoices/__tests__/invoices";
 import {
@@ -90,6 +91,7 @@ const answers = (more: Answers = {}): Answers => ({
   [KEPT]: kept(),
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
+  "GET /admin/credit-notes": noteList([]),
   ...more,
 });
 
@@ -112,6 +114,8 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
+      { path: "/credit-notes/new", name: "admin-credit-note-new", component: Blank },
+      { path: "/credit-notes/:number", name: "admin-credit-note", component: Blank },
       { path: "/customers/:slug/notes", name: "admin-customer-notes", component: CustomerView },
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
@@ -1020,64 +1024,186 @@ describe("a customer's payment methods", () => {
 
 describe("a customer's account credit", () => {
   const CREDIT = "GET /admin/payments/credit/harbor-pine-dental";
+  const NOTES = "GET /admin/credit-notes?customer=harbor-pine-dental&limit=20&offset=0";
+  // A role that issues credit notes, which is one that voids invoices.
+  const issuer: Staff = { ...admin, permissions: [...admin.permissions, "invoices.void"] };
   const held = {
-    amount: 12500,
+    amount: 27500,
     currency: "USD",
     from: [
-      { number: "PAY-2026-0002", received_on: "2026-12-01", amount: 7500 },
-      { number: "PAY-2025-0040", received_on: "2025-11-30", amount: 5000 },
+      {
+        number: "PAY-2025-0040",
+        received_on: "2025-11-30",
+        credit_note: false,
+        issued_on: "",
+        reason: "",
+        amount: 5000,
+      },
+      {
+        number: "CN-2026-0007",
+        received_on: "",
+        credit_note: true,
+        issued_on: "2026-12-02",
+        reason: "Community website down Nov 12–14",
+        amount: 15000,
+      },
+      {
+        number: "PAY-2026-0002",
+        received_on: "2026-12-01",
+        credit_note: false,
+        issued_on: "",
+        reason: "",
+        amount: 7500,
+      },
     ],
   };
-  const rows = () => wrapper!.findAll(".card tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
+  const none = { amount: 0, currency: "USD", from: [] };
+  const theirs = noteList([keptNote, usedNote]);
+  const creditCard = () => wrapper!.findAll(".card")[0]!;
+  const notesCard = () => wrapper!.findAll(".card")[1];
+  const rows = () =>
+    creditCard()
+      .findAll("tbody tr")
+      .map((tr) => tr.findAll("td").map((td) => td.text()));
 
-  it("lists each payment that holds some, the oldest first, with what they come to, read as the tab opens", async () => {
-    const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: held });
+  it("lists each payment and credit note that holds some, the oldest first, with what they come to, read as the tab opens", async () => {
+    const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: held, [NOTES]: theirs });
     const tabs = wrapper!.findAll(".bc-tabs a");
     expect(tabs[4]!.text()).toBe("Credit");
     expect(tabs[4]!.attributes("aria-current")).toBe("page");
-    expect(wrapper!.get(".card h2").text()).toBe("Credit");
-    expect(wrapper!.get(".card .bc-sub").text()).toBe(
+    expect(creditCard().get("h2").text()).toBe("Credit");
+    expect(creditCard().get(".bc-sub").text()).toBe(
       "It comes off their next invoice on its own, or can be applied to an open one from its page.",
     );
-    expect(wrapper!.findAll(".card thead th").map((th) => th.text())).toEqual(["Payment", "Received", "Credit"]);
-    // On a phone, where Received is hidden, the day is under the number; a day of another year says its year.
+    expect(
+      creditCard()
+        .findAll("thead th")
+        .map((th) => th.text()),
+    ).toEqual(["From", "Date", "Credit"]);
+    // On a phone, where Date is hidden, the day is under the number, before why a credit note was given; a day of
+    // another year says its year.
     expect(rows()).toEqual([
-      ["PAY-2026-0002Dec 1", "Dec 1", "$75.00"],
       ["PAY-2025-0040Nov 30, 2025", "Nov 30, 2025", "$50.00"],
+      ["CN-2026-0007Dec 2 · Community website down Nov 12–14", "Dec 2", "$150.00"],
+      ["PAY-2026-0002Dec 1", "Dec 1", "$75.00"],
     ]);
-    expect(wrapper!.findAll(".card tbody a").map((a) => a.attributes("href"))).toEqual([
-      "/payments/PAY-2026-0002",
-      "/payments/PAY-2025-0040",
-    ]);
-    expect(wrapper!.get(".card tfoot").text()).toBe("Account credit$125.00");
-    // It is read again each time the tab is opened, as an invoice's page may have spent some since.
+    expect(
+      creditCard()
+        .findAll("tbody a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/payments/PAY-2025-0040", "/credit-notes/CN-2026-0007", "/payments/PAY-2026-0002"]);
+    expect(creditCard().get("tfoot").text()).toBe("Account credit$275.00");
+    // Only a role that issues credit notes is offered one.
+    expect(creditCard().find(".bc-acts").exists()).toBe(false);
+    // Their credit notes follow, without the customer, whose page this is.
+    expect(notesCard()!.get("h2").text()).toBe("Credit notes");
+    expect(
+      notesCard()!
+        .findAll("thead th")
+        .map((th) => th.text()),
+    ).not.toContain("Customer");
+    expect(
+      notesCard()!
+        .findAll("tbody tr td:first-child a")
+        .map((a) => a.text()),
+    ).toEqual(["CN-2026-0007", "CN-2026-0001"]);
+    expect(notesCard()!.find("nav").exists()).toBe(false);
+    // Both are read again each time the tab is opened, as an invoice's page may have spent some credit since, or a
+    // credit note been issued.
     await router.push("/customers/harbor-pine-dental");
     await flushPromises();
     await router.push("/customers/harbor-pine-dental/credit");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a === CREDIT)).toHaveLength(2);
+    expect(asked(fetchMock).filter((a) => a === NOTES)).toHaveLength(2);
   });
 
-  it("says where credit comes from while they have none", async () => {
-    await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: { amount: 0, currency: "USD", from: [] } });
-    expect(wrapper!.get(".card h2").text()).toBe("Credit");
-    expect(wrapper!.find(".card .bc-sub").exists()).toBe(false);
-    expect(wrapper!.find(".card table").exists()).toBe(false);
+  it("offers a role that issues credit notes a new one to them, unless they are archived", async () => {
+    await open("/customers/harbor-pine-dental/credit", issuer, { [CREDIT]: held });
+    const link = creditCard().get(".bc-acts a");
+    expect(link.text()).toBe("New credit note");
+    expect(link.attributes("href")).toBe("/credit-notes/new?customer=harbor-pine-dental");
+    expect(link.classes()).toContain("btn-sm");
+    // Without credit notes there is no card for them.
+    expect(wrapper!.findAll(".card")).toHaveLength(1);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/customers/harbor-pine-dental/credit", issuer, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+      [CREDIT]: held,
+    });
+    expect(creditCard().find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("says where credit comes from while they have none, and starts a credit note to them, as drawn", async () => {
+    await open("/customers/harbor-pine-dental/credit", issuer, { [CREDIT]: none });
+    expect(creditCard().get("h2").text()).toBe("Credit");
+    expect(creditCard().find(".bc-sub").exists()).toBe(false);
+    expect(creditCard().find("table").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty h3").text()).toBe("No account credit");
     expect(wrapper!.get(".bc-empty p").text()).toBe(
-      "Harbor & Pine Dental has no credit. Credit comes from an overpayment, and comes off the next invoice on its own.",
+      "Harbor & Pine Dental has no credit and no credit notes. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
     );
+    const link = wrapper!.get(".bc-empty a");
+    expect(link.text()).toBe("New credit note");
+    expect(link.attributes("href")).toBe("/credit-notes/new?customer=harbor-pine-dental");
+    expect(link.classes()).toEqual(expect.arrayContaining(["btn", "btn-outline-secondary"]));
+    expect(link.find(".bi-plus-lg").exists()).toBe(true);
+    expect(wrapper!.findAll(".card")).toHaveLength(1);
+  });
+
+  it("does not say they have no credit notes while they have some, and pages through them", async () => {
+    const many = noteList([usedNote], { total: 45, limit: 20 });
+    const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: none, [NOTES]: many });
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      "Harbor & Pine Dental has no credit. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
+    );
+    // A role that does not issue them is not offered one.
+    expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+    const next = "GET /admin/credit-notes?customer=harbor-pine-dental&limit=20&offset=20";
+    const JUNIPER = "GET /admin/customers/juniper-ridge-veterinary";
+    answer(
+      fetchMock,
+      answers({
+        [CREDIT]: none,
+        [NOTES]: many,
+        [next]: noteList([keptNote], { total: 45, offset: 20 }),
+        [JUNIPER]: { ...harbor, slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
+        "GET /admin/payments/credit/juniper-ridge-veterinary": none,
+      }),
+    );
+    await notesCard()!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(next);
+    expect(
+      notesCard()!
+        .findAll("tbody tr td:first-child a")
+        .map((a) => a.text()),
+    ).toEqual(["CN-2026-0007"]);
+    // Another customer's start at their first.
+    await router.push("/customers/juniper-ridge-veterinary/credit");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("GET /admin/credit-notes?customer=juniper-ridge-veterinary&limit=20&offset=0");
   });
 
   it("is read only for its tab, and says when it could not be", async () => {
     await open("/customers/harbor-pine-dental");
     expect(asked(fetchMock)).not.toContain(CREDIT);
+    expect(asked(fetchMock)).not.toContain(NOTES);
     wrapper!.unmount();
     wrapper = null;
     await open("/customers/harbor-pine-dental/credit", admin, {
       [CREDIT]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
+    expect(wrapper!.find(".card h2").exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/customers/harbor-pine-dental/credit", admin, {
+      [CREDIT]: none,
+      [NOTES]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    expect(wrapper!.findAll(".alert-danger").map((a) => a.text())).toEqual(["Something went wrong."]);
     expect(wrapper!.find(".card h2").exists()).toBe(false);
   });
 });

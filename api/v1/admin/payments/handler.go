@@ -497,8 +497,9 @@ type creditRequest struct {
 }
 
 // creditResponse is a customer's account credit: how much, in minor units of
-// the currency they are billed in, and the payments it is held on, the first
-// received first, which is the order it is spent in.
+// the currency they are billed in, and where it is held: the payments it was
+// left over from and the credit notes that gave it, the oldest first, which is
+// the order it is spent in.
 type creditResponse struct {
 	Amount   int64                `json:"amount"`
 	Currency string               `json:"currency"`
@@ -506,17 +507,29 @@ type creditResponse struct {
 }
 
 // creditFromResponse is a payment that holds account credit: its number, the
-// day it was received, and how much of the credit it holds.
+// day it was received, and how much of the credit it holds; or, when
+// CreditNote, a credit note that does: its number, the day it was issued,
+// why it was given (Reason), and how much it holds.
 type creditFromResponse struct {
 	Number     string `json:"number"`
 	ReceivedOn string `json:"received_on"`
+	CreditNote bool   `json:"credit_note"`
+	IssuedOn   string `json:"issued_on"`
+	Reason     string `json:"reason"`
 	Amount     int64  `json:"amount"`
 }
 
 func newCreditResponse(c *paysvc.Credit) creditResponse {
-	out := creditResponse{Amount: c.Amount, Currency: c.Currency, From: make([]creditFromResponse, 0, len(c.On))}
-	for _, p := range c.On {
-		out.From = append(out.From, creditFromResponse{Number: p.Number, ReceivedOn: p.ReceivedOn, Amount: p.Credit()})
+	held := c.Held()
+	out := creditResponse{Amount: c.Amount, Currency: c.Currency, From: make([]creditFromResponse, 0, len(held))}
+	for _, h := range held {
+		from := creditFromResponse{Number: h.Number(), Amount: h.Amount()}
+		if n := h.Note; n != nil {
+			from.CreditNote, from.IssuedOn, from.Reason = true, n.IssuedOn, n.Reason
+		} else {
+			from.ReceivedOn = h.Payment.ReceivedOn
+		}
+		out.From = append(out.From, from)
 	}
 	return out
 }

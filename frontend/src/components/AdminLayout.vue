@@ -84,7 +84,7 @@ function newKey(event: KeyboardEvent): void {
   if (!button || button.getAttribute("aria-expanded") !== "true" || event.altKey || event.ctrlKey || event.metaKey) {
     return;
   }
-  const made = makes.value.find((m) => m.key.toLowerCase() === event.key.toLowerCase());
+  const made = makes.value.find((m) => m.key?.toLowerCase() === event.key.toLowerCase());
   if (made) {
     event.preventDefault();
     Dropdown.getOrCreateInstance(button).hide();
@@ -215,13 +215,13 @@ function signOut(): void {
             <li>
               <h6 class="dropdown-header">{{ t("admin.create") }}</h6>
             </li>
-            <template v-for="(made, i) in makes" :key="made.key">
+            <template v-for="(made, i) in makes" :key="made.id">
               <li v-if="made.apart && i > 0"><hr class="dropdown-divider" /></li>
               <li>
                 <RouterLink class="dropdown-item d-flex align-items-center gap-2" :to="made.to">
                   <i class="bi" :class="`bi-${made.icon}`" aria-hidden="true"></i
                   ><span class="flex-grow-1">{{ t(`admin.makes.${made.id}`) }}</span
-                  ><span class="bc-kbd" aria-hidden="true">{{ made.key }}</span>
+                  ><span v-if="made.key" class="bc-kbd" aria-hidden="true">{{ made.key }}</span>
                 </RouterLink>
               </li>
             </template>

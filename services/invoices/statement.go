@@ -32,9 +32,10 @@ import (
 // Statement is the account of the customer whose address name is slug, from
 // the day from to today, where the business is, drawn as its PDF: what they
 // owed when it began, each invoice sent to them since, by the day it was
-// issued, each payment from them, by the day it came in, and each refund, by
-// the day it went back, and what is still open. A void invoice owes nothing
-// and is left out, and one issued after today is not on the account yet.
+// issued, each payment from them, by the day it came in, each refund, by the
+// day it went back, and each credit note, by the day it was issued, and what
+// is still open. A void invoice owes nothing and is left out, and one issued
+// after today is not on the account yet.
 // Without a day to start, it starts at the beginning of last month, as the
 // drawing's statement does; it can start no later than today.
 //
@@ -149,9 +150,20 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 			Day: r.RefundedOn, Number: r.Number, Amount: r.Amount, Refund: true,
 		})
 	}
-	// By day, and on one day each invoice before the payments, as the
-	// balance rises before it falls, and money given back after them, as it
-	// went back after it came in.
+	credits, err := s.creditNoteLines(ctx, c, today)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range credits {
+		if l.Day < from {
+			st.Opening += l.Amount
+			continue
+		}
+		st.Lines = append(st.Lines, l)
+	}
+	// By day, and on one day the invoices and their late fees before the
+	// payments, as the balance rises before it falls, a credit note's credit
+	// after them, and money given back last, as it went back after it came in.
 	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(rank(a), rank(b)))
 	})
@@ -195,17 +207,39 @@ var paidIn = []string{
 }
 
 // rank is where a line goes among a day's: the invoices, then the late fees,
-// then the payments, then the refunds.
+// then the payments, then the credit notes, then the refunds.
 func rank(l documents.StatementLine) int {
 	switch {
 	case l.Fee:
 		return 1
 	case l.Payment:
 		return 2
-	case l.Refund:
+	case l.CreditNote:
 		return 3
+	case l.Refund:
+		return 4
 	}
 	return 0
+}
+
+// creditNoteLines are customer c's credit notes as a statement lists them, by
+// the day each was issued, up to today: each lowers what they owe by all it
+// credits, on that day, as a payment lowers it by all it brought, whatever
+// invoices its credit went to since, so that what credit is left over shows
+// as the balance below nothing.
+func (s *Service) creditNoteLines(ctx context.Context, c models.Customer, today string) ([]documents.StatementLine, error) {
+	var notes []models.CreditNote
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND issued_on <= ?", c.ID, today).
+		Order("issued_on, id").Find(&notes).Error; err != nil {
+		return nil, fmt.Errorf("read the customer's credit notes: %w", err)
+	}
+	out := make([]documents.StatementLine, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, documents.StatementLine{
+			Day: n.IssuedOn, Number: n.Number, Title: n.Reason, Amount: -n.Total, CreditNote: true,
+		})
+	}
+	return out, nil
 }
 
 // titleOf is what a statement says an invoice was for: its title, or, for

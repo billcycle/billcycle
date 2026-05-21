@@ -78,7 +78,8 @@ type nextFeeResponse struct {
 // payment, that paid this much, on AppliedOn (YYYY-MM-DD, "" for any other),
 // rather than the payment as it came in: the page names it as credit, as
 // the payment's receipt is of what it paid as it came, and does not name
-// this invoice.
+// this invoice. A credit note's credit is credit too, under the credit
+// note's number, with no receipt.
 //
 // Fee is the card fee charged on top, for a payment that paid this invoice
 // alone, with its terms: a percent, to two places, and a fixed amount in
@@ -122,7 +123,7 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 	}
 	for _, x := range p.Payments {
 		paid := paidResponse{
-			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
+			Number: x.Number(), Receipt: receiptOf(x), ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
 			Amount: x.Amount, Credit: x.Credit, AppliedOn: x.AppliedOn, Autopay: x.Payment.Autopay && !x.Credit,
 			ReceiptTo: append([]string{}, p.ReceiptTo[x.Payment.ID]...),
@@ -184,6 +185,15 @@ func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
 		out.Paid = append(out.Paid, row)
 	}
 	return out
+}
+
+// receiptOf is the number of the receipt of the payment x is, "" for a credit
+// note's credit, which has none.
+func receiptOf(x invsvc.PaidBy) string {
+	if x.CreditNote != nil {
+		return ""
+	}
+	return x.Payment.Receipt()
 }
 
 // runOn is the day of the run that made inv, "" for one made by hand.

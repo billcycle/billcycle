@@ -1,0 +1,13 @@
+{{define "subject"}}Credit note {{.Params.number}}{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">A credit of {{.Params.amount}} for you.</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">We have issued credit note {{.Params.number}} to {{.Params.customer}}. It is attached to this email.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
+{{template "facts" (facts "Credit note" .Params.number "Date" .Params.issued "Reason" .Params.reason)}}
+<p style="margin:16px 0 0 0;">{{if and .Params.applied .Params.kept}}Some of it has been applied to {{range $i, $n := .Params.applied}}{{if $i}}, {{end}}{{$n}}{{end}}, and the {{.Params.kept}} left stays on your account and comes off your next invoice on its own{{with .Params.next}}, on {{.}}{{end}}.{{else if .Params.applied}}It has been applied to {{range $i, $n := .Params.applied}}{{if $i}}, {{end}}{{$n}}{{end}}{{if .Params.paid}}, which is now paid in full{{else if .Params.owes}}, which now owes {{.Params.owes}}{{end}}.{{else}}It stays on your account and comes off your next invoice on its own{{with .Params.next}}, on {{.}}{{end}}.{{end}}</p>
+<p style="margin:16px 0 0 0;">If you have a question for us, reply to this email.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{with index .Params "attached"}}<p style="margin:16px 0 0 0;font-size:13px;line-height:1.5;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16" style="vertical-align:-2px;" aria-hidden="true"><path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0z"/></svg> <a href="#" data-attachment style="color:#2f5bff;text-decoration:none;">{{.name}}</a> · PDF, {{.pages}} {{if eq .pages 1}}page{{else}}pages{{end}}</p>
+{{end}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, which {{or .Business.Name "BillCycle"}} credited, at {{.Host}}.{{end}}

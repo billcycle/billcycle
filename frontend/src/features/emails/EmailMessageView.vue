@@ -14,6 +14,7 @@ import {
   type ComingMessage,
   type Message,
 } from "@/features/emails/api";
+import { creditNotePDF } from "@/features/credit-notes/api";
 import { invoicePDF } from "@/features/invoices/api";
 import MailFrame from "@/components/MailFrame.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -26,8 +27,8 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 // that the page scrolls rather than the frame.
 //
 // The frame (MailFrame) takes out the links in it, as what opened anything was never kept, and the head says why the
-// button leads nowhere (hidden), with the invoice the email carried for whoever came for it. An email that carried its
-// invoice's PDF ends with the file, which the frame points at the invoice's PDF.
+// button leads nowhere (hidden), with the invoice or credit note the email carried for whoever came for it. An email
+// that carried its invoice's or credit note's PDF ends with the file, which the frame points at that PDF.
 //
 // A reminder, a scheduled invoice or a subscription's run Coming up lists opens here too, as it will be sent, with
 // today's figures: dated when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is
@@ -81,14 +82,20 @@ const said = computed(() => {
   };
 });
 
-// Where the head leads: to the invoice the email is about, to the draft a scheduled invoice sends, or to the
-// subscription whose run it is.
+// Where the head leads: to the invoice or credit note the email is about, to the draft a scheduled invoice sends, or to
+// the subscription whose run it is.
 const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
   const v = m.value;
   if (v?.invoice) {
     return {
       to: { name: "admin-invoice", params: { number: v.invoice.number } },
       label: t("emails.message.openInvoice", { number: v.invoice.number }),
+    };
+  }
+  if (v && "credit_note" in v && v.credit_note) {
+    return {
+      to: { name: "admin-credit-note", params: { number: v.credit_note.number } },
+      label: t("emails.message.openInvoice", { number: v.credit_note.number }),
     };
   }
   if (v && "draft" in v && v.draft && session.can("documents.write")) {
@@ -104,6 +111,15 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
     };
   }
   return null;
+});
+
+// The PDF an email carried, which ends it: its invoice's, or its credit note's.
+const attachment = computed((): string | undefined => {
+  const v = m.value;
+  if (v?.invoice) {
+    return invoicePDF(v.invoice.number);
+  }
+  return v && "credit_note" in v && v.credit_note ? creditNotePDF(v.credit_note.number) : undefined;
 });
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
@@ -138,11 +154,7 @@ const address = (name: string, email: string): string => (name ? `${name} <${ema
             </dd>
           </template>
         </dl>
-        <MailFrame
-          :html="m.html"
-          :title="m.subject"
-          :attachment="m.invoice ? invoicePDF(m.invoice.number) : undefined"
-        />
+        <MailFrame :html="m.html" :title="m.subject" :attachment="attachment" />
       </template>
     </div>
   </main>

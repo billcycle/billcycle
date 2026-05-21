@@ -257,6 +257,19 @@ func newInvoiceResponse(a mail.About) *invoiceResponse {
 	return &invoiceResponse{Number: a.InvoiceNumber, Status: a.InvoiceStatus}
 }
 
+// creditNoteResponse is the credit note an email carried, by its number, for
+// the record to lead to.
+type creditNoteResponse struct {
+	Number string `json:"number"`
+}
+
+func newCreditNoteResponse(a mail.About) *creditNoteResponse {
+	if a.CreditNoteNumber == "" {
+		return nil
+	}
+	return &creditNoteResponse{Number: a.CreditNoteNumber}
+}
+
 // emailsResponse is a page of the emails asked for, with how many there are
 // on each of Emails' tabs, whatever the filters, and whether the outbox is
 // held for want of a mail server, which its tab says.
@@ -291,6 +304,8 @@ type emailDetailResponse struct {
 	Tries     []tryResponse `json:"tries"`
 	// Invoice is the invoice it carried; null when it carried none.
 	Invoice *invoiceResponse `json:"invoice"`
+	// CreditNote is the credit note it carried; null when it carried none.
+	CreditNote *creditNoteResponse `json:"credit_note"`
 	// FromName and FromAddress are who it was from when it was last tried;
 	// "" until it was.
 	FromName    string `json:"from_name"`
@@ -311,8 +326,9 @@ type emailDetailResponse struct {
 func newEmailDetailResponse(r *mail.Record) emailDetailResponse {
 	out := emailDetailResponse{
 		emailResponse: newEmailResponse(&r.Listed), MessageID: r.MessageID, Tries: make([]tryResponse, 0, len(r.Tries)),
-		Invoice: newInvoiceResponse(r.About), FromName: r.FromName, FromAddress: r.FromAddress,
-		HandledAt: r.HandledAt, HandledBy: r.HandledBy, ResentAs: r.ResentAs, Kept: r.Kept != nil, Billing: r.Billing,
+		Invoice: newInvoiceResponse(r.About), CreditNote: newCreditNoteResponse(r.About), FromName: r.FromName,
+		FromAddress: r.FromAddress, HandledAt: r.HandledAt, HandledBy: r.HandledBy, ResentAs: r.ResentAs,
+		Kept: r.Kept != nil, Billing: r.Billing,
 	}
 	for _, t := range r.Tries {
 		out.Tries = append(out.Tries, tryResponse{At: t.AttemptedAt, Result: t.Result, Reply: t.Reply})
@@ -395,8 +411,10 @@ type messageResponse struct {
 	SentAt      *time.Time       `json:"sent_at"`
 	CreatedAt   time.Time        `json:"created_at"`
 	Invoice     *invoiceResponse `json:"invoice"`
-	Hidden      bool             `json:"hidden"`
-	HTML        string           `json:"html"`
+	// CreditNote is the credit note it carried; null when it carried none.
+	CreditNote *creditNoteResponse `json:"credit_note"`
+	Hidden     bool                `json:"hidden"`
+	HTML       string              `json:"html"`
 }
 
 // resendRequest is the Resend window: the address to send to, and whether

@@ -54,6 +54,8 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     setting("invoice_digits", 4, { choices: ["3", "4", "5", "6"] }),
     setting("payment_format", "PAY-{year}-{number}"),
     setting("payment_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("credit_note_format", "CN-{year}-{number}"),
+    setting("credit_note_digits", 4, { choices: ["3", "4", "5", "6"] }),
     setting("restart_each_year", true),
     setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
     setting("invoice_note", ""),
@@ -84,7 +86,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
 }
 
 // count is the invoices' count as the server sends it: 435 numbered this year, the next the 436th. The payments' has
-// 52 recorded this year, the next the 53rd.
+// 52 recorded this year, the next the 53rd, and the credit notes' 7 issued, the next the 8th.
 const count = (more: Partial<Count> = {}): Count => ({
   kind: "invoice",
   year: 2026,
@@ -97,11 +99,12 @@ const count = (more: Partial<Count> = {}): Count => ({
 });
 
 const paymentCount = count({ kind: "payment", next: 53, issued: 52 });
+const creditNoteCount = count({ kind: "credit_note", next: 8, issued: 7 });
 
 const SAVE = "PATCH /admin/settings/invoicing";
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
-  "GET /admin/counters": { items: [count(), paymentCount] },
+  "GET /admin/counters": { items: [count(), creditNoteCount, paymentCount] },
   ...more,
 });
 // saved answers a save with the settings as they then stand.
@@ -209,7 +212,20 @@ describe("Settings › Invoices & quotes", () => {
     expect(number.get(".small.mt-2").text()).toBe("Next: INV-2026-0436");
     expect(number.get(".small.mt-2 b").classes()).toContain("font-monospace");
     expect(source(w, "Invoice numbers")).toBe("Default: INV-{year}-{number}, 4 digits");
-    // The payment number's row is under the invoice number's, as its form and digits with the next under them.
+    // The credit note number's row and the payment number's are under the invoice number's, in the drawing's order,
+    // each as its form and digits with the next under them.
+    expect(
+      section(w, "Numbers")
+        .findAll(".bc-set h3")
+        .map((h) => h.text())
+        .slice(0, 3),
+    ).toEqual(["Invoice numbers", "Credit note numbers", "Payment numbers"]);
+    const creditNote = row(w, "Credit note numbers");
+    expect(creditNote.get<HTMLInputElement>("input").element.value).toBe("CN-{year}-{number}");
+    expect(creditNote.get("input").attributes("aria-label")).toBe("Credit note numbers, form");
+    expect(creditNote.get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(creditNote.get(".small.mt-2").text()).toBe("Next: CN-2026-0008");
+    expect(source(w, "Credit note numbers")).toBe("Default: CN-{year}-{number}, 4 digits");
     const payment = row(w, "Payment numbers");
     expect(payment.get<HTMLInputElement>("input").element.value).toBe("PAY-{year}-{number}");
     expect(payment.get("input").attributes("aria-label")).toBe("Payment numbers, form");
@@ -347,6 +363,70 @@ describe("Settings › Invoices & quotes", () => {
     expect(row(w, "Payment numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
     expect(row(w, "Invoice numbers").get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
     expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("writes the next credit note number as its form is typed, and saves its form and digits as one change of their own", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ credit_note_format: "CR-{year}-{number}", credit_note_digits: 3 }),
+    });
+    const creditNote = row(w, "Credit note numbers");
+    await creditNote.get("input").setValue("CR-{year}-{number}");
+    await creditNote.get("select").setValue("3");
+    expect(creditNote.get(".small.mt-2").text()).toBe("Next: CR-2026-008");
+    expect(note(w).text()).toBe(
+      "Credit notes already issued keep their numbers. The new form starts with the next one, CR-2026-008.",
+    );
+    expect(source(w, "Credit note numbers")).toBe("Not saved yet · was CN-{year}-{number}, 4 digits");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+    // The payment number is a row of its own, so changing it too is a second change.
+    await row(w, "Payment numbers").get("input").setValue("P-{year}-{number}");
+    expect(bar(w)).toBe("2 unsaved changes · numbers already sent stay as they are");
+    await row(w, "Payment numbers").get("input").setValue("PAY-{year}-{number}");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ credit_note_format: "CR-{year}-{number}", credit_note_digits: 3 });
+    expect(source(w, "Credit note numbers")).toBe(
+      "Changed by Sam Ortiz, Dec 8 · default CN-{year}-{number}, 4 digits Reset",
+    );
+    expect(note(w).exists()).toBe(false);
+
+    // Reset puts both of the credit note number's defaults back, and leaves the others alone.
+    await row(w, "Credit note numbers").get(".src button").trigger("click");
+    expect(row(w, "Credit note numbers").get<HTMLInputElement>("input").element.value).toBe("CN-{year}-{number}");
+    expect(row(w, "Credit note numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(row(w, "Payment numbers").get<HTMLInputElement>("input").element.value).toBe("PAY-{year}-{number}");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("says a new credit note form starts with the next one without naming it while the count is unknown", async () => {
+    const w = await open({ "GET /admin/counters": { items: [count(), paymentCount] } });
+    const creditNote = row(w, "Credit note numbers");
+    expect(creditNote.find(".small.mt-2").exists()).toBe(false);
+    await creditNote.get("input").setValue("CR-{year}-{number}");
+    expect(note(w).text()).toBe(
+      "Credit notes already issued keep their numbers. The new form starts with the next one.",
+    );
+  });
+
+  it("marks the credit note number's row when a refusal names its form or its digits", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "The credit note number must have {number} in it, once.",
+            code: "validation_failed",
+            details: { setting: "credit_note_format" },
+          },
+          422,
+        ),
+    });
+    await row(w, "Credit note numbers").get("input").setValue("CN-{year}");
+    await save(w);
+    expect(row(w, "Credit note numbers").get(".invalid-feedback").text()).toBe(
+      "The credit note number must have {number} in it, once.",
+    );
+    expect(row(w, "Credit note numbers").get("input").classes()).toContain("is-invalid");
+    expect(row(w, "Payment numbers").find(".invalid-feedback").exists()).toBe(false);
   });
 
   it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {

@@ -62,6 +62,7 @@
     "payment": "Payment, thank you",
     "refund": "Refund of {number}",
     "lateFee": "Late fee on {number}",
+    "creditNote": "Credit note {number}",
     "openingOn": "Opening balance, {date}",
     "invoicesAndFees": "Invoices and fees",
     "paymentsTotal": "Payments",
@@ -131,7 +132,9 @@
     "due": "Due",
     "overdue": "Overdue",
     "paid": "Paid",
-    "void": "Void"
+    "void": "Void",
+    "open": "Open",
+    "applied": "Applied"
   },
   "methods": {
     "check": "Check",
@@ -495,5 +498,28 @@
     "ZA": "South Africa",
     "ZM": "Zambia",
     "ZW": "Zimbabwe"
+  },
+  "creditNote": {
+    "word": "Credit note",
+    "number": "Credit note",
+    "date": "Date",
+    "to": "Credit to",
+    "reason": "Reason",
+    "description": "Description",
+    "amount": "Amount",
+    "kept": "Kept as credit on your account",
+    "appliedTo": "Applied to {numbers}",
+    "credit": "Credit",
+    "used": "Used so far",
+    "appliedOn": "Applied to {number}, {date}",
+    "left": "Credit left",
+    "using": "Using the credit",
+    "keptOn": "It stays on your account and comes off your next invoice on its own, on {date}.",
+    "keptNext": "It stays on your account and comes off your next invoice on its own.",
+    "leftOn": "The {amount} left stays on your account and comes off your next invoice on its own, on {date}.",
+    "leftNext": "The {amount} left stays on your account and comes off your next invoice on its own.",
+    "applied": "It was applied to {parts}.",
+    "appliedPart": "{number} on {date}",
+    "and": "{first} and {last}"
   }
 }

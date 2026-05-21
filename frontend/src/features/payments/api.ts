@@ -557,12 +557,23 @@ export function charge(charging: Charging): Promise<Charged> {
 }
 
 // Credit is a customer's account credit (creditResponse): how much, in minor units of the currency they are billed in,
-// and the payments it is held on, the first received first, which is the order it is spent in, each with the day it
-// came and how much of the credit it holds.
+// and what it is held on, the oldest first, which is the order it is spent in: a payment, by its number, with the day
+// it came, or a credit note (credit_note), by its number, with the day it was issued and why; each with how much of the
+// credit it holds.
 export interface Credit {
   amount: number;
   currency: string;
-  from: { number: string; received_on: string; amount: number }[];
+  from: CreditFrom[];
+}
+
+// CreditFrom is one of the payments or credit notes that hold a customer's account credit (creditFromResponse).
+export interface CreditFrom {
+  number: string;
+  received_on: string;
+  credit_note: boolean;
+  issued_on: string;
+  reason: string;
+  amount: number;
 }
 
 // getCredit reads the account credit of the customer whose slug is given.

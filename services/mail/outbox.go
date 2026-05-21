@@ -229,6 +229,17 @@ const (
 	TemplateLateFee = "late_fee"
 )
 
+// TemplateCreditNote carries a credit note to its customer, its PDF attached:
+// params customer, first, number, issued (the day it is dated), reason,
+// amount (what it credits), applied (the numbers of the invoices its credit
+// went to, each once, which may be none), owes (what the invoice it was
+// applied to as it was issued owes now, "" otherwise) and paid (whether that
+// leaves the invoice paid), kept (what of it is left on the customer's
+// account, "" when none), and next (the day their next invoice is to be made,
+// which what is left comes off, "" when none is coming). Every one is given,
+// empty when it says nothing.
+const TemplateCreditNote = "credit_note"
+
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayStopped,
@@ -237,7 +248,7 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
-	TemplateLateFee,
+	TemplateLateFee, TemplateCreditNote,
 }
 
 // secretParams are each template's params that open something, which are
