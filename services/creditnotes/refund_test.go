@@ -341,6 +341,35 @@ func TestHistoryTellsTheProviderConfirmedTheRefund(t *testing.T) {
 	}
 }
 
+// The trail tells of a refund at the moment it was given, however long the
+// credit note took to change after it, so that the payment provider's word on
+// the refund, which comes while it is given, follows it in the history.
+func TestTheTrailTellsOfARefundAsItWasGiven(t *testing.T) {
+	w := newWorld(t)
+	willow := w.customer(t, "Willow Creek Vineyard")
+	w.invoice(t, willow, "INV-2026-0401", 50000, 0)
+	w.paid(t, willow, "INV-2026-0401", "2026-12-01", 50000)
+	n := w.issue(t, creditnotes.Input{Customer: willow.Slug, Reason: "Wine club page late", Amount: 21000})
+	// The credit notes' clock moves on a second each time it is read, as time
+	// passes while the credit note changes.
+	ticking := creditnotes.New(w.db, w.rules, creditnotes.Needs{Taxes: w.taxes, Credit: w.pays},
+		creditnotes.Options{Now: func() time.Time {
+			w.clock = w.clock.Add(time.Second)
+			return w.clock
+		}}, testsupport.Logger())
+	o, err := ticking.Refund(t.Context(), sam, n.Note.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry models.Activity
+	if err := w.db.Where("action = ?", creditnotes.ActionRefunded).Take(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(o.Refunds) != 1 || !entry.OccurredAt.Equal(o.Refunds[0].At) {
+		t.Errorf("the trail tells of the refund at %v, want %v, as it was given", entry.OccurredAt, o.Refunds)
+	}
+}
+
 // A refund the database fails to give, or to read back, is refused as the
 // server's fault, leaving nothing written; and so is a credit note's page, the
 // list, the figures or New credit note when what they read of refunds fails.

@@ -84,13 +84,17 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string) (*O
 // (payments.RefundNote), what is left of n then, which is refunded once
 // nothing is, and the trail's entry, which says how much went back, through
 // which payment, and how it was paid.
+//
+// Both are dated the moment the refund was given, not a moment after it: the
+// payment provider's word that the money went back comes while it is given,
+// and the history must tell of the refund before that word, not after.
 func (s *Service) refund(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, n *models.CreditNote,
 	back *payments.NoteBack, amount int64) error {
-	_, p, err := s.needs.Credit.RefundNote(ctx, tx, by, *n, back.Payment.Number, amount)
+	r, p, err := s.needs.Credit.RefundNote(ctx, tx, by, *n, back.Payment.Number, amount)
 	if err != nil {
 		return err
 	}
-	now := s.now()
+	now := r.CreatedAt
 	n.Unused, n.UpdatedAt = n.Unused-amount, now
 	if n.Unused == 0 {
 		n.Status = models.CreditNoteRefunded
