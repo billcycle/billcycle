@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Credit notes for the tests, as the API sends them: the drawing's Summit Peak HOA, whose credit note is kept as
-// credit, and Brightwater Orthodontics, whose was applied in full to the next invoice sent.
+// credit, Brightwater Orthodontics, whose was applied in full to the next invoice sent, and Willow Creek Vineyard, whose
+// was refunded to the card they paid with.
 
 import type {
   CreditNote,
@@ -9,6 +10,7 @@ import type {
   Holding,
   InvoiceChoice,
   Listed,
+  Paid,
   Worked,
 } from "@/features/credit-notes/api";
 import type { Tax } from "@/features/invoices/api";
@@ -27,6 +29,14 @@ export const brightwater: Customer = {
   contact: "Dr. Kim Tran",
   email: "office@brightwaterortho.example",
   send_to: ["office@brightwaterortho.example"],
+};
+
+export const willow: Customer = {
+  slug: "willow-creek-vineyard",
+  name: "Willow Creek Vineyard",
+  contact: "Anna Bauer",
+  email: "anna@willowcreekwine.example",
+  send_to: ["anna@willowcreekwine.example"],
 };
 
 export const oldMill: Customer = {
@@ -49,6 +59,9 @@ export const kept: Listed = {
   unused: 15_000,
   customer: summit,
   applied: [],
+  refunds: [],
+  voided_on: "",
+  taken_back: 0,
 };
 
 // used is CN-2026-0001, all $221.00 of it applied to INV-2026-0068 as that invoice was sent.
@@ -65,6 +78,50 @@ export const used: Listed = {
   applied: [
     { invoice: "INV-2026-0068", on: "2026-03-01", at: "2026-03-01T11:00:00Z", amount: 22_100, by: "", how: "sent" },
   ],
+  refunds: [],
+  voided_on: "",
+  taken_back: 0,
+};
+
+// mastercard is Willow Creek Vineyard's payment by Mastercard ••8812, which their credit note went back through.
+export const mastercard: Paid = {
+  number: "PAY-2026-0301",
+  method: "card",
+  reference: "",
+  card: "mastercard",
+  bank: "",
+  last4: "8812",
+  online: true,
+  received_on: "2026-10-02",
+};
+
+// check is Summit Peak HOA's check 3134, recorded by hand, which their credit note can go back through.
+export const check: Paid = {
+  number: "PAY-2026-0412",
+  method: "check",
+  reference: "3134",
+  card: "",
+  bank: "",
+  last4: "",
+  online: false,
+  received_on: "2026-11-20",
+};
+
+// refunded is CN-2026-0006, all $210.00 of it refunded to Willow Creek Vineyard's Mastercard on November 27, as drawn.
+export const refunded: Listed = {
+  number: "CN-2026-0006",
+  status: "refunded",
+  reason: "Wine club page late for the fall release",
+  issued_on: "2026-10-12",
+  currency: "USD",
+  amount: 21_000,
+  total: 21_000,
+  unused: 0,
+  customer: willow,
+  applied: [],
+  refunds: [{ amount: 21_000, on: "2026-11-27", at: "2026-11-27T17:41:00Z", by: "Sam Ortiz", payment: mastercard }],
+  voided_on: "",
+  taken_back: 0,
 };
 
 export function noteList(items: Listed[], over: Partial<CreditNoteList> = {}): CreditNoteList {
@@ -76,6 +133,7 @@ export function noteList(items: Listed[], over: Partial<CreditNoteList> = {}): C
     figures: {
       issued: { count: 7, amounts: [{ currency: "USD", amount: 167_100 }] },
       applied: { count: 5, amounts: [{ currency: "USD", amount: 131_100 }] },
+      refunded: { count: 1, amounts: [{ currency: "USD", amount: 21_000 }] },
       held: { count: 1, amounts: [{ currency: "USD", amount: 15_000 }] },
     },
     today: "2026-12-08",
@@ -103,8 +161,11 @@ export function creditNote(over: Partial<CreditNote> = {}): CreditNote {
     invoice: "",
     issued_by: "Sam Ortiz",
     issued_at: "2026-12-02T19:29:00Z",
+    voided_by: "",
+    voided_at: null,
     next: { on: "2027-01-01", amount: 12_000 },
     use_on: "INV-2026-0432",
+    back: null,
     history: [
       {
         occurred_at: "2026-12-02T19:30:00Z",
@@ -189,6 +250,7 @@ export function worked(over: Partial<Worked> = {}): Worked {
     limit: 0,
     owes: 0,
     after: 0,
+    back: null,
     ...over,
   };
 }

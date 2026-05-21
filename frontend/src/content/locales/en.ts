@@ -4166,13 +4166,15 @@ export const en = {
     // The figures over the list, each with how many it counts under it.
     issued: "Issued this year",
     applied: "Applied to invoices",
+    refunded: "Refunded",
     held: "Held as credit",
     // With no credit note yet, and nobody holding credit.
     none: "No credit notes yet",
     noneMore:
-      "A credit note gives money back against an invoice: applied to an invoice, or kept as credit for the next one.",
+      "A credit note gives money back against an invoice: applied to an invoice, refunded to the card, or kept as credit for the next one.",
     // The list's columns. Where a credit note's credit went: kept, applied to an invoice on a day, or to several, with
-    // what is left of one partly applied.
+    // what is left of one partly applied; refunded, to the card or bank account paid online ("Refunded to Mastercard
+    // ••8812"), or by hand, on a day; or voided, on a day.
     number: "Credit note",
     customer: "Customer",
     issuedOn: "Issued",
@@ -4182,12 +4184,17 @@ export const en = {
     statuses: {
       open: "Open",
       applied: "Applied",
+      refunded: "Refunded",
+      void: "Void",
     },
     kept: "Kept as account credit",
     keptSub: "Comes off their next invoice",
     appliedTo: "Applied to {invoice}",
     appliedToMany: "Applied to {n} invoices",
     left: "{amount} still kept as credit",
+    refundedTo: "Refunded to {to}",
+    refundedByHand: "Refunded by hand",
+    voided: "Voided",
     // Account credit: each customer holding credit, a row for each credit note with credit left and one for what their
     // payments left over; their next invoice, which it comes off on its own ("Jan 1, 2027, $120.00"); and Apply, to the
     // open invoice it can go to now, which a phone shortens to Apply.
@@ -4237,6 +4244,15 @@ export const en = {
       applyNowHelp: "The balance goes from {from} to {to}.",
       applyNoInvoice: "Apply it to an invoice now",
       applyNoInvoiceHelp: "Choose the invoice it is for to apply it now.",
+      // Refund it goes back through the payment that paid the invoice it is for, or else the customer's latest, which
+      // the help names with how it was paid: "Through PAY-2026-0301, paid Oct 2 by Mastercard ••8812." Nothing paid,
+      // it cannot be chosen.
+      refund: "Refund it",
+      refundHelp: "Through {payment}, paid {day} by {how}.",
+      refundNothingOn: "Nothing has been paid on {number} to refund.",
+      refundNothing: "{customer} has paid nothing to refund.",
+      // The most a refund may come to, with its tax: what the payment it goes back through paid.
+      upToRefund: "Up to {amount}, what {number} can give back",
       keep: "Keep it as account credit",
       keepHelp: "It comes off their next invoice on its own.",
       email: "Email the credit note to {to}",
@@ -4248,7 +4264,10 @@ export const en = {
       owesNow: "{number} owes now",
       owesAfter: "Owes after",
       keptAsCredit: "Kept as credit",
-      gaps: "Credit notes count up with no gaps, and one issued is never deleted.",
+      // Where a credit note refunded as it is issued goes: "Refunded to Mastercard ••8812", or by hand.
+      refundedTo: "Refunded to {to}",
+      refundedByHand: "Refunded by hand",
+      gaps: "Credit notes count up with no gaps; one issued by mistake is voided, never deleted.",
       issued: "Credit note {number} issued.",
     },
     // A credit note's page.
@@ -4272,6 +4291,15 @@ export const en = {
       appliedIssued: "{head} to {invoice} as it was issued.",
       appliedOn: "{head} to {invoice} on {day}.",
       appliedMany: "{head} to {invoices}, the last of them on {day}.",
+      // Over one refunded: where the last of it went, and when, as drawn: "Refunded to Mastercard ••8812 on November 27,
+      // 2026. Nothing is left to use."; or by hand.
+      refundedHead: "Refunded",
+      refundedTo: "{head} to {to} on {day}. Nothing is left to use.",
+      refundedByHand: "{head} by hand on {day}. Nothing is left to use.",
+      // Over a void one: who voided it, when, and what that took back.
+      voidHead: "Void.",
+      voidAlert:
+        "{head} {who} voided it on {day}, taking back the {amount} left of it. The number {number} stays used.",
       // The credit note as the customer gets it, and what of it was used.
       document: "The credit note",
       creditTo: "Credit to",
@@ -4280,13 +4308,22 @@ export const en = {
       reason: "Reason",
       credit: "Credit",
       appliedLine: "Applied to {invoice}, {day}",
+      refundedLine: "Refunded to {to}, {day}",
+      refundedLineByHand: "Refunded by hand, {day}",
+      voidedLine: "Voided, {day}",
       leftToUse: "Left to use",
-      // The card beside it: what is left, or that it was all used.
+      // The card beside it: what is left, that it was all used, what of it went back, or what voiding took back, with
+      // Apply, Refund it and Void while any is left.
       creditLeft: "Credit left",
       used: "Used",
+      refunded: "Refunded",
+      takenBack: "Taken back",
       ofKept: "of {total}, kept for {customer}",
       all: "all {total}",
+      of: "of {total}",
       download: "Download PDF",
+      refundIt: "Refund it",
+      void: "Void",
       // What happened to it, the latest first.
       history: "History",
       issuedKept: "{who} issued it, {amount} kept as credit",
@@ -4299,6 +4336,36 @@ export const en = {
       appliedBy: "{who} applied {amount} to {invoice}",
       appliedByCustomer: "{who} applied {amount} to {invoice} in the portal",
       appliedSome: "{amount} applied to {invoice}",
+      // Refunded, as drawn: "Sam Ortiz refunded it to Mastercard ••8812", naming how much only when it was not all of
+      // it, and the payment provider's word that the money went back: "Stripe confirmed the refund: charge.refunded".
+      refundedItTo: "{who} refunded it to {to}",
+      refundedItByHand: "{who} refunded it by hand",
+      refundedPartTo: "{who} refunded {amount} of it to {to}",
+      refundedPartByHand: "{who} refunded {amount} of it by hand",
+      confirmed: "{provider} confirmed the refund: {type}",
+      voided: "{who} voided it",
+      // An invoice voided gives the credit note its share back, which a void one takes back too.
+      givenBack: "{who} voided {invoice}, which gave {amount} back to it",
+      givenBackVoid: "{who} voided {invoice}, and the {amount} it gave back was taken back too",
+    },
+    // Refund it, in a window over the page: how much goes back, through which payment, and how the money gets there.
+    refunding: {
+      title: "Refund {number}?",
+      body: "{amount} goes back through {payment}, paid {day} by {how}.",
+      // What the payment has no room for stays the customer's.
+      rest: "The {amount} left stays as account credit.",
+      cancel: "Cancel",
+      refund: "Refund {amount}",
+      done: "{amount} of {number} refunded.",
+    },
+    // Void, in a window over the page, its number typed to be sure, as an invoice's is.
+    voiding: {
+      title: "Void {number}?",
+      body: "The {amount} left stops being account credit, and what invoices took of it stays with them. The number stays used, so the year’s numbers keep no gaps. This cannot be undone: to give credit again, issue a new credit note.",
+      confirm: "Type {number} to confirm",
+      cancel: "Cancel",
+      void: "Void credit note",
+      voided: "{number} is void.",
     },
   },
 

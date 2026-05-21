@@ -18,8 +18,8 @@ import { calendarDay } from "@/utils/dates";
 
 // Credit notes: every credit note, the newest first, a page at a time, as the drawing's. Over the list, the figures:
 // what this year's credit notes credit with their tax, and how many; what of them invoices took, counting the credit
-// notes they took from; and the account credit customers hold now, whatever it came from, counting the customers, which
-// opens Account credit. Each figure is in the business's currency, with any other apart under it, never converted. The
+// notes they took from; what of them went back to customers as money, counting the credit notes refunded from; and the
+// account credit customers hold now, whatever it came from, counting the customers, which opens Account credit. Each figure is in the business's currency, with any other apart under it, never converted. The
 // line under the title says how many were issued this year, and what is held as credit while anybody holds some.
 //
 // Account credit, the second tab (?show=credit), lists the customers holding credit in a card of its own, without the
@@ -95,6 +95,7 @@ const tiles = computed(() => {
   return [
     tile(t("creditNotes.issued"), "file-earmark-minus", f.issued, notes(f.issued.count)),
     tile(t("creditNotes.applied"), "receipt", f.applied, notes(f.applied.count)),
+    tile(t("creditNotes.refunded"), "arrow-counterclockwise", f.refunded, notes(f.refunded.count)),
     tile(
       t("creditNotes.held"),
       "wallet2",

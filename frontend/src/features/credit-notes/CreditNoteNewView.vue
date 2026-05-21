@@ -12,22 +12,28 @@ import { issueCreditNote, workOut, type CreditNoteForm, type Worked } from "@/fe
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { getChoices } from "@/features/invoices/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
+import { calendarDay } from "@/utils/dates";
 import { currencySymbol, moneyTyped, parseMoney } from "@/utils/money";
 
 // New credit note, at /credit-notes/new, as the drawing's. What it is for: the customer; the open invoice of theirs it
 // is for, or none; why it is given, which the customer reads on it; the amount before tax; and whether it is taxable,
 // which starts as the invoice's lines were (taxable when any of them was) and takes the customer's rates today off too.
-// What happens to it: applied now to the invoice it is for, as it starts once there is one, or kept as account credit,
-// which comes off their next invoice on its own; and, on unless turned off, emailed with its PDF to the addresses the
-// customer's invoices go to. A customer whose invoices go nowhere has the switch off, and says why. When issued, beside
-// it, says what it comes to, with each of the customer's rates (nothing off while it is not taxable), and what the
-// invoice owes now and after when it is applied now, or what is kept as credit.
+// What happens to it: applied now to the invoice it is for, as it starts once there is one; kept as account credit,
+// which comes off their next invoice on its own; or, for a role that may refund, refunded at once through the payment
+// a refund goes back through, which its help names, and which cannot be chosen while nothing paid can take it, saying
+// why; and, on unless turned off, emailed with its PDF to the addresses the customer's invoices go to. A customer whose
+// invoices go nowhere has the switch off, and says why. When issued, beside it, says what it comes to, with each of the
+// customer's rates (nothing off while it is not taxable), and what the invoice owes now and after when it is applied
+// now, where it is refunded to, or what is kept as credit.
 //
 // The server works it out as it is filled in, a moment after typing stops, recording nothing: the number it takes, the
 // customer's open invoices, their rates and the most it may come to, which the amount's help says: the invoice's
-// total, or what can be paid of it now, when that is less and it is applied now. A refusal is said under the field it
+// total, or what can be paid of it now, when that is less and it is applied now, or, refunded, what the payment it goes
+// back through can give back, when that is less. A refusal is said under the field it
 // names, until that field changes. A customer and an invoice given in the address (?customer=kestrel-law&invoice=…),
 // as a customer's Credit tab and an invoice open it, are chosen to begin with. Issued, the credit note's page takes this
 // one's place.
@@ -36,7 +42,9 @@ const route = useRoute();
 const router = useRouter();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
+const session = useAdminSessionStore();
 const words = useCreditNoteWords();
+const pay = usePaymentWords();
 const taxWords = useTaxWords();
 usePageCrumb(() => t("creditNotes.newView.crumb"));
 const ids = {
@@ -50,6 +58,7 @@ const ids = {
   taxHelp: useId(),
   apply: useId(),
   keep: useId(),
+  refund: useId(),
   email: useId(),
 };
 
@@ -63,7 +72,8 @@ const form = reactive({
   reason: "",
   amount: "",
   taxable: false,
-  apply: asked("invoice") !== "",
+  // What happens to it: applied now, kept as credit, or refunded.
+  use: (asked("invoice") !== "" ? "apply" : "keep") as "apply" | "keep" | "refund",
   email: true,
 });
 
@@ -86,7 +96,8 @@ const sent = computed<CreditNoteForm>(() => ({
   reason: form.reason,
   amount: typed.value ?? 0,
   taxable: form.taxable,
-  apply: form.apply && form.invoice !== "",
+  apply: form.use === "apply" && form.invoice !== "",
+  refund: form.use === "refund",
   email: form.email && addresses.value.length > 0,
 }));
 
@@ -97,17 +108,19 @@ interface Refusal {
   message: string;
   seen: string;
 }
-const FIELDS = ["customer", "invoice", "reason", "amount", "email"] as const;
+const FIELDS = ["customer", "invoice", "reason", "amount", "refund", "email"] as const;
 const held = (field: string): string => {
   switch (field) {
     case "customer":
       return form.customer;
     case "invoice":
-      return `${form.invoice}:${form.apply}`;
+      return `${form.invoice}:${form.use}`;
     case "reason":
       return form.reason;
     case "amount":
-      return `${form.amount}:${form.taxable}:${form.apply}:${form.invoice}`;
+      return `${form.amount}:${form.taxable}:${form.use}:${form.invoice}`;
+    case "refund":
+      return `${form.customer}:${form.invoice}:${form.use}`;
     case "email":
       return `${form.email}`;
     default:
@@ -152,7 +165,7 @@ async function askNow(): Promise<void> {
     if (r.field === "invoice" && form.invoice) {
       dropped.value = r.message;
       form.invoice = "";
-      form.apply = false;
+      form.use = "keep";
       return;
     }
     workRefusal.value = r;
@@ -177,7 +190,7 @@ watch(
   () => form.customer,
   () => {
     form.invoice = "";
-    form.apply = false;
+    form.use = "keep";
     dropped.value = "";
   },
 );
@@ -185,10 +198,19 @@ watch(
 watch(invoice, (now, before) => {
   if (now && now.number !== before?.number) {
     form.taxable = now.taxed;
-    form.apply = true;
+    form.use = "apply";
   }
-  if (!now) {
-    form.apply = false;
+  if (!now && form.use === "apply") {
+    form.use = "keep";
+  }
+});
+// Refund it can be chosen for a role that may refund while a payment of the customer's can take it; once none can, as
+// for another invoice, the credit is kept.
+const mayRefund = computed(() => session.can("payments.refund"));
+const back = computed(() => mine.value?.back ?? null);
+watch(back, (now) => {
+  if (!now && form.use === "refund") {
+    form.use = "keep";
   }
 });
 
@@ -220,6 +242,10 @@ watch(
 const amountHelp = computed(() => {
   const w = mine.value;
   const inv = invoice.value;
+  const b = form.use === "refund" ? back.value : null;
+  if (b && (!inv || b.amount < inv.total)) {
+    return t("creditNotes.newView.upToRefund", { amount: amount(b.amount), number: b.payment.number });
+  }
   if (!w || !inv || w.invoice?.number !== inv.number) {
     return "";
   }
@@ -227,6 +253,28 @@ const amountHelp = computed(() => {
     ? t("creditNotes.newView.upToOwed", { amount: amount(w.limit), number: inv.number })
     : t("creditNotes.newView.upToTotal", { amount: amount(w.limit) });
 });
+// How Refund it is helped: the payment it goes back through, or why there is none.
+const refundHelp = computed(() => {
+  const b = back.value;
+  if (b) {
+    return t("creditNotes.newView.refundHelp", {
+      payment: b.payment.number,
+      day: calendarDay(b.payment.received_on),
+      how: pay.how(b.payment),
+    });
+  }
+  if (invoice.value) {
+    return t("creditNotes.newView.refundNothingOn", { number: invoice.value.number });
+  }
+  return mine.value?.customer ? t("creditNotes.newView.refundNothing", { customer: mine.value.customer.name }) : "";
+});
+// Where the money goes refunded, as When issued says it.
+const refundedTo = computed(() =>
+  back.value
+    ? words.refundedTo(back.value.payment, "creditNotes.newView.refundedTo", "creditNotes.newView.refundedByHand")
+    : "",
+);
+
 // What the invoice owes now, and would owe once the credit is applied to it.
 const owes = computed(() => (mine.value?.invoice ? mine.value.owes : 0));
 const after = computed(() => owes.value - (mine.value?.total ?? 0));
@@ -393,10 +441,10 @@ async function issue(): Promise<void> {
             <div class="form-check">
               <input
                 :id="ids.apply"
-                v-model="form.apply"
+                v-model="form.use"
                 class="form-check-input"
                 type="radio"
-                :value="true"
+                value="apply"
                 :disabled="!invoice"
               />
               <label class="form-check-label" :for="ids.apply">{{
@@ -413,9 +461,23 @@ async function issue(): Promise<void> {
               </div>
             </div>
             <div class="form-check">
-              <input :id="ids.keep" v-model="form.apply" class="form-check-input" type="radio" :value="false" />
+              <input :id="ids.keep" v-model="form.use" class="form-check-input" type="radio" value="keep" />
               <label class="form-check-label" :for="ids.keep">{{ t("creditNotes.newView.keep") }}</label>
               <div class="form-text mt-0">{{ t("creditNotes.newView.keepHelp") }}</div>
+            </div>
+            <div v-if="mayRefund" class="form-check">
+              <input
+                :id="ids.refund"
+                v-model="form.use"
+                class="form-check-input"
+                :class="{ 'is-invalid': fieldError('refund') }"
+                type="radio"
+                value="refund"
+                :disabled="!back"
+              />
+              <label class="form-check-label" :for="ids.refund">{{ t("creditNotes.newView.refund") }}</label>
+              <div v-if="fieldError('refund')" class="invalid-feedback">{{ fieldError("refund") }}</div>
+              <div v-else-if="refundHelp" class="form-text mt-0">{{ refundHelp }}</div>
             </div>
           </div>
           <hr />
@@ -467,7 +529,7 @@ async function issue(): Promise<void> {
               ></span
             >
           </div>
-          <template v-if="mine?.invoice && form.apply">
+          <template v-if="mine?.invoice && form.use === 'apply'">
             <div class="bc-row-line">
               <span class="text-body-secondary">{{
                 t("creditNotes.newView.owesNow", { number: mine.invoice.number })
@@ -483,6 +545,13 @@ async function issue(): Promise<void> {
               >
             </div>
           </template>
+          <div v-else-if="form.use === 'refund' && refundedTo" class="bc-row-line">
+            <span class="text-body-secondary"
+              ><b class="text-body">{{ refundedTo }}</b></span
+            ><span class="text-end"
+              ><b class="bc-money">{{ amount(mine?.total ?? 0) }}</b></span
+            >
+          </div>
           <div v-else class="bc-row-line">
             <span class="text-body-secondary"
               ><b class="text-body">{{ t("creditNotes.newView.keptAsCredit") }}</b></span
