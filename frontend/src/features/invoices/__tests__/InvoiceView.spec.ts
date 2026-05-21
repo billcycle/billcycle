@@ -187,6 +187,7 @@ async function open(at = "/invoices/INV-2026-0004", more: Answers = {}, me: Staf
       { path: "/invoices/:number", name: "admin-invoice", component: InvoiceView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
+      { path: "/credit-notes/:number", name: "admin-credit-note", component: Blank },
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -337,6 +338,24 @@ describe("an invoice sent", () => {
     wrapper!.unmount();
     await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "invoices.void"] });
     expect(actions()).toEqual(["PDF", "More"]);
+  });
+
+  it("offers More while what is paid on it came from credit notes alone, which voiding gives back to them", async () => {
+    const note = { ...paidBy({ amount: 15000 }), number: "CN-2026-0007", credit_note: true, method: "" };
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ amount_paid: 15000, balance: 88869, payments: [note] }),
+    });
+    expect(actions()).toContain("More");
+    wrapper!.unmount();
+    // Money paid as well, it must be refunded first.
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({
+        amount_paid: 65000,
+        balance: 38869,
+        payments: [note, paidBy({ amount: 50000 })],
+      }),
+    });
+    expect(actions()).not.toContain("More");
   });
 
   it("is viewed in the customer's portal, at the invoice, for a role that may, unless it is void", async () => {

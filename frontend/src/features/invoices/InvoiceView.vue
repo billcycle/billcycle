@@ -76,7 +76,7 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // what has paid it. Paid in full, it says so over everything else, with when, how and who recorded it, and its box says
 // what it came to and when it was paid. A paid invoice is not sent again (there is nothing to ask for), and one any
 // payment's money is still on is not voided: the server refuses it until that money has been refunded, so More is not
-// offered. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
+// offered; what credit notes paid of it is no bar, as voiding gives it back to them. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
 // may give money back, when one payment paid it. Under Record a payment, the customer's saved card or bank account is
 // offered to charge, with their agreement, for a role that may (charging). One autopay paid says so where it says how
 // it was paid.
@@ -132,6 +132,11 @@ const invoice = useLoad(async () => {
   }
 });
 const inv = computed(() => invoice.data.value);
+// What credit notes paid of it, which voiding gives back to them: only money paid stands in the way of Void, as it must
+// be refunded first.
+const fromNotes = computed(() =>
+  (inv.value?.payments ?? []).filter((p) => p.credit_note).reduce((sum, p) => sum + p.amount, 0),
+);
 // The invoice is read again when the address names another, and not at all once it names none, as it does for the
 // moment the not-found page takes this one's place.
 watch(
@@ -675,7 +680,7 @@ function wasVoided(s: Sent): void {
         >
           <i class="bi bi-eye" aria-hidden="true"></i>{{ t("invoices.view.viewAs") }}
         </button>
-        <div v-if="canVoid && !voided && inv.amount_paid === 0" class="dropdown">
+        <div v-if="canVoid && !voided && inv.amount_paid - fromNotes === 0" class="dropdown">
           <button
             type="button"
             class="btn btn-outline-secondary"
