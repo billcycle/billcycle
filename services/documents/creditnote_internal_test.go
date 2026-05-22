@@ -173,6 +173,111 @@ func TestCreditNoteAsItStands(t *testing.T) {
 	}
 }
 
+// What went back to the customer is said where it went: to a card, with how
+// long a card statement takes to show it, as drawn; to a bank account; or by
+// hand; alone or after invoices took some. What voiding took back is said
+// too, and the credit note is stamped Refunded or Void.
+func TestCreditNoteRefundedOrVoid(t *testing.T) {
+	card := models.Payment{Provider: "stripe", Method: models.MethodCard, CardBrand: "mastercard", Last4: "8812"}
+	bank := models.Payment{Provider: "stripe", Method: models.MethodBankAccount, BankName: "STRIPE TEST BANK",
+		Last4: "6789"}
+	check := models.Payment{Method: models.MethodCheck, Reference: "3134"}
+	applied := []CreditApplied{{Number: "INV-2026-0068", On: "2026-12-03", Amount: 5000}}
+	refunded := func(n *CreditNote, rs ...CreditRefunded) {
+		n.Note.Status, n.Note.Unused, n.Refunds = models.CreditNoteRefunded, 0, rs
+	}
+	tests := []struct {
+		name  string
+		edit  func(n *CreditNote)
+		want  [][]string
+		stamp string
+	}{
+		{"to a card, as drawn", func(n *CreditNote) {
+			refunded(n, CreditRefunded{On: "2026-11-27", Amount: 15000, Payment: card})
+		}, [][]string{
+			{"Community website down Nov 12–14", "Refunded to Mastercard ••8812", "$150.00"},
+			{"Credit", "$150.00", "Refunded to Mastercard ••8812,", "Nov\u00a027", "-$150.00", "Credit left", "$0.00"},
+			{"Refund", "Refunded to Mastercard ••8812 on November 27,", "2026. It can take 5 to 10 days to show on the card",
+				"statement."},
+		}, "REFUNDED"},
+		{"to a bank account, after an invoice took some", func(n *CreditNote) {
+			n.Applied = applied
+			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 10000, Payment: bank})
+		}, [][]string{
+			{"Applied to INV-2026-0068 and refunded to STRIPE TEST BANK ••6789", "$150.00"},
+			{"Applied to INV-2026-0068, Dec 3", "-$50.00", "Refunded to STRIPE TEST BANK", "••6789, Dec\u00a04",
+				"-$100.00"},
+			{"Using the credit", "It was applied to INV-2026-0068 on December 3,", "2026."},
+			{"Refund", "Refunded to STRIPE TEST BANK ••6789 on", "December 4, 2026."},
+		}, "REFUNDED"},
+		{"by hand, after an invoice took some", func(n *CreditNote) {
+			n.Applied = applied
+			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 10000, Payment: check})
+		}, [][]string{
+			{"Applied to INV-2026-0068 and refunded", "$150.00"},
+			{"Refunded, Dec\u00a04", "-$100.00"},
+			{"Refund", "Refunded on December 4, 2026."},
+		}, "REFUNDED"},
+		{"by hand alone", func(n *CreditNote) {
+			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 15000, Payment: check})
+		}, [][]string{
+			{"Community website down Nov 12–14", "Refunded", "$150.00"},
+		}, "REFUNDED"},
+		{"to two cards", func(n *CreditNote) {
+			other := card
+			other.Last4 = "4444"
+			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 5000, Payment: card},
+				CreditRefunded{On: "2026-12-05", Amount: 10000, Payment: other})
+		}, [][]string{
+			{"Community website down Nov 12–14", "Refunded", "$150.00"},
+			{"Refunded to Mastercard ••8812,", "Dec\u00a04", "-$50.00", "Refunded to Mastercard ••4444,", "Dec\u00a05",
+				"-$100.00"},
+		}, "REFUNDED"},
+		{"to one card twice", func(n *CreditNote) {
+			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 5000, Payment: card},
+				CreditRefunded{On: "2026-12-05", Amount: 10000, Payment: card})
+		}, [][]string{
+			{"Community website down Nov 12–14", "Refunded to Mastercard ••8812", "$150.00"},
+		}, "REFUNDED"},
+		{"in part, the rest kept", func(n *CreditNote) {
+			n.Refunds = []CreditRefunded{{On: "2026-12-04", Amount: 5000, Payment: card}}
+			n.Note.Unused = 10000
+		}, [][]string{
+			{"Community website down Nov 12–14", "Kept as credit on your account", "$150.00"},
+			{"Using the credit", "The $100.00 left stays on your account and comes off"},
+			{"Refund", "Refunded to Mastercard ••8812 on December 4,"},
+		}, "OPEN"},
+		{"void", func(n *CreditNote) {
+			n.Applied = applied
+			n.Note.Status, n.Note.Unused, n.Note.TakenBack, n.Note.VoidedOn = models.CreditNoteVoid, 0, 10000, "2026-12-14"
+		}, [][]string{
+			{"Community website down Nov 12–14", "Voided", "$150.00"},
+			{"Applied to INV-2026-0068, Dec 3", "-$50.00", "Voided, Dec 14", "-$100.00", "Credit left", "$0.00"},
+			{"Using the credit", "It was applied to INV-2026-0068 on December 3,", "2026."},
+			{"Void", "Voided on December 14, 2026, so the $100.00 left of", "it is no longer on your account."},
+		}, "VOID"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n := creditNote()
+			tt.edit(&n)
+			pages := creditNotePages(t, n, stamped)
+			got := saidOn(pages)
+			for _, want := range tt.want {
+				if !follows(got, want...) {
+					t.Errorf("the credit note does not say %q in\n%q", want, got)
+				}
+			}
+			if s := pages[0].stamps; len(s) != 1 || s[0].word != tt.stamp {
+				t.Errorf("it is stamped %+v, want %s", s, tt.stamp)
+			}
+			if said := strings.Join(got, " "); strings.Contains(said, "Used so far") {
+				t.Errorf("it says nothing was used so far in %q", said)
+			}
+		})
+	}
+}
+
 // A credit note used up is stamped Applied in the secondary text's ink, as
 // the screen draws a state with no colour of its own.
 func TestCreditNoteAppliedIsStampedMuted(t *testing.T) {

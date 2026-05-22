@@ -5,16 +5,17 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { CreditNoteForm, Worked } from "@/features/credit-notes/api";
+import type { Back, CreditNoteForm, Worked } from "@/features/credit-notes/api";
 import CreditNoteNewView from "@/features/credit-notes/CreditNoteNewView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { care, creditNote, fallMenu, oldMill, summit, vermont, woodstock, worked } from "./creditNotes";
+import { care, creditNote, fallMenu, mastercard, oldMill, summit, vermont, woodstock, worked } from "./creditNotes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
+  paidBack = { payment: mastercard, amount: 21_000 };
   vi.stubGlobal("fetch", fetchMock);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
@@ -29,6 +30,8 @@ afterEach(() => {
 });
 
 const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "invoices.void"] };
+// An admin may refund too.
+const admin: Staff = { ...biller, role: "admin", permissions: [...biller.permissions, "payments.refund"] };
 
 const choices = {
   today: "2026-12-08",
@@ -39,9 +42,13 @@ const choices = {
   ],
 };
 
+// paidBack is the payment of Old Mill Brewing's a refund goes back through, but for one for INV-2026-0322, on which
+// nothing has been paid; null, none can take one.
+let paidBack: Back | null = null;
+
 // workedFor works New credit note out as the server would for Old Mill Brewing: their two open invoices, Vermont's
-// rates, each taking 6% and 1% off the amount when it is taxable, and the invoice's balance after the credit when it is
-// applied now.
+// rates, each taking 6% and 1% off the amount when it is taxable, the invoice's balance after the credit when it is
+// applied now, and the payment a refund goes back through, which caps it when that is less.
 function workedFor(form: CreditNoteForm): Worked {
   if (!form.customer) {
     return worked();
@@ -57,6 +64,8 @@ function workedFor(form: CreditNoteForm): Worked {
   }));
   const tax = rates.reduce((sum, r) => sum + r.amount, 0);
   const total = form.amount + tax;
+  const back = invoice === fallMenu ? null : paidBack;
+  const limit = invoice ? (form.apply ? invoice.payable : invoice.total) : 0;
   return worked({
     customer: oldMill,
     invoices: [fallMenu, care],
@@ -66,15 +75,16 @@ function workedFor(form: CreditNoteForm): Worked {
     amount: form.amount,
     tax_total: tax,
     total,
-    limit: invoice ? (form.apply ? invoice.payable : invoice.total) : 0,
+    limit: form.refund && back && (!invoice || back.amount < limit) ? back.amount : limit,
     owes: invoice?.balance ?? 0,
     after: invoice && form.apply ? invoice.balance - total : 0,
+    back,
   });
 }
 
 const Blank = { template: "<p>page</p>" };
-async function open(at = "/credit-notes/new", answers: Answers = {}): Promise<Router> {
-  useAdminSessionStore().me = biller;
+async function open(at = "/credit-notes/new", answers: Answers = {}, me: Staff = biller): Promise<Router> {
+  useAdminSessionStore().me = me;
   answer(fetchMock, {
     "GET /admin/invoices/choices": choices,
     ...answers,
@@ -120,6 +130,9 @@ const issued = () =>
     .findAll(".bc-row-line")
     .map((l) => l.text());
 const radios = () => wrapper!.findAll<HTMLInputElement>("input[type=radio]");
+// choiceHelp is what is said under one of What happens to it's choices.
+const choiceHelp = (i: number) =>
+  radios()[i]!.element.closest(".form-check")!.querySelector(".form-text, .invalid-feedback")?.textContent;
 const help = (el: { element: Element }) =>
   el.element.closest("div[class^=col]")!.querySelector(".form-text")?.textContent;
 
@@ -134,6 +147,7 @@ describe("New credit note", () => {
       amount: 0,
       taxable: false,
       apply: false,
+      refund: false,
       email: false,
     });
     expect(wrapper!.get("h1").text()).toBe("New credit note");
@@ -158,7 +172,7 @@ describe("New credit note", () => {
     expect(wrapper!.get(".form-switch label").text()).toBe("Email the credit note to the customer");
     expect(issued()).toEqual(["NumberCN-2026-0008", "Customer—", "Credit$0.00", "Kept as credit$0.00"]);
     expect(wrapper!.get("[data-test=when-issued] p").text()).toBe(
-      "Credit notes count up with no gaps, and one issued is never deleted.",
+      "Credit notes count up with no gaps; one issued by mistake is voided, never deleted.",
     );
   });
 
@@ -301,10 +315,120 @@ describe("New credit note", () => {
       amount: 10_000,
       taxable: false,
       apply: true,
+      refund: false,
       email: false,
     });
     expect(useToastsStore().items.map((x) => x.message)).toEqual(["Credit note CN-2026-0008 issued."]);
     expect(router.currentRoute.value.fullPath).toBe("/credit-notes/CN-2026-0008");
+  });
+
+  it("offers a role that may refund Refund it, through the payment it names, or says why nothing can go back", async () => {
+    await open("/credit-notes/new", {}, admin);
+    expect(wrapper!.findAll(".form-check-label").map((l) => l.text())).toEqual([
+      "Apply it to an invoice now",
+      "Keep it as account credit",
+      "Refund it",
+      "Email the credit note to the customer",
+    ]);
+    // With nobody chosen, nothing can go back, and nothing says why.
+    expect(radios().map((r) => [r.element.disabled, r.element.checked])).toEqual([
+      [true, false],
+      [false, true],
+      [true, false],
+    ]);
+    expect(choiceHelp(2)).toBeUndefined();
+
+    await select("Customer").setValue(summit.slug);
+    await settle();
+    expect(radios()[2]!.element.disabled).toBe(true);
+    expect(choiceHelp(2)).toBe("Summit Peak HOA has paid nothing to refund.");
+
+    await select("Customer").setValue(oldMill.slug);
+    await settle();
+    expect(radios()[2]!.element.disabled).toBe(false);
+    expect(choiceHelp(2)).toBe("Through PAY-2026-0301, paid Oct 2 by Mastercard ••8812.");
+
+    // As drawn, nothing has been paid on INV-2026-0322.
+    await select("For invoice").setValue("INV-2026-0322");
+    await settle();
+    expect(radios().map((r) => [r.element.disabled, r.element.checked])).toEqual([
+      [false, true],
+      [false, false],
+      [true, false],
+    ]);
+    expect(choiceHelp(2)).toBe("Nothing has been paid on INV-2026-0322 to refund.");
+  });
+
+  it("refunds it as it is issued, up to what the payment can give back, and says where it goes", async () => {
+    const router = await open(
+      "/credit-notes/new",
+      { "POST /admin/credit-notes/refunded": creditNote({ number: "CN-2026-0008" }) },
+      admin,
+    );
+    await select("Customer").setValue(oldMill.slug);
+    await settle();
+    await select("For invoice").setValue("INV-2026-0433");
+    await field("Amount").setValue("100");
+    await field("Reason").setValue("The events calendar went live a week late.");
+    await settle();
+    expect(help(field("Amount"))).toBe("Up to $212.00, the invoice's total");
+    await radios()[2]!.setValue(true);
+    await settle();
+    expect(sent(fetchMock, "POST /admin/credit-notes/work-out")).toMatchObject({ apply: false, refund: true });
+    expect(help(field("Amount"))).toBe("Up to $210.00, what PAY-2026-0301 can give back");
+    expect(issued().slice(-1)).toEqual(["Refunded to Mastercard ••8812$107.00"]);
+
+    // A payment made by hand goes back by hand.
+    paidBack = { payment: { ...mastercard, method: "check", reference: "3134", online: false }, amount: 50_000 };
+    await field("Amount").setValue("150");
+    await settle();
+    expect(issued().slice(-1)).toEqual(["Refunded by hand$160.50"]);
+    expect(help(field("Amount"))).toBe("Up to $212.00, the invoice's total");
+
+    await wrapper!.get(".bc-head .btn-primary").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/credit-notes/refunded")).toMatchObject({
+      invoice: "INV-2026-0433",
+      amount: 15_000,
+      apply: false,
+      refund: true,
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/credit-notes/CN-2026-0008");
+  });
+
+  it("keeps the credit once nothing can go back, and says a refused refund under Refund it", async () => {
+    await open(
+      "/credit-notes/new",
+      {
+        "POST /admin/credit-notes/refunded": () =>
+          json(
+            {
+              error: "No more than $210.00 can go back through PAY-2026-0301.",
+              code: "validation",
+              details: { field: "refund" },
+            },
+            422,
+          ),
+      },
+      admin,
+    );
+    await select("Customer").setValue(oldMill.slug);
+    await settle();
+    // With no invoice, the most it may come to is what the payment can give back.
+    await radios()[2]!.setValue(true);
+    await settle();
+    expect(help(field("Amount"))).toBe("Up to $210.00, what PAY-2026-0301 can give back");
+    await wrapper!.get(".bc-head .btn-primary").trigger("click");
+    await flushPromises();
+    expect(radios()[2]!.classes()).toContain("is-invalid");
+    expect(choiceHelp(2)).toBe("No more than $210.00 can go back through PAY-2026-0301.");
+
+    // The payment refunded elsewhere in the meantime, nothing can go back, and the credit is kept.
+    paidBack = null;
+    await field("Amount").setValue("5");
+    await settle();
+    expect(radios().map((r) => r.element.checked)).toEqual([false, true, false]);
+    expect(choiceHelp(2)).toBe("Old Mill Brewing Co. has paid nothing to refund.");
   });
 
   it("says a refusal under the field it names until that field changes, and any other over the page", async () => {

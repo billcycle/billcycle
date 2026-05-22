@@ -168,7 +168,11 @@ func unappliedAddsUp(t *testing.T, gdb *gorm.DB) {
 		left[a.PaymentID] -= a.Amount
 	}
 	for _, r := range refunds {
-		left[r.PaymentID] -= r.Amount - r.Fee
+		// A credit note's credit that went back through the payment came
+		// off none of what it holds.
+		if r.CreditNoteID == nil {
+			left[r.PaymentID] -= r.Amount - r.Fee
+		}
 	}
 	for _, x := range cameOff {
 		left[x.PaymentID] += x.Amount

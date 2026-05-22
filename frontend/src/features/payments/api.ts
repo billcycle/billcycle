@@ -82,10 +82,13 @@ export interface PaymentPage {
 }
 
 // ListedRefund is a refund as Payments' Refunds tab lists it (listedRefundResponse): the number of the payment it was
-// of, whose it was, how that payment came (by its card, for one paid online), how much went back in the payment's
-// currency, why, with what staff wrote, the day it went back (the business's, as 2026-12-31) and who gave it back.
+// of, and of the credit note whose credit it was, for a credit note's ("" for any other), whose it was, how that payment
+// came (by its card, for one paid online), how much went back in the payment's currency, why, with what staff wrote
+// (for a credit note's, why the credit note was given, and the reason credit_note), the day it went back (the
+// business's, as 2026-12-31) and who gave it back.
 export interface ListedRefund {
   payment: string;
+  credit_note: string;
   customer: CustomerRef;
   method: string;
   reference: string;
@@ -93,7 +96,7 @@ export interface ListedRefund {
   last4: string;
   currency: string;
   amount: number;
-  reason: RefundReason;
+  reason: RefundReason | "credit_note";
   note: string;
   refunded_on: string;
   refunded_by: string;

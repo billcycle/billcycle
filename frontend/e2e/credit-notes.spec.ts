@@ -7,9 +7,12 @@ import { startWithAdmin, type Started } from "./start";
 
 // Credit notes through the real server: one issued on New credit note against an invoice and applied to it there and
 // then, which the invoice then shows paid in part, emailed to the customer with its PDF; and one kept as account
-// credit, which comes off the customer's next invoice as that is sent, as the customer's Credit tab then says. Credit
-// notes are numbered by a count of their own, from the first, so each test has a server to itself, with its first
-// Admin, on a port no other test running at once has.
+// credit, which comes off the customer's next invoice as that is sent, as the customer's Credit tab then says; two
+// refunded to the card the customer paid with on Pay, through the development stand-in for Stripe, one from its page
+// and one as it is issued, which leave the invoice that payment paid paid; and one applied to an invoice that is then
+// voided, which gives the credit note its share back, and which is then voided itself. Credit notes are numbered by a
+// count of their own, from the first, so each test has a server to itself, with its first Admin, on a port no other
+// test running at once has.
 
 let server: Started | undefined;
 
@@ -45,6 +48,29 @@ async function signIn(page: Page): Promise<void> {
 }
 
 const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
+
+// payByCard signs the customer whose contact is at email in to the portal, with a link emailed to them, and pays all
+// they owe on Pay with the stand-in's test Visa, as they would. It answers the payment's number.
+async function payByCard(page: Page, email: string): Promise<string> {
+  const seen = inbox(email, server!.log).length;
+  const api = await request.newContext({ baseURL: server!.address });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await api.dispose();
+  const mail = await newEmail(email, seen, server!.log);
+  expect(mail.subject).toBe("Sign-in link");
+  const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(mail.text);
+  expect(link, "a sign-in link in the email").not.toBeNull();
+  await page.goto(link![0]);
+  await expect(page).toHaveURL(at("/"));
+  await page.goto(at("/pay"));
+  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+  await page.getByLabel("Expiry").fill("12 / 30");
+  await page.getByLabel("Security code").fill("123");
+  await page.getByLabel("ZIP code").fill("04101");
+  await page.getByRole("button", { name: /^Pay / }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  return page.url().split("/paid/")[1]!;
+}
 
 // customer adds a customer whose invoices go to email, and answers their slug.
 async function customer(api: APIRequestContext, name: string, email: string): Promise<string> {
@@ -188,5 +214,123 @@ test("a credit note kept as account credit comes off the customer's next invoice
   await expect(notes.locator("tbody tr")).toContainText(`Applied to ${invoice.number}`);
   await notes.getByRole("link", { name: note }).click();
   await expect(page.getByText(`the next invoice after it was issued.`)).toBeVisible();
+  await api.dispose();
+});
+
+test("a credit note goes back to the card the customer paid with, from its page or as it is issued", async ({
+  page,
+}) => {
+  const api = await staff();
+  const email = `heron-${test.info().project.name}@creditnotes.example`;
+  const slug = await customer(api, "Heron Bakery", email);
+  const invoice = await sent(api, slug, email, "Menu boards", 40_000);
+  const payment = await payByCard(page, email);
+  const issued = await api.post("/api/v1/admin/credit-notes", {
+    data: {
+      customer: slug,
+      invoice: "",
+      reason: "Boards delivered late",
+      amount: 5_000,
+      taxable: false,
+      apply: false,
+      email: false,
+    },
+  });
+  expect(issued.status()).toBe(201);
+  const { number: kept } = (await issued.json()) as { number: string };
+
+  // Kept as credit, it goes back from its page, through the payment its window names, to the card.
+  await signIn(page);
+  await page.goto(at(`/admin/credit-notes/${kept}`));
+  await page.locator("[data-test=side]").getByRole("button", { name: "Refund it" }).click();
+  const refunding = page.getByRole("dialog", { name: `Refund ${kept}?` });
+  await expect(refunding).toContainText(`$50.00 goes back through ${payment}, paid `);
+  await expect(refunding).toContainText("The money goes back to Visa ••4242 in 5 to 10 days.");
+  await refunding.getByRole("button", { name: "Refund $50.00" }).click();
+  await expect(toast(page, `$50.00 of ${kept} refunded.`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Refunded");
+  await expect(page.locator("[data-test=refunded]")).toContainText("Refunded to Visa ••4242 on ");
+  await expect(page.locator("[data-test=refunded]")).toContainText("Nothing is left to use.");
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} refunded it to Visa ••4242`);
+
+  // Refunded as it is issued, through the same payment, as New credit note says before it is.
+  await page.goto(at(`/admin/credit-notes/new?customer=${slug}`));
+  await page.getByLabel("Reason").fill("A board misspelled");
+  await page.getByLabel("Amount").fill("30.00");
+  await expect(page.getByText(`Through ${payment}, paid `)).toBeVisible();
+  await page.getByRole("radio", { name: "Refund it" }).check();
+  await expect(page.locator("[data-test=when-issued]")).toContainText("Refunded to Visa ••4242$30.00");
+  await page.getByRole("button", { name: "Issue credit note" }).click();
+  await expect(toast(page, /Credit note CN-\d{4}-0002 issued\./)).toBeVisible();
+  await expect(page.locator("[data-test=refunded]")).toContainText("Refunded to Visa ••4242 on ");
+
+  // The invoice the payment paid stays paid; Credit notes counts what went back, and the Refunds tab lists each
+  // refund by its credit note.
+  await page.goto(at(`/admin/invoices/${invoice.number}`));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid");
+  await page.goto(at("/admin/credit-notes"));
+  await expect(page.locator(".bc-kpi").filter({ hasText: "Refunded" })).toContainText("$80.00");
+  await page.goto(at("/admin/payments?show=refunds"));
+  await expect(page.locator("tbody tr").filter({ hasText: kept })).toContainText("$50.00");
+  await expect(page.locator("tbody tr").filter({ hasText: /CN-\d{4}-0002/ })).toContainText("$30.00");
+  await api.dispose();
+});
+
+test("an invoice voided gives a credit note its share back, and the credit note voided takes back what is left", async ({
+  page,
+}) => {
+  const api = await staff();
+  const email = `plover-${test.info().project.name}@creditnotes.example`;
+  const slug = await customer(api, "Plover Studio", email);
+  const invoice = await sent(api, slug, email, "Logo refresh", 20_000);
+  const issued = await api.post("/api/v1/admin/credit-notes", {
+    data: {
+      customer: slug,
+      invoice: invoice.number,
+      reason: "Two rounds of changes left out",
+      amount: 5_000,
+      taxable: false,
+      apply: true,
+      email: false,
+    },
+  });
+  expect(issued.status()).toBe(201);
+  const { number: note } = (await issued.json()) as { number: string };
+
+  // Only the credit note paid any of the invoice, so it can be voided, which gives the credit note its share back.
+  await signIn(page);
+  await page.goto(at(`/admin/invoices/${invoice.number}`));
+  await page.getByRole("button", { name: "More" }).click();
+  await page.locator(".bc-head .dropdown-menu").getByRole("button", { name: "Void invoice" }).click();
+  const voiding = page.getByRole("dialog", { name: `Void ${invoice.number}?` });
+  await voiding.getByRole("textbox", { name: "Why" }).fill("Billed to the wrong studio.");
+  await voiding.getByRole("textbox", { name: `Type ${invoice.number} to confirm` }).fill(invoice.number);
+  await voiding.getByRole("button", { name: "Void invoice" }).click();
+  await expect(toast(page, `${invoice.number} is void.`)).toBeVisible();
+
+  // The credit note is open again, all of it kept as credit, and says why.
+  await page.goto(at(`/admin/credit-notes/${note}`));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Open");
+  await expect(page.locator("[data-test=kept]")).toContainText("$50.00 comes off Plover Studio's next invoice");
+  await expect(page.locator(".bc-tl")).toContainText(
+    `${ADMIN.name} voided ${invoice.number}, which gave $50.00 back to it`,
+  );
+
+  // Voided, its number typed, it takes back what is left, and is sent no more.
+  await page.locator("[data-test=side]").getByRole("button", { name: "Void" }).click();
+  const voidingNote = page.getByRole("dialog", { name: `Void ${note}?` });
+  const confirm = voidingNote.getByRole("button", { name: "Void credit note" });
+  await expect(confirm).toBeDisabled();
+  await voidingNote.getByRole("textbox", { name: `Type ${note} to confirm` }).fill(note);
+  await confirm.click();
+  await expect(toast(page, `${note} is void.`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Void");
+  await expect(page.locator("[data-test=void]")).toContainText(`Void. ${ADMIN.name} voided it on `);
+  await expect(page.locator("[data-test=void]")).toContainText("taking back the $50.00 left of it.");
+  await expect(page.locator(".bc-head").getByRole("button", { name: "Send" })).toHaveCount(0);
+
+  // The customer holds no credit.
+  await page.goto(at(`/admin/customers/${slug}/credit`));
+  await expect(page.getByText("No account credit")).toBeVisible();
   await api.dispose();
 });

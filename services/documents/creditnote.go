@@ -29,8 +29,9 @@ import (
 // the stamp of where it stands; one line, the reason, with where its credit
 // went under it; the totals, the tax the customer's rates add to a taxable
 // one, each on a line of its own, what it credits, what invoices took of it,
-// each by its number, and the credit left; and what becomes of the credit,
-// with whom to ask.
+// each by its number, what went back to the customer, each by where it went,
+// what voiding took back, and the credit left; and what becomes of the
+// credit, with whom to ask.
 //
 // It is drawn from the record as it stands when it is asked for, so a credit
 // note whose credit was applied since it was emailed says where it went.
@@ -38,8 +39,9 @@ import (
 // CreditNote is a credit note as its PDF prints it: who it is from and to, as
 // they are today, in the customer's language; the credit note, in its
 // currency, with the tax on it when it is taxable; the invoices its credit
-// went to, the first first; and the day the customer's next invoice is to be
-// made, which what is left comes off, "" when none is coming.
+// went to, and what of it went back to the customer, each the first first;
+// and the day the customer's next invoice is to be made, which what is left
+// comes off, "" when none is coming.
 type CreditNote struct {
 	Business models.SentBusiness
 	Customer models.SentCustomer
@@ -47,6 +49,7 @@ type CreditNote struct {
 	Note     models.CreditNote
 	Taxes    []models.CreditNoteTax
 	Applied  []CreditApplied
+	Refunds  []CreditRefunded
 	NextOn   string
 }
 
@@ -56,6 +59,16 @@ type CreditApplied struct {
 	Number string
 	On     string
 	Amount int64
+}
+
+// CreditRefunded is a share of a credit note's credit that went back to the
+// customer: the day it went back, how much, and the payment it went back
+// through, which says where: to the card or bank account paid online, or by
+// hand, outside BillCycle, for one recorded by hand.
+type CreditRefunded struct {
+	On      string
+	Amount  int64
+	Payment models.Payment
 }
 
 // CreditNote draws n as a PDF, in the customer's language (English when there
@@ -153,14 +166,49 @@ func (s *creditNoteSheet) lines() lineTable {
 	return s.table(cols, [][]column{row})
 }
 
-// where is where the credit went, as the line says under the reason: kept on
-// the customer's account while any is left, and otherwise applied to the
-// invoices that took it.
+// where is where the credit went, as the line says under the reason: voided,
+// for a void one; kept on the customer's account while any is left; and
+// otherwise applied to the invoices that took it, refunded, to where it went
+// back when that is one card or bank account, or both.
 func (s *creditNoteSheet) where() string {
-	if s.n.Note.Unused > 0 || len(s.n.Applied) == 0 {
+	n := s.n.Note
+	switch {
+	case n.Status == models.CreditNoteVoid:
+		return s.w.t("creditNote.voided")
+	case n.Unused > 0 || len(s.n.Applied) == 0 && len(s.n.Refunds) == 0:
 		return s.w.t("creditNote.kept")
+	case len(s.n.Refunds) == 0:
+		return s.w.t("creditNote.appliedTo", "numbers", s.numbers())
 	}
-	return s.w.t("creditNote.appliedTo", "numbers", s.numbers())
+	to := s.refundedTo()
+	switch {
+	case len(s.n.Applied) == 0 && to != "":
+		return s.w.t("creditNote.refundedTo", "method", to)
+	case len(s.n.Applied) == 0:
+		return s.w.t("creditNote.refunded")
+	case to != "":
+		return s.w.t("creditNote.appliedRefundedTo", "numbers", s.numbers(), "method", to)
+	}
+	return s.w.t("creditNote.appliedRefunded", "numbers", s.numbers())
+}
+
+// refundedTo is where all of the credit note's refunds went, the card or
+// bank account the payment they went back through was paid with online
+// ("Mastercard ••8812"); "" when one went back by hand, which the customer
+// got outside BillCycle, or they went to more than one.
+func (s *creditNoteSheet) refundedTo() string {
+	var to string
+	for i, r := range s.n.Refunds {
+		if r.Payment.Provider == "" {
+			return ""
+		}
+		with := s.w.paidWith(r.Payment)
+		if i > 0 && with != to {
+			return ""
+		}
+		to = with
+	}
+	return to
 }
 
 // numbers are the invoices the credit went to, by their numbers, each once,
@@ -178,23 +226,38 @@ func (s *creditNoteSheet) numbers() string {
 
 // totals are the credit note's sums: the tax the customer's rates add, on a
 // taxable one, each rate on a line of its own; what it credits in all; each
-// share of it an invoice took, below zero, or that none has yet; and the
-// credit left.
+// share of it an invoice took, below zero, or that none has yet; each share
+// that went back to the customer, and what voiding took back, below zero
+// too; and the credit left.
 func (s *creditNoteSheet) totals() block {
 	n := s.n.Note
-	rows := make([]totalRow, 0, len(s.n.Taxes)+len(s.n.Applied)+3)
+	rows := make([]totalRow, 0, len(s.n.Taxes)+len(s.n.Applied)+len(s.n.Refunds)+4)
 	for _, x := range s.n.Taxes {
 		rows = append(rows, s.mutedRow(s.w.tax(models.InvoiceTax{
 			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate,
 		}), s.amount(x.Amount)))
 	}
 	rows = append(rows, s.mutedRow(s.w.t("creditNote.credit"), s.amount(n.Total)))
-	if len(s.n.Applied) == 0 {
+	if len(s.n.Applied) == 0 && len(s.n.Refunds) == 0 && n.TakenBack == 0 {
 		rows = append(rows, s.mutedRow(s.w.t("creditNote.used"), s.amount(0)))
 	}
 	for _, a := range s.n.Applied {
 		rows = append(rows, s.mutedRow(s.w.t("creditNote.appliedOn", "number", a.Number, "date", s.short(a.On)),
 			s.amount(-a.Amount)))
+	}
+	// Where a refund went makes a long label, which wraps before its day
+	// rather than inside it.
+	for _, r := range s.n.Refunds {
+		on := strings.ReplaceAll(s.short(r.On), " ", "\u00a0")
+		label := s.w.t("creditNote.refundedOn", "date", on)
+		if r.Payment.Provider != "" {
+			label = s.w.t("creditNote.refundedToOn", "method", s.w.paidWith(r.Payment), "date", on)
+		}
+		rows = append(rows, s.mutedRow(label, s.amount(-r.Amount)))
+	}
+	if n.TakenBack > 0 {
+		rows = append(rows, s.mutedRow(s.w.t("creditNote.voidedOn", "date", s.short(n.VoidedOn)),
+			s.amount(-n.TakenBack)))
 	}
 	return s.sums(append(rows, s.dueRow(s.w.t("creditNote.left"), s.amount(n.Unused))))
 }
@@ -219,7 +282,9 @@ func (s *creditNoteSheet) short(day string) string {
 
 // notes are the credit note's notes: what becomes of the credit, kept for
 // the customer's next invoice, with its day when one is coming, or applied to
-// the invoices that took it, each with its day; and whom to ask.
+// the invoices that took it, each with its day; where what went back to the
+// customer went, and when; that it was voided, and what that took back; and
+// whom to ask.
 func (s *creditNoteSheet) notes() block {
 	n := s.n.Note
 	var using string
@@ -232,18 +297,47 @@ func (s *creditNoteSheet) notes() block {
 		using = s.w.t("creditNote.leftOn", "amount", s.amount(n.Unused), "date", longDay(s.n.NextOn))
 	case n.Unused > 0:
 		using = s.w.t("creditNote.leftNext", "amount", s.amount(n.Unused))
-	default:
+	case len(s.n.Applied) > 0:
 		parts := make([]string, len(s.n.Applied))
 		for i, a := range s.n.Applied {
 			parts[i] = s.w.t("creditNote.appliedPart", "number", a.Number, "date", longDay(a.On))
 		}
 		using = s.w.t("creditNote.applied", "parts", s.and(parts))
 	}
-	notes := []note{{s.w.t("creditNote.using"), using}}
+	var notes []note
+	if using != "" {
+		notes = append(notes, note{s.w.t("creditNote.using"), using})
+	}
+	if len(s.n.Refunds) > 0 {
+		notes = append(notes, note{s.w.t("creditNote.refund"), s.refundNote()})
+	}
+	if n.Status == models.CreditNoteVoid {
+		notes = append(notes, note{s.w.t("creditNote.void"), s.w.t("creditNote.voidedNote",
+			"date", longDay(n.VoidedOn), "amount", s.amount(n.TakenBack))})
+	}
 	if q, ok := s.questions(); ok {
 		notes = append(notes, q)
 	}
 	return s.doc.notes(notes)
+}
+
+// refundNote is where each share of the credit that went back to the
+// customer went, and on which day: to a card, with how long a card takes to
+// show it, as drawn; to a bank account; or, for one paid by hand, when.
+func (s *creditNoteSheet) refundNote() string {
+	parts := make([]string, len(s.n.Refunds))
+	for i, r := range s.n.Refunds {
+		on := longDay(r.On)
+		switch {
+		case r.Payment.Provider == "":
+			parts[i] = s.w.t("creditNote.refundedHand", "date", on)
+		case r.Payment.Method == models.MethodCard:
+			parts[i] = s.w.t("creditNote.refundedCard", "method", s.w.paidWith(r.Payment), "date", on)
+		default:
+			parts[i] = s.w.t("creditNote.refundedOnline", "method", s.w.paidWith(r.Payment), "date", on)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // and is items as one list, in the catalog's words: "INV-2026-0068 and

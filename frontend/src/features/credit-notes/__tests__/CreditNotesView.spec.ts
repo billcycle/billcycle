@@ -9,7 +9,7 @@ import type { Listed } from "@/features/credit-notes/api";
 import CreditNotesView from "@/features/credit-notes/CreditNotesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { brightwater, holding, kept, noteList, summit, used } from "./creditNotes";
+import { brightwater, check, holding, kept, noteList, refunded, summit, used } from "./creditNotes";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -38,7 +38,7 @@ const Blank = { template: "<p>page</p>" };
 async function open(at = "/credit-notes", me: Staff = biller, answers: Answers = {}): Promise<Router> {
   useAdminSessionStore().me = me;
   answer(fetchMock, {
-    "GET /admin/credit-notes": noteList([kept, used]),
+    "GET /admin/credit-notes": noteList([kept, refunded, used]),
     "GET /admin/credit-notes/credit": { items: [holding] },
     ...answers,
   });
@@ -78,14 +78,21 @@ describe("Credit notes", () => {
     expect(wrapper!.get(".bc-head .btn-primary").text()).toBe("New credit note");
     expect(wrapper!.get(".bc-head .btn-primary").attributes("href")).toBe("/credit-notes/new");
 
-    expect(tabs().map((a) => a.text())).toEqual(["Credit notes 2", "Account credit 1"]);
+    expect(tabs().map((a) => a.text())).toEqual(["Credit notes 3", "Account credit 1"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs()[1]!.attributes("href")).toBe("/credit-notes?show=credit");
 
     expect(tiles()).toEqual([
       ["Issued this year", "$1,671.00", "7 credit notes"],
       ["Applied to invoices", "$1,311.00", "5 credit notes"],
+      ["Refunded", "$210.00", "1 credit note"],
       ["Held as credit", "$150.00", "1 customer"],
+    ]);
+    expect(wrapper!.findAll(".bc-kpi .lbl i").map((i) => i.classes().at(-1))).toEqual([
+      "bi-file-earmark-minus",
+      "bi-receipt",
+      "bi-arrow-counterclockwise",
+      "bi-wallet2",
     ]);
     // Held as credit opens Account credit.
     expect(wrapper!.findAll(".bc-kpis > a").map((a) => a.attributes("href"))).toEqual(["/credit-notes?show=credit"]);
@@ -107,6 +114,14 @@ describe("Credit notes", () => {
       "Open",
     ]);
     expect(cells(1)).toEqual([
+      "CN-2026-0006Wine club page late for the fall releaseWillow Creek Vineyard",
+      "WCWillow Creek Vineyard",
+      "Oct 12",
+      "Refunded to Mastercard ••8812Nov 27",
+      "$210.00",
+      "Refunded",
+    ]);
+    expect(cells(2)).toEqual([
       "CN-2026-0001Duplicate seat billed in JanuaryBrightwater Orthodontics",
       "BOBrightwater Orthodontics",
       "Feb 10",
@@ -116,13 +131,14 @@ describe("Credit notes", () => {
     ]);
     expect(rows()[0]!.get(".bc-badge").attributes("data-tone")).toBe("accent");
     expect(rows()[1]!.get(".bc-badge").attributes("data-tone")).toBeUndefined();
+    expect(rows()[2]!.get(".bc-badge").attributes("data-tone")).toBeUndefined();
     expect(rows()[0]!.get("a").attributes("href")).toBe("/credit-notes/CN-2026-0007");
     expect(wrapper!.find(".pagination").exists()).toBe(false);
   });
 
   it("opens a credit note from anywhere on its row", async () => {
     const router = await open();
-    await rows()[1]!.findAll("td")[3]!.trigger("click");
+    await rows()[2]!.findAll("td")[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/credit-notes/CN-2026-0001");
   });
@@ -148,6 +164,27 @@ describe("Credit notes", () => {
     expect(cells(1)[3]).toBe("Applied to 2 invoicesApr 1");
   });
 
+  it("says where refunded and void ones went: to the card or by hand, what is left of one partly refunded, or voided", async () => {
+    const back = refunded.refunds[0]!;
+    const byHand: Listed = { ...refunded, number: "CN-2026-0010", refunds: [{ ...back, payment: check }] };
+    const part: Listed = { ...kept, number: "CN-2026-0011", unused: 5_000, refunds: [{ ...back, amount: 10_000 }] };
+    const voided: Listed = {
+      ...kept,
+      number: "CN-2026-0012",
+      status: "void",
+      unused: 0,
+      voided_on: "2026-12-04",
+      taken_back: 15_000,
+    };
+    await open("/credit-notes", biller, { "GET /admin/credit-notes": noteList([byHand, part, voided]) });
+    expect(cells(0)[3]).toBe("Refunded by handNov 27");
+    expect(cells(1)[3]).toBe("Refunded to Mastercard ••8812$50.00 still kept as credit");
+    expect(cells(1)[5]).toBe("Open");
+    expect(cells(2)[3]).toBe("VoidedDec 4");
+    expect(cells(2)[5]).toBe("Void");
+    expect(rows()[2]!.get(".bc-badge").attributes("data-tone")).toBeUndefined();
+  });
+
   it("gives each figure in the business's currency first, with any other under it, never converted", async () => {
     await open("/credit-notes", biller, {
       "GET /admin/credit-notes": noteList([kept], {
@@ -160,6 +197,7 @@ describe("Credit notes", () => {
             ],
           },
           applied: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
+          refunded: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
           held: {
             count: 2,
             amounts: [
@@ -173,6 +211,7 @@ describe("Credit notes", () => {
     expect(tiles()).toEqual([
       ["Issued this year", "$150.00", "3 credit notes", "+ €90.00"],
       ["Applied to invoices", "$0.00", "0 credit notes"],
+      ["Refunded", "$0.00", "0 credit notes"],
       ["Held as credit", "$150.00", "2 customers", "+ €70.00"],
     ]);
     expect(wrapper!.get(".bc-sub").text()).toBe("3 credit notes this year · $150.00 + €70.00 held as account credit");
@@ -185,6 +224,7 @@ describe("Credit notes", () => {
         figures: {
           issued: { count: 1, amounts: [{ currency: "USD", amount: 22_100 }] },
           applied: { count: 1, amounts: [{ currency: "USD", amount: 22_100 }] },
+          refunded: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
           held: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
         },
       }),
@@ -203,6 +243,7 @@ describe("Credit notes", () => {
       figures: {
         issued: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
         applied: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
+        refunded: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
         held: { count: 0, amounts: [{ currency: "USD", amount: 0 }] },
       },
     });
@@ -212,7 +253,7 @@ describe("Credit notes", () => {
     expect(wrapper!.find(".bc-head .btn-primary").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No credit notes yet");
     expect(wrapper!.get(".bc-empty p").text()).toBe(
-      "A credit note gives money back against an invoice: applied to an invoice, or kept as credit for the next one.",
+      "A credit note gives money back against an invoice: applied to an invoice, refunded to the card, or kept as credit for the next one.",
     );
     expect(wrapper!.get(".bc-empty a").attributes("href")).toBe("/credit-notes/new");
     wrapper!.unmount();

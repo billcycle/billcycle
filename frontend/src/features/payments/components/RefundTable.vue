@@ -14,7 +14,8 @@ import { calendarDay } from "@/utils/dates";
 // wrote or else the reason it was given for. Every payment so far was recorded by hand, and its refund given back by
 // hand, outside BillCycle, which the To column says until refunds go back through a provider, to a card or an account.
 // On a phone the list keeps the payment and the amount, and the line under the number names the customer instead. A row
-// opens the payment's page; the number is the link to it, for the keyboard.
+// opens the payment's page; the number is the link to it, for the keyboard. A credit note's credit given back is listed
+// by the credit note, and opens it, as drawn.
 defineProps<{ refunds: ListedRefund[]; empty: string }>();
 const { t } = useI18n();
 const words = usePaymentWords();
@@ -24,10 +25,16 @@ const reasons: readonly string[] = refundReasons;
 const why = (r: ListedRefund): string =>
   r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 
+// Where a row leads: the credit note whose credit went back, or else the payment.
+const target = (r: ListedRefund) =>
+  r.credit_note
+    ? { name: "admin-credit-note", params: { number: r.credit_note } }
+    : { name: "admin-payment", params: { number: r.payment } };
+
 // A click anywhere on a row opens it, but a click on the link in it is the link's.
 function open(r: ListedRefund, event: MouseEvent): void {
   if (!(event.target as Element).closest("a, button, input")) {
-    void router.push({ name: "admin-payment", params: { number: r.payment } });
+    void router.push(target(r));
   }
 }
 </script>
@@ -48,11 +55,9 @@ function open(r: ListedRefund, event: MouseEvent): void {
       <tbody>
         <tr v-for="(r, i) in refunds" :key="i" @click="open(r, $event)">
           <td>
-            <RouterLink
-              :to="{ name: 'admin-payment', params: { number: r.payment } }"
-              class="fw-semibold text-reset text-decoration-none text-nowrap"
-              >{{ r.payment }}</RouterLink
-            >
+            <RouterLink :to="target(r)" class="fw-semibold text-reset text-decoration-none text-nowrap">{{
+              r.credit_note || r.payment
+            }}</RouterLink>
             <span class="bc-cell-sub"
               ><span class="d-none d-md-inline">{{ t("payments.refundList.by", { who: r.refunded_by }) }}</span
               ><span class="d-md-none">{{ r.customer.name }}</span></span

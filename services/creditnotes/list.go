@@ -35,11 +35,13 @@ type ListOptions struct {
 }
 
 // Listed is a credit note as a list shows it: the credit note, its customer,
-// and the shares of its credit invoices took, the first first.
+// and the shares of its credit invoices took, and those that went back to
+// the customer, each the first first.
 type Listed struct {
 	Note     models.CreditNote
 	Customer models.Customer
 	Applied  []Applied
+	Refunds  []Refunded
 }
 
 // Applied is a share of a credit note's credit an invoice took: the invoice,
@@ -92,8 +94,12 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if err != nil {
 		return nil, 0, err
 	}
+	back, err := refundsOf(ctx, s.db, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	for i, n := range notes {
-		out[i] = Listed{Note: n, Customer: customers[n.CustomerID], Applied: shares[n.ID]}
+		out[i] = Listed{Note: n, Customer: customers[n.CustomerID], Applied: shares[n.ID], Refunds: back[n.ID]}
 	}
 	return out, total, nil
 }
@@ -113,26 +119,28 @@ type Figure struct {
 }
 
 // Figures are Credit notes' figures, whatever the tab: what this year's
-// credit notes credit with their tax (Issued), and what of that invoices
-// took (Applied), each counting credit notes; and the account credit every
-// customer holds now, in the currency they are billed in, whatever it came
-// from, a credit note or a payment that left some over, counting the
-// customers holding it (Held).
+// credit notes credit with their tax (Issued), less what voiding took back,
+// as a void invoice bills nothing, so that one voided before any of it was
+// used is not counted; what of that invoices took (Applied), and what went
+// back to the customers (Refunded), each counting credit notes; and the
+// account credit every customer holds now, in the currency they are billed
+// in, whatever it came from, a credit note or a payment that left some over,
+// counting the customers holding it (Held).
 type Figures struct {
-	Issued, Applied, Held Figure
+	Issued, Applied, Refunded, Held Figure
 }
 
 // Figures are the list's figures.
 func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	from := s.Today()[:4] + "-01-01"
-	var issued, applied []struct {
+	var issued, applied, refunded []struct {
 		Currency string
 		Count    int64
 		Amount   int64
 	}
 	if err := s.db.WithContext(ctx).Model(&models.CreditNote{}).
-		Select("currency, COUNT(*) AS count, SUM(total) AS amount").Where("issued_on >= ?", from).
-		Group("currency").Scan(&issued).Error; err != nil {
+		Select("currency, COUNT(*) AS count, SUM(total - taken_back) AS amount").
+		Where("issued_on >= ? AND total > taken_back", from).Group("currency").Scan(&issued).Error; err != nil {
 		return Figures{}, fmt.Errorf("add up this year's credit notes: %w", err)
 	}
 	if err := s.db.WithContext(ctx).Model(&models.CreditNoteAllocation{}).
@@ -141,6 +149,12 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 		Joins("JOIN credit_notes ON credit_notes.id = credit_note_allocations.credit_note_id").
 		Where("credit_notes.issued_on >= ?", from).Group("credit_notes.currency").Scan(&applied).Error; err != nil {
 		return Figures{}, fmt.Errorf("add up the credit this year's credit notes paid: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Refund{}).
+		Select("credit_notes.currency, COUNT(DISTINCT credit_notes.id) AS count, SUM(refunds.amount) AS amount").
+		Joins("JOIN credit_notes ON credit_notes.id = refunds.credit_note_id").
+		Where("credit_notes.issued_on >= ?", from).Group("credit_notes.currency").Scan(&refunded).Error; err != nil {
+		return Figures{}, fmt.Errorf("add up what went back of this year's credit notes: %w", err)
 	}
 	held, err := s.holdings(ctx)
 	if err != nil {
@@ -160,6 +174,12 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 		sums[x.Currency] += x.Amount
 	}
 	out.Applied.Amounts = sorted(sums, currency)
+	sums = map[string]int64{}
+	for _, x := range refunded {
+		out.Refunded.Count += x.Count
+		sums[x.Currency] += x.Amount
+	}
+	out.Refunded.Amounts = sorted(sums, currency)
 	sums = map[string]int64{}
 	holding := map[uint64]bool{}
 	for _, h := range held {

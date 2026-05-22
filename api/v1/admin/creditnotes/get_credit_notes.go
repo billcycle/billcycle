@@ -38,13 +38,13 @@ func (h *Handler) getCreditNotes(c *gin.Context) {
 	}
 	items := make([]listedResponse, 0, len(list))
 	for _, x := range list {
-		items = append(items, newListedResponse(x.Note, x.Customer, x.Applied))
+		items = append(items, newListedResponse(x.Note, x.Customer, x.Applied, x.Refunds))
 	}
 	response.OK(c, creditNotesResponse{
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Figures: figuresResponse{
 			Issued: newFigureResponse(figures.Issued), Applied: newFigureResponse(figures.Applied),
-			Held: newFigureResponse(figures.Held),
+			Refunded: newFigureResponse(figures.Refunded), Held: newFigureResponse(figures.Held),
 		},
 		Today: h.notes.Today(),
 	})

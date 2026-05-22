@@ -21,6 +21,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -31,12 +32,16 @@ import (
 // SendAgain emails the credit note numbered number to its customer again, as
 // by sends it from its page: as it stands now, its PDF attached, to the
 // addresses the customer's invoices go to now. A customer with none to send
-// it to is refused.
+// it to is refused, and so is a void credit note, as a void invoice is: it
+// gives them nothing.
 func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string) (*One, error) {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		n, err := byNumber(ctx, tx, number)
 		if err != nil {
 			return err
+		}
+		if n.Status == models.CreditNoteVoid {
+			return apierr.Conflict("%s is void, so it is not sent again.", n.Number)
 		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, n.CustomerID).Error; err != nil {
@@ -84,7 +89,17 @@ func (s *Service) mail(ctx context.Context, tx *gorm.DB, n models.CreditNote, c 
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": n.Number,
 		"issued": utils.WriteDay(v.General.DateFormat, n.IssuedOn), "reason": n.Reason,
 		"amount": utils.Money(n.Total, n.Currency), "applied": numbers, "owes": "", "paid": false, "kept": "",
-		"next": "",
+		"next": "", "refunded": "", "refunded_all": false, "refunded_to": "",
+	}
+	if len(o.Refunds) > 0 {
+		var back int64
+		for _, r := range o.Refunds {
+			back += r.Amount
+		}
+		params["refunded"], params["refunded_all"] = utils.Money(back, n.Currency), back == n.Total
+		if last := o.Refunds[len(o.Refunds)-1].Payment; last.Provider != "" {
+			params["refunded_to"] = s.needs.Documents.Method(c.Language, last)
+		}
 	}
 	if applied != nil {
 		if applied.Status == models.InvoicePaid {

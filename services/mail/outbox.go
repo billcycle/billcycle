@@ -235,9 +235,12 @@ const (
 // went to, each once, which may be none), owes (what the invoice it was
 // applied to as it was issued owes now, "" otherwise) and paid (whether that
 // leaves the invoice paid), kept (what of it is left on the customer's
-// account, "" when none), and next (the day their next invoice is to be made,
-// which what is left comes off, "" when none is coming). Every one is given,
-// empty when it says nothing.
+// account, "" when none), next (the day their next invoice is to be made,
+// which what is left comes off, "" when none is coming), refunded (what of it
+// went back to the customer, "" when none), refunded_all (whether that was
+// all of it) and refunded_to (the card or bank account it went back to, as
+// "Visa ••4242", "" for money given back by hand). Every one is given, empty
+// when it says nothing.
 const TemplateCreditNote = "credit_note"
 
 // templates are every template, for the renderer to parse at startup.

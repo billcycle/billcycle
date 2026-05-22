@@ -64,7 +64,11 @@ type Statement struct {
 // it is on, what it added, and the rule it came by (Rule), which is said
 // under it. When CreditNote, it is a credit note, which lowered it: the day
 // it was issued, its number, why it was given (Title), and what it credited,
-// below zero, in the Payments column, as a payment is.
+// below zero, in the Payments column, as a payment is. When Voided, it is a
+// credit note voided, which raised it again by what voiding took back of
+// its credit: the day it was voided, its number, and how much. That is
+// credit taken back, so it is in the Payments column, below zero there, as
+// a refund is.
 type StatementLine struct {
 	Day        string
 	Number     string
@@ -77,6 +81,7 @@ type StatementLine struct {
 	Fee        bool
 	Rule       *models.SentLateFee
 	CreditNote bool
+	Voided     bool
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
@@ -295,12 +300,14 @@ func (s *statementSheet) lines() lineTable {
 			}
 		case l.CreditNote:
 			what = column{line(s.w.t("statement.creditNote", "number", l.Number), body)}
+		case l.Voided:
+			what = column{line(s.w.t("statement.creditNoteVoided", "number", l.Number), body)}
 		}
 		if title != "" {
 			what = append(what, line(title, sub))
 		}
 		charge, payment := money(l.Amount), blank
-		if l.Amount < 0 || l.Refund {
+		if l.Amount < 0 || l.Refund || l.Voided {
 			charge, payment = blank, money(-l.Amount)
 		}
 		rows = append(rows, []column{{line(s.short(l.Day), body)}, what, charge, payment, money(balance)})
@@ -314,7 +321,7 @@ func (s *statementSheet) lines() lineTable {
 func (s *statementSheet) totals() block {
 	var charges, paid int64
 	for _, l := range s.st.Lines {
-		if l.Amount < 0 || l.Refund {
+		if l.Amount < 0 || l.Refund || l.Voided {
 			paid -= l.Amount
 		} else {
 			charges += l.Amount
