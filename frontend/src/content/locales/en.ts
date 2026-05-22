@@ -147,6 +147,7 @@ export const en = {
     homePage: "Home",
     billing: "Billing",
     customers: "Customers",
+    quotes: "Quotes",
     invoices: "Invoices",
     subscriptions: "Subscriptions",
     creditNotes: "Credit notes",
@@ -162,6 +163,8 @@ export const en = {
     overdue: "{n} overdue",
     notDelivered: "{n} not delivered",
     autopayFailing: "Autopay failing for {n}",
+    // Beside Quotes: how many wait on customers, "3 waiting".
+    quotesWaiting: "{n} waiting",
     eventsFailed: "{n} failed",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
@@ -2391,6 +2394,73 @@ export const en = {
     archivedToast: "{name} is archived.",
     archivedToastMore: "Show archived lists it, to bring it back.",
     restored: "{name} is back on the price list.",
+  },
+
+  // ---- quotes: the list of them
+  quotes: {
+    title: "Quotes",
+    new: "New quote",
+    // Under the title: "93 quotes this year · 46 approved".
+    sub: "{quotes} this year · {approved} approved",
+    count: "{n} quote | {n} quotes",
+    tabs: "Sections",
+    all: "All",
+    drafts: "Drafts",
+    // The tabs of quotes sent, by where they stand.
+    pendingTab: "Pending",
+    approvedTab: "Approved",
+    declinedTab: "Declined",
+    expiredTab: "Expired",
+    // The figures over the list: what waits on customers ("3 quotes · and $485.00 a month", without the monthly part
+    // while nothing waiting is billed monthly); what was approved this year; the approval rate, of the quotes approved,
+    // declined or run out this year; and the drafts, with the newest of them.
+    waiting: "Waiting on customers",
+    waitingSub: "{quotes} · and {monthly} a month",
+    approvedYear: "Approved this year",
+    approvedSub: "{quotes}, one-time totals",
+    rate: "Approval rate",
+    rateSub: "{approved} approved of {decided} decided",
+    noneDecided: "None decided yet",
+    draftsTile: "Drafts",
+    newest: "{number} · {customer}",
+    // Over the Pending tab, while any are: "3 quotes waiting: $21,178.95 once and $485.00 a month."
+    waitingNotice: "{quotes} waiting: {once} once and {monthly} a month.",
+    waitingNoticeOnce: "{quotes} waiting: {once} once.",
+    find: "Find a quote, customer or amount",
+    customer: "Customer",
+    allCustomers: "All customers",
+    when: "When",
+    // The periods a list covers, by the day each quote is dated, by the names the API gives them.
+    periods: {
+      "this-year": "This year",
+      "last-90-days": "Last 90 days",
+      "last-year": "Last year",
+      "any-time": "Any time",
+    },
+    // The list's columns. A draft has not been sent, so it has no day sent, and a quote that bills nothing monthly
+    // shows a dash there.
+    quote: "Quote",
+    sent: "Sent",
+    validUntil: "Valid until",
+    once: "One-time",
+    monthly: "Monthly",
+    status: "Status",
+    nothing: "—",
+    // Where a quote stands, by the status the API gives.
+    statuses: {
+      draft: "Draft",
+      pending: "Pending",
+      approved: "Approved",
+      declined: "Declined",
+      expired: "Expired",
+    },
+    none: "No quotes yet",
+    noneMore:
+      "A quote can mix one-time work and monthly services, ask for a deposit, and start the subscription when the customer approves it.",
+    noMatch: "Nothing here matches. Try other filters.",
+    // Under a search: "2 quotes match “portal”, by number, title, customer or amount".
+    matched:
+      "{n} quotes match “{q}”, by number, title, customer or amount | {n} quote matches “{q}”, by number, title, customer or amount | {n} quotes match “{q}”, by number, title, customer or amount",
   },
 
   // ---- invoices: the list of them, the editor a draft is written in, and the sheet it prints as

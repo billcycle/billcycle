@@ -185,6 +185,13 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "customers.title", name: "admin-customers" }],
         },
       },
+      // Quotes: the list, for everybody who sees the customers.
+      {
+        path: "quotes",
+        name: "admin-quotes",
+        component: () => import("@/features/quotes/QuotesView.vue"),
+        meta: { title: "quotes.title", permission: "customers.read" },
+      },
       // Invoices: the list, and the editor, which writes a new one at invoices/new and finishes a draft at
       // invoices/drafts/{id}. A draft has no number until it is sent, so it is found by its id. Reading the list is for
       // everybody who sees the customers; writing, for the roles that write invoices.

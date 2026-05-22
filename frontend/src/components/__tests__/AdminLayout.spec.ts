@@ -81,6 +81,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
             component: Page,
             meta: { title: "subscriptions.title" },
           },
+          { path: "quotes", name: "admin-quotes", component: Page, meta: { title: "quotes.title" } },
           {
             path: "credit-notes",
             name: "admin-credit-notes",
@@ -453,7 +454,14 @@ describe("admin's rail", () => {
   it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
     const router = await open("/invoices/drafts/4", viewer);
     const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
-    expect(billing.slice(1, 6)).toEqual(["Customers", "Invoices", "Subscriptions", "Credit notes", "Payments"]);
+    expect(billing.slice(1, 7)).toEqual([
+      "Customers",
+      "Quotes",
+      "Invoices",
+      "Subscriptions",
+      "Credit notes",
+      "Payments",
+    ]);
     expect(link("Invoices")!.attributes("href")).toBe("/invoices");
     expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
     expect(link("Invoices")!.attributes("aria-current")).toBe("page");
@@ -463,6 +471,16 @@ describe("admin's rail", () => {
     await router.push("/customers");
     await flushPromises();
     expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Quotes between Customers and Invoices for every role that may see customers, marked on its page", async () => {
+    const router = await open("/quotes", viewer);
+    expect(link("Quotes")!.attributes("href")).toBe("/quotes");
+    expect(link("Quotes")!.find(".bi-file-earmark-text").exists()).toBe(true);
+    expect(link("Quotes")!.attributes("aria-current")).toBe("page");
+    await router.push("/customers");
+    await flushPromises();
+    expect(link("Quotes")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Subscriptions after Invoices for every role that may see customers, marked with one open", async () => {
@@ -585,6 +603,22 @@ describe("admin's rail", () => {
     expect(count.classes()).toContain("warn");
     expect(count.attributes("title")).toBe("Autopay failing for 1");
     expect(count.get('[aria-hidden="true"]').text()).toBe("1");
+  });
+
+  it("counts beside Quotes how many wait on customers, in the plain count's colour", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/admin/quotes/waiting")
+          ? json({ count: 3 })
+          : json({ name: "", email: "", phone: "", version: "" }),
+      ),
+    );
+    await open("/", viewer);
+    const count = wrapper!.get('a.bc-rail-link[href="/quotes"] .bc-count');
+    expect(count.classes()).toEqual(["bc-count"]);
+    expect(count.attributes("title")).toBe("3 waiting");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("3");
+    expect(count.get(".visually-hidden").text()).toBe("3 waiting");
   });
 
   it("counts nothing beside Invoices while none is overdue, and asks nothing for a role that may not see them", async () => {
