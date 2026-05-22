@@ -28,7 +28,6 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
-	invsvc "github.com/billcycle/billcycle/services/invoices"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -60,9 +59,9 @@ const issuedShown = 6
 // editor to say what is wrong under the field.
 type subscriptionRequest struct {
 	// Customer is the slug of who it bills.
-	Customer string        `json:"customer"`
-	Name     string        `json:"name"`
-	Lines    []lineRequest `json:"lines"`
+	Customer string              `json:"customer"`
+	Name     string              `json:"name"`
+	Lines    []sheet.LineRequest `json:"lines"`
 	// EveryCount and EveryUnit are how often it runs: every so many days,
 	// weeks, months or years. OnDay is the day of the month it runs on, for
 	// months and years.
@@ -90,36 +89,13 @@ type subscriptionRequest struct {
 	Made int `json:"made"`
 }
 
-// lineRequest is one line of what each invoice bills, as on an invoice.
-type lineRequest struct {
-	// Kind is item or discount; empty is an item.
-	Kind string `json:"kind"`
-	// Product is the slug of the product the line was filled in from.
-	Product         string `json:"product"`
-	Description     string `json:"description"`
-	Details         string `json:"details"`
-	Quantity        int64  `json:"quantity"`
-	UnitPrice       int64  `json:"unit_price"`
-	Taxable         bool   `json:"taxable"`
-	DiscountPercent int    `json:"discount_percent"`
-	DiscountAmount  int64  `json:"discount_amount"`
-}
-
 func (r subscriptionRequest) input() subsvc.Input {
-	in := subsvc.Input{
-		Customer: r.Customer, Name: r.Name, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
+	return subsvc.Input{
+		Customer: r.Customer, Name: r.Name, Lines: sheet.Inputs(r.Lines),
 		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
 		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
 		ChargeItself: r.ChargeItself, Note: r.Note, Made: r.Made,
 	}
-	for _, l := range r.Lines {
-		in.Lines = append(in.Lines, invsvc.LineInput{
-			Kind: l.Kind, Product: l.Product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
-			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
-			DiscountAmount: l.DiscountAmount,
-		})
-	}
-	return in
 }
 
 // customerResponse is who a subscription bills, by the slug their page is

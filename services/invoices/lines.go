@@ -21,11 +21,15 @@ import (
 
 // Checked is lines as an invoice keeps them, each with what it comes to, and
 // the slug of the product each was filled in from ("" for one typed), in the
-// same order; Subtotal is what they come to before tax.
+// same order, with whether each is billed every month; Subtotal is what
+// those billed once come to before tax, and Worked all they come to, the tax
+// with them when they were worked out for a customer.
 type Checked struct {
 	Lines    []models.InvoiceLine
 	Products []string
+	Monthly  []bool
 	Subtotal int64
+	Worked   Worked
 }
 
 // CheckLines checks lines as a draft's are, refusing a part as saving the
@@ -38,21 +42,36 @@ type Checked struct {
 // invoice that saving it would refuse, and without tax, which each invoice
 // takes from its customer's rates on the day it is made.
 func (s *Service) CheckLines(ctx context.Context, in []LineInput) (Checked, error) {
-	lines, err := tidyLines(in)
+	return s.WorkLines(ctx, nil, "", in)
+}
+
+// WorkLines checks lines as CheckLines does, and works them out for c on the
+// day on, as a draft to c dated that day is worked out: taxed by c's rates
+// then, on the taxable lines billed once. Lines may be billed every month
+// (LineInput.Monthly), which are worked out apart, before tax (Worked.Monthly).
+// c nil works them out without tax, which waits for a customer (NoCustomer).
+//
+// It is how a quote's lines are worked out, on the day the quote is dated,
+// for the customer it is to.
+func (s *Service) WorkLines(ctx context.Context, c *models.Customer, on string, in []LineInput) (Checked, error) {
+	lines, err := tidyLines(in, true)
 	if err != nil {
 		return Checked{}, err
 	}
 	if err := productsOf(ctx, s.db, lines); err != nil {
 		return Checked{}, err
 	}
-	worked, err := s.work(ctx, nil, "", lines)
+	worked, err := s.work(ctx, c, on, lines)
 	if err != nil {
 		return Checked{}, err
 	}
-	out := Checked{Subtotal: worked.Subtotal, Lines: []models.InvoiceLine{}, Products: []string{}}
+	out := Checked{
+		Subtotal: worked.Subtotal, Worked: worked, Lines: []models.InvoiceLine{}, Products: []string{}, Monthly: []bool{},
+	}
 	for _, l := range lines {
 		out.Lines = append(out.Lines, l.InvoiceLine)
 		out.Products = append(out.Products, l.product)
+		out.Monthly = append(out.Monthly, l.monthly)
 	}
 	return out, nil
 }

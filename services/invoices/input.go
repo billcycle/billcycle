@@ -70,6 +70,10 @@ type LineInput struct {
 	// DiscountAmount, in minor units, and not both.
 	DiscountPercent int
 	DiscountAmount  int64
+	// Monthly marks an item billed every month, as a quote's can be; every
+	// other line is billed once. An invoice bills each of its lines once,
+	// and a discount comes off the lines billed once.
+	Monthly bool
 }
 
 // The longest and largest each part may be. Lengths are in bytes, which is
@@ -105,9 +109,11 @@ type draft struct {
 	lines    []line
 }
 
-// line is a line as it is kept, its product still to be found.
+// line is a line as it is kept, its product still to be found, and whether
+// it is billed every month (LineInput.Monthly).
 type line struct {
 	product string
+	monthly bool
 	models.InvoiceLine
 }
 
@@ -160,21 +166,23 @@ func tidy(in Input) (draft, error) {
 	if in.LateFees != nil {
 		inv.LateFeesOff = !*in.LateFees
 	}
-	if d.lines, err = tidyLines(in.Lines); err != nil {
+	if d.lines, err = tidyLines(in.Lines, false); err != nil {
 		return draft{}, err
 	}
 	return d, nil
 }
 
 // tidyLines checks the lines typed and returns them as they will be kept,
-// numbered from 1, leaving out those with nothing typed on them.
-func tidyLines(in []LineInput) ([]line, error) {
+// numbered from 1, leaving out those with nothing typed on them. monthly
+// lets an item be billed every month, as a quote's can be; without it, as
+// on an invoice, a line marked so is refused.
+func tidyLines(in []LineInput, monthly bool) ([]line, error) {
 	if len(in) > maxLines {
 		return nil, invalid("lines", "An invoice can have %d lines at most.", maxLines)
 	}
 	var out []line
 	for i, typed := range in {
-		l, keep, err := tidyLine(i+1, typed)
+		l, keep, err := tidyLine(i+1, typed, monthly)
 		if err != nil {
 			return nil, err
 		}
@@ -187,10 +195,10 @@ func tidyLines(in []LineInput) ([]line, error) {
 }
 
 // tidyLine is the nth line typed as it will be kept, or false when nothing
-// was typed on it.
-func tidyLine(n int, in LineInput) (line, bool, error) {
+// was typed on it. monthly is whether an item may be billed every month.
+func tidyLine(n int, in LineInput, monthly bool) (line, bool, error) {
 	field := func(part string) string { return fmt.Sprintf("lines.%d.%s", n-1, part) }
-	l := line{product: strings.TrimSpace(in.Product)}
+	l := line{product: strings.TrimSpace(in.Product), monthly: in.Monthly}
 	l.Kind = in.Kind
 	if l.Kind == "" {
 		l.Kind = models.LineItem
@@ -219,8 +227,16 @@ func tidyLine(n int, in LineInput) (line, bool, error) {
 		if in.UnitPrice > maxPrice {
 			return line{}, false, invalid(field("unit_price"), "That price is too large.")
 		}
+		if in.Monthly && !monthly {
+			return line{}, false, invalid(field("monthly"), "An invoice bills each of its lines once.")
+		}
 		l.Quantity, l.UnitPrice, l.Taxable = in.Quantity, in.UnitPrice, in.Taxable
 	case models.LineDiscount:
+		// A discount takes its share of the lines above it billed once: what
+		// is billed every month is billed later, by invoices of its own.
+		if in.Monthly {
+			return line{}, false, invalid(field("monthly"), "A discount comes off what is billed once.")
+		}
 		switch {
 		case in.DiscountPercent != 0 && in.DiscountAmount != 0:
 			return line{}, false, invalid(field("discount"), "A discount is a percent or an amount, not both.")

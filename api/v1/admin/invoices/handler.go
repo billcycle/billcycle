@@ -63,8 +63,8 @@ type invoiceRequest struct {
 	DueOn     string `json:"due_on"`
 	Note      string `json:"note"`
 	// TermsText is printed at the foot; empty prints the terms in words.
-	TermsText string        `json:"terms_text"`
-	Lines     []lineRequest `json:"lines"`
+	TermsText string              `json:"terms_text"`
+	Lines     []sheet.LineRequest `json:"lines"`
 	// Reminders keeps the invoice in reminders, or leaves it out; left out
 	// of the body, a draft's stays as it is and a new one is reminded.
 	Reminders *bool `json:"reminders"`
@@ -77,39 +77,12 @@ type invoiceRequest struct {
 	LateFees *bool `json:"late_fees"`
 }
 
-// lineRequest is one line. Every amount is a whole number, worked out by the
-// page from what was typed, so that nothing crosses as a fraction that could
-// round: the quantity in thousandths (1500 is one and a half), the price and
-// a discount's amount in minor units of the customer's currency, and a
-// discount's percent in thousandths of a percent (12500 is 12.5%).
-type lineRequest struct {
-	// Kind is item or discount; empty is an item.
-	Kind string `json:"kind"`
-	// Product is the slug of the product the line was filled in from.
-	Product         string `json:"product"`
-	Description     string `json:"description"`
-	Details         string `json:"details"`
-	Quantity        int64  `json:"quantity"`
-	UnitPrice       int64  `json:"unit_price"`
-	Taxable         bool   `json:"taxable"`
-	DiscountPercent int    `json:"discount_percent"`
-	DiscountAmount  int64  `json:"discount_amount"`
-}
-
 func (r invoiceRequest) input() invsvc.Input {
-	in := invsvc.Input{
+	return invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
-		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
+		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: sheet.Inputs(r.Lines),
 		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees,
 	}
-	for _, l := range r.Lines {
-		in.Lines = append(in.Lines, invsvc.LineInput{
-			Kind: l.Kind, Product: l.Product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
-			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
-			DiscountAmount: l.DiscountAmount,
-		})
-	}
-	return in
 }
 
 // workedResponse is a draft's totals as it stands in the editor, in minor

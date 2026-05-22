@@ -15,6 +15,7 @@ package invoices_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -89,5 +90,78 @@ func TestCheckLinesRefuses(t *testing.T) {
 	_, err := w.svc.CheckLines(t.Context(), tests[1].lines)
 	if !errors.Is(err, testsupport.ErrInjected) || coded(err, apierr.CodeValidation) {
 		t.Errorf("got %v, want the failure", err)
+	}
+}
+
+// Lines billed every month are worked out apart from those billed once, as
+// a quote's are: each comes to its quantity times its price, never taxed and
+// never under a discount, and they come to Monthly; the lines billed once
+// are worked out as an invoice's, taxed by the customer's rates on the day.
+func TestWorkLines(t *testing.T) {
+	w := newWorld(t)
+	w.vermont(t)
+	w.product(t, "hosting", "Online store hosting", 15000, false)
+	in := []invoices.LineInput{
+		{Description: "Web development", Quantity: 30000, UnitPrice: 13500, Taxable: true},
+		{Product: "hosting", Description: "Online store hosting", Quantity: 1000, UnitPrice: 15000, Taxable: true,
+			Monthly: true},
+		{Kind: models.LineDiscount, Description: "Launch discount", DiscountPercent: 10000},
+		{Description: "Backups", Quantity: 2000, UnitPrice: 2500, Monthly: true},
+	}
+	tests := []struct {
+		name     string
+		customer func(t *testing.T) *models.Customer
+		want     string
+	}{
+		{"for a customer in Burlington, on the day", func(t *testing.T) *models.Customer { return w.kestrel(t) },
+			"lines [405000 15000 -40500 5000]; subtotal 364500; " +
+				"taxes [state VT/ 6000 on 364500 = 21870 local VT/Burlington 1000 on 364500 = 3645] = 25515; " +
+				`total 390015; none "" by "location"; including false; monthly 20000`},
+		{"before a customer is chosen", func(*testing.T) *models.Customer { return nil },
+			`lines [405000 15000 -40500 5000]; subtotal 364500; taxes [] = 0; total 364500; none "no_customer" by ""; ` +
+				"including false; monthly 20000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checked, err := w.svc.WorkLines(t.Context(), tt.customer(t), today, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := worked(checked.Worked) + fmt.Sprintf("; monthly %d", checked.Worked.Monthly)
+			if got != tt.want {
+				t.Errorf("worked\n%s\nwant\n%s", got, tt.want)
+			}
+			if !slices.Equal(checked.Monthly, []bool{false, true, false, true}) || checked.Subtotal != 364500 ||
+				!slices.Equal(checked.Products, []string{"", "hosting", "", ""}) || checked.Lines[1].ProductID == nil {
+				t.Errorf("checked %+v", checked)
+			}
+		})
+	}
+}
+
+// A discount comes off what is billed once, so one marked monthly is
+// refused, and so is an invoice's line marked so: an invoice bills each of
+// its lines once. Monthly lines past what a document can come to are
+// refused as an invoice's lines are.
+func TestWorkLinesRefuses(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.svc.WorkLines(t.Context(), nil, today, []invoices.LineInput{
+		{Description: "Hosting", Quantity: 1000, UnitPrice: 15000, Monthly: true},
+		{Kind: models.LineDiscount, Description: "Discount", DiscountPercent: 10000, Monthly: true},
+	})
+	if e, field := refusal(t, err); field != "lines.1.monthly" || e.Message != "A discount comes off what is billed once." {
+		t.Errorf("refused %q on %q", e.Message, field)
+	}
+	_, err = w.svc.WorkLines(t.Context(), nil, today, slices.Repeat([]invoices.LineInput{
+		{Description: "A lot", Quantity: 1000, UnitPrice: 99_999_999_999, Monthly: true},
+	}, 11))
+	if _, field := refusal(t, err); field != "lines" {
+		t.Errorf("monthly lines past ten billion refused on %q", field)
+	}
+	_, err = w.svc.WorkOut(t.Context(), invoices.Input{IssuedOn: today, Lines: []invoices.LineInput{
+		{Description: "Hosting", Quantity: 1000, UnitPrice: 15000, Monthly: true},
+	}})
+	if e, field := refusal(t, err); field != "lines.0.monthly" || e.Message != "An invoice bills each of its lines once." {
+		t.Errorf("an invoice's monthly line refused %q on %q", e.Message, field)
 	}
 }

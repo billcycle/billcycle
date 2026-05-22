@@ -53,6 +53,11 @@ type Worked struct {
 	By string
 	// IncludingTax says the prices include the tax (taxes.tax_prices).
 	IncludingTax bool
+	// Monthly is what the items billed every month come to, before tax,
+	// which none of the sums above count: a quote shows it as it is, and
+	// each invoice that later bills it is taxed on its own day. An
+	// invoice's lines are billed once, so it has none.
+	Monthly int64
 }
 
 // Tax is one of the customer's rates on the taxable lines, each a line of
@@ -73,7 +78,9 @@ type Tax struct {
 // of everything above it, or an amount, never more than everything above it
 // comes to; so a discount under one line, at the top, is that line's alone,
 // and one at the foot is the whole invoice's. It lowers what is taxable by
-// the same share it takes of everything above it.
+// the same share it takes of everything above it. An item billed every month
+// is apart from all of it, counted in Monthly alone: what is above a
+// discount, what is taxed and the totals are the lines billed once.
 func (s *Service) work(ctx context.Context, c *models.Customer, issuedOn string, lines []line) (Worked, error) {
 	w := Worked{Lines: make([]int64, len(lines))}
 	// above is everything above the line so far, and taxable its taxable
@@ -83,6 +90,16 @@ func (s *Service) work(ctx context.Context, c *models.Customer, issuedOn string,
 	var taxed []int64
 	for i := range lines {
 		l := &lines[i].InvoiceLine
+		if lines[i].monthly {
+			amount, ok := mulDiv(l.Quantity, l.UnitPrice, 1000)
+			if !ok || w.Monthly+amount > maxAmount {
+				return Worked{}, tooMuch()
+			}
+			l.Amount = amount
+			w.Monthly += amount
+			w.Lines[i] = amount
+			continue
+		}
 		switch l.Kind {
 		case models.LineItem:
 			amount, ok := mulDiv(l.Quantity, l.UnitPrice, 1000)
