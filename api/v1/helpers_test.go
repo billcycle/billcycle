@@ -47,6 +47,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -177,6 +178,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Outbox: outbox,
 	}, creditnotes.Options{}, log)
+	quoted := quotes.New(gdb, store, bills, counts, quotes.Options{}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
@@ -194,6 +196,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		DevPay:        bank,
 		Subscriptions: recurs,
 		CreditNotes:   notes,
+		Quotes:        quoted,
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
 }

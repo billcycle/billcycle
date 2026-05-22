@@ -1,0 +1,109 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package quotes is work offered to customers before it is billed: each
+// quote, its lines billed once or every month, worked out with the
+// customer's tax rates as invoices' are; numbered from a count of its own when
+// it is first saved, so a draft has its number; changed and thrown away
+// while it is a draft; listed with the figures over the list; and drawn as
+// its PDF.
+//
+// A quote's lines billed once are worked out as an invoice's would be on the
+// day the quote is dated, the tax with them; those billed every month are
+// worked out apart, before tax, as each invoice that bills them later is
+// taxed on its own day (invoices.WorkLines).
+package quotes
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// The trail's words for what is done with a quote while it is a draft: made
+// at its first save, when it is numbered; changed; and thrown away.
+const (
+	ActionDraftMade    = "quotes.draft_made"
+	ActionDraftChanged = "quotes.draft_changed"
+	ActionDraftDeleted = "quotes.draft_deleted"
+)
+
+// Settings are the business's settings as they stand: how long a quote is
+// good for, how documents are drawn and named, who the business is, and its
+// time zone, whose day a quote is dated by.
+type Settings interface {
+	Current() settings.Values
+}
+
+// Lines work a quote's lines out for its customer on the day it is dated, as
+// an invoice's are (services/invoices).
+type Lines interface {
+	WorkLines(ctx context.Context, c *models.Customer, on string, in []invoices.LineInput) (invoices.Checked, error)
+}
+
+// Counters number quotes, from a count of their own (services/counters): the
+// next number, as New quote says it will be, and the number given, through
+// the transaction a quote is first saved in.
+type Counters interface {
+	NextNumber(ctx context.Context, name string) (string, error)
+	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
+}
+
+// Options are the service's settings for tests; the zero value is what the
+// server runs with.
+type Options struct {
+	// Now is the clock; nil means db.Now.
+	Now func() time.Time
+}
+
+// Service is the quotes.
+type Service struct {
+	db       *gorm.DB
+	settings Settings
+	lines    Lines
+	counters Counters
+	now      func() time.Time
+	log      *slog.Logger
+}
+
+// New returns the service, which reads and writes through gdb, works lines
+// out with lines and numbers quotes with cnt.
+func New(gdb *gorm.DB, st Settings, lines Lines, cnt Counters, opts Options, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	return &Service{db: gdb, settings: st, lines: lines, counters: cnt, now: now, log: log.With("component", "quotes")}
+}
+
+// Today is the date it is now where the business is, as 2006-01-02: the day a
+// new quote is dated, and the day a pending one is expired after its last.
+func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
+
+// zone is where the business is, as Settings › General says; UTC when it
+// names no zone this server knows.
+func (s *Service) zone() *time.Location {
+	loc, err := time.LoadLocation(s.settings.Current().General.TimeZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}

@@ -36,6 +36,7 @@ import (
 	adminpayments "github.com/billcycle/billcycle/api/v1/admin/payments"
 	adminproducts "github.com/billcycle/billcycle/api/v1/admin/products"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
+	adminquotes "github.com/billcycle/billcycle/api/v1/admin/quotes"
 	adminsearch "github.com/billcycle/billcycle/api/v1/admin/search"
 	"github.com/billcycle/billcycle/api/v1/admin/server"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
@@ -75,6 +76,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -130,6 +132,9 @@ type Deps struct {
 	// CreditNotes are the credit notes: issuing them, their PDFs and the
 	// email that carries them, and the account credit customers hold.
 	CreditNotes *creditnotes.Service
+	// Quotes are the quotes: the drafts staff write, numbered as they are
+	// first saved.
+	Quotes *quotes.Service
 	// Connect tries Stripe's keys before Settings › Payments saves them, and
 	// puts them in force once it has.
 	Connect *connect.Service
@@ -211,6 +216,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
+	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), adminquotes.NewHandler(d.Quotes))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
 		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),

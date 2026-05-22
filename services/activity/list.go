@@ -65,6 +65,7 @@ type Entry struct {
 	SubscriptionID   uint64
 	SubscriptionName string
 	CreditNoteNumber string
+	QuoteNumber      string
 }
 
 // List is the entries the options choose, the newest first, a page of them,
@@ -126,9 +127,9 @@ func (s *Service) Get(ctx context.Context, id uint64) (Entry, error) {
 }
 
 // joined is the trail with the staff, customers, products, invoices,
-// subscriptions and credit notes it names joined, for what the page says of them now and for
-// the filters by username and slug. No join can add a row: each meets at most
-// one of each, by their primary keys.
+// subscriptions, credit notes and quotes it names joined, for what the page
+// says of them now and for the filters by username and slug. No join can add
+// a row: each meets at most one of each, by their primary keys.
 func (s *Service) joined(ctx context.Context) *gorm.DB {
 	return s.db.WithContext(ctx).Table("activity").
 		Joins("LEFT JOIN staff ON staff.id = activity.actor_id AND activity.actor_kind = ?", models.ActorStaff).
@@ -140,7 +141,8 @@ func (s *Service) joined(ctx context.Context) *gorm.DB {
 		Joins("LEFT JOIN subscriptions ON subscriptions.id = activity.subject_id AND activity.subject_kind = ?",
 			models.SubjectSubscription).
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = activity.subject_id AND activity.subject_kind = ?",
-			models.SubjectCreditNote)
+			models.SubjectCreditNote).
+		Joins("LEFT JOIN quotes ON quotes.id = activity.subject_id AND activity.subject_kind = ?", models.SubjectQuote)
 }
 
 // entryColumns are an Entry's, from the joined trail. What a join does not
@@ -151,7 +153,7 @@ const entryColumns = "activity.*, COALESCE(staff.username, '') AS actor_username
 	"COALESCE(products.name, '') AS product_name, COALESCE(invoices.id, 0) AS invoice_id, " +
 	"COALESCE(invoices.number, '') AS invoice_number, COALESCE(invoices.status, '') AS invoice_status, " +
 	"COALESCE(subscriptions.id, 0) AS subscription_id, COALESCE(subscriptions.name, '') AS subscription_name, " +
-	"COALESCE(credit_notes.number, '') AS credit_note_number"
+	"COALESCE(credit_notes.number, '') AS credit_note_number, COALESCE(quotes.number, '') AS quote_number"
 
 // Choices are what the page's filters offer: only those who have acted, and
 // only the areas that have entries, so that no choice finds nothing.

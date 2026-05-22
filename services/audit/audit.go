@@ -113,6 +113,12 @@ func CreditNote(id, customerID uint64) Subject {
 	return Subject{Kind: models.SubjectCreditNote, ID: id, CustomerID: customerID}
 }
 
+// Quote is a quote as the subject of an entry, which concerns the customer
+// it is for.
+func Quote(id, customerID uint64) Subject {
+	return Subject{Kind: models.SubjectQuote, ID: id, CustomerID: customerID}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

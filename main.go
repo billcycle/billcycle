@@ -65,6 +65,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -472,6 +473,11 @@ func runContext(ctx context.Context) error {
 		Outbox: outbox,
 	}, creditnotes.Options{}, log)
 
+	// The quotes, numbered from their own count as they are first saved,
+	// their lines worked out as an invoice's are, with each customer's
+	// rates, by the invoices above.
+	quoteService := quotes.New(gdb, store, invoiceService, counterService, quotes.Options{}, log)
+
 	// An invoice's email, a receipt's and a credit note's carry their PDFs,
 	// which the mail worker, built before the services that draw them, asks
 	// them to draw when the email goes.
@@ -533,6 +539,7 @@ func runContext(ctx context.Context) error {
 		DevPay:        standIn,
 		Subscriptions: subscriptionService,
 		CreditNotes:   creditNoteService,
+		Quotes:        quoteService,
 	}
 
 	r := newEngine(cfg, log, reg)

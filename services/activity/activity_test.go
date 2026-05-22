@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -364,8 +365,8 @@ func TestListRefusesAnAreaThereIsNot(t *testing.T) {
 	_, _, err := tr.svc.List(t.Context(), activity.ListOptions{Area: "billing", Limit: 50})
 	var e *apierr.Error
 	if !errors.As(err, &e) || e.Status != 422 || e.Details["field"] != "area" ||
-		!strings.Contains(e.Message, "sign_ins, settings, invoices, late_fees, payments, subscriptions, credit_notes, "+
-			"customers, portal, products") {
+		!strings.Contains(e.Message, "sign_ins, settings, quotes, invoices, late_fees, payments, subscriptions, "+
+			"credit_notes, customers, portal, products") {
 		t.Fatalf("List = %v, want it refused, naming the area filter and the areas", err)
 	}
 }
@@ -379,14 +380,17 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 		if err := tr.db.Model(&tr.sam).Update("name", "Sam Ortiz-Lee").Error; err != nil {
 			t.Fatal(err)
 		}
-		// The price list's area, the invoices', the late fees', the
-		// payments', the subscriptions', the credit notes' and the portal's,
-		// which the trail every other test reads has no entry in.
+		// The price list's area, the quotes', the invoices', the late fees',
+		// the payments', the subscriptions', the credit notes' and the
+		// portal's, which the trail every other test reads has no entry in.
 		for _, e := range []audit.Event{
 			{Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: portal.ActionViewed,
 				Details: map[string]any{"name": "Harbor & Pine Dental"}, About: audit.Customer(tr.harbor.ID)},
 			{Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: products.ActionAdded,
 				Details: map[string]any{"name": "Website care", "slug": "web-care"}, About: audit.Product(1)},
+			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: quotes.ActionDraftMade,
+				Details: map[string]any{"number": "QUO-2026-0001", "total": 42000, "currency": "USD"},
+				About:   audit.Quote(1, tr.harbor.ID)},
 			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: invoices.ActionDraftMade,
 				Details: map[string]any{"title": "Cleanings", "total": 42000, "currency": "USD"}, About: audit.Invoice(1, tr.harbor.ID)},
 			{Actor: audit.System, Action: invoices.ActionLateFeeAdded,

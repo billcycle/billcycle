@@ -78,4 +78,5 @@ const (
 	SubjectPayment      = "payment"
 	SubjectSubscription = "subscription"
 	SubjectCreditNote   = "credit_note"
+	SubjectQuote        = "quote"
 )

@@ -5610,6 +5610,7 @@ export const en = {
     areas: {
       sign_ins: "Sign-ins",
       settings: "Settings",
+      quotes: "Quotes",
       invoices: "Invoices",
       late_fees: "Late fees",
       payments: "Payments",
@@ -5666,6 +5667,13 @@ export const en = {
         link_sent: "sent {customer}’s contact a sign-in link",
         autopay_link_sent: "sent {customer}’s contact a link to turn on autopay",
         viewed: "viewed the portal as {customer}",
+      },
+      // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
+      // for Northwind Cycles", changed while it is a draft, and a draft thrown away.
+      quotes: {
+        draft_made: "drafted quote {number} for {customer}",
+        draft_changed: "changed draft quote {number} for {customer}",
+        draft_deleted: "deleted draft quote {number} for {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
