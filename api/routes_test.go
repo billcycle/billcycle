@@ -139,6 +139,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/profile/sessions",
 		"GET /api/v1/admin/quotes",
 		"GET /api/v1/admin/quotes/:number",
+		"GET /api/v1/admin/quotes/:number/pdf",
 		"GET /api/v1/admin/quotes/choices",
 		"GET /api/v1/admin/quotes/waiting",
 		"GET /api/v1/admin/roles",

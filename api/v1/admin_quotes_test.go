@@ -154,6 +154,13 @@ func TestQuotesThroughTheAPI(t *testing.T) {
 		t.Errorf("opened %+v\nwant %s", opened, want)
 	}
 
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + number + "/pdf?download=1", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if rec.Header().Get("Content-Type") != "application/pdf" || !strings.HasPrefix(rec.Body.String(), "%PDF-") ||
+		!strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Errorf("the PDF is %s, %s", rec.Header().Get("Content-Type"), rec.Header().Get("Content-Disposition"))
+	}
+
 	changed := planBody("kestrel-law", today)
 	changed["title"], changed["prepared_by"] = "Second office, phase 1", made.Prepared.ID
 	rec = a.do(request{method: http.MethodPut, path: "/api/v1/admin/quotes/" + number, cookie: sam, body: changed})
@@ -275,6 +282,7 @@ func TestQuotesRefusedOrFailing(t *testing.T) {
 		{"the choices", q("counters", 0), request{method: http.MethodGet, path: "/api/v1/admin/quotes/choices"}},
 		{"the waiting", q("quotes", 0), request{method: http.MethodGet, path: "/api/v1/admin/quotes/waiting"}},
 		{"opening one", q("quote_lines", 0), request{method: http.MethodGet, path: path}},
+		{"its PDF", q("quote_taxes", 0), request{method: http.MethodGet, path: path + "/pdf"}},
 		{"working out", q("customers", 0), request{method: http.MethodPost, path: "/api/v1/admin/quotes/work-out",
 			body: planBody("kestrel-law", today)}},
 		{"saving", trail, request{method: http.MethodPost, path: "/api/v1/admin/quotes",

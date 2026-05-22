@@ -14,6 +14,7 @@
 package quotes_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"slices"
@@ -442,5 +443,25 @@ func TestTheEditorsChoices(t *testing.T) {
 		"for [Kestrel Law Northwind Cycles]; by [Lee Park Sam Ortiz]"
 	if got != want {
 		t.Errorf("Choices =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// A quote is drawn as its PDF as it stands, named as Settings names
+// documents; a number that names no quote is not found.
+func TestDrawingAQuote(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	o := w.create(t, w.as("sam"), store(c))
+	f, err := w.svc.PDF(t.Context(), o.Quote.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Name != "QUO-2026-0001 Northwind Cycles.pdf" || f.Pages != 1 || !bytes.HasPrefix(f.Data, []byte("%PDF-")) {
+		t.Errorf("PDF = %q, %d pages", f.Name, f.Pages)
+	}
+	if _, err := w.svc.PDF(t.Context(), "QUO-2026-0099"); err == nil {
+		t.Error("a quote there is not was drawn")
+	} else if e, ok := apierr.As(err); !ok || e.Status != http.StatusNotFound {
+		t.Errorf("PDF of a quote there is not = %v, want it not found", err)
 	}
 }

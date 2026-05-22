@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/settings"
@@ -55,7 +56,8 @@ func business() *rules {
 		},
 		Invoicing: settings.Invoicing{
 			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true,
-			QuoteFormat: "QUO-{year}-{number}", QuoteDigits: 4, QuoteDays: 30,
+			QuoteFormat: "QUO-{year}-{number}", QuoteDigits: 4, QuoteDays: 30, PDFName: "{number} {customer}.pdf",
+			PaperSize: "letter",
 		},
 		Taxes: settings.Taxes{By: "location", ShowRates: true},
 	}}
@@ -103,7 +105,12 @@ func newWorld(t *testing.T) *world {
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	bills := invoices.New(gdb, w.rules, w.taxes, invoices.Sending{}, invoices.Options{Now: clock},
 		testsupport.Logger())
-	w.svc = quotes.New(gdb, w.rules, bills, counts, quotes.Options{Now: clock}, testsupport.Logger())
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.svc = quotes.New(gdb, w.rules, quotes.Needs{Lines: bills, Counters: counts, Documents: docs},
+		quotes.Options{Now: clock}, testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},
 		{Username: "lee", Name: "Lee Park", Role: models.RoleStaff},

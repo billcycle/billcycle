@@ -475,8 +475,10 @@ func runContext(ctx context.Context) error {
 
 	// The quotes, numbered from their own count as they are first saved,
 	// their lines worked out as an invoice's are, with each customer's
-	// rates, by the invoices above.
-	quoteService := quotes.New(gdb, store, invoiceService, counterService, quotes.Options{}, log)
+	// rates, by the invoices above, and drawn by the documents.
+	quoteService := quotes.New(gdb, store, quotes.Needs{
+		Lines: invoiceService, Counters: counterService, Documents: documentService,
+	}, quotes.Options{}, log)
 
 	// An invoice's email, a receipt's and a credit note's carry their PDFs,
 	// which the mail worker, built before the services that draw them, asks

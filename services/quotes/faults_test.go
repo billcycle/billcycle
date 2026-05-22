@@ -57,6 +57,10 @@ func TestWhenTheDatabaseFails(t *testing.T) {
 		_, err := w.svc.Get(ctx, "QUO-2026-0001")
 		return err
 	}
+	pdf := func(ctx context.Context, w *world, _ quotes.Input) error {
+		_, err := w.svc.PDF(ctx, "QUO-2026-0001")
+		return err
+	}
 	workOut := func(ctx context.Context, w *world, in quotes.Input) error {
 		_, err := w.svc.WorkOut(ctx, in)
 		return err
@@ -116,6 +120,7 @@ func TestWhenTheDatabaseFails(t *testing.T) {
 		{"reading its preparer", q("staff", 0), get, "find who prepared the quote"},
 		{"reading its products", q("products", 0), get, "find the quote's products"},
 		{"reading its parts", q("quote_lines", 0), get, "read the quote's lines"},
+		{"drawing it", q("quote_lines", 0), pdf, "read the quote's lines"},
 		{"working out a customer's", q("customers", 0), workOut, "find the customer"},
 		{"counting the list", q("quotes", 0), list, "count the quotes"},
 		{"listing", q("quotes", 1), list, "list the quotes"},

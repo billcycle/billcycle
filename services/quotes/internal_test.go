@@ -39,12 +39,12 @@ func TestToday(t *testing.T) {
 		{"Nowhere/Atlantis", "2026-12-09"},
 	}
 	for _, tt := range tests {
-		s := New(nil, zoned(tt.zone), nil, nil, Options{Now: clock}, testsupport.Logger())
+		s := New(nil, zoned(tt.zone), Needs{}, Options{Now: clock}, testsupport.Logger())
 		if got := s.Today(); got != tt.want {
 			t.Errorf("Today in %s = %s, want %s", tt.zone, got, tt.want)
 		}
 	}
-	if got := New(nil, zoned("UTC"), nil, nil, Options{}, testsupport.Logger()).Today(); len(got) != len(time.DateOnly) {
+	if got := New(nil, zoned("UTC"), Needs{}, Options{}, testsupport.Logger()).Today(); len(got) != len(time.DateOnly) {
 		t.Errorf("Today by the server's clock = %q", got)
 	}
 }

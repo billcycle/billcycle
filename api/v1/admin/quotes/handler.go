@@ -14,7 +14,7 @@
 // Package quotes is admin's Quotes: the list, with its figures and the count
 // the rail says; New quote, which works a quote out as it is typed and saves
 // it as a draft, numbered as it is first saved; and a draft, which is changed
-// or thrown away.
+// or thrown away, and drawn as its PDF.
 //
 // A quote is addressed by its number (/admin/quotes/QUO-2026-0093), which it
 // takes at its first save and never changes.

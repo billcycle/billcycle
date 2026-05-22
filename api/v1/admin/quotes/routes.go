@@ -16,9 +16,9 @@ package quotes
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the quotes. see may read the list, the count of quotes
-// waiting on customers, the editor's choices and each quote; write may work a
-// quote out as it is typed, save a new one, change a draft and throw one
-// away.
+// waiting on customers, the editor's choices, and each quote and its PDF;
+// write may work a quote out as it is typed, save a new one, change a draft
+// and throw one away.
 //
 // A number always has a digit in it, so it is never one of the words beside
 // it here.
@@ -27,6 +27,7 @@ func RegisterRoutes(see, write *gin.RouterGroup, h *Handler) {
 	see.GET("/quotes/choices", h.getChoices)
 	see.GET("/quotes/waiting", h.getWaiting)
 	see.GET("/quotes/:number", h.getQuote)
+	see.GET("/quotes/:number/pdf", h.getQuotePDF)
 	write.POST("/quotes", h.postQuote)
 	write.POST("/quotes/work-out", h.postWorkOut)
 	write.PUT("/quotes/:number", h.putQuote)

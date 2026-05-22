@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/staff"
 )
@@ -201,6 +202,25 @@ func (s *Service) Get(ctx context.Context, number string) (*One, error) {
 		return nil, err
 	}
 	return s.read(ctx, s.db, &q)
+}
+
+// PDF is the quote numbered number drawn as its PDF: from the business and
+// the customer as they are now, on the paper, with the rates and under the
+// file name Settings gives documents now.
+func (s *Service) PDF(ctx context.Context, number string) (*documents.File, error) {
+	q, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.read(ctx, s.db, &q)
+	if err != nil {
+		return nil, err
+	}
+	v := s.settings.Current()
+	return s.docs.Quote(documents.Quote{
+		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: q,
+		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates,
+	}, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName})
 }
 
 // ready is what a quote will be kept as: the quote, its lines worked out for

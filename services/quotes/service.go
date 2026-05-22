@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -67,6 +68,19 @@ type Counters interface {
 	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
 }
 
+// Documents draw a quote as its PDF (services/documents).
+type Documents interface {
+	Quote(q documents.Quote, opt documents.Options) (*documents.File, error)
+}
+
+// Needs are what the service works with beside the database and the
+// settings: what works its lines out, what numbers it, and what draws it.
+type Needs struct {
+	Lines     Lines
+	Counters  Counters
+	Documents Documents
+}
+
 // Options are the service's settings for tests; the zero value is what the
 // server runs with.
 type Options struct {
@@ -80,18 +94,22 @@ type Service struct {
 	settings Settings
 	lines    Lines
 	counters Counters
+	docs     Documents
 	now      func() time.Time
 	log      *slog.Logger
 }
 
-// New returns the service, which reads and writes through gdb, works lines
-// out with lines and numbers quotes with cnt.
-func New(gdb *gorm.DB, st Settings, lines Lines, cnt Counters, opts Options, log *slog.Logger) *Service {
+// New returns the service, which reads and writes through gdb, and works
+// with what needs gives it.
+func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, lines: lines, counters: cnt, now: now, log: log.With("component", "quotes")}
+	return &Service{
+		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents, now: now,
+		log: log.With("component", "quotes"),
+	}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day a
