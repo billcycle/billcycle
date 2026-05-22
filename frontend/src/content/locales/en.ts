@@ -4569,7 +4569,13 @@ export const en = {
     paymentFormLabel: "Payment numbers, form",
     paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
     paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",
-    // The credit note number's row, as the payment number's, between the invoice's and the payment's as drawn.
+    // The quote number's row, as the credit note number's, under the invoice's as drawn. A quote takes its number when
+    // it is first saved, so the note speaks of quotes saved.
+    quoteNumbers: "Quote numbers",
+    quoteFormLabel: "Quote numbers, form",
+    quoteFormNote: "Quotes already saved keep their numbers. The new form starts with the next one, {number}.",
+    quoteFormNoteNoNumber: "Quotes already saved keep their numbers. The new form starts with the next one.",
+    // The credit note number's row, as the payment number's, between the quote's and the payment's as drawn.
     creditNoteNumbers: "Credit note numbers",
     creditNoteFormLabel: "Credit note numbers, form",
     creditNoteFormNote:
@@ -4602,6 +4608,12 @@ export const en = {
     paymentTermsHelpIn: "Where a new customer starts. A customer’s own terms win: {list}.",
     termsFirst: "{n} are on {terms} | {n} is on {terms} | {n} are on {terms}",
     termsMore: "{n} on {terms}",
+    // How long a quote is good for, which sets a new quote's Valid until, under the payment terms as drawn.
+    quoteDays: "Quotes are good for",
+    quoteDaysHelp: "After that a quote is Expired, and cannot be approved until it is sent again.",
+    quoteDaysLabel: "Days a quote is good for",
+    days: "days",
+    quoteDaysSaid: "{n} days | {n} day | {n} days",
     documentsSay: "What documents say",
     note: "Note on invoices",
     noteHelp: "At the foot of every invoice. A subscription can add its own.",
@@ -5902,6 +5914,9 @@ export const en = {
       payment_digits: "payment number’s digits",
       credit_note_format: "credit note number’s form",
       credit_note_digits: "credit note number’s digits",
+      quote_format: "quote number’s form",
+      quote_digits: "quote number’s digits",
+      quote_days: "days a quote is good for",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

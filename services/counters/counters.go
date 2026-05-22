@@ -69,6 +69,7 @@ type kind struct {
 // & quotes lists them.
 var kinds = []kind{
 	{models.CounterInvoice, "invoice", func(x settings.Invoicing) (string, int) { return x.InvoiceFormat, x.InvoiceDigits }},
+	{models.CounterQuote, "quote", func(x settings.Invoicing) (string, int) { return x.QuoteFormat, x.QuoteDigits }},
 	{models.CounterCreditNote, "credit note", func(x settings.Invoicing) (string, int) {
 		return x.CreditNoteFormat, x.CreditNoteDigits
 	}},

@@ -20,6 +20,7 @@ const (
 	CounterInvoice    = "invoice"
 	CounterPayment    = "payment"
 	CounterCreditNote = "credit_note"
+	CounterQuote      = "quote"
 )
 
 // Counter is the count one kind of document is numbered by, which gives each

@@ -139,9 +139,10 @@ func TestRaisingTheNextInvoiceNumber(t *testing.T) {
 			Items []countBody `json:"items"`
 		}](t, rec).Items
 	}
-	if got := counts(); len(got) != 3 || got[0] != (countBody{Kind: "invoice", Year: year, Next: 1}) ||
-		got[1] != (countBody{Kind: "credit_note", Year: year, Next: 1}) ||
-		got[2] != (countBody{Kind: "payment", Year: year, Next: 1}) {
+	if got := counts(); len(got) != 4 || got[0] != (countBody{Kind: "invoice", Year: year, Next: 1}) ||
+		got[1] != (countBody{Kind: "quote", Year: year, Next: 1}) ||
+		got[2] != (countBody{Kind: "credit_note", Year: year, Next: 1}) ||
+		got[3] != (countBody{Kind: "payment", Year: year, Next: 1}) {
 		t.Fatalf("before anything is numbered: %+v", got)
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("lchen", leePassword, computerUA)}),
@@ -153,8 +154,8 @@ func TestRaisingTheNextInvoiceNumber(t *testing.T) {
 	if raised.Next != 500 || raised.Skipped != 499 || raised.RaisedBy != "Pat Nguyen" || raised.RaisedAt == nil {
 		t.Fatalf("raised %s", rec.Body)
 	}
-	if got := counts(); len(got) != 3 || got[0].Next != 500 || got[0].RaisedBy != "Pat Nguyen" || got[1].Next != 1 ||
-		got[2].Next != 1 {
+	if got := counts(); len(got) != 4 || got[0].Next != 500 || got[0].RaisedBy != "Pat Nguyen" || got[1].Next != 1 ||
+		got[2].Next != 1 || got[3].Next != 1 {
 		t.Fatalf("after the raise: %+v", got)
 	}
 	var entry models.Activity
