@@ -17,12 +17,20 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 //
 // From md up a line is moved by its handle: dragged, or with the up and down arrows while the handle has the focus,
 // which a screen reader hears the line's new place for. The drawing gives a phone no handle.
+//
+// A quote's lines (billed) each say whether they are billed once or every month, in a column of their own after the
+// item, and on a phone above the quantity, as the drawing's quote editor has them; one billed every month says so after
+// what it comes to, for a month. A discount comes off what is billed once, which its row says in place of the choice.
 const rows = defineModel<Row[]>("rows", { required: true });
-const props = defineProps<{
-  amounts: (number | null)[];
-  currency: string;
-  errorOf: (key: number, part: string) => string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    amounts: (number | null)[];
+    currency: string;
+    errorOf: (key: number, part: string) => string;
+    billed?: boolean;
+  }>(),
+  { billed: false },
+);
 const { t, locale } = useI18n();
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
@@ -33,6 +41,8 @@ const amountOf = (i: number): string => {
   const a = props.amounts[i];
   return a === null || a === undefined ? t("invoices.notYet") : money(a, props.currency, locale.value);
 };
+// Whether the row at i is billed every month, which only a quote's can be.
+const perMonth = (i: number): boolean => props.billed && rows.value[i]!.kind === "item" && rows.value[i]!.monthly;
 
 // What a row's numbers say when they cannot be read, under the field they were typed in.
 const unread = computed(() =>
@@ -152,6 +162,7 @@ defineExpose({ focus });
         <tr>
           <th scope="col" style="width: 28px"></th>
           <th scope="col">{{ t("invoices.item") }}</th>
+          <th v-if="billed" scope="col">{{ t("invoices.billed") }}</th>
           <th scope="col" class="text-end">{{ t("invoices.qty") }}</th>
           <th scope="col" class="text-end">{{ t("invoices.rate") }}</th>
           <th scope="col">{{ t("invoices.tax") }}</th>
@@ -210,6 +221,13 @@ defineExpose({ focus });
               <div v-if="problem(i, 'details')" class="invalid-feedback">{{ problem(i, "details") }}</div>
             </template>
           </td>
+          <td v-if="billed" style="width: 150px">
+            <select v-if="r.kind === 'item'" v-model="r.monthly" class="form-select" :aria-label="t('invoices.billed')">
+              <option :value="false">{{ t("invoices.once") }}</option>
+              <option :value="true">{{ t("invoices.everyMonth") }}</option>
+            </select>
+            <span v-else class="d-inline-block pt-2 text-body-secondary">{{ t("invoices.once") }}</span>
+          </td>
           <td style="width: 78px">
             <template v-if="r.kind === 'item'">
               <input
@@ -265,7 +283,8 @@ defineExpose({ focus });
             <span v-else class="d-inline-block pt-2 text-body-secondary">{{ t("invoices.nothing") }}</span>
           </td>
           <td class="bc-money pt-3 fw-semibold" :class="{ 'text-body-secondary': amounts[i] == null }">
-            {{ amountOf(i) }}
+            {{ amountOf(i)
+            }}<span v-if="perMonth(i)" class="text-body-secondary fw-normal">{{ t("invoices.perMonth") }}</span>
           </td>
           <td class="pt-2" style="width: 44px">
             <button
@@ -320,6 +339,12 @@ defineExpose({ focus });
         </button>
       </div>
       <div v-if="r.kind === 'item'" class="row g-2 mt-1">
+        <div v-if="billed" class="col-12">
+          <select v-model="r.monthly" class="form-select" :aria-label="t('invoices.billed')">
+            <option :value="false">{{ t("invoices.once") }}</option>
+            <option :value="true">{{ t("invoices.everyMonth") }}</option>
+          </select>
+        </div>
         <div class="col-4">
           <input
             v-model="r.quantity"
@@ -353,7 +378,8 @@ defineExpose({ focus });
           </select>
         </div>
         <div class="col-5 text-end bc-money fw-semibold pt-2" :class="{ 'text-body-secondary': amounts[i] == null }">
-          {{ amountOf(i) }}
+          {{ amountOf(i)
+          }}<span v-if="perMonth(i)" class="text-body-secondary fw-normal">{{ t("invoices.perMonth") }}</span>
         </div>
       </div>
       <div v-else class="row g-2 mt-1">

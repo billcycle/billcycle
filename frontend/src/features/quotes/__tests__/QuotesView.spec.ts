@@ -27,14 +27,20 @@ afterEach(() => {
 });
 
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
 const LIST = "/admin/quotes?limit=50&offset=0";
+const Blank = { template: "<p>page</p>" };
 
-async function open(at = "/quotes", answers: Answers = {}): Promise<Router> {
-  useAdminSessionStore().me = viewer;
+async function open(at = "/quotes", answers: Answers = {}, me: Staff = viewer): Promise<Router> {
+  useAdminSessionStore().me = me;
   answer(fetchMock, { "GET /admin/quotes": quoteList([northwind, harbor, maple, hilltop]), ...answers });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: "/quotes", name: "admin-quotes", component: QuotesView }],
+    routes: [
+      { path: "/quotes", name: "admin-quotes", component: QuotesView },
+      { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
+    ],
   });
   await router.push(at);
   wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
@@ -88,6 +94,19 @@ describe("Quotes", () => {
     ).toEqual(["This year", "Last 90 days", "Last year", "Any time"]);
     // The rail counts what the figures say waits.
     expect(useWaitingQuotesStore().count).toBe(3);
+    // A viewer writes no quote, and the newest draft is no link for them.
+    expect(wrapper!.find(".bc-head .btn-primary").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-kpis a")).toHaveLength(1);
+  });
+
+  it("offers New quote, and opens the newest draft from its figure, for a role that writes quotes", async () => {
+    await open("/quotes", {}, biller);
+    expect(wrapper!.get(".bc-head .btn-primary").text()).toBe("New quote");
+    expect(wrapper!.get(".bc-head .btn-primary").attributes("href")).toBe("/quotes/new");
+    expect(wrapper!.findAll(".bc-kpis a").map((a) => a.attributes("href"))).toEqual([
+      "/quotes?status=pending",
+      "/quotes/QUO-2026-0093/edit",
+    ]);
   });
 
   it("says what the figures are while nothing was decided, nothing waits monthly and there is no draft", async () => {
@@ -227,8 +246,10 @@ describe("Quotes", () => {
     expect(asked(fetchMock).slice(before)).toEqual(["GET /admin/quotes?status=draft&limit=50&offset=0"]);
   });
 
-  it("says what a quote is while there is none, in place of the tabs", async () => {
-    await open("/quotes", { "GET /admin/quotes": quoteList([], { customers: [] }) });
+  it("says what a quote is while there is none, in place of the tabs, with New quote for a role that writes them", async () => {
+    await open("/quotes", { "GET /admin/quotes": quoteList([], { customers: [] }) }, biller);
+    expect(wrapper!.find(".bc-head .btn-primary").exists()).toBe(false);
+    expect(wrapper!.get(".bc-empty .btn-primary").attributes("href")).toBe("/quotes/new");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
     expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No quotes yet");

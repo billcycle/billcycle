@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
+import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, daysApart, fromToday } from "@/utils/dates";
 
 // A list of quotes, as the drawing's: each one's number, with what it is for under it; who it is for; the days it was
@@ -19,12 +21,30 @@ import { calendarDay, daysApart, fromToday } from "@/utils/dates";
 // One waiting on its customer says under its last day how soon it runs out: in days, in the warning colour, in its last
 // three weeks, and otherwise as a calendar would. Each is badged with where it stands, in the brand kit's colour for
 // pending, approved and declined, and the muted frame for a draft and one run out.
+//
+// A draft's row opens it in the editor, for a role that may write quotes; the number is the link to it, for the
+// keyboard. A quote sent opens its own page once that page is built.
 const props = withDefaults(defineProps<{ quotes: Listed[]; empty: string; withCustomer?: boolean; today?: string }>(), {
   withCustomer: true,
   today: "",
 });
 const { t, locale } = useI18n();
 const words = useQuoteWords();
+const router = useRouter();
+const session = useAdminSessionStore();
+
+function opening(q: Listed): RouteLocationRaw | null {
+  return q.status === "draft" && session.can("documents.write")
+    ? { name: "admin-quote-edit", params: { number: q.number } }
+    : null;
+}
+// A click anywhere on a row opens it, but a click on the link in it is the link's.
+function open(q: Listed, event: MouseEvent): void {
+  const to = opening(q);
+  if (to && !(event.target as Element).closest("a, button, input")) {
+    void router.push(to);
+  }
+}
 
 // The days a quote waiting on its customer has left, counted from the business's today, which the list is sent with;
 // null for any other, or without today.
@@ -35,7 +55,7 @@ const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { 
 
 <template>
   <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0 bc-admin-tight">
+    <table class="table table-hover align-middle mb-0 bc-admin-tight bc-rows-open">
       <thead>
         <tr>
           <th scope="col">{{ t("quotes.quote") }}</th>
@@ -52,10 +72,13 @@ const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { 
         </tr>
       </thead>
       <tbody>
-        <tr v-for="q in quotes" :key="q.number">
+        <tr v-for="q in quotes" :key="q.number" @click="open(q, $event)">
           <td>
-            <span class="fw-semibold"
-              ><span class="text-nowrap">{{ q.number }}</span></span
+            <component
+              :is="opening(q) ? RouterLink : 'span'"
+              :to="opening(q) ?? undefined"
+              class="fw-semibold text-reset text-decoration-none"
+              ><span class="text-nowrap">{{ q.number }}</span></component
             >
             <span v-if="!withCustomer" class="bc-cell-sub">{{ q.title }}</span>
             <span v-else class="bc-cell-sub"

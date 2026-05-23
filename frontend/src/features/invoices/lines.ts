@@ -9,7 +9,8 @@ import { moneyTyped, parseMoney } from "@/utils/money";
 import { parseThousandths, thousandthsTyped } from "@/utils/thousandths";
 
 // Row is a line as typed. key tells the rows apart while they are moved, and never changes. A discount takes off a
-// percent (by "percent") or an amount (by "amount"), typed in off.
+// percent (by "percent") or an amount (by "amount"), typed in off. monthly is whether a quote's line is billed every
+// month rather than once, which only a quote asks; an invoice's lines are billed once.
 export interface Row {
   key: number;
   kind: LineKind;
@@ -21,6 +22,7 @@ export interface Row {
   taxable: boolean;
   by: "percent" | "amount";
   off: string;
+  monthly: boolean;
 }
 
 // The parts of a line that can be typed so that they cannot be read, by the names a refusal gives them
@@ -53,6 +55,7 @@ export function blankRow(locale: string): Row {
     taxable: false,
     by: "percent",
     off: "",
+    monthly: false,
   };
 }
 
@@ -69,11 +72,16 @@ export function discountRow(description: string): Row {
     taxable: false,
     by: "percent",
     off: "",
+    monthly: false,
   };
 }
 
+// A unit that names a year: "year", "1 year", "years".
+const YEARLY = /\byears?\b/i;
+
 // productRow is a line filled in from a product: its name, the description it prints under the line, one of it, its
-// price, and whether it is taxed.
+// price, and whether it is taxed. On a quote, a recurring product is billed every month, unless it is priced by the
+// year, which is billed once, as is any other kind.
 export function productRow(p: Product, locale: string): Row {
   return {
     ...blankRow(locale),
@@ -82,11 +90,13 @@ export function productRow(p: Product, locale: string): Row {
     details: p.description,
     price: moneyTyped(p.price, p.currency, locale),
     taxable: p.taxable,
+    monthly: p.kind === "recurring" && !YEARLY.test(p.unit),
   };
 }
 
-// rowOf is a line of a draft as kept, in the editor, its numbers written as they would be typed in currency.
-export function rowOf(l: Line, currency: string, locale: string): Row {
+// rowOf is a line of a draft as kept, in the editor, its numbers written as they would be typed in currency; a quote's
+// says whether it is billed every month.
+export function rowOf(l: Line & { monthly?: boolean }, currency: string, locale: string): Row {
   const discount = l.kind === "discount";
   return {
     key: nextKey(),
@@ -103,6 +113,7 @@ export function rowOf(l: Line, currency: string, locale: string): Row {
       : l.discount_amount > 0
         ? moneyTyped(l.discount_amount, currency, locale)
         : thousandthsTyped(l.discount_percent, locale),
+    monthly: !discount && (l.monthly ?? false),
   };
 }
 

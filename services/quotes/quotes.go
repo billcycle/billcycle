@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -51,19 +53,21 @@ type Person struct {
 // WorkOut works out a quote's totals as it is typed, without saving it: the
 // lines billed once with the customer's tax on the day it is dated, and
 // those billed every month apart. A quote without a customer yet has its
-// totals without tax.
+// totals without tax. It reads only what the totals need, the customer, the
+// day and the lines, so that the editor need not send the rest each time
+// something is typed; the rest is checked as the quote is saved.
 func (s *Service) WorkOut(ctx context.Context, in Input) (invoices.Worked, error) {
-	d, err := tidy(in)
+	issued, err := day("issued_on", in.IssuedOn, "The quote needs the day it is dated.")
 	if err != nil {
 		return invoices.Worked{}, err
 	}
 	var c *models.Customer
-	if d.customer != "" {
-		if c, err = customerOf(ctx, s.db, d.customer, false); err != nil {
+	if slug := strings.TrimSpace(in.Customer); slug != "" {
+		if c, err = customerOf(ctx, s.db, slug, false); err != nil {
 			return invoices.Worked{}, err
 		}
 	}
-	checked, err := s.lines.WorkLines(ctx, c, d.quote.IssuedOn, in.Lines)
+	checked, err := s.lines.WorkLines(ctx, c, issued.Format(time.DateOnly), in.Lines)
 	if err != nil {
 		return invoices.Worked{}, err
 	}

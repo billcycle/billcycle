@@ -1,0 +1,985 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import { harbor } from "@/features/customers/__tests__/customers";
+import type { Customer } from "@/features/customers/api";
+import {
+  choices as invoiceChoices,
+  harborRef,
+  kestrelRef,
+  product,
+  worked as invoiceWorked,
+} from "@/features/invoices/__tests__/invoices";
+import type { Tax } from "@/features/invoices/api";
+import type { Choices, Quote, QuoteLine, Worked } from "@/features/quotes/api";
+import QuoteEditView from "@/features/quotes/QuoteEditView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
+
+// Kestrel Law, in Vermont, who has nowhere set for their invoices to go.
+const kestrel: Customer = {
+  ...harbor,
+  slug: "kestrel-law",
+  name: "Kestrel Law",
+  contact: "",
+  email: "billing@kestrel.example",
+  send_to: [],
+  city: "Burlington",
+  region: "VT",
+  currency: "ZZZ",
+};
+const maine = (base: number, amount: number): Tax => ({
+  kind: "state",
+  region: "ME",
+  town: "",
+  name: "",
+  rate: "5.5",
+  base,
+  amount,
+});
+
+// What the editor offers: today, 30 days to a quote, and the number the next one saved takes.
+const choices: Choices = {
+  today: "2026-12-08",
+  days: 30,
+  next_number: "QUO-2026-0094",
+  currency: "USD",
+  tax_by: "location",
+  show_rates: false,
+  business: invoiceChoices.business,
+  customers: [harborRef, kestrelRef],
+  preparers: [
+    { id: sam.id, name: "Sam Ortiz" },
+    { id: 7, name: "Riley Chen" },
+  ],
+};
+
+const line = (more: Partial<QuoteLine & { amount: number }>): QuoteLine & { amount: number } => ({
+  kind: "item",
+  product: "",
+  description: "",
+  details: "",
+  quantity: 1000,
+  unit_price: 0,
+  taxable: false,
+  discount_percent: 0,
+  discount_amount: 0,
+  monthly: false,
+  amount: 0,
+  ...more,
+});
+
+// The draft for Harbor & Pine Dental's second office: setup and two workstations billed once, ten percent off them,
+// and website care every month, with Maine's tax on what is left of the workstations.
+const kept: Quote = {
+  number: "QUO-2026-0093",
+  status: "draft",
+  customer: harborRef,
+  send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+  title: "Second office",
+  issued_on: "2026-12-05",
+  valid_until: "2027-01-04",
+  currency: "USD",
+  note: "Prices hold for 30 days.",
+  prepared_by: { id: 7, name: "Riley Chen" },
+  lines: [
+    line({ description: "Network setup", details: "Cabling and Wi-Fi", unit_price: 240_000, amount: 240_000 }),
+    line({ description: "Website care", product: "web-care", unit_price: 15_000, monthly: true, amount: 15_000 }),
+    line({ description: "Desktop workstation", quantity: 2000, unit_price: 62_000, taxable: true, amount: 124_000 }),
+    line({ kind: "discount", description: "Discount", quantity: 0, discount_percent: 10_000, amount: -36_400 }),
+  ],
+  taxes: [maine(111_600, 6138)],
+  subtotal: 327_600,
+  tax_total: 6138,
+  total: 333_738,
+  monthly_total: 15_000,
+  created_by: "Sam Ortiz",
+  created_at: "2026-12-05T14:00:00Z",
+  updated_at: "2026-12-05T14:00:00Z",
+};
+
+const WORK = "POST /admin/quotes/work-out";
+const QUOTE = "/admin/quotes/QUO-2026-0093";
+const worked = (lines: number[], more: Partial<Worked> = {}): Worked => ({
+  ...invoiceWorked(lines),
+  monthly: 0,
+  ...more,
+});
+// What the server works out for the draft as it was kept.
+const keptWorked: Worked = {
+  lines: [240_000, 15_000, 124_000, -36_400],
+  subtotal: 327_600,
+  taxes: [maine(111_600, 6138)],
+  tax_total: 6138,
+  total: 333_738,
+  monthly: 15_000,
+  none: "",
+  by: "location",
+  including_tax: false,
+};
+const refused = (error: string, field?: string) => () =>
+  json({ error, code: "validation", details: field ? { field } : {} }, 422);
+// pending is an answer that never comes, or comes when it is let go.
+function pending(): { answer: () => Response; release: (r: Response) => void } {
+  let release: (r: Response) => void = () => {};
+  const waiting = new Promise<Response>((resolve) => (release = resolve));
+  return { answer: () => waiting as unknown as Response, release: (r) => release(r) };
+}
+
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/quotes/choices": choices,
+  "GET /admin/customers/harbor-pine-dental": harbor,
+  "GET /admin/customers/kestrel-law": kestrel,
+  [WORK]: worked([]),
+  "POST /admin/quotes": kept,
+  [`GET ${QUOTE}`]: kept,
+  [`PUT ${QUOTE}`]: kept,
+  [`DELETE ${QUOTE}`]: () => new Response(null, { status: 204 }),
+  "GET /admin/products": {
+    items: [
+      product(),
+      product({ slug: "web-care", name: "Website care", kind: "recurring", unit: "month", price: 15_000 }),
+      product({ slug: "domain", name: "Domain", kind: "recurring", unit: "year", price: 2000 }),
+    ],
+    total: 3,
+    limit: 100,
+    offset: 0,
+  },
+  ...more,
+});
+
+const Blank = { template: "<p>page</p>" };
+async function open(at: string, more: Answers = {}, me: Staff = biller): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, answers(more));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/quotes", name: "admin-quotes", component: Blank },
+      { path: "/quotes/new", name: "admin-quote-new", component: QuoteEditView },
+      { path: "/quotes/:number/edit", name: "admin-quote-edit", component: QuoteEditView },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await settle();
+  return router;
+}
+
+// settle lets what the page asks for come back: with the clock stopped, after ms of it; the totals' first asking
+// goes at once.
+async function settle(ms = 0): Promise<void> {
+  await flushPromises();
+  if (vi.isFakeTimers()) {
+    await vi.advanceTimersByTimeAsync(ms);
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  await flushPromises();
+}
+
+// labelled is the control a label names, and the column it is in.
+function labelled(label: string): { control: DOMWrapper<HTMLElement>; col: DOMWrapper<HTMLElement> } {
+  for (const l of wrapper!.findAll("label")) {
+    const words = l
+      .text()
+      .replace(/\s*\*$/, "")
+      .replace(/\s*\(optional\)$/, "")
+      .trim();
+    const control = wrapper!.find<HTMLElement>(`[id="${l.attributes("for")}"]`);
+    if (words === label && control.exists()) {
+      return { control, col: new DOMWrapper(l.element.parentElement!) };
+    }
+  }
+  throw new Error(`no field called ${label}`);
+}
+const field = (label: string) => labelled(label).control;
+const value = (label: string) => (field(label).element as HTMLInputElement).value;
+const options = (label: string) =>
+  field(label)
+    .findAll("option")
+    .map((o) => o.text());
+const feedback = (label: string) => labelled(label).col.find(".invalid-feedback");
+const chips = () => wrapper!.findAll(".bc-admin-to .badge .text-truncate").map((s) => s.text());
+const tableRows = () => wrapper!.findAll("table.bc-lines-edit tbody tr");
+const descriptions = () =>
+  tableRows().map((tr) => (tr.get('[data-part="description"]').element as HTMLInputElement).value);
+const billed = () =>
+  tableRows().map((tr) => {
+    const select = tr.find<HTMLSelectElement>('select[aria-label="Billed"]');
+    return select.exists() ? select.element.value : "";
+  });
+const amounts = () => tableRows().map((tr) => tr.get("td.bc-money").text());
+const totals = () =>
+  wrapper!
+    .findAll(".bc-admin-totals .bc-row-line")
+    .map((r) => [...r.element.children].map((c) => c.textContent!.trim()));
+const head = () => wrapper!.get(".bc-head");
+const saveButton = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => b.text() === "Save draft")!;
+const works = () => asked(fetchMock).filter((a) => a === WORK);
+const toasts = () => useToastsStore().items.map((t) => t.message);
+// once is when the window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  const el = document.body.querySelector(".modal")!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const win = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+async function typeLine(row: number, description: string, price: string): Promise<void> {
+  const tr = tableRows()[row]!;
+  await tr.get('[data-part="description"]').setValue(description);
+  await tr.get('input[aria-label="Rate"]').setValue(price);
+}
+
+describe("a new quote", () => {
+  it("is dated today, good for the days Settings gives, says the number it takes, and has one line to type on", async () => {
+    await open("/quotes/new");
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+    expect(wrapper!.find("h1 .bc-badge").exists()).toBe(false);
+    expect(head().get(".bc-sub").text()).toBe("It takes the number QUO-2026-0094 when saved.");
+    expect(useTitleStore().own).toBe("New quote");
+    expect(useTitleStore().crumb).toBe("");
+    expect(
+      head()
+        .findAll(".bc-acts button")
+        .map((b) => b.text()),
+    ).toEqual(["Save draft"]);
+    const views = wrapper!.findAll(".bc-tabs a");
+    expect(views.map((a) => a.text())).toEqual(["Edit", "Preview"]);
+    expect(views[0]!.attributes("aria-current")).toBe("page");
+    expect(views[1]!.attributes("href")).toBe("/quotes/new?view=preview");
+
+    expect(options("Customer")).toEqual(["Choose a customer", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(value("Customer")).toBe("");
+    expect(field("Send to").attributes("placeholder")).toBe("Filled in with the customer");
+    expect(field("Title").attributes("placeholder")).toBe("What it is for, printed on the quote");
+    expect(value("Quote date")).toBe("2026-12-08");
+    expect(value("Valid until")).toBe("2027-01-07");
+    expect(value("Number")).toBe("QUO-2026-0094");
+    expect(field("Number").attributes("readonly")).toBeDefined();
+    expect(labelled("Number").col.get(".form-text").text()).toBe("Given when it is saved");
+    // Whoever writes it prepares it.
+    expect(options("Prepared by")).toEqual(["Sam Ortiz", "Riley Chen"]);
+    expect(value("Prepared by")).toBe(String(sam.id));
+
+    expect(descriptions()).toEqual([""]);
+    expect(billed()).toEqual(["false"]);
+    expect(amounts()).toEqual(["$0.00"]);
+    // With no customer, there is no tax to come between the subtotal and the total, and no subtotal.
+    expect(totals()).toEqual([
+      ["Sales tax", "From the customer’s address"],
+      ["One-time total", "$0.00"],
+      ["Then every month", "$0.00"],
+    ]);
+    expect(field("Note to the customer").attributes("placeholder")).toBe("Printed under the lines");
+    // The totals are asked for at once, with what they need and nothing else.
+    expect(works()).toHaveLength(1);
+    expect(sent(fetchMock, WORK)).toEqual({
+      customer: "",
+      send_to: [],
+      title: "",
+      issued_on: "2026-12-08",
+      valid_until: "",
+      note: "",
+      prepared_by: 0,
+      lines: [],
+    });
+  });
+
+  it("is prepared by nobody named yet for whoever may not write quotes, until somebody is chosen", async () => {
+    await open("/quotes/new", {}, { ...biller, id: 42 });
+    expect(value("Prepared by")).toBe("0");
+    expect(options("Prepared by")).toEqual(["", "Sam Ortiz", "Riley Chen"]);
+    await field("Prepared by").setValue("7");
+    expect(options("Prepared by")).toEqual(["Sam Ortiz", "Riley Chen"]);
+  });
+
+  it("goes where the chosen customer's invoices go, and lets go of them when none is chosen", async () => {
+    await open("/quotes/new");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(field("Send to").attributes("placeholder")).toBe("Add a recipient");
+    expect(sent(fetchMock, WORK)).toMatchObject({ customer: "harbor-pine-dental" });
+    await field("Customer").setValue("");
+    await settle();
+    expect(chips()).toEqual([]);
+    expect(field("Send to").attributes("placeholder")).toBe("Filled in with the customer");
+  });
+
+  it("starts with the customer a customer's page asks for, and none it cannot be for", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    wrapper!.unmount();
+    await open("/quotes/new?customer=gone-co");
+    expect(value("Customer")).toBe("");
+  });
+
+  it("says when the customer could not be read, under the field, until another is chosen", async () => {
+    await open("/quotes/new", {
+      "GET /admin/customers/kestrel-law": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(feedback("Customer").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(chips()).toEqual([]);
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    expect(feedback("Customer").exists()).toBe(false);
+  });
+
+  it("keeps only the customer last chosen, whichever answers first", async () => {
+    const slow = pending();
+    await open("/quotes/new", { "GET /admin/customers/kestrel-law": slow.answer });
+    await field("Customer").setValue("kestrel-law");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    slow.release(json(kestrel));
+    await settle();
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    // Nor does one that fails late say so under another.
+    const failing = pending();
+    answer(fetchMock, answers({ "GET /admin/customers/kestrel-law": failing.answer }));
+    await field("Customer").setValue("kestrel-law");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    failing.release(json({ error: "internal error", code: "internal_error" }, 500));
+    await settle();
+    expect(feedback("Customer").exists()).toBe(false);
+  });
+
+  it("works the totals out a moment after the lines change, each line billed once or every month", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([30_000], { taxes: [maine(30_000, 1650)], tax_total: 1650, total: 31_650 }),
+    });
+    vi.useFakeTimers();
+    const before = works().length;
+    await typeLine(0, "Cabling", "300");
+    await tableRows()[0]!.get('select[aria-label="Tax"]').setValue("true");
+    await settle(299);
+    expect(works()).toHaveLength(before);
+    await settle(1);
+    expect(works()).toHaveLength(before + 1);
+    expect(sent(fetchMock, WORK)).toMatchObject({
+      customer: "harbor-pine-dental",
+      issued_on: "2026-12-08",
+      lines: [{ description: "Cabling", unit_price: 30_000, taxable: true, monthly: false }],
+    });
+    expect(amounts()).toEqual(["$300.00"]);
+    expect(totals()).toEqual([
+      ["One-time subtotal", "$300.00"],
+      ["Maine sales tax 5.5%", "$16.50"],
+      ["One-time total", "$316.50"],
+      ["Then every month", "$0.00"],
+    ]);
+
+    // Billed every month, it comes to as much a month, and to nothing once.
+    answer(fetchMock, answers({ [WORK]: worked([30_000], { subtotal: 0, total: 0, monthly: 30_000 }) }));
+    await tableRows()[0]!.get('select[aria-label="Billed"]').setValue("true");
+    await settle(300);
+    expect(sent(fetchMock, WORK)).toMatchObject({ lines: [{ description: "Cabling", monthly: true }] });
+    expect(amounts()).toEqual(["$300.00/mo"]);
+    expect(totals()).toEqual([
+      ["One-time subtotal", "$0.00"],
+      ["One-time total", "$0.00"],
+      ["Then every month", "$300.00"],
+    ]);
+
+    // What the totals do not need asks nothing.
+    const asking = works().length;
+    await field("Title").setValue("Office move");
+    await field("Valid until").setValue("2027-01-31");
+    await field("Note to the customer").setValue("Thank you.");
+    await field("Prepared by").setValue("7");
+    await settle(300);
+    expect(works()).toHaveLength(asking);
+  });
+
+  it("fills the empty line in from a product, every month for one that recurs by the month", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental");
+    const menu = () => wrapper!.get(".bc-admin-strip button[data-bs-toggle]");
+    const pick = async (name: string): Promise<void> => {
+      await menu().trigger("click");
+      await settle();
+      await wrapper!
+        .findAll(".bc-admin-addmenu-list .dropdown-item")
+        .find((b) => b.text().includes(name))!
+        .trigger("click");
+    };
+    await pick("Website care");
+    expect(descriptions()).toEqual(["Website care"]);
+    expect(billed()).toEqual(["true"]);
+    await pick("Domain");
+    await pick("Desktop workstation");
+    expect(descriptions()).toEqual(["Website care", "Domain", "Desktop workstation"]);
+    expect(billed()).toEqual(["true", "false", "false"]);
+    await settle(300);
+    expect(sent(fetchMock, WORK)).toMatchObject({
+      lines: [
+        { product: "web-care", monthly: true },
+        { product: "domain", monthly: false },
+        { product: "desktop-workstation", monthly: false },
+      ],
+    });
+    // A blank line from the menu, with the focus in it.
+    await menu().trigger("click");
+    await settle();
+    await wrapper!
+      .findAll(".bc-admin-addmenu > .dropdown-item")
+      .find((b) => b.text() === "Blank line")!
+      .trigger("click");
+    expect(descriptions()).toEqual(["Website care", "Domain", "Desktop workstation", ""]);
+  });
+
+  it("follows the quote date with the last day it is valid, until a day is typed in it", async () => {
+    await open("/quotes/new");
+    await field("Quote date").setValue("2026-12-10");
+    expect(value("Valid until")).toBe("2027-01-09");
+    await field("Valid until").setValue("2027-01-31");
+    await field("Quote date").setValue("2026-12-12");
+    expect(value("Valid until")).toBe("2027-01-31");
+    // A day typed that is the one it would follow to is following.
+    await field("Valid until").setValue("2027-01-11");
+    await field("Quote date").setValue("2026-12-15");
+    expect(value("Valid until")).toBe("2027-01-14");
+    // With no quote date, it waits for one, and the totals are not asked for.
+    vi.useFakeTimers();
+    const before = works().length;
+    await field("Quote date").setValue("");
+    await settle(300);
+    expect(value("Valid until")).toBe("");
+    expect(works()).toHaveLength(before);
+  });
+
+  it("is saved with everything typed, which numbers it, and goes to its address without reading it again", async () => {
+    const router = await open("/quotes/new?customer=harbor-pine-dental", { [WORK]: worked([50_000]) });
+    await field("Title").setValue("Second office");
+    await typeLine(0, "Network setup", "500");
+    await tableRows()[0]!.get('select[aria-label="Billed"]').setValue("true");
+    await field("Valid until").setValue("2027-01-31");
+    await field("Note to the customer").setValue("Prices hold for 30 days.");
+    await field("Prepared by").setValue("7");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/quotes")).toEqual({
+      customer: "harbor-pine-dental",
+      send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+      title: "Second office",
+      issued_on: "2026-12-08",
+      valid_until: "2027-01-31",
+      note: "Prices hold for 30 days.",
+      prepared_by: 7,
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Network setup",
+          details: "",
+          quantity: 1000,
+          unit_price: 50_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+          monthly: true,
+        },
+      ],
+    });
+    expect(toasts()).toEqual(["Draft saved."]);
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
+    expect(asked(fetchMock)).not.toContain(`GET ${QUOTE}`);
+    expect(wrapper!.get("h1 span").text()).toBe("QUO-2026-0093");
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Draft");
+    expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Second office");
+    expect(head().get(".bc-sub a").attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect(useTitleStore().crumb).toBe("QUO-2026-0093");
+    expect(value("Number")).toBe("QUO-2026-0093");
+    expect(labelled("Number").col.find(".form-text").exists()).toBe(false);
+    // What was kept is put back in the form.
+    expect(descriptions()).toEqual(["Network setup", "Website care", "Desktop workstation", "Discount"]);
+    expect(head().find('button[aria-label="More"]').exists()).toBe(true);
+  });
+
+  it("keeps the preview in the new quote's address when it is saved from there", async () => {
+    const router = await open("/quotes/new?customer=harbor-pine-dental&view=preview");
+    await saveButton().trigger("click");
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit?view=preview");
+  });
+
+  it("waits to save while a number on a line cannot be read, which is said under it", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental");
+    await typeLine(0, "Cabling", "lots");
+    expect(tableRows()[0]!.get(".invalid-feedback").text()).toBe("Type the rate as a number, such as 125.00.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).not.toContain("POST /admin/quotes");
+    // The form's Enter saves as Save draft does.
+    await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("125");
+    await wrapper!.get("form").trigger("submit");
+    await settle();
+    expect(asked(fetchMock)).toContain("POST /admin/quotes");
+  });
+
+  it("is filled in from the quote it is a copy of, dated today and prepared by whoever copies it", async () => {
+    await open("/quotes/new?from=QUO-2026-0093");
+    expect(asked(fetchMock)).toContain(`GET ${QUOTE}`);
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(value("Title")).toBe("Second office");
+    expect(value("Quote date")).toBe("2026-12-08");
+    expect(value("Valid until")).toBe("2027-01-07");
+    expect(value("Prepared by")).toBe(String(sam.id));
+    expect(value("Note to the customer")).toBe("Prices hold for 30 days.");
+    expect(descriptions()).toEqual(["Network setup", "Website care", "Desktop workstation", "Discount"]);
+    expect(billed()).toEqual(["false", "true", "false", ""]);
+    // A quote kept with no lines gives the copy an empty one to type on.
+    wrapper!.unmount();
+    await open("/quotes/new?from=QUO-2026-0093", { [`GET ${QUOTE}`]: { ...kept, lines: [] } });
+    expect(descriptions()).toEqual([""]);
+  });
+
+  it("says when the quote it is a copy of could not be read", async () => {
+    await open("/quotes/new?from=QUO-2026-0093", {
+      [`GET ${QUOTE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(value("Customer")).toBe("");
+  });
+
+  it("leaves a copy read too late alone once another quote is open", async () => {
+    const slow = pending();
+    const router = await open("/quotes/new?from=QUO-2026-0088", { "GET /admin/quotes/QUO-2026-0088": slow.answer });
+    await router.push("/quotes/QUO-2026-0093/edit");
+    await settle();
+    slow.release(json({ ...kept, title: "Copied" }));
+    await settle();
+    expect(value("Title")).toBe("Second office");
+  });
+
+  it("previews nothing before a customer is chosen", async () => {
+    await open("/quotes/new?view=preview");
+    expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
+    expect(wrapper!.get(".bc-preview-pane").text()).toBe("Choose a customer to see the quote as they will.");
+    expect(wrapper!.text()).not.toContain("Ready to send");
+  });
+});
+
+describe("a draft quote", () => {
+  it("opens as it was kept, with what it came to until the server works it out again", async () => {
+    const work = pending();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: work.answer });
+    expect(asked(fetchMock)).toContain(`GET ${QUOTE}`);
+    expect(useTitleStore().own).toBe("QUO-2026-0093");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(value("Title")).toBe("Second office");
+    expect(value("Quote date")).toBe("2026-12-05");
+    expect(value("Valid until")).toBe("2027-01-04");
+    expect(value("Number")).toBe("QUO-2026-0093");
+    expect(value("Prepared by")).toBe("7");
+    expect(value("Note to the customer")).toBe("Prices hold for 30 days.");
+    expect(descriptions()).toEqual(["Network setup", "Website care", "Desktop workstation", "Discount"]);
+    expect(billed()).toEqual(["false", "true", "false", ""]);
+    expect(amounts()).toEqual(["$2,400.00", "$150.00/mo", "$1,240.00", "-$364.00"]);
+    expect(totals()).toEqual([
+      ["One-time subtotal", "$3,276.00"],
+      ["Maine sales tax 5.5%", "$61.38"],
+      ["One-time total", "$3,337.38"],
+      ["Then every month", "$150.00"],
+    ]);
+    // The day it is valid until follows the quote date, as it is the one it would follow to.
+    await field("Quote date").setValue("2026-12-06");
+    expect(value("Valid until")).toBe("2027-01-05");
+  });
+
+  it("keeps a last day of its own, a customer since archived and a preparer who no longer writes quotes", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [`GET ${QUOTE}`]: {
+        ...kept,
+        customer: { slug: "gone-co", name: "Gone Co" },
+        title: "",
+        valid_until: "2027-01-31",
+        prepared_by: { id: 99, name: "Jo Former" },
+        lines: [],
+        taxes: [],
+        subtotal: 0,
+        tax_total: 0,
+        total: 0,
+        monthly_total: 0,
+      },
+      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co" },
+    });
+    expect(options("Customer")).toEqual(["Choose a customer", "Gone Co", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(options("Prepared by")).toEqual(["Jo Former", "Sam Ortiz", "Riley Chen"]);
+    expect(value("Valid until")).toBe("2027-01-31");
+    await field("Quote date").setValue("2026-12-06");
+    expect(value("Valid until")).toBe("2027-01-31");
+    // A draft kept with no lines has an empty one to type on, and one without a title is said by its customer alone.
+    expect(descriptions()).toEqual([""]);
+    expect(head().get(".bc-sub").text()).toBe("Gone Co");
+    expect(head().get(".bc-sub a").attributes("href")).toBe("/customers/gone-co");
+  });
+
+  it("saves its changes with everything, and puts back what was kept", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: keptWorked,
+      [`PUT ${QUOTE}`]: { ...kept, title: "Second office, phones too" },
+    });
+    await field("Title").setValue("Second office, phones too");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({
+      customer: "harbor-pine-dental",
+      title: "Second office, phones too",
+      issued_on: "2026-12-05",
+      valid_until: "2027-01-04",
+      prepared_by: 7,
+      lines: [
+        expect.objectContaining({ description: "Network setup", monthly: false }),
+        expect.objectContaining({ description: "Website care", product: "web-care", monthly: true }),
+        expect.objectContaining({ description: "Desktop workstation", taxable: true }),
+        expect.objectContaining({ kind: "discount", discount_percent: 10_000, monthly: false }),
+      ],
+    });
+    expect(toasts()).toEqual(["Draft saved."]);
+    expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Second office, phones too");
+  });
+
+  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+    const put = pending();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    await saveButton().trigger("click");
+    await flushPromises();
+    expect(saveButton().attributes("disabled")).toBeDefined();
+    await wrapper!.get("form").trigger("submit");
+    await field("Title").setValue("Typed meanwhile");
+    put.release(json({ ...kept, title: "Kept" }));
+    await settle();
+    expect(asked(fetchMock).filter((a) => a === `PUT ${QUOTE}`)).toHaveLength(1);
+    expect(value("Title")).toBe("Typed meanwhile");
+    expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Kept");
+    expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("says what the server refused under the field it names, until the field is changed", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: keptWorked,
+      [`PUT ${QUOTE}`]: refused("“dana@” is not an email address.", "send_to"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(toasts()).toEqual([]);
+    expect(labelled("Send to").col.get(".invalid-feedback").text()).toBe("“dana@” is not an email address.");
+    await wrapper!.findAll(".bc-admin-to .btn-close")[1]!.trigger("click");
+    expect(labelled("Send to").col.find(".invalid-feedback").exists()).toBe(false);
+
+    for (const [name, label] of [
+      ["title", "Title"],
+      ["issued_on", "Quote date"],
+      ["valid_until", "Valid until"],
+      ["note", "Note to the customer"],
+      ["prepared_by", "Prepared by"],
+      ["customer", "Customer"],
+    ] as const) {
+      answer(fetchMock, answers({ [WORK]: keptWorked, [`PUT ${QUOTE}`]: refused(`${name} is wrong.`, name) }));
+      await saveButton().trigger("click");
+      await settle();
+      expect(feedback(label).text(), name).toBe(`${name} is wrong.`);
+    }
+    await field("Title").setValue("Changed");
+    expect(feedback("Customer").text()).toBe("customer is wrong.");
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(feedback("Customer").exists()).toBe(false);
+  });
+
+  it("says a refusal of a line under it, of the lines under the totals, and of nothing it shows over the form", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: keptWorked,
+      [`PUT ${QUOTE}`]: refused("A quantity is above nothing.", "lines.2.quantity"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(tableRows()[2]!.get(".invalid-feedback").text()).toBe("A quantity is above nothing.");
+    await tableRows()[2]!.get('input[aria-label="Quantity"]').setValue("3");
+    expect(wrapper!.find("table .invalid-feedback").exists()).toBe(false);
+
+    answer(
+      fetchMock,
+      answers({ [WORK]: keptWorked, [`PUT ${QUOTE}`]: refused("A quote can have 200 lines at most.", "lines") }),
+    );
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.get(".bc-admin-totals .text-danger").text()).toBe("A quote can have 200 lines at most.");
+    answer(
+      fetchMock,
+      answers({
+        [WORK]: keptWorked,
+        [`PUT ${QUOTE}`]: () =>
+          json({ error: "This quote was sent, and is kept as it was sent.", code: "conflict" }, 409),
+      }),
+    );
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe("This quote was sent, and is kept as it was sent.");
+    // A line refused that has since gone is said nowhere.
+    answer(fetchMock, answers({ [WORK]: keptWorked, [`PUT ${QUOTE}`]: refused("Nine is wrong.", "lines.9.quantity") }));
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.find("table .invalid-feedback").exists()).toBe(false);
+  });
+
+  it("says what the totals' asking was refused under the field it names, or under the totals", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: refused("There is no customer harbor-pine-dental.", "customer"),
+    });
+    expect(feedback("Customer").text()).toBe("There is no customer harbor-pine-dental.");
+    wrapper!.unmount();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: refused("The tax could not be worked out.") });
+    expect(wrapper!.get(".bc-admin-totals .text-danger").text()).toBe("The tax could not be worked out.");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    wrapper!.unmount();
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: refused("A rate is 10,000,000.00 at most.", "lines.3.discount"),
+    });
+    expect(tableRows()[3]!.get(".invalid-feedback").text()).toBe("A rate is 10,000,000.00 at most.");
+  });
+
+  it("names the tax on lines with nothing taxable, and says why there is none", async () => {
+    const at = async (more: Partial<Worked>): Promise<void> => {
+      wrapper?.unmount();
+      await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: { ...keptWorked, ...more } });
+    };
+    await at({ taxes: [maine(0, 0)] });
+    expect(totals()[1]).toEqual(["Maine sales tax 5.5%", "No taxable lines"]);
+    await at({ taxes: [], none: "exempt" });
+    expect(totals()[1]).toEqual(["Sales tax", "Exempt"]);
+    await at({ taxes: [], none: "" });
+    expect(totals().map((t) => t[0])).toEqual(["One-time subtotal", "One-time total", "Then every month"]);
+    await at({ taxes: [], none: "no_customer" });
+    expect(totals()[1]).toEqual(["Sales tax", "From the customer’s address"]);
+  });
+
+  it("previews the quote as the customer will read it, beside what sending it will say", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked });
+    await router.push(wrapper!.findAll(".bc-tabs a")[1]!.attributes("href")!);
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit?view=preview");
+    expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
+    // Hidden by d-none, which d-grid's !important does not overrule as it would v-show's style.
+    expect(wrapper!.get("form").classes()).toContain("d-none");
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-sheet-facts dd").map((d) => d.text())).toEqual([
+      "QUO-2026-0093",
+      "Dec 5, 2026",
+      "Jan 4, 2027",
+    ]);
+    expect(sheet.findAll("tr.group").map((tr) => tr.text())).toEqual(["One-time", "Every month"]);
+    expect(sheet.findAll(".bc-lines tbody tr")).toHaveLength(6);
+    expect(sheet.get(".bc-totals dd.total").text()).toBe("$3,337.38");
+    expect(sheet.findAll(".bc-sheet-message").map((p) => p.text())).toEqual(["Prices hold for 30 days."]);
+    const checks = wrapper!.findAll(".col-xl-4 .card");
+    expect(checks.map((c) => c.get("h2").text())).toEqual(["Ready to send", "What they see"]);
+    expect(checks[0]!.findAll("li").map((li) => li.text())).toEqual([
+      "Goes to billing@harborpine.example, dana@harborpine.example",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "$3,337.38 once, then $150.00 a month",
+      "Valid until January 4, 2027",
+    ]);
+    expect(checks[1]!.text()).toContain(
+      "The preview is the quote as Dana Whitfield will see it: the one-time lines and the monthly ones apart.",
+    );
+    // Back to Edit, as it was left.
+    await router.push(wrapper!.findAll(".bc-tabs a")[0]!.attributes("href")!);
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
+    expect(wrapper!.get("form").classes()).not.toContain("d-none");
+    expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
+  });
+
+  it("says in the checks what is billed once alone, by the currency's code when it has no word, to nobody yet", async () => {
+    await open(`/quotes/QUO-2026-0093/edit?view=preview`, {
+      [`GET ${QUOTE}`]: { ...kept, customer: kestrelRef, send_to: [], currency: "ZZZ" },
+      [WORK]: { ...keptWorked, monthly: 0 },
+    });
+    expect(
+      wrapper!
+        .findAll(".col-xl-4 .card")[0]!
+        .findAll("li")
+        .map((li) => li.text()),
+    ).toEqual(["In English and ZZZ, as set for Kestrel Law", "ZZZ\u00a03,337.38 once", "Valid until January 4, 2027"]);
+    // Who sees it, without a contact, is the customer.
+    expect(wrapper!.findAll(".col-xl-4 .card")[1]!.text()).toContain(
+      "The preview is the quote as Kestrel Law will see",
+    );
+  });
+
+  it("opens its PDF and starts a new quote from it, from More", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked });
+    const items = head().findAll(".dropdown-menu .dropdown-item");
+    expect(items.map((i) => i.text())).toEqual(["PDF", "Copy into a new quote", "Delete draft"]);
+    expect(items[0]!.attributes()).toMatchObject({
+      href: "/api/v1/admin/quotes/QUO-2026-0093/pdf",
+      target: "_blank",
+      rel: "noopener",
+    });
+    expect(items[1]!.attributes("href")).toBe("/quotes/new?from=QUO-2026-0093");
+    await router.push(items[1]!.attributes("href")!);
+    await settle();
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+    expect(value("Title")).toBe("Second office");
+    expect(value("Number")).toBe("QUO-2026-0094");
+  });
+
+  it("is deleted from More, once asked, and the list says so", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked });
+    await head().get('button[aria-label="More"]').trigger("click");
+    const shown = once("shown.bs.modal");
+    await head().get(".dropdown-menu .text-danger").trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Delete QUO-2026-0093?");
+    expect(win().get(".modal-body").text()).toBe(
+      "Its number is not given to another quote. Activity keeps a line saying it was deleted.",
+    );
+    expect(
+      win()
+        .findAll(".modal-footer button")
+        .map((b) => b.text()),
+    ).toEqual(["Keep it", "Delete draft"]);
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`DELETE ${QUOTE}`);
+    expect(toasts()).toEqual(["Deleted QUO-2026-0093."]);
+    // The list once the window has gone.
+    expect(router.currentRoute.value.name).toBe("admin-quote-edit");
+    await hidden;
+    expect(router.currentRoute.value.name).toBe("admin-quotes");
+  });
+
+  it("is kept when the window is closed without deleting it", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked });
+    const shown = once("shown.bs.modal");
+    await head().get(".dropdown-menu .text-danger").trigger("click");
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect(asked(fetchMock)).not.toContain(`DELETE ${QUOTE}`);
+    expect(router.currentRoute.value.name).toBe("admin-quote-edit");
+  });
+
+  it("says when it could not be deleted, in the window", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: keptWorked,
+      [`DELETE ${QUOTE}`]: () => json({ error: "Only a draft can be deleted.", code: "conflict" }, 409),
+    });
+    const shown = once("shown.bs.modal");
+    await head().get(".dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    await settle();
+    expect(win().get(".alert-danger").text()).toBe("Only a draft can be deleted.");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("has no Delete for a quote that was sent, which says where it stands", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, { [`GET ${QUOTE}`]: { ...kept, status: "pending" }, [WORK]: keptWorked });
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Pending");
+    expect(
+      head()
+        .findAll(".dropdown-menu .dropdown-item")
+        .map((i) => i.text()),
+    ).toEqual(["PDF", "Copy into a new quote"]);
+  });
+
+  it("is the not-found page, at the address asked for, for a quote nobody has", async () => {
+    const router = await open("/quotes/QUO-2026-0009/edit?from=list", {
+      "GET /admin/quotes/QUO-2026-0009": () =>
+        json({ error: "There is no quote QUO-2026-0009.", code: "not_found" }, 404),
+    });
+    expect(router.currentRoute.value.name).toBe("admin-not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0009/edit?from=list");
+  });
+
+  it("says when it could not be read, and when the editor's choices could not", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      [`GET ${QUOTE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/quotes/new", {
+      "GET /admin/quotes/choices": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(saveButton().attributes("disabled")).toBeDefined();
+  });
+
+  it("reads another quote when the address names it, and starts afresh at a new quote's", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, {
+      [WORK]: keptWorked,
+      "GET /admin/quotes/QUO-2026-0095": { ...kept, number: "QUO-2026-0095", title: "Hosting" },
+    });
+    await router.push("/quotes/QUO-2026-0095/edit");
+    await settle();
+    expect(value("Title")).toBe("Hosting");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    await router.push("/quotes/new");
+    await settle();
+    expect(value("Title")).toBe("");
+    expect(value("Customer")).toBe("");
+    expect(descriptions()).toEqual([""]);
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+  });
+
+  it("keeps only the quote last asked for, when the address changes as it is read", async () => {
+    const slow = pending();
+    const router = await open("/quotes/new", { "GET /admin/quotes/QUO-2026-0095": slow.answer });
+    await router.push("/quotes/QUO-2026-0095/edit");
+    await router.push("/quotes/QUO-2026-0093/edit");
+    await settle();
+    slow.release(json({ ...kept, number: "QUO-2026-0095", title: "Hosting" }));
+    await settle();
+    expect(value("Title")).toBe("Second office");
+  });
+
+  it("asks nothing more once it is gone", async () => {
+    const work = pending();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: work.answer });
+    vi.useFakeTimers();
+    await typeLine(0, "Network setup, more", "2500");
+    wrapper!.unmount();
+    wrapper = null;
+    const before = works().length;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(works()).toHaveLength(before);
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)!;
+    expect(last[1]!.signal!.aborted).toBe(true);
+  });
+});

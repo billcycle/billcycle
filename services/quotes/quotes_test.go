@@ -390,7 +390,10 @@ func TestWorkingAQuoteOut(t *testing.T) {
 		{"for nobody yet", func(in *quotes.Input) { in.Customer = "" },
 			"364500 + 0 = 364500, 15000 a month, none \"no_customer\""},
 		{"for nobody there is", func(in *quotes.Input) { in.Customer = "nobody" }, "customer"},
-		{"of a part that cannot be kept", func(in *quotes.Input) { in.IssuedOn = "soon" }, "issued_on"},
+		{"without what the totals do not need", func(in *quotes.Input) {
+			in.ValidUntil, in.Title, in.SendTo = "", strings.Repeat("x", 300), []string{"dana@"}
+		}, "364500 + 25515 = 390015, 15000 a month, none \"\""},
+		{"of a day that cannot be kept", func(in *quotes.Input) { in.IssuedOn = "soon" }, "issued_on"},
 		{"of a line that cannot be kept", func(in *quotes.Input) { in.Lines[1].Monthly = true }, "lines.1.monthly"},
 	}
 	for _, tt := range tests {

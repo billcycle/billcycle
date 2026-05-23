@@ -171,6 +171,7 @@ export const en = {
     create: "Create",
     makes: {
       invoice: "Invoice",
+      quote: "Quote",
       subscription: "Subscription",
       customer: "Customer",
       creditNote: "Credit note",
@@ -205,6 +206,7 @@ export const en = {
     create: "Create",
     new: {
       invoice: "New invoice",
+      quote: "New quote",
       subscription: "New subscription",
       customer: "New customer",
       payment: "Record a payment",
@@ -2461,6 +2463,73 @@ export const en = {
     // Under a search: "2 quotes match “portal”, by number, title, customer or amount".
     matched:
       "{n} quotes match “{q}”, by number, title, customer or amount | {n} quote matches “{q}”, by number, title, customer or amount | {n} quotes match “{q}”, by number, title, customer or amount",
+    // The editor a quote is written in, at New quote and at a draft's own address. A new quote takes its number when it
+    // is first saved: "It takes the number QUO-2026-0094 when saved."; a draft's head names its customer and what it is
+    // for.
+    newSub: "It takes the number {number} when saved.",
+    draftSub: "{customer} · {title}",
+    views: "Edit or preview",
+    edit: "Edit",
+    preview: "Preview",
+    saveDraft: "Save draft",
+    saved: "Draft saved.",
+    // More, on a draft: its PDF, a new quote filled in from it, and deleting it, which leaves its number unused.
+    more: "More",
+    pdf: "PDF",
+    copy: "Copy into a new quote",
+    deleteDraft: "Delete draft",
+    deleteTitle: "Delete {number}?",
+    deleteBody: "Its number is not given to another quote. Activity keeps a line saying it was deleted.",
+    keep: "Keep it",
+    deleted: "Deleted {number}.",
+    customerAndDates: "Customer and dates",
+    customerLabel: "Customer",
+    chooseCustomer: "Choose a customer",
+    sendTo: "Send to",
+    sendToAdd: "Add a recipient",
+    sendToWaits: "Filled in with the customer",
+    titleLabel: "Title",
+    titlePlaceholder: "What it is for, printed on the quote",
+    quoteDate: "Quote date",
+    number: "Number",
+    numberHelp: "Given when it is saved",
+    preparedBy: "Prepared by",
+    lines: "Lines",
+    linesSub: "Mark each line one-time or every month, and taxable or not.",
+    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax.
+    onceSubtotal: "One-time subtotal",
+    onceTotal: "One-time total",
+    thenMonthly: "Then every month",
+    note: "Note to the customer",
+    optional: "(optional)",
+    notePlaceholder: "Printed under the lines",
+    // Preview, and beside it what sending will do: "Goes to shop@northwindcycles.example", the language and currency
+    // as the invoice editor says them, "$4,050.00 once, then $150.00 a month", and "Valid until January 4, 2027".
+    previewWaits: "Choose a customer to see the quote as they will.",
+    ready: "Ready to send",
+    readyTo: "Goes to {to}",
+    readyAmounts: "{once} once, then {monthly} a month",
+    readyOnce: "{once} once",
+    readyValid: "Valid until {date}",
+    whatTheySee: "What they see",
+    whatTheySeeBody:
+      "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart. The PDF prints the same.",
+    // The sheet: a quote as the customer reads it, in their language. What a line billed every month comes to is for
+    // a month: "$150.00/mo".
+    sheet: {
+      word: "Quote",
+      number: "Quote",
+      date: "Date",
+      validUntil: "Valid until",
+      preparedFor: "Prepared for",
+      once: "One-time",
+      monthly: "Every month",
+      perMonth: "{amount}/mo",
+      total: "One-time total",
+      thenMonthly: "Then every month",
+      // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
+      foot: "{seller} · Quote {number} · Page {page} of {pages}",
+    },
   },
 
   // ---- invoices: the list of them, the editor a draft is written in, and the sheet it prints as
@@ -2630,6 +2699,12 @@ export const en = {
     taxable: "Taxable",
     notTaxable: "Not taxable",
     amount: "Amount",
+    // A quote's line is billed once or every month, and what one billed every month comes to is for a month:
+    // "$150.00/mo".
+    billed: "Billed",
+    once: "One-time",
+    everyMonth: "Every month",
+    perMonth: "/mo",
     remove: "Remove the line",
     removeHead: "Remove",
     // The handle a line is dragged by, which the arrow keys move as well, and what a screen reader hears once it has.

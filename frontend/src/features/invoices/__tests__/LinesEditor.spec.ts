@@ -26,6 +26,7 @@ function open(
   amounts: (number | null)[] = [],
   refused: Record<string, string> = {},
   currency = "USD",
+  billed = false,
 ): { rows: () => Row[]; editor: () => InstanceType<typeof LinesEditor> } {
   const rows = ref<Row[]>(start.map((r) => ({ ...r })));
   const editor = ref<InstanceType<typeof LinesEditor> | null>(null);
@@ -39,6 +40,7 @@ function open(
           amounts,
           currency,
           errorOf: (key: number, part: string) => refused[`${key}.${part}`] ?? "",
+          billed,
         });
     },
   });
@@ -264,5 +266,55 @@ describe("the lines of a draft being written", () => {
     expect(document.activeElement).toBe(tableRows()[1]!.get('[data-part="off"]').element);
     await editor().focus(12345, "off");
     expect(document.activeElement).toBe(tableRows()[1]!.get('[data-part="off"]').element);
+  });
+});
+
+describe("the lines of a quote being written", () => {
+  const hosting = item({ description: "Hosting", price: "150.00", monthly: true });
+
+  it("says of each line whether it is billed once or every month, after the item, and a month's for one every month", async () => {
+    const { rows } = open([cabling, hosting, loyalty], [30_000, 15_000, -3000], {}, "USD", true);
+    expect(
+      table()
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["", "Item", "Billed", "Qty", "Rate", "Tax", "Amount", "Remove"]);
+    const [first, second, third] = tableRows();
+    const billed = (tr: typeof first) => tr!.get('select[aria-label="Billed"]');
+    expect(
+      billed(first)
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["One-time", "Every month"]);
+    expect((billed(first).element as HTMLSelectElement).value).toBe("false");
+    expect((billed(second).element as HTMLSelectElement).value).toBe("true");
+    expect(first!.get(".bc-money").text()).toBe("$300.00");
+    expect(second!.get(".bc-money").text()).toBe("$150.00/mo");
+    // A discount comes off what is billed once, which its row says in place of the choice.
+    expect(third!.find('select[aria-label="Billed"]').exists()).toBe(false);
+    expect(third!.findAll("td")[2]!.text()).toBe("One-time");
+    expect(third!.get(".bc-money").text()).toBe("-$30.00");
+
+    await billed(first).setValue("true");
+    expect(rows()[0]!.monthly).toBe(true);
+    expect(tableRows()[0]!.get(".bc-money").text()).toBe("$300.00/mo");
+  });
+
+  it("has the choice on a phone above the quantity, and none for a discount", async () => {
+    const { rows } = open([hosting, loyalty], [15_000, null], {}, "USD", true);
+    const [first, second] = phone().findAll("li");
+    const select = first!.get('select[aria-label="Billed"]');
+    expect(select.element.closest(".col-12")).not.toBeNull();
+    expect(first!.get(".bc-money").text()).toBe("$150.00/mo");
+    expect(second!.find('select[aria-label="Billed"]').exists()).toBe(false);
+    await select.setValue("false");
+    expect(rows()[0]!.monthly).toBe(false);
+    expect(phone().findAll("li")[0]!.get(".bc-money").text()).toBe("$150.00");
+  });
+
+  it("asks nothing of an invoice's lines, which are billed once", () => {
+    open([{ ...cabling, monthly: true }], [30_000]);
+    expect(wrapper!.find('select[aria-label="Billed"]').exists()).toBe(false);
+    expect(tableRows()[0]!.get(".bc-money").text()).toBe("$300.00");
   });
 });

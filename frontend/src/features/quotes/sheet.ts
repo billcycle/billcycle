@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+// A quote as the sheet draws it (components/QuoteSheet.vue): whatever it is drawn from, a quote being written or one
+// kept, it gives the sheet these.
+
+import type { Tax } from "@/features/invoices/api";
+import type { SheetLine } from "@/features/invoices/sheet";
+import type { Standing } from "@/features/quotes/api";
+
+// SheetQuoteLine is a line as the sheet prints it, with what it comes to in minor units, for a month when it is billed
+// every month: a discount's below zero.
+export interface SheetQuoteLine extends SheetLine {
+  monthly: boolean;
+}
+
+// SheetQuote is what the sheet prints of a quote. number is the one it has, or for a new quote the one it will take
+// when it is saved; status is where it stands; the days are the business's, as 2026-12-31; the amounts are in minor
+// units of currency: subtotal, taxes and total of what is billed once, and monthly_total what is billed every month,
+// before tax.
+export interface SheetQuote {
+  number: string;
+  status: Standing;
+  issued_on: string;
+  valid_until: string;
+  title: string;
+  note: string;
+  currency: string;
+  lines: SheetQuoteLine[];
+  taxes: Tax[];
+  subtotal: number;
+  total: number;
+  monthly_total: number;
+}

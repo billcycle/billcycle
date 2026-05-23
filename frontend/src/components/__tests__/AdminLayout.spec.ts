@@ -109,6 +109,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           },
           { path: "payments/:number", name: "admin-payment", component: Page, meta: { title: "payments.title" } },
           { path: "invoices/new", name: "admin-invoice-new", component: Page, meta: { title: "invoices.newTitle" } },
+          { path: "quotes/new", name: "admin-quote-new", component: Page, meta: { title: "quotes.new" } },
           {
             path: "invoices/drafts/:id",
             name: "admin-invoice-draft",
@@ -201,26 +202,32 @@ describe("admin's bar", () => {
     expect(button.attributes("aria-expanded")).toBe("false");
   });
 
-  it("has Invoice first in the New menu for the roles that write invoices, which I makes", async () => {
+  it("has Invoice and Quote first in the New menu for the roles that write invoices, which I and Q make", async () => {
     const router = await open("/", biller);
     const button = wrapper!.find(".bc-top .btn-primary");
     const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC"]);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC"]);
     expect(items[0]!.attributes("href")).toBe("/invoices/new");
     expect(items[0]!.find(".bi-receipt").exists()).toBe(true);
+    expect(items[1]!.attributes("href")).toBe("/quotes/new");
+    expect(items[1]!.find(".bi-file-earmark-text").exists()).toBe(true);
     await button.trigger("click");
     await button.trigger("keydown", { key: "i" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-invoice-new");
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "q" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-quote-new");
   });
 
   it("has Subscription after Invoice in the New menu for the roles that send invoices, which S makes", async () => {
     const router = await open("/", { ...biller, permissions: [...biller.permissions, "invoices.send"] });
     const button = wrapper!.find(".bc-top .btn-primary");
     const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "SubscriptionS", "CustomerC"]);
-    expect(items[1]!.attributes("href")).toBe("/subscriptions/new");
-    expect(items[1]!.find(".bi-arrow-repeat").exists()).toBe(true);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "SubscriptionS", "CustomerC"]);
+    expect(items[2]!.attributes("href")).toBe("/subscriptions/new");
+    expect(items[2]!.find(".bi-arrow-repeat").exists()).toBe(true);
     await button.trigger("click");
     await button.trigger("keydown", { key: "s" });
     await flushPromises();
@@ -232,14 +239,15 @@ describe("admin's bar", () => {
     const button = wrapper!.find(".bc-top .btn-primary");
     const menu = wrapper!.get(".bc-new-menu");
     const items = menu.findAll("a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "PaymentP"]);
-    expect(items[2]!.attributes("href")).toBe("/payments/new");
-    expect(items[2]!.find(".bi-cash-coin").exists()).toBe(true);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC", "PaymentP"]);
+    expect(items[3]!.attributes("href")).toBe("/payments/new");
+    expect(items[3]!.find(".bi-cash-coin").exists()).toBe(true);
     // The rule sits between what is written and what is recorded, and only there.
     const lis = menu.findAll(":scope > li");
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "PaymentP",
@@ -258,14 +266,15 @@ describe("admin's bar", () => {
     const button = wrapper!.find(".bc-top .btn-primary");
     const menu = wrapper!.get(".bc-new-menu");
     const items = menu.findAll("a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "Credit note", "PaymentP"]);
-    expect(items[2]!.attributes("href")).toBe("/credit-notes/new");
-    expect(items[2]!.find(".bi-file-earmark-minus").exists()).toBe(true);
-    expect(items[2]!.find(".bc-kbd").exists()).toBe(false);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC", "Credit note", "PaymentP"]);
+    expect(items[3]!.attributes("href")).toBe("/credit-notes/new");
+    expect(items[3]!.find(".bi-file-earmark-minus").exists()).toBe(true);
+    expect(items[3]!.find(".bc-kbd").exists()).toBe(false);
     const lis = menu.findAll(":scope > li");
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "Credit note",
@@ -276,7 +285,7 @@ describe("admin's bar", () => {
     await button.trigger("keydown", { key: "n" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-home");
-    await items[2]!.trigger("click");
+    await items[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-credit-note-new");
   });
@@ -287,6 +296,7 @@ describe("admin's bar", () => {
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "Credit note",
@@ -300,9 +310,9 @@ describe("admin's bar", () => {
     expect(menu.find(".dropdown-divider").exists()).toBe(false);
   });
 
-  it("has only Invoice in the New menu for a role that writes invoices but adds no customers", async () => {
+  it("has only Invoice and Quote in the New menu for a role that writes invoices but adds no customers", async () => {
     await open("/", { ...viewer, role: "billing", permissions: ["customers.read", "documents.write"] });
-    expect(wrapper!.findAll(".bc-new-menu a.dropdown-item").map((a) => a.text())).toEqual(["InvoiceI"]);
+    expect(wrapper!.findAll(".bc-new-menu a.dropdown-item").map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ"]);
   });
 
   it("has no New menu for a role that may make nothing, and the account pill moves over", async () => {

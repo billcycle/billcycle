@@ -12,6 +12,7 @@ import { useLoad } from "@/composables/useLoad";
 import { getQuotes, periods, type Figure, type Standing, type Sum, type When } from "@/features/quotes/api";
 import QuoteTable from "@/features/quotes/components/QuoteTable.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 
 // Quotes: every quote, the latest dated first, a page at a time, as the drawing's. All is every one; Drafts, those not
@@ -31,12 +32,15 @@ import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 // joins with them.
 //
 // With no quote yet, the page says what a quote is rather than show an empty list: no customer has one, which the
-// Customer filter's choices say whatever the filters.
+// Customer filter's choices say whatever the filters. New quote, and the newest draft the Drafts figure names, open
+// the editor, for a role that may write quotes.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = useQuoteWords();
 const waiting = useWaitingQuotesStore();
+const session = useAdminSessionStore();
+const canWrite = computed(() => session.can("documents.write"));
 
 const LIMIT = 50;
 const TABS: Standing[] = ["draft", "pending", "approved", "declined", "expired"];
@@ -170,6 +174,7 @@ const tiles = computed(() => {
       icon: "pencil",
       value: count(f.drafts),
       sub: f.newest ? t("quotes.newest", { number: f.newest.number, customer: f.newest.customer.name }) : "",
+      to: f.newest && canWrite.value ? { name: "admin-quote-edit", params: { number: f.newest.number } } : null,
     },
   ];
 });
@@ -222,12 +227,25 @@ const matched = computed(() => {
 </script>
 
 <template>
-  <PageHead :title="t('quotes.title')" :sub="sub" />
+  <PageHead :title="t('quotes.title')" :sub="sub">
+    <template v-if="canWrite && !none" #actions>
+      <RouterLink :to="{ name: 'admin-quote-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("quotes.new") }}
+      </RouterLink>
+    </template>
+  </PageHead>
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
 
   <div v-if="none" class="card">
     <div class="card-body">
-      <EmptyState :title="t('quotes.none')">{{ t("quotes.noneMore") }}</EmptyState>
+      <EmptyState :title="t('quotes.none')">
+        {{ t("quotes.noneMore") }}
+        <template v-if="canWrite" #actions>
+          <RouterLink :to="{ name: 'admin-quote-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("quotes.new") }}
+          </RouterLink>
+        </template>
+      </EmptyState>
     </div>
   </div>
 

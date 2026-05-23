@@ -235,6 +235,9 @@ const routes = [
   "/payments/new",
   "/payments/:number",
   "/payments/tries/:invoice/:attempt",
+  "/quotes",
+  "/quotes/new",
+  "/quotes/:number/edit",
   "/subscriptions",
   "/subscriptions/:id",
 ].map((path) => ({ path, component: Page }));
@@ -252,6 +255,9 @@ const names: Record<string, string> = {
   "/payments/new": "admin-payment-new",
   "/payments/:number": "admin-payment",
   "/payments/tries/:invoice/:attempt": "admin-payment-try",
+  "/quotes": "admin-quotes",
+  "/quotes/new": "admin-quote-new",
+  "/quotes/:number/edit": "admin-quote-edit",
   "/subscriptions": "admin-subscriptions",
   "/subscriptions/:id": "admin-subscription",
 };
@@ -344,7 +350,7 @@ describe("the search box, with nothing typed", () => {
     ]);
 
     expect(headings()).toEqual(["Opened lately", "Create", "Go to"]);
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(8);
     expect([main(0), sub(0), side(0).text()]).toEqual([
       "INV-2026-0434 · Website retainer",
       "Harbor & Pine Dental · $1,250.00 · due Dec 23",
@@ -370,14 +376,16 @@ describe("the search box, with nothing typed", () => {
     expect([main(4), row(4).find(".bi-receipt").exists(), side(4).text()]).toEqual(["New invoice", true, "I"]);
     expect(row(4).attributes("href")).toBe("/invoices/new");
     expect(side(4).find(".bc-kbd").attributes("aria-hidden")).toBe("true");
-    expect([main(5), row(5).find(".bi-person-plus").exists(), side(5).text()]).toEqual(["New customer", true, "C"]);
-    expect(row(5).attributes("href")).toBe("/customers/new");
-    expect([main(6), sub(6), row(6).find(".bi-exclamation-octagon").exists()]).toEqual([
+    expect([main(5), row(5).find(".bi-file-earmark-text").exists(), side(5).text()]).toEqual(["New quote", true, "Q"]);
+    expect(row(5).attributes("href")).toBe("/quotes/new");
+    expect([main(6), row(6).find(".bi-person-plus").exists(), side(6).text()]).toEqual(["New customer", true, "C"]);
+    expect(row(6).attributes("href")).toBe("/customers/new");
+    expect([main(7), sub(7), row(7).find(".bi-exclamation-octagon").exists()]).toEqual([
       "Overdue invoices",
       "6 invoices · $6,112.50 and CA$90.00",
       true,
     ]);
-    expect(row(6).attributes("href")).toBe("/invoices?status=overdue&when=any-time");
+    expect(row(7).attributes("href")).toBe("/invoices?status=overdue&when=any-time");
 
     expect(chosen()).toBe(0);
     expect(field().attributes("aria-activedescendant")).toBe(row(0).attributes("id"));
@@ -576,14 +584,14 @@ describe("the search box, with nothing typed", () => {
   it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {
     await open(recorder);
     expect(headings()).toEqual(["Create"]);
-    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
-    expect([row(2).find(".bi-cash-coin").exists(), side(2).text()]).toEqual([true, "P"]);
-    expect(row(2).attributes("href")).toBe("/payments/new");
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New quote", "New customer", "Record a payment"]);
+    expect([row(3).find(".bi-cash-coin").exists(), side(3).text()]).toEqual([true, "P"]);
+    expect(row(3).attributes("href")).toBe("/payments/new");
   });
 
   it("leaves a credit note out of what can be made, as only the New menu has it", async () => {
     await open({ ...recorder, permissions: [...recorder.permissions, "invoices.void"] });
-    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New quote", "New customer", "Record a payment"]);
   });
 
   it("gives a Viewer nothing to make, no Go to while nothing is overdue, and passes over a draft they cannot open", async () => {
