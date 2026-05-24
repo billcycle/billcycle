@@ -48,9 +48,10 @@ type ListOptions struct {
 // beside it as things are now — the username and role of the member of staff
 // who acted, the slug and name of the customer it concerns, those of the
 // product it is about, the ID, number and status of the invoice it is about,
-// the ID and name of the subscription it is about, and the number of the
-// credit note it is about, for the page to lead to. Each is empty when there is none, or no longer one: the row keeps the
-// names as they were when it was written.
+// the ID and name of the subscription it is about, the number of the credit
+// note it is about, and the number and status of the quote it is about, for
+// the page to lead to. Each is empty when there is none, or no longer one:
+// the row keeps the names as they were when it was written.
 type Entry struct {
 	models.Activity
 	ActorUsername    string
@@ -66,6 +67,7 @@ type Entry struct {
 	SubscriptionName string
 	CreditNoteNumber string
 	QuoteNumber      string
+	QuoteStatus      string
 }
 
 // List is the entries the options choose, the newest first, a page of them,
@@ -153,7 +155,8 @@ const entryColumns = "activity.*, COALESCE(staff.username, '') AS actor_username
 	"COALESCE(products.name, '') AS product_name, COALESCE(invoices.id, 0) AS invoice_id, " +
 	"COALESCE(invoices.number, '') AS invoice_number, COALESCE(invoices.status, '') AS invoice_status, " +
 	"COALESCE(subscriptions.id, 0) AS subscription_id, COALESCE(subscriptions.name, '') AS subscription_name, " +
-	"COALESCE(credit_notes.number, '') AS credit_note_number, COALESCE(quotes.number, '') AS quote_number"
+	"COALESCE(credit_notes.number, '') AS credit_note_number, COALESCE(quotes.number, '') AS quote_number, " +
+	"COALESCE(quotes.status, '') AS quote_status"
 
 // Choices are what the page's filters offer: only those who have acted, and
 // only the areas that have entries, so that no choice finds nothing.

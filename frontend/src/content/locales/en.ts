@@ -2137,6 +2137,13 @@ export const en = {
         autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
       },
+      // A quote, by its number: "Alex Rivera sent quote QUO-2026-0090", as drawn; while it is a draft, made, changed and
+      // thrown away.
+      quotes: {
+        draft_made: "{who} drafted quote {number}",
+        draft_changed: "{who} changed draft quote {number}",
+        draft_deleted: "{who} deleted draft quote {number}",
+      },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
       // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
@@ -5751,6 +5758,7 @@ export const en = {
       payments: "about payments",
       subscriptions: "about subscriptions",
       credit_notes: "about credit notes",
+      quotes: "about quotes",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -5993,6 +6001,9 @@ export const en = {
       // What a draft invoice is for, beside what it comes to, and what it came to before a change.
       title: "“{title}”",
       totalChanged: "Was {before}, now {after}",
+      // What a quote comes to, once and then every month: "$9,138.95 once, then $390.00 a month".
+      quoteOnce: "{once} once",
+      quoteMonthly: "{once} once, then {monthly} a month",
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",

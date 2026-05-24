@@ -8,6 +8,7 @@ import { call } from "@/api/http";
 export type Area =
   | "sign_ins"
   | "settings"
+  | "quotes"
   | "invoices"
   | "late_fees"
   | "payments"
@@ -43,6 +44,8 @@ export interface Entry {
   subscription: { id: number; name: string } | null;
   // The credit note it is about, by its number, or null.
   credit_note: { number: string } | null;
+  // The quote it is about, by its number, and where it stands now, or null. Null for a draft deleted since.
+  quote: { number: string; status: string } | null;
   // Where the request came from; "" for what BillCycle did by itself.
   ip_address: string;
 }

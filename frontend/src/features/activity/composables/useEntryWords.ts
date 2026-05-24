@@ -74,6 +74,7 @@ const TONES: Record<string, string> = {
   "staff.turned_on": "ok",
   "staff.turned_off": "warn",
   "staff.signed_in": "accent",
+  "quotes.draft_deleted": "warn",
   "invoices.draft_deleted": "warn",
   "invoices.sent": "accent",
   "invoices.sent_again": "accent",
@@ -186,6 +187,21 @@ export function useEntryWords() {
     }
     const say = (n: unknown): string => money(n as number, currency, locale.value);
     return { total: say(d.total), before: Number.isInteger(d.total_before) ? say(d.total_before) : "" };
+  };
+  // What a quote came to as the entry recorded it, once and, when it bills every month, then each month, in its
+  // currency, and what it came to before a change that changed either; null when the entry recorded no sums it can say.
+  const quoteSums = (e: Entry): { total: string; before: string } | null => {
+    const d = e.details;
+    const currency = text(d.currency);
+    if (!whole(d.total) || !whole(d.monthly) || !/^[A-Z]{3}$/.test(currency)) {
+      return null;
+    }
+    const say = (once: number, monthly: number): string => {
+      const sums = { once: money(once, currency, locale.value), monthly: money(monthly, currency, locale.value) };
+      return monthly > 0 ? t("activity.detail.quoteMonthly", sums) : t("activity.detail.quoteOnce", sums);
+    };
+    const before = whole(d.total_before) && whole(d.monthly_before) ? say(d.total_before, d.monthly_before) : "";
+    return { total: say(d.total, d.monthly), before };
   };
   // A product's price before and after a change, in its currency, or null when the change left the price alone.
   const prices = (e: Entry): { before: string; after: string } | null => {
@@ -357,6 +373,22 @@ export function useEntryWords() {
         const price = prices(e);
         if (price) {
           parts.push(t("activity.detail.price", price));
+        }
+        break;
+      }
+      // What a quote is for, and what it comes to once and every month, or what it came to before the change and
+      // after.
+      case "quotes.draft_made":
+      case "quotes.draft_changed":
+      case "quotes.draft_deleted": {
+        if (text(d.title)) {
+          parts.push(t("activity.detail.title", { title: text(d.title) }));
+        }
+        const sums = quoteSums(e);
+        if (sums?.before) {
+          parts.push(t("activity.detail.totalChanged", { before: sums.before, after: sums.total }));
+        } else if (sums) {
+          parts.push(sums.total);
         }
         break;
       }
@@ -726,9 +758,9 @@ export function useEntryWords() {
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
   // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
-  // invoice sent, its page; a draft's editor, for the roles that write invoices; a subscription's page; a customer's
-  // page; or a product's, which opens in its window over the price list. An entry about a draft deleted leads to the
-  // customer's page. Any other entry opens beside the list.
+  // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's page;
+  // a customer's page; or a product's, which opens in its window over the price list. An entry about a draft deleted
+  // leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
@@ -749,6 +781,11 @@ export function useEntryWords() {
     }
     if (e.invoice?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-invoice-draft")) {
       return { name: "admin-invoice-draft", params: { id: String(e.invoice.id) } };
+    }
+    // A quote's entry leads to its editor while it is a draft, for the roles that write quotes; a quote sent has no
+    // page of its own yet, so its entry leads to its customer's.
+    if (e.quote?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-quote-edit")) {
+      return { name: "admin-quote-edit", params: { number: e.quote.number } };
     }
     if (e.subscription && router.hasRoute("admin-subscription")) {
       return { name: "admin-subscription", params: { id: String(e.subscription.id) } };
@@ -888,6 +925,10 @@ export function useEntryWords() {
       }
       case "invoices.draft_changed": {
         const sums = totals(e);
+        return sums?.before ? [{ what: t("activity.panel.total"), before: sums.before, after: sums.total }] : [];
+      }
+      case "quotes.draft_changed": {
+        const sums = quoteSums(e);
         return sums?.before ? [{ what: t("activity.panel.total"), before: sums.before, after: sums.total }] : [];
       }
       // The next number before the raise, which is the first it skipped, and after it.

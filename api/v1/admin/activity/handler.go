@@ -106,8 +106,11 @@ type creditNoteResponse struct {
 	Number string `json:"number"`
 }
 
+// quoteResponse is a quote an entry is about, by its number, and where it
+// stands now: a draft's entry leads to its editor.
 type quoteResponse struct {
 	Number string `json:"number"`
+	Status string `json:"status"`
 }
 
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
@@ -138,7 +141,7 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 		out.CreditNote = &creditNoteResponse{Number: e.CreditNoteNumber}
 	}
 	if e.QuoteNumber != "" {
-		out.Quote = &quoteResponse{Number: e.QuoteNumber}
+		out.Quote = &quoteResponse{Number: e.QuoteNumber, Status: e.QuoteStatus}
 	}
 	return out
 }

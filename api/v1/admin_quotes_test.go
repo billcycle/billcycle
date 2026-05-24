@@ -218,7 +218,7 @@ func TestQuotesThroughTheAPI(t *testing.T) {
 
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/activity?area=quotes&when=any", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if !strings.Contains(rec.Body.String(), `"quote":{"number":"`+number+`"}`) {
+	if !strings.Contains(rec.Body.String(), `"quote":{"number":"`+number+`","status":"draft"}`) {
 		t.Errorf("Activity leads nowhere: %s", rec.Body)
 	}
 

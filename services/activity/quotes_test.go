@@ -24,8 +24,8 @@ import (
 	"github.com/billcycle/billcycle/services/quotes"
 )
 
-// An entry about a quote leads to it by its number, and to nothing once the
-// draft is thrown away; it is in the quotes' area.
+// An entry about a quote leads to it by its number, with where it stands,
+// and to nothing once the draft is thrown away; it is in the quotes' area.
 func TestListLeadsToTheQuote(t *testing.T) {
 	tr := newTrail(t)
 	q := models.Quote{
@@ -51,9 +51,9 @@ func TestListLeadsToTheQuote(t *testing.T) {
 	}
 	var got []string
 	for _, e := range entries {
-		got = append(got, fmt.Sprintf("%q %s", e.QuoteNumber, e.CustomerSlug))
+		got = append(got, fmt.Sprintf("%q %q %s", e.QuoteNumber, e.QuoteStatus, e.CustomerSlug))
 	}
-	want := []string{`"" harbor-pine-dental`, `"QUO-2026-0093" harbor-pine-dental`}
+	want := []string{`"" "" harbor-pine-dental`, `"QUO-2026-0093" "draft" harbor-pine-dental`}
 	if !slices.Equal(got, want) {
 		t.Errorf("listed %q, want %q", got, want)
 	}
