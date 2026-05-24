@@ -19,6 +19,7 @@ import {
   visaKept,
 } from "@/features/payments/__tests__/payments";
 import type { Listed } from "@/features/payments/api";
+import { harbor as harborQuote, maple, northwind, quoteList } from "@/features/quotes/__tests__/quotes";
 import { listed, subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -57,6 +58,8 @@ const HARBOR = "/admin/customers/harbor-pine-dental";
 // Their invoices, whenever they are dated, a page at a time; and how many are dated this year.
 const INVOICES = "/admin/invoices?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
+// Their quotes, whenever they are dated, a page at a time, which the Quotes tab lists and counts.
+const QUOTES = "/admin/quotes?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 // Their payments, whenever they came in, a page at a time; and the latest three, for the Overview.
 const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
@@ -88,6 +91,7 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${YEAR}`]: invoicePage([listedDraft], { limit: 1 }),
   "GET /admin/payments": noPayments,
   "GET /admin/subscriptions": subscriptionList([]),
+  "GET /admin/quotes": quoteList([]),
   [KEPT]: kept(),
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
@@ -105,6 +109,9 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
+      { path: "/customers/:slug/quotes", name: "admin-customer-quotes", component: CustomerView },
+      { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
       { path: "/customers/:slug/subscriptions", name: "admin-customer-subscriptions", component: CustomerView },
       { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
@@ -146,6 +153,7 @@ describe("a customer's page", () => {
     expect(tabs.map((a) => a.text())).toEqual([
       "Overview",
       "Invoices 1",
+      "Quotes 0",
       "Subscriptions 0",
       "Payments 0",
       "Credit",
@@ -154,11 +162,12 @@ describe("a customer's page", () => {
     ]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
     expect(tabs[1]!.attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
-    expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/subscriptions");
-    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
-    expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
-    expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
-    expect(tabs[6]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/quotes");
+    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/subscriptions");
+    expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
+    expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
+    expect(tabs[6]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
+    expect(tabs[7]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     // Where they stand down the wide column: the balance, then the invoices open.
@@ -190,6 +199,7 @@ describe("a customer's page", () => {
       KEPT,
       AUTOPAY,
       `GET ${INVOICES}`,
+      `GET ${QUOTES}`,
       `GET ${PAYMENTS}`,
     ]);
     expect(wrapper!.find(".bc-tl").exists()).toBe(false);
@@ -217,7 +227,7 @@ describe("a customer's page", () => {
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[6]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[7]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -539,6 +549,93 @@ describe("a customer's page", () => {
   });
 });
 
+describe("a customer's quotes", () => {
+  // Harbor & Pine Dental's quotes: one waiting on them, one approved and a draft.
+  const theirs = quoteList([harborQuote, maple, northwind], {
+    counts: { all: 3, draft: 1, pending: 1, approved: 1, declined: 0, expired: 0, this_year: 3 },
+  });
+  const card = () => wrapper!.get(".card");
+
+  it("has every quote written to them on its Quotes tab, under how many were approved and wait on them", async () => {
+    await open("/customers/harbor-pine-dental/quotes", biller, { [`GET ${QUOTES}`]: theirs });
+    const tab = wrapper!.findAll(".bc-tabs a")[2]!;
+    expect(tab.text()).toBe("Quotes 3");
+    expect(tab.attributes("aria-current")).toBe("page");
+    expect(card().get("h2").text()).toBe("3 quotes");
+    expect(card().get(".card-header .bc-sub").text()).toBe("1 approved, 1 waiting");
+    // Their own quotes need no column saying whose they are, nor how soon one runs out.
+    expect(
+      card()
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["Quote", "Sent", "Valid until", "One-time", "Monthly", "Status"]);
+    expect(card().findAll("tbody tr")[0]!.findAll("td")[2]!.text()).toBe("Dec 30");
+    const link = card().get(".bc-acts a");
+    expect(link.text()).toBe("New quote");
+    expect(link.attributes("href")).toBe("/quotes/new?customer=harbor-pine-dental");
+    expect(link.classes()).toContain("btn-outline-secondary");
+    // A draft opens in the editor.
+    expect(card().get("tbody tr:last-child a").attributes("href")).toBe("/quotes/QUO-2026-0093/edit");
+  });
+
+  it("starts no quote for a role that writes none, nor to an archived customer", async () => {
+    await open("/customers/harbor-pine-dental/quotes", admin, { [`GET ${QUOTES}`]: theirs });
+    expect(card().find(".bc-acts").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/quotes", biller, {
+      [`GET ${QUOTES}`]: theirs,
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+    });
+    expect(card().find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("says when they have no quotes yet", async () => {
+    await open("/customers/harbor-pine-dental/quotes", biller);
+    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Quotes 0");
+    expect(card().get("h2").text()).toBe("Quotes");
+    expect(card().find(".card-header .bc-sub").exists()).toBe(false);
+    expect(card().get(".bc-empty-title").text()).toBe("No quotes yet");
+    expect(card().text()).toContain("Quotes written to Harbor & Pine Dental are listed here, drafts and sent alike.");
+    expect(card().find("table").exists()).toBe(false);
+    expect(card().get(".bc-acts a").text()).toBe("New quote");
+  });
+
+  it("pages through the rest, and starts the next customer's at their first page", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...northwind, number: `QUO-2026-${1000 + i}` }));
+    const router = await open("/customers/harbor-pine-dental/quotes", admin, {
+      [`GET ${QUOTES}`]: quoteList(many, { total: 45 }),
+      "GET /admin/quotes?customer=harbor-pine-dental&when=any-time&limit=20&offset=20": quoteList(many.slice(0, 5), {
+        offset: 20,
+        total: 45,
+      }),
+      "GET /admin/customers/juniper-ridge-veterinary": {
+        ...harbor,
+        slug: "juniper-ridge-veterinary",
+        name: "Juniper Ridge Veterinary",
+      },
+      "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
+    });
+    expect(card().get("h2").text()).toBe("45 quotes");
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(20);
+    await card().get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(5);
+    await router.push("/customers/juniper-ridge-veterinary/quotes");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a.startsWith("GET /admin/quotes?customer=juniper"))).toEqual([
+      "GET /admin/quotes?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0",
+    ]);
+  });
+
+  it("says when their quotes could not be read", async () => {
+    await open("/customers/harbor-pine-dental/quotes", admin, {
+      [`GET ${QUOTES}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
 describe("a customer's payments", () => {
   const harborRef = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
   const check: Listed = { ...listedCheck, customer: harborRef };
@@ -596,7 +693,7 @@ describe("a customer's payments", () => {
         "Succeeded",
       ],
     ]);
-    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payments 2");
+    expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payments 2");
   });
 
   it("marks a payment made online by its card, and says it was paid online", async () => {
@@ -656,7 +753,7 @@ describe("a customer's payments", () => {
 
   it("has every payment from them on its Payments tab, under what this year's brought in", async () => {
     await open("/customers/harbor-pine-dental/payments", recorder, { [`GET ${PAYMENTS}`]: theirs });
-    expect(wrapper!.findAll(".bc-tabs a")[3]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[4]!.attributes("aria-current")).toBe("page");
     const card = wrapper!.get(".card");
     expect(card.get("h2").text()).toBe("$4,500.00 paid this year");
     expect(card.get(".bc-sub").text()).toBe("2 payments this year");
@@ -722,7 +819,7 @@ describe("a customer's payments", () => {
       },
       "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
     });
-    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payments 45");
+    expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payments 45");
     await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(
@@ -759,7 +856,7 @@ describe("a customer's subscriptions", () => {
 
   it("lists each of theirs, with what it bills, how often and when next, what it issued this year, and how each invoice goes", async () => {
     await open(TAB, sender, { [SUBSCRIPTIONS]: three });
-    const tab = wrapper!.findAll(".bc-tabs a")[2]!;
+    const tab = wrapper!.findAll(".bc-tabs a")[3]!;
     expect([tab.text(), tab.attributes("aria-current")]).toEqual(["Subscriptions 3", "page"]);
     const card = wrapper!.get(".card");
     expect(card.get(".card-header h2").text()).toBe("Subscriptions");
@@ -884,7 +981,7 @@ describe("a customer's subscriptions", () => {
 
   it("says when they have none, and when theirs could not be read", async () => {
     await open(TAB, sender);
-    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Subscriptions 0");
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Subscriptions 0");
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions");
     // Nothing issued, nothing lately: the card is left out.
     expect(wrapper!.find("[data-test=subscriptions-lately]").exists()).toBe(false);
@@ -895,7 +992,7 @@ describe("a customer's subscriptions", () => {
     await open(TAB, sender, {
       [SUBSCRIPTIONS]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Subscriptions");
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Subscriptions");
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);
   });
@@ -912,8 +1009,8 @@ describe("a customer's payment methods", () => {
     const devCard = { ...visaKept, id: 5, brand: "mastercard", last4: "4444", exp_month: 0, exp_year: 0 };
     await open(METHODS, charger, { [KEPT]: kept({ saved: [visaKept, bankKept, expiredVisa, devCard] }) });
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs[5]!.text()).toBe("Payment methods 4");
-    expect(tabs[5]!.attributes("aria-current")).toBe("page");
+    expect(tabs[6]!.text()).toBe("Payment methods 4");
+    expect(tabs[6]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.get(".card h2").text()).toBe("Payment methods");
     expect(wrapper!.get(".card .bc-sub").text()).toBe(
       "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
@@ -978,7 +1075,7 @@ describe("a customer's payment methods", () => {
     ]);
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Visa ••4242 is removed."]);
     expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual(["Ledyard Bank ••3307"]);
-    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods 1");
+    expect(wrapper!.findAll(".bc-tabs a")[6]!.text()).toBe("Payment methods 1");
   });
 
   it("turns every Remove off while one is removed, spinning it, and says when it could not be", async () => {
@@ -1006,7 +1103,7 @@ describe("a customer's payment methods", () => {
     expect(rows()[0]!.find("button").exists()).toBe(false);
     wrapper!.unmount();
     await open(METHODS, charger, { [KEPT]: kept({ saved: [] }) });
-    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods 0");
+    expect(wrapper!.findAll(".bc-tabs a")[6]!.text()).toBe("Payment methods 0");
     expect(rows()).toHaveLength(0);
     expect(wrapper!.get(".card p.text-body-secondary").text()).toBe("Nothing saved yet.");
   });
@@ -1018,7 +1115,7 @@ describe("a customer's payment methods", () => {
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".card h2").exists()).toBe(false);
     // The tab is there, uncounted.
-    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods");
+    expect(wrapper!.findAll(".bc-tabs a")[6]!.text()).toBe("Payment methods");
   });
 });
 
@@ -1069,8 +1166,8 @@ describe("a customer's account credit", () => {
   it("lists each payment and credit note that holds some, the oldest first, with what they come to, read as the tab opens", async () => {
     const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: held, [NOTES]: theirs });
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs[4]!.text()).toBe("Credit");
-    expect(tabs[4]!.attributes("aria-current")).toBe("page");
+    expect(tabs[5]!.text()).toBe("Credit");
+    expect(tabs[5]!.attributes("aria-current")).toBe("page");
     expect(creditCard().get("h2").text()).toBe("Credit");
     expect(creditCard().get(".bc-sub").text()).toBe(
       "It comes off their next invoice on its own, or can be applied to an open one from its page.",

@@ -22,6 +22,7 @@ import CustomerMethods from "@/features/customers/components/CustomerMethods.vue
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
+import CustomerQuotes from "@/features/customers/components/CustomerQuotes.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
 import { getCreditNotes } from "@/features/credit-notes/api";
@@ -29,6 +30,7 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
 import { getAutopay, getCredit, getKept, getPayments, type StaffAutopay } from "@/features/payments/api";
+import { getQuotes } from "@/features/quotes/api";
 import { getSubscriptions } from "@/features/subscriptions/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -36,7 +38,9 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
 // they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
-// every invoice written to them, under what they were billed this year and what is open; Subscriptions
+// every invoice written to them, under what they were billed this year and what is open; Quotes
+// (/customers/{slug}/quotes), with how many they have, every quote written to them, under how many were approved and
+// wait on them; Subscriptions
 // (/customers/{slug}/subscriptions), with how many they have, each of theirs and the invoices they issued lately;
 // Payments (/customers/{slug}/payments),
 // with how many they have made, every payment from them, under what this year's brought in; Credit
@@ -66,6 +70,7 @@ const words = useCustomerWords();
 const slug = computed(() => String(route.params.slug ?? ""));
 const TABS: Record<string, string> = {
   "admin-customer-invoices": "invoices",
+  "admin-customer-quotes": "quotes",
   "admin-customer-subscriptions": "subscriptions",
   "admin-customer-payments": "payments",
   "admin-customer-credit": "credit",
@@ -83,12 +88,13 @@ const canSeeActivity = computed(() => session.can("records.read"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const viewing = useViewAsCustomer();
 
-// The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices and Payments tabs, and
-// the Credit tab's credit notes, a page of them at a time.
+// The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices, Quotes and Payments
+// tabs, and the Credit tab's credit notes, a page of them at a time.
 const RECENT = 4;
 const RECENT_PAYMENTS = 3;
 const SCREENFUL = 20;
 const INVOICES = 20;
+const QUOTES = 20;
 const PAYMENTS = 20;
 const NOTES = 20;
 // A customer has a handful of subscriptions: the tab shows them all, and under them the latest few invoices they issued.
@@ -134,6 +140,13 @@ const year = useLoad(() => getInvoices({ customer: slug.value, limit: 1 }));
 // what is open.
 const account = useLoad(() => getAccount(slug.value));
 watch(invoicesFrom, () => void invoices.load());
+
+// Their quotes, whenever they are dated, for the tab and its count, with how many were approved and wait on them.
+const quotesFrom = ref(0);
+const quotes = useLoad(() =>
+  getQuotes({ customer: slug.value, when: "any-time", limit: QUOTES, offset: quotesFrom.value }),
+);
+watch(quotesFrom, () => void quotes.load());
 
 // Their payments, whenever they came in, for the tab and its count, with this year's figures; and the latest few, for
 // the Overview, read apart, so that paging through the tab leaves them be.
@@ -202,6 +215,11 @@ watch(
       } else {
         void invoices.load();
       }
+      if (before && quotesFrom.value !== 0) {
+        quotesFrom.value = 0;
+      } else {
+        void quotes.load();
+      }
       if (before && paymentsFrom.value !== 0) {
         paymentsFrom.value = 0;
       } else {
@@ -232,6 +250,12 @@ const tabs = computed(() => [
     label: t("customers.invoices"),
     to: { name: "admin-customer-invoices", params: { slug: slug.value } },
     count: invoices.data.value?.total,
+  },
+  {
+    id: "quotes",
+    label: t("customers.quotes"),
+    to: { name: "admin-customer-quotes", params: { slug: slug.value } },
+    count: quotes.data.value?.total,
   },
   {
     id: "subscriptions",
@@ -378,6 +402,17 @@ function noted(): void {
         :year="year.data.value?.total ?? null"
         :account="account.data.value"
         :limit="INVOICES"
+      />
+    </template>
+
+    <template v-else-if="tab === 'quotes'">
+      <div v-if="quotes.error.value" class="alert alert-danger" role="alert">{{ quotes.error.value }}</div>
+      <CustomerQuotes
+        v-if="quotes.data.value"
+        v-model:offset="quotesFrom"
+        :customer="c"
+        :page="quotes.data.value"
+        :limit="QUOTES"
       />
     </template>
 

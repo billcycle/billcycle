@@ -126,6 +126,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "customers/:slug/quotes",
+        name: "admin-customer-quotes",
+        component: () => import("@/features/customers/CustomerView.vue"),
+        meta: {
+          title: "customers.title",
+          permission: "customers.read",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
+      {
         path: "customers/:slug/subscriptions",
         name: "admin-customer-subscriptions",
         component: () => import("@/features/customers/CustomerView.vue"),

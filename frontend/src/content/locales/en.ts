@@ -1853,6 +1853,13 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
+    // The Quotes tab: "4 quotes" and "1 approved, 1 waiting" over every quote written to them, the latest first.
+    quotes: "Quotes",
+    quotesCount: "{n} quotes | {n} quote | {n} quotes",
+    quotesSub: "{approved} approved, {waiting} waiting",
+    newQuote: "New quote",
+    noQuotes: "No quotes yet",
+    noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
     // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
     recentPayments: "Recent payments",
     allPayments: "All payments",
