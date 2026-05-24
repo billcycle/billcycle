@@ -325,7 +325,7 @@ describe("admin's bar", () => {
     await open("/", editor, Search);
     const field = wrapper!.get(".bc-top .bc-search");
     expect(field.element.tagName).toBe("BUTTON");
-    expect(field.text()).toBe("Search customers, invoices and payments…Ctrl K");
+    expect(field.text()).toBe("Search customers, invoices, quotes…Ctrl K");
     expect(field.attributes("aria-keyshortcuts")).toBe("Control+K");
     expect(field.get("kbd").attributes("aria-hidden")).toBe("true");
     const icon = wrapper!.get(".bc-top .bc-search-ic");

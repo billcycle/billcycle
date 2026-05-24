@@ -85,6 +85,10 @@ func TestWhenTheDatabaseFails(t *testing.T) {
 		_, err := w.svc.Customers(ctx)
 		return err
 	}
+	byNumbers := func(ctx context.Context, w *world, _ quotes.Input) error {
+		_, err := w.svc.ByNumbers(ctx, []string{"QUO-2026-0001"})
+		return err
+	}
 	choices := func(ctx context.Context, w *world, _ quotes.Input) error {
 		_, err := w.svc.Choices(ctx)
 		return err
@@ -136,6 +140,8 @@ func TestWhenTheDatabaseFails(t *testing.T) {
 		{"finding the newest draft", q("quotes", 4), figures, "find the newest draft"},
 		{"the newest draft's customer", q("customers", 0), figures, "find the quotes' customers"},
 		{"the filter's customers", q("customers", 0), customers, "list the customers with quotes"},
+		{"finding quotes by number", q("quotes", 0), byNumbers, "find the quotes"},
+		{"their customers", q("customers", 0), byNumbers, "find the quotes' customers"},
 		{"the next number", q("counters", 0), choices, "read the counts"},
 		{"the customers offered", q("customers", 0), choices, "list the customers on the lists"},
 		{"who writes quotes", q("staff", 0), choices, "list who writes quotes"},

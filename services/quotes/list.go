@@ -226,6 +226,19 @@ func (s *Service) ofStatus(q *gorm.DB, status string) *gorm.DB {
 	}
 }
 
+// ByNumbers is the quotes numbered numbers, each with its customer, in no
+// order; a number no quote has is left out.
+func (s *Service) ByNumbers(ctx context.Context, numbers []string) ([]Listed, error) {
+	if len(numbers) == 0 {
+		return []Listed{}, nil
+	}
+	var found []models.Quote
+	if err := s.db.WithContext(ctx).Where("number IN ?", numbers).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("find the quotes: %w", err)
+	}
+	return s.withCustomers(ctx, found)
+}
+
 // withCustomers is each quote with its customer.
 func (s *Service) withCustomers(ctx context.Context, qs []models.Quote) ([]Listed, error) {
 	out := make([]Listed, 0, len(qs))

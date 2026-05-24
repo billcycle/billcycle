@@ -19,7 +19,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getSearch finds q among the customers and the invoices, as it is typed.
+// getSearch finds q among the customers, the invoices, the quotes, the
+// payments and the subscriptions, as it is typed.
 func (h *Handler) getSearch(c *gin.Context) {
 	r, err := h.search.Search(c.Request.Context(), c.Query("q"))
 	if err != nil {

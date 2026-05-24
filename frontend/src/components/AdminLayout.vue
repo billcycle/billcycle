@@ -190,7 +190,7 @@ function signOut(): void {
         </nav>
         <template v-if="searchable">
           <button type="button" class="bc-search" :aria-keyshortcuts="keys.aria" @click="searching = true">
-            <i class="bi bi-search" aria-hidden="true"></i><span>{{ t("search.field") }}</span
+            <i class="bi bi-search" aria-hidden="true"></i><span>{{ t("search.bar") }}</span
             ><kbd aria-hidden="true">{{ keys.words }}</kbd>
           </button>
           <button

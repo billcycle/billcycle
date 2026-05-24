@@ -186,12 +186,12 @@ export const en = {
     signOut: "Sign out",
   },
   // Admin's search box, which the field in the bar, ⌘K (Ctrl K off Apple's devices) and / open on every page of admin.
-  // The drawing's field names what it will search once quotes are built, and leaves subscriptions unsaid, as this one
-  // does.
+  // The bar's field and the box's name what it searches, as drawn, the bar's more briefly, leaving subscriptions unsaid.
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
-    field: "Search customers, invoices and payments…",
+    bar: "Search customers, invoices, quotes…",
+    field: "Search customers, invoices, quotes, payments…",
     // The keys that open it, as the bar's field shows them on Apple's devices and on the others.
     keysApple: "⌘K",
     keysOther: "Ctrl K",
@@ -231,6 +231,11 @@ export const en = {
     more: "{group} · {n}",
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
+    quotes: "Quotes",
+    allQuotes: "All {n} quotes matching “{q}”",
+    // Under a quote found, after whose it is: "$4,050.00 once, then $150.00 a month", or "$4,050.00 once".
+    quoteSub: "{once} once, then {monthly} a month",
+    quoteOnce: "{once} once",
     allPayments: "All {n} payments matching “{q}”",
     subscriptions: "Subscriptions",
     allSubscriptions: "All {n} subscriptions matching “{q}”",

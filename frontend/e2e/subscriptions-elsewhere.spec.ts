@@ -129,7 +129,7 @@ const card = (page: Page, title: string) =>
 
 // The search box, opened from the bar, with what is typed in it, and its row in the Subscriptions group naming what.
 async function searchFor(page: Page, typed: string, what: string) {
-  await page.getByRole("button", { name: "Search customers, invoices and payments…" }).click();
+  await page.getByRole("button", { name: "Search customers, invoices, quotes…" }).click();
   const box = page.getByRole("dialog", { name: "Search" });
   await box.getByRole("combobox", { name: "Search" }).fill(typed);
   return box.getByRole("group", { name: "Subscriptions" }).getByRole("option").filter({ hasText: what });

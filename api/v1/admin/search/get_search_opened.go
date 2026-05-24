@@ -20,8 +20,8 @@ import (
 )
 
 // getSearchOpened says what each record the browser remembers being opened
-// lately is now: r, once for each, is customer:<slug>, invoice:<id> or
-// payment:<number>, the latest first.
+// lately is now: r, once for each, is customer:<slug>, invoice:<id>,
+// quote:<number> or payment:<number>, the latest first.
 func (h *Handler) getSearchOpened(c *gin.Context) {
 	l, err := h.search.Opened(c.Request.Context(), c.QueryArray("r"))
 	if err != nil {

@@ -153,6 +153,29 @@ func TestListingRefuses(t *testing.T) {
 	}
 }
 
+// Quotes are found by their numbers, each with its customer, leaving out a
+// number no quote has; asking for none asks the database nothing.
+func TestQuotesByNumber(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	first, second := w.create(t, w.as("sam"), store(c)), w.create(t, w.as("sam"), store(c))
+	found, err := w.svc.ByNumbers(t.Context(), []string{second.Quote.Number, "QUO-2026-9999", first.Quote.Number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range found {
+		got = append(got, l.Quote.Number+" "+l.Customer.Name)
+	}
+	slices.Sort(got)
+	if want := []string{"QUO-2026-0001 Northwind Cycles", "QUO-2026-0002 Northwind Cycles"}; !slices.Equal(got, want) {
+		t.Errorf("ByNumbers = %q, want %q", got, want)
+	}
+	if none, err := w.svc.ByNumbers(t.Context(), nil); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("ByNumbers(nothing) = %v, %v, want an empty list", none, err)
+	}
+}
+
 // Each tab counts what it would list with the other filters, and the page
 // says how many quotes are dated this year whatever they are.
 func TestCountingQuotes(t *testing.T) {

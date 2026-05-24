@@ -17,6 +17,7 @@ import { getInvoiceTries, getPayments, type InvoiceAutopay, type Sum } from "@/f
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import {
   opened,
   search,
@@ -25,6 +26,7 @@ import {
   type InvoiceHit,
   type Opened,
   type PaymentHit,
+  type QuoteHit,
   type SubscriptionHit,
   type TryHit,
 } from "@/features/search/api";
@@ -49,12 +51,14 @@ import { money } from "@/utils/money";
 // Failing tab counts them, each while any are.
 //
 // What is typed is searched a moment after typing stops, and what was found stays until what is found next arrives, so
-// the list does not flicker between keys. Customers come first, then invoices, then payments, then subscriptions, three
+// the list does not flicker between keys. Customers come first, then invoices, then quotes, then payments, then
+// subscriptions, three
 // of each with a line to the rest when there are more, as the drawing groups them; then what can be done for the one
 // invoice found when autopay could not charge it, as the drawing's number does, and for the first customer found, for a
 // role that may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was
 // typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and the day it was paid, as
-// the drawing's do, or that autopay is retrying it, and when it tries next; a payment, what it came to and the invoices
+// the drawing's do, or that autopay is retrying it, and when it tries next; a quote, whose it is and what it comes to
+// once and every month, badged as its list badges it, and opened lately, what it comes to once, as drawn; a payment, what it came to and the invoices
 // it paid, which say why an invoice's number found it, and who it came from, how and when, or, still clearing, since
 // when, as the drawing's does; a subscription, whose it is, what it bills and how often, and its next run, or for one
 // cancelled the day it ends, badged as its list badges it. An invoice's number finds autopay's tries the bank declined
@@ -75,6 +79,7 @@ const recent = useOpened();
 const viewing = useViewAsCustomer();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
+const quoteWords = useQuoteWords();
 const subWords = useSubscriptionWords();
 const autopayWords = useAutopayWords();
 const toasts = useToastsStore();
@@ -111,6 +116,7 @@ type Row = Base &
   (
     | { kind: "customer"; customer: CustomerHit; opened: boolean }
     | { kind: "invoice"; invoice: InvoiceHit; opened: boolean }
+    | { kind: "quote"; quote: QuoteHit; opened: boolean }
     | { kind: "payment"; payment: PaymentHit }
     | { kind: "subscription"; subscription: SubscriptionHit }
     | { kind: "try"; tried: TryHit }
@@ -150,6 +156,19 @@ const invoiceRow = (inv: InvoiceHit, id: string, wasOpened = false): Row => ({
   opened: wasOpened,
 });
 
+// A draft quote opens in the editor, for a role that may write one, as the list opens it; a quote sent opens its own
+// page once that page is built, and until then is there to be seen.
+const quoteRow = (qt: QuoteHit, id: string, wasOpened = false): Row => ({
+  kind: "quote",
+  id,
+  to:
+    qt.status === "draft" && session.can("documents.write")
+      ? { name: "admin-quote-edit", params: { number: qt.number } }
+      : null,
+  quote: qt,
+  opened: wasOpened,
+});
+
 const paymentRow = (p: PaymentHit, id: string): Row => ({
   kind: "payment",
   id,
@@ -172,10 +191,13 @@ const tryRow = (tr: TryHit, id: string): Row => ({
   tried: tr,
 });
 
-// openedRow is a record opened lately, whichever of the three it is.
+// openedRow is a record opened lately, whichever of the four it is.
 function openedRow(o: Opened, id: string): Row {
   if (o.customer) {
     return customerRow(o.customer, id, true);
+  }
+  if (o.quote) {
+    return quoteRow(o.quote, id, true);
   }
   return o.invoice ? invoiceRow(o.invoice, id, true) : paymentRow(o.payment!, id);
 }
@@ -256,7 +278,7 @@ const heading = (name: string, group: { total: number; items: unknown[] }): stri
 // What the box lists for what was found.
 const results = computed<Group[]>(() => {
   const f = found.value!;
-  const { customers, invoices, payments, subscriptions, tries, suggestion } = f.data;
+  const { customers, invoices, quotes, payments, subscriptions, tries, suggestion } = f.data;
   const groups: Group[] = [];
   if (customers.items.length > 0) {
     const rows = customers.items.map((c, i) => customerRow(c, `${listId}-k${i}`));
@@ -295,6 +317,19 @@ const results = computed<Group[]>(() => {
       );
     }
     groups.push({ id: "invoices", heading: heading(t("search.invoices"), invoices), rows });
+  }
+  if (quotes.items.length > 0) {
+    const rows = quotes.items.map((qt, i) => quoteRow(qt, `${listId}-q${i}`));
+    if (quotes.total > quotes.items.length) {
+      rows.push({
+        kind: "line",
+        id: `${listId}-q-all`,
+        to: { name: "admin-quotes", query: { q: f.q, when: "any-time" } },
+        icon: "three-dots",
+        words: t("search.allQuotes", { n: count(quotes.total), q: f.q }),
+      });
+    }
+    groups.push({ id: "quotes", heading: heading(t("search.quotes"), quotes), rows });
   }
   if (payments.items.length > 0 || tries.items.length > 0) {
     const rows = payments.items.map((p, i) => paymentRow(p, `${listId}-p${i}`));
@@ -505,6 +540,15 @@ function invoiceSub(inv: InvoiceHit, wasOpened: boolean): string {
   return inv.status === "paid" && inv.paid_on
     ? `${total} · ${t("search.paid", { day: calendarDay(inv.paid_on) })}`
     : total;
+}
+
+// What a quote comes to once and, when it bills any, every month: "$4,050.00 once, then $150.00 a month"; one opened
+// lately, what it comes to once, as the drawing has it.
+function quoteSub(qt: QuoteHit, wasOpened: boolean): string {
+  const once = words.amount(qt.total, qt.currency);
+  return qt.monthly_total > 0 && !wasOpened
+    ? t("search.quoteSub", { once, monthly: words.amount(qt.monthly_total, qt.currency) })
+    : t("search.quoteOnce", { once });
 }
 
 // What a subscription bills and how often, and its next run, or for one cancelled the day it ends: "$950.00 a month ·
@@ -780,6 +824,9 @@ onBeforeUnmount(() => {
                     <span v-else-if="row.kind === 'invoice'" class="bc-org" aria-hidden="true"
                       ><i class="bi bi-receipt"></i
                     ></span>
+                    <span v-else-if="row.kind === 'quote'" class="bc-org" aria-hidden="true"
+                      ><i class="bi bi-file-earmark-text"></i
+                    ></span>
                     <span v-else-if="row.kind === 'payment'" class="bc-org" aria-hidden="true"
                       ><i class="bi" :class="`bi-${payWords.icon(row.payment.method)}`"></i
                     ></span>
@@ -801,6 +848,10 @@ onBeforeUnmount(() => {
                     >
                     <template v-else>{{ row.invoice.title || t("invoices.noNumber") }}</template>
                   </template>
+                  <template v-else-if="row.kind === 'quote'"
+                    ><MarkedText :text="row.quote.number" :typed="q" /><template v-if="row.quote.title">
+                      · <MarkedText :text="row.quote.title" :typed="q" /></template
+                  ></template>
                   <I18nT
                     v-else-if="row.kind === 'payment'"
                     :keypath="row.payment.invoices.length > 0 ? 'search.paymentFor' : 'search.payment'"
@@ -836,6 +887,10 @@ onBeforeUnmount(() => {
                     ><MarkedText :text="row.invoice.customer.name" :typed="q" /> ·
                     {{ invoiceSub(row.invoice, row.opened) }}</template
                   >
+                  <template v-else-if="row.kind === 'quote'" #sub
+                    ><MarkedText :text="row.quote.customer.name" :typed="q" /> ·
+                    {{ quoteSub(row.quote, row.opened) }}</template
+                  >
                   <template v-else-if="row.kind === 'payment'" #sub
                     >{{ row.payment.customer.name
                     }}<template v-for="(how, n) in paymentHow(row.payment)" :key="n">
@@ -864,6 +919,11 @@ onBeforeUnmount(() => {
                     }}</StatusBadge>
                     <StatusBadge v-else :status="stamped(row.invoice.status)">{{
                       partPaid(row.invoice) ? words.status("partial") : words.status(row.invoice.status)
+                    }}</StatusBadge>
+                  </template>
+                  <template v-else-if="row.kind === 'quote'" #side>
+                    <StatusBadge :status="quoteWords.stamp(row.quote.status)">{{
+                      quoteWords.status(row.quote.status)
                     }}</StatusBadge>
                   </template>
                   <template v-else-if="row.kind === 'payment'" #side>

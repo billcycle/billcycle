@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
 import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import {
@@ -24,7 +25,10 @@ import { useToastsStore } from "@/stores/toasts";
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  localStorage.clear();
 });
+// noted is what the search box lists as opened lately.
+const noted = (): unknown => JSON.parse(localStorage.getItem(`${app.openedKey}-${sam.id}`) ?? "[]");
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
@@ -510,6 +514,7 @@ describe("a new quote", () => {
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
     expect(asked(fetchMock)).not.toContain(`GET ${QUOTE}`);
+    expect(noted()).toEqual(["quote:QUO-2026-0093"]);
     expect(wrapper!.get("h1 span").text()).toBe("QUO-2026-0093");
     expect(wrapper!.get("h1 .bc-badge").text()).toBe("Draft");
     expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Second office");
@@ -593,6 +598,7 @@ describe("a draft quote", () => {
     const work = pending();
     await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: work.answer });
     expect(asked(fetchMock)).toContain(`GET ${QUOTE}`);
+    expect(noted()).toEqual(["quote:QUO-2026-0093"]);
     expect(useTitleStore().own).toBe("QUO-2026-0093");
     expect(value("Customer")).toBe("harbor-pine-dental");
     expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);

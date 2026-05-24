@@ -10,6 +10,7 @@ import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
@@ -70,6 +71,8 @@ const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const quoteWords = useQuoteWords();
 const customerWords = useCustomerWords();
+// A draft read or saved is among what the search box lists as opened lately.
+const recent = useOpened();
 const ids = {
   customer: useId(),
   sendTo: useId(),
@@ -477,6 +480,7 @@ async function save(): Promise<void> {
       kept.value = q;
     }
     if (!editing.value) {
+      recent.note(`quote:${q.number}`);
       justMade = q.number;
       await router.replace({
         name: "admin-quote-edit",
@@ -600,6 +604,7 @@ watch(
     try {
       const q = await getQuote(now);
       if (number.value === now) {
+        recent.note(`quote:${q.number}`);
         fill(q);
       }
     } catch (e) {

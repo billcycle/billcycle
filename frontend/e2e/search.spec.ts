@@ -91,7 +91,7 @@ test("staff find a customer and an invoice from anywhere, and find them again am
   const option = (text: string) => box.getByRole("option").filter({ hasText: text }).first();
 
   // From the bar's field: the customer, by their name, chosen as soon as they are found, and opened with Enter.
-  await page.getByRole("button", { name: "Search customers, invoices and payments…" }).click();
+  await page.getByRole("button", { name: "Search customers, invoices, quotes…" }).click();
   await expect(box).toBeVisible();
   await expect(field).toBeFocused();
   await field.fill(name);
@@ -165,7 +165,7 @@ test("staff find a payment by its check's number or the invoice it paid, and fin
 
   await page.goto("/admin/");
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Search customers, invoices and payments…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search customers, invoices, quotes…" })).toBeVisible();
   const box = page.getByRole("dialog", { name: "Search" });
   const field = box.getByRole("combobox", { name: "Search" });
   const payments = box.getByRole("group", { name: "Payments" }).getByRole("option");
@@ -197,7 +197,7 @@ test("on a phone the bar's icon opens the search box, and its own button closes 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/");
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Search customers, invoices and payments…" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Search customers, invoices, quotes…" })).toBeHidden();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const box = page.getByRole("dialog", { name: "Search" });
   await expect(box).toBeVisible();
