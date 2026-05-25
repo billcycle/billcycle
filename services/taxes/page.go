@@ -36,7 +36,9 @@ type Page struct {
 
 // Region is a listed state: its rate today, the next change set for it if
 // any, its towns' rates in the order they were given, and how many customers
-// are there and in those towns. A customer archived is not counted.
+// are there and in those towns. A customer archived is not counted. Quotes
+// are the numbers of the open quotes the state's rate taxes, which a change
+// names: each shows the rate of the day it was sent until it is sent again.
 type Region struct {
 	models.TaxRegion
 	Rate      int
@@ -44,6 +46,7 @@ type Region struct {
 	Locals    []models.TaxLocalRate
 	Customers int
 	InTowns   int
+	Quotes    []string
 }
 
 // Change is a state's rate from a day.
@@ -102,7 +105,7 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		return Page{}, fmt.Errorf("read the towns' rates: %w", err)
 	}
 	for _, r := range regions {
-		region := Region{TaxRegion: r, Locals: []models.TaxLocalRate{}}
+		region := Region{TaxRegion: r, Locals: []models.TaxLocalRate{}, Quotes: []string{}}
 		for _, rate := range rates {
 			switch {
 			case rate.RegionID != r.ID:
@@ -118,6 +121,23 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 			}
 		}
 		out.Regions = append(out.Regions, region)
+	}
+
+	// An open quote is one sent and waiting on an answer that has not run
+	// out, as the quotes' list counts it. One with a line the state taxes is
+	// named once, however many of its lines the state taxes.
+	var open []struct{ Region, Number string }
+	if err := q.Table("quote_taxes").Select("DISTINCT quote_taxes.region, quotes.number").
+		Joins("JOIN quotes ON quotes.id = quote_taxes.quote_id").
+		Where("quote_taxes.kind = ? AND quotes.status = ? AND quotes.valid_until >= ?",
+			KindState, models.QuotePending, out.Today).
+		Order("quotes.number").Scan(&open).Error; err != nil {
+		return Page{}, fmt.Errorf("read the open quotes: %w", err)
+	}
+	for _, o := range open {
+		if at := slices.IndexFunc(out.Regions, func(r Region) bool { return r.Region == o.Region }); at >= 0 {
+			out.Regions[at].Quotes = append(out.Regions[at].Quotes, o.Number)
+		}
 	}
 
 	var places []struct {

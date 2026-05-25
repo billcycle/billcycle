@@ -41,8 +41,9 @@ type taxPageBody struct {
 			Town string `json:"town"`
 			Rate string `json:"rate"`
 		} `json:"locals"`
-		Customers int `json:"customers"`
-		InTowns   int `json:"in_towns"`
+		Customers int      `json:"customers"`
+		InTowns   int      `json:"in_towns"`
+		Quotes    []string `json:"quotes"`
 	} `json:"regions"`
 	Elsewhere struct {
 		Customers int `json:"customers"`
@@ -131,10 +132,29 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusCreated, "")
 	page = decode[taxPageBody](t, rec)
 	if len(page.Regions) != 1 || page.Regions[0].Region != "VT" || page.Regions[0].Rate != "6" || page.Regions[0].Next != nil ||
-		len(page.Regions[0].Locals) != 1 || page.Regions[0].Locals[0].Town != "Burlington" || page.Regions[0].Locals[0].Rate != "1" {
+		len(page.Regions[0].Locals) != 1 || page.Regions[0].Locals[0].Town != "Burlington" || page.Regions[0].Locals[0].Rate != "1" ||
+		page.Regions[0].Quotes == nil || len(page.Regions[0].Quotes) != 0 {
 		t.Fatalf("listed: %s", rec.Body)
 	}
 	vt := fmt.Sprintf("/api/v1/admin/taxes/regions/%d", page.Regions[0].ID)
+
+	// An open quote the state's rate taxes is named, for a change to say so.
+	open := models.Quote{
+		CustomerID: 1, Number: "QUO-2099-0001", Status: models.QuotePending, Title: "Phones", IssuedOn: "2099-01-01",
+		ValidUntil: "2099-12-31", Currency: "USD", SendTo: []string{}, PreparedByID: 1, CreatedBy: "Sam Ortiz",
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := a.db.Create(&open).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Create(&models.QuoteTax{QuoteID: open.ID, LineNo: 1, Kind: "state", Region: "VT", Rate: 6000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/taxes", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[taxPageBody](t, rec).Regions[0].Quotes; !slices.Equal(got, []string{"QUO-2099-0001"}) {
+		t.Fatalf("open quotes: %s", rec.Body)
+	}
 
 	rec = a.do(request{method: http.MethodPost, path: vt + "/rates", cookie: sam, body: map[string]string{"rate": "6.5", "from": "2099-01-01"}})
 	expect(t, rec, http.StatusCreated, "")

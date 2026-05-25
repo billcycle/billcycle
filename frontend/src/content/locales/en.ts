@@ -4900,6 +4900,12 @@ export const en = {
     changeTowns: "The towns’ local rates stay as they are.",
     changeTownsRate: "The towns’ {rate} local tax stays as it is.",
     changeSent: "Invoices already sent keep the rate they were sent with.",
+    // The open quotes the rate taxes, which show it until they are sent again: three by number at most, and past that
+    // two and how many more. "Open quotes QUO-2026-0090, QUO-2026-0091, and 4 more show the rate they were sent with
+    // until they are sent again."
+    changeQuotes:
+      "Open quote {quotes} shows the rate it was sent with until it is sent again. | Open quotes {quotes} show the rate they were sent with until they are sent again.",
+    moreQuotes: "{n} more",
     changeFrom: "Change from {date}",
     rateChanged: "{state} sales tax changes to {rate} on {date}.",
     rateChangedToday: "{state} sales tax is {rate} from today.",
