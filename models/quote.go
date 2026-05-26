@@ -76,6 +76,29 @@ type Quote struct {
 	// UpdatedAt is when somebody last saved it, by the service's clock
 	// rather than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// Version counts the times the quote was sent: 0 for a draft, then 1,
+	// and one more each time it is sent again, changed or given a new last
+	// day. The customer reads the latest, by whichever of its links.
+	Version int `gorm:"column:version;not null;default:0"`
+	// SentAt is when it was last sent, and SentBy who sent it then, by name;
+	// nil and empty for a draft.
+	SentAt *time.Time `gorm:"column:sent_at"`
+	SentBy string     `gorm:"column:sent_by;size:255;not null;default:''"`
+	// SentAs is what it said of who it was from and to when it was last
+	// sent, which it prints from then on, as an invoice does; nil for a
+	// draft, which prints them as they are.
+	SentAs *SentAs `gorm:"column:sent_as;type:text;serializer:json"`
+	// ViewedAt is when the customer first opened it after it was last sent,
+	// by a link sent to somebody or in the portal, and ViewedBy who, by name
+	// or else by the address the link went to; nil and empty until then.
+	// Staff's own link, and staff viewing the portal as the customer, never
+	// count.
+	ViewedAt *time.Time `gorm:"column:viewed_at"`
+	ViewedBy string     `gorm:"column:viewed_by;size:255;not null;default:''"`
+	// RemindedAt is when the customer was last reminded that it runs out in
+	// a week, since it was last sent; nil when they have not been. Each send
+	// clears it, as the reminder is of the last day the latest says.
+	RemindedAt *time.Time `gorm:"column:reminded_at"`
 }
 
 // TableName is the quotes table.
@@ -83,6 +106,10 @@ func (Quote) TableName() string { return "quotes" }
 
 // IsDraft reports whether the quote has not been sent yet.
 func (q Quote) IsDraft() bool { return q.Status == QuoteDraft }
+
+// QuoteRemindDays is how many days before a quote's last day its customer is
+// reminded that it is about to run out.
+const QuoteRemindDays = 7
 
 // Standing is where the quote stands on today, the business's day as
 // YYYY-MM-DD: its status, but expired for a pending quote whose last day has

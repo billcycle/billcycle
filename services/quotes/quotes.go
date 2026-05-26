@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -208,23 +209,59 @@ func (s *Service) Get(ctx context.Context, number string) (*One, error) {
 	return s.read(ctx, s.db, &q)
 }
 
-// PDF is the quote numbered number drawn as its PDF: from the business and
-// the customer as they are now, on the paper, with the rates and under the
-// file name Settings gives documents now.
+// PDF is the quote numbered number drawn as its PDF (drawn).
 func (s *Service) PDF(ctx context.Context, number string) (*documents.File, error) {
 	q, err := byNumber(ctx, s.db, number)
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.read(ctx, s.db, &q)
+	return s.pdf(ctx, s.db, &q)
+}
+
+// pdf is q, read through tx, drawn as its PDF (drawn).
+func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*documents.File, error) {
+	o, err := s.read(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
+	return s.drawn(o)
+}
+
+// Attachment is the PDF of the quote with id, as the email carrying it
+// attaches it when it goes (mail.Documents), drawn as PDF draws it, as the
+// quote stands then.
+func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mailer.Attachment, error) {
+	if kind != models.LinkQuote {
+		return nil, fmt.Errorf("draw a %q: only a quote is drawn", kind)
+	}
+	var q models.Quote
+	if err := s.db.WithContext(ctx).Take(&q, id).Error; err != nil {
+		return nil, fmt.Errorf("find quote %d to draw: %w", id, err)
+	}
+	f, err := s.pdf(ctx, s.db, &q)
+	if err != nil {
+		return nil, err
+	}
+	return &mailer.Attachment{Name: f.Name, Type: "application/pdf", Data: f.Data, Pages: f.Pages}, nil
+}
+
+// drawn is the quote o drawn as its PDF, stamped with where it stands today:
+// a draft from the business and the customer as they are now, and a quote
+// sent as they were when it was last sent, as its customer read it; on the
+// paper, with the stamps and under the file name Settings gives documents
+// now.
+func (s *Service) drawn(o *One) (*documents.File, error) {
 	v := s.settings.Current()
-	return s.docs.Quote(documents.Quote{
-		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: q,
-		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates,
-	}, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName})
+	q := documents.Quote{
+		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
+		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
+	}
+	if as := o.Quote.SentAs; as != nil {
+		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
+	}
+	return s.docs.Quote(q, documents.Options{
+		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
+	})
 }
 
 // ready is what a quote will be kept as: the quote, its lines worked out for
@@ -501,4 +538,47 @@ func idOf(p *uint64) uint64 {
 		return 0
 	}
 	return *p
+}
+
+// standsActions are what Where it stands lists of the entries about a quote:
+// when it was written, each time it was sent, viewed and reminded of.
+var standsActions = []string{
+	ActionDraftMade, ActionSent, ActionSentAgain, ActionExtended, ActionViewed, ActionReminded,
+}
+
+// Page is a quote as its page in admin shows it: the quote, the link staff
+// copy, which is "" for a draft or while none opens it, and Where it stands,
+// what was done with it since it was written, the latest first.
+type Page struct {
+	One
+	StaffLink string
+	Stands    []models.Activity
+}
+
+// Page is the quote numbered number as its page shows it.
+func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
+	q, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.read(ctx, s.db, &q)
+	if err != nil {
+		return nil, err
+	}
+	out := &Page{One: *o, Stands: []models.Activity{}}
+	ls, err := s.links.Of(ctx, s.db, models.LinkQuote, q.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range slices.Backward(ls) {
+		if l.IsStaffs() && s.links.Opens(l) {
+			out.StaffLink = s.links.URL(l)
+			break
+		}
+	}
+	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ?",
+		models.SubjectQuote, q.ID, standsActions).Order("id DESC").Find(&out.Stands).Error; err != nil {
+		return nil, fmt.Errorf("read what happened to the quote: %w", err)
+	}
+	return out, nil
 }

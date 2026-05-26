@@ -102,6 +102,13 @@ var samples = map[string]map[string]any{
 		"paid": false, "kept": "$150.00", "next": "January 1, 2027", "refunded": "", "refunded_all": false,
 		"refunded_to": "",
 	},
+	TemplateQuote: {
+		"customer": "Juniper Ridge Veterinary", "first": "Elena", "number": "QUO-2026-0092",
+		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "valid": "Dec 31, 2026",
+		"valid_long": "December 31, 2026", "link": "https://billing.fjord.example/q/2k-Rk8m",
+		"subject": "Quote: New website and booking",
+		"message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
+	},
 	TemplateSubscriptionAmount: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
 		"before": "$79.00 a month", "next": "Jan 1, 2027",

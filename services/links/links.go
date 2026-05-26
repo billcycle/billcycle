@@ -45,6 +45,7 @@ const signed = 16
 var paths = map[string]string{
 	models.LinkInvoice: "/i/",
 	models.LinkReceipt: "/r/",
+	models.LinkQuote:   "/q/",
 }
 
 // ErrNoLink is a token that names no link: one mistyped, changed, signed

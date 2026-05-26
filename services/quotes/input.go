@@ -67,7 +67,7 @@ func tidy(in Input) (draft, error) {
 	d := draft{customer: strings.TrimSpace(in.Customer)}
 	q := &d.quote
 	var err error
-	if q.SendTo, err = recipients(in.SendTo); err != nil {
+	if q.SendTo, err = recipients("send_to", in.SendTo); err != nil {
 		return draft{}, err
 	}
 	q.Title = strings.Join(strings.Fields(in.Title), " ")
@@ -97,8 +97,8 @@ func tidy(in Input) (draft, error) {
 }
 
 // recipients are the addresses a quote goes to, each once, in the order
-// typed. A draft may have none yet.
-func recipients(typed []string) ([]string, error) {
+// typed, refused under field. A draft may have none yet.
+func recipients(field string, typed []string) ([]string, error) {
 	out := []string{}
 	for _, t := range typed {
 		e := strings.TrimSpace(t)
@@ -106,17 +106,17 @@ func recipients(typed []string) ([]string, error) {
 			continue
 		}
 		if !utils.IsEmailAddress(e) {
-			return nil, invalid("send_to", "%q is not an email address.", e)
+			return nil, invalid(field, "%q is not an email address.", e)
 		}
 		if len(e) > models.MaxToAddress {
-			return nil, invalid("send_to", "That address is too long to be delivered to.")
+			return nil, invalid(field, "That address is too long to be delivered to.")
 		}
 		if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, e) }) {
 			out = append(out, e)
 		}
 	}
 	if len(out) > models.MaxSendTo {
-		return nil, invalid("send_to", "A quote can go to %d addresses at most.", models.MaxSendTo)
+		return nil, invalid(field, "A quote can go to %d addresses at most.", models.MaxSendTo)
 	}
 	return out, nil
 }

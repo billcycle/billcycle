@@ -112,11 +112,15 @@ func (r customerRequest) input() custsvc.Input {
 // customerResponse is a customer as admin shows them, on the list and on
 // their own page.
 type customerResponse struct {
-	Slug         string   `json:"slug"`
-	Name         string   `json:"name"`
-	Contact      string   `json:"contact"`
-	Email        string   `json:"email"`
-	SendTo       []string `json:"send_to"`
+	Slug    string   `json:"slug"`
+	Name    string   `json:"name"`
+	Contact string   `json:"contact"`
+	Email   string   `json:"email"`
+	SendTo  []string `json:"send_to"`
+	// QuotesTo is where a new quote to them goes, to start with: where their
+	// invoices go, with their contact's own address as the contact's Quotes
+	// switch in the portal says (models.Customer.QuotesTo).
+	QuotesTo     []string `json:"quotes_to"`
 	Phone        string   `json:"phone"`
 	TaxID        string   `json:"tax_id"`
 	AddressLine1 string   `json:"address_line1"`
@@ -179,9 +183,9 @@ func newPortalResponse(c *models.Customer) portalResponse {
 
 func newCustomerResponse(c *models.Customer) customerResponse {
 	return customerResponse{
-		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, Phone: c.Phone,
-		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
-		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, QuotesTo: c.QuotesTo(),
+		Phone: c.Phone, TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City,
+		Region: c.Region, Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
 		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff,
 		Portal: newPortalResponse(c),

@@ -178,8 +178,9 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Outbox: outbox,
 	}, creditnotes.Options{}, log)
-	quoted := quotes.New(gdb, store, quotes.Needs{Lines: bills, Counters: counts, Documents: drawer(t)},
-		quotes.Options{}, log)
+	quoted := quotes.New(gdb, store, quotes.Needs{
+		Lines: bills, Counters: counts, Documents: drawer(t), Links: linked, Outbox: outbox, Words: renderer,
+	}, quotes.Options{}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

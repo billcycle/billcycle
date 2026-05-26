@@ -154,19 +154,35 @@ func tidyEmail(in SendInput, attach bool) (email, error) {
 	if len(e.to) == 0 {
 		return email{}, invalid("to", "Add who the invoice goes to.")
 	}
-	if e.subject, err = oneLine("subject", in.Subject, maxSubject); err != nil {
+	if e.subject, err = CheckSubject(in.Subject); err != nil {
 		return email{}, err
 	}
-	if e.subject == "" {
-		return email{}, invalid("subject", "Give the email a subject.")
-	}
-	if e.message, err = paragraphsOf("message", in.Message, maxMessage); err != nil {
+	if e.message, err = CheckMessage(in.Message); err != nil {
 		return email{}, err
-	}
-	if e.message == "" {
-		return email{}, invalid("message", "Write what the email says.")
 	}
 	return e, nil
+}
+
+// CheckSubject is the subject a send window gives an email, as it is sent:
+// on one line, and refused under subject when there is none, or it is too
+// long. A quote's email is checked as an invoice's is.
+func CheckSubject(typed string) (string, error) {
+	subject, err := oneLine("subject", typed, maxSubject)
+	if err == nil && subject == "" {
+		err = invalid("subject", "Give the email a subject.")
+	}
+	return subject, err
+}
+
+// CheckMessage is the message a send window gives an email, as it is sent:
+// its paragraphs as typed, and refused under message when there is none, or
+// it is too long.
+func CheckMessage(typed string) (string, error) {
+	message, err := paragraphsOf("message", typed, maxMessage)
+	if err == nil && message == "" {
+		err = invalid("message", "Write what the email says.")
+	}
+	return message, err
 }
 
 // Send sends the draft with id: it is worked out again by the rules as they

@@ -475,17 +475,19 @@ func runContext(ctx context.Context) error {
 
 	// The quotes, numbered from their own count as they are first saved,
 	// their lines worked out as an invoice's are, with each customer's
-	// rates, by the invoices above, and drawn by the documents.
+	// rates, by the invoices above, and drawn by the documents. Sending one
+	// queues its email, with its links, in the outbox.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
-		Lines: invoiceService, Counters: counterService, Documents: documentService,
+		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
+		Outbox: outbox, Words: renderer,
 	}, quotes.Options{}, log)
 
-	// An invoice's email, a receipt's and a credit note's carry their PDFs,
-	// which the mail worker, built before the services that draw them, asks
-	// them to draw when the email goes.
+	// An invoice's email, a receipt's, a credit note's and a quote's carry
+	// their PDFs, which the mail worker, built before the services that
+	// draw them, asks them to draw when the email goes.
 	mailer.DrawWith(mail.Drawers{
 		models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService,
-		models.DocumentCreditNote: creditNoteService,
+		models.DocumentCreditNote: creditNoteService, models.LinkQuote: quoteService,
 	})
 
 	// The trail of who did what, which every service above writes to and

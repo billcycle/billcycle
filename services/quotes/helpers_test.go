@@ -14,6 +14,7 @@
 package quotes_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -28,11 +29,17 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
+
+// site is where the business's BillCycle is, which links start with.
+const site = "https://billing.fjordworks.example"
 
 // now is the tests' clock: the afternoon of December 8, 2026 in New York,
 // where the business is.
@@ -90,6 +97,8 @@ type world struct {
 	rules *rules
 	taxes *vermont
 	team  map[string]models.Staff
+	links *links.Service
+	keys  *secrets.Secrets
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -109,8 +118,19 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.svc = quotes.New(gdb, w.rules, quotes.Needs{Lines: bills, Counters: counts, Documents: docs},
-		quotes.Options{Now: clock}, testsupport.Logger())
+	w.keys, err = secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.links = links.New(gdb, w.keys, site, clock)
+	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
+		Lines: bills, Counters: counts, Documents: docs, Links: w.links,
+		Outbox: mail.NewOutbox(w.keys, renderer, clock), Words: renderer,
+	}, quotes.Options{Now: clock}, testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},
 		{Username: "lee", Name: "Lee Park", Role: models.RoleStaff},

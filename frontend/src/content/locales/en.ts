@@ -5845,6 +5845,12 @@ export const en = {
         draft_made: "drafted quote {number} for {customer}",
         draft_changed: "changed draft quote {number} for {customer}",
         draft_deleted: "deleted draft quote {number} for {customer}",
+        sent: "sent quote {number} to {customer}",
+        sent_again: "sent quote {number} to {customer} again",
+        extended: "extended quote {number} for {customer} and sent it again",
+        viewed: "viewed quote {number}",
+        reminded: "sent {customer} a reminder for quote {number}",
+        link_renewed: "asked for a fresh link to quote {number}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

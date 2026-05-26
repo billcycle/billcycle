@@ -61,6 +61,7 @@ import (
 	portalsignin "github.com/billcycle/billcycle/api/v1/portal/signingin"
 	portalstatement "github.com/billcycle/billcycle/api/v1/portal/statement"
 	portalsubscriptions "github.com/billcycle/billcycle/api/v1/portal/subscriptions"
+	"github.com/billcycle/billcycle/api/v1/quotelinks"
 	"github.com/billcycle/billcycle/api/v1/webhooks"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
@@ -216,7 +217,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
-	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), adminquotes.NewHandler(d.Quotes))
+	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
+		adminquotes.NewHandler(d.Quotes))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
 		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
@@ -230,6 +232,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
 		admincreditnotes.NewHandler(d.CreditNotes))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
+	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices))

@@ -270,6 +270,15 @@ func newCreditNoteResponse(a mail.About) *creditNoteResponse {
 	return &creditNoteResponse{Number: a.CreditNoteNumber}
 }
 
+// newQuoteAbout is the quote an email carried, as a mail says it, a; nil when
+// it carried none.
+func newQuoteAbout(a mail.About) *quoteAbout {
+	if a.QuoteNumber == "" {
+		return nil
+	}
+	return &quoteAbout{Number: a.QuoteNumber}
+}
+
 // emailsResponse is a page of the emails asked for, with how many there are
 // on each of Emails' tabs, whatever the filters, and whether the outbox is
 // held for want of a mail server, which its tab says.
@@ -306,6 +315,8 @@ type emailDetailResponse struct {
 	Invoice *invoiceResponse `json:"invoice"`
 	// CreditNote is the credit note it carried; null when it carried none.
 	CreditNote *creditNoteResponse `json:"credit_note"`
+	// Quote is the quote it carried; null when it carried none.
+	Quote *quoteAbout `json:"quote"`
 	// FromName and FromAddress are who it was from when it was last tried;
 	// "" until it was.
 	FromName    string `json:"from_name"`
@@ -326,7 +337,8 @@ type emailDetailResponse struct {
 func newEmailDetailResponse(r *mail.Record) emailDetailResponse {
 	out := emailDetailResponse{
 		emailResponse: newEmailResponse(&r.Listed), MessageID: r.MessageID, Tries: make([]tryResponse, 0, len(r.Tries)),
-		Invoice: newInvoiceResponse(r.About), CreditNote: newCreditNoteResponse(r.About), FromName: r.FromName,
+		Invoice: newInvoiceResponse(r.About), CreditNote: newCreditNoteResponse(r.About),
+		Quote: newQuoteAbout(r.About), FromName: r.FromName,
 		FromAddress: r.FromAddress, HandledAt: r.HandledAt, HandledBy: r.HandledBy, ResentAs: r.ResentAs,
 		Kept: r.Kept != nil, Billing: r.Billing,
 	}
@@ -367,6 +379,12 @@ type comingMessageResponse struct {
 	Draft       *comingDraftResponse `json:"draft"`
 	Run         *comingRunAbout      `json:"run"`
 	HTML        string               `json:"html"`
+}
+
+// quoteAbout is the quote an email is about, by its number, which opens its
+// page.
+type quoteAbout struct {
+	Number string `json:"number"`
 }
 
 // comingRunAbout is the subscription whose run a coming email is, and the
@@ -413,8 +431,10 @@ type messageResponse struct {
 	Invoice     *invoiceResponse `json:"invoice"`
 	// CreditNote is the credit note it carried; null when it carried none.
 	CreditNote *creditNoteResponse `json:"credit_note"`
-	Hidden     bool                `json:"hidden"`
-	HTML       string              `json:"html"`
+	// Quote is the quote it carried; null when it carried none.
+	Quote  *quoteAbout `json:"quote"`
+	Hidden bool        `json:"hidden"`
+	HTML   string      `json:"html"`
 }
 
 // resendRequest is the Resend window: the address to send to, and whether

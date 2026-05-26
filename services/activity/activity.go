@@ -209,6 +209,14 @@ var actions = map[string]string{
 	quotes.ActionDraftMade:    AreaQuotes,
 	quotes.ActionDraftChanged: AreaQuotes,
 	quotes.ActionDraftDeleted: AreaQuotes,
+	// A quote sent, sent again or given a new last day; its first view since
+	// it was last sent; its reminder; and a fresh link its customer asked for.
+	quotes.ActionSent:        AreaQuotes,
+	quotes.ActionSentAgain:   AreaQuotes,
+	quotes.ActionExtended:    AreaQuotes,
+	quotes.ActionViewed:      AreaQuotes,
+	quotes.ActionReminded:    AreaQuotes,
+	quotes.ActionLinkRenewed: AreaQuotes,
 
 	creditnotes.ActionIssued:   AreaCreditNotes,
 	creditnotes.ActionSent:     AreaCreditNotes,

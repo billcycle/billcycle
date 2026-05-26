@@ -58,7 +58,7 @@ func (h *Handler) getQuotes(c *gin.Context) {
 	today := h.quotes.Today()
 	items := make([]listedResponse, 0, len(list))
 	for _, x := range list {
-		items = append(items, newListedResponse(x.Quote, x.Customer, today))
+		items = append(items, newListedResponse(x.Quote, x.Customer, today, h.quotes.SentOn(x.Quote)))
 	}
 	customers := make([]customerResponse, 0, len(with))
 	for _, x := range with {
@@ -78,7 +78,7 @@ func (h *Handler) getQuotes(c *gin.Context) {
 		Today: today,
 	}
 	if n := figures.Newest; n != nil {
-		newest := newListedResponse(n.Quote, n.Customer, today)
+		newest := newListedResponse(n.Quote, n.Customer, today, h.quotes.SentOn(n.Quote))
 		out.Figures.Newest = &newest
 	}
 	response.OK(c, out)
