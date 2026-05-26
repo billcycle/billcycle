@@ -138,6 +138,26 @@ func (w *world) customer(t *testing.T, name string, p taxes.Place, edits ...func
 	return c
 }
 
+// quote is a quote numbered number to c, standing as status and good
+// until until, with a taxed line for each kind and region given in pairs.
+func (w *world) quote(t *testing.T, c *models.Customer, number, status, until string, taxed ...string) {
+	t.Helper()
+	q := &models.Quote{
+		CustomerID: c.ID, Number: number, Status: status, Title: number, IssuedOn: today, ValidUntil: until,
+		Currency: "USD", SendTo: []string{}, PreparedByID: 1, CreatedBy: "Sam Ortiz", CreatedAt: w.clock,
+		UpdatedAt: w.clock,
+	}
+	if err := w.db.Create(q).Error; err != nil {
+		t.Fatalf("add quote %s: %v", number, err)
+	}
+	for i := 0; i+1 < len(taxed); i += 2 {
+		tax := &models.QuoteTax{QuoteID: q.ID, LineNo: i/2 + 1, Kind: taxed[i], Region: taxed[i+1], Rate: 6000}
+		if err := w.db.Create(tax).Error; err != nil {
+			t.Fatalf("tax quote %s: %v", number, err)
+		}
+	}
+}
+
 // entry is an activity entry as a test reads it, its details decoded.
 type entry struct {
 	Actor   string

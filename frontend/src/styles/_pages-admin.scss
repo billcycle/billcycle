@@ -30,6 +30,16 @@
   border-bottom: 0;
 }
 
+// ---- a list that keeps three columns on a phone
+// The quotes list's number, one-time total and status only just fit a phone: there its inner cells give up a little
+// of their padding (the outer ones keep the card's), as the drawing's do.
+@media (max-width: 575.98px) {
+  .bc-admin-tight > :not(caption) > * > * {
+    padding-right: 0.5rem;
+    padding-left: 0.5rem;
+  }
+}
+
 // ---- who a customer's invoices go to
 // A field that holds each address as a chip, with room after them to type another. It grows a row at a time as the
 // chips wrap, and a long address is cut short inside its chip rather than widening the field.

@@ -305,6 +305,7 @@ describe("Activity", () => {
     ["/activity?who=%40billcycle&what=settings&when=thisYear", "5 entries by BillCycle in settings this year"],
     ["/activity?customer=harbor-pine-dental&what=customers&when=any", "5 entries about Harbor & Pine Dental"],
     ["/activity?what=customers", "5 entries about customers in the last 30 days"],
+    ["/activity?what=quotes&when=last7", "5 entries about quotes in the last 7 days"],
     ["/activity?when=any", "5 entries"],
   ])("says what %s found", async (path, words) => {
     serve(page(trail));

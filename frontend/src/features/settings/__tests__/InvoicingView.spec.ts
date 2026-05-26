@@ -56,6 +56,9 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     setting("payment_digits", 4, { choices: ["3", "4", "5", "6"] }),
     setting("credit_note_format", "CN-{year}-{number}"),
     setting("credit_note_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("quote_format", "QUO-{year}-{number}"),
+    setting("quote_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("quote_days", 30),
     setting("restart_each_year", true),
     setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
     setting("invoice_note", ""),
@@ -100,11 +103,12 @@ const count = (more: Partial<Count> = {}): Count => ({
 
 const paymentCount = count({ kind: "payment", next: 53, issued: 52 });
 const creditNoteCount = count({ kind: "credit_note", next: 8, issued: 7 });
+const quoteCount = count({ kind: "quote", next: 94, issued: 93 });
 
 const SAVE = "PATCH /admin/settings/invoicing";
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
-  "GET /admin/counters": { items: [count(), creditNoteCount, paymentCount] },
+  "GET /admin/counters": { items: [count(), quoteCount, creditNoteCount, paymentCount] },
   ...more,
 });
 // saved answers a save with the settings as they then stand.
@@ -218,8 +222,14 @@ describe("Settings › Invoices & quotes", () => {
       section(w, "Numbers")
         .findAll(".bc-set h3")
         .map((h) => h.text())
-        .slice(0, 3),
-    ).toEqual(["Invoice numbers", "Credit note numbers", "Payment numbers"]);
+        .slice(0, 4),
+    ).toEqual(["Invoice numbers", "Quote numbers", "Credit note numbers", "Payment numbers"]);
+    const quote = row(w, "Quote numbers");
+    expect(quote.get<HTMLInputElement>("input").element.value).toBe("QUO-{year}-{number}");
+    expect(quote.get("input").attributes("aria-label")).toBe("Quote numbers, form");
+    expect(quote.get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(quote.get(".small.mt-2").text()).toBe("Next: QUO-2026-0094");
+    expect(source(w, "Quote numbers")).toBe("Default: QUO-{year}-{number}, 4 digits");
     const creditNote = row(w, "Credit note numbers");
     expect(creditNote.get<HTMLInputElement>("input").element.value).toBe("CN-{year}-{number}");
     expect(creditNote.get("input").attributes("aria-label")).toBe("Credit note numbers, form");
@@ -258,6 +268,15 @@ describe("Settings › Invoices & quotes", () => {
       "Where a new customer starts. A customer’s own terms win: 25 are on Net 15 and 15 on Net 30.",
     );
     expect(source(w, "Payment terms")).toBe("Changed by Alex Rivera, Nov 2 · default Net 30 Reset");
+    // How long a quote is good for is the terms' last row, as drawn: its days, typed, with the word after them.
+    const days = row(w, "Quotes are good for");
+    expect(days.get<HTMLInputElement>("input").element.value).toBe("30");
+    expect(days.get("input").attributes("aria-label")).toBe("Days a quote is good for");
+    expect(days.get(".input-group-text").text()).toBe("days");
+    expect(help(w, "Quotes are good for")).toBe(
+      "After that a quote is Expired, and cannot be approved until it is sent again.",
+    );
+    expect(source(w, "Quotes are good for")).toBe("Default: 30 days");
 
     expect(row(w, "Note on invoices").get<HTMLTextAreaElement>("textarea").element.value).toBe("");
     expect(help(w, "Note on invoices")).toBe("At the foot of every invoice. A subscription can add its own.");
@@ -427,6 +446,71 @@ describe("Settings › Invoices & quotes", () => {
     );
     expect(row(w, "Credit note numbers").get("input").classes()).toContain("is-invalid");
     expect(row(w, "Payment numbers").find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("writes the next quote number as its form is typed, and saves its form and digits as one change of their own", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ quote_format: "Q-{year}-{number}", quote_digits: 5 }),
+    });
+    const quote = row(w, "Quote numbers");
+    await quote.get("input").setValue("Q-{year}-{number}");
+    await quote.get("select").setValue("5");
+    expect(quote.get(".small.mt-2").text()).toBe("Next: Q-2026-00094");
+    expect(note(w).text()).toBe(
+      "Quotes already saved keep their numbers. The new form starts with the next one, Q-2026-00094.",
+    );
+    expect(source(w, "Quote numbers")).toBe("Not saved yet · was QUO-{year}-{number}, 4 digits");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_format: "Q-{year}-{number}", quote_digits: 5 });
+    expect(source(w, "Quote numbers")).toBe(
+      "Changed by Sam Ortiz, Dec 8 · default QUO-{year}-{number}, 4 digits Reset",
+    );
+    expect(note(w).exists()).toBe(false);
+
+    // Reset puts both of the quote number's defaults back.
+    await row(w, "Quote numbers").get(".src button").trigger("click");
+    expect(row(w, "Quote numbers").get<HTMLInputElement>("input").element.value).toBe("QUO-{year}-{number}");
+    expect(row(w, "Quote numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
+  });
+
+  it("says a new quote form starts with the next one without naming it while the count is unknown", async () => {
+    const w = await open({ "GET /admin/counters": { items: [count(), paymentCount] } });
+    const quote = row(w, "Quote numbers");
+    expect(quote.find(".small.mt-2").exists()).toBe(false);
+    await quote.get("input").setValue("Q-{year}-{number}");
+    expect(note(w).text()).toBe("Quotes already saved keep their numbers. The new form starts with the next one.");
+  });
+
+  it("saves the days a quote is good for as a number, and leaves the server to refuse what is not one", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "The days a quote is good for must be a whole number from 1 to 365.",
+            code: "validation_failed",
+            details: { setting: "quote_days" },
+          },
+          422,
+        ),
+    });
+    const days = row(w, "Quotes are good for");
+    await days.get("input").setValue("4 weeks");
+    expect(source(w, "Quotes are good for")).toBe("Not saved yet · was 30 days");
+    expect(bar(w)).toBe("1 unsaved change");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_days: "4 weeks" });
+    expect(row(w, "Quotes are good for").get(".invalid-feedback").text()).toBe(
+      "The days a quote is good for must be a whole number from 1 to 365.",
+    );
+    expect(row(w, "Quotes are good for").get("input").classes()).toContain("is-invalid");
+
+    answer(fetchMock, answers({ [SAVE]: () => saved({ quote_days: 45 }) }));
+    await row(w, "Quotes are good for").get("input").setValue("45");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_days: 45 });
+    expect(source(w, "Quotes are good for")).toBe("Changed by Sam Ortiz, Dec 8 · default 30 days Reset");
   });
 
   it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {

@@ -115,6 +115,12 @@ func baselineTables() []any {
 		// The codes customers read back to staff to turn autopay on
 		// (services/payments).
 		&models.SupportCode{},
+		// Work offered to customers before it is billed, its lines, billed
+		// once or every month, and the tax on those billed once
+		// (services/quotes).
+		&models.Quote{},
+		&models.QuoteLine{},
+		&models.QuoteTax{},
 	}
 }
 

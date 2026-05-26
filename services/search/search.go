@@ -12,10 +12,9 @@
 // limitations under the License.
 
 // Package search is what admin's search box finds: the customers, the
-// invoices, the payments and the subscriptions what is typed is found in, a
-// customer to offer when it is found in nothing, and what each record
-// somebody opened lately is now. Quotes join it as BillCycle comes to keep
-// them.
+// invoices, the quotes, the payments and the subscriptions what is typed is
+// found in, a customer to offer when it is found in nothing, and what each
+// record somebody opened lately is now.
 package search
 
 import (
@@ -29,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -54,6 +54,9 @@ const (
 	// KindPayment is a payment, by its number, which it has from the moment
 	// it is recorded: payment:PAY-2026-0414.
 	KindPayment = "payment"
+	// KindQuote is a quote, by its number, which it has from its first save:
+	// quote:QUO-2026-0093.
+	KindQuote = "quote"
 )
 
 // Customers are the business's customers (customers.Service).
@@ -85,17 +88,24 @@ type Subscriptions interface {
 	List(ctx context.Context, o subscriptions.ListOptions) ([]subscriptions.Listed, int64, error)
 }
 
+// Quotes are the quotes (quotes.Service).
+type Quotes interface {
+	List(ctx context.Context, o quotes.ListOptions) ([]quotes.Listed, int64, error)
+	ByNumbers(ctx context.Context, numbers []string) ([]quotes.Listed, error)
+}
+
 // Service finds what the search box shows.
 type Service struct {
 	customers     Customers
 	invoices      Invoices
 	payments      Payments
 	subscriptions Subscriptions
+	quotes        Quotes
 }
 
 // New returns the service.
-func New(c Customers, i Invoices, p Payments, subs Subscriptions) *Service {
-	return &Service{customers: c, invoices: i, payments: p, subscriptions: subs}
+func New(c Customers, i Invoices, p Payments, subs Subscriptions, q Quotes) *Service {
+	return &Service{customers: c, invoices: i, payments: p, subscriptions: subs, quotes: q}
 }
 
 // Customer is a customer the box shows, with what they owe in each currency,
@@ -106,10 +116,10 @@ type Customer struct {
 }
 
 // Results is what a search finds: up to PerGroup customers, invoices,
-// payments and subscriptions, the customers and the invoices the best first,
-// the payments the latest, and the subscriptions in the order their list
-// keeps, the next to run first and those ended last, and how many of each
-// there are in all; InvoicesOf, the customer whose invoices those found all
+// quotes, payments and subscriptions, the customers and the invoices the
+// best first, the quotes and the payments the latest, and the subscriptions
+// in the order their list keeps, the next to run first and those ended last,
+// and how many of each there are in all; InvoicesOf, the customer whose invoices those found all
 // are, when they are all of theirs; and, when nothing is found, Suggestion,
 // the customer whose name is nearest what was typed, or nil. Today is the
 // business's day, which each invoice's standing is worked out on. Tries are
@@ -123,6 +133,8 @@ type Results struct {
 	Invoices           []invoices.Listed
 	InvoicesTotal      int64
 	InvoicesOf         *models.Customer
+	Quotes             []quotes.Listed
+	QuotesTotal        int64
 	Payments           []payments.Hit
 	PaymentsTotal      int64
 	Subscriptions      []subscriptions.Listed
@@ -134,10 +146,11 @@ type Results struct {
 	NextTries          map[uint64]string
 }
 
-// Search finds text among the customers, the invoices, the payments and the
-// subscriptions, which are found by what they bill for and their customer's
-// name, as their list finds them, so that the box's line to the rest leads to
-// a list of the same ones. Nothing typed finds nothing.
+// Search finds text among the customers, the invoices, the quotes, the
+// payments and the subscriptions. The quotes are found as their list finds
+// them, whenever they are dated, and the subscriptions by what they bill for
+// and their customer's name, as theirs does, so that the box's line to the
+// rest leads to a list of the same ones. Nothing typed finds nothing.
 func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > MaxQuery {
@@ -145,7 +158,7 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 			WithDetails(map[string]any{"field": "q"})
 	}
 	out := Results{
-		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{},
+		Customers: []Customer{}, Invoices: []invoices.Listed{}, Quotes: []quotes.Listed{}, Payments: []payments.Hit{},
 		Subscriptions: []subscriptions.Listed{}, Today: s.invoices.Today(),
 		Tries: []payments.FailedTry{}, NextTries: map[uint64]string{},
 	}
@@ -165,6 +178,10 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 		return Results{}, err
 	}
 	out.Invoices, out.InvoicesTotal, out.InvoicesOf = inv.Invoices, inv.Total, inv.Of
+	if out.Quotes, out.QuotesTotal, err = s.quotes.List(ctx,
+		quotes.ListOptions{Query: text, When: quotes.WhenAnyTime, Limit: PerGroup}); err != nil {
+		return Results{}, err
+	}
 	paid, err := s.payments.Search(ctx, text, PerGroup)
 	if err != nil {
 		return Results{}, err
@@ -182,8 +199,8 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	out.NextTries = s.nextTries(out.Invoices)
 	// A name is offered only when nothing at all is found: a check's number
 	// that finds its payment has found what was looked for.
-	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 && out.SubscriptionsTotal == 0 &&
-		out.TriesTotal == 0 {
+	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.QuotesTotal == 0 && out.PaymentsTotal == 0 &&
+		out.SubscriptionsTotal == 0 && out.TriesTotal == 0 {
 		if out.Suggestion, err = s.customers.Nearest(ctx, text); err != nil {
 			return Results{}, err
 		}
@@ -219,17 +236,19 @@ func (s *Service) nextTries(listed []invoices.Listed) map[uint64]string {
 }
 
 // Opened is a record somebody opened lately, as it is now: a customer, an
-// invoice or a payment, whichever the reference named.
+// invoice, a quote or a payment, whichever the reference named.
 type Opened struct {
 	Kind     string
 	Customer *Customer
 	Invoice  *invoices.Listed
+	Quote    *quotes.Listed
 	Payment  *payments.Hit
 }
 
 // Lately is what the records opened lately are now, in the order they were
-// asked about, with the business's day for the invoices' standings, and the
-// days autopay tries the invoices among them it retries next, by their ids.
+// asked about, with the business's day for the invoices' and the quotes'
+// standings, and the days autopay tries the invoices among them it retries
+// next, by their ids.
 type Lately struct {
 	Items     []Opened
 	Today     string
@@ -237,14 +256,15 @@ type Lately struct {
 }
 
 // ref is a reference to a record opened lately, read: key is a customer's
-// slug or a payment's number, id an invoice's.
+// slug or a quote's or a payment's number, id an invoice's.
 type ref struct {
 	kind, key string
 	id        uint64
 }
 
 // Opened says what each record named by refs is now, in their order, each
-// reference being "customer:<slug>", "invoice:<id>" or "payment:<number>".
+// reference being "customer:<slug>", "invoice:<id>", "quote:<number>" or
+// "payment:<number>".
 // The browser keeps the references, and asks: what each was when it was
 // opened would be out of date (a balance paid since, a draft since sent). A
 // record gone since, or never there, is left out, as is a second reference
@@ -255,7 +275,7 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 			MaxOpened, len(refs)).WithDetails(map[string]any{"field": "r"})
 	}
 	read := make([]ref, 0, len(refs))
-	var slugs, numbers []string
+	var slugs, numbers, quoted []string
 	var ids []uint64
 	for _, raw := range refs {
 		kind, key, _ := strings.Cut(raw, ":")
@@ -272,6 +292,12 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 				numbers = append(numbers, key)
 				continue
 			}
+		case KindQuote:
+			if key != "" {
+				read = append(read, ref{kind: kind, key: key})
+				quoted = append(quoted, key)
+				continue
+			}
 		case KindInvoice:
 			if id, err := strconv.ParseUint(key, 10, 64); err == nil && id > 0 {
 				read = append(read, ref{kind: kind, id: id})
@@ -279,8 +305,8 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 				continue
 			}
 		}
-		return Lately{}, apierr.Validation("%q names no record: it is customer:<slug>, invoice:<id> or "+
-			"payment:<number>.", raw).
+		return Lately{}, apierr.Validation("%q names no record: it is customer:<slug>, invoice:<id>, "+
+			"quote:<number> or payment:<number>.", raw).
 			WithDetails(map[string]any{"field": "r"})
 	}
 	customers, err := s.customers.BySlugs(ctx, slugs)
@@ -303,6 +329,14 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 	for i := range listed {
 		byID[listed[i].Invoice.ID] = &listed[i]
 	}
+	found, err := s.quotes.ByNumbers(ctx, quoted)
+	if err != nil {
+		return Lately{}, err
+	}
+	byQuote := make(map[string]*quotes.Listed, len(found))
+	for i := range found {
+		byQuote[found[i].Quote.Number] = &found[i]
+	}
 	paid, err := s.payments.ByNumbers(ctx, numbers)
 	if err != nil {
 		return Lately{}, err
@@ -323,6 +357,8 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 			out.Items = append(out.Items, Opened{Kind: r.kind, Customer: bySlug[r.key]})
 		case r.kind == KindInvoice && byID[r.id] != nil:
 			out.Items = append(out.Items, Opened{Kind: r.kind, Invoice: byID[r.id]})
+		case r.kind == KindQuote && byQuote[r.key] != nil:
+			out.Items = append(out.Items, Opened{Kind: r.kind, Quote: byQuote[r.key]})
 		case r.kind == KindPayment && byNumber[r.key] != nil:
 			out.Items = append(out.Items, Opened{Kind: r.kind, Payment: byNumber[r.key]})
 		}

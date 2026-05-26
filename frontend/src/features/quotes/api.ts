@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls Quotes makes, with what they answer (api/v1/admin/quotes).
+
+import { apiURL, call } from "@/api/http";
+import type { Business, CustomerRef, Line, NoTax, Tax } from "@/features/invoices/api";
+import type { TaxBy } from "@/features/taxes/api";
+
+// Standing is where a quote stands, as the tabs name it: a draft until it is sent; pending while it waits on its
+// customer, up to the last day it is valid; approved or declined once they answer; and expired once it has run out
+// unanswered, which the server works out as it reads it and never keeps.
+export type Standing = "draft" | "pending" | "approved" | "declined" | "expired";
+
+// Listed is a quote as the list shows it (listedResponse): what it comes to once, with tax, and what it bills every
+// month, before tax, both in minor units of its currency.
+export interface Listed {
+  number: string;
+  status: Standing;
+  title: string;
+  customer: CustomerRef;
+  issued_on: string;
+  valid_until: string;
+  currency: string;
+  total: number;
+  monthly_total: number;
+}
+
+// Counts are how many quotes each tab lists with the same search, customer and period, and how many are dated this
+// year, whatever the filters (countsResponse).
+export interface Counts {
+  all: number;
+  draft: number;
+  pending: number;
+  approved: number;
+  declined: number;
+  expired: number;
+  this_year: number;
+}
+
+// Sum is what quotes come to in one currency, in its minor units (sumResponse).
+export interface Sum {
+  currency: string;
+  amount: number;
+}
+
+// Figure is how many quotes there are of a kind, and what they come to once and every month, in each currency, the
+// business's first (figureResponse).
+export interface Figure {
+  count: number;
+  once: Sum[];
+  monthly: Sum[];
+}
+
+// Figures are the tiles over the list (figuresResponse): what waits on customers; what was approved this year; how
+// many of this year's were decided, approved, declined or run out, which the approval rate is of; and the drafts,
+// with the newest of them, null while there is none.
+export interface Figures {
+  waiting: Figure;
+  approved: Figure;
+  decided: number;
+  drafts: number;
+  newest: Listed | null;
+}
+
+// QuotePage is a page of the list (quotesResponse), with the tabs' counts, the customers the Customer filter offers,
+// the figures, and the business's today, which each quote's standing was worked out on.
+export interface QuotePage {
+  items: Listed[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Counts;
+  customers: CustomerRef[];
+  figures: Figures;
+  today: string;
+}
+
+// The periods the list covers, by the day each quote is dated, as the When filter offers them; this year until another
+// is chosen.
+export const periods = ["this-year", "last-90-days", "last-year", "any-time"] as const;
+export type When = (typeof periods)[number];
+
+// Filter is what the list is asked for: a tab, a customer's slug, words or an amount, a period, and the page.
+export interface Filter {
+  status?: Standing;
+  customer?: string;
+  q?: string;
+  when?: When;
+  limit?: number;
+  offset?: number;
+}
+
+// QuoteLine is a line as a quote takes it (lineRequest): an invoice's line, billed once or every month.
+export interface QuoteLine extends Line {
+  monthly: boolean;
+}
+
+// QuoteForm is a quote as the editor sends it (quoteRequest). prepared_by is the member of staff who prepared it, or
+// 0 for whoever saves a new one, or whoever prepared one kept.
+export interface QuoteForm {
+  customer: string;
+  send_to: string[];
+  title: string;
+  issued_on: string;
+  valid_until: string;
+  note: string;
+  prepared_by: number;
+  lines: QuoteLine[];
+}
+
+// Worked is what a quote's lines come to (workedResponse): each line's amount, in order, a monthly one's for one month;
+// the one-time subtotal, its taxes and its total; what is billed every month, before tax; and, with no tax, why not.
+export interface Worked {
+  lines: number[];
+  subtotal: number;
+  taxes: Tax[];
+  tax_total: number;
+  total: number;
+  monthly: number;
+  none: NoTax;
+  by: TaxBy | "";
+  including_tax: boolean;
+}
+
+// Person is a member of staff, by their ID and name (personResponse).
+export interface Person {
+  id: number;
+  name: string;
+}
+
+// Quote is a quote as kept (quoteResponse), with its lines and what they came to when it was last saved.
+export interface Quote {
+  number: string;
+  status: Standing;
+  customer: CustomerRef;
+  send_to: string[];
+  title: string;
+  issued_on: string;
+  valid_until: string;
+  currency: string;
+  note: string;
+  prepared_by: Person;
+  lines: (QuoteLine & { amount: number })[];
+  taxes: Tax[];
+  subtotal: number;
+  tax_total: number;
+  total: number;
+  monthly_total: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Choices are what the editor offers (choicesResponse): the business's today; how many days a new quote is good for;
+// the number the next quote saved takes; the business's currency; how tax is worked out, and whether documents show
+// each line's rate; who the quote is from; the customers it can be for; and who can prepare one.
+export interface Choices {
+  today: string;
+  days: number;
+  next_number: string;
+  currency: string;
+  tax_by: TaxBy;
+  show_rates: boolean;
+  business: Business;
+  customers: CustomerRef[];
+  preparers: Person[];
+}
+
+// quotePath is a quote's address in the API, by its number.
+const quotePath = (number: string): string => `/admin/quotes/${encodeURIComponent(number)}`;
+
+export function getQuotes(filter: Filter = {}, signal?: AbortSignal): Promise<QuotePage> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const qs = query.toString();
+  return call<QuotePage>("GET", `/admin/quotes${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+export function getChoices(signal?: AbortSignal): Promise<Choices> {
+  return call<Choices>("GET", "/admin/quotes/choices", undefined, signal);
+}
+
+export function workOut(form: QuoteForm, signal?: AbortSignal): Promise<Worked> {
+  return call<Worked>("POST", "/admin/quotes/work-out", form, signal);
+}
+
+export function createQuote(form: QuoteForm): Promise<Quote> {
+  return call<Quote>("POST", "/admin/quotes", form);
+}
+
+export function getQuote(number: string, signal?: AbortSignal): Promise<Quote> {
+  return call<Quote>("GET", quotePath(number), undefined, signal);
+}
+
+export function saveQuote(number: string, form: QuoteForm): Promise<Quote> {
+  return call<Quote>("PUT", quotePath(number), form);
+}
+
+export function deleteQuote(number: string): Promise<void> {
+  return call<void>("DELETE", quotePath(number));
+}
+
+// quotePDF is the address of a quote's PDF, which the browser opens in its own viewer.
+export function quotePDF(number: string): string {
+  return apiURL(`${quotePath(number)}/pdf`);
+}

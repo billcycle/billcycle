@@ -118,6 +118,22 @@ describe("Change of a state's sales tax", () => {
     ]);
   });
 
+  it("names the open quotes the rate taxes, three at most", async () => {
+    const quoted = (quotes: string[]) => ({ ...maine, customers: 0, quotes });
+    await open(quoted(["QUO-2026-0090"]));
+    expect(list().at(-1)).toBe("Open quote QUO-2026-0090 shows the rate it was sent with until it is sent again.");
+    wrapper!.unmount();
+    await open(quoted(["QUO-2026-0090", "QUO-2026-0091", "QUO-2026-0092"]));
+    expect(list().at(-1)).toBe(
+      "Open quotes QUO-2026-0090, QUO-2026-0091, and QUO-2026-0092 show the rate they were sent with until they are sent again.",
+    );
+    wrapper!.unmount();
+    await open(quoted(["QUO-2026-0090", "QUO-2026-0091", "QUO-2026-0092", "QUO-2026-0093"]));
+    expect(list().at(-1)).toBe(
+      "Open quotes QUO-2026-0090, QUO-2026-0091, and 2 more show the rate they were sent with until they are sent again.",
+    );
+  });
+
   it("waits for a day before it can be sent", async () => {
     await open();
     await field("From").setValue("");

@@ -149,7 +149,7 @@ func TestARollbackThatFailsChangesNothing(t *testing.T) {
 	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Raw, SQL: "DROP TABLE"})
 	err := migrations.Rollback(gdb)
 	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "roll back the last migration") ||
-		!strings.Contains(err.Error(), "*models.SupportCode") {
+		!strings.Contains(err.Error(), "*models.QuoteTax") {
 		t.Fatalf("Rollback = %v, want the failure, naming the last table, the first dropped", err)
 	}
 	if ids := pending(t, gdb); len(ids) != 0 {

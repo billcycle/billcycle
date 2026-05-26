@@ -1,0 +1,146 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package models
+
+import "time"
+
+// The states of a quote. One is a draft from its first save, when it is
+// numbered, until it is sent; then it is pending, waiting for the customer's
+// answer, until they approve or decline it. Expired is never kept: a pending
+// quote is expired from the day after the last day it is valid, which is
+// worked out whenever it is read (Quote.Standing), so nothing need change it
+// at midnight.
+const (
+	QuoteDraft    = "draft"
+	QuotePending  = "pending"
+	QuoteApproved = "approved"
+	QuoteDeclined = "declined"
+	QuoteExpired  = "expired"
+)
+
+// Quote is work offered to a customer before it is billed: some billed once,
+// some every month, each a line (QuoteLine). It is a table of its own rather
+// than an invoice of another kind, so that nothing that counts what invoices
+// are owed ever has to leave quotes out, and its states are its own.
+//
+// A quote is numbered when it is first saved, from a count of its own
+// (CounterQuote), so a draft has its number; one thrown away leaves a gap,
+// which nothing promises quotes will not have. It is in its customer's
+// currency, and is never converted.
+type Quote struct {
+	ID         uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_quotes_customer_id"`
+	Number     string `gorm:"column:number;size:64;not null;uniqueIndex:idx_quotes_number"`
+	// Status is one of the Quote states above but expired, which is worked
+	// out.
+	Status string `gorm:"column:status;size:16;not null;index:idx_quotes_status"`
+	// Title is what the quote is for, printed beside who it is for; empty
+	// prints nothing.
+	Title string `gorm:"column:title;size:255;not null"`
+	// IssuedOn is the day the quote is dated, and ValidUntil the last day it
+	// can be approved, each as YYYY-MM-DD in the business's time.
+	IssuedOn   string `gorm:"column:issued_on;size:10;not null"`
+	ValidUntil string `gorm:"column:valid_until;size:10;not null"`
+	Currency   string `gorm:"column:currency;size:3;not null"`
+	// SendTo is every address the quote goes to: its customer's to start
+	// with, and any taken off or added for this quote alone.
+	SendTo []string `gorm:"column:send_to;type:text;not null;serializer:json"`
+	// Note is the note to the customer, printed under the lines.
+	Note string `gorm:"column:note;size:1000;not null"`
+	// PreparedByID is the member of staff who prepared it, whom staff see
+	// beside it and the customer never does.
+	PreparedByID uint64 `gorm:"column:prepared_by_id;not null"`
+	// Subtotal is what the lines billed once come to, discounts taken off,
+	// TaxTotal the tax on them, and Total the two together; MonthlyTotal is
+	// what the lines billed every month come to, before tax, which each
+	// invoice that bills them is charged on its own day. Each is in minor
+	// units of Currency.
+	Subtotal     int64 `gorm:"column:subtotal;not null"`
+	TaxTotal     int64 `gorm:"column:tax_total;not null"`
+	Total        int64 `gorm:"column:total;not null"`
+	MonthlyTotal int64 `gorm:"column:monthly_total;not null"`
+	// CreatedBy is who first saved it, by name.
+	CreatedBy string    `gorm:"column:created_by;size:255;not null"`
+	CreatedAt time.Time `gorm:"column:created_at;not null"`
+	// UpdatedAt is when somebody last saved it, by the service's clock
+	// rather than GORM's.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+}
+
+// TableName is the quotes table.
+func (Quote) TableName() string { return "quotes" }
+
+// IsDraft reports whether the quote has not been sent yet.
+func (q Quote) IsDraft() bool { return q.Status == QuoteDraft }
+
+// Standing is where the quote stands on today, the business's day as
+// YYYY-MM-DD: its status, but expired for a pending quote whose last day has
+// gone by.
+func (q Quote) Standing(today string) string {
+	if q.Status == QuotePending && q.ValidUntil < today {
+		return QuoteExpired
+	}
+	return q.Status
+}
+
+// QuoteLine is one line of a quote, as an invoice's line is (InvoiceLine),
+// billed once or every month.
+type QuoteLine struct {
+	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	QuoteID uint64 `gorm:"column:quote_id;not null;index:idx_quote_lines_quote_id"`
+	LineNo  int    `gorm:"column:line_no;not null"`
+	// Kind is one of the Line kinds: an item or a discount.
+	Kind string `gorm:"column:kind;size:16;not null"`
+	// ProductID is the product the line was filled in from, or nil. The line
+	// keeps what it says whatever happens to the product.
+	ProductID   *uint64 `gorm:"column:product_id"`
+	Description string  `gorm:"column:description;size:255;not null"`
+	Details     string  `gorm:"column:details;size:2000;not null"`
+	// Quantity is in thousandths, and UnitPrice in minor units.
+	Quantity  int64 `gorm:"column:quantity;not null"`
+	UnitPrice int64 `gorm:"column:unit_price;not null"`
+	// Taxable is a line the customer's tax rates apply to: on a line billed
+	// once, as the quote is worked out; on one billed every month, on each
+	// invoice that bills it.
+	Taxable         bool  `gorm:"column:taxable;not null"`
+	DiscountPercent int   `gorm:"column:discount_percent;not null"`
+	DiscountAmount  int64 `gorm:"column:discount_amount;not null"`
+	Amount          int64 `gorm:"column:amount;not null"`
+	// Monthly marks an item billed every month; every other line is billed
+	// once, and a discount comes off those.
+	Monthly bool `gorm:"column:monthly;not null"`
+}
+
+// TableName is the quote_lines table.
+func (QuoteLine) TableName() string { return "quote_lines" }
+
+// QuoteTax is one tax on a quote's taxable lines billed once, as an
+// invoice's is (InvoiceTax): where the rate comes from, the rate in
+// thousandths of a percent, what it is on and what it comes to, in the
+// order the rates apply (LineNo, from 1).
+type QuoteTax struct {
+	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	QuoteID uint64 `gorm:"column:quote_id;not null;index:idx_quote_taxes_quote_id"`
+	LineNo  int    `gorm:"column:line_no;not null"`
+	Kind    string `gorm:"column:kind;size:16;not null"`
+	Region  string `gorm:"column:region;size:64;not null"`
+	Town    string `gorm:"column:town;size:128;not null"`
+	Name    string `gorm:"column:name;size:255;not null"`
+	Rate    int    `gorm:"column:rate;not null"`
+	Base    int64  `gorm:"column:base;not null"`
+	Amount  int64  `gorm:"column:amount;not null"`
+}
+
+// TableName is the quote_taxes table.
+func (QuoteTax) TableName() string { return "quote_taxes" }

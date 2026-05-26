@@ -35,7 +35,8 @@ import (
 // and the list is the caller's to keep.
 func TestKinds(t *testing.T) {
 	got := counters.Kinds()
-	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterCreditNote, models.CounterPayment}) {
+	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterQuote, models.CounterCreditNote,
+		models.CounterPayment}) {
 		t.Fatalf("Kinds = %v", got)
 	}
 	got[0] = "estimate"

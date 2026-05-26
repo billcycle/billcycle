@@ -13,6 +13,7 @@ import type {
   InvoiceHit,
   Opened,
   PaymentHit,
+  QuoteHit,
   SubscriptionHit,
   TryHit,
 } from "@/features/search/api";
@@ -178,9 +179,40 @@ const domain: SubscriptionHit = {
   next_run_on: null,
 };
 
+// Harbor & Pine Dental's quote for their second office, waiting on them; Northwind Cycles' draft; and Maple Street
+// Yoga's, approved, which bills nothing monthly.
+const office: QuoteHit = {
+  number: "QUO-2026-0090",
+  status: "pending",
+  title: "Second office: network, phones and website",
+  customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+  currency: "USD",
+  total: 913_895,
+  monthly_total: 39_000,
+};
+const store: QuoteHit = {
+  ...office,
+  number: "QUO-2026-0093",
+  status: "draft",
+  title: "Online store, wholesale portal",
+  customer: { slug: "northwind-cycles", name: "Northwind Cycles" },
+  total: 405_000,
+  monthly_total: 15_000,
+};
+const setup: QuoteHit = {
+  ...office,
+  number: "QUO-2026-0091",
+  status: "approved",
+  title: "",
+  customer: { slug: "maple-street-yoga", name: "Maple Street Yoga" },
+  total: 60_000,
+  monthly_total: 0,
+};
+
 const found = (more: Partial<Found> = {}): Found => ({
   customers: { total: 0, items: [] },
   invoices: { total: 0, items: [], of: null },
+  quotes: { total: 0, items: [] },
   payments: { total: 0, items: [] },
   subscriptions: { total: 0, items: [] },
   tries: { total: 0, items: [] },
@@ -235,6 +267,9 @@ const routes = [
   "/payments/new",
   "/payments/:number",
   "/payments/tries/:invoice/:attempt",
+  "/quotes",
+  "/quotes/new",
+  "/quotes/:number/edit",
   "/subscriptions",
   "/subscriptions/:id",
 ].map((path) => ({ path, component: Page }));
@@ -252,6 +287,9 @@ const names: Record<string, string> = {
   "/payments/new": "admin-payment-new",
   "/payments/:number": "admin-payment",
   "/payments/tries/:invoice/:attempt": "admin-payment-try",
+  "/quotes": "admin-quotes",
+  "/quotes/new": "admin-quote-new",
+  "/quotes/:number/edit": "admin-quote-edit",
   "/subscriptions": "admin-subscriptions",
   "/subscriptions/:id": "admin-subscription",
 };
@@ -307,14 +345,34 @@ const key = (k: string) => field().trigger("keydown", { key: k });
 const keep = (refs: string[], id = sam.id) => localStorage.setItem(`${app.openedKey}-${id}`, JSON.stringify(refs));
 
 describe("the search box, with nothing typed", () => {
+  it("lists a quote opened lately by what it comes to once, as drawn, and opens a draft in the editor", async () => {
+    keep(["quote:QUO-2026-0093", "quote:QUO-2026-0090"]);
+    await open(biller, {
+      "GET /admin/search/opened": {
+        items: [
+          { kind: "quote", customer: null, invoice: null, quote: store, payment: null },
+          { kind: "quote", customer: null, invoice: null, quote: office, payment: null },
+        ],
+      },
+    });
+    expect(headings()[0]).toBe("Opened lately");
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "QUO-2026-0093 · Online store, wholesale portal",
+      "Northwind Cycles · $4,050.00 once",
+      "Draft",
+    ]);
+    expect(row(0).attributes("href")).toBe("/quotes/QUO-2026-0093/edit");
+    expect(sub(1)).toBe("Harbor & Pine Dental · $9,138.95 once");
+  });
+
   it("lists the last four opened, as each is now, what can be made, and the overdue invoices", async () => {
     keep(["invoice:34", "customer:harbor-pine-dental", "invoice:40", "customer:gone", "customer:kestrel-law"]);
     const lately: Opened[] = [
-      { kind: "invoice", customer: null, invoice: due, payment: null },
-      { kind: "customer", customer: harbor, invoice: null, payment: null },
-      { kind: "invoice", customer: null, invoice: draft, payment: null },
-      { kind: "customer", customer: kestrel, invoice: null, payment: null },
-      { kind: "customer", customer: harborview, invoice: null, payment: null },
+      { kind: "invoice", customer: null, invoice: due, quote: null, payment: null },
+      { kind: "customer", customer: harbor, invoice: null, quote: null, payment: null },
+      { kind: "invoice", customer: null, invoice: draft, quote: null, payment: null },
+      { kind: "customer", customer: kestrel, invoice: null, quote: null, payment: null },
+      { kind: "customer", customer: harborview, invoice: null, quote: null, payment: null },
     ];
     await open(biller, {
       "GET /admin/search/opened": { items: lately },
@@ -333,7 +391,7 @@ describe("the search box, with nothing typed", () => {
     expect(field().attributes()).toMatchObject({
       role: "combobox",
       "aria-label": "Search",
-      placeholder: "Search customers, invoices and payments…",
+      placeholder: "Search customers, invoices, quotes, payments…",
       maxlength: "100",
     });
     expect(asked(fetchMock)).toEqual([
@@ -344,7 +402,7 @@ describe("the search box, with nothing typed", () => {
     ]);
 
     expect(headings()).toEqual(["Opened lately", "Create", "Go to"]);
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(8);
     expect([main(0), sub(0), side(0).text()]).toEqual([
       "INV-2026-0434 · Website retainer",
       "Harbor & Pine Dental · $1,250.00 · due Dec 23",
@@ -370,14 +428,16 @@ describe("the search box, with nothing typed", () => {
     expect([main(4), row(4).find(".bi-receipt").exists(), side(4).text()]).toEqual(["New invoice", true, "I"]);
     expect(row(4).attributes("href")).toBe("/invoices/new");
     expect(side(4).find(".bc-kbd").attributes("aria-hidden")).toBe("true");
-    expect([main(5), row(5).find(".bi-person-plus").exists(), side(5).text()]).toEqual(["New customer", true, "C"]);
-    expect(row(5).attributes("href")).toBe("/customers/new");
-    expect([main(6), sub(6), row(6).find(".bi-exclamation-octagon").exists()]).toEqual([
+    expect([main(5), row(5).find(".bi-file-earmark-text").exists(), side(5).text()]).toEqual(["New quote", true, "Q"]);
+    expect(row(5).attributes("href")).toBe("/quotes/new");
+    expect([main(6), row(6).find(".bi-person-plus").exists(), side(6).text()]).toEqual(["New customer", true, "C"]);
+    expect(row(6).attributes("href")).toBe("/customers/new");
+    expect([main(7), sub(7), row(7).find(".bi-exclamation-octagon").exists()]).toEqual([
       "Overdue invoices",
       "6 invoices · $6,112.50 and CA$90.00",
       true,
     ]);
-    expect(row(6).attributes("href")).toBe("/invoices?status=overdue&when=any-time");
+    expect(row(7).attributes("href")).toBe("/invoices?status=overdue&when=any-time");
 
     expect(chosen()).toBe(0);
     expect(field().attributes("aria-activedescendant")).toBe(row(0).attributes("id"));
@@ -392,8 +452,8 @@ describe("the search box, with nothing typed", () => {
     await open(biller, {
       "GET /admin/search/opened": {
         items: [
-          { kind: "payment", customer: null, invoice: null, payment: check },
-          { kind: "payment", customer: null, invoice: null, payment: transfer },
+          { kind: "payment", customer: null, invoice: null, quote: null, payment: check },
+          { kind: "payment", customer: null, invoice: null, quote: null, payment: transfer },
         ],
       },
     });
@@ -426,7 +486,9 @@ describe("the search box, with nothing typed", () => {
       received_on: "2026-12-01",
     };
     await open(biller, {
-      "GET /admin/search/opened": { items: [{ kind: "payment", customer: null, invoice: null, payment: online }] },
+      "GET /admin/search/opened": {
+        items: [{ kind: "payment", customer: null, invoice: null, quote: null, payment: online }],
+      },
     });
     expect(sub(0)).toBe("Harbor & Pine Dental · Visa ••4242 · Dec 1");
     expect(row(0).find(".bi-credit-card").exists()).toBe(true);
@@ -456,8 +518,8 @@ describe("the search box, with nothing typed", () => {
     await open(biller, {
       "GET /admin/search/opened": {
         items: [
-          { kind: "payment", customer: null, invoice: null, payment: clearing },
-          { kind: "payment", customer: null, invoice: null, payment: cleared },
+          { kind: "payment", customer: null, invoice: null, quote: null, payment: clearing },
+          { kind: "payment", customer: null, invoice: null, quote: null, payment: cleared },
         ],
       },
     });
@@ -576,14 +638,14 @@ describe("the search box, with nothing typed", () => {
   it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {
     await open(recorder);
     expect(headings()).toEqual(["Create"]);
-    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
-    expect([row(2).find(".bi-cash-coin").exists(), side(2).text()]).toEqual([true, "P"]);
-    expect(row(2).attributes("href")).toBe("/payments/new");
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New quote", "New customer", "Record a payment"]);
+    expect([row(3).find(".bi-cash-coin").exists(), side(3).text()]).toEqual([true, "P"]);
+    expect(row(3).attributes("href")).toBe("/payments/new");
   });
 
   it("leaves a credit note out of what can be made, as only the New menu has it", async () => {
     await open({ ...recorder, permissions: [...recorder.permissions, "invoices.void"] });
-    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New quote", "New customer", "Record a payment"]);
   });
 
   it("gives a Viewer nothing to make, no Go to while nothing is overdue, and passes over a draft they cannot open", async () => {
@@ -591,8 +653,8 @@ describe("the search box, with nothing typed", () => {
     await open(viewer, {
       "GET /admin/search/opened": {
         items: [
-          { kind: "invoice", customer: null, invoice: draft, payment: null },
-          { kind: "customer", customer: harbor, invoice: null, payment: null },
+          { kind: "invoice", customer: null, invoice: draft, quote: null, payment: null },
+          { kind: "customer", customer: harbor, invoice: null, quote: null, payment: null },
         ],
       },
     });
@@ -741,6 +803,50 @@ describe("searching", () => {
     expect([main(4), row(4).find(".bi-three-dots").exists()]).toEqual(["All 4 payments matching “3134”", true]);
     expect(row(4).attributes("href")).toBe("/payments?q=3134&when=any-time");
     expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  it("lists the quotes found after the invoices, a draft opening in the editor, with a line to the rest", async () => {
+    await open(biller, {
+      "GET /admin/search": found({
+        quotes: { total: 4, items: [office, store, setup] },
+        payments: { total: 1, items: [check] },
+      }),
+    });
+    await type("o");
+    expect(headings()).toEqual(["Quotes · 4", "Payments"]);
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "QUO-2026-0090 · Second office: network, phones and website",
+      "Harbor & Pine Dental · $9,138.95 once, then $390.00 a month",
+      "Pending",
+    ]);
+    expect(row(0).find(".bc-org .bi-file-earmark-text").exists()).toBe(true);
+    // A quote sent has no page of its own yet, and is there to be seen.
+    expect(row(0).attributes("href")).toBeUndefined();
+    expect(row(0).attributes("aria-disabled")).toBe("true");
+    expect([main(1), row(1).attributes("href")]).toEqual([
+      "QUO-2026-0093 · Online store, wholesale portal",
+      "/quotes/QUO-2026-0093/edit",
+    ]);
+    expect(side(1).text()).toBe("Draft");
+    // Without a title, its number alone; without a monthly part, what it comes to once.
+    expect([main(2), sub(2), side(2).text()]).toEqual([
+      "QUO-2026-0091",
+      "Maple Street Yoga · $600.00 once",
+      "Approved",
+    ]);
+    expect([main(3), row(3).find(".bi-three-dots").exists()]).toEqual(["All 4 quotes matching “o”", true]);
+    expect(row(3).attributes("href")).toBe("/quotes?q=o&when=any-time");
+    // What was typed is marked in the number, what it is for and whose it is.
+    await type("office");
+    expect(marked(0)).toEqual(["office"]);
+    await type("0093");
+    expect(marked(1)).toEqual(["0093"]);
+  });
+
+  it("opens no draft quote for a role that writes none", async () => {
+    await open(viewer, { "GET /admin/search": found({ quotes: { total: 1, items: [store] } }) });
+    await type("store");
+    expect(row(0).attributes("href")).toBeUndefined();
   });
 
   it("lists the subscriptions found after the payments, as their list orders them, with a line to the rest", async () => {
@@ -989,7 +1095,9 @@ describe("searching", () => {
   it("says an invoice opened lately that autopay retries is retrying, without the day", async () => {
     keep(["invoice:34"]);
     await open(biller, {
-      "GET /admin/search/opened": { items: [{ kind: "invoice", customer: null, invoice: retrying, payment: null }] },
+      "GET /admin/search/opened": {
+        items: [{ kind: "invoice", customer: null, invoice: retrying, quote: null, payment: null }],
+      },
     });
     expect(sub(0)).toBe("Harbor & Pine Dental · $1,250.00 · autopay retrying");
   });

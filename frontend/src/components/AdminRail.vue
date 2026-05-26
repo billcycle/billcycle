@@ -12,6 +12,7 @@ import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useOverdueStore } from "@/stores/overdue";
+import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 
 // Admin's ink rail: the logo, the places, and at its foot Settings and Open the portal, which opens the portal's front
 // page as customers see it, in a tab of its own, for everybody. It is ink in either mode, so what is drawn on it
@@ -19,11 +20,12 @@ import { useOverdueStore } from "@/stores/overdue";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, Invoices, Subscriptions, Credit notes and Payments, under Billing; Products, the last of Work;
-// Emails, Payment events and Activity, the first and last of Records. The rest of the drawing's places join as their
-// pages do. Beside Invoices is how many are overdue, and beside Emails and Payment events how many failed that nobody
-// has dealt with, each in red while any are, as the frame last asked (AdminLayout) or a page last counted. Beside
-// Subscriptions is how many autopay is failing for, in the warning colour. The place one is on is marked for a screen
+// role; Customers, Quotes, Invoices, Subscriptions, Credit notes and Payments, under Billing; Products, the last of
+// Work; Emails, Payment events and Activity, the first and last of Records. The rest of the drawing's places join as
+// their pages do. Beside Invoices is how many are overdue, and beside Emails and Payment events how many failed that
+// nobody has dealt with, each in red while any are, as the frame last asked (AdminLayout) or a page last counted. Beside
+// Subscriptions is how many autopay is failing for, in the warning colour, and beside Quotes how many wait on
+// customers, in the plain count's, as drawn. The place one is on is marked for a screen
 // reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
@@ -37,6 +39,7 @@ const { t } = useI18n();
 const under = (place: string): boolean => route.path === place || route.path.startsWith(`${place}/`);
 const inSettings = computed(() => under("/settings"));
 const inCustomers = computed(() => under("/customers"));
+const inQuotes = computed(() => under("/quotes"));
 const inInvoices = computed(() => under("/invoices"));
 const inSubscriptions = computed(() => under("/subscriptions"));
 const inCreditNotes = computed(() => under("/credit-notes"));
@@ -50,6 +53,7 @@ const overdue = useOverdueStore();
 const failedEmails = useFailedEmailsStore();
 const failedEvents = useFailedEventsStore();
 const failingAutopay = useFailingAutopayStore();
+const waitingQuotes = useWaitingQuotesStore();
 const product = computed(() => {
   const facts = business.facts;
   if (!facts) {
@@ -79,6 +83,18 @@ const product = computed(() => {
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-customers' }" custom>
             <a :href="href" class="bc-rail-link" :aria-current="inCustomers ? 'page' : undefined" @click="navigate">
               <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("admin.customers") }}</span>
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-quotes' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inQuotes ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>{{ t("admin.quotes") }}</span>
+              <span
+                v-if="waitingQuotes.count > 0"
+                class="bc-count"
+                :title="t('admin.quotesWaiting', { n: waitingQuotes.count })"
+                ><span aria-hidden="true">{{ waitingQuotes.count }}</span
+                ><span class="visually-hidden">{{ t("admin.quotesWaiting", { n: waitingQuotes.count }) }}</span></span
+              >
             </a>
           </RouterLink>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-invoices' }" custom>

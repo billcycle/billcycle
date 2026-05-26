@@ -2,6 +2,7 @@
 import { call } from "@/api/http";
 import type { Standing } from "@/features/invoices/api";
 import type { PaymentStatus } from "@/features/payments/api";
+import type { Standing as QuoteStanding } from "@/features/quotes/api";
 import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Owed } from "@/stores/overdue";
 
@@ -42,6 +43,18 @@ export interface InvoiceHit {
   paid_on: string;
   autopay: string;
   next_try: string;
+}
+
+// QuoteHit is a quote as the box shows one (quoteHit): its number, where it stands on the business's day, what it is for
+// and who it is for, and what it comes to once, with tax, and every month, before tax, in its currency's minor units.
+export interface QuoteHit {
+  number: string;
+  status: QuoteStanding;
+  title: string;
+  customer: CustomerRef;
+  currency: string;
+  total: number;
+  monthly_total: number;
 }
 
 // PaymentHit is a payment as the box shows one (paymentHit): its number and where it stands, who it came from, what it
@@ -99,24 +112,26 @@ export interface TryHit {
   reason: string;
 }
 
-// Found is what a search found (searchResponse): the best few customers and invoices, the latest few payments and the
-// first few subscriptions as their list orders them, the next to run first, and autopay's tries at the invoices whose
+// Found is what a search found (searchResponse): the best few customers and invoices, the latest few quotes and
+// payments and the first few subscriptions as their list orders them, the next to run first, and autopay's tries at the invoices whose
 // numbers were typed, how many there are of each in all, the customer whose invoices the invoices found are every one
 // of, and, when nothing was found, the customer whose name is nearest what was typed.
 export interface Found {
   customers: { total: number; items: CustomerHit[] };
   invoices: { total: number; items: InvoiceHit[]; of: CustomerRef | null };
+  quotes: { total: number; items: QuoteHit[] };
   payments: { total: number; items: PaymentHit[] };
   subscriptions: { total: number; items: SubscriptionHit[] };
   tries: { total: number; items: TryHit[] };
   suggestion: CustomerHit | null;
 }
 
-// Opened is a record opened lately as it is now (openedItem): kind says which of the three is set.
+// Opened is a record opened lately as it is now (openedItem): kind says which of the four is set.
 export interface Opened {
-  kind: "customer" | "invoice" | "payment";
+  kind: "customer" | "invoice" | "quote" | "payment";
   customer: CustomerHit | null;
   invoice: InvoiceHit | null;
+  quote: QuoteHit | null;
   payment: PaymentHit | null;
 }
 

@@ -19,6 +19,7 @@ import {
 } from "@/features/payments/__tests__/payments";
 import type { StaffAutopay } from "@/features/payments/api";
 import type { Charges } from "@/features/subscriptions/api";
+import { quoteList } from "@/features/quotes/__tests__/quotes";
 import { listed, subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -69,6 +70,7 @@ const answers = (more: Answers = {}): Answers => ({
     collected_count: 0,
   }),
   "GET /admin/subscriptions": subscriptionList([]),
+  "GET /admin/quotes": quoteList([]),
   "GET /admin/payments/methods/harbor-pine-dental": kept({ saved: [visaKept, bankKept] }),
   [`GET ${AUTOPAY}`]: staffAutopay(),
   ...more,
@@ -84,6 +86,9 @@ async function open(at: string, me: Staff = charger, more: Answers = {}): Promis
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
+      { path: "/customers/:slug/quotes", name: "admin-customer-quotes", component: CustomerView },
+      { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
       { path: "/customers/:slug/subscriptions", name: "admin-customer-subscriptions", component: CustomerView },
       { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },

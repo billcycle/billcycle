@@ -1466,7 +1466,7 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
   // Search finds the invoice by its number, retrying, and the try, and offers to try the card again now, which the bank
   // declines again: a toast says so, and the invoice opens on the two tries.
   await admin.goto("/admin/");
-  await admin.getByRole("button", { name: "Search customers, invoices and payments…" }).click();
+  await admin.getByRole("button", { name: "Search customers, invoices, quotes…" }).click();
   const box = admin.getByRole("dialog", { name: "Search" });
   await expect(box).toBeVisible();
   await box.getByRole("combobox", { name: "Search" }).fill(number);

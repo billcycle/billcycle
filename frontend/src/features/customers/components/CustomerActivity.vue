@@ -12,7 +12,8 @@ import { startSentence } from "@/utils/words";
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did, with a dot coloured as every timeline of
 // entries colours it (entryTone). A draft invoice is said by what it comes to, and a sent one by its number; each by
-// what it is for when it says. A send later is said by when it goes, as a day and a time where the business is; an
+// what it is for when it says. A quote is said by its number, which it has from its first save. A number is kept
+// whole on its line, as drawn. A send later is said by when it goes, as a day and a time where the business is; an
 // invitation or a sign-in link by the address it went to; a payment by its number, what it came to and how it came, as
 // Activity says it.
 defineProps<{ entries: Entry[] }>();
@@ -71,6 +72,8 @@ function keypath(e: Entry): string {
   } else if (area === "invoices") {
     const titled = `customers.entries.invoicesTitled.${verb}`;
     key = text(e.details.title) && te(titled) ? titled : `customers.entries.invoices.${verb}`;
+  } else if (area === "quotes") {
+    key = `customers.entries.quotes.${verb}`;
   } else if (area === "portal") {
     key = `customers.entries.portal.${verb}`;
   } else if (area === "payments") {
@@ -92,7 +95,9 @@ function keypath(e: Entry): string {
         <template #note>{{ text(e.details.note) }}</template>
         <template #title>{{ text(e.details.title) }}</template>
         <template #total>{{ total(e) }}</template>
-        <template #number>{{ text(e.details.number) }}</template>
+        <template #number
+          ><span class="text-nowrap">{{ text(e.details.number) }}</span></template
+        >
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
         <template #subscription>{{ text(e.details.subscription) }}</template>

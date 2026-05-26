@@ -537,5 +537,17 @@
     "void": "Void",
     "voidedNote": "Voided on {date}, so the {amount} left of it is no longer on your account.",
     "and": "{first} and {last}"
+  },
+  "quote": {
+    "word": "Quote",
+    "number": "Quote",
+    "date": "Date",
+    "validUntil": "Valid until",
+    "preparedFor": "Prepared for",
+    "once": "One-time",
+    "monthly": "Every month",
+    "perMonth": "{amount}/mo",
+    "total": "One-time total",
+    "thenMonthly": "Then every month"
   }
 }

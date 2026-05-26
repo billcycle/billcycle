@@ -13,13 +13,14 @@ import { calendarDay } from "@/utils/dates";
 // before that day keeps the rate it was issued with, which is why a state's rate changes from a day and is not edited.
 // With a change set already, the form starts from it, to move it or to take it back (the state's own rate typed for its
 // day). It answers with the page as the change left it, which the page is told once the window has gone (saved).
+// The list names the open quotes the rate taxes, which show the rate they were sent with until they are sent again;
+// the invoices they make are taxed on their own day.
 //
-// The drawing's list also names the subscriptions and open quotes the new rate reaches; they join it with what they
-// name.
+// The drawing's list also names the subscriptions the new rate reaches; they join it with what they name.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; today: string }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const words = useTaxWords();
 const ids = { rate: useId(), rateHelp: useId(), from: useId(), fromHelp: useId() };
 const rateField = useTemplateRef<HTMLInputElement>("rateField");
@@ -46,6 +47,13 @@ const state = computed(() => (props.region ? words.state(props.region.region) : 
 const townsRate = computed(() => {
   const rates = new Set(props.region?.locals.map((l) => Number(l.rate)));
   return rates.size === 1 ? words.percent(String([...rates][0])) : "";
+});
+// The open quotes by number, three at most, and past that two and how many more.
+const quotes = computed(() => {
+  const numbers = props.region?.quotes ?? [];
+  const named =
+    numbers.length > 3 ? [...numbers.slice(0, 2), t("taxes.moreQuotes", { n: numbers.length - 2 })] : numbers;
+  return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(named);
 });
 // typed is the rate as typed, without the % a person may add: "6.5%" is 6.5, as the server reads it.
 const typed = (): string => form.rate.trim().replace(/%$/, "").trim();
@@ -153,6 +161,9 @@ function closed(): void {
           {{ townsRate ? t("taxes.changeTownsRate", { rate: townsRate }) : t("taxes.changeTowns") }}
         </li>
         <li>{{ t("taxes.changeSent") }}</li>
+        <li v-if="region.quotes.length > 0">
+          {{ t("taxes.changeQuotes", { quotes }, region.quotes.length) }}
+        </li>
       </ul>
     </template>
     <template #footer>

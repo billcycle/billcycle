@@ -576,6 +576,31 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", ""]);
   });
 
+  it("says a quote by its number, a draft deleted in amber", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(4, "quotes.draft_deleted", { details: { number: "QUO-2026-0094", title: "Phones" } }),
+          entry(3, "quotes.draft_changed", { details: { number: "QUO-2026-0093" } }),
+          entry(2, "quotes.draft_made", { details: { number: "QUO-2026-0093" } }),
+          entry(1, "quotes.approved", { details: { number: "QUO-2026-0093" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz deleted draft quote QUO-2026-0094",
+      "Sam Ortiz changed draft quote QUO-2026-0093",
+      "Sam Ortiz drafted quote QUO-2026-0093",
+      "Sam Ortiz: quotes.approved",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", ""]);
+    // A number is kept whole on its line, as drawn.
+    expect(items[0]!.find(".text-nowrap").text()).toBe("QUO-2026-0094");
+  });
+
   it("says an invoice sent by its number, sent in blue and voided in red, and the customer by name, plainly", () => {
     const customer = { actor_kind: "customer" as const, actor_name: "Dana Whitfield" };
     const wrapper = mount(CustomerActivity, {

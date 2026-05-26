@@ -21,6 +21,7 @@ export const vermont: Region = {
   })),
   customers: 5,
   in_towns: 3,
+  quotes: [],
 };
 
 export const maine: Region = {
@@ -33,6 +34,7 @@ export const maine: Region = {
   locals: [],
   customers: 2,
   in_towns: 0,
+  quotes: [],
 };
 
 export const newHampshire: Region = {
@@ -45,6 +47,7 @@ export const newHampshire: Region = {
   locals: [],
   customers: 2,
   in_towns: 0,
+  quotes: [],
 };
 
 export const page = (more: Partial<TaxPage> = {}): TaxPage => ({

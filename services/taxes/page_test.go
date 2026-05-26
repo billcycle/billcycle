@@ -79,6 +79,19 @@ func TestTheTaxesPage(t *testing.T) {
 	w.customer(t, "Nowhere Co", taxes.Place{})
 	w.customer(t, "Somewhere Co", us("", "Springfield"))
 
+	// The open quotes each state's rate taxes, by number, once each: not a
+	// draft, one answered, one run out, nor one taxed only by its town.
+	maple := w.customer(t, "Maple Row Two", us("VT", "Montpelier"))
+	w.quote(t, maple, "QUO-2026-0012", models.QuotePending, today, taxes.KindState, "VT", taxes.KindState, "VT")
+	w.quote(t, maple, "QUO-2026-0011", models.QuotePending, "2027-01-05", taxes.KindState, "VT")
+	w.quote(t, maple, "QUO-2026-0013", models.QuoteDraft, "2027-01-05", taxes.KindState, "VT")
+	w.quote(t, maple, "QUO-2026-0014", models.QuoteApproved, "2027-01-05", taxes.KindState, "VT")
+	w.quote(t, maple, "QUO-2026-0015", models.QuotePending, "2026-12-05", taxes.KindState, "VT")
+	w.quote(t, maple, "QUO-2026-0016", models.QuotePending, "2027-01-05", taxes.KindLocal, "VT")
+	w.quote(t, maple, "QUO-2026-0017", models.QuotePending, "2027-01-05", taxes.KindState, "NH")
+	w.quote(t, maple, "QUO-2026-0018", models.QuotePending, "2027-01-05", taxes.KindState, "NY")
+	w.quote(t, maple, "QUO-2026-0019", models.QuotePending, "2027-01-05")
+
 	p, err := w.svc.Page(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -93,11 +106,13 @@ func TestTheTaxesPage(t *testing.T) {
 			s += " " + l.Town + "+" + taxes.FormatRate(l.Rate)
 		}
 		s += " customers=" + strconv.Itoa(r.Customers) + " in-towns=" + strconv.Itoa(r.InTowns)
+		s += " quotes=" + strings.Join(r.Quotes, ",")
 		regions = append(regions, s)
 	}
 	want := []string{
-		"VT 6 reg=SUT-0042871 next=6.5@2027-01-01 St. Johnsbury+1 Burlington+1 customers=3 in-towns=2",
-		"NH 0 reg= customers=1 in-towns=0",
+		"VT 6 reg=SUT-0042871 next=6.5@2027-01-01 St. Johnsbury+1 Burlington+1 customers=4 in-towns=2 " +
+			"quotes=QUO-2026-0011,QUO-2026-0012",
+		"NH 0 reg= customers=1 in-towns=0 quotes=QUO-2026-0017",
 	}
 	if !reflect.DeepEqual(regions, want) {
 		t.Errorf("regions =\n%s\nwant\n%s", strings.Join(regions, "\n"), strings.Join(want, "\n"))
@@ -136,6 +151,7 @@ func TestTheTaxesPageWhenTheDatabaseFails(t *testing.T) {
 		{testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the states"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the states' rates"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "tax_local_rates"}, "read the towns' rates"},
+		{testsupport.Fault{Op: testsupport.Row, Table: "quote_taxes"}, "read the open quotes"},
 		{testsupport.Fault{Op: testsupport.Row, Table: "customers"}, "count the customers by place"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "tax_rates"}, "read the rates"},
 		{testsupport.Fault{Op: testsupport.Row, Table: "customers", After: 1}, "read the exempt customers"},

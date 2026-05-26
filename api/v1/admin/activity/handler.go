@@ -68,6 +68,9 @@ type entryResponse struct {
 	// CreditNote is the credit note it is about, for the page to lead to;
 	// null for none.
 	CreditNote *creditNoteResponse `json:"credit_note"`
+	// Quote is the quote it is about, for the page to lead to; null for
+	// none, and for a draft deleted since.
+	Quote *quoteResponse `json:"quote"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
@@ -103,6 +106,13 @@ type creditNoteResponse struct {
 	Number string `json:"number"`
 }
 
+// quoteResponse is a quote an entry is about, by its number, and where it
+// stands now: a draft's entry leads to its editor.
+type quoteResponse struct {
+	Number string `json:"number"`
+	Status string `json:"status"`
+}
+
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	// The details are written as a JSON object (services/audit), and sent
 	// as they are; an entry whose details are not one has none to give.
@@ -129,6 +139,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.CreditNoteNumber != "" {
 		out.CreditNote = &creditNoteResponse{Number: e.CreditNoteNumber}
+	}
+	if e.QuoteNumber != "" {
+		out.Quote = &quoteResponse{Number: e.QuoteNumber, Status: e.QuoteStatus}
 	}
 	return out
 }

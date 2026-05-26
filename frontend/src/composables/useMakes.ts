@@ -10,7 +10,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // a credit note is given against what was billed, and a payment is recorded, not written. menuOnly is set on what the
 // New menu has and the search box's Create list does not, as drawn: a credit note.
 export interface Make {
-  id: "invoice" | "subscription" | "customer" | "creditNote" | "payment";
+  id: "invoice" | "quote" | "subscription" | "customer" | "creditNote" | "payment";
   icon: string;
   to: RouteLocationRaw;
   key?: string;
@@ -20,13 +20,14 @@ export interface Make {
 
 // useMakes is what the person's role may make, in the order the bar's New menu and the search box's Create list it,
 // each in its own words: the menu, under its Create heading, says Invoice and Payment, and the box says New invoice and
-// Record a payment. The drawing's quote and the rest join it as each is built.
+// Record a payment. The rest of the drawing's join it as each is built.
 export function useMakes(): ComputedRef<Make[]> {
   const session = useAdminSessionStore();
   return computed(() => {
     const makes: Make[] = [];
     if (session.can("documents.write")) {
       makes.push({ id: "invoice", icon: "receipt", to: { name: "admin-invoice-new" }, key: "I" });
+      makes.push({ id: "quote", icon: "file-earmark-text", to: { name: "admin-quote-new" }, key: "Q" });
     }
     if (session.can("invoices.send")) {
       makes.push({ id: "subscription", icon: "arrow-repeat", to: { name: "admin-subscription-new" }, key: "S" });

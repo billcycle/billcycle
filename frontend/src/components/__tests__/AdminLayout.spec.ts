@@ -81,6 +81,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
             component: Page,
             meta: { title: "subscriptions.title" },
           },
+          { path: "quotes", name: "admin-quotes", component: Page, meta: { title: "quotes.title" } },
           {
             path: "credit-notes",
             name: "admin-credit-notes",
@@ -108,6 +109,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           },
           { path: "payments/:number", name: "admin-payment", component: Page, meta: { title: "payments.title" } },
           { path: "invoices/new", name: "admin-invoice-new", component: Page, meta: { title: "invoices.newTitle" } },
+          { path: "quotes/new", name: "admin-quote-new", component: Page, meta: { title: "quotes.new" } },
           {
             path: "invoices/drafts/:id",
             name: "admin-invoice-draft",
@@ -200,26 +202,32 @@ describe("admin's bar", () => {
     expect(button.attributes("aria-expanded")).toBe("false");
   });
 
-  it("has Invoice first in the New menu for the roles that write invoices, which I makes", async () => {
+  it("has Invoice and Quote first in the New menu for the roles that write invoices, which I and Q make", async () => {
     const router = await open("/", biller);
     const button = wrapper!.find(".bc-top .btn-primary");
     const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC"]);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC"]);
     expect(items[0]!.attributes("href")).toBe("/invoices/new");
     expect(items[0]!.find(".bi-receipt").exists()).toBe(true);
+    expect(items[1]!.attributes("href")).toBe("/quotes/new");
+    expect(items[1]!.find(".bi-file-earmark-text").exists()).toBe(true);
     await button.trigger("click");
     await button.trigger("keydown", { key: "i" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-invoice-new");
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "q" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-quote-new");
   });
 
   it("has Subscription after Invoice in the New menu for the roles that send invoices, which S makes", async () => {
     const router = await open("/", { ...biller, permissions: [...biller.permissions, "invoices.send"] });
     const button = wrapper!.find(".bc-top .btn-primary");
     const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "SubscriptionS", "CustomerC"]);
-    expect(items[1]!.attributes("href")).toBe("/subscriptions/new");
-    expect(items[1]!.find(".bi-arrow-repeat").exists()).toBe(true);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "SubscriptionS", "CustomerC"]);
+    expect(items[2]!.attributes("href")).toBe("/subscriptions/new");
+    expect(items[2]!.find(".bi-arrow-repeat").exists()).toBe(true);
     await button.trigger("click");
     await button.trigger("keydown", { key: "s" });
     await flushPromises();
@@ -231,14 +239,15 @@ describe("admin's bar", () => {
     const button = wrapper!.find(".bc-top .btn-primary");
     const menu = wrapper!.get(".bc-new-menu");
     const items = menu.findAll("a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "PaymentP"]);
-    expect(items[2]!.attributes("href")).toBe("/payments/new");
-    expect(items[2]!.find(".bi-cash-coin").exists()).toBe(true);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC", "PaymentP"]);
+    expect(items[3]!.attributes("href")).toBe("/payments/new");
+    expect(items[3]!.find(".bi-cash-coin").exists()).toBe(true);
     // The rule sits between what is written and what is recorded, and only there.
     const lis = menu.findAll(":scope > li");
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "PaymentP",
@@ -257,14 +266,15 @@ describe("admin's bar", () => {
     const button = wrapper!.find(".bc-top .btn-primary");
     const menu = wrapper!.get(".bc-new-menu");
     const items = menu.findAll("a.dropdown-item");
-    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "Credit note", "PaymentP"]);
-    expect(items[2]!.attributes("href")).toBe("/credit-notes/new");
-    expect(items[2]!.find(".bi-file-earmark-minus").exists()).toBe(true);
-    expect(items[2]!.find(".bc-kbd").exists()).toBe(false);
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ", "CustomerC", "Credit note", "PaymentP"]);
+    expect(items[3]!.attributes("href")).toBe("/credit-notes/new");
+    expect(items[3]!.find(".bi-file-earmark-minus").exists()).toBe(true);
+    expect(items[3]!.find(".bc-kbd").exists()).toBe(false);
     const lis = menu.findAll(":scope > li");
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "Credit note",
@@ -275,7 +285,7 @@ describe("admin's bar", () => {
     await button.trigger("keydown", { key: "n" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-home");
-    await items[2]!.trigger("click");
+    await items[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-credit-note-new");
   });
@@ -286,6 +296,7 @@ describe("admin's bar", () => {
     expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
       "Create",
       "InvoiceI",
+      "QuoteQ",
       "CustomerC",
       "-",
       "Credit note",
@@ -299,9 +310,9 @@ describe("admin's bar", () => {
     expect(menu.find(".dropdown-divider").exists()).toBe(false);
   });
 
-  it("has only Invoice in the New menu for a role that writes invoices but adds no customers", async () => {
+  it("has only Invoice and Quote in the New menu for a role that writes invoices but adds no customers", async () => {
     await open("/", { ...viewer, role: "billing", permissions: ["customers.read", "documents.write"] });
-    expect(wrapper!.findAll(".bc-new-menu a.dropdown-item").map((a) => a.text())).toEqual(["InvoiceI"]);
+    expect(wrapper!.findAll(".bc-new-menu a.dropdown-item").map((a) => a.text())).toEqual(["InvoiceI", "QuoteQ"]);
   });
 
   it("has no New menu for a role that may make nothing, and the account pill moves over", async () => {
@@ -314,7 +325,7 @@ describe("admin's bar", () => {
     await open("/", editor, Search);
     const field = wrapper!.get(".bc-top .bc-search");
     expect(field.element.tagName).toBe("BUTTON");
-    expect(field.text()).toBe("Search customers, invoices and payments…Ctrl K");
+    expect(field.text()).toBe("Search customers, invoices, quotes…Ctrl K");
     expect(field.attributes("aria-keyshortcuts")).toBe("Control+K");
     expect(field.get("kbd").attributes("aria-hidden")).toBe("true");
     const icon = wrapper!.get(".bc-top .bc-search-ic");
@@ -453,7 +464,14 @@ describe("admin's rail", () => {
   it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
     const router = await open("/invoices/drafts/4", viewer);
     const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
-    expect(billing.slice(1, 6)).toEqual(["Customers", "Invoices", "Subscriptions", "Credit notes", "Payments"]);
+    expect(billing.slice(1, 7)).toEqual([
+      "Customers",
+      "Quotes",
+      "Invoices",
+      "Subscriptions",
+      "Credit notes",
+      "Payments",
+    ]);
     expect(link("Invoices")!.attributes("href")).toBe("/invoices");
     expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
     expect(link("Invoices")!.attributes("aria-current")).toBe("page");
@@ -463,6 +481,16 @@ describe("admin's rail", () => {
     await router.push("/customers");
     await flushPromises();
     expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Quotes between Customers and Invoices for every role that may see customers, marked on its page", async () => {
+    const router = await open("/quotes", viewer);
+    expect(link("Quotes")!.attributes("href")).toBe("/quotes");
+    expect(link("Quotes")!.find(".bi-file-earmark-text").exists()).toBe(true);
+    expect(link("Quotes")!.attributes("aria-current")).toBe("page");
+    await router.push("/customers");
+    await flushPromises();
+    expect(link("Quotes")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Subscriptions after Invoices for every role that may see customers, marked with one open", async () => {
@@ -585,6 +613,22 @@ describe("admin's rail", () => {
     expect(count.classes()).toContain("warn");
     expect(count.attributes("title")).toBe("Autopay failing for 1");
     expect(count.get('[aria-hidden="true"]').text()).toBe("1");
+  });
+
+  it("counts beside Quotes how many wait on customers, in the plain count's colour", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/admin/quotes/waiting")
+          ? json({ count: 3 })
+          : json({ name: "", email: "", phone: "", version: "" }),
+      ),
+    );
+    await open("/", viewer);
+    const count = wrapper!.get('a.bc-rail-link[href="/quotes"] .bc-count');
+    expect(count.classes()).toEqual(["bc-count"]);
+    expect(count.attributes("title")).toBe("3 waiting");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("3");
+    expect(count.get(".visually-hidden").text()).toBe("3 waiting");
   });
 
   it("counts nothing beside Invoices while none is overdue, and asks nothing for a role that may not see them", async () => {

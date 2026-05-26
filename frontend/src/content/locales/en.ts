@@ -147,6 +147,7 @@ export const en = {
     homePage: "Home",
     billing: "Billing",
     customers: "Customers",
+    quotes: "Quotes",
     invoices: "Invoices",
     subscriptions: "Subscriptions",
     creditNotes: "Credit notes",
@@ -162,12 +163,15 @@ export const en = {
     overdue: "{n} overdue",
     notDelivered: "{n} not delivered",
     autopayFailing: "Autopay failing for {n}",
+    // Beside Quotes: how many wait on customers, "3 waiting".
+    quotesWaiting: "{n} waiting",
     eventsFailed: "{n} failed",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
     makes: {
       invoice: "Invoice",
+      quote: "Quote",
       subscription: "Subscription",
       customer: "Customer",
       creditNote: "Credit note",
@@ -182,12 +186,12 @@ export const en = {
     signOut: "Sign out",
   },
   // Admin's search box, which the field in the bar, ⌘K (Ctrl K off Apple's devices) and / open on every page of admin.
-  // The drawing's field names what it will search once quotes are built, and leaves subscriptions unsaid, as this one
-  // does.
+  // The bar's field and the box's name what it searches, as drawn, the bar's more briefly, leaving subscriptions unsaid.
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
-    field: "Search customers, invoices and payments…",
+    bar: "Search customers, invoices, quotes…",
+    field: "Search customers, invoices, quotes, payments…",
     // The keys that open it, as the bar's field shows them on Apple's devices and on the others.
     keysApple: "⌘K",
     keysOther: "Ctrl K",
@@ -202,6 +206,7 @@ export const en = {
     create: "Create",
     new: {
       invoice: "New invoice",
+      quote: "New quote",
       subscription: "New subscription",
       customer: "New customer",
       payment: "Record a payment",
@@ -226,6 +231,11 @@ export const en = {
     more: "{group} · {n}",
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
+    quotes: "Quotes",
+    allQuotes: "All {n} quotes matching “{q}”",
+    // Under a quote found, after whose it is: "$4,050.00 once, then $150.00 a month", or "$4,050.00 once".
+    quoteSub: "{once} once, then {monthly} a month",
+    quoteOnce: "{once} once",
     allPayments: "All {n} payments matching “{q}”",
     subscriptions: "Subscriptions",
     allSubscriptions: "All {n} subscriptions matching “{q}”",
@@ -1848,6 +1858,13 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
+    // The Quotes tab: "4 quotes" and "1 approved, 1 waiting" over every quote written to them, the latest first.
+    quotes: "Quotes",
+    quotesCount: "{n} quotes | {n} quote | {n} quotes",
+    quotesSub: "{approved} approved, {waiting} waiting",
+    newQuote: "New quote",
+    noQuotes: "No quotes yet",
+    noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
     // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
     recentPayments: "Recent payments",
     allPayments: "All payments",
@@ -2119,6 +2136,13 @@ export const en = {
         link_sent: "{who} sent the contact a sign-in link, at {to}",
         autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
+      },
+      // A quote, by its number: "Alex Rivera sent quote QUO-2026-0090", as drawn; while it is a draft, made, changed and
+      // thrown away.
+      quotes: {
+        draft_made: "{who} drafted quote {number}",
+        draft_changed: "{who} changed draft quote {number}",
+        draft_deleted: "{who} deleted draft quote {number}",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -2393,6 +2417,140 @@ export const en = {
     restored: "{name} is back on the price list.",
   },
 
+  // ---- quotes: the list of them
+  quotes: {
+    title: "Quotes",
+    new: "New quote",
+    // Under the title: "93 quotes this year · 46 approved".
+    sub: "{quotes} this year · {approved} approved",
+    count: "{n} quote | {n} quotes",
+    tabs: "Sections",
+    all: "All",
+    drafts: "Drafts",
+    // The tabs of quotes sent, by where they stand.
+    pendingTab: "Pending",
+    approvedTab: "Approved",
+    declinedTab: "Declined",
+    expiredTab: "Expired",
+    // The figures over the list: what waits on customers ("3 quotes · and $485.00 a month", without the monthly part
+    // while nothing waiting is billed monthly); what was approved this year; the approval rate, of the quotes approved,
+    // declined or run out this year; and the drafts, with the newest of them.
+    waiting: "Waiting on customers",
+    waitingSub: "{quotes} · and {monthly} a month",
+    approvedYear: "Approved this year",
+    approvedSub: "{quotes}, one-time totals",
+    rate: "Approval rate",
+    rateSub: "{approved} approved of {decided} decided",
+    noneDecided: "None decided yet",
+    draftsTile: "Drafts",
+    newest: "{number} · {customer}",
+    // Over the Pending tab, while any are: "3 quotes waiting: $21,178.95 once and $485.00 a month."
+    waitingNotice: "{quotes} waiting: {once} once and {monthly} a month.",
+    waitingNoticeOnce: "{quotes} waiting: {once} once.",
+    find: "Find a quote, customer or amount",
+    customer: "Customer",
+    allCustomers: "All customers",
+    when: "When",
+    // The periods a list covers, by the day each quote is dated, by the names the API gives them.
+    periods: {
+      "this-year": "This year",
+      "last-90-days": "Last 90 days",
+      "last-year": "Last year",
+      "any-time": "Any time",
+    },
+    // The list's columns. A draft has not been sent, so it has no day sent, and a quote that bills nothing monthly
+    // shows a dash there.
+    quote: "Quote",
+    sent: "Sent",
+    validUntil: "Valid until",
+    once: "One-time",
+    monthly: "Monthly",
+    status: "Status",
+    nothing: "—",
+    // Where a quote stands, by the status the API gives.
+    statuses: {
+      draft: "Draft",
+      pending: "Pending",
+      approved: "Approved",
+      declined: "Declined",
+      expired: "Expired",
+    },
+    none: "No quotes yet",
+    noneMore:
+      "A quote can mix one-time work and monthly services, ask for a deposit, and start the subscription when the customer approves it.",
+    noMatch: "Nothing here matches. Try other filters.",
+    // Under a search: "2 quotes match “portal”, by number, title, customer or amount".
+    matched:
+      "{n} quotes match “{q}”, by number, title, customer or amount | {n} quote matches “{q}”, by number, title, customer or amount | {n} quotes match “{q}”, by number, title, customer or amount",
+    // The editor a quote is written in, at New quote and at a draft's own address. A new quote takes its number when it
+    // is first saved: "It takes the number QUO-2026-0094 when saved."; a draft's head names its customer and what it is
+    // for.
+    newSub: "It takes the number {number} when saved.",
+    draftSub: "{customer} · {title}",
+    views: "Edit or preview",
+    edit: "Edit",
+    preview: "Preview",
+    saveDraft: "Save draft",
+    saved: "Draft saved.",
+    // More, on a draft: its PDF, a new quote filled in from it, and deleting it, which leaves its number unused.
+    more: "More",
+    pdf: "PDF",
+    copy: "Copy into a new quote",
+    deleteDraft: "Delete draft",
+    deleteTitle: "Delete {number}?",
+    deleteBody: "Its number is not given to another quote. Activity keeps a line saying it was deleted.",
+    keep: "Keep it",
+    deleted: "Deleted {number}.",
+    customerAndDates: "Customer and dates",
+    customerLabel: "Customer",
+    chooseCustomer: "Choose a customer",
+    sendTo: "Send to",
+    sendToAdd: "Add a recipient",
+    sendToWaits: "Filled in with the customer",
+    titleLabel: "Title",
+    titlePlaceholder: "What it is for, printed on the quote",
+    quoteDate: "Quote date",
+    number: "Number",
+    numberHelp: "Given when it is saved",
+    preparedBy: "Prepared by",
+    lines: "Lines",
+    linesSub: "Mark each line one-time or every month, and taxable or not.",
+    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax.
+    onceSubtotal: "One-time subtotal",
+    onceTotal: "One-time total",
+    thenMonthly: "Then every month",
+    note: "Note to the customer",
+    optional: "(optional)",
+    notePlaceholder: "Printed under the lines",
+    // Preview, and beside it what sending will do: "Goes to shop@northwindcycles.example", the language and currency
+    // as the invoice editor says them, "$4,050.00 once, then $150.00 a month", and "Valid until January 4, 2027".
+    previewWaits: "Choose a customer to see the quote as they will.",
+    ready: "Ready to send",
+    readyTo: "Goes to {to}",
+    readyAmounts: "{once} once, then {monthly} a month",
+    readyOnce: "{once} once",
+    readyValid: "Valid until {date}",
+    whatTheySee: "What they see",
+    whatTheySeeBody:
+      "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart. The PDF prints the same.",
+    // The sheet: a quote as the customer reads it, in their language. What a line billed every month comes to is for
+    // a month: "$150.00/mo".
+    sheet: {
+      word: "Quote",
+      number: "Quote",
+      date: "Date",
+      validUntil: "Valid until",
+      preparedFor: "Prepared for",
+      once: "One-time",
+      monthly: "Every month",
+      perMonth: "{amount}/mo",
+      total: "One-time total",
+      thenMonthly: "Then every month",
+      // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
+      foot: "{seller} · Quote {number} · Page {page} of {pages}",
+    },
+  },
+
   // ---- invoices: the list of them, the editor a draft is written in, and the sheet it prints as
   invoices: {
     title: "Invoices",
@@ -2560,6 +2718,12 @@ export const en = {
     taxable: "Taxable",
     notTaxable: "Not taxable",
     amount: "Amount",
+    // A quote's line is billed once or every month, and what one billed every month comes to is for a month:
+    // "$150.00/mo".
+    billed: "Billed",
+    once: "One-time",
+    everyMonth: "Every month",
+    perMonth: "/mo",
     remove: "Remove the line",
     removeHead: "Remove",
     // The handle a line is dragged by, which the arrow keys move as well, and what a screen reader hears once it has.
@@ -4569,7 +4733,13 @@ export const en = {
     paymentFormLabel: "Payment numbers, form",
     paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
     paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",
-    // The credit note number's row, as the payment number's, between the invoice's and the payment's as drawn.
+    // The quote number's row, as the credit note number's, under the invoice's as drawn. A quote takes its number when
+    // it is first saved, so the note speaks of quotes saved.
+    quoteNumbers: "Quote numbers",
+    quoteFormLabel: "Quote numbers, form",
+    quoteFormNote: "Quotes already saved keep their numbers. The new form starts with the next one, {number}.",
+    quoteFormNoteNoNumber: "Quotes already saved keep their numbers. The new form starts with the next one.",
+    // The credit note number's row, as the payment number's, between the quote's and the payment's as drawn.
     creditNoteNumbers: "Credit note numbers",
     creditNoteFormLabel: "Credit note numbers, form",
     creditNoteFormNote:
@@ -4602,6 +4772,12 @@ export const en = {
     paymentTermsHelpIn: "Where a new customer starts. A customer’s own terms win: {list}.",
     termsFirst: "{n} are on {terms} | {n} is on {terms} | {n} are on {terms}",
     termsMore: "{n} on {terms}",
+    // How long a quote is good for, which sets a new quote's Valid until, under the payment terms as drawn.
+    quoteDays: "Quotes are good for",
+    quoteDaysHelp: "After that a quote is Expired, and cannot be approved until it is sent again.",
+    quoteDaysLabel: "Days a quote is good for",
+    days: "days",
+    quoteDaysSaid: "{n} days | {n} day | {n} days",
     documentsSay: "What documents say",
     note: "Note on invoices",
     noteHelp: "At the foot of every invoice. A subscription can add its own.",
@@ -4724,6 +4900,12 @@ export const en = {
     changeTowns: "The towns’ local rates stay as they are.",
     changeTownsRate: "The towns’ {rate} local tax stays as it is.",
     changeSent: "Invoices already sent keep the rate they were sent with.",
+    // The open quotes the rate taxes, which show it until they are sent again: three by number at most, and past that
+    // two and how many more. "Open quotes QUO-2026-0090, QUO-2026-0091, and 4 more show the rate they were sent with
+    // until they are sent again."
+    changeQuotes:
+      "Open quote {quotes} shows the rate it was sent with until it is sent again. | Open quotes {quotes} show the rate they were sent with until they are sent again.",
+    moreQuotes: "{n} more",
     changeFrom: "Change from {date}",
     rateChanged: "{state} sales tax changes to {rate} on {date}.",
     rateChangedToday: "{state} sales tax is {rate} from today.",
@@ -5582,6 +5764,7 @@ export const en = {
       payments: "about payments",
       subscriptions: "about subscriptions",
       credit_notes: "about credit notes",
+      quotes: "about quotes",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -5598,6 +5781,7 @@ export const en = {
     areas: {
       sign_ins: "Sign-ins",
       settings: "Settings",
+      quotes: "Quotes",
       invoices: "Invoices",
       late_fees: "Late fees",
       payments: "Payments",
@@ -5654,6 +5838,13 @@ export const en = {
         link_sent: "sent {customer}’s contact a sign-in link",
         autopay_link_sent: "sent {customer}’s contact a link to turn on autopay",
         viewed: "viewed the portal as {customer}",
+      },
+      // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
+      // for Northwind Cycles", changed while it is a draft, and a draft thrown away.
+      quotes: {
+        draft_made: "drafted quote {number} for {customer}",
+        draft_changed: "changed draft quote {number} for {customer}",
+        draft_deleted: "deleted draft quote {number} for {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
@@ -5816,6 +6007,9 @@ export const en = {
       // What a draft invoice is for, beside what it comes to, and what it came to before a change.
       title: "“{title}”",
       totalChanged: "Was {before}, now {after}",
+      // What a quote comes to, once and then every month: "$9,138.95 once, then $390.00 a month".
+      quoteOnce: "{once} once",
+      quoteMonthly: "{once} once, then {monthly} a month",
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
@@ -5902,6 +6096,9 @@ export const en = {
       payment_digits: "payment number’s digits",
       credit_note_format: "credit note number’s form",
       credit_note_digits: "credit note number’s digits",
+      quote_format: "quote number’s form",
+      quote_digits: "quote number’s digits",
+      quote_days: "days a quote is good for",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

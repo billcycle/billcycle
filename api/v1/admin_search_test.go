@@ -55,6 +55,17 @@ type invoiceHitBody struct {
 	NextTry   string    `json:"next_try"`
 }
 
+// quoteHitBody is a quote as the search box shows one.
+type quoteHitBody struct {
+	Number       string    `json:"number"`
+	Status       string    `json:"status"`
+	Title        string    `json:"title"`
+	Customer     namedBody `json:"customer"`
+	Currency     string    `json:"currency"`
+	Total        int64     `json:"total"`
+	MonthlyTotal int64     `json:"monthly_total"`
+}
+
 // paymentHitBody is a payment as the search box shows one.
 type paymentHitBody struct {
 	Number     string    `json:"number"`
@@ -99,6 +110,10 @@ type searchBody struct {
 		Items []invoiceHitBody `json:"items"`
 		Of    *namedBody       `json:"of"`
 	} `json:"invoices"`
+	Quotes struct {
+		Total int64          `json:"total"`
+		Items []quoteHitBody `json:"items"`
+	} `json:"quotes"`
 	Payments struct {
 		Total int64            `json:"total"`
 		Items []paymentHitBody `json:"items"`
@@ -133,6 +148,7 @@ type openedBody struct {
 		Kind     string           `json:"kind"`
 		Customer *customerHitBody `json:"customer"`
 		Invoice  *invoiceHitBody  `json:"invoice"`
+		Quote    *quoteHitBody    `json:"quote"`
 		Payment  *paymentHitBody  `json:"payment"`
 	} `json:"items"`
 }
@@ -376,6 +392,58 @@ func TestSearchFindsSubscriptions(t *testing.T) {
 	}
 }
 
+// A quote is found by its number, what it is for or its customer's name,
+// whenever it is dated, as it stands on the business's day, with what it
+// comes to once and every month; one opened lately comes back as it is now.
+func TestSearchFindsQuotes(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/choices", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	today := decode[struct {
+		Today string `json:"today"`
+	}](t, rec).Today
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam,
+		body: planBody("kestrel-law", today)})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[quoteBody](t, rec)
+	want := quoteHitBody{
+		Number: made.Number, Status: models.QuoteDraft, Title: "Second office",
+		Customer: namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}, Currency: "USD", Total: made.Total,
+		MonthlyTotal: 15000,
+	}
+	for _, q := range []string{"second office", made.Number, "kestrel"} {
+		got := a.searched(sam, q)
+		if got.Quotes.Total != 1 || len(got.Quotes.Items) != 1 || got.Quotes.Items[0] != want {
+			t.Errorf("Search(%s) quotes = %+v, want %+v", q, got.Quotes, want)
+		}
+		if got.Suggestion != nil {
+			t.Errorf("Search(%s) suggests %+v, want nothing when a quote was found", q, got.Suggestion)
+		}
+	}
+
+	// Sent long ago and never answered, it is found all the same, run out.
+	long := "2024-03-01"
+	if err := a.db.Model(&models.Quote{}).Where("number = ?", made.Number).Updates(map[string]any{
+		"status": models.QuotePending, "issued_on": long, "valid_until": long,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	want.Status = models.QuoteExpired
+	if got := a.searched(sam, made.Number); got.Quotes.Total != 1 || got.Quotes.Items[0] != want {
+		t.Errorf("quotes = %+v, want it run out", got.Quotes)
+	}
+	rec = a.do(request{method: http.MethodGet, cookie: sam,
+		path: "/api/v1/admin/search/opened?r=quote:" + made.Number + "&r=quote:QUO-1999-0001"})
+	expect(t, rec, http.StatusOK, "")
+	opened := decode[openedBody](t, rec)
+	if len(opened.Items) != 1 || opened.Items[0].Kind != "quote" || opened.Items[0].Quote == nil ||
+		*opened.Items[0].Quote != want || opened.Items[0].Customer != nil || opened.Items[0].Invoice != nil ||
+		opened.Items[0].Payment != nil {
+		t.Errorf("opened = %+v, want the quote as it is now, and nothing of one nobody has", opened.Items)
+	}
+}
+
 // Typing an invoice's number finds autopay's tries the bank declined against
 // it, and the invoice says autopay is retrying it, and when it tries next,
 // found or opened lately; an invoice autopay never charged says neither.
@@ -473,6 +541,8 @@ func TestSearchingWhenTheDatabaseFails(t *testing.T) {
 		"finding tries":          {q("payment_tries", 0), "/api/v1/admin/search?q=3134"},
 		"opened lately":          {q("customers", 0), "/api/v1/admin/search/opened?r=customer:kestrel-law"},
 		"payments opened lately": {q("payments", 0), "/api/v1/admin/search/opened?r=payment:PAY-2026-0001"},
+		"finding quotes":         {q("quotes", 0), "/api/v1/admin/search?q=kestrel"},
+		"quotes opened lately":   {q("quotes", 0), "/api/v1/admin/search/opened?r=quote:QUO-2026-0001"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			testsupport.Fail(t, a.db, tt.fault)

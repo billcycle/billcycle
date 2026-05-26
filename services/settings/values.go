@@ -174,10 +174,19 @@ type Invoicing struct {
 	// note is issued, from a count of its own.
 	CreditNoteFormat string `setting:"credit_note_format"`
 	CreditNoteDigits int    `setting:"credit_note_digits"`
+	// QuoteFormat and QuoteDigits are a quote's number, as InvoiceFormat and
+	// InvoiceDigits are an invoice's, but given when a quote is first saved,
+	// from a count of its own: a draft quote has its number, and one thrown
+	// away leaves a gap, as nothing promises quotes will not have.
+	QuoteFormat string `setting:"quote_format"`
+	QuoteDigits int    `setting:"quote_digits"`
 
 	// PaymentTerms is how many days a new customer is given to pay, one of
 	// PaymentTermsDays: where their own terms start, which then win.
 	PaymentTerms int `setting:"payment_terms"`
+	// QuoteDays is how many days a quote is good for, from 1 to a year: a
+	// new quote's Valid until is that many days after the day it is dated.
+	QuoteDays int `setting:"quote_days"`
 
 	// InvoiceNote is printed at the foot of every invoice; empty, nothing is.
 	InvoiceNote string `setting:"invoice_note"`
@@ -558,6 +567,7 @@ var choices = map[string][]string{
 	"invoicing.invoice_digits":     numbers(NumberDigits),
 	"invoicing.payment_digits":     numbers(NumberDigits),
 	"invoicing.credit_note_digits": numbers(NumberDigits),
+	"invoicing.quote_digits":       numbers(NumberDigits),
 	"invoicing.payment_terms":      numbers(PaymentTermsDays),
 	"invoicing.paper_size":         PaperSizes,
 	"taxes.tax_by":                 TaxBys,
@@ -643,6 +653,9 @@ func FromConfig(cfg config.Config) Values {
 			PaymentDigits:    4,
 			CreditNoteFormat: "CN-{year}-{number}",
 			CreditNoteDigits: 4,
+			QuoteFormat:      "QUO-{year}-{number}",
+			QuoteDigits:      4,
+			QuoteDays:        30,
 			PaymentTerms:     30,
 			PaperSize:        "letter",
 			AttachPDF:        true,
@@ -728,6 +741,7 @@ func tidy(v Values) Values {
 	in := &v.Invoicing
 	in.InvoiceFormat, in.PaymentFormat = strings.TrimSpace(in.InvoiceFormat), strings.TrimSpace(in.PaymentFormat)
 	in.CreditNoteFormat = strings.TrimSpace(in.CreditNoteFormat)
+	in.QuoteFormat = strings.TrimSpace(in.QuoteFormat)
 	in.InvoiceNote = tidyText(in.InvoiceNote)
 	in.PaperSize = strings.ToLower(strings.TrimSpace(in.PaperSize))
 	in.PDFName = strings.TrimSpace(in.PDFName)
@@ -1010,9 +1024,13 @@ func checkMail(m Mail) error {
 	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
 }
 
+// maxQuoteDays is the longest a quote is good for: a year, as the longest
+// payment terms anybody gives.
+const maxQuoteDays = 365
+
 func checkInvoicing(in Invoicing) error {
 	// Each kind of document numbered has a form and digits, held to the same
-	// rules: an invoice's, a payment's and a credit note's.
+	// rules: an invoice's, a payment's, a credit note's and a quote's.
 	for _, n := range []struct {
 		form, digits string
 		value        string
@@ -1021,6 +1039,7 @@ func checkInvoicing(in Invoicing) error {
 		{"invoice_format", "invoice_digits", in.InvoiceFormat, in.InvoiceDigits},
 		{"payment_format", "payment_digits", in.PaymentFormat, in.PaymentDigits},
 		{"credit_note_format", "credit_note_digits", in.CreditNoteFormat, in.CreditNoteDigits},
+		{"quote_format", "quote_digits", in.QuoteFormat, in.QuoteDigits},
 	} {
 		if err := checkPattern(n.form, n.value, maxFormat, "{year}", "{number}"); err != nil {
 			return err
@@ -1035,6 +1054,9 @@ func checkInvoicing(in Invoicing) error {
 	}
 	if err := oneOf(SectionInvoicing, "payment_terms", strconv.Itoa(in.PaymentTerms)); err != nil {
 		return err
+	}
+	if in.QuoteDays < 1 || in.QuoteDays > maxQuoteDays {
+		return invalid(SectionInvoicing, "quote_days", "%s must be a whole number from 1 to %d.", maxQuoteDays)
 	}
 	if utf8.RuneCountInString(in.InvoiceNote) > maxNote {
 		return invalid(SectionInvoicing, "invoice_note", "%s is at most %d characters.", maxNote)
@@ -1342,6 +1364,9 @@ var labels = map[string]string{
 	"invoicing.payment_digits":          "The payment number's digits",
 	"invoicing.credit_note_format":      "The credit note number",
 	"invoicing.credit_note_digits":      "The credit note number's digits",
+	"invoicing.quote_format":            "The quote number",
+	"invoicing.quote_digits":            "The quote number's digits",
+	"invoicing.quote_days":              "The days a quote is good for",
 	"invoicing.restart_each_year":       "Whether numbers start again each year",
 	"invoicing.payment_terms":           "The payment terms",
 	"invoicing.invoice_note":            "The note on invoices",

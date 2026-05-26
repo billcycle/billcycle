@@ -7,9 +7,9 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 const KEPT = 8;
 
 // useOpened is what the person signed in opened lately in admin, which the search box lists with nothing typed: the
-// customers and invoices whose pages they last opened, the latest first. They are kept in this browser, as the
-// drawing's notes say, for each member of staff apart, and only as references (customer:<slug>, invoice:<id>), so that
-// what the box shows is what the server says each one is now. An invoice is kept by its ID rather than its number, so
+// customers, invoices and quotes whose pages they last opened, the latest first. They are kept in this browser, as the
+// drawing's notes say, for each member of staff apart, and only as references (customer:<slug>, invoice:<id>,
+// quote:<number>), so that what the box shows is what the server says each one is now. An invoice is kept by its ID rather than its number, so
 // that a draft opened, and sent since, is shown as sent. A browser that keeps nothing (private browsing can refuse)
 // lists nothing opened lately, and nothing else changes.
 export function useOpened() {

@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package search is admin's search box: what is typed, found among the
-// customers, the invoices, the payments and the subscriptions, and what each
-// record opened lately is now.
+// customers, the invoices, the quotes, the payments and the subscriptions,
+// and what each record opened lately is now.
 package search
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/quotes"
 	searchsvc "github.com/billcycle/billcycle/services/search"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
@@ -111,6 +112,29 @@ func newInvoiceHit(l *invoices.Listed, today, next string) *invoiceHit {
 		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), DueOn: inv.DueOn,
 		PaidOn: inv.PaidOn, Autopay: inv.AutopayState, NextTry: next,
+	}
+}
+
+// quoteHit is a quote as the box shows one: its number, where it stands on
+// the business's day (draft, pending, approved, declined or expired), what it
+// is for and who it is for, and what it comes to once, with tax, and every
+// month, before tax, in minor units of Currency.
+type quoteHit struct {
+	Number       string      `json:"number"`
+	Status       string      `json:"status"`
+	Title        string      `json:"title"`
+	Customer     customerRef `json:"customer"`
+	Currency     string      `json:"currency"`
+	Total        int64       `json:"total"`
+	MonthlyTotal int64       `json:"monthly_total"`
+}
+
+func newQuoteHit(l *quotes.Listed, today string) *quoteHit {
+	q := l.Quote
+	return &quoteHit{
+		Number: q.Number, Status: q.Standing(today), Title: q.Title,
+		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name}, Currency: q.Currency,
+		Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 	}
 }
 
@@ -217,6 +241,13 @@ type invoicesGroup struct {
 	Of    *customerRef `json:"of"`
 }
 
+// quotesGroup is the quotes a search found: the latest few, and how many
+// there are in all.
+type quotesGroup struct {
+	Total int64      `json:"total"`
+	Items []quoteHit `json:"items"`
+}
+
 // paymentsGroup is the payments a search found: the latest few, and how many
 // there are in all.
 type paymentsGroup struct {
@@ -243,6 +274,7 @@ type triesGroup struct {
 type searchResponse struct {
 	Customers     customersGroup     `json:"customers"`
 	Invoices      invoicesGroup      `json:"invoices"`
+	Quotes        quotesGroup        `json:"quotes"`
 	Payments      paymentsGroup      `json:"payments"`
 	Subscriptions subscriptionsGroup `json:"subscriptions"`
 	Tries         triesGroup         `json:"tries"`
@@ -253,6 +285,7 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 	out := searchResponse{
 		Customers: customersGroup{Total: r.CustomersTotal, Items: make([]customerHit, 0, len(r.Customers))},
 		Invoices:  invoicesGroup{Total: r.InvoicesTotal, Items: make([]invoiceHit, 0, len(r.Invoices))},
+		Quotes:    quotesGroup{Total: r.QuotesTotal, Items: make([]quoteHit, 0, len(r.Quotes))},
 		Payments:  paymentsGroup{Total: r.PaymentsTotal, Items: make([]paymentHit, 0, len(r.Payments))},
 		Subscriptions: subscriptionsGroup{
 			Total: r.SubscriptionsTotal, Items: make([]subscriptionHit, 0, len(r.Subscriptions)),
@@ -265,6 +298,9 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 	for i := range r.Invoices {
 		out.Invoices.Items = append(out.Invoices.Items,
 			*newInvoiceHit(&r.Invoices[i], r.Today, r.NextTries[r.Invoices[i].Invoice.ID]))
+	}
+	for i := range r.Quotes {
+		out.Quotes.Items = append(out.Quotes.Items, *newQuoteHit(&r.Quotes[i], r.Today))
 	}
 	for i := range r.Payments {
 		out.Payments.Items = append(out.Payments.Items, *newPaymentHit(&r.Payments[i]))
@@ -289,11 +325,12 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 }
 
 // openedItem is a record opened lately, as it is now: Kind is customer,
-// invoice or payment, and the one it names is set, the others null.
+// invoice, quote or payment, and the one it names is set, the others null.
 type openedItem struct {
 	Kind     string       `json:"kind"`
 	Customer *customerHit `json:"customer"`
 	Invoice  *invoiceHit  `json:"invoice"`
+	Quote    *quoteHit    `json:"quote"`
 	Payment  *paymentHit  `json:"payment"`
 }
 
@@ -312,6 +349,9 @@ func newOpenedResponse(l *searchsvc.Lately) openedResponse {
 		}
 		if o.Invoice != nil {
 			item.Invoice = newInvoiceHit(o.Invoice, l.Today, l.NextTries[o.Invoice.Invoice.ID])
+		}
+		if o.Quote != nil {
+			item.Quote = newQuoteHit(o.Quote, l.Today)
 		}
 		if o.Payment != nil {
 			item.Payment = newPaymentHit(o.Payment)

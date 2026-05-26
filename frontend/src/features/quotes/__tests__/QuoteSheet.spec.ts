@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+
+import { harbor } from "@/features/customers/__tests__/customers";
+import { choices } from "@/features/invoices/__tests__/invoices";
+import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
+import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
+
+const line = (more: Partial<SheetQuoteLine>): SheetQuoteLine => ({
+  kind: "item",
+  description: "",
+  details: "",
+  quantity: 1000,
+  unit_price: 0,
+  taxable: false,
+  discount_percent: 0,
+  amount: 0,
+  monthly: false,
+  ...more,
+});
+const network = line({
+  description: "Network setup",
+  details: "Cabling, switch and Wi-Fi",
+  unit_price: 240_000,
+  amount: 240_000,
+});
+const workstations = line({
+  description: "Desktop workstation",
+  quantity: 2000,
+  unit_price: 62_000,
+  taxable: true,
+  amount: 124_000,
+});
+const care = line({ description: "Website care", unit_price: 15_000, amount: 15_000, monthly: true });
+const tenOff = line({
+  kind: "discount",
+  description: "Discount",
+  quantity: 0,
+  discount_percent: 10_000,
+  amount: -36_400,
+});
+
+// The second office's quote as the editor's Preview draws it: setup and two workstations billed once, ten percent off
+// them, Maine's tax on what is left of the workstations, and website care every month.
+const quote: SheetQuote = {
+  number: "QUO-2026-0093",
+  status: "draft",
+  issued_on: "2026-12-05",
+  valid_until: "2027-01-04",
+  title: "Second office: network, phones and website",
+  note: "Prices hold for 30 days.",
+  currency: "USD",
+  lines: [network, care, workstations, tenOff],
+  taxes: [
+    { kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 111_600, amount: 6138 },
+    { kind: "local", region: "ME", town: "Portland", name: "", rate: "0", base: 0, amount: 0 },
+  ],
+  subtotal: 327_600,
+  total: 333_738,
+  monthly_total: 15_000,
+};
+
+function sheet(more: Partial<SheetQuote> = {}, showRates = false) {
+  return mount(QuoteSheet, {
+    props: { quote: { ...quote, ...more }, business: choices.business, customer: harbor, showRates },
+  });
+}
+const texts = (w: ReturnType<typeof sheet>, selector: string): string[] => w.findAll(selector).map((e) => e.text());
+const cells = (w: ReturnType<typeof sheet>): string[][] =>
+  w.findAll(".bc-lines tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
+
+describe("a quote as the customer reads it", () => {
+  it("says who it is from, with its number, its day and the last day it is valid", () => {
+    const w = sheet();
+    expect(w.get("article").attributes("aria-label")).toBe("Quote QUO-2026-0093");
+    expect(texts(w, ".bc-sheet-from p")).toEqual([
+      "Fjord Works",
+      "Fjord Works LLC",
+      "12 Church Street\nBurlington, VT 05401",
+      "Tax ID 83-1234567",
+      "billing@fjordworks.example",
+    ]);
+    expect(w.get(".bc-sheet-word").text()).toBe("Quote");
+    expect(texts(w, ".bc-sheet-facts dt")).toEqual(["Quote", "Date", "Valid until"]);
+    expect(texts(w, ".bc-sheet-facts dd")).toEqual(["QUO-2026-0093", "Dec 5, 2026", "Jan 4, 2027"]);
+  });
+
+  it("is prepared for the customer's contact, town and email, and says what it is for", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-sheet-label")).toEqual(["Prepared for", "For"]);
+    expect(texts(w, ".bc-sheet-party")).toEqual([
+      "Harbor & Pine Dental\nDana Whitfield\nPortland, ME\nbilling@harborpine.example",
+      "Second office: network, phones and website",
+    ]);
+    // Without a title, it says nothing of what it is for.
+    expect(texts(sheet({ title: "" }), ".bc-sheet-label")).toEqual(["Prepared for"]);
+  });
+
+  it("lists what is billed once, then what is billed every month, each under its heading, a month's for those", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Amount"]);
+    expect(w.findAll("tr.group td").map((td) => [td.text(), td.attributes("colspan")])).toEqual([
+      ["One-time", "4"],
+      ["Every month", "4"],
+    ]);
+    expect(cells(w)).toEqual([
+      ["One-time"],
+      ["Network setupCabling, switch and Wi-Fi", "1", "$2,400.00", "$2,400.00"],
+      ["Desktop workstation", "2", "$620.00", "$1,240.00"],
+      ["Discount", "", "10%", "-$364.00"],
+      ["Every month"],
+      ["Website care", "1", "$150.00/mo", "$150.00/mo"],
+    ]);
+  });
+
+  it("heads neither group when all of it is billed once, and only the monthly one when none of it is", () => {
+    const once = sheet({ lines: [network, workstations], monthly_total: 0 });
+    expect(once.find("tr.group").exists()).toBe(false);
+    expect(cells(once).map((c) => c[0])).toEqual(["Network setupCabling, switch and Wi-Fi", "Desktop workstation"]);
+    const monthly = sheet({ lines: [care] });
+    expect(texts(monthly, "tr.group")).toEqual(["Every month"]);
+  });
+
+  it("totals what is billed once, with each tax on what it is charged on, then what is billed every month", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-totals dt")).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $1,116.00",
+      "One-time total",
+      "Then every month",
+    ]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$3,276.00", "$61.38", "$3,337.38", "$150.00"]);
+    expect(w.get(".bc-totals dt.total").text()).toBe("One-time total");
+    // Nothing every month, nothing said of it.
+    expect(texts(sheet({ monthly_total: 0 }), ".bc-totals dt")).not.toContain("Then every month");
+  });
+
+  it("shows each line's tax when the business puts rates on documents, a dash where there is none", () => {
+    const w = sheet({}, true);
+    expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Tax", "Amount"]);
+    expect(w.get("tr.group td").attributes("colspan")).toBe("5");
+    expect(cells(w).map((c) => c[3])).toEqual([undefined, "—", "5.5%", "—", undefined, "—"]);
+    const untaxed = sheet({ taxes: [] }, true);
+    expect(cells(untaxed)[2]![3]).toBe("—");
+  });
+
+  it("prints its note under the totals, whom to ask, and at the foot the business, the number and the page", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-sheet-message")).toEqual(["Prices hold for 30 days."]);
+    expect(w.get(".bc-sheet-notes").text()).toBe("Questionsbilling@fjordworks.example · (802) 555-0140");
+    expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Quote QUO-2026-0093 · Page 1 of 1");
+    // An amount off says it in the amount alone; with no note and nobody to ask, neither is printed.
+    const bare = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, note: "", lines: [{ ...tenOff, discount_percent: 0, amount: -5000 }] },
+        business: { ...choices.business, legal_name: "", tax_number: "", email: "", phone: "", address: "" },
+        customer: { ...harbor, contact: "", email: "" },
+        showRates: false,
+      },
+    });
+    expect(cells(bare)).toEqual([["Discount", "", "", "-$50.00"]]);
+    expect(bare.find(".bc-sheet-message").exists()).toBe(false);
+    expect(bare.find(".bc-sheet-notes").exists()).toBe(false);
+    expect(texts(bare, ".bc-sheet-from p")).toEqual(["Fjord Works"]);
+    expect(texts(bare, ".bc-sheet-party")[0]).toBe("Harbor & Pine Dental\nPortland, ME");
+  });
+});

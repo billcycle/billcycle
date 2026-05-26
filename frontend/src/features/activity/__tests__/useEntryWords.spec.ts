@@ -31,6 +31,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       ...(drafts
         ? [
             { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+            { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
             { path: "/payments/:number", name: "admin-payment", component: Blank },
           ]
@@ -1172,6 +1173,57 @@ describe("an entry in words", () => {
       "$45.00",
     ],
     [
+      "a quote drafted, to the customer it is for, by what it is for and comes to once and every month",
+      entry(1, "quotes.draft_made", {
+        customer: harbor,
+        quote: { number: "QUO-2026-0093", status: "draft" },
+        details: {
+          number: "QUO-2026-0093",
+          title: "Second office",
+          total: 913_895,
+          monthly: 39_000,
+          currency: "USD",
+        },
+      }),
+      "drafted quote QUO-2026-0093 for Harbor & Pine Dental",
+      "“Second office” · $9,138.95 once, then $390.00 a month",
+    ],
+    [
+      "a quote changed, by what it came to before and after",
+      entry(1, "quotes.draft_changed", {
+        customer: harbor,
+        details: {
+          number: "QUO-2026-0093",
+          title: "",
+          total: 405_000,
+          monthly: 0,
+          total_before: 380_000,
+          monthly_before: 15_000,
+          currency: "USD",
+        },
+      }),
+      "changed draft quote QUO-2026-0093 for Harbor & Pine Dental",
+      "Was $3,800.00 once, then $150.00 a month, now $4,050.00 once",
+    ],
+    [
+      "a quote deleted, which names it by the number it took",
+      entry(1, "quotes.draft_deleted", {
+        customer: harbor,
+        details: { number: "QUO-2026-0094", title: "", total: 0, monthly: 0, currency: "USD" },
+      }),
+      "deleted draft quote QUO-2026-0094 for Harbor & Pine Dental",
+      "$0.00 once",
+    ],
+    [
+      "a quote that records no sums it can write in money",
+      entry(1, "quotes.draft_made", {
+        customer: harbor,
+        details: { number: "QUO-2026-0093", total: 100, monthly: "lots", currency: "USD" },
+      }),
+      "drafted quote QUO-2026-0093 for Harbor & Pine Dental",
+      "",
+    ],
+    [
       "account credit applied that records no currency it can write money in",
       entry(1, "payments.credit_applied", { details: { amount: 3_000, currency: "dollars", left: 0, how: "sent" } }),
       "applied account credit to invoice  for ",
@@ -1659,8 +1711,10 @@ describe("an entry in words", () => {
   it("names each area, and one with no words by its name", () => {
     const w = words();
     expect(
-      ["sign_ins", "settings", "invoices", "payments", "customers", "products", "other", "billing"].map(w.area),
-    ).toEqual(["Sign-ins", "Settings", "Invoices", "Payments", "Customers", "Products", "Other", "billing"]);
+      ["sign_ins", "settings", "quotes", "invoices", "payments", "customers", "products", "other", "billing"].map(
+        w.area,
+      ),
+    ).toEqual(["Sign-ins", "Settings", "Quotes", "Invoices", "Payments", "Customers", "Products", "Other", "billing"]);
   });
 });
 
@@ -1691,6 +1745,21 @@ describe("where an entry leads", () => {
     expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, invoice: null })).toEqual(customer);
     expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
+  });
+
+  it("leads an entry about a draft quote to its editor, for the roles that write quotes, and otherwise to its customer", () => {
+    const about = entry(1, "quotes.draft_made", {
+      customer: harbor,
+      quote: { number: "QUO-2026-0093", status: "draft" },
+    });
+    const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
+    const writer: Permission[] = ["customers.read", "documents.write"];
+    expect(words(writer).target(about)).toEqual({ name: "admin-quote-edit", params: { number: "QUO-2026-0093" } });
+    expect(words(["customers.read"]).target(about)).toEqual(customer);
+    expect(words(writer, false).target(about)).toEqual(customer);
+    // A quote sent has no page of its own, and a draft deleted since is no quote at all.
+    expect(words(writer).target({ ...about, quote: { number: "QUO-2026-0093", status: "pending" } })).toEqual(customer);
+    expect(words(writer).target({ ...about, quote: null })).toEqual(customer);
   });
 
   it("leads a payment recorded or refunded to its own page, for somebody who may see customers, and otherwise to its customer", () => {
@@ -1927,6 +1996,8 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.autopay_asked"))).toBe("accent");
     expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     // A credit note issued gives money back, and one emailed again is sent, as an invoice is.
+    expect(entryTone(entry(1, "quotes.draft_deleted"))).toBe("warn");
+    expect(entryTone(entry(1, "quotes.draft_made"))).toBe("");
     expect(entryTone(entry(1, "credit_notes.issued"))).toBe("warn");
     expect(entryTone(entry(1, "credit_notes.sent"))).toBe("accent");
     expect(entryTone(entry(1, "credit_notes.refunded"))).toBe("warn");
@@ -2083,6 +2154,17 @@ describe("what a change changed", () => {
     expect(
       w.changes(entry(1, "invoices.draft_made", { details: { total: 1, total_before: 2, currency: "USD" } })),
     ).toEqual([]);
+  });
+
+  it("shows a quote's sums before and after a change, and nothing for a change that left them alone", () => {
+    const w = words();
+    const changed = (details: Record<string, unknown>) => w.changes(entry(1, "quotes.draft_changed", { details }));
+    const sums = { total: 405_000, monthly: 39_000, currency: "USD" };
+    expect(changed({ ...sums, total_before: 380_000, monthly_before: 0 })).toEqual([
+      { what: "Total", before: "$3,800.00 once", after: "$4,050.00 once, then $390.00 a month" },
+    ]);
+    expect(changed(sums)).toEqual([]);
+    expect(changed({ ...sums, total_before: 380_000 })).toEqual([]);
   });
 
   it("shows the next number before and after a raise, and nothing when the entry does not say", () => {

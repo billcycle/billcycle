@@ -33,7 +33,16 @@ describe("a draft's lines as the editor holds them", () => {
       quantity: "1",
       price: "620.00",
       taxable: true,
+      monthly: false,
     });
+  });
+
+  it("bill a quote's line from a product every month when it recurs by the month, and once when by the year", () => {
+    expect(productRow(product({ kind: "recurring", unit: "month" }), EN).monthly).toBe(true);
+    expect(productRow(product({ kind: "recurring", unit: "" }), EN).monthly).toBe(true);
+    expect(productRow(product({ kind: "recurring", unit: "year" }), EN).monthly).toBe(false);
+    expect(productRow(product({ kind: "recurring", unit: "2 Years" }), EN).monthly).toBe(false);
+    expect(productRow(product({ kind: "service", unit: "month" }), EN).monthly).toBe(false);
   });
 
   it("put a kept line back as it would be typed: an item, a percent off, and an amount off", () => {
@@ -46,6 +55,12 @@ describe("a draft's lines as the editor holds them", () => {
       quantity: "2.5",
       price: "99",
     });
+  });
+
+  it("put a quote's kept line back billed as it was, a discount always once", () => {
+    expect(rowOf(draft.lines[0]!, "USD", EN).monthly).toBe(false);
+    expect(rowOf({ ...draft.lines[0]!, monthly: true }, "USD", EN).monthly).toBe(true);
+    expect(rowOf({ ...draft.lines[2]!, monthly: true }, "USD", EN).monthly).toBe(false);
   });
 });
 

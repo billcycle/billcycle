@@ -1,0 +1,270 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package documents
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// A quote is work offered to a customer, as the drawing's doc-quote prints
+// it, in the parts every document is laid out in (doc): who it is from, with
+// the quote's number, the day it is dated and the last day it can be
+// approved; who it is prepared for and what it is for; its lines, those
+// billed once apart from those billed every month when it has both; its
+// totals, the tax on the lines billed once, what they come to, and what is
+// billed every month after; its note; and whom to ask.
+
+// Quote is a quote as its PDF prints it: who it is from and for, as they are
+// today, in the customer's language; the quote, in its currency, with its
+// lines and the taxes on those billed once; and whether the sheet prints
+// each line's rate of tax (Settings › Taxes).
+type Quote struct {
+	Business  models.SentBusiness
+	Customer  models.SentCustomer
+	Language  string
+	Quote     models.Quote
+	Lines     []models.QuoteLine
+	Taxes     []models.QuoteTax
+	ShowRates bool
+}
+
+// Quote draws q as a PDF, in the customer's language (English when there is
+// no catalog for it), on the paper opt names (Letter when it names none
+// known), and under the file name Settings gives documents, with the
+// quote's number as the number.
+func (s *Service) Quote(q Quote, opt Options) (*File, error) {
+	sh, pp := s.quoteLayout(q, opt)
+	return sh.file(sh.paginate(pp), pp)
+}
+
+// file is the quote's pages written as its PDF, titled with the quote's
+// word and number, and named as Settings names documents.
+func (s *quoteSheet) file(pages []page, pp paper) (*File, error) {
+	q := s.q.Quote
+	created := q.CreatedAt
+	data, err := render(pages, pp, info{title: s.w.t("quote.word") + " " + q.Number, author: s.business.Name,
+		created: &created})
+	if err != nil {
+		return nil, fmt.Errorf("draw quote %s: %w", q.Number, err)
+	}
+	return &File{Name: FileName(s.opt.Name, q.Number, s.q.Customer.Name), Data: data, Pages: len(pages)}, nil
+}
+
+// quoteLayout is the sheet q is laid out as, and the paper it goes on.
+func (s *Service) quoteLayout(q Quote, opt Options) (*quoteSheet, paper) {
+	lang := q.Language
+	w, ok := s.words[lang]
+	if !ok {
+		lang, w = fallback, s.words[fallback]
+	}
+	pp, ok := papers[opt.Paper]
+	if !ok {
+		pp = papers[PaperLetter]
+	}
+	return &quoteSheet{
+		doc: doc{
+			tf: s.faces, w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
+			width: pp.w - 2*marginX,
+		},
+		q: q,
+	}, pp
+}
+
+// quoteSheet lays one quote out.
+type quoteSheet struct {
+	doc
+	q Quote
+}
+
+// paginate lays the quote onto pages of the paper, each ending with its foot,
+// which names it.
+func (s *quoteSheet) paginate(pp paper) []page {
+	before := []block{s.top(s.w.t("quote.word"), s.facts()), s.parties()}
+	after := []block{s.totals()}
+	if n := s.q.Quote.Note; strings.TrimSpace(n) != "" {
+		after = append(after, s.message(n))
+	}
+	var notes []note
+	if n, ok := s.questions(); ok {
+		notes = append(notes, n)
+	}
+	after = append(after, s.notes(notes))
+	return s.onto(pp, before, s.lines(), after, s.w.t("quote.word")+" "+s.q.Quote.Number)
+}
+
+// facts are the quote's facts under its word: its number, the day it is
+// dated, and the last day it can be approved.
+func (s *quoteSheet) facts() [][2]string {
+	return [][2]string{
+		{s.w.t("quote.number"), s.q.Quote.Number},
+		{s.w.t("quote.date"), s.day(s.q.Quote.IssuedOn)},
+		{s.w.t("quote.validUntil"), s.day(s.q.Quote.ValidUntil)},
+	}
+}
+
+// parties are who the quote is prepared for, as the drawing names them
+// (their name, their contact, their town, their email), and what it is for.
+func (s *quoteSheet) parties() block {
+	body := s.text(400, sizeText, inkText)
+	c := s.q.Customer
+	to := column{line(c.Name, s.text(700, sizeText, inkText))}
+	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+		to = append(to, line(l, body))
+	}
+	boxes := []box{s.labelled(s.w.t("quote.preparedFor"), to)}
+	if t := s.q.Quote.Title; t != "" {
+		pa := line(t, body)
+		pa.white = preLine
+		boxes = append(boxes, s.labelled(s.w.t("sheet.for"), column{pa}))
+	}
+	return s.partyRow(boxes)
+}
+
+// lines is the table of the quote's lines, as an invoice's is: what each is,
+// under it its details, how many, at what rate, the rate of tax when
+// Settings › Taxes prints it, and what it comes to; a line billed every
+// month says so after its rate and its amount. A quote with lines of both
+// kinds lists those billed once first, under a head saying so, and those
+// billed every month after them, under theirs, each in the order typed.
+func (s *quoteSheet) lines() lineTable {
+	body := s.text(400, sizeText, inkText)
+	details := s.text(400, sizeNote, inkMuted)
+	amounts := s.figures(400, sizeText, inkText)
+	cols := []col{{s.w.t("sheet.description"), wraps}, {s.w.t("sheet.qty"), figure}, {s.w.t("sheet.rate"), figure}}
+	if s.q.ShowRates {
+		cols = append(cols, col{s.w.t("sheet.tax"), figure})
+	}
+	cols = append(cols, col{s.w.t("sheet.amount"), figure})
+	once, monthly := s.split()
+	ordered := append(append([]models.QuoteLine{}, once...), monthly...)
+	rows := make([][]column, len(ordered))
+	for i, l := range ordered {
+		description := column{line(l.Description, body)}
+		if l.Details != "" {
+			description = append(description, line(l.Details, details))
+		}
+		qty := ""
+		if l.Kind == models.LineItem {
+			qty = quantity(l.Quantity)
+		}
+		cells := []string{qty, s.rateCell(l)}
+		if s.q.ShowRates {
+			cells = append(cells, s.taxCell(l))
+		}
+		cells = append(cells, s.perMonth(l, s.amount(l.Amount)))
+		rows[i] = []column{description}
+		for _, c := range cells {
+			rows[i] = append(rows[i], column{line(c, amounts)})
+		}
+	}
+	out := s.table(cols, rows)
+	if len(monthly) > 0 {
+		if len(once) > 0 {
+			out.rows[0] = s.headed(s.w.t("quote.once"), out.rows[0])
+		}
+		out.rows[len(once)] = s.headed(s.w.t("quote.monthly"), out.rows[len(once)])
+	}
+	return out
+}
+
+// split is the quote's lines billed once and those billed every month, each
+// in the order typed.
+func (s *quoteSheet) split() (once, monthly []models.QuoteLine) {
+	for _, l := range s.q.Lines {
+		if l.Monthly {
+			monthly = append(monthly, l)
+		} else {
+			once = append(once, l)
+		}
+	}
+	return once, monthly
+}
+
+// headed is row with the head of the group it starts over it (.group), in
+// the same block, so that a page never ends on a head with none of its lines
+// under it: the head in the labels' type in the secondary text's ink, 16
+// pixels below the row before and 10 above its hairline.
+func (s *quoteSheet) headed(head string, row block) block {
+	const padTop, padBottom = 16.0, 10.0
+	var out block
+	h := line(head, s.text(600, sizeLabel, inkMuted)).draw(&out.page, 0, padTop, s.width, false)
+	out.rule(0, padTop+h+padBottom, s.width, 1, inkBorder)
+	top := padTop + h + padBottom + 1
+	out.place(&row.page, 0, top)
+	out.height = top + row.height
+	return out
+}
+
+// perMonth is amount as line l is billed: as it is for a line billed once,
+// and with the month after it for one billed every month ("$65.00/mo").
+func (s *quoteSheet) perMonth(l models.QuoteLine, amount string) string {
+	if !l.Monthly {
+		return amount
+	}
+	return s.w.t("quote.perMonth", "amount", amount)
+}
+
+// rateCell is what a line shows in the rate column: an item's price, a
+// discount's percent ("10%"), or nothing for a discount of an amount, which
+// says it in the amount alone.
+func (s *quoteSheet) rateCell(l models.QuoteLine) string {
+	if l.Kind != models.LineDiscount {
+		return s.perMonth(l, s.amount(l.UnitPrice))
+	}
+	if l.DiscountPercent > 0 {
+		return percent(l.DiscountPercent)
+	}
+	return ""
+}
+
+// taxCell is the rate a taxable item pays, every rate the customer pays
+// together, whether it is billed once or every month; a line that is not
+// taxable, or a quote for a customer who pays none, shows a dash.
+func (s *quoteSheet) taxCell(l models.QuoteLine) string {
+	rate := 0
+	for _, x := range s.q.Taxes {
+		rate += x.Rate
+	}
+	if l.Kind != models.LineItem || !l.Taxable || len(s.q.Taxes) == 0 {
+		return s.w.t("sheet.nothing")
+	}
+	return percent(rate)
+}
+
+// totals are the quote's sums: the subtotal of the lines billed once; a line
+// for each tax on them, on what it was charged on; what they come to, over a
+// hairline and 8 pixels; and what the lines billed every month come to
+// before tax, when there are any.
+func (s *quoteSheet) totals() block {
+	q := s.q.Quote
+	rows := []totalRow{s.mutedRow(s.w.t("sheet.subtotal"), s.amount(q.Subtotal))}
+	for _, x := range s.q.Taxes {
+		if x.Base == 0 {
+			continue
+		}
+		tax := s.w.tax(models.InvoiceTax{Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate})
+		rows = append(rows, s.mutedRow(s.w.t("sheet.taxOn", "tax", tax, "base", s.amount(x.Base)), s.amount(x.Amount)))
+	}
+	rows = append(rows, totalRow{
+		label: s.w.t("quote.total"), value: s.amount(q.Total),
+		words: s.text(700, sizeText, inkText), figs: s.figures(700, sizeText, inkText), rule: 1, ruleInk: inkBorder, pad: 8,
+	})
+	if q.MonthlyTotal > 0 {
+		rows = append(rows, s.mutedRow(s.w.t("quote.thenMonthly"), s.amount(q.MonthlyTotal)))
+	}
+	return s.sums(rows)
+}

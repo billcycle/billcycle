@@ -17,6 +17,7 @@ import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useOverdueStore } from "@/stores/overdue";
+import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 import { useTitleStore } from "@/stores/title";
 
 // Admin's frame (the drawings' layout A): the ink rail down the left, and over the page a bar with where the page is
@@ -111,14 +112,17 @@ watch(
 // the session says the role may see invoices, which it may say after the frame is drawn. A page that sends or voids an
 // invoice asks again.
 const overdue = useOverdueStore();
-// How many subscriptions autopay is failing for, beside Subscriptions, asked for with it.
+// How many subscriptions autopay is failing for, beside Subscriptions, and how many quotes wait on customers, beside
+// Quotes, asked for with it.
 const failingAutopay = useFailingAutopayStore();
+const waitingQuotes = useWaitingQuotesStore();
 watch(
   () => session.can("customers.read"),
   (may) => {
     if (may) {
       void overdue.load();
       void failingAutopay.load();
+      void waitingQuotes.load();
     }
   },
   { immediate: true },
@@ -186,7 +190,7 @@ function signOut(): void {
         </nav>
         <template v-if="searchable">
           <button type="button" class="bc-search" :aria-keyshortcuts="keys.aria" @click="searching = true">
-            <i class="bi bi-search" aria-hidden="true"></i><span>{{ t("search.field") }}</span
+            <i class="bi bi-search" aria-hidden="true"></i><span>{{ t("search.bar") }}</span
             ><kbd aria-hidden="true">{{ keys.words }}</kbd>
           </button>
           <button

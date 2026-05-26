@@ -1,0 +1,504 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package quotes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/staff"
+)
+
+// One is a quote as it is kept: the quote, its lines and its taxes, in
+// order, who it is for, who prepared it, and the slugs of the products its
+// lines were filled in from, by their IDs.
+type One struct {
+	Quote    models.Quote
+	Lines    []models.QuoteLine
+	Taxes    []models.QuoteTax
+	Customer models.Customer
+	Preparer Person
+	Products map[uint64]string
+}
+
+// Person is a member of staff, by their ID and their name.
+type Person struct {
+	ID   uint64
+	Name string
+}
+
+// WorkOut works out a quote's totals as it is typed, without saving it: the
+// lines billed once with the customer's tax on the day it is dated, and
+// those billed every month apart. A quote without a customer yet has its
+// totals without tax. It reads only what the totals need, the customer, the
+// day and the lines, so that the editor need not send the rest each time
+// something is typed; the rest is checked as the quote is saved.
+func (s *Service) WorkOut(ctx context.Context, in Input) (invoices.Worked, error) {
+	issued, err := day("issued_on", in.IssuedOn, "The quote needs the day it is dated.")
+	if err != nil {
+		return invoices.Worked{}, err
+	}
+	var c *models.Customer
+	if slug := strings.TrimSpace(in.Customer); slug != "" {
+		if c, err = customerOf(ctx, s.db, slug, false); err != nil {
+			return invoices.Worked{}, err
+		}
+	}
+	checked, err := s.lines.WorkLines(ctx, c, issued.Format(time.DateOnly), in.Lines)
+	if err != nil {
+		return invoices.Worked{}, err
+	}
+	return checked.Worked, nil
+}
+
+// Create saves a new quote for a customer on the lists, in their currency,
+// as a draft numbered from the quotes' count in the same transaction: the
+// number is the quote's from its first save, and one thrown away leaves a
+// gap.
+func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, error) {
+	r, err := s.ready(ctx, by, in, 0)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	q := r.quote
+	q.CustomerID, q.Status, q.Currency = r.customer.ID, models.QuoteDraft, r.customer.Currency
+	q.CreatedBy, q.CreatedAt, q.UpdatedAt = by.Name, now, now
+	var out *One
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		created := q
+		n, err := s.counters.Issue(ctx, tx, models.CounterQuote)
+		if err != nil {
+			return err
+		}
+		created.Number = n.Text
+		if err := tx.WithContext(ctx).Create(&created).Error; err != nil {
+			return fmt.Errorf("make the quote: %w", err)
+		}
+		if out, err = writeParts(ctx, tx, created, r); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionDraftMade, Details: details(created), About: audit.Quote(created.ID, created.CustomerID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("quote made", "quote", out.Quote.Number, "customer", r.customer.Slug, "by", by.Name)
+	return out, nil
+}
+
+// Change saves the editor over the draft numbered number. Nothing is written
+// when nothing changed; a quote that is not a draft any more is refused.
+func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in Input) (*One, error) {
+	prior, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	// Said before what is wrong with the editor: a sent quote is not
+	// changed, however it is filled in.
+	if !prior.IsDraft() {
+		return nil, kept()
+	}
+	r, err := s.ready(ctx, by, in, prior.PreparedByID)
+	if err != nil {
+		return nil, err
+	}
+	var out *One
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		// Locked, so that two saves of one draft at once each replace all of
+		// its lines in turn, rather than leaving some of each.
+		before, err := lockedDraft(ctx, tx, number)
+		if err != nil {
+			return err
+		}
+		beforeLines, beforeTaxes, err := partsOf(ctx, tx, before.ID)
+		if err != nil {
+			return err
+		}
+		q := r.quote
+		q.ID, q.Number, q.Status, q.CustomerID, q.Currency = before.ID, before.Number, before.Status,
+			r.customer.ID, r.customer.Currency
+		q.CreatedBy, q.CreatedAt, q.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
+		if same(*before, beforeLines, beforeTaxes, q, r) {
+			out, err = s.read(ctx, tx, before)
+			return err
+		}
+		now := s.now()
+		q.UpdatedAt = now
+		if err := tx.WithContext(ctx).Save(&q).Error; err != nil {
+			return fmt.Errorf("save the quote: %w", err)
+		}
+		if err := clearParts(ctx, tx, q.ID); err != nil {
+			return err
+		}
+		if out, err = writeParts(ctx, tx, q, r); err != nil {
+			return err
+		}
+		ds := details(q)
+		if q.Total != before.Total || q.MonthlyTotal != before.MonthlyTotal {
+			ds["total_before"], ds["monthly_before"] = before.Total, before.MonthlyTotal
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionDraftChanged, Details: ds, About: audit.Quote(q.ID, q.CustomerID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Delete throws away the draft numbered number, its lines and its taxes. Its
+// number is not given again. A quote that is not a draft any more is
+// refused: once sent, it is kept.
+func (s *Service) Delete(ctx context.Context, by audit.Actor, number string) error {
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		q, err := lockedDraft(ctx, tx, number)
+		if err != nil {
+			return err
+		}
+		if err := clearParts(ctx, tx, q.ID); err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Delete(&models.Quote{}, q.ID).Error; err != nil {
+			return fmt.Errorf("delete the quote: %w", err)
+		}
+		return audit.Record(ctx, tx, s.now(), audit.Event{
+			Actor: by, Action: ActionDraftDeleted, Details: details(*q), About: audit.Quote(q.ID, q.CustomerID),
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.log.Info("draft quote deleted", "quote", number, "by", by.Name)
+	return nil
+}
+
+// Get is the quote numbered number.
+func (s *Service) Get(ctx context.Context, number string) (*One, error) {
+	q, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	return s.read(ctx, s.db, &q)
+}
+
+// PDF is the quote numbered number drawn as its PDF: from the business and
+// the customer as they are now, on the paper, with the rates and under the
+// file name Settings gives documents now.
+func (s *Service) PDF(ctx context.Context, number string) (*documents.File, error) {
+	q, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	o, err := s.read(ctx, s.db, &q)
+	if err != nil {
+		return nil, err
+	}
+	v := s.settings.Current()
+	return s.docs.Quote(documents.Quote{
+		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: q,
+		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates,
+	}, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName})
+}
+
+// ready is what a quote will be kept as: the quote, its lines worked out for
+// its customer, who must be on the lists, on the day it is dated, and who
+// prepared it. prepared is who prepared it before, whom it may keep though
+// they could not be chosen now; 0 for a new quote.
+type ready struct {
+	quote    models.Quote
+	checked  invoices.Checked
+	customer *models.Customer
+	preparer Person
+}
+
+func (s *Service) ready(ctx context.Context, by audit.Actor, in Input, prepared uint64) (ready, error) {
+	d, err := tidy(in)
+	if err != nil {
+		return ready{}, err
+	}
+	if d.customer == "" {
+		return ready{}, invalid("customer", "Choose who the quote is for.")
+	}
+	c, err := customerOf(ctx, s.db, d.customer, true)
+	if err != nil {
+		return ready{}, err
+	}
+	p, err := preparerOf(ctx, s.db, by, d.quote.PreparedByID, prepared)
+	if err != nil {
+		return ready{}, err
+	}
+	checked, err := s.lines.WorkLines(ctx, c, d.quote.IssuedOn, in.Lines)
+	if err != nil {
+		return ready{}, err
+	}
+	q := d.quote
+	q.PreparedByID = p.ID
+	w := checked.Worked
+	q.Subtotal, q.TaxTotal, q.Total, q.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
+	return ready{quote: q, checked: checked, customer: c, preparer: p}, nil
+}
+
+// preparerOf is the member of staff with id, who prepared a quote: one who
+// may write quotes, and whose account is on, or the one who prepared it
+// before (prepared), whoever they are now. An id of 0 keeps who prepared it
+// before, and names whoever saves a new quote.
+func preparerOf(ctx context.Context, tx *gorm.DB, by audit.Actor, id, prepared uint64) (Person, error) {
+	if id == 0 {
+		id = prepared
+	}
+	if id == 0 {
+		if by.ID == nil || by.Kind != models.ActorStaff {
+			return Person{}, invalid("prepared_by", "Choose who prepared the quote.")
+		}
+		id = *by.ID
+	}
+	var m models.Staff
+	if err := tx.WithContext(ctx).Select("id", "name", "role", "disabled").Take(&m, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Person{}, invalid("prepared_by", "There is no member of staff %d.", id)
+		}
+		return Person{}, fmt.Errorf("find who prepared the quote: %w", err)
+	}
+	if id != prepared && (m.Disabled || !slices.Contains(staff.RolePermissions(m.Role), staff.WriteDocuments)) {
+		return Person{}, invalid("prepared_by", "%s does not write quotes.", m.Name)
+	}
+	return Person{ID: m.ID, Name: m.Name}, nil
+}
+
+// details are what the trail keeps of a quote: its number, which a quote
+// thrown away is still named by, what it is for, and what it comes to.
+// Which quote it is, the entry is about.
+func details(q models.Quote) map[string]any {
+	return map[string]any{
+		"number": q.Number, "title": q.Title, "total": q.Total, "monthly": q.MonthlyTotal, "currency": q.Currency,
+	}
+}
+
+// noQuote is the refusal of a number that names no quote.
+func noQuote(number string) error {
+	return apierr.NotFound("There is no quote %s.", number)
+}
+
+// byNumber is the quote numbered number, read through tx.
+func byNumber(ctx context.Context, tx *gorm.DB, number string) (models.Quote, error) {
+	var q models.Quote
+	err := tx.WithContext(ctx).Where("number = ?", number).Take(&q).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return q, noQuote(number)
+	case err != nil:
+		return q, fmt.Errorf("find quote %s: %w", number, err)
+	}
+	return q, nil
+}
+
+// lockedDraft is the draft numbered number, its row locked for the rest of
+// tx.
+func lockedDraft(ctx context.Context, tx *gorm.DB, number string) (*models.Quote, error) {
+	var q models.Quote
+	err := db.LockForUpdate(tx.WithContext(ctx)).Where("number = ?", number).Take(&q).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, noQuote(number)
+	case err != nil:
+		return nil, fmt.Errorf("find quote %s: %w", number, err)
+	}
+	if !q.IsDraft() {
+		return nil, kept()
+	}
+	return &q, nil
+}
+
+// kept is the refusal of a change to a quote that is a draft no more.
+func kept() error {
+	return apierr.Conflict("This quote was sent, and is kept as it was sent.")
+}
+
+// customerOf is the customer whose slug it is. onLists refuses an archived
+// one, to whom nobody offers work until they are brought back.
+func customerOf(ctx context.Context, tx *gorm.DB, slug string, onLists bool) (*models.Customer, error) {
+	var c models.Customer
+	if err := tx.WithContext(ctx).Where("slug = ?", slug).Take(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, invalid("customer", "There is no customer %q.", slug)
+		}
+		return nil, fmt.Errorf("find the customer: %w", err)
+	}
+	if onLists && c.ArchivedAt != nil {
+		return nil, invalid("customer", "%s is archived: bring them back to offer them work.", c.Name)
+	}
+	return &c, nil
+}
+
+// partsOf are the lines and the taxes of the quote with id, each in order.
+func partsOf(ctx context.Context, tx *gorm.DB, id uint64) ([]models.QuoteLine, []models.QuoteTax, error) {
+	var lines []models.QuoteLine
+	if err := tx.WithContext(ctx).Where("quote_id = ?", id).Order("line_no").Find(&lines).Error; err != nil {
+		return nil, nil, fmt.Errorf("read the quote's lines: %w", err)
+	}
+	var taxes []models.QuoteTax
+	if err := tx.WithContext(ctx).Where("quote_id = ?", id).Order("line_no").Find(&taxes).Error; err != nil {
+		return nil, nil, fmt.Errorf("read the quote's taxes: %w", err)
+	}
+	return lines, taxes, nil
+}
+
+// clearParts deletes the lines and taxes of the quote with id.
+func clearParts(ctx context.Context, tx *gorm.DB, id uint64) error {
+	if err := tx.WithContext(ctx).Where("quote_id = ?", id).Delete(&models.QuoteLine{}).Error; err != nil {
+		return fmt.Errorf("clear the quote's lines: %w", err)
+	}
+	if err := tx.WithContext(ctx).Where("quote_id = ?", id).Delete(&models.QuoteTax{}).Error; err != nil {
+		return fmt.Errorf("clear the quote's taxes: %w", err)
+	}
+	return nil
+}
+
+// linesOf are r's lines as quote q keeps them, and taxesOf its taxes.
+func linesOf(q models.Quote, r ready) []models.QuoteLine {
+	out := make([]models.QuoteLine, 0, len(r.checked.Lines))
+	for i, l := range r.checked.Lines {
+		out = append(out, models.QuoteLine{
+			QuoteID: q.ID, LineNo: l.LineNo, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
+			Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
+			DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount, Amount: l.Amount,
+			Monthly: r.checked.Monthly[i],
+		})
+	}
+	return out
+}
+
+func taxesOf(q models.Quote, r ready) []models.QuoteTax {
+	out := make([]models.QuoteTax, 0, len(r.checked.Worked.Taxes))
+	for i, t := range r.checked.Worked.Taxes {
+		out = append(out, models.QuoteTax{
+			QuoteID: q.ID, LineNo: i + 1, Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name, Rate: t.Rate,
+			Base: t.Base, Amount: t.Amount,
+		})
+	}
+	return out
+}
+
+// writeParts writes the lines and taxes of q as r has them, and returns it
+// as One.
+func writeParts(ctx context.Context, tx *gorm.DB, q models.Quote, r ready) (*One, error) {
+	out := &One{
+		Quote: q, Lines: linesOf(q, r), Taxes: taxesOf(q, r), Customer: *r.customer, Preparer: r.preparer,
+		Products: map[uint64]string{},
+	}
+	for i, l := range r.checked.Lines {
+		if l.ProductID != nil {
+			out.Products[*l.ProductID] = r.checked.Products[i]
+		}
+	}
+	if len(out.Lines) > 0 {
+		if err := tx.WithContext(ctx).Create(&out.Lines).Error; err != nil {
+			return nil, fmt.Errorf("write the quote's lines: %w", err)
+		}
+	}
+	if len(out.Taxes) > 0 {
+		if err := tx.WithContext(ctx).Create(&out.Taxes).Error; err != nil {
+			return nil, fmt.Errorf("write the quote's taxes: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// read is q with its lines, its taxes, its customer, who prepared it and its
+// products.
+func (s *Service) read(ctx context.Context, tx *gorm.DB, q *models.Quote) (*One, error) {
+	out := &One{Quote: *q, Products: map[uint64]string{}}
+	var err error
+	if out.Lines, out.Taxes, err = partsOf(ctx, tx, q.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.WithContext(ctx).Take(&out.Customer, q.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the quote's customer: %w", err)
+	}
+	var m models.Staff
+	if err := tx.WithContext(ctx).Select("id", "name").Take(&m, q.PreparedByID).Error; err != nil {
+		return nil, fmt.Errorf("find who prepared the quote: %w", err)
+	}
+	out.Preparer = Person{ID: m.ID, Name: m.Name}
+	var ids []uint64
+	for _, l := range out.Lines {
+		if l.ProductID != nil && !slices.Contains(ids, *l.ProductID) {
+			ids = append(ids, *l.ProductID)
+		}
+	}
+	if len(ids) > 0 {
+		var found []models.Product
+		if err := tx.WithContext(ctx).Select("id", "slug").Where("id IN ?", ids).Find(&found).Error; err != nil {
+			return nil, fmt.Errorf("find the quote's products: %w", err)
+		}
+		for _, p := range found {
+			out.Products[p.ID] = p.Slug
+		}
+	}
+	return out, nil
+}
+
+// same reports whether a quote saved as after, with r's lines and taxes,
+// would be as it is (before, with beforeLines and beforeTaxes), which is then
+// left alone. The taxes are compared as well as the totals: a customer who
+// moved to a town with the same rate pays it to another place.
+func same(before models.Quote, beforeLines []models.QuoteLine, beforeTaxes []models.QuoteTax, after models.Quote,
+	r ready,
+) bool {
+	if before.CustomerID != after.CustomerID || before.Title != after.Title || before.IssuedOn != after.IssuedOn ||
+		before.ValidUntil != after.ValidUntil || before.Currency != after.Currency ||
+		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note ||
+		before.PreparedByID != after.PreparedByID || before.Subtotal != after.Subtotal ||
+		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal {
+		return false
+	}
+	return slices.EqualFunc(beforeLines, linesOf(before, r), sameLine) &&
+		slices.EqualFunc(beforeTaxes, taxesOf(before, r), func(b, a models.QuoteTax) bool {
+			b.ID = 0
+			return b == a
+		})
+}
+
+// sameLine reports whether line b, as it is kept, is line a, as it would be
+// kept, by what they say rather than where they are: their IDs aside, and
+// their products by ID rather than by pointer.
+func sameLine(b, a models.QuoteLine) bool {
+	bp, ap := b.ProductID, a.ProductID
+	b.ID, b.ProductID, a.ProductID = 0, nil, nil
+	return b == a && idOf(bp) == idOf(ap)
+}
+
+// idOf is the ID p points to; 0, which no row has, for none.
+func idOf(p *uint64) uint64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}

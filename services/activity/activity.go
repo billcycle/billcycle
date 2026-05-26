@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -50,6 +51,8 @@ const (
 	// AreaSettings is everything under Settings, the team and taxes
 	// included.
 	AreaSettings = "settings"
+	// AreaQuotes is the quotes, from the draft on.
+	AreaQuotes = "quotes"
 	// AreaInvoices is the invoices, from the draft to the sent invoice and
 	// its links.
 	AreaInvoices = "invoices"
@@ -81,7 +84,7 @@ const (
 
 // areas are the areas in the order the page offers them.
 var areas = []string{
-	AreaSignIns, AreaSettings, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCreditNotes,
+	AreaSignIns, AreaSettings, AreaQuotes, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCreditNotes,
 	AreaCustomers, AreaPortal, AreaProducts,
 }
 
@@ -202,6 +205,10 @@ var actions = map[string]string{
 	// The morning's runs, one entry a pass: each invoice a run made is an
 	// entry of its own among the invoices.
 	subscriptions.ActionRan: AreaSubscriptions,
+
+	quotes.ActionDraftMade:    AreaQuotes,
+	quotes.ActionDraftChanged: AreaQuotes,
+	quotes.ActionDraftDeleted: AreaQuotes,
 
 	creditnotes.ActionIssued:   AreaCreditNotes,
 	creditnotes.ActionSent:     AreaCreditNotes,
