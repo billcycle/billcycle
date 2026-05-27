@@ -195,9 +195,10 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "customers.title", name: "admin-customers" }],
         },
       },
-      // Quotes: the list, and the editor, which writes a new one at quotes/new and changes a draft at
-      // quotes/{number}/edit, a quote having its number from its first save. Reading the list is for everybody who sees
-      // the customers; writing, for the roles that write invoices.
+      // Quotes: the list; the editor, which writes a new one at quotes/new and changes a draft, or one waiting on its
+      // customer as it is sent again, at quotes/{number}/edit, a quote having its number from its first save; and a
+      // quote sent, on its own page at quotes/{number}. Reading is for everybody who sees the customers; writing, for
+      // the roles that write invoices.
       {
         path: "quotes",
         name: "admin-quotes",
@@ -211,6 +212,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: {
           title: "quotes.new",
           permission: "documents.write",
+          crumbs: [{ title: "quotes.title", name: "admin-quotes" }],
+        },
+      },
+      {
+        path: "quotes/:number",
+        name: "admin-quote",
+        component: () => import("@/features/quotes/QuoteView.vue"),
+        meta: {
+          title: "quotes.title",
+          permission: "customers.read",
           crumbs: [{ title: "quotes.title", name: "admin-quotes" }],
         },
       },

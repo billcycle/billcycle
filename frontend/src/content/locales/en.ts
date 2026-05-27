@@ -2493,6 +2493,7 @@ export const en = {
     preview: "Preview",
     saveDraft: "Save draft",
     saved: "Draft saved.",
+    send: "Send",
     // More, on a draft: its PDF, a new quote filled in from it, and deleting it, which leaves its number unused.
     more: "More",
     pdf: "PDF",
@@ -2549,6 +2550,67 @@ export const en = {
       thenMonthly: "Then every month",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
+    },
+    // A quote sent, on its own page. Under the number, the customer and what it is for, as a draft's head says them,
+    // or the customer alone.
+    view: {
+      subUntitled: "{customer}",
+      remind: "Send a reminder",
+      // After Send a reminder: "Sent a reminder to office@harborpine.example."
+      reminded: "Sent a reminder to {to}.",
+      viewAs: "View as customer",
+      // Over a quote that ran out: "Ran out on December 3, 2026 without an answer. …"
+      ranOut: "Ran out on {date}",
+      expiredAlert:
+        "{ranOut} without an answer. It cannot be approved now; extend it to send it again with a new date.",
+      extend: "Extend and resend",
+      onceTotal: "One-time total",
+      // Under the one-time total: "then $390.00 a month", or that it bills nothing monthly.
+      thenMonthly: "then {amount} a month",
+      nothingMonthly: "Nothing monthly",
+      editResend: "Edit and resend",
+      // "Valid until Dec 30, in 3 weeks."
+      validLine: "Valid until {date}, {when}.",
+      theLink: "The customer’s link",
+      copyLink: "Copy link",
+      copied: "Copied",
+      linkAbout: "Opens this quote only, without signing in. Safe to forward.",
+      stands: "Where it stands",
+    },
+    // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
+    // "Sent to office@harborpine.example and 2 others by Alex Rivera".
+    stands: {
+      written: "Written by {who}",
+      sent: "Sent to {to} by {who}",
+      sentAgain: "Sent again to {to} by {who}",
+      // Extend and resend: "Extended to Jan 14 and sent to cody@redtail.example by Alex Rivera".
+      extended: "Extended to {date} and sent to {to} by {who}",
+      toMany: "{first} and {n} other | {first} and {n} others",
+      // The latest send, while nobody has opened it since: "Sent to cody@redtail.example by Alex Rivera; not viewed
+      // yet".
+      notViewed: "{line}; not viewed yet",
+      viewed: "Viewed by {who}",
+      // A reminder, by how long the quote had left: "Reminder sent: a week left", as the morning's is; one sent from
+      // the quote's page names who sent it.
+      reminded: "Reminder sent: {left}",
+      remindedBy: "Reminder sent by {who}: {left}",
+      week: "a week left",
+      left: "its last day | a day left | {n} days left",
+      ranOut: "Ran out, never approved",
+    },
+    // The send window, which names the quote: "Send QUO-2026-0093". Extend and resend opens it with a new last day.
+    sending: {
+      title: "Send {number}",
+      extendTitle: "Extend and resend {number}",
+      to: "To",
+      subject: "Subject",
+      message: "Message",
+      attach: "Attach the PDF",
+      note: "The email’s Review quote button opens this quote only.",
+      cancel: "Cancel",
+      send: "Send quote",
+      // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."
+      sent: "Sent {number} to {to}.",
     },
   },
 

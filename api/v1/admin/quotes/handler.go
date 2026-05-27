@@ -127,8 +127,10 @@ type lineResponse struct {
 // and its taxes as they were worked out when it was saved, and its totals.
 // Status is where it stands, as the tabs name it.
 type quoteResponse struct {
-	Number     string           `json:"number"`
-	Status     string           `json:"status"`
+	Number string `json:"number"`
+	Status string `json:"status"`
+	// Today is the business's day, which Status was worked out on.
+	Today      string           `json:"today"`
 	Customer   customerResponse `json:"customer"`
 	SendTo     []string         `json:"send_to"`
 	Title      string           `json:"title"`
@@ -215,8 +217,9 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		})
 	}
 	return quoteResponse{
-		Number: q.Number, Status: q.Standing(today), Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name},
-		SendTo: q.SendTo, Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil, Currency: q.Currency,
+		Number: q.Number, Status: q.Standing(today), Today: today,
+		Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name},
+		SendTo:   q.SendTo, Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil, Currency: q.Currency,
 		Note: q.Note, PreparedBy: personResponse{ID: o.Preparer.ID, Name: o.Preparer.Name}, Lines: lines, Taxes: ts,
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,

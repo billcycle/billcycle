@@ -29,6 +29,7 @@ import (
 // quotePageBody is a quote as its page in admin has it once sent.
 type quotePageBody struct {
 	quoteBody
+	Today      string     `json:"today"`
 	Version    int        `json:"version"`
 	SentAt     *time.Time `json:"sent_at"`
 	SentBy     string     `json:"sent_by"`
@@ -162,7 +163,8 @@ func TestSendingAQuoteThroughTheAPI(t *testing.T) {
 	}})
 	expect(t, rec, http.StatusOK, "")
 	sent := decode[quotePageBody](t, rec)
-	if sent.Status != "pending" || sent.Version != 1 || sent.SentBy != "Sam Ortiz" || sent.SentOn != today ||
+	if sent.Status != "pending" || sent.Today != today || sent.Version != 1 || sent.SentBy != "Sam Ortiz" ||
+		sent.SentOn != today ||
 		sent.SentAs == nil || sent.SentAs.Customer.Name != "Kestrel Law" ||
 		!strings.HasPrefix(sent.Link, "http://localhost:8080/q/") || sent.ViewedAt != nil ||
 		!slices.Equal(sent.stood(), []string{"quotes.sent by Sam Ortiz", "quotes.draft_made by Sam Ortiz"}) {

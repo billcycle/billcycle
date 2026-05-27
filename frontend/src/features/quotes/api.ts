@@ -2,7 +2,7 @@
 // The calls Quotes makes, with what they answer (api/v1/admin/quotes).
 
 import { apiURL, call } from "@/api/http";
-import type { Business, CustomerRef, Line, NoTax, Tax } from "@/features/invoices/api";
+import type { Business, CustomerRef, HistoryEntry, Line, NoTax, SentAs, Tax } from "@/features/invoices/api";
 import type { TaxBy } from "@/features/taxes/api";
 
 // Standing is where a quote stands, as the tabs name it: a draft until it is sent; pending while it waits on its
@@ -22,6 +22,10 @@ export interface Listed {
   currency: string;
   total: number;
   monthly_total: number;
+  // The day it was last sent, where the business is, "" for a draft; and when the customer first opened it since, null
+  // until they do.
+  sent_on: string;
+  viewed_at: string | null;
 }
 
 // Counts are how many quotes each tab lists with the same search, customer and period, and how many are dated this
@@ -127,10 +131,18 @@ export interface Person {
   name: string;
 }
 
-// Quote is a quote as kept (quoteResponse), with its lines and what they came to when it was last saved.
+// Quote is a quote as kept (quoteResponse), with its lines and what they came to when it was last saved. status is where
+// it stands on today, the business's day.
+//
+// Once sent: version is how many times it was, 0 for a draft; sent_at, sent_by and sent_on are when it was last sent,
+// by whom and on what day where the business is; sent_as is what it said then of who it is from and to, which the sheet
+// prints, null for a draft; viewed_at and viewed_by are when the customer first opened it since, and who, and
+// reminded_at when they were last reminded of it since, each null until then. Its page alone has link, the address
+// staff copy to open it as the customer does, "" while none does, and stands, Where it stands, the latest first.
 export interface Quote {
   number: string;
   status: Standing;
+  today: string;
   customer: CustomerRef;
   send_to: string[];
   title: string;
@@ -148,6 +160,39 @@ export interface Quote {
   created_by: string;
   created_at: string;
   updated_at: string;
+  version: number;
+  sent_at: string | null;
+  sent_by: string;
+  sent_on: string;
+  sent_as: SentAs | null;
+  viewed_at: string | null;
+  viewed_by: string;
+  reminded_at: string | null;
+  link: string;
+  stands: HistoryEntry[];
+}
+
+// QuoteEmail is the email a quote would be sent with now, as the send window opens it (outgoingResponse): whom it goes
+// to, its subject and message as the customer's template writes them, whether it carries the PDF, as Settings ›
+// Invoices & quotes says, and the last day Extend and resend offers: today and as many days after as a quote is good
+// for.
+export interface QuoteEmail {
+  to: string[];
+  subject: string;
+  message: string;
+  attach_pdf: boolean;
+  valid_until: string;
+}
+
+// Sending is the send window as it is sent (emailRequest): the email; for Extend and resend, the new last day; and
+// from the editor, the quote as it has it, kept as it is sent.
+export interface Sending {
+  to: string[];
+  subject: string;
+  message: string;
+  attach_pdf: boolean;
+  valid_until?: string;
+  quote?: QuoteForm;
 }
 
 // Choices are what the editor offers (choicesResponse): the business's today; how many days a new quote is good for;
@@ -206,4 +251,21 @@ export function deleteQuote(number: string): Promise<void> {
 // quotePDF is the address of a quote's PDF, which the browser opens in its own viewer.
 export function quotePDF(number: string): string {
   return apiURL(`${quotePath(number)}/pdf`);
+}
+
+// getOutgoing is the email the quote numbered number would be sent with now, naming title, what the editor says it is
+// for, when it is given.
+export function getOutgoing(number: string, title?: string): Promise<QuoteEmail> {
+  const qs = title === undefined ? "" : `?${new URLSearchParams({ title }).toString()}`;
+  return call<QuoteEmail>("GET", `${quotePath(number)}/outgoing${qs}`);
+}
+
+// sendQuote sends it, and answers with its page.
+export function sendQuote(number: string, email: Sending): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/send`, email);
+}
+
+// remindQuote reminds its customer of it now, and answers with its page.
+export function remindQuote(number: string): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/reminders`);
 }
