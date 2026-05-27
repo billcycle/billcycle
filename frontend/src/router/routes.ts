@@ -30,6 +30,18 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-invoices/PortalInvoiceView.vue"),
       },
       {
+        path: "quotes",
+        name: "portal-quotes",
+        component: () => import("@/features/portal-quotes/PortalQuotesView.vue"),
+        meta: { title: "portalQuotes.title" },
+      },
+      // A quote's page titles itself with its number, once it has it.
+      {
+        path: "quotes/:number",
+        name: "portal-quote",
+        component: () => import("@/features/portal-quotes/PortalQuoteView.vue"),
+      },
+      {
         path: "pay",
         name: "portal-pay",
         component: () => import("@/features/portal-pay/PortalPayView.vue"),

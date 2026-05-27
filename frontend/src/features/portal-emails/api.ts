@@ -20,19 +20,20 @@ export interface Sending {
 }
 
 // PortalEmails is the page (emailsResponse): the contact's address; whether invoices go to it, and whether it is the
-// only address they go to, which keeps them coming; whether the customer gets reminders; and the last emails sent, the
-// newest first.
+// only address they go to, which keeps them coming; whether new quotes go to it; whether the customer gets reminders;
+// and the last emails sent, the newest first.
 export interface PortalEmails {
   email: string;
   invoices: boolean;
   only: boolean;
+  quotes: boolean;
   reminders: boolean;
   sent: Sending[];
 }
 
 // PortalMessage is an email as it landed (messageResponse): who it was from and to, its subject and when, what it said
-// written again, whether a link in it was left out of what was kept (hidden), and the invoice it carried while the
-// portal shows that invoice.
+// written again, whether a link in it was left out of what was kept (hidden), the invoice it carried while the portal
+// shows that invoice, and the quote it carried.
 export interface PortalMessage {
   id: number;
   template: string;
@@ -46,6 +47,7 @@ export interface PortalMessage {
   hidden: boolean;
   html: string;
   invoice: { number: string } | null;
+  quote: { number: string } | null;
 }
 
 export function getEmails(signal?: AbortSignal): Promise<PortalEmails> {
@@ -54,6 +56,10 @@ export function getEmails(signal?: AbortSignal): Promise<PortalEmails> {
 
 export function chooseInvoices(on: boolean): Promise<PortalEmails> {
   return call<PortalEmails>("PUT", "/portal/emails/invoices", { on });
+}
+
+export function chooseQuotes(on: boolean): Promise<PortalEmails> {
+  return call<PortalEmails>("PUT", "/portal/emails/quotes", { on });
 }
 
 export function chooseReminders(on: boolean): Promise<PortalEmails> {

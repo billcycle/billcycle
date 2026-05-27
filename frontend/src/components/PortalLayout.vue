@@ -11,6 +11,7 @@ import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { leaveFor } from "@/utils/leave";
 
@@ -20,9 +21,10 @@ import { leaveFor } from "@/utils/leave";
 // page.
 //
 // The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
-// page is in, Subscriptions, which a subscription's own page is in, and Payments; then under a rule the account's own,
-// Payment methods, Company details, Signing in and Emails, which the account menu has too, between who is signed in and
-// Sign out, as the drawing's open menu has them.
+// page is in, Quotes with how many wait for the customer, which a quote's own page is in, Subscriptions, which a
+// subscription's own page is in, and Payments; then under a rule the account's own, Payment methods, Company details,
+// Signing in and Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's open
+// menu has them.
 // The foot's Language waits for a second language to choose.
 //
 // Staff viewing the portal as the contact sees it (View as customer, in admin) see the drawing's amber strip over the
@@ -31,22 +33,25 @@ import { leaveFor } from "@/utils/leave";
 // while they look, as the server refuses the change.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
+const quotes = usePortalQuotesStore();
 const business = useBusinessStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 
-// Where the customer stands, and autopay, which the card shows beside every page, are asked once for the frame; the
-// business's facts are for the foot.
+// Where the customer stands, and autopay, which the card shows beside every page, are asked once for the frame, as is
+// how many quotes wait, which the nav counts; the business's facts are for the foot.
 onMounted(() => {
   void account.load();
   void account.loadAutopay();
+  void quotes.load();
   void business.load();
 });
 
 // How many invoices there are to pay, beside Invoices, while there are any.
 const toPay = computed(() => account.overview?.open.length ?? 0);
 const onInvoices = computed(() => ["portal-invoices", "portal-invoice", "portal-pay"].includes(String(route.name)));
+const onQuotes = computed(() => ["portal-quotes", "portal-quote"].includes(String(route.name)));
 const onSubscriptions = computed(() => ["portal-subscriptions", "portal-subscription"].includes(String(route.name)));
 
 // Who the bar names: the contact, or their address when the customer names no contact.
@@ -65,6 +70,7 @@ watch(
   (me, before) => {
     if (!me) {
       account.forget();
+      quotes.forget();
       if (before?.viewing) {
         leaveFor(before.viewing.back);
         return;
@@ -182,6 +188,13 @@ function signOut(): void {
             <span v-if="toPay > 0" class="badge rounded-pill text-bg-primary"
               ><span aria-hidden="true">{{ toPay }}</span
               ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
+            >
+          </RouterLink>
+          <RouterLink :to="{ name: 'portal-quotes' }" :aria-current="onQuotes ? 'page' : undefined">
+            <i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>{{ t("portal.quotes") }}</span>
+            <span v-if="quotes.count > 0" class="badge rounded-pill text-bg-primary"
+              ><span aria-hidden="true">{{ quotes.count }}</span
+              ><span class="visually-hidden">{{ t("portal.quotesWaiting", { n: quotes.count }) }}</span></span
             >
           </RouterLink>
           <RouterLink :to="{ name: 'portal-subscriptions' }" :aria-current="onSubscriptions ? 'page' : undefined">

@@ -9,6 +9,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
 import { getEmail } from "@/features/portal-emails/api";
 import { invoicePDFShown } from "@/features/portal-invoices/api";
+import { quotePDFShown } from "@/features/portal-quotes/api";
 import { mailDate } from "@/utils/dates";
 
 // An email sent to the customer, as it landed, opened from Emails: as the drawing's doc-emails draws an email, outside
@@ -16,9 +17,9 @@ import { mailDate } from "@/utils/dates";
 // message in a frame of its own (MailFrame), written again by the server from what was kept of it.
 //
 // What opened anything (an invoice's link, a sign-in link) was never kept, so its button leads nowhere here, and the
-// head says the button works from the email itself, with the invoice the email carried, for whoever came for it. An
-// email that carried its invoice's PDF ends with the file, which opens the PDF in the browser's viewer. A void invoice is no longer in
-// the portal, so its email leads to neither.
+// head says the button works from the email itself, with the invoice or quote the email carried, for whoever came for
+// it. An email that carried its invoice's or quote's PDF ends with the file, which opens the PDF in the browser's
+// viewer. A void invoice is no longer in the portal, so its email leads to neither.
 const { t } = useI18n();
 const route = useRoute();
 
@@ -28,6 +29,12 @@ onMounted(() => void message.load());
 usePageTitle(() => m.value?.subject ?? "");
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
+
+// The PDF the email carried, if it carried one: its invoice's or its quote's.
+const attachment = computed(() => {
+  const v = m.value;
+  return v?.invoice ? invoicePDFShown(v.invoice.number) : v?.quote ? quotePDFShown(v.quote.number) : undefined;
+});
 </script>
 
 <template>
@@ -51,14 +58,13 @@ const address = (name: string, email: string): string => (name ? `${name} <${ema
               <RouterLink v-if="m.invoice" :to="{ name: 'portal-invoice', params: { number: m.invoice.number } }">{{
                 t("portalEmails.message.openInvoice", { number: m.invoice.number })
               }}</RouterLink>
+              <RouterLink v-else-if="m.quote" :to="{ name: 'portal-quote', params: { number: m.quote.number } }">{{
+                t("portalEmails.message.openQuote", { number: m.quote.number })
+              }}</RouterLink>
             </dd>
           </template>
         </dl>
-        <MailFrame
-          :html="m.html"
-          :title="m.subject"
-          :attachment="m.invoice ? invoicePDFShown(m.invoice.number) : undefined"
-        />
+        <MailFrame :html="m.html" :title="m.subject" :attachment="attachment" />
       </template>
     </div>
   </main>

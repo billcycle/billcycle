@@ -6,7 +6,13 @@ import { useI18n } from "vue-i18n";
 import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { chooseInvoices, chooseReminders, getEmails, type PortalEmails } from "@/features/portal-emails/api";
+import {
+  chooseInvoices,
+  chooseQuotes,
+  chooseReminders,
+  getEmails,
+  type PortalEmails,
+} from "@/features/portal-emails/api";
 import PortalSentTable from "@/features/portal-emails/components/PortalSentTable.vue";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -14,11 +20,12 @@ import { useToastsStore } from "@/stores/toasts";
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
 // get: a switch for each kind of email there is so far. Invoices come to the contact's address while it is among those
 // Company details sends them to, which this switch adds it to or takes it off; while it is the only one, the switch
-// stays on, as invoices must go somewhere. Reminders are the customer's own, the switch staff have on the customer's
-// form. Sign-in links always go out, so their switch cannot be turned. Under it, the last 10 emails sent to the
+// stays on, as invoices must go somewhere. A new quote comes to it while the Quotes switch is on, whatever the Invoices
+// switch says. Reminders are the customer's own, the switch staff have on the customer's form. Sign-in links always go
+// out, so their switch cannot be turned. Under it, the last 10 emails sent to the
 // company, each opening as it landed.
 //
-// The drawing's other kinds (receipts, quotes, autopay notices and support codes) join with what sends them, and its
+// The drawing's other kinds (receipts, autopay notices and support codes) join with what sends them, and its
 // Everyone else card with the People page; the card it stands beside keeps its width, as drawn.
 //
 // Each switch answers with the page as it then stands. One that fails is said in a notice, the switch is put back,
@@ -56,6 +63,13 @@ const kinds = computed((): Kind[] => {
       sub: p.only ? `${invoices} ${t("portalEmails.invoicesOnly")}` : invoices,
       on: p.invoices,
       turn: p.only ? undefined : chooseInvoices,
+    },
+    {
+      key: "quotes",
+      title: t("portalEmails.quotes"),
+      sub: t("portalEmails.quotesSub"),
+      on: p.quotes,
+      turn: chooseQuotes,
     },
     {
       key: "reminders",

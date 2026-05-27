@@ -445,6 +445,7 @@ export const en = {
     nav: "Your account",
     overview: "Overview",
     invoices: "Invoices",
+    quotes: "Quotes",
     subscriptions: "Subscriptions",
     payments: "Payments",
     methods: "Payment methods",
@@ -453,6 +454,8 @@ export const en = {
     emails: "Emails",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
     toPay: "{n} to pay",
+    // Beside Quotes, as a screen reader hears how many wait for the customer: "1 waiting".
+    quotesWaiting: "{n} waiting",
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
@@ -590,6 +593,27 @@ export const en = {
     paidNone: "No invoices paid yet.",
     paidNoneThisYear: "No invoices paid this year.",
     paidNoneIn: "No invoices paid in {year}.",
+  },
+  portalQuotes: {
+    title: "Quotes",
+    // Under the head: "The quotes Fjord Works sends you."
+    sub: "The quotes {business} sends you.",
+    waiting: "Waiting for you",
+    noneWaiting: "No quotes waiting for you.",
+    // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
+    about: "{number} · sent {sent} · valid until {until}, {when}",
+    once: "One-time",
+    monthly: "Then every month",
+    // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
+    review: "Review",
+    pdf: "PDF",
+    earlier: "Earlier quotes",
+    earlierSub: "Kept here with their PDFs, whatever was decided.",
+    quote: "Quote",
+    sent: "Sent",
+    status: "Status",
+    // Under what an earlier quote was for: "then $150.00 a month".
+    thenMonthly: "then {amount} a month",
   },
   // The development stand-in's card field, drawn as Stripe's is.
   devCard: {
@@ -1321,6 +1345,29 @@ export const en = {
     alsoDueUntitled: "Due {day}",
   },
   // The customer's company as invoices print it, the addresses invoices go to, and what they are written to and billed in.
+  portalQuote: {
+    // The tab's title: "Quote QUO-2026-0090".
+    title: "Quote {number}",
+    back: "Quotes",
+    // "Second office: network, phones and website · sent Nov 30, 2026"
+    sub: "{title} · sent {day}",
+    subUntitled: "Sent {day}",
+    onceTotal: "One-time total",
+    thenMonthly: "then {amount} a month",
+    nothingMonthly: "Nothing monthly",
+    validUntil: "Valid until",
+    // "Dec 30 · in 3 weeks"
+    validOn: "{date} · {when}",
+    pdf: "Download PDF",
+    // A quote that ran out, as its link says it: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new
+    // quote, an email to the business with the quote's number in its subject.
+    expired: "Expired",
+    ranOut: "It was valid until {date}, {when}.",
+    ranOutWhy:
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+    ask: "Ask for a new quote",
+    askSubject: "A new quote in place of {number}",
+  },
   portalAccount: {
     title: "Company details",
     sub: "The name and address on your invoices, and where they are sent.",
@@ -1448,6 +1495,8 @@ export const en = {
     invoicesSub: "Each new invoice, with a link to view it.",
     // After invoicesSub while theirs is the only address invoices go to, which keeps the switch on.
     invoicesOnly: "Always sent while no other address gets them.",
+    quotes: "Quotes",
+    quotesSub: "Each new quote, with a link to review it.",
     reminders: "Reminders",
     remindersSub: "A few days before an invoice is due, and when it is overdue.",
     signIn: "Sign-in links",
@@ -1479,6 +1528,7 @@ export const en = {
       link: "Link",
       notKept: "Its button works from the email itself, not here.",
       openInvoice: "Open {number}",
+      openQuote: "Open {number}",
     },
   },
   firstPassword: {

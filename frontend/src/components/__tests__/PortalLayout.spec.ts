@@ -10,6 +10,7 @@ import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalLayout from "@/components/PortalLayout.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { leaveFor } from "@/utils/leave";
 
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 6, 9, 2));
   answer(fetchMock, {
     "GET /portal/overview": owing,
+    "GET /portal/quotes/waiting": { count: 1 },
     "GET /business": business,
     "DELETE /portal/sessions/current": () => new Response(null, { status: 204 }),
   });
@@ -54,6 +56,8 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "", name: "portal-home", component: Page },
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
+          { path: "quotes", name: "portal-quotes", component: Page },
+          { path: "quotes/:number", name: "portal-quote", component: Page },
           { path: "subscriptions", name: "portal-subscriptions", component: Page },
           { path: "subscriptions/:id", name: "portal-subscription", component: Page },
           { path: "payments", name: "portal-payments", component: Page },
@@ -107,9 +111,27 @@ describe("the portal's frame", () => {
     expect(invoices!.attributes("aria-current")).toBe("page");
   });
 
-  it("has Subscriptions after Invoices, the place a subscription's page is in", async () => {
+  it("has Quotes after Invoices, counting the quotes waiting, the place a quote's page is in", async () => {
     const router = await open("/");
-    const subscriptions = wrapper!.findAll('nav[aria-label="Your account"] a')[2]!;
+    const quotes = wrapper!.findAll('nav[aria-label="Your account"] a')[2]!;
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/quotes/waiting")).toHaveLength(1);
+    expect(quotes.attributes("href")).toBe("/quotes");
+    expect(quotes.find(".bi-file-earmark-text").exists()).toBe(true);
+    expect(quotes.get(".badge [aria-hidden]").text()).toBe("1");
+    expect(quotes.get(".badge .visually-hidden").text()).toBe("1 waiting");
+    expect(quotes.attributes("aria-current")).toBeUndefined();
+    await router.push("/quotes");
+    expect(quotes.attributes("aria-current")).toBe("page");
+    await router.push("/quotes/QUO-2026-0090");
+    expect(quotes.attributes("aria-current")).toBe("page");
+    usePortalQuotesStore().count = 0;
+    await flushPromises();
+    expect(quotes.find(".badge").exists()).toBe(false);
+  });
+
+  it("has Subscriptions after Quotes, the place a subscription's page is in", async () => {
+    const router = await open("/");
+    const subscriptions = wrapper!.findAll('nav[aria-label="Your account"] a')[3]!;
     expect(subscriptions.text()).toBe("Subscriptions");
     expect(subscriptions.attributes("href")).toBe("/subscriptions");
     expect(subscriptions.find(".bi-arrow-repeat").exists()).toBe(true);
@@ -124,7 +146,7 @@ describe("the portal's frame", () => {
 
   it("has Payments after Subscriptions, which marks itself while open", async () => {
     const router = await open("/");
-    const payments = wrapper!.findAll('nav[aria-label="Your account"] a')[3]!;
+    const payments = wrapper!.findAll('nav[aria-label="Your account"] a')[4]!;
     expect(payments.text()).toBe("Payments");
     expect(payments.attributes("href")).toBe("/payments");
     expect(payments.find(".bi-clock-history").exists()).toBe(true);
@@ -139,6 +161,7 @@ describe("the portal's frame", () => {
     expect(nav.findAll("a, hr").map((e) => (e.element.tagName === "HR" ? "—" : e.text()))).toEqual([
       "Overview",
       "Invoices22 to pay",
+      "Quotes11 waiting",
       "Subscriptions",
       "Payments",
       "—",
@@ -147,7 +170,7 @@ describe("the portal's frame", () => {
       "Signing in",
       "Emails",
     ]);
-    const [methods, account, security, emails] = nav.findAll("a").slice(4);
+    const [methods, account, security, emails] = nav.findAll("a").slice(5);
     expect(methods!.attributes("href")).toBe("/payment-methods");
     expect(methods!.find(".bi-credit-card").exists()).toBe(true);
     expect(account!.attributes("href")).toBe("/account");
@@ -211,6 +234,7 @@ describe("the portal's frame", () => {
     expect(asked(fetchMock)).toContain("DELETE /portal/sessions/current");
     expect(router.currentRoute.value.fullPath).toBe("/sign-in");
     expect(usePortalAccountStore().overview).toBeNull();
+    expect(usePortalQuotesStore().count).toBe(0);
   });
 
   it("signs out even when the server cannot be told", async () => {
