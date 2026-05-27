@@ -601,6 +601,34 @@ describe("what happened with a customer", () => {
     expect(items[0]!.find(".text-nowrap").text()).toBe("QUO-2026-0094");
   });
 
+  it("says a quote sent, viewed and reminded of, as drawn, sent in blue", () => {
+    const dana = { actor_kind: "customer" as const, actor_name: "Dana Whitlock" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(6, "quotes.link_renewed", { ...dana, details: { number: "QUO-2026-0090" } }),
+          entry(5, "quotes.reminded", { details: { number: "QUO-2026-0090" } }),
+          entry(4, "quotes.extended", { details: { number: "QUO-2026-0090" } }),
+          entry(3, "quotes.sent_again", { details: { number: "QUO-2026-0090" } }),
+          entry(2, "quotes.viewed", { ...dana, details: { number: "QUO-2026-0090" } }),
+          entry(1, "quotes.sent", { details: { number: "QUO-2026-0090" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Dana Whitlock asked for a fresh link to quote QUO-2026-0090",
+      "Sam Ortiz sent a reminder for quote QUO-2026-0090",
+      "Sam Ortiz extended quote QUO-2026-0090 and sent it again",
+      "Sam Ortiz sent quote QUO-2026-0090 again",
+      "Dana Whitlock viewed quote QUO-2026-0090",
+      "Sam Ortiz sent quote QUO-2026-0090",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "accent", "accent", "", "accent"]);
+  });
+
   it("says an invoice sent by its number, sent in blue and voided in red, and the customer by name, plainly", () => {
     const customer = { actor_kind: "customer" as const, actor_name: "Dana Whitfield" };
     const wrapper = mount(CustomerActivity, {

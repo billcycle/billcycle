@@ -157,14 +157,16 @@ const invoiceRow = (inv: InvoiceHit, id: string, wasOpened = false): Row => ({
 });
 
 // A draft quote opens in the editor, for a role that may write one, as the list opens it; a quote sent opens its own
-// page once that page is built, and until then is there to be seen.
+// page.
 const quoteRow = (qt: QuoteHit, id: string, wasOpened = false): Row => ({
   kind: "quote",
   id,
   to:
-    qt.status === "draft" && session.can("documents.write")
-      ? { name: "admin-quote-edit", params: { number: qt.number } }
-      : null,
+    qt.status !== "draft"
+      ? { name: "admin-quote", params: { number: qt.number } }
+      : session.can("documents.write")
+        ? { name: "admin-quote-edit", params: { number: qt.number } }
+        : null,
   quote: qt,
   opened: wasOpened,
 });

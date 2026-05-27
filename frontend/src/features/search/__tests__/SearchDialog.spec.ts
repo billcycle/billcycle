@@ -269,6 +269,7 @@ const routes = [
   "/payments/tries/:invoice/:attempt",
   "/quotes",
   "/quotes/new",
+  "/quotes/:number",
   "/quotes/:number/edit",
   "/subscriptions",
   "/subscriptions/:id",
@@ -289,6 +290,7 @@ const names: Record<string, string> = {
   "/payments/tries/:invoice/:attempt": "admin-payment-try",
   "/quotes": "admin-quotes",
   "/quotes/new": "admin-quote-new",
+  "/quotes/:number": "admin-quote",
   "/quotes/:number/edit": "admin-quote-edit",
   "/subscriptions": "admin-subscriptions",
   "/subscriptions/:id": "admin-subscription",
@@ -820,9 +822,8 @@ describe("searching", () => {
       "Pending",
     ]);
     expect(row(0).find(".bc-org .bi-file-earmark-text").exists()).toBe(true);
-    // A quote sent has no page of its own yet, and is there to be seen.
-    expect(row(0).attributes("href")).toBeUndefined();
-    expect(row(0).attributes("aria-disabled")).toBe("true");
+    // A quote sent opens its own page.
+    expect(row(0).attributes("href")).toBe("/quotes/QUO-2026-0090");
     expect([main(1), row(1).attributes("href")]).toEqual([
       "QUO-2026-0093 · Online store, wholesale portal",
       "/quotes/QUO-2026-0093/edit",

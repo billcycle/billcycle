@@ -52,7 +52,7 @@ import { money } from "@/utils/money";
 // A quote takes its number when it is first saved, in that save's year, so a new one's head says the number it will
 // take, and the field shows it, read-only, as it does a draft's own.
 //
-// Customer and dates: choosing a customer fills Send to with where their invoices go, and their address sets the tax;
+// Customer and dates: choosing a customer fills Send to with where their quotes go, and their address sets the tax;
 // a new quote is dated today and valid for as many days as Settings › Invoices & quotes says, Valid until following the
 // quote date until it is typed; Prepared by is whoever writes it, or anybody who writes quotes, and is for staff alone.
 // A new quote can start from a customer (?customer=) or from another quote (?from=), as Copy into a new quote makes it:
@@ -228,7 +228,8 @@ async function readCustomer(slug: string): Promise<Customer | null> {
   }
 }
 
-// choose is a customer chosen: the quote goes where their invoices go.
+// choose is a customer chosen: the quote goes where their invoices go, with their contact while the contact takes
+// quotes by email, as the portal's Quotes switch says.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -239,7 +240,7 @@ async function choose(slug: string): Promise<void> {
   }
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.sendTo = [...c.send_to];
+    form.sendTo = [...c.quotes_to];
   }
 }
 

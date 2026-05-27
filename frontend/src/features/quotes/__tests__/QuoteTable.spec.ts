@@ -30,6 +30,7 @@ async function open(quotes: Listed[], withCustomer = true, today = "2026-12-08",
     history: createMemoryHistory(),
     routes: [
       { path: "/", name: "admin-quotes", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
     ],
   });
@@ -86,6 +87,19 @@ describe("QuoteTable", () => {
     expect(cell(0, 3).find(".bc-cell-sub").exists()).toBe(false);
   });
 
+  it("says the day a quote was last sent, and under one waiting whether its customer viewed it since", async () => {
+    await open([{ ...harbor, sent_on: "2026-12-02" }, { ...harbor, number: "QUO-2026-0089", viewed_at: null }, maple]);
+    expect(cell(0, 2).text()).toBe("Dec 2");
+    expect(cell(0, 6).get(".bc-cell-sub").text()).toBe("Viewed Dec 1");
+    expect(cell(0, 6).get(".bc-cell-sub").classes()).toEqual(["bc-cell-sub", "text-nowrap", "d-none", "d-md-block"]);
+    expect(cell(0, 0).get(".bc-cell-sub .d-md-none").text()).toBe("Harbor & Pine Dental · viewed Dec 1");
+    expect(cell(1, 6).get(".bc-cell-sub").text()).toBe("Not viewed yet");
+    expect(cell(1, 0).get(".bc-cell-sub .d-md-none").text()).toBe("Harbor & Pine Dental · not viewed yet");
+    // A quote answered says neither.
+    expect(cell(2, 6).find(".bc-cell-sub").exists()).toBe(false);
+    expect(cell(2, 0).get(".bc-cell-sub .d-md-none").text()).toBe("Maple Street Yoga");
+  });
+
   it("badges quotes answered or run out, and dashes a monthly amount of nothing", async () => {
     await open([maple, hilltop, { ...harbor, status: "expired", valid_until: "2026-12-01" }]);
     expect(cell(0, 6).get(".bc-badge").attributes("data-status")).toBe("approved");
@@ -110,19 +124,18 @@ describe("QuoteTable", () => {
     expect(cell(0, 2).text()).toBe("Dec 30");
   });
 
-  it("opens a draft in the editor for a role that writes quotes, from its row or its number", async () => {
+  it("opens a draft in the editor for a role that writes quotes, and a quote sent its page, from its row or number", async () => {
     await open([northwind, harbor]);
     expect(cell(0, 0).get("a").attributes("href")).toBe("/quotes/QUO-2026-0093/edit");
     expect(wrapper!.get("table").classes()).toContain("bc-rows-open");
     await row(0).trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/quotes/QUO-2026-0093/edit");
-    // A quote sent has no page of its own yet.
-    expect(cell(1, 0).find("a").exists()).toBe(false);
+    expect(cell(1, 0).get("a").attributes("href")).toBe("/quotes/QUO-2026-0090");
     await router.push("/");
     await row(1).trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/");
+    expect(router.currentRoute.value.path).toBe("/quotes/QUO-2026-0090");
   });
 
   it("leaves a click on the number to the link, and opens nothing for a role that may not write quotes", async () => {

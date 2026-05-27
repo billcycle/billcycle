@@ -75,6 +75,9 @@ const TONES: Record<string, string> = {
   "staff.turned_off": "warn",
   "staff.signed_in": "accent",
   "quotes.draft_deleted": "warn",
+  "quotes.sent": "accent",
+  "quotes.sent_again": "accent",
+  "quotes.extended": "accent",
   "invoices.draft_deleted": "warn",
   "invoices.sent": "accent",
   "invoices.sent_again": "accent",
@@ -376,11 +379,14 @@ export function useEntryWords() {
         }
         break;
       }
-      // What a quote is for, and what it comes to once and every month, or what it came to before the change and
-      // after.
+      // What a quote is for, and what it comes to once and every month, or what it came to before the change, or the
+      // send that changed it, and after.
       case "quotes.draft_made":
       case "quotes.draft_changed":
-      case "quotes.draft_deleted": {
+      case "quotes.draft_deleted":
+      case "quotes.sent":
+      case "quotes.sent_again":
+      case "quotes.extended": {
         if (text(d.title)) {
           parts.push(t("activity.detail.title", { title: text(d.title) }));
         }
@@ -782,10 +788,13 @@ export function useEntryWords() {
     if (e.invoice?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-invoice-draft")) {
       return { name: "admin-invoice-draft", params: { id: String(e.invoice.id) } };
     }
-    // A quote's entry leads to its editor while it is a draft, for the roles that write quotes; a quote sent has no
-    // page of its own yet, so its entry leads to its customer's.
+    // A quote's entry leads to its editor while it is a draft, for the roles that write quotes, and to its page once
+    // it is sent.
     if (e.quote?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-quote-edit")) {
       return { name: "admin-quote-edit", params: { number: e.quote.number } };
+    }
+    if (e.quote && e.quote.status !== "draft" && router.hasRoute("admin-quote")) {
+      return { name: "admin-quote", params: { number: e.quote.number } };
     }
     if (e.subscription && router.hasRoute("admin-subscription")) {
       return { name: "admin-subscription", params: { id: String(e.subscription.id) } };

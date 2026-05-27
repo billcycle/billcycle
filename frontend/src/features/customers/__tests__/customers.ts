@@ -10,6 +10,7 @@ export const harbor: Customer = {
   contact: "Dana Whitfield",
   email: "billing@harborpine.example",
   send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+  quotes_to: ["billing@harborpine.example", "dana@harborpine.example"],
   phone: "(207) 555-0186",
   tax_id: "47-2918360",
   address_line1: "88 Commercial Street",

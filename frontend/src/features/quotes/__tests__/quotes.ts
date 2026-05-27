@@ -30,7 +30,7 @@ export const harbor: Listed = {
   total: 913895,
   monthly_total: 39000,
   sent_on: "2026-11-30",
-  viewed_at: "2026-12-01T15:24:00Z",
+  viewed_at: "2026-12-01T12:00:00Z",
 };
 
 export const maple: Listed = {

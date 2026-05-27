@@ -48,6 +48,7 @@ const kestrel: Customer = {
   contact: "",
   email: "billing@kestrel.example",
   send_to: [],
+  quotes_to: ["billing@kestrel.example"],
   city: "Burlington",
   region: "VT",
   currency: "ZZZ",
@@ -332,11 +333,14 @@ describe("a new quote", () => {
     expect(options("Prepared by")).toEqual(["Sam Ortiz", "Riley Chen"]);
   });
 
-  it("goes where the chosen customer's invoices go, and lets go of them when none is chosen", async () => {
-    await open("/quotes/new");
+  it("goes where the chosen customer's quotes go, and lets go of them when none is chosen", async () => {
+    await open("/quotes/new", {
+      // Dana, their contact, turned quotes off in the portal.
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, quotes_to: ["billing@harborpine.example"] },
+    });
     await field("Customer").setValue("harbor-pine-dental");
     await settle(300);
-    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(chips()).toEqual(["billing@harborpine.example"]);
     expect(field("Send to").attributes("placeholder")).toBe("Add a recipient");
     expect(sent(fetchMock, WORK)).toMatchObject({ customer: "harbor-pine-dental" });
     await field("Customer").setValue("");

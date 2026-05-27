@@ -1862,6 +1862,14 @@ export const en = {
     quotes: "Quotes",
     quotesCount: "{n} quotes | {n} quote | {n} quotes",
     quotesSub: "{approved} approved, {waiting} waiting",
+    // The Overview's quote waiting on them: "QUO-2026-0090 · $9,138.95 once, then $390.00 a month", and "Viewed Dec 1 ·
+    // valid until Dec 30".
+    waitingOn: "Waiting on them",
+    waitingSums: "{number} · {once} once, then {monthly} a month",
+    waitingOnce: "{number} · {once} once",
+    waitingViewed: "Viewed {date} · valid until {until}",
+    waitingUnseen: "Not viewed yet · valid until {until}",
+    waitingOpen: "Open",
     newQuote: "New quote",
     noQuotes: "No quotes yet",
     noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
@@ -2143,6 +2151,12 @@ export const en = {
         draft_made: "{who} drafted quote {number}",
         draft_changed: "{who} changed draft quote {number}",
         draft_deleted: "{who} deleted draft quote {number}",
+        sent: "{who} sent quote {number}",
+        sent_again: "{who} sent quote {number} again",
+        extended: "{who} extended quote {number} and sent it again",
+        viewed: "{who} viewed quote {number}",
+        reminded: "{who} sent a reminder for quote {number}",
+        link_renewed: "{who} asked for a fresh link to quote {number}",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -2448,6 +2462,9 @@ export const en = {
     // Over the Pending tab, while any are: "3 quotes waiting: $21,178.95 once and $485.00 a month."
     waitingNotice: "{quotes} waiting: {once} once and {monthly} a month.",
     waitingNoticeOnce: "{quotes} waiting: {once} once.",
+    // The notice in full: what waits, then when customers are reminded, and where the days a quote is good for are set.
+    waitingReminder: "{waiting} Customers get a reminder a week before a quote runs out, as {link} has it.",
+    waitingReminderLink: "Settings › Invoices & quotes",
     find: "Find a quote, customer or amount",
     customer: "Customer",
     allCustomers: "All customers",
@@ -2468,6 +2485,12 @@ export const en = {
     monthly: "Monthly",
     status: "Status",
     nothing: "—",
+    // Under a quote waiting on its customer, whether they have viewed it since it was last sent: "Viewed Dec 1"; on a
+    // phone, after the customer: "Harbor & Pine Dental · viewed Dec 1".
+    viewedOn: "Viewed {date}",
+    notViewed: "Not viewed yet",
+    phoneViewed: "{customer} · viewed {date}",
+    phoneNotViewed: "{customer} · not viewed yet",
     // Where a quote stands, by the status the API gives.
     statuses: {
       draft: "Draft",
