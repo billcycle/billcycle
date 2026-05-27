@@ -22,5 +22,6 @@ func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/emails", h.getEmails)
 	customer.GET("/emails/:id", h.getEmail)
 	acting.PUT("/emails/invoices", h.putEmailsInvoices)
+	acting.PUT("/emails/quotes", h.putEmailsQuotes)
 	acting.PUT("/emails/reminders", h.putEmailsReminders)
 }

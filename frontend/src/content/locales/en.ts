@@ -2202,6 +2202,7 @@ export const en = {
       tax_exempt: "sales tax",
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
+      quotes: "quote emails",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",
