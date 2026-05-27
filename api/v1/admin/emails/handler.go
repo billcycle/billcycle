@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -51,16 +52,24 @@ type Subscriptions interface {
 	ComingRun(ctx context.Context, id uint64, on string, within time.Duration) (invoices.ComingEmail, error)
 }
 
+// Quotes are where Coming up finds the reminders of quotes in their last
+// week to come, and writes the email each will send (services/quotes).
+type Quotes interface {
+	RemindersComing(ctx context.Context, within time.Duration) ([]quotes.Coming, error)
+	ComingReminder(ctx context.Context, number string, within time.Duration) (quotes.Coming, mail.Message, error)
+}
+
 // Handler serves Emails.
 type Handler struct {
 	mail          *mail.Service
 	invoices      Invoices
 	subscriptions Subscriptions
+	quotes        Quotes
 }
 
 // NewHandler returns the handler.
-func NewHandler(m *mail.Service, i Invoices, s Subscriptions) *Handler {
-	return &Handler{mail: m, invoices: i, subscriptions: s}
+func NewHandler(m *mail.Service, i Invoices, s Subscriptions, q Quotes) *Handler {
+	return &Handler{mail: m, invoices: i, subscriptions: s, quotes: q}
 }
 
 // comingUpResponse is something BillCycle will send in the next 14 days, as
@@ -74,7 +83,8 @@ func NewHandler(m *mail.Service, i Invoices, s Subscriptions) *Handler {
 // step, before the due date and after it (comingRemindersResponse); runs, a
 // day's runs of the subscriptions that email their invoices
 // (comingRunsResponse). No two kinds' structs share a field's name, which
-// JSON would otherwise leave out of both.
+// JSON would otherwise leave out of both. A quote's reminder in its last
+// week, quote_reminder, has the quote of its own (comingQuoteResponse).
 type comingUpResponse struct {
 	Kind     string            `json:"kind"`
 	SendAt   time.Time         `json:"send_at"`
@@ -84,6 +94,25 @@ type comingUpResponse struct {
 	*comingInvoiceResponse
 	*comingRemindersResponse
 	*comingRunsResponse
+	Quote *comingQuoteResponse `json:"quote,omitempty"`
+}
+
+// comingQuoteResponse is the quote a reminder is of, as Coming up lists it:
+// its number, which the row opens, what it is for, and its last day, as
+// 2026-12-31.
+type comingQuoteResponse struct {
+	Number     string `json:"number"`
+	Title      string `json:"title"`
+	ValidUntil string `json:"valid_until"`
+}
+
+// newComingQuote is the reminder of a quote c as Coming up lists it.
+func newComingQuote(c quotes.Coming, local func(time.Time) string) comingUpResponse {
+	return comingUpResponse{
+		Kind: mail.TemplateQuoteReminder, SendAt: c.At, Local: local(c.At), Emails: len(c.Quote.SendTo),
+		Customer: &customerResponse{Slug: c.Customer.Slug, Name: c.Customer.Name},
+		Quote:    &comingQuoteResponse{Number: c.Quote.Number, Title: c.Quote.Title, ValidUntil: c.Quote.ValidUntil},
+	}
 }
 
 // comingInvoiceResponse is a scheduled invoice as Coming up lists it: the
@@ -362,9 +391,9 @@ type tryResponse struct {
 // in all, each sent the same but for its link; its subject; when it goes, as
 // a moment and as a day and time where the business is; what it is about;
 // and what it says. A reminder is about an invoice, a scheduled invoice
-// about the draft it sends, which has no number until it goes, and a run
-// about its subscription, whose invoice is not made until then; each leaves
-// the others null.
+// about the draft it sends, which has no number until it goes, a run about
+// its subscription, whose invoice is not made until then, and a quote's
+// reminder about the quote; each leaves the others null.
 type comingMessageResponse struct {
 	Template    string               `json:"template"`
 	Subject     string               `json:"subject"`
@@ -378,6 +407,7 @@ type comingMessageResponse struct {
 	Invoice     *invoiceResponse     `json:"invoice"`
 	Draft       *comingDraftResponse `json:"draft"`
 	Run         *comingRunAbout      `json:"run"`
+	Quote       *quoteAbout          `json:"quote"`
 	HTML        string               `json:"html"`
 }
 

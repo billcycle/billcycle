@@ -181,6 +181,9 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	quoted := quotes.New(gdb, store, quotes.Needs{
 		Lines: bills, Counters: counts, Documents: drawer(t), Links: linked, Outbox: outbox, Words: renderer,
 	}, quotes.Options{}, log)
+	// The morning's pass reminds of quotes in their last week too, as main
+	// has it.
+	bills.MorningWith(quoted)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

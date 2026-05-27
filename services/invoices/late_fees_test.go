@@ -419,6 +419,40 @@ func TestTheMorningAddsFeesThenReminds(t *testing.T) {
 	}
 }
 
+// quotePass stands in for the quotes' pass: it reminds of n quotes, and
+// meets err.
+type quotePass struct {
+	n   int
+	err error
+}
+
+func (q quotePass) RemindDue(context.Context) (int, error) { return q.n, q.err }
+
+// Given the quotes' pass, the morning's pass reminds of them after the
+// invoices, and says how many; trouble with them leaves the invoices' as
+// they went, and is said.
+func TestTheMorningRemindsOfQuotes(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		pass quotePass
+	}{
+		{"two", quotePass{n: 2}},
+		{"trouble", quotePass{n: 1, err: errors.New("no quotes")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := feeing(t)
+			w.rules.v.LateFees.RemindAfter = "14"
+			w.owing(t, w.fields(t), "Hosting", "2026-11-24", []string{"billing@kestrel.example"})
+			w.svc.MorningWith(tt.pass)
+			m, err := w.svc.MorningPass(t.Context())
+			if want := (invoices.Morning{Fees: 1, Reminded: 1, Quotes: tt.pass.n}); m != want ||
+				!errors.Is(err, tt.pass.err) {
+				t.Errorf("MorningPass = %+v, %v; want %+v, %v", m, err, want, tt.pass.err)
+			}
+		})
+	}
+}
+
 // Removing a fee takes it off the invoice's total and keeps it, marked
 // removed by whom, with an entry on the trail by them; nobody is emailed. The
 // next fee still comes when it would have, and the one removed no longer

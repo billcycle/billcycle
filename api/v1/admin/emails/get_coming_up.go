@@ -26,8 +26,9 @@ import (
 // an email to every address it goes to; the daily reminders, a row for each
 // day's step, with an email to every address each invoice goes to; and the
 // subscriptions' runs, a row for each day, with an email to every address
-// each invoice goes to. A draft scheduled for the very time reminders or
-// runs go is listed before them.
+// each invoice goes to; and the reminders of quotes in their last week, a row
+// for each quote, with an email to every address it was sent to. A draft
+// scheduled for the very time reminders or runs go is listed before them.
 func (h *Handler) getComingUp(c *gin.Context) {
 	ctx := c.Request.Context()
 	sends, err := h.invoices.ComingUp(ctx, comingUpWithin)
@@ -45,7 +46,12 @@ func (h *Handler) getComingUp(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	items := make([]comingUpResponse, 0, len(sends)+len(reminders)+len(runs))
+	quoted, err := h.quotes.RemindersComing(ctx, comingUpWithin)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	items := make([]comingUpResponse, 0, len(sends)+len(reminders)+len(runs)+len(quoted))
 	for _, u := range sends {
 		items = append(items, newComingInvoice(u, h.invoices.Local))
 	}
@@ -54,6 +60,9 @@ func (h *Handler) getComingUp(c *gin.Context) {
 	}
 	for _, r := range runs {
 		items = append(items, newComingRuns(r, h.invoices.Local))
+	}
+	for _, q := range quoted {
+		items = append(items, newComingQuote(q, h.invoices.Local))
 	}
 	slices.SortStableFunc(items, func(a, b comingUpResponse) int { return a.SendAt.Compare(b.SendAt) })
 	response.Items(c, items)

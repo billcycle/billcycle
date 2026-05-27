@@ -109,6 +109,11 @@ var samples = map[string]map[string]any{
 		"subject": "Quote: New website and booking",
 		"message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
 	},
+	TemplateQuoteReminder: {
+		"customer": "Cedar & Stone Architects", "first": "", "number": "QUO-2026-0089", "title": "",
+		"amount": "$3,640.00", "monthly": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
+		"valid_short": "Dec 24", "link": "https://billing.fjord.example/q/2j-Lk4d",
+	},
 	TemplateSubscriptionAmount: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
 		"before": "$79.00 a month", "next": "Jan 1, 2027",

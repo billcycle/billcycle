@@ -243,8 +243,8 @@ const (
 // when it says nothing.
 const TemplateCreditNote = "credit_note"
 
-// The quote's email, with a link that opens the quote alone. Its params are
-// customer (who it is to), first (their contact's first name, or
+// The quote's emails, each with a link that opens the quote alone. Their
+// params are customer (who it is to), first (their contact's first name, or
 // empty), number, title, amount (what it comes to once, with tax), monthly
 // (what it bills every month, before tax, or empty for nothing), valid (the
 // last day it can be approved, as the business writes a day), valid_long (as
@@ -255,6 +255,10 @@ const (
 	// or the default_message block) and subject, whose default_subject is
 	// the one it offers.
 	TemplateQuote = "quote"
+	// TemplateQuoteReminder reminds a customer of a quote waiting for them
+	// in the week before it runs out, with valid_short (its last day as a
+	// subject writes it).
+	TemplateQuoteReminder = "quote_reminder"
 )
 
 // templates are every template, for the renderer to parse at startup.
@@ -265,7 +269,7 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
-	TemplateLateFee, TemplateCreditNote, TemplateQuote,
+	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder,
 }
 
 // secretParams are each template's params that open something, which are
@@ -286,6 +290,7 @@ var secretParams = map[string][]string{
 	TemplateAutopayLink:   {"link"},
 	TemplateLateFee:       {"link"},
 	TemplateQuote:         {"link"},
+	TemplateQuoteReminder: {"link"},
 }
 
 // standIns are what a param that opened something says in an email shown

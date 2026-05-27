@@ -476,11 +476,13 @@ func runContext(ctx context.Context) error {
 	// The quotes, numbered from their own count as they are first saved,
 	// their lines worked out as an invoice's are, with each customer's
 	// rates, by the invoices above, and drawn by the documents. Sending one
-	// queues its email, with its links, in the outbox.
+	// queues its email, with its links, in the outbox. The invoices'
+	// morning pass reminds customers of those in their last week.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
 		Outbox: outbox, Words: renderer,
 	}, quotes.Options{}, log)
+	invoiceService.MorningWith(quoteService)
 
 	// An invoice's email, a receipt's, a credit note's and a quote's carry
 	// their PDFs, which the mail worker, built before the services that

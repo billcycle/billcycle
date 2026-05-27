@@ -21,14 +21,15 @@ import (
 
 // postReminders makes the reminders worker's morning pass now
 // (invoices.Service.MorningPass), whatever the hour: it adds the late fees
-// due, then sends the reminders due, and says how many fees it added and how
-// many invoices have been reminded today. Each is safe to ask for again the
-// same day, which adds and sends nothing more.
+// due, then sends the reminders due, quotes' too, and says how many fees it
+// added, how many invoices have been reminded today and how many quotes it
+// reminded customers of. Each is safe to ask for again the same day, which
+// adds and sends nothing more.
 func (h *Handler) postReminders(c *gin.Context) {
 	m, err := h.invoices.MorningPass(c.Request.Context())
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, morningResponse{Fees: m.Fees, Reminded: m.Reminded})
+	response.OK(c, morningResponse{Fees: m.Fees, Reminded: m.Reminded, Quotes: m.Quotes})
 }

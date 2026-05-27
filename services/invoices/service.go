@@ -193,7 +193,22 @@ type Service struct {
 	paying   Paying
 	credit   Credit
 	log      *slog.Logger
+	// quotes is the quotes' part of the morning pass (MorningWith), nil
+	// until it is given.
+	quotes QuotePass
 }
+
+// QuotePass is the quotes' part of the reminders worker's morning pass
+// (services/quotes): reminding customers of the quotes in their last week,
+// after the invoices' reminders. It is handed over by main, as the quotes
+// work their lines out through the invoices, and so cannot be imported here.
+type QuotePass interface {
+	RemindDue(ctx context.Context) (int, error)
+}
+
+// MorningWith gives the morning pass the quotes' part of it. main gives it
+// once the quotes are built, before the worker runs.
+func (s *Service) MorningWith(q QuotePass) { s.quotes = q }
 
 // New returns the service.
 func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *slog.Logger) *Service {
