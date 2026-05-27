@@ -126,6 +126,34 @@ export const en = {
     signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
     renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+    // A quote's link: the quote as it was sent, beside what it comes to once and then every month, and the last day it
+    // can be approved: "Dec 30 · in 3 weeks". Questions go to the business, by reply or by its phone when it has one.
+    quote: {
+      // The tab's title: "Quote QUO-2026-0090".
+      title: "Quote {number}",
+      onceTotal: "One-time total",
+      thenMonthly: "then {amount} a month",
+      nothingMonthly: "Nothing monthly",
+      validUntil: "Valid until",
+      validOn: "{date} · {when}",
+      questions: "Questions? Reply to the quote email.",
+      questionsCall: "Questions? Reply to the quote email, or call {phone}.",
+      safe: "This link opens this quote only.",
+      // A quote that ran out: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new quote, an email to
+      // the business with the quote's number in its subject.
+      expired: "Expired",
+      ranOut: "It was valid until {date}, {when}.",
+      ranOutWhy:
+        "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+      ask: "Ask for a new quote",
+      askSubject: "A new quote in place of {number}",
+      // A link that has run out, as an invoice's says it.
+      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for 90 days.",
+      still: "The quote is still there. We can email a fresh link to {address}, the address it was sent to.",
+      stillAsk: "The quote is still there. Ask whoever gave you this link for a fresh one.",
+      signInAll: "Sign in to see all your quotes",
+      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for 90 days.",
+    },
     // A receipt's link, which opens the receipt's PDF in the browser.
     receipt: {
       // The tab's title: "Receipt RCT-2026-0415".
