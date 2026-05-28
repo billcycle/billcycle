@@ -45,6 +45,7 @@ const ROWS = [
   "restart_each_year",
   "payment_terms",
   "quote_days",
+  "quote_deposit",
   "invoice_note",
   "paper_size",
   "attach_pdf",
@@ -95,6 +96,11 @@ const quoteDigits = whole("quote_digits");
 const quoteDays = computed({
   get: () => String(values.quote_days ?? ""),
   set: (s: string) => (values.quote_days = /^\d+$/.test(s.trim()) ? Number(s.trim()) : s),
+});
+// The deposit a new quote asks for, as typed, as the days are.
+const quoteDeposit = computed({
+  get: () => String(values.quote_deposit ?? ""),
+  set: (s: string) => (values.quote_deposit = /^\d+$/.test(s.trim()) ? Number(s.trim()) : s),
 });
 const terms = whole("payment_terms");
 const note = text("invoice_note");
@@ -148,6 +154,8 @@ function said(name: string, value: Value | null | undefined): string {
       );
     case "quote_days":
       return t("invoicing.quoteDaysSaid", { n: Number(value) }, Number(value));
+    case "quote_deposit":
+      return Number(value) > 0 ? t("invoicing.percentSaid", { n: Number(value) }) : t("invoicing.none");
     case "restart_each_year":
     case "attach_pdf":
     case "stamps":
@@ -576,6 +584,28 @@ function raised(c: Count): void {
                   :aria-describedby="c.describedby"
                 />
                 <span class="input-group-text">{{ t("invoicing.days") }}</span>
+              </div>
+            </div>
+          </SettingRow>
+          <SettingRow
+            v-slot="c"
+            v-bind="row('quote_deposit')"
+            :title="t('invoicing.quoteDeposit')"
+            :help="t('invoicing.quoteDepositHelp')"
+            @reset="form.reset('quote_deposit')"
+          >
+            <div style="max-width: 10rem">
+              <div class="input-group" :class="{ 'has-validation': c.invalid }">
+                <input
+                  v-model="quoteDeposit"
+                  class="form-control text-end"
+                  :class="{ 'is-invalid': c.invalid }"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  :aria-label="t('invoicing.quoteDepositLabel')"
+                  :aria-describedby="c.describedby"
+                />
+                <span class="input-group-text">%</span>
               </div>
             </div>
           </SettingRow>

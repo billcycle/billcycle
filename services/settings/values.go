@@ -187,6 +187,11 @@ type Invoicing struct {
 	// QuoteDays is how many days a quote is good for, from 1 to a year: a
 	// new quote's Valid until is that many days after the day it is dated.
 	QuoteDays int `setting:"quote_days"`
+	// QuoteDeposit is the deposit a new quote asks for, as a percent of what
+	// it comes to once, from 0, for none, to 99: where the editor starts, as
+	// each quote then asks for its own. A deposit of all of it would be the
+	// whole invoice, which approving sends in its own right.
+	QuoteDeposit int `setting:"quote_deposit"`
 
 	// InvoiceNote is printed at the foot of every invoice; empty, nothing is.
 	InvoiceNote string `setting:"invoice_note"`
@@ -1028,6 +1033,11 @@ func checkMail(m Mail) error {
 // payment terms anybody gives.
 const maxQuoteDays = 365
 
+// MaxDeposit is the largest deposit a quote asks for, as a percent of what it
+// comes to once: anything more is all of it, which approving invoices in its
+// own right.
+const MaxDeposit = 99
+
 func checkInvoicing(in Invoicing) error {
 	// Each kind of document numbered has a form and digits, held to the same
 	// rules: an invoice's, a payment's, a credit note's and a quote's.
@@ -1057,6 +1067,9 @@ func checkInvoicing(in Invoicing) error {
 	}
 	if in.QuoteDays < 1 || in.QuoteDays > maxQuoteDays {
 		return invalid(SectionInvoicing, "quote_days", "%s must be a whole number from 1 to %d.", maxQuoteDays)
+	}
+	if in.QuoteDeposit < 0 || in.QuoteDeposit > MaxDeposit {
+		return invalid(SectionInvoicing, "quote_deposit", "%s must be a whole number from 0 to %d.", MaxDeposit)
 	}
 	if utf8.RuneCountInString(in.InvoiceNote) > maxNote {
 		return invalid(SectionInvoicing, "invoice_note", "%s is at most %d characters.", maxNote)
@@ -1367,6 +1380,7 @@ var labels = map[string]string{
 	"invoicing.quote_format":            "The quote number",
 	"invoicing.quote_digits":            "The quote number's digits",
 	"invoicing.quote_days":              "The days a quote is good for",
+	"invoicing.quote_deposit":           "The deposit on a new quote",
 	"invoicing.restart_each_year":       "Whether numbers start again each year",
 	"invoicing.payment_terms":           "The payment terms",
 	"invoicing.invoice_note":            "The note on invoices",

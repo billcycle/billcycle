@@ -59,6 +59,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     setting("quote_format", "QUO-{year}-{number}"),
     setting("quote_digits", 4, { choices: ["3", "4", "5", "6"] }),
     setting("quote_days", 30),
+    setting("quote_deposit", 0),
     setting("restart_each_year", true),
     setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
     setting("invoice_note", ""),
@@ -511,6 +512,19 @@ describe("Settings › Invoices & quotes", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ quote_days: 45 });
     expect(source(w, "Quotes are good for")).toBe("Changed by Sam Ortiz, Dec 8 · default 30 days Reset");
+  });
+
+  it("starts a new quote with no deposit, and saves the one typed as a number", async () => {
+    const w = await open({ [SAVE]: () => saved({ quote_deposit: 25 }) });
+    expect(help(w, "Deposit on a new quote")).toBe("Where a new quote starts. Each quote can ask for its own.");
+    expect(row(w, "Deposit on a new quote").get<HTMLInputElement>("input").element.value).toBe("0");
+    expect(row(w, "Deposit on a new quote").get(".input-group-text").text()).toBe("%");
+    expect(source(w, "Deposit on a new quote")).toBe("Default: none");
+    await row(w, "Deposit on a new quote").get("input").setValue("25");
+    expect(source(w, "Deposit on a new quote")).toBe("Not saved yet · was none");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_deposit: 25 });
+    expect(source(w, "Deposit on a new quote")).toBe("Changed by Sam Ortiz, Dec 8 · default none Reset");
   });
 
   it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {
