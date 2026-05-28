@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // One is a quote as it is kept: the quote, its lines and its taxes, in
@@ -297,9 +298,44 @@ func (s *Service) ready(ctx context.Context, by audit.Actor, in Input, prepared 
 	}
 	q := d.quote
 	q.PreparedByID = p.ID
+	worked(&q, checked)
+	if err := s.joins(ctx, q, c); err != nil {
+		return ready{}, err
+	}
+	return ready{quote: q, checked: checked, customer: c, preparer: p}, nil
+}
+
+// worked puts what checked's lines come to into q: its totals, and the
+// deposit asked, a share of what it comes to once. Without a line billed
+// every month there is nothing to add to a subscription, and q is kept as
+// starting one of its own, which it never does.
+func worked(q *models.Quote, checked invoices.Checked) {
 	w := checked.Worked
 	q.Subtotal, q.TaxTotal, q.Total, q.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
-	return ready{quote: q, checked: checked, customer: c, preparer: p}, nil
+	q.Deposit = models.DepositOf(q.Total, q.DepositPercent)
+	if !slices.Contains(checked.Monthly, true) {
+		q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyOwn, nil
+	}
+}
+
+// joins checks the subscription q's lines billed every month are added to,
+// when they are added to one: one of c's, which can take them in c's
+// currency, the one q is in as it is kept and sent.
+func (s *Service) joins(ctx context.Context, q models.Quote, c *models.Customer) error {
+	if q.SubscriptionID == nil {
+		return nil
+	}
+	one, err := s.subs.Get(ctx, *q.SubscriptionID)
+	if err != nil {
+		if e, ok := apierr.As(err); ok && e.Code == apierr.CodeNotFound {
+			return invalid("subscription", "There is no subscription %d.", *q.SubscriptionID)
+		}
+		return err
+	}
+	if one.Subscription.CustomerID != c.ID {
+		return invalid("subscription", "%s is not a subscription of %s's.", one.Subscription.Name, c.Name)
+	}
+	return s.subs.CannotTake(one.Subscription, c.Currency)
 }
 
 // preparerOf is the member of staff with id, who prepared a quote: one who
@@ -513,7 +549,10 @@ func same(before models.Quote, beforeLines []models.QuoteLine, beforeTaxes []mod
 		before.ValidUntil != after.ValidUntil || before.Currency != after.Currency ||
 		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note ||
 		before.PreparedByID != after.PreparedByID || before.Subtotal != after.Subtotal ||
-		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal {
+		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal ||
+		before.OneTimeAs != after.OneTimeAs || before.DepositPercent != after.DepositPercent ||
+		before.Deposit != after.Deposit || before.MonthlyAs != after.MonthlyAs ||
+		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) {
 		return false
 	}
 	return slices.EqualFunc(beforeLines, linesOf(before, r), sameLine) &&
@@ -548,11 +587,14 @@ var standsActions = []string{
 
 // Page is a quote as its page in admin shows it: the quote, the link staff
 // copy, which is "" for a draft or while none opens it, and Where it stands,
-// what was done with it since it was written, the latest first.
+// what was done with it since it was written, the latest first. Joins is the
+// subscription what it bills every month is added to, as it stands, nil
+// while it starts one of its own.
 type Page struct {
 	One
 	StaffLink string
 	Stands    []models.Activity
+	Joins     *subscriptions.One
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -579,6 +621,11 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ?",
 		models.SubjectQuote, q.ID, standsActions).Order("id DESC").Find(&out.Stands).Error; err != nil {
 		return nil, fmt.Errorf("read what happened to the quote: %w", err)
+	}
+	if id := q.SubscriptionID; id != nil {
+		if out.Joins, err = s.subs.Get(ctx, *id); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

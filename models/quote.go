@@ -99,6 +99,49 @@ type Quote struct {
 	// a week, since it was last sent; nil when they have not been. Each send
 	// clears it, as the reminder is of the last day the latest says.
 	RemindedAt *time.Time `gorm:"column:reminded_at"`
+	// OneTimeAs is what approving the quote does with what it bills once,
+	// one of the QuoteOnce choices, and MonthlyAs with what it bills every
+	// month, one of the QuoteMonthly choices. Each is kept as the editor
+	// chose it, and acted on only when the quote bills something that way.
+	OneTimeAs string `gorm:"column:one_time_as;size:16;not null;default:'invoice'"`
+	MonthlyAs string `gorm:"column:monthly_as;size:16;not null;default:'own'"`
+	// DepositPercent is the deposit asked, a whole percent of Total, and 0
+	// unless approving sends the deposit invoice; Deposit is what that
+	// comes to, in minor units of Currency, worked out whenever Total is.
+	DepositPercent int   `gorm:"column:deposit_percent;not null;default:0"`
+	Deposit        int64 `gorm:"column:deposit;not null;default:0"`
+	// SubscriptionID is the subscription of the customer's that the lines
+	// billed every month are added to, while the quote waits on them, and
+	// once it is approved the one they were added to or that it started;
+	// nil while it starts one of its own.
+	SubscriptionID *uint64 `gorm:"column:subscription_id;index:idx_quotes_subscription_id"`
+}
+
+// What approving a quote does with what it bills once (Quote.OneTimeAs):
+// sends the deposit invoice, drafted with the quote, for a share of it and
+// leaves the rest to be invoiced when the work is done; sends an invoice
+// for all of it; or nothing yet, staff invoicing it when they choose.
+const (
+	QuoteOnceDeposit = "deposit"
+	QuoteOnceInvoice = "invoice"
+	QuoteOnceLater   = "later"
+)
+
+// What approving a quote does with what it bills every month
+// (Quote.MonthlyAs): adds it to a subscription the customer has
+// (Quote.SubscriptionID), or starts a subscription of its own.
+const (
+	QuoteMonthlyAdd = "add"
+	QuoteMonthlyOwn = "own"
+)
+
+// DepositOf is percent of total, a quote's deposit, in the same minor units:
+// rounded half up to the nearest, and nothing of nothing.
+func DepositOf(total int64, percent int) int64 {
+	if total <= 0 || percent <= 0 {
+		return 0
+	}
+	return (total*int64(percent) + 50) / 100
 }
 
 // TableName is the quotes table.

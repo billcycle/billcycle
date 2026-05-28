@@ -309,8 +309,12 @@ func (s *Service) toSend(ctx context.Context, tx *gorm.DB, q *models.Quote, c *m
 		return ready{}, err
 	}
 	r := ready{quote: *q, checked: checked, customer: c, preparer: o.Preparer}
-	w := checked.Worked
-	r.quote.Subtotal, r.quote.TaxTotal, r.quote.Total, r.quote.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
+	worked(&r.quote, checked)
+	// The subscription it joins may have ended since it was saved, which the
+	// customer is not told it joins: the editor chooses another.
+	if err := s.joins(ctx, r.quote, c); err != nil {
+		return ready{}, err
+	}
 	return r, nil
 }
 

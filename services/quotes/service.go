@@ -39,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/services/links"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // The trail's words for what is done with a quote while it is a draft: made
@@ -87,17 +88,27 @@ type Words interface {
 	Block(lang, template, block string, params map[string]any) (string, error)
 }
 
+// Subscriptions are the customers' subscriptions, as a quote's lines billed
+// every month are added to one of them (services/subscriptions): the one a
+// quote names, and whether it can take them.
+type Subscriptions interface {
+	Get(ctx context.Context, id uint64) (*subscriptions.One, error)
+	CannotTake(sub models.Subscription, currency string) error
+}
+
 // Needs are what the service works with beside the database and the
 // settings: what works its lines out, what numbers it, and what draws it;
-// and, to send it, the links that open it, the outbox its emails go through,
-// and the words its email is offered with.
+// to send it, the links that open it, the outbox its emails go through, and
+// the words its email is offered with; and the subscriptions what it bills
+// every month joins.
 type Needs struct {
-	Lines     Lines
-	Counters  Counters
-	Documents Documents
-	Links     *links.Service
-	Outbox    Outbox
-	Words     Words
+	Lines         Lines
+	Counters      Counters
+	Documents     Documents
+	Links         *links.Service
+	Outbox        Outbox
+	Words         Words
+	Subscriptions Subscriptions
 }
 
 // Options are the service's settings for tests; the zero value is what the
@@ -117,6 +128,7 @@ type Service struct {
 	links    *links.Service
 	outbox   Outbox
 	words    Words
+	subs     Subscriptions
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -130,7 +142,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	}
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
-		links: needs.Links, outbox: needs.Outbox, words: needs.Words, now: now,
+		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions, now: now,
 		log: log.With("component", "quotes"),
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -47,17 +48,25 @@ func NewHandler(s *qsvc.Service) *Handler {
 // for; the day it is dated and the last day it can be approved, as
 // 2026-12-31; the note printed under its lines; the ID of the member of
 // staff who prepared it, 0 to keep who did, and for a new quote whoever
-// saves it; and its lines. A refusal names the field to fix in its details
-// by these names.
+// saves it; and its lines. Then what approving it does: with what it bills
+// once, "deposit", "invoice" or "later" (one_time_as), with the deposit as a
+// whole percent of it (deposit_percent); and with what it bills every month,
+// "add" to the subscription with the ID given (subscription), or start
+// one of its "own" (monthly_as). A refusal names the field to fix in its
+// details by these names.
 type quoteRequest struct {
-	Customer   string        `json:"customer"`
-	SendTo     []string      `json:"send_to"`
-	Title      string        `json:"title"`
-	IssuedOn   string        `json:"issued_on"`
-	ValidUntil string        `json:"valid_until"`
-	Note       string        `json:"note"`
-	PreparedBy uint64        `json:"prepared_by"`
-	Lines      []lineRequest `json:"lines"`
+	Customer       string        `json:"customer"`
+	SendTo         []string      `json:"send_to"`
+	Title          string        `json:"title"`
+	IssuedOn       string        `json:"issued_on"`
+	ValidUntil     string        `json:"valid_until"`
+	Note           string        `json:"note"`
+	PreparedBy     uint64        `json:"prepared_by"`
+	Lines          []lineRequest `json:"lines"`
+	OneTimeAs      string        `json:"one_time_as"`
+	DepositPercent int           `json:"deposit_percent"`
+	MonthlyAs      string        `json:"monthly_as"`
+	Subscription   uint64        `json:"subscription"`
 }
 
 // lineRequest is a line as an invoice's is, which is billed once, or every
@@ -76,7 +85,8 @@ func (r quoteRequest) input() qsvc.Input {
 	}
 	return qsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, ValidUntil: r.ValidUntil,
-		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines,
+		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines, OneTimeAs: r.OneTimeAs, DepositPercent: r.DepositPercent,
+		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription,
 	}
 }
 
@@ -169,6 +179,75 @@ type quoteResponse struct {
 	// first. Only its page is sent them.
 	Link   string          `json:"link"`
 	Stands []standResponse `json:"stands"`
+	// OneTimeAs is what approving it does with what it bills once:
+	// "deposit", "invoice" or "later"; DepositPercent and Deposit are the
+	// deposit asked and what it comes to, 0 without one. MonthlyAs is what
+	// it does with what it bills every month: "add" it to a subscription, or
+	// start one of its "own".
+	OneTimeAs      string `json:"one_time_as"`
+	DepositPercent int    `json:"deposit_percent"`
+	Deposit        int64  `json:"deposit"`
+	MonthlyAs      string `json:"monthly_as"`
+	// Subscription is the subscription what it bills every month is added
+	// to, null while it starts one of its own. Its page has what it is
+	// called and bills, and how it is paid; the editor has its ID alone.
+	Subscription *joinsResponse `json:"subscription"`
+}
+
+// joinsResponse is the subscription a quote's lines billed every month are
+// added to: its ID, and on the quote's page what it is called, where it
+// stands, what each invoice it makes bills before tax and its share a month,
+// and how autopay pays its invoices, null while each is emailed to pay.
+type joinsResponse struct {
+	ID      uint64           `json:"id"`
+	Name    string           `json:"name"`
+	Status  string           `json:"status"`
+	Amount  int64            `json:"amount"`
+	Monthly int64            `json:"monthly"`
+	Charges *chargesResponse `json:"charges"`
+}
+
+// chargesResponse is how autopay pays a subscription's invoices, as its own
+// page says it: the customer's autopay, on or paused waiting for another
+// method; the card or bank account it charges, null while it is paused; and
+// the day it charges each invoice, with whether Settings › Autopay fixes it.
+type chargesResponse struct {
+	Status   string                 `json:"status"`
+	Method   *chargedMethodResponse `json:"method"`
+	ChargeOn string                 `json:"charge_on"`
+	Fixed    bool                   `json:"fixed"`
+}
+
+// chargedMethodResponse is the saved card or bank account autopay charges:
+// the way it pays (card or bank_account), the card's brand or the account's
+// bank, and the last four digits.
+type chargedMethodResponse struct {
+	Method string `json:"method"`
+	Brand  string `json:"brand"`
+	Bank   string `json:"bank"`
+	Last4  string `json:"last4"`
+}
+
+// newJoinsResponse is the subscription a quote with id joins, as its page
+// shows it when one is read (sub), and by its ID alone when not.
+func newJoinsResponse(id *uint64, sub *subsvc.One) *joinsResponse {
+	if id == nil {
+		return nil
+	}
+	out := &joinsResponse{ID: *id}
+	if sub == nil {
+		return out
+	}
+	s := sub.Subscription
+	out.Name, out.Status, out.Amount, out.Monthly = s.Name, s.Status, s.Amount, s.Monthly
+	if ch := sub.Charges; ch != nil {
+		out.Charges = &chargesResponse{Status: ch.Status, ChargeOn: ch.ChargeOn, Fixed: ch.Fixed}
+		if m := ch.Method; m != nil {
+			out.Charges.Method = &chargedMethodResponse{Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName,
+				Last4: m.Last4}
+		}
+	}
+	return out
 }
 
 // standResponse is a line of Where it stands: what was done with the quote,
@@ -186,6 +265,7 @@ type standResponse struct {
 func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 	out := newQuoteResponse(&p.One, today)
 	out.SentOn, out.Link = sentOn, p.StaffLink
+	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	for _, a := range p.Stands {
 		out.Stands = append(out.Stands, standResponse{
 			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
@@ -224,7 +304,9 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
 		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
-		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{},
+		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
+		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs,
+		Subscription: newJoinsResponse(q.SubscriptionID, nil),
 	}
 }
 
@@ -329,8 +411,8 @@ func newFigureResponse(f qsvc.Figure) figureResponse {
 // after it a new quote is good for; the number the next quote saved takes;
 // the currency a quote is in until it has a customer; how tax is charged,
 // and whether the sheet shows each line's rate; who quotes are from; the
-// customers a quote can be for; and who can be named as having prepared
-// one.
+// customers a quote can be for; who can be named as having prepared one;
+// and the deposit a new quote asks for.
 type choicesResponse struct {
 	Today      string             `json:"today"`
 	Days       int                `json:"days"`
@@ -341,6 +423,9 @@ type choicesResponse struct {
 	Business   sheet.Business     `json:"business"`
 	Customers  []customerResponse `json:"customers"`
 	Preparers  []personResponse   `json:"preparers"`
+	// Deposit is the deposit a new quote starts with, a whole percent of
+	// its one-time total, 0 for none (Settings › Invoices & quotes).
+	Deposit int `json:"deposit"`
 }
 
 // waitingResponse is how many quotes wait on their customers, which the rail
