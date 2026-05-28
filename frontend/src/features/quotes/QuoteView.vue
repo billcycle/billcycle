@@ -241,6 +241,7 @@ function extended(read: Quote): void {
           :business="q.sent_as.business"
           :customer="q.sent_as.customer"
           :show-rates="q.sent_as.show_rates"
+          unstamped
         />
       </div>
       <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">

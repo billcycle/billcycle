@@ -2651,6 +2651,10 @@ export const en = {
       thenMonthly: "Then every month",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
+      // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+      expired: "Expired",
+      expiredAsk: "On {day}. Ask at {email} for a new quote.",
+      expiredOn: "On {day}.",
     },
     // A quote sent, on its own page. Under the number, the customer and what it is for, as a draft's head says them,
     // or the customer alone.
