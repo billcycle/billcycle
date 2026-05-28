@@ -65,6 +65,7 @@ const detail = (e: Email, more: Partial<EmailRecord> = {}): EmailRecord => ({
   tries: [],
   invoice: null,
   credit_note: null,
+  quote: null,
   from_name: "",
   from_address: "",
   handled_at: null,
@@ -194,6 +195,7 @@ async function open(path = "/emails", me: Staff = admin) {
       { path: "/emails/coming-up/reminders/:number/:day", name: "admin-email-coming-reminder", component: Blank },
       { path: "/emails/coming-up/invoices/:id", name: "admin-email-coming-invoice", component: Blank },
       { path: "/emails/coming-up/runs/:id/:day", name: "admin-email-coming-run", component: Blank },
+      { path: "/emails/coming-up/quotes/:number", name: "admin-email-coming-quote", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
@@ -287,6 +289,7 @@ describe("Emails", () => {
       "Receipts",
       "Subscriptions",
       "Autopay",
+      "Quotes",
       "Sign-in links",
       "Password resets",
     ]);
@@ -464,6 +467,20 @@ describe("Emails", () => {
       "autopay_new_card",
       "autopay_stopped",
     ]);
+  });
+
+  it("names a quote's emails, and lists its reminders with it under Quotes", async () => {
+    serve(
+      page([
+        email(9, { template: "quote_reminder", subject: "A reminder: quote QUO-2026-0090 is valid until Dec 30" }),
+        email(8, { template: "quote", subject: "Quote QUO-2026-0090 from Fjord Works" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual(["Quote reminder · Dec 2, 9:12 AM", "Quote · Dec 2, 9:12 AM"]);
+    await w.get('select[aria-label="Kind"]').setValue("quotes");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["quote", "quote_reminder"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {
@@ -964,6 +981,31 @@ describe("Coming up", () => {
     await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/runs/1/2026-12-15");
+  });
+
+  it("lists the reminders of quotes in their last week, a row for each quote, each opening its email", async () => {
+    const quote: ComingUp = {
+      kind: "quote_reminder",
+      send_at: "2026-12-23T12:00:00Z",
+      local: "2026-12-23T07:00",
+      emails: 3,
+      customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+      quote: { number: "QUO-2026-0090", title: "Second office", valid_until: "2026-12-30" },
+    };
+    serve(page([]), records, [quote]);
+    const w = await open("/emails?status=queued");
+    expect(comingRows(w)).toEqual([
+      [
+        "Wed, Dec 23, 7:00 AM",
+        "Quote reminderHarbor & Pine Dental, QUO-2026-0090, valid until Dec 30",
+        "Harbor & Pine Dental, QUO-2026-0090, valid until Dec 30",
+        "3 emails",
+      ],
+    ]);
+    expect(card(w).get("tbody a").attributes("href")).toBe("/emails/coming-up/quotes/QUO-2026-0090");
+    await card(w).get("tbody tr td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/quotes/QUO-2026-0090");
   });
 
   it("says when nothing is coming up", async () => {

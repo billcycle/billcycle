@@ -77,6 +77,8 @@ export interface EmailRecord extends Email {
   invoice: { number: string; status: string } | null;
   // The credit note it carried, by its number; null when it carried none.
   credit_note: { number: string } | null;
+  // The quote it carried, by its number; null when it carried none.
+  quote: { number: string } | null;
   // Who it was from when it was last tried; "" until it was.
   from_name: string;
   from_address: string;
@@ -138,6 +140,7 @@ export interface Message {
   created_at: string;
   invoice: { number: string; status: string } | null;
   credit_note: { number: string } | null;
+  quote: { number: string } | null;
   // Whether a link in it was not kept, so that its button leads nowhere here.
   hidden: boolean;
   html: string;
@@ -161,9 +164,10 @@ export function resend(id: number, to: string, billing: boolean): Promise<EmailR
 
 // ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when
 // it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), how many emails it sends, and
-// the rest as its kind has it: a scheduled invoice (ComingInvoice), a day's reminders of one step (ComingReminders), or
-// a day's runs of the subscriptions that email their invoices (ComingRuns).
-export type ComingUp = ComingInvoice | ComingReminders | ComingRuns;
+// the rest as its kind has it: a scheduled invoice (ComingInvoice), a day's reminders of one step (ComingReminders), a
+// day's runs of the subscriptions that email their invoices (ComingRuns), or the reminder of a quote in its last week
+// (ComingQuote).
+export type ComingUp = ComingInvoice | ComingReminders | ComingRuns | ComingQuote;
 
 interface Coming {
   send_at: string;
@@ -204,6 +208,14 @@ export interface ComingRuns extends Coming {
   run: { subscription: { id: number; name: string }; on: string; total: number; currency: string };
 }
 
+// ComingQuote is the reminder of a quote in its last week, emailed to every address the quote was sent to: its customer,
+// and the quote, by its number, what it is for and the last day it can be approved, as YYYY-MM-DD.
+export interface ComingQuote extends Coming {
+  kind: "quote_reminder";
+  customer: { slug: string; name: string };
+  quote: { number: string; title: string; valid_until: string };
+}
+
 export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }> {
   return call<{ items: ComingUp[] }>("GET", "/admin/emails/coming-up", undefined, signal);
 }
@@ -213,8 +225,8 @@ export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }
 // each sent the same but for its link; its subject; when it goes, as a moment and as a day and time where the business
 // is; what it is about; and what it says, with each link that is made only when it goes leading nowhere. A reminder is
 // about an invoice, a scheduled invoice about the draft it sends, and a subscription's run about its subscription, each
-// of the last two with the number its invoice would be given if it went now, which the email names; each leaves the
-// others null.
+// of the last two with the number its invoice would be given if it went now, which the email names; a quote's reminder
+// is about its quote; each leaves the others null.
 export interface ComingMessage {
   template: string;
   subject: string;
@@ -228,6 +240,7 @@ export interface ComingMessage {
   invoice: { number: string; status: string } | null;
   draft: { id: number; number: string } | null;
   run: { id: number; name: string; number: string } | null;
+  quote: { number: string } | null;
   html: string;
 }
 
@@ -262,4 +275,9 @@ export function getComingRun(id: number, day: string, signal?: AbortSignal): Pro
     undefined,
     signal,
   );
+}
+
+// getComingQuote is the reminder Coming up lists for the quote numbered number, written as it will be sent.
+export function getComingQuote(number: string, signal?: AbortSignal): Promise<ComingMessage> {
+  return call<ComingMessage>("GET", `/admin/emails/coming-up/quotes/${encodeURIComponent(number)}`, undefined, signal);
 }

@@ -60,7 +60,8 @@ const LIMIT = 50;
 // cancellation, with the emails that tell staff of one and of a change a customer asked for, and a new amount,
 // autopay's are those saying it is on, carrying a support code or a link to turn it on, or asking for the new card
 // before a saved one runs out, with those of its charges: before one, after a try the bank declined, asking for another
-// card, and telling staff it stopped, and the sign-in links include the portal's invitations, which are one too.
+// card, and telling staff it stopped, the quotes include their reminders, and the sign-in links include the portal's
+// invitations, which are one too.
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice", "credit_note"],
   reminders: ["reminder", "overdue", "late_fee"],
@@ -83,6 +84,7 @@ const KINDS: Record<string, string[]> = {
     "autopay_new_card",
     "autopay_stopped",
   ],
+  quotes: ["quote", "quote_reminder"],
   signin_links: ["signin_link", "portal_invite"],
   password_reset: ["password_reset"],
 };

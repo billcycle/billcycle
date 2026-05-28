@@ -41,6 +41,7 @@ const invoice: Message = {
   created_at: new Date(2026, 10, 18, 10, 23).toISOString(),
   invoice: { number: "INV-2026-0042", status: "due" },
   credit_note: null,
+  quote: null,
   hidden: true,
   html: HTML,
 };
@@ -66,6 +67,8 @@ async function open(answers: Record<string, unknown>, path = "/emails/8") {
       },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: { template: "<p>draft</p>" } },
       { path: "/subscriptions/:id", name: "admin-subscription", component: { template: "<p>subscription</p>" } },
+      { path: "/emails/coming-up/quotes/:number", name: "admin-email-coming-quote", component: EmailMessageView },
+      { path: "/quotes/:number", name: "admin-quote", component: { template: "<p>quote</p>" } },
     ],
   });
   await router.push(path);
@@ -181,6 +184,28 @@ describe("See the message", () => {
     ]);
   });
 
+  it("leads a quote's email to the quote, and points the file it carried at the quote's PDF", async () => {
+    const carried =
+      '<!DOCTYPE html><html><body><a href="#">Review quote</a><p><a href="#" data-attachment>QUO-2026-0090.pdf</a>' +
+      " · PDF, 2 pages</p></body></html>";
+    const quote: Message = {
+      ...invoice,
+      template: "quote",
+      subject: "Quote QUO-2026-0090 from Fjord Works",
+      invoice: null,
+      quote: { number: "QUO-2026-0090" },
+      html: carried,
+    };
+    const w = await open({ "GET /admin/emails/8/message": quote });
+    expect(head(w).at(-1)).toEqual(["Link", "Not kept, so its button leads nowhere here. Open QUO-2026-0090"]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/quotes/QUO-2026-0090");
+    const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual([
+      ["Review quote", null, null],
+      ["QUO-2026-0090.pdf", "/api/v1/admin/quotes/QUO-2026-0090/pdf", "_blank"],
+    ]);
+  });
+
   it("is from whoever and to wherever by the address alone, dated when it was queued until it is sent", async () => {
     const queued: Message = {
       ...invoice,
@@ -263,6 +288,7 @@ describe("A reminder coming, opened", () => {
     invoice: { number: "INV-2026-0042", status: "due" },
     draft: null,
     run: null,
+    quote: null,
     html: '<!DOCTYPE html><html><body><h1>Payment reminder</h1><a href="#">View invoice</a></body></html>',
   };
   const SATURDAY = "GET /admin/emails/coming-up/reminders/INV-2026-0042/2026-12-12";
@@ -346,6 +372,7 @@ describe("A scheduled invoice coming, opened", () => {
     invoice: null,
     draft: { id: 7, number: "INV-2026-0043" },
     run: null,
+    quote: null,
     html:
       '<!DOCTYPE html><html><body><a href="#">View invoice</a><p><a href="#" data-attachment>' +
       "INV-2026-0043 Kestrel Law.pdf</a> · PDF, 1 page</p></body></html>",
@@ -399,6 +426,7 @@ describe("A subscription's run coming, opened", () => {
     invoice: null,
     draft: null,
     run: { id: 5, name: "Managed IT", number: "INV-2026-0044" },
+    quote: null,
     html: '<!DOCTYPE html><html><body><a href="#">View invoice</a></body></html>',
   };
   const TUESDAY = { "GET /admin/emails/coming-up/runs/5/2026-12-15": run };
@@ -426,5 +454,41 @@ describe("A subscription's run coming, opened", () => {
     useAdminSessionStore().me = { ...sam, permissions: ["records.read"] };
     const w = await open(TUESDAY, "/emails/coming-up/runs/5/2026-12-15");
     expect(w.find(".bc-mail-head a").exists()).toBe(false);
+  });
+});
+
+describe("A quote's reminder coming, opened", () => {
+  // The reminder the morning's pass will send on December 23, a week before QUO-2026-0090 runs out, at 7:00 AM where the
+  // business is, to the first of the three addresses the quote was sent to.
+  const reminder: ComingMessage = {
+    template: "quote_reminder",
+    subject: "A reminder: quote QUO-2026-0090 is valid until Dec 30",
+    from_name: "Fjord Works",
+    from_address: "billing@fjord.example",
+    to_name: "Dana Whitlock",
+    to_address: "office@harborpine.example",
+    addresses: 3,
+    send_at: "2026-12-23T12:00:00Z",
+    local: "2026-12-23T07:00",
+    invoice: null,
+    draft: null,
+    run: null,
+    quote: { number: "QUO-2026-0090" },
+    html: '<!DOCTYPE html><html><body><h1>A reminder</h1><a href="#">Review quote</a></body></html>',
+  };
+  const COMING = "GET /admin/emails/coming-up/quotes/QUO-2026-0090";
+
+  it("heads it as it will be sent, badged Scheduled, and leads to its quote", async () => {
+    const w = await open({ [COMING]: reminder }, "/emails/coming-up/quotes/QUO-2026-0090");
+    expect(asked(fetchMock)).toEqual([COMING]);
+    expect(head(w).slice(3)).toEqual([
+      ["Date", "Wed, Dec 23, 2026, 7:00 AM Scheduled"],
+      [
+        "Link",
+        "Made when it goes, one for each of the 3 addresses it goes to, so its button leads nowhere here. Open " +
+          "QUO-2026-0090",
+      ],
+    ]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/quotes/QUO-2026-0090");
   });
 });

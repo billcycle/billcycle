@@ -5559,6 +5559,8 @@ export const en = {
       support_code: "Support code",
       autopay_link: "Link to turn on autopay",
       card_expiring: "Card expiring",
+      quote: "Quote",
+      quote_reminder: "Quote reminder",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
@@ -5573,6 +5575,7 @@ export const en = {
       receipts: "Receipts",
       subscriptions: "Subscriptions",
       autopay: "Autopay",
+      quotes: "Quotes",
       signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
@@ -5658,6 +5661,7 @@ export const en = {
       reminder: "Reminder | Reminders",
       overdue: "Overdue reminder | Overdue reminders",
       runs: "New invoice | New invoices",
+      quote_reminder: "Quote reminder",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
@@ -5665,6 +5669,8 @@ export const en = {
     // Who a day's reminders are for: "Copperline Logistics, INV-2026-0402, due Dec 15", or "10 invoices due Dec 16".
     comingReminder: "{customer}, {number}, due {due}",
     comingReminders: "{n} invoices due {due}",
+    // Who a quote's reminder is for: "Harbor & Pine Dental, QUO-2026-0090, valid until Dec 30".
+    comingQuote: "{customer}, {number}, valid until {until}",
     // Who a day's runs of subscriptions bill, as drawn: "Juniper Ridge Veterinary's subscription, $45.00", with what its
     // invoice will come to; or "7 subscriptions".
     comingRun: "{customer}'s subscription, {total}",
