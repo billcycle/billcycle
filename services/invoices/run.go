@@ -123,16 +123,10 @@ func (s *Service) runMade(on string) time.Time {
 // that day. Nothing is kept: the draft is returned with its lines, worked.
 func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issued, now time.Time,
 ) (models.Invoice, draft, Worked, error) {
-	// Every address c's invoices go to, which is never none for a customer
-	// kept as the customers service keeps them; their email, should it be.
-	to := append([]string{}, c.SendTo...)
-	if len(to) == 0 {
-		to = []string{c.Email}
-	}
 	d := draft{invoice: models.Invoice{
 		CustomerID: c.ID, Status: models.InvoiceDraft, Title: run.Name, IssuedOn: issued.Format(time.DateOnly),
 		TermsDays: run.TermsDays, DueOn: issued.AddDate(0, 0, run.TermsDays).Format(time.DateOnly),
-		Currency: c.Currency, SendTo: to, Note: run.Note, CreatedBy: audit.System.Name,
+		Currency: c.Currency, SendTo: invoicedTo(c), Note: run.Note, CreatedBy: audit.System.Name,
 		CreatedAt: now, UpdatedAt: now, SubscriptionID: &run.Subscription, RunOn: &run.On,
 	}}
 	for _, l := range run.Lines {
@@ -146,6 +140,17 @@ func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issu
 	inv := d.invoice
 	totals(&inv, worked)
 	return inv, d, worked, nil
+}
+
+// invoicedTo is every address c's invoices go to, which is never none for a
+// customer kept as the customers service keeps them; their email, should it
+// be.
+func invoicedTo(c models.Customer) []string {
+	to := append([]string{}, c.SendTo...)
+	if len(to) == 0 {
+		to = []string{c.Email}
+	}
+	return to
 }
 
 // scheduleRun schedules the run's invoice inv to be sent at now, with the

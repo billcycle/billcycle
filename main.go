@@ -486,12 +486,13 @@ func runContext(ctx context.Context) error {
 	// their lines worked out as an invoice's are, with each customer's
 	// rates, by the invoices above, and drawn by the documents. Sending one
 	// queues its email, with its links, in the outbox. The invoices'
-	// morning pass reminds customers of those in their last week. What one
-	// bills every month joins a subscription of the customer's, or starts
-	// one.
+	// morning pass reminds customers of those in their last week, and
+	// throws away the deposits of those that ran out. What one bills every
+	// month joins a subscription of the customer's, or starts one; the
+	// deposit it asks for is drafted by the invoices.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
-		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
+		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService, Invoices: invoiceService,
 	}, quotes.Options{}, log)
 	invoiceService.MorningWith(quoteService)
 

@@ -101,6 +101,7 @@ type world struct {
 	links *links.Service
 	keys  *secrets.Secrets
 	subs  *subscriptions.Service
+	bills *invoices.Service
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -114,8 +115,6 @@ func newWorld(t *testing.T) *world {
 	w := &world{db: gdb, rules: business(), taxes: &vermont{}, team: map[string]models.Staff{}, clock: now}
 	clock := func() time.Time { return w.clock }
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	bills := invoices.New(gdb, w.rules, w.taxes, invoices.Sending{}, invoices.Options{Now: clock},
-		testsupport.Logger())
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -129,10 +128,15 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.links = links.New(gdb, w.keys, site, clock)
-	w.subs = subscriptions.New(gdb, w.rules, bills, subscriptions.Options{Now: clock}, testsupport.Logger())
+	outbox := mail.NewOutbox(w.keys, renderer, clock)
+	// The invoices draft and send what a quote bills, as they send any.
+	w.bills = invoices.New(gdb, w.rules, w.taxes, invoices.Sending{
+		Counters: counts, Links: w.links, Documents: docs, Outbox: outbox, Words: renderer,
+	}, invoices.Options{Now: clock}, testsupport.Logger())
+	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock}, testsupport.Logger())
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
-		Lines: bills, Counters: counts, Documents: docs, Links: w.links,
-		Outbox: mail.NewOutbox(w.keys, renderer, clock), Words: renderer, Subscriptions: w.subs,
+		Lines: w.bills, Counters: counts, Documents: docs, Links: w.links, Outbox: outbox, Words: renderer,
+		Subscriptions: w.subs, Invoices: w.bills,
 	}, quotes.Options{Now: clock}, testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},

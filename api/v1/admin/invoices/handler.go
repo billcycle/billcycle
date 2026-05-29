@@ -120,8 +120,9 @@ type customerResponse struct {
 // draftResponse is a draft as the editor opens it: what it says, its lines
 // and its taxes as they were worked out when it was saved, and its totals;
 // its scheduled send, null when it has none; whether autopay charges it once
-// sent, as ticked; and the subscription whose run made it, null for one made
-// by hand, whose charging itself puts it on autopay too.
+// sent, as ticked; the subscription whose run made it, null for one made by
+// hand, whose charging itself puts it on autopay too; and the number of the
+// quote holding it, the deposit it asks for, which is opened in its place.
 type draftResponse struct {
 	ID        uint64           `json:"id"`
 	Status    string           `json:"status"`
@@ -150,6 +151,8 @@ type draftResponse struct {
 	Autopay      bool    `json:"autopay"`
 	Subscription *uint64 `json:"subscription"`
 	LateFees     bool    `json:"late_fees"`
+	// HeldBy is "" for a draft no quote holds.
+	HeldBy string `json:"held_by"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -188,7 +191,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
-		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff,
+		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
 	}
 }
 
@@ -217,6 +220,9 @@ type listedResponse struct {
 	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
 	// for one it never charged, which the list marks beside its status.
 	Autopay string `json:"autopay"`
+	// HeldBy is the number of the quote holding a draft, the deposit it asks
+	// for, whose row opens the quote; "" for any other.
+	HeldBy string `json:"held_by"`
 }
 
 // newListedResponse is l as the list shows it on today, local writing when a
@@ -232,6 +238,7 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
 		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local), Autopay: inv.AutopayState,
+		HeldBy: l.HeldBy,
 	}
 }
 

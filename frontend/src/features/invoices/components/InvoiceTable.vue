@@ -26,8 +26,8 @@ import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 // sent as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. One that
 // autopay charges, has charged or is trying is marked so beside its badge, muted, as the drawing marks the invoices its
 // subscriptions issue a customer on autopay, wider than a phone; once autopay stopped charging it, it is not. A row
-// opens the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number
-// is the link to it, for the keyboard.
+// opens the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one, but for the
+// deposit a quote holds, which is changed with the quote and opens it. The number is the link to it, for the keyboard.
 //
 // The list of every invoice (choosing) has the drawing's boxes for choosing several, by their IDs (chosen), with one in
 // the head that chooses every one listed, or none once all are; it shows that some are when some are. A box is the box's
@@ -49,6 +49,9 @@ const session = useAdminSessionStore();
 function opening(inv: Listed): RouteLocationRaw | null {
   if (inv.status !== "draft") {
     return { name: "admin-invoice", params: { number: inv.number } };
+  }
+  if (inv.held_by) {
+    return { name: "admin-quote", params: { number: inv.held_by } };
   }
   return session.can("documents.write") ? { name: "admin-invoice-draft", params: { id: String(inv.id) } } : null;
 }

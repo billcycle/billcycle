@@ -221,6 +221,11 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, number string, in Se
 		if err := s.keepSent(ctx, tx, q, r, until, e, by); err != nil {
 			return err
 		}
+		// The deposit is drafted again for a quote that ran out, which lost
+		// it, and kept in step with the editor's changes.
+		if err := s.bills.KeepDeposit(ctx, tx, by, *q, *c); err != nil {
+			return err
+		}
 		ds := details(*q)
 		ds["to"], ds["version"], ds["valid_until"] = e.to, q.Version, q.ValidUntil
 		if q.Total != before.Total || q.MonthlyTotal != before.MonthlyTotal {

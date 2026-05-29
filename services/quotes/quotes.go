@@ -79,7 +79,7 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (invoices.Worked, error
 // Create saves a new quote for a customer on the lists, in their currency,
 // as a draft numbered from the quotes' count in the same transaction: the
 // number is the quote's from its first save, and one thrown away leaves a
-// gap.
+// gap. The deposit it asks for is drafted with it (invoices.KeepDeposit).
 func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, error) {
 	r, err := s.ready(ctx, by, in, 0)
 	if err != nil {
@@ -103,6 +103,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 		if out, err = writeParts(ctx, tx, created, r); err != nil {
 			return err
 		}
+		if err := s.bills.KeepDeposit(ctx, tx, by, created, *r.customer); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionDraftMade, Details: details(created), About: audit.Quote(created.ID, created.CustomerID),
 		})
@@ -114,8 +117,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 	return out, nil
 }
 
-// Change saves the editor over the draft numbered number. Nothing is written
-// when nothing changed; a quote that is not a draft any more is refused.
+// Change saves the editor over the draft numbered number, and its deposit's
+// draft with it. Nothing is written when nothing changed; a quote that is
+// not a draft any more is refused.
 func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in Input) (*One, error) {
 	prior, err := byNumber(ctx, s.db, number)
 	if err != nil {
@@ -161,6 +165,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 		if out, err = writeParts(ctx, tx, q, r); err != nil {
 			return err
 		}
+		if err := s.bills.KeepDeposit(ctx, tx, by, q, *r.customer); err != nil {
+			return err
+		}
 		ds := details(q)
 		if q.Total != before.Total || q.MonthlyTotal != before.MonthlyTotal {
 			ds["total_before"], ds["monthly_before"] = before.Total, before.MonthlyTotal
@@ -175,13 +182,16 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 	return out, nil
 }
 
-// Delete throws away the draft numbered number, its lines and its taxes. Its
-// number is not given again. A quote that is not a draft any more is
+// Delete throws away the draft numbered number, its lines and its taxes, and
+// the draft of the deposit it asks for. Its number is not given again. A quote that is not a draft any more is
 // refused: once sent, it is kept.
 func (s *Service) Delete(ctx context.Context, by audit.Actor, number string) error {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		q, err := lockedDraft(ctx, tx, number)
 		if err != nil {
+			return err
+		}
+		if err := s.bills.DropDeposit(ctx, tx, q.ID); err != nil {
 			return err
 		}
 		if err := clearParts(ctx, tx, q.ID); err != nil {

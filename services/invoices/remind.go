@@ -148,8 +148,9 @@ type Morning struct {
 
 // MorningPass is the day's pass of the reminders worker: it adds the late fees
 // due (AddLateFees), then sends the reminders due (RemindDue), which say what
-// is owed with them, then the reminders of quotes in their last week, when
-// it was given them (MorningWith). Each is safe to repeat the same day.
+// is owed with them, then the reminders of quotes in their last week, and
+// throws away the deposit drafts of the quotes that ran out, when it was
+// given them (MorningWith). Each is safe to repeat the same day.
 // Trouble with the fees or the quotes leaves the rest to go, and is returned
 // once they have, so that the next look tries what met it again.
 func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
@@ -167,6 +168,9 @@ func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
 		n, err := s.quotes.RemindDue(ctx)
 		m.Quotes = n
 		if err != nil {
+			trouble = err
+		}
+		if err := s.quotes.DropLapsed(ctx); err != nil {
 			trouble = err
 		}
 	}

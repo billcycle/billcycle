@@ -122,6 +122,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: InvoiceEditView },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -1279,6 +1280,13 @@ describe("a draft", () => {
     });
     expect(router.currentRoute.value.name).toBe("admin-not-found");
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/9?from=list");
+  });
+
+  it("is its quote's page, in its place, for the deposit a quote holds, which is changed with the quote", async () => {
+    const router = await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: { ...draft, held_by: "QUO-2026-0093" } });
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
+    expect(noted()).toEqual([]);
+    expect(asked(fetchMock)).not.toContain(WORK);
   });
 
   it("says when it could not be read, and when the editor's choices could not", async () => {

@@ -357,6 +357,28 @@ func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 		made.Subscription == nil || made.Subscription.ID != care.ID || made.Subscription.Name != "" {
 		t.Errorf("made %+v, want a deposit of 25%% of 227412 and the subscription by its ID", made)
 	}
+	// Its deposit is drafted with it, held for it: listed and opened as the
+	// quote's, and refused on its own.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=draft", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	type held struct {
+		ID     uint64 `json:"id"`
+		Total  int64  `json:"total"`
+		HeldBy string `json:"held_by"`
+	}
+	drafts := decode[struct {
+		Items []held `json:"items"`
+	}](t, rec)
+	if len(drafts.Items) != 1 || drafts.Items[0].HeldBy != made.Number || drafts.Items[0].Total != 56853 {
+		t.Fatalf("the drafts are %+v, want the deposit, held by %s", drafts.Items, made.Number)
+	}
+	path := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", drafts.Items[0].ID)
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if d := decode[held](t, rec); d.HeldBy != made.Number {
+		t.Errorf("the draft is %+v, want it held by %s", d, made.Number)
+	}
+	expect(t, a.do(request{method: http.MethodDelete, path: path, cookie: sam}), http.StatusConflict, "conflict")
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + made.Number, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	page := decode[approves](t, rec)

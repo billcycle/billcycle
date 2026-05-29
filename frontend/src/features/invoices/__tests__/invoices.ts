@@ -35,6 +35,7 @@ export const listedDraft: Listed = {
   updated_at: "2026-12-07T16:00:00Z",
   schedule: null,
   autopay: "",
+  held_by: "",
 };
 
 // listedSent is an invoice sent to Kestrel Law, without a title, and due.
@@ -53,6 +54,7 @@ export const listedSent: Listed = {
   updated_at: "2026-11-30T15:00:00Z",
   schedule: null,
   autopay: "",
+  held_by: "",
 };
 
 // listedOverdue is an invoice sent to Harbor & Pine Dental that was due on November 19, nineteen days before the list's
@@ -72,6 +74,7 @@ export const listedOverdue: Listed = {
   updated_at: "2026-10-20T15:00:00Z",
   schedule: null,
   autopay: "",
+  held_by: "",
 };
 
 // listedVoid is an invoice sent to Kestrel Law and voided, which owes nothing.
@@ -90,6 +93,7 @@ export const listedVoid: Listed = {
   updated_at: "2026-12-02T15:00:00Z",
   schedule: null,
   autopay: "",
+  held_by: "",
 };
 
 // invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters, with what
@@ -211,6 +215,7 @@ export const draft: Draft = {
   autopay: false,
   subscription: null,
   late_fees: true,
+  held_by: "",
 };
 
 // schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,

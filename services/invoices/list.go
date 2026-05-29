@@ -80,6 +80,9 @@ type Listed struct {
 	Invoice  models.Invoice
 	Customer models.Customer
 	Schedule *models.ScheduledSend
+	// HeldBy is the number of the quote holding a draft, the deposit it asks
+	// for; "" for one no quote holds (Draft.HeldBy).
+	HeldBy string
 }
 
 // List is a page of invoices, the latest dated first, or on the Overdue tab
@@ -118,6 +121,9 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 		return nil, 0, err
 	}
 	if err := s.withSchedules(ctx, out); err != nil {
+		return nil, 0, err
+	}
+	if err := s.withHolds(ctx, out); err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil

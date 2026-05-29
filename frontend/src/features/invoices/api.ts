@@ -32,7 +32,8 @@ export interface Schedule {
 // sent. The days are the business's, as 2026-12-31; the total and the balance, what is left to pay (nothing on a draft,
 // a paid or a void invoice), are in minor units of the currency, and so is clearing, what bank payments still clearing
 // bring it, which stays in the balance until the bank confirms it. A draft scheduled to be sent has its schedule; null
-// on any other. autopay is where autopay is with it, as an invoice's page has it, "" for one it never charged.
+// on any other. autopay is where autopay is with it, as an invoice's page has it, "" for one it never charged. held_by
+// is the number of the quote holding a draft, the deposit it asks for, whose row opens the quote; "" for any other.
 export interface Listed {
   id: number;
   number: string;
@@ -48,6 +49,7 @@ export interface Listed {
   updated_at: string;
   schedule: Schedule | null;
   autopay: string;
+  held_by: string;
 }
 
 // Counts are how many invoices each tab holds with the list's period, customer and search, and how many are dated
@@ -203,6 +205,9 @@ export interface Draft {
   subscription: number | null;
   // False for a draft left out of late fees, which it is sent without.
   late_fees: boolean;
+  // The number of the quote holding the draft, the deposit it asks for, which is changed with the quote and opened in
+  // its place; "" for a draft no quote holds.
+  held_by: string;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in

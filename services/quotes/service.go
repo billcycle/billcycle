@@ -33,6 +33,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -96,11 +97,19 @@ type Subscriptions interface {
 	CannotTake(sub models.Subscription, currency string) error
 }
 
+// Invoices are what a quote's one-time part is billed by (services/invoices):
+// the draft of the deposit it asks for, kept in step with it through the
+// transaction it is saved or sent in, and thrown away with it.
+type Invoices interface {
+	KeepDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer) error
+	DropDeposit(ctx context.Context, tx *gorm.DB, quote uint64) error
+}
+
 // Needs are what the service works with beside the database and the
 // settings: what works its lines out, what numbers it, and what draws it;
 // to send it, the links that open it, the outbox its emails go through, and
-// the words its email is offered with; and the subscriptions what it bills
-// every month joins.
+// the words its email is offered with; the subscriptions what it bills
+// every month joins; and the invoices that bill the rest.
 type Needs struct {
 	Lines         Lines
 	Counters      Counters
@@ -109,6 +118,7 @@ type Needs struct {
 	Outbox        Outbox
 	Words         Words
 	Subscriptions Subscriptions
+	Invoices      Invoices
 }
 
 // Options are the service's settings for tests; the zero value is what the
@@ -129,6 +139,7 @@ type Service struct {
 	outbox   Outbox
 	words    Words
 	subs     Subscriptions
+	bills    Invoices
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -142,7 +153,8 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	}
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
-		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions, now: now,
+		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
+		bills: needs.Invoices, now: now,
 		log: log.With("component", "quotes"),
 	}
 }
