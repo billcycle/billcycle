@@ -20,6 +20,7 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, fromToday, longDay } from "@/utils/dates";
+import { bankName, cardName } from "@/utils/methodNames";
 
 // A quote sent, at /quotes/{number}, as the drawing's page: the quote as its customer reads it, beside what it comes
 // to, what can be done with it, the customer's link and Where it stands. A draft has no page of its own: its address
@@ -27,7 +28,9 @@ import { calendarDay, fromToday, longDay } from "@/utils/dates";
 //
 // One waiting on its customer (pending) can be sent a reminder at once, opened in the editor to be changed and sent
 // again (Edit and resend), and viewed as its customer does in the portal; the summary says how soon it runs out, and
-// gives the link staff copy, which opens it as the customer's own links do. One run out (expired) cannot be approved,
+// gives the link staff copy, which opens it as the customer's own links do, and When it is approved says what approving
+// it sets going, as the editor chose: the deposit invoice, or an invoice for all it bills once, or neither; its monthly
+// lines added to the subscription they join, or one of their own. One run out (expired) cannot be approved,
 // which the notice over it says: Extend and resend sends it again with a new last day, and Copy into a new quote starts
 // another from it. Sending is for the roles that send quotes, and changing or copying one for those that write them.
 const { t } = useI18n();
@@ -85,12 +88,63 @@ const pending = computed(() => q.value?.status === "pending");
 const expired = computed(() => q.value?.status === "expired");
 const amount = (minor: number): string => words.amount(minor, q.value?.currency ?? "USD");
 
-// The line under the figure: what it bills every month after, or that it bills nothing monthly.
-const monthlyLine = computed(() =>
-  q.value && q.value.monthly_total > 0
-    ? t("quotes.view.thenMonthly", { amount: amount(q.value.monthly_total) })
-    : t("quotes.view.nothingMonthly"),
-);
+// The line under the figure: what it bills every month after, or that it bills nothing monthly; and the deposit it asks
+// for, when it asks for one.
+const monthlyLine = computed(() => {
+  if (!q.value) {
+    return "";
+  }
+  const line =
+    q.value.monthly_total > 0
+      ? t("quotes.view.thenMonthly", { amount: amount(q.value.monthly_total) })
+      : t("quotes.view.nothingMonthly");
+  return q.value.deposit > 0
+    ? t("quotes.view.withDeposit", { line, percent: q.value.deposit_percent, amount: amount(q.value.deposit) })
+    : line;
+});
+
+// When it is approved, a line for each part, with the drawing's icon for each: what is invoiced at once, what the
+// monthly lines do, and what is left to invoice later.
+const whenApproved = computed(() => {
+  const x = q.value;
+  if (!x) {
+    return [];
+  }
+  const out: { icon: string; text: string }[] = [];
+  const deposit = x.one_time_as === "deposit" && x.deposit > 0;
+  if (deposit) {
+    out.push({
+      icon: "receipt",
+      text: t("quotes.view.whenDeposit", { amount: amount(x.deposit), percent: x.deposit_percent }),
+    });
+  } else if (x.one_time_as === "invoice" && x.total > 0) {
+    out.push({ icon: "receipt", text: t("quotes.view.whenAll", { amount: amount(x.total) }) });
+  }
+  if (x.monthly_total > 0) {
+    const sub = x.subscription;
+    if (x.monthly_as === "add" && sub) {
+      const said = { monthly: amount(x.monthly_total), name: sub.name, amount: amount(sub.monthly + x.monthly_total) };
+      const m = sub.charges?.status === "on" ? sub.charges.method : null;
+      out.push({
+        icon: "arrow-repeat",
+        text: m
+          ? t("quotes.view.whenAdd", {
+              ...said,
+              method: m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4),
+            })
+          : t("quotes.view.whenAddEmailed", said),
+      });
+    } else {
+      out.push({ icon: "arrow-repeat", text: t("quotes.view.whenOwn", { monthly: amount(x.monthly_total) }) });
+    }
+  }
+  if (deposit) {
+    out.push({ icon: "hourglass-split", text: t("quotes.view.whenRest", { amount: amount(x.total - x.deposit) }) });
+  } else if (x.one_time_as === "later" && x.total > 0) {
+    out.push({ icon: "hourglass-split", text: t("quotes.view.whenLater", { amount: amount(x.total) }) });
+  }
+  return out;
+});
 // "Valid until Dec 30, in 3 weeks.", counted from the business's today.
 const validLine = computed(() =>
   q.value
@@ -323,6 +377,21 @@ function extended(read: Quote): void {
           </div>
           <div class="card-body">
             <QuoteStands :entries="q.stands" :status="q.status" :valid-until="q.valid_until" />
+          </div>
+        </div>
+        <div v-if="pending && whenApproved.length > 0" class="card" data-test="when-approved">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("quotes.view.whenApproved") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <ul class="list-unstyled d-grid gap-3 mb-0 small">
+              <li v-for="w in whenApproved" :key="w.text" class="d-flex gap-2">
+                <i class="bi flex-none mt-1 text-body-secondary" :class="`bi-${w.icon}`" aria-hidden="true"></i
+                ><span>{{ w.text }}</span>
+              </li>
+            </ul>
           </div>
         </div>
       </div>

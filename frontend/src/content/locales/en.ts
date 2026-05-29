@@ -604,6 +604,8 @@ export const en = {
     about: "{number} · sent {sent} · valid until {until}, {when}",
     once: "One-time",
     monthly: "Then every month",
+    // The deposit approving it invoices: "Deposit on approval, 25%".
+    deposit: "Deposit on approval, {percent}%",
     // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
     review: "Review",
     pdf: "PDF",
@@ -1945,6 +1947,8 @@ export const en = {
     waitingOn: "Waiting on them",
     waitingSums: "{number} · {once} once, then {monthly} a month",
     waitingOnce: "{number} · {once} once",
+    // With the deposit it asks for: "QUO-2026-0090 · $9,138.95 once, then $390.00 a month · 25% deposit".
+    waitingDeposit: "{sums} · {percent}% deposit",
     waitingViewed: "Viewed {date} · valid until {until}",
     waitingUnseen: "Not viewed yet · valid until {until}",
     waitingOpen: "Open",
@@ -2617,11 +2621,44 @@ export const en = {
     numberHelp: "Given when it is saved",
     preparedBy: "Prepared by",
     lines: "Lines",
-    linesSub: "Mark each line one-time or every month, and taxable or not.",
-    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax.
+    linesSub: "Mark each line one-time or every month, and taxable or not. Monthly lines are never in the deposit.",
+    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax, and
+    // the deposit approving it invoices, a share of the one-time total: "Deposit on approval, 50%".
     onceSubtotal: "One-time subtotal",
     onceTotal: "One-time total",
     thenMonthly: "Then every month",
+    depositRow: "Deposit on approval, {percent}%",
+    // When they approve: what approving the quote sets going. Until a customer is chosen, what it will ask.
+    approveTitle: "When they approve",
+    approveSub: "What approving sets going, on its own",
+    approveFirst:
+      "Choose a customer, then say what approving does: invoice the one-time part now or ask for a deposit, and add the monthly lines to their subscription or start one.",
+    // The one-time part: "Send the deposit invoice, $2,025.00", said once a percent is typed, with when it goes, named
+    // after the contact who approves ("the moment Ava approves") or, with no contact, "the moment they approve".
+    onceGroup: "The one-time part, {amount}",
+    onceDeposit: "Send the deposit invoice, {amount}",
+    onceDepositBare: "Send the deposit invoice",
+    onceDepositHelp:
+      "It is drafted now and goes out the moment {who} approves. The other {rest} is invoiced when the work is done.",
+    onceDepositHelpThey:
+      "It is drafted now and goes out the moment they approve. The other {rest} is invoiced when the work is done.",
+    onceAll: "Invoice all {amount} at once",
+    onceLater: "Nothing yet; I will invoice it",
+    // The monthly part: each of the customer's subscriptions it can join, by what it becomes ("Add it to Website &
+    // online store, which becomes $470.00 a month"), and how its invoices are paid, which stays as it is.
+    monthlyGroup: "The monthly part, {amount} a month",
+    monthlyAdd: "Add it to {name}, which becomes {amount} a month",
+    monthlyAddAutopay: "From its first run after approval. Charged to {method} by autopay, as now.",
+    monthlyAddEmailed: "From its first run after approval. Emailed to pay, as now.",
+    monthlyOwn: "Start a subscription of its own",
+    // The Deposit card: the switch, the percent, and what it comes to: "$2,025.00 of $4,050.00".
+    depositTitle: "Deposit",
+    depositAsk: "Ask for a deposit",
+    depositPercent: "Deposit, percent",
+    depositPlaceholder: "25",
+    depositOf: "{amount} of {total}",
+    depositOfTotal: "of the one-time total",
+    depositAbout: "Invoiced the moment they approve, due on receipt.",
     note: "Note to the customer",
     optional: "(optional)",
     notePlaceholder: "Printed under the lines",
@@ -2633,9 +2670,13 @@ export const en = {
     readyAmounts: "{once} once, then {monthly} a month",
     readyOnce: "{once} once",
     readyValid: "Valid until {date}",
+    // "A 50% deposit, $2,025.00, invoiced on approval".
+    readyDeposit: "A {percent}% deposit, {amount}, invoiced on approval",
     whatTheySee: "What they see",
     whatTheySeeBody:
       "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart. The PDF prints the same.",
+    whatTheySeeDeposit:
+      "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart, and the deposit under the total. The PDF prints the same.",
     // The sheet: a quote as the customer reads it, in their language. What a line billed every month comes to is for
     // a month: "$150.00/mo".
     sheet: {
@@ -2649,6 +2690,8 @@ export const en = {
       perMonth: "{amount}/mo",
       total: "One-time total",
       thenMonthly: "Then every month",
+      // The deposit approving it invoices, under the totals: "Deposit on approval, 25%".
+      deposit: "Deposit on approval, {percent}%",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
       // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
@@ -2673,6 +2716,8 @@ export const en = {
       // Under the one-time total: "then $390.00 a month", or that it bills nothing monthly.
       thenMonthly: "then {amount} a month",
       nothingMonthly: "Nothing monthly",
+      // With the deposit it asks for: "then $390.00 a month · 25% deposit, $2,284.74".
+      withDeposit: "{line} · {percent}% deposit, {amount}",
       editResend: "Edit and resend",
       // "Valid until Dec 30, in 3 weeks."
       validLine: "Valid until {date}, {when}.",
@@ -2681,6 +2726,17 @@ export const en = {
       copied: "Copied",
       linkAbout: "Opens this quote only, without signing in. Safe to forward.",
       stands: "Where it stands",
+      // When it is approved: what approving it sets going, a line for each part. "The deposit invoice, $2,284.74 (25%),
+      // is sent at once, due on receipt." "$390.00 a month is added to Managed IT & website care, which becomes
+      // $1,340.00 a month, charged to Visa ••4242 by autopay." "The other $6,854.21 is invoiced when the work is done."
+      whenApproved: "When it is approved",
+      whenDeposit: "The deposit invoice, {amount} ({percent}%), is sent at once, due on receipt.",
+      whenRest: "The other {amount} is invoiced when the work is done.",
+      whenAll: "An invoice for all {amount} is sent at once.",
+      whenLater: "The one-time part, {amount}, waits for you to invoice it.",
+      whenAdd: "{monthly} a month is added to {name}, which becomes {amount} a month, charged to {method} by autopay.",
+      whenAddEmailed: "{monthly} a month is added to {name}, which becomes {amount} a month.",
+      whenOwn: "{monthly} a month starts a subscription of its own, on the 1st after approval.",
     },
     // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
     // "Sent to office@harborpine.example and 2 others by Alex Rivera".

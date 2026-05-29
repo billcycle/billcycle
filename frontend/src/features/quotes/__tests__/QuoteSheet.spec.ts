@@ -59,6 +59,8 @@ const quote: SheetQuote = {
   subtotal: 327_600,
   total: 333_738,
   monthly_total: 15_000,
+  deposit_percent: 0,
+  deposit: 0,
 };
 
 function sheet(more: Partial<SheetQuote> = {}, showRates = false) {
@@ -134,6 +136,14 @@ describe("a quote as the customer reads it", () => {
     expect(w.get(".bc-totals dt.total").text()).toBe("One-time total");
     // Nothing every month, nothing said of it.
     expect(texts(sheet({ monthly_total: 0 }), ".bc-totals dt")).not.toContain("Then every month");
+  });
+
+  it("puts the deposit approving it invoices under the totals, as what is due", () => {
+    const w = sheet({ deposit_percent: 25, deposit: 83_435 });
+    expect(texts(w, ".bc-totals dt").at(-1)).toBe("Deposit on approval, 25%");
+    expect(texts(w, ".bc-totals dd").at(-1)).toBe("$834.35");
+    expect(texts(w, ".bc-totals .due")).toEqual(["Deposit on approval, 25%", "$834.35"]);
+    expect(sheet().find(".bc-totals .due").exists()).toBe(false);
   });
 
   it("shows each line's tax when the business puts rates on documents, a dash where there is none", () => {

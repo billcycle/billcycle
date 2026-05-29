@@ -5,7 +5,7 @@
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
 <p style="margin:0;">{{if .Params.monthly}}one-time, then {{.Params.monthly}} a month{{else}}one-time{{end}}</p>
 {{template "button" (btn .Params.link "Review quote")}}
-{{template "facts" (someFacts "Quote" .Params.number "One-time" .Params.amount "Then monthly" .Params.monthly "Valid until" .Params.valid)}}
+{{template "facts" (someFacts "Quote" .Params.number "One-time" .Params.amount "Then monthly" .Params.monthly "Deposit on approval" .Params.deposit "Valid until" .Params.valid)}}
 <p style="margin:16px 0 16px 0;">The link opens this quote only, with no account needed. Questions? Reply to this email.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}

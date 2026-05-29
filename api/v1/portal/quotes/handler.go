@@ -40,17 +40,21 @@ func NewHandler(s *qsvc.Service) *Handler {
 // listedResponse is a quote as Quotes lists it: where it stands today, as
 // the tabs of admin name it (pending, approved, declined or expired); what it
 // is for; the day it was last sent and the last day it can be approved, as
-// 2026-12-31; and what it comes to once, with tax, and every month, before
-// tax, in minor units of its currency.
+// 2026-12-31; what it comes to once, with tax, and every month, before
+// tax, in minor units of its currency; and the deposit approving it
+// invoices, its percent and what that comes to, both 0 when it asks for
+// none.
 type listedResponse struct {
-	Number       string `json:"number"`
-	Status       string `json:"status"`
-	Title        string `json:"title"`
-	SentOn       string `json:"sent_on"`
-	ValidUntil   string `json:"valid_until"`
-	Currency     string `json:"currency"`
-	Total        int64  `json:"total"`
-	MonthlyTotal int64  `json:"monthly_total"`
+	Number         string `json:"number"`
+	Status         string `json:"status"`
+	Title          string `json:"title"`
+	SentOn         string `json:"sent_on"`
+	ValidUntil     string `json:"valid_until"`
+	Currency       string `json:"currency"`
+	Total          int64  `json:"total"`
+	MonthlyTotal   int64  `json:"monthly_total"`
+	DepositPercent int    `json:"deposit_percent"`
+	Deposit        int64  `json:"deposit"`
 }
 
 func (h *Handler) listed(qs []models.Quote, today string) []listedResponse {
@@ -59,6 +63,7 @@ func (h *Handler) listed(qs []models.Quote, today string) []listedResponse {
 		out = append(out, listedResponse{
 			Number: q.Number, Status: q.Standing(today), Title: q.Title, SentOn: h.quotes.SentOn(q),
 			ValidUntil: q.ValidUntil, Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
+			DepositPercent: q.DepositPercent, Deposit: q.Deposit,
 		})
 	}
 	return out

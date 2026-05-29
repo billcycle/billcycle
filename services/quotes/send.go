@@ -434,13 +434,16 @@ func (s *Service) staffLink(ctx context.Context, tx *gorm.DB, id uint64) error {
 // approved, as the business writes a day, as a letter does and as a subject
 // does.
 func quoteParams(q models.Quote, c *models.Customer, format, link string) map[string]any {
-	monthly := ""
+	monthly, deposit := "", ""
 	if q.MonthlyTotal > 0 {
 		monthly = utils.Money(q.MonthlyTotal, q.Currency)
 	}
+	if q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0 {
+		deposit = fmt.Sprintf("%d%%, %s", q.DepositPercent, utils.Money(q.Deposit, q.Currency))
+	}
 	return map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": q.Number, "title": q.Title,
-		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly,
+		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly, "deposit": deposit,
 		"valid": utils.WriteDay(format, q.ValidUntil), "valid_long": utils.FullDay(q.ValidUntil),
 		"valid_short": utils.MonthDay(q.ValidUntil), "link": link,
 	}

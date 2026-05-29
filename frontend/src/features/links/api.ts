@@ -144,8 +144,9 @@ export function receiptLinkPDF(token: string): string {
 }
 
 // OpenedQuote is a quote as its link and the portal show it (sheet.Quote), as it was last sent: where it stands on
-// today, the business's day; what the sheet prints; and sent_on, the day it was last sent, where the business is. Its
-// lines name no product.
+// today, the business's day; what the sheet prints, the deposit approving it invoices with it (its percent of the
+// one-time total and what that comes to, both 0 when it asks for none); and sent_on, the day it was last sent, where
+// the business is. Its lines name no product.
 export interface OpenedQuote {
   number: string;
   status: Exclude<QuoteStanding, "draft">;
@@ -161,6 +162,8 @@ export interface OpenedQuote {
   tax_total: number;
   total: number;
   monthly_total: number;
+  deposit_percent: number;
+  deposit: number;
   sent_on: string;
   sent_as: SentAs;
 }

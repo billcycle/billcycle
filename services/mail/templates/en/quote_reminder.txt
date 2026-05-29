@@ -14,6 +14,7 @@ Review quote:
 Quote: {{.Params.number}}
 One-time: {{.Params.amount}}
 {{with .Params.monthly}}Then monthly: {{.}}
+{{end}}{{with .Params.deposit}}Deposit on approval: {{.}}
 {{end}}Valid until: {{.Params.valid}}
 
 The link opens this quote only, with no account needed. Questions? Reply to this email.

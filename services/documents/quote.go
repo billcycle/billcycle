@@ -294,8 +294,10 @@ func (s *quoteSheet) totals() block {
 	if q.MonthlyTotal > 0 {
 		rows = append(rows, s.mutedRow(s.w.t("quote.thenMonthly"), s.amount(q.MonthlyTotal)))
 	}
+	// The deposit is what approving asks for first, so it closes the
+	// totals as an invoice's balance due does.
 	if q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0 {
-		rows = append(rows, s.mutedRow(s.w.t("quote.deposit", "percent", strconv.Itoa(q.DepositPercent)),
+		rows = append(rows, s.dueRow(s.w.t("quote.deposit", "percent", strconv.Itoa(q.DepositPercent)),
 			s.amount(q.Deposit)))
 	}
 	return s.sums(rows)

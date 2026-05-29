@@ -323,17 +323,19 @@ func sentAs(a *models.SentAs) *sheet.SentAs {
 // listedResponse is a quote as the list shows it. Status is where it stands,
 // as the tabs name it: draft, pending, approved, declined or expired. Total
 // is what it comes to once, with tax, and MonthlyTotal what it bills every
-// month, before tax.
+// month, before tax; DepositPercent is the deposit approving it invoices, 0
+// when it asks for none.
 type listedResponse struct {
-	Number       string           `json:"number"`
-	Status       string           `json:"status"`
-	Title        string           `json:"title"`
-	Customer     customerResponse `json:"customer"`
-	IssuedOn     string           `json:"issued_on"`
-	ValidUntil   string           `json:"valid_until"`
-	Currency     string           `json:"currency"`
-	Total        int64            `json:"total"`
-	MonthlyTotal int64            `json:"monthly_total"`
+	Number         string           `json:"number"`
+	Status         string           `json:"status"`
+	Title          string           `json:"title"`
+	Customer       customerResponse `json:"customer"`
+	IssuedOn       string           `json:"issued_on"`
+	ValidUntil     string           `json:"valid_until"`
+	Currency       string           `json:"currency"`
+	Total          int64            `json:"total"`
+	MonthlyTotal   int64            `json:"monthly_total"`
+	DepositPercent int              `json:"deposit_percent"`
 	// SentOn is the day it was last sent, where the business is, "" for a
 	// draft; ViewedAt when the customer first opened it since, null until
 	// then.
@@ -345,7 +347,8 @@ func newListedResponse(q models.Quote, c models.Customer, today, sentOn string) 
 	return listedResponse{
 		Number: q.Number, Status: q.Standing(today), Title: q.Title,
 		Customer: customerResponse{Slug: c.Slug, Name: c.Name}, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil,
-		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal, SentOn: sentOn, ViewedAt: q.ViewedAt,
+		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal, DepositPercent: q.DepositPercent,
+		SentOn: sentOn, ViewedAt: q.ViewedAt,
 	}
 }
 

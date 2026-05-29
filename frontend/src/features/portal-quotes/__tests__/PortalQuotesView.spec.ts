@@ -36,6 +36,8 @@ const waiting: PortalQuote = {
   currency: "USD",
   total: 913_895,
   monthly_total: 39_000,
+  deposit_percent: 0,
+  deposit: 0,
 };
 const earlier: PortalQuote[] = [
   {
@@ -47,6 +49,8 @@ const earlier: PortalQuote[] = [
     currency: "USD",
     total: 594_000,
     monthly_total: 0,
+    deposit_percent: 0,
+    deposit: 0,
   },
   {
     number: "QUO-2026-0008",
@@ -57,6 +61,8 @@ const earlier: PortalQuote[] = [
     currency: "USD",
     total: 360_000,
     monthly_total: 15_000,
+    deposit_percent: 0,
+    deposit: 0,
   },
   {
     number: "QUO-2026-0002",
@@ -67,6 +73,8 @@ const earlier: PortalQuote[] = [
     currency: "USD",
     total: 360_000,
     monthly_total: 15_000,
+    deposit_percent: 0,
+    deposit: 0,
   },
 ];
 const drawn: PortalQuotes = { waiting: [waiting], earlier, today: "2026-12-08" };
@@ -148,6 +156,22 @@ describe("the portal's quotes", () => {
     expect(items[1]!.findAll(".bc-label").map((l) => l.text())).toEqual(["One-time"]);
     expect(wrapper!.get(".card-header h2").text()).toBe("Waiting for you 2");
     expect(usePortalQuotesStore().count).toBe(2);
+  });
+
+  it("says the deposit approving a quote invoices beside what it comes to", async () => {
+    await open({
+      "GET /portal/quotes": { ...drawn, waiting: [{ ...waiting, deposit_percent: 25, deposit: 228_474 }] },
+    });
+    expect(
+      wrapper!
+        .get("[data-test=waiting]")
+        .findAll(".d-flex.gap-4 > div")
+        .map((d) => [d.get(".bc-label").text(), d.get(".bc-money").text()]),
+    ).toEqual([
+      ["One-time", "$9,138.95"],
+      ["Then every month", "$390.00"],
+      ["Deposit on approval, 25%", "$2,284.74"],
+    ]);
   });
 
   it("says when nothing waits, and leaves Earlier quotes out while there are none", async () => {

@@ -170,6 +170,10 @@ func TestADepositGoesWhenItsQuoteRunsOut(t *testing.T) {
 	if got := w.deposit(t, short.ID); !strings.Contains(got, "2026-12-09 due 2026-12-09") {
 		t.Errorf("the deposit of a quote sent is %s, want it dated the day it was sent", got)
 	}
+	// Its email says it under the totals, as the sheet does.
+	if mails := w.outbox(t); len(mails) == 0 || mails[0].Params["deposit"] != "25%, $975.04" {
+		t.Errorf("the email says the deposit %v, want 25%%, $975.04", mails)
+	}
 	// The pass a week on finds short run out; a deposit nobody holds any
 	// more stays as it is.
 	w.stood(t, lapsing.Number, models.QuoteDeclined, "2026-12-10")

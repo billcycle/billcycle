@@ -15,7 +15,8 @@ export interface SheetQuoteLine extends SheetLine {
 // SheetQuote is what the sheet prints of a quote. number is the one it has, or for a new quote the one it will take
 // when it is saved; status is where it stands; the days are the business's, as 2026-12-31; the amounts are in minor
 // units of currency: subtotal, taxes and total of what is billed once, and monthly_total what is billed every month,
-// before tax.
+// before tax; deposit is what approving it invoices first, deposit_percent of the one-time total, both 0 when it asks
+// for none.
 export interface SheetQuote {
   number: string;
   status: Standing;
@@ -29,4 +30,6 @@ export interface SheetQuote {
   subtotal: number;
   total: number;
   monthly_total: number;
+  deposit_percent: number;
+  deposit: number;
 }

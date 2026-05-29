@@ -46,6 +46,8 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     tax_total: q.tax_total,
     total: q.total,
     monthly_total: q.monthly_total,
+    deposit_percent: q.deposit_percent,
+    deposit: q.deposit,
     sent_on: q.sent_on,
     sent_as: q.sent_as!,
     ...more,

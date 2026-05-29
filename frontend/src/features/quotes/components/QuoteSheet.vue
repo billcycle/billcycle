@@ -15,7 +15,8 @@ import { longDay } from "@/utils/dates";
 // the quote's number, the day it is dated and the last day it is valid; who it is prepared for, by their contact, town
 // and email, and what it is for; its lines, those billed once first and those billed every month after them, each
 // under a heading when there are both; the totals of what is billed once, with a line for each tax on what it is charged
-// on, and under them what is billed every month, before tax; the quote's note, under the totals as the PDF prints it;
+// on, and under them what is billed every month, before tax, and the deposit approving it invoices, set as an invoice's
+// balance due is, as it is what is asked for first; the quote's note, under the totals as the PDF prints it;
 // whom to ask, after the day a quote that ran out was valid until, with where to ask for a new one, as the drawing's
 // expired quote and the PDF have it; and at the foot, the business, the number and the page.
 //
@@ -183,6 +184,10 @@ const ranOut = computed(() => {
       <template v-if="q.monthly_total > 0">
         <dt>{{ t("quotes.sheet.thenMonthly") }}</dt>
         <dd>{{ amount(q.monthly_total) }}</dd>
+      </template>
+      <template v-if="q.deposit > 0">
+        <dt class="due">{{ t("quotes.sheet.deposit", { percent: q.deposit_percent }) }}</dt>
+        <dd class="due">{{ amount(q.deposit) }}</dd>
       </template>
     </dl>
     <p v-if="q.note" class="bc-sheet-message">{{ q.note }}</p>

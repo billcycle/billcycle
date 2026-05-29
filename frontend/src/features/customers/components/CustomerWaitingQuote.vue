@@ -10,8 +10,9 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { calendarDay, localDay } from "@/utils/dates";
 
 // The Overview's quote waiting on the customer, as the drawing's card has it: what it is for; its number and what it
-// comes to once, then every month; whether they have viewed it since it was last sent, and the last day it is valid;
-// and Open, which opens its page. The page leaves the card out while nothing waits on them.
+// comes to once, then every month, and the deposit it asks for; whether they have viewed it since it was last sent,
+// and the last day it is valid; and Open, which opens its page. The page leaves the card out while nothing waits on
+// them.
 const props = defineProps<{ quote: Listed }>();
 const { t } = useI18n();
 const words = useQuoteWords();
@@ -19,13 +20,15 @@ const words = useQuoteWords();
 const q = computed(() => props.quote);
 const amounts = computed(() => {
   const once = words.amount(q.value.total, q.value.currency);
-  return q.value.monthly_total > 0
-    ? t("customers.waitingSums", {
-        number: q.value.number,
-        once,
-        monthly: words.amount(q.value.monthly_total, q.value.currency),
-      })
-    : t("customers.waitingOnce", { number: q.value.number, once });
+  const sums =
+    q.value.monthly_total > 0
+      ? t("customers.waitingSums", {
+          number: q.value.number,
+          once,
+          monthly: words.amount(q.value.monthly_total, q.value.currency),
+        })
+      : t("customers.waitingOnce", { number: q.value.number, once });
+  return q.value.deposit_percent > 0 ? t("customers.waitingDeposit", { sums, percent: q.value.deposit_percent }) : sums;
 });
 const seen = computed(() => {
   const until = calendarDay(q.value.valid_until);

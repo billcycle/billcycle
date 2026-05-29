@@ -61,9 +61,11 @@ func QuoteTaxes(ts []models.QuoteTax) []Tax {
 // declined or expired); what it is for; the day it is dated and the last it
 // can be approved, as 2026-12-31; its lines and the taxes on those billed
 // once; what those come to before tax, the tax and the whole, and what it
-// bills every month, before tax, each in minor units of its currency; its
-// note; the day it was last sent, where the business is; and what it said of
-// who it is from and to then, which the sheet prints.
+// bills every month, before tax, each in minor units of its currency; the
+// deposit approving it invoices, its percent of the one-time total and what
+// that comes to, both 0 when it asks for none; its note; the day it was last
+// sent, where the business is; and what it said of who it is from and to
+// then, which the sheet prints.
 type Quote struct {
 	Number       string      `json:"number"`
 	Status       string      `json:"status"`
@@ -78,8 +80,11 @@ type Quote struct {
 	TaxTotal     int64       `json:"tax_total"`
 	Total        int64       `json:"total"`
 	MonthlyTotal int64       `json:"monthly_total"`
-	SentOn       string      `json:"sent_on"`
-	SentAs       SentAs      `json:"sent_as"`
+	// DepositPercent and Deposit are 0 for a quote that asks for none.
+	DepositPercent int    `json:"deposit_percent"`
+	Deposit        int64  `json:"deposit"`
+	SentOn         string `json:"sent_on"`
+	SentAs         SentAs `json:"sent_as"`
 }
 
 // NewQuote is the quote o as the sheet is sent it, standing as it does on
@@ -89,7 +94,7 @@ func NewQuote(o *qsvc.One, today, sentOn string) Quote {
 	return Quote{
 		Number: q.Number, Status: q.Standing(today), Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil,
 		Currency: q.Currency, Note: q.Note, Lines: QuoteLines(o.Lines, nil), Taxes: QuoteTaxes(o.Taxes),
-		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal, SentOn: sentOn,
-		SentAs: NewSentAs(q.SentAs),
+		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
+		DepositPercent: q.DepositPercent, Deposit: q.Deposit, SentOn: sentOn, SentAs: NewSentAs(q.SentAs),
 	}
 }

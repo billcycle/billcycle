@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { Business, CustomerRef, HistoryEntry, Line, NoTax, SentAs, Tax } from "@/features/invoices/api";
+import type { Charges, Status as SubscriptionStatus } from "@/features/subscriptions/api";
 import type { TaxBy } from "@/features/taxes/api";
 
 // Standing is where a quote stands, as the tabs name it: a draft until it is sent; pending while it waits on its
@@ -11,7 +12,8 @@ import type { TaxBy } from "@/features/taxes/api";
 export type Standing = "draft" | "pending" | "approved" | "declined" | "expired";
 
 // Listed is a quote as the list shows it (listedResponse): what it comes to once, with tax, and what it bills every
-// month, before tax, both in minor units of its currency.
+// month, before tax, both in minor units of its currency; and the deposit approving it invoices, as a percent of the
+// one-time total, 0 when it asks for none.
 export interface Listed {
   number: string;
   status: Standing;
@@ -22,6 +24,7 @@ export interface Listed {
   currency: string;
   total: number;
   monthly_total: number;
+  deposit_percent: number;
   // The day it was last sent, where the business is, "" for a draft; and when the customer first opened it since, null
   // until they do.
   sent_on: string;
@@ -98,8 +101,16 @@ export interface QuoteLine extends Line {
   monthly: boolean;
 }
 
+// What approving a quote does with what it bills once: sends a deposit invoice for a share of it, invoices all of it,
+// or leaves it to staff to invoice.
+export type OneTimeAs = "deposit" | "invoice" | "later";
+// What approving a quote does with what it bills every month: adds it to a subscription of the customer's, or starts
+// one of its own.
+export type MonthlyAs = "add" | "own";
+
 // QuoteForm is a quote as the editor sends it (quoteRequest). prepared_by is the member of staff who prepared it, or
-// 0 for whoever saves a new one, or whoever prepared one kept.
+// 0 for whoever saves a new one, or whoever prepared one kept. What approving it does: deposit_percent is kept with a
+// deposit alone, and subscription, the ID of the one its monthly lines are added to, with "add" alone (0 otherwise).
 export interface QuoteForm {
   customer: string;
   send_to: string[];
@@ -109,6 +120,10 @@ export interface QuoteForm {
   note: string;
   prepared_by: number;
   lines: QuoteLine[];
+  one_time_as: OneTimeAs;
+  deposit_percent: number;
+  monthly_as: MonthlyAs;
+  subscription: number;
 }
 
 // Worked is what a quote's lines come to (workedResponse): each line's amount, in order, a monthly one's for one month;
@@ -123,6 +138,18 @@ export interface Worked {
   none: NoTax;
   by: TaxBy | "";
   including_tax: boolean;
+}
+
+// Joins is the subscription a quote's monthly lines are added to (joinsResponse): its ID, and on the quote's page what it
+// is called, where it stands, what each invoice it makes bills before tax and its share a month, and how autopay pays
+// its invoices, null while each is emailed to pay. The editor has its ID alone.
+export interface Joins {
+  id: number;
+  name: string;
+  status: SubscriptionStatus | "";
+  amount: number;
+  monthly: number;
+  charges: Charges | null;
 }
 
 // Person is a member of staff, by their ID and name (personResponse).
@@ -157,6 +184,13 @@ export interface Quote {
   tax_total: number;
   total: number;
   monthly_total: number;
+  // What approving it does, as the editor chose: the deposit it asks for, its percent and what that comes to, both 0
+  // without one; and the subscription its monthly lines are added to, null while it starts one of its own.
+  one_time_as: OneTimeAs;
+  deposit_percent: number;
+  deposit: number;
+  monthly_as: MonthlyAs;
+  subscription: Joins | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -208,6 +242,8 @@ export interface Choices {
   business: Business;
   customers: CustomerRef[];
   preparers: Person[];
+  // The deposit a new quote asks for, as Settings › Invoicing says, 0 for none.
+  deposit: number;
 }
 
 // quotePath is a quote's address in the API, by its number.

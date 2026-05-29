@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { QuoteEmail } from "@/features/quotes/api";
+import { visaKept } from "@/features/payments/__tests__/payments";
+import type { Joins, QuoteEmail } from "@/features/quotes/api";
 import QuoteView from "@/features/quotes/QuoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -113,6 +114,26 @@ const stands = () =>
     .findAll(".bc-tl li")
     .map((li) => li.text().replace(li.get(".when").text(), "") + " | " + li.get(".when").text());
 const toasts = () => useToastsStore().items.map((t) => t.message);
+const approving = () => wrapper!.find('[data-test="when-approved"]');
+const approves = () =>
+  approving()
+    .findAll("li")
+    .map(
+      (li) =>
+        `${li
+          .get("i")
+          .classes()
+          .find((c) => c.startsWith("bi-"))} ${li.text()}`,
+    );
+// Harbor & Pine Dental's Managed IT, which the quote's monthly lines join: $950.00 a month, charged to their Visa.
+const managed: Joins = {
+  id: 4,
+  name: "Managed IT & website care",
+  status: "active",
+  amount: 95_000,
+  monthly: 95_000,
+  charges: { status: "on", method: visaKept, charge_on: "issued", fixed: false },
+};
 
 describe("a quote waiting on its customer", () => {
   it("is drawn as its customer reads it, with what it comes to, how soon it runs out, its link and where it stands", async () => {
@@ -138,7 +159,14 @@ describe("a quote waiting on its customer", () => {
     expect(summary().find(".bc-code button").exists()).toBe(false);
     expect(summary().findAll("p")[2]!.text()).toBe("Opens this quote only, without signing in. Safe to forward.");
 
-    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual(["Where it stands"]);
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Where it stands",
+      "When it is approved",
+    ]);
+    expect(approves()).toEqual([
+      "bi-receipt An invoice for all $9,138.95 is sent at once.",
+      "bi-arrow-repeat $390.00 a month starts a subscription of its own, on the 1st after approval.",
+    ]);
     expect(stands()).toEqual([
       "Viewed by Dana Whitlock | Dec 1, 10:24 AM",
       "Sent to office@harborpine.example and 2 others by Alex Rivera | Nov 30, 2:15 PM",
@@ -155,6 +183,71 @@ describe("a quote waiting on its customer", () => {
     expect(summary().findAll("p")[0]!.text()).toBe("Nothing monthly");
     expect(summary().find("hr").exists()).toBe(false);
     expect(summary().find(".bc-code").exists()).toBe(false);
+  });
+
+  it("says what approving it sets going: the deposit at once, the subscription it joins, and the rest later", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({
+        one_time_as: "deposit",
+        deposit_percent: 25,
+        deposit: 228_474,
+        monthly_as: "add",
+        subscription: managed,
+      }),
+    });
+    expect(summary().findAll("p")[0]!.text()).toBe("then $390.00 a month · 25% deposit, $2,284.74");
+    expect(approves()).toEqual([
+      "bi-receipt The deposit invoice, $2,284.74 (25%), is sent at once, due on receipt.",
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Visa ••4242 by autopay.",
+      "bi-hourglass-split The other $6,854.21 is invoiced when the work is done.",
+    ]);
+  });
+
+  it("says what approving sets going when nothing is invoiced yet, and a subscription emailed to pay", async () => {
+    const emailed = { ...managed, charges: { ...managed.charges!, status: "paused" as const } };
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ one_time_as: "later", monthly_as: "add", subscription: emailed }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month.",
+      "bi-hourglass-split The one-time part, $9,138.95, waits for you to invoice it.",
+    ]);
+    // A bank account pays the same way, named by its bank.
+    wrapper!.unmount();
+    const bank = {
+      ...managed,
+      charges: {
+        ...managed.charges!,
+        method: { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" },
+      },
+    };
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: bank }),
+    });
+    expect(approves()).toEqual(["bi-receipt An invoice for all $9,138.95 is sent at once."]);
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({
+        subtotal: 0,
+        total: 0,
+        one_time_as: "invoice",
+        monthly_as: "add",
+        subscription: bank,
+      }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Ledyard Bank ••3307 by autopay.",
+    ]);
+  });
+
+  it("leaves out what approving does once there is nothing it would do, and once it is not waiting", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ subtotal: 0, total: 0, monthly_total: 0, one_time_as: "later" }),
+    });
+    expect(approving().exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0086");
+    expect(approving().exists()).toBe(false);
   });
 
   it("sends a reminder at once, from the head or the summary, and says to whom", async () => {

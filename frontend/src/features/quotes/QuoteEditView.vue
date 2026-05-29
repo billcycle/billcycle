@@ -14,6 +14,7 @@ import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
+import { getSubscriptions, type Charges, type Listed as Subscription } from "@/features/subscriptions/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
@@ -31,6 +32,8 @@ import {
   saveQuote,
   sendQuote,
   workOut,
+  type MonthlyAs,
+  type OneTimeAs,
   type Quote,
   type QuoteEmail,
   type QuoteForm,
@@ -44,7 +47,9 @@ import type { SheetQuote } from "@/features/quotes/sheet";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { addDays, longDay } from "@/utils/dates";
+import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
+import { callName } from "@/utils/names";
 
 // Writing a quote, at /quotes/new, or changing a draft, at /quotes/{number}/edit, as the drawing's editor: who it is
 // for and its days, in Customer and dates; its lines, each billed once or every month and taxable or not, with the
@@ -61,8 +66,16 @@ import { money } from "@/utils/money";
 // The totals are of what is billed once: its subtotal, a line for each tax on it, and its total; then what is billed
 // every month, before tax, which each invoice its subscription makes is taxed on. Until a customer is chosen there is
 // no tax to come between the subtotal and the total, so the subtotal waits for one, as the drawing's new quote has it. Preview is the quote as the customer
-// will read it, beside what sending it will say: where it goes, its language and currency, what it comes to, and the
-// last day it can be approved. What approving sets going joins as it is built.
+// will read it, beside what sending it will say: where it goes, its language and currency, what it comes to, the
+// deposit it asks for, and the last day it can be approved.
+//
+// When they approve says what approving sets going, once a customer is chosen. What it bills once: the deposit invoice,
+// which is drafted with the quote, an invoice for all of it, or nothing yet; the deposit radio is there while Deposit's
+// switch is on, which it is one choice with, and choosing another turns the switch off, as typing a percent turns it on.
+// A new quote asks for the deposit Settings › Invoicing says, or none. What it bills every month, when it bills any: added
+// to one of the customer's subscriptions that can take it (billed every month in the quote's currency, neither ended
+// nor cancelled), the first of them for a new customer chosen, or a subscription of its own. The server says when the
+// one chosen can no longer take it.
 //
 // Send opens the send window, for the roles that send quotes, and sends the quote as the editor has it, keeping it as it
 // goes; a new quote is saved first, to take its number. A quote waiting on its customer opens here too, from its page's
@@ -92,6 +105,10 @@ const ids = {
   numberHelp: useId(),
   preparer: useId(),
   note: useId(),
+  asking: useId(),
+  percent: useId(),
+  once: useId(),
+  monthly: useId(),
 };
 
 const number = computed(() => (route.name === "admin-quote-edit" ? String(route.params.number) : ""));
@@ -116,6 +133,11 @@ const form = reactive({
   validUntil: "",
   note: "",
   preparedBy: 0,
+  // What approving does: the percent is as typed, kept while another choice is made.
+  oneTimeAs: "invoice" as OneTimeAs,
+  depositPercent: "",
+  monthlyAs: "own" as MonthlyAs,
+  subscription: 0,
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who the sheet is prepared for, their address for the tax's words, and
@@ -150,9 +172,14 @@ function startNew(): void {
     validUntil: "",
     note: "",
     preparedBy: me(),
+    oneTimeAs: c.deposit > 0 ? "deposit" : "invoice",
+    depositPercent: c.deposit > 0 ? String(c.deposit) : "",
+    monthlyAs: "own",
+    subscription: 0,
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
+  offered.value = [];
   worked.value = null;
   workedKeys.value = [];
   const from = typeof route.query.from === "string" ? route.query.from : "";
@@ -164,16 +191,24 @@ function startNew(): void {
   }
 }
 
-// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note.
+// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note, and what approving it
+// does with what it bills once. What it does with what it bills every month is chosen afresh, as for a customer chosen.
 async function copyFrom(from: string): Promise<void> {
   try {
     const q = await getQuote(from);
     if (editing.value) {
       return;
     }
-    Object.assign(form, { customer: q.customer.slug, sendTo: [...q.send_to], title: q.title, note: q.note });
+    Object.assign(form, {
+      customer: q.customer.slug,
+      sendTo: [...q.send_to],
+      title: q.title,
+      note: q.note,
+      oneTimeAs: q.one_time_as,
+      depositPercent: q.deposit_percent > 0 ? String(q.deposit_percent) : form.depositPercent,
+    });
     rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
-    void readCustomer(q.customer.slug);
+    void readCustomer(q.customer.slug).then(() => offer(q.customer.slug, true));
   } catch (e) {
     loadError.value = errorMessage(e);
   }
@@ -192,6 +227,10 @@ function fill(q: Quote): void {
     validUntil: q.valid_until === addDays(q.issued_on, days) ? "" : q.valid_until,
     note: q.note,
     preparedBy: q.prepared_by.id,
+    oneTimeAs: q.one_time_as,
+    depositPercent: q.deposit_percent > 0 ? String(q.deposit_percent) : "",
+    monthlyAs: q.monthly_as,
+    subscription: q.subscription?.id ?? 0,
   });
   rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = {
@@ -208,7 +247,9 @@ function fill(q: Quote): void {
   workedKeys.value = q.lines.length > 0 ? rows.value.map((r) => r.key) : [];
   if (chosen.value?.slug !== q.customer.slug) {
     chosen.value = null;
+    offered.value = [];
     void readCustomer(q.customer.slug);
+    void offer(q.customer.slug, false);
   }
 }
 
@@ -233,16 +274,118 @@ async function readCustomer(slug: string): Promise<Customer | null> {
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
+  offered.value = [];
   if (!slug) {
     customerError.value = "";
     form.sendTo = [];
+    Object.assign(form, { monthlyAs: "own", subscription: 0 });
     return;
   }
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
     form.sendTo = [...c.quotes_to];
+    await offer(slug, true);
   }
 }
+
+// ---- what approving does
+// The customer's subscriptions, as their page lists them, read when they are chosen; pick chooses the first that can take
+// the monthly lines, or one of their own when none can. One that cannot be read leaves a subscription of its own to
+// choose, and the server says what is wrong with one chosen before.
+const offered = ref<Subscription[]>([]);
+async function offer(slug: string, pick: boolean): Promise<void> {
+  try {
+    const page = await getSubscriptions({ customer: slug, limit: 100 });
+    if (form.customer !== slug) {
+      return;
+    }
+    offered.value = page.items;
+  } catch {
+    if (form.customer === slug) {
+      offered.value = [];
+    }
+  }
+  if (pick && form.customer === slug) {
+    const first = takers.value[0];
+    Object.assign(form, first ? { monthlyAs: "add", subscription: first.id } : { monthlyAs: "own", subscription: 0 });
+  }
+}
+
+// A subscription the monthly lines can be added to, by what each radio says of it: what it bills a month now, and how
+// its invoices are paid.
+interface Taker {
+  id: number;
+  name: string;
+  monthly: number;
+  charges: Charges | null;
+}
+// Those that can take them: billed every month, in the quote's currency, neither ended nor cancelled; and the one a
+// quote kept was added to, when it is no longer among them, so that what was chosen is still shown.
+const takers = computed<Taker[]>(() => {
+  const out: Taker[] = offered.value.filter(
+    (s) =>
+      s.status !== "ended" &&
+      !s.cancelled &&
+      s.every_unit === "months" &&
+      s.every_count === 1 &&
+      s.currency === currency.value,
+  );
+  const own = kept.value?.subscription;
+  if (own?.name && kept.value?.customer.slug === form.customer && !out.some((s) => s.id === own.id)) {
+    out.push(own);
+  }
+  return out;
+});
+
+// The percent typed, as a whole number, or 0 while none can be read; and what the deposit comes to, a share of the
+// one-time total rounded half up, as the server works it out.
+const percent = computed(() => (/^\d{1,2}$/.test(form.depositPercent.trim()) ? Number(form.depositPercent.trim()) : 0));
+const askingDeposit = computed(() => form.oneTimeAs === "deposit");
+const depositAmount = computed(() => {
+  const total = worked.value?.total ?? 0;
+  return askingDeposit.value && percent.value > 0 && total > 0 ? Math.floor((total * percent.value + 50) / 100) : 0;
+});
+// The switch: on, the deposit is what approving invoices; off, all of it is, or nothing yet when that was chosen.
+let otherOnce: OneTimeAs = "invoice";
+function askDeposit(on: boolean): void {
+  if (on && form.oneTimeAs !== "deposit") {
+    otherOnce = form.oneTimeAs;
+  }
+  form.oneTimeAs = on ? "deposit" : otherOnce;
+}
+function typePercent(typed: string): void {
+  form.depositPercent = typed;
+  if (typed.trim() !== "") {
+    askDeposit(true);
+  }
+}
+// What the one-time part's radio for the deposit says under it: who approves it, as the contact is called, and what is
+// left to invoice once the work is done.
+const depositHelp = computed(() => {
+  const rest = amount((worked.value?.total ?? 0) - depositAmount.value);
+  const who = callName(chosen.value?.contact ?? "");
+  return who ? t("quotes.onceDepositHelp", { who, rest }) : t("quotes.onceDepositHelpThey", { rest });
+});
+function joinTo(id: number): void {
+  Object.assign(form, { monthlyAs: "add", subscription: id });
+}
+function ownOne(): void {
+  Object.assign(form, { monthlyAs: "own", subscription: 0 });
+}
+// How each subscription's invoices are paid, which joining it leaves as it is.
+function takerHelp(s: Taker): string {
+  const m = s.charges?.status === "on" ? s.charges.method : null;
+  if (!m) {
+    return t("quotes.monthlyAddEmailed");
+  }
+  return t("quotes.monthlyAddAutopay", {
+    method: m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4),
+  });
+}
+// The groups show for the parts the quote bills: the monthly one once it bills something monthly, and the one-time
+// one unless it bills nothing else.
+const onceShown = computed(() => (worked.value?.total ?? 0) > 0 || (worked.value?.monthly ?? 0) === 0);
+const monthlyShown = computed(() => (worked.value?.monthly ?? 0) > 0);
 
 // The customers a quote can be for, with its own among them when they are archived, so that the field says who it is.
 const customers = computed(() => {
@@ -295,6 +438,10 @@ const toWorkOut = computed(() => {
     note: "",
     prepared_by: 0,
     lines: a.rows.map((i) => lineOf(rows.value[i]!)),
+    one_time_as: "invoice",
+    deposit_percent: 0,
+    monthly_as: "own",
+    subscription: 0,
   };
   return { form: sent, keys: a.rows.map((i) => rows.value[i]!.key) };
 });
@@ -406,6 +553,12 @@ function held(field: string): string {
       return form.note;
     case "prepared_by":
       return String(form.preparedBy);
+    case "one_time_as":
+    case "deposit_percent":
+      return JSON.stringify([form.oneTimeAs, form.depositPercent]);
+    case "monthly_as":
+    case "subscription":
+      return JSON.stringify([form.monthlyAs, form.subscription]);
     case "lines":
       return JSON.stringify(rows.value);
     default:
@@ -446,6 +599,10 @@ const FIELDS = new Set([
   "valid_until",
   "note",
   "prepared_by",
+  "one_time_as",
+  "deposit_percent",
+  "monthly_as",
+  "subscription",
   "lines",
   "line",
 ]);
@@ -473,6 +630,10 @@ const formOut = (): QuoteForm => ({
   note: form.note,
   prepared_by: form.preparedBy,
   lines: rows.value.map(lineOf),
+  one_time_as: form.oneTimeAs,
+  deposit_percent: askingDeposit.value ? percent.value || Number(form.depositPercent) || 0 : 0,
+  monthly_as: form.monthlyAs,
+  subscription: form.monthlyAs === "add" ? form.subscription : 0,
 });
 // unread is whether a number on a line cannot be read, which is said under it already.
 const unread = (): boolean => rows.value.some((r) => readRow(r, currency.value, locale.value).unread.length > 0);
@@ -587,6 +748,8 @@ const sheet = computed<SheetQuote | null>(() => {
     subtotal: w.subtotal,
     total: w.total,
     monthly_total: w.monthly,
+    deposit_percent: depositAmount.value > 0 ? percent.value : 0,
+    deposit: depositAmount.value,
   };
 });
 
@@ -605,6 +768,9 @@ const checks = computed(() => {
     w.monthly > 0
       ? t("quotes.readyAmounts", { once: amount(w.total), monthly: amount(w.monthly) })
       : t("quotes.readyOnce", { once: amount(w.total) }),
+    ...(depositAmount.value > 0
+      ? [t("quotes.readyDeposit", { percent: percent.value, amount: amount(depositAmount.value) })]
+      : []),
     ...(validShown.value ? [t("quotes.readyValid", { date: longDay(validShown.value) })] : []),
   ];
 });
@@ -939,6 +1105,12 @@ watch(
                   ><span class="bc-money">{{ amount(worked?.monthly ?? 0) }}</span></span
                 >
               </div>
+              <div v-if="depositAmount > 0" class="bc-row-line">
+                <span class="text-body-secondary">{{ t("quotes.depositRow", { percent }) }}</span>
+                <span class="text-end"
+                  ><span class="bc-money">{{ amount(depositAmount) }}</span></span
+                >
+              </div>
               <p v-if="fieldError('lines')" class="small text-danger mb-0 mt-2" role="alert">
                 {{ fieldError("lines") }}
               </p>
@@ -949,6 +1121,108 @@ watch(
 
         <div class="row g-4">
           <div class="col-lg-7 d-grid gap-4 align-content-start">
+            <div class="card" data-test="approving">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("quotes.approveTitle") }}</h2>
+                  <p v-if="form.customer" class="bc-sub">{{ t("quotes.approveSub") }}</p>
+                </div>
+              </div>
+              <div class="card-body">
+                <p v-if="!form.customer" class="small text-body-secondary mb-0">{{ t("quotes.approveFirst") }}</p>
+                <template v-else>
+                  <template v-if="onceShown">
+                    <div :id="ids.once" class="bc-label mb-2">
+                      {{ t("quotes.onceGroup", { amount: amount(worked?.total ?? 0) }) }}
+                    </div>
+                    <div role="radiogroup" :aria-labelledby="ids.once">
+                      <div v-if="askingDeposit" class="form-check">
+                        <input
+                          :id="`${ids.once}-deposit`"
+                          v-model="form.oneTimeAs"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.once"
+                          value="deposit"
+                        />
+                        <label class="form-check-label" :for="`${ids.once}-deposit`">{{
+                          depositAmount > 0
+                            ? t("quotes.onceDeposit", { amount: amount(depositAmount) })
+                            : t("quotes.onceDepositBare")
+                        }}</label>
+                        <div class="form-text mt-0">{{ depositHelp }}</div>
+                      </div>
+                      <div class="form-check">
+                        <input
+                          :id="`${ids.once}-invoice`"
+                          v-model="form.oneTimeAs"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.once"
+                          value="invoice"
+                        />
+                        <label class="form-check-label" :for="`${ids.once}-invoice`">{{
+                          t("quotes.onceAll", { amount: amount(worked?.total ?? 0) })
+                        }}</label>
+                      </div>
+                      <div class="form-check">
+                        <input
+                          :id="`${ids.once}-later`"
+                          v-model="form.oneTimeAs"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.once"
+                          value="later"
+                        />
+                        <label class="form-check-label" :for="`${ids.once}-later`">{{ t("quotes.onceLater") }}</label>
+                      </div>
+                    </div>
+                    <p v-if="fieldError('one_time_as')" class="small text-danger mb-0 mt-1" role="alert">
+                      {{ fieldError("one_time_as") }}
+                    </p>
+                  </template>
+                  <template v-if="monthlyShown">
+                    <div :id="ids.monthly" class="bc-label mb-2" :class="{ 'mt-3': onceShown }">
+                      {{ t("quotes.monthlyGroup", { amount: amount(worked?.monthly ?? 0) }) }}
+                    </div>
+                    <div role="radiogroup" :aria-labelledby="ids.monthly">
+                      <div v-for="s in takers" :key="s.id" class="form-check">
+                        <input
+                          :id="`${ids.monthly}-${s.id}`"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.monthly"
+                          :checked="form.monthlyAs === 'add' && form.subscription === s.id"
+                          @change="joinTo(s.id)"
+                        />
+                        <label class="form-check-label" :for="`${ids.monthly}-${s.id}`">{{
+                          t("quotes.monthlyAdd", { name: s.name, amount: amount(s.monthly + (worked?.monthly ?? 0)) })
+                        }}</label>
+                        <div class="form-text mt-0">{{ takerHelp(s) }}</div>
+                      </div>
+                      <div class="form-check">
+                        <input
+                          :id="`${ids.monthly}-own`"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.monthly"
+                          :checked="form.monthlyAs === 'own'"
+                          @change="ownOne"
+                        />
+                        <label class="form-check-label" :for="`${ids.monthly}-own`">{{ t("quotes.monthlyOwn") }}</label>
+                      </div>
+                    </div>
+                    <p
+                      v-if="fieldError('monthly_as') || fieldError('subscription')"
+                      class="small text-danger mb-0 mt-1"
+                      role="alert"
+                    >
+                      {{ fieldError("monthly_as") || fieldError("subscription") }}
+                    </p>
+                  </template>
+                </template>
+              </div>
+            </div>
             <div class="card">
               <div class="card-body">
                 <label class="form-label" :for="ids.note">
@@ -964,6 +1238,59 @@ watch(
                   :placeholder="t('quotes.notePlaceholder')"
                 ></textarea>
                 <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-5 d-grid gap-4 align-content-start">
+            <div class="card" data-test="deposit">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("quotes.depositTitle") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="form-check form-switch">
+                  <input
+                    :id="ids.asking"
+                    class="form-check-input"
+                    type="checkbox"
+                    role="switch"
+                    :checked="askingDeposit"
+                    @change="askDeposit(($event.target as HTMLInputElement).checked)"
+                  />
+                  <label class="form-check-label" :for="ids.asking">{{ t("quotes.depositAsk") }}</label>
+                </div>
+                <div class="row g-2 align-items-center mt-2">
+                  <div class="col-5">
+                    <div class="input-group">
+                      <input
+                        :id="ids.percent"
+                        class="form-control text-end"
+                        :class="{ 'is-invalid': fieldError('deposit_percent') }"
+                        type="text"
+                        inputmode="numeric"
+                        :value="form.depositPercent"
+                        :placeholder="t('quotes.depositPlaceholder')"
+                        :aria-label="t('quotes.depositPercent')"
+                        @input="typePercent(($event.target as HTMLInputElement).value)"
+                      />
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </div>
+                  <div class="col-7 small text-body-secondary">
+                    <I18nT v-if="depositAmount > 0" keypath="quotes.depositOf" scope="global">
+                      <template #amount
+                        ><b class="bc-money text-body">{{ amount(depositAmount) }}</b></template
+                      >
+                      <template #total>{{ amount(worked?.total ?? 0) }}</template>
+                    </I18nT>
+                    <template v-else>{{ t("quotes.depositOfTotal") }}</template>
+                  </div>
+                </div>
+                <div v-if="fieldError('deposit_percent')" class="invalid-feedback d-block">
+                  {{ fieldError("deposit_percent") }}
+                </div>
+                <p class="small text-body-secondary mt-2 mb-0">{{ t("quotes.depositAbout") }}</p>
               </div>
             </div>
           </div>
@@ -1007,7 +1334,11 @@ watch(
           </div>
           <div class="card-body">
             <p class="small text-body-secondary mb-0">
-              {{ t("quotes.whatTheySeeBody", { contact: chosen.contact || chosen.name }) }}
+              {{
+                t(depositAmount > 0 ? "quotes.whatTheySeeDeposit" : "quotes.whatTheySeeBody", {
+                  contact: chosen.contact || chosen.name,
+                })
+              }}
             </p>
           </div>
         </div>
