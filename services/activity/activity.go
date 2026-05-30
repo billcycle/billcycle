@@ -217,6 +217,8 @@ var actions = map[string]string{
 	quotes.ActionViewed:      AreaQuotes,
 	quotes.ActionReminded:    AreaQuotes,
 	quotes.ActionLinkRenewed: AreaQuotes,
+	// A yes its customer gave staff, recorded for them.
+	quotes.ActionApprovedFor: AreaQuotes,
 
 	creditnotes.ActionIssued:   AreaCreditNotes,
 	creditnotes.ActionSent:     AreaCreditNotes,

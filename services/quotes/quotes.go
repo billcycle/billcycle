@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
@@ -599,12 +600,22 @@ var standsActions = []string{
 // copy, which is "" for a draft or while none opens it, and Where it stands,
 // what was done with it since it was written, the latest first. Joins is the
 // subscription what it bills every month is added to, as it stands, nil
-// while it starts one of its own.
+// while it starts one of its own; once it is approved, the one its approval
+// grew or made.
+//
+// Once it is approved, Decision is the approval, and Invoices and Invites
+// are what it started beside the subscription: the invoices it made, each
+// as it stands now, and the portal invites and sign-in links sent to its
+// customer's contact since, the first first. A quote approved before
+// approvals were kept has none of them.
 type Page struct {
 	One
 	StaffLink string
 	Stands    []models.Activity
 	Joins     *subscriptions.One
+	Decision  *models.QuoteDecision
+	Invoices  []models.Invoice
+	Invites   []models.Activity
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -637,5 +648,35 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 			return nil, err
 		}
 	}
+	if q.Status == models.QuoteApproved {
+		if err := s.started(ctx, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// started fills in p's approval, and what it started beside the
+// subscription: the invoices it made, and the portal invites and sign-in
+// links sent to the customer's contact since, which the approval is often
+// what calls for.
+func (s *Service) started(ctx context.Context, p *Page) error {
+	var d models.QuoteDecision
+	err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Take(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the quote's approval: %w", err)
+	}
+	p.Decision, p.Invoices, p.Invites = &d, []models.Invoice{}, []models.Activity{}
+	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
+		return fmt.Errorf("read the invoices the quote started: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ? AND occurred_at >= ?",
+		models.SubjectCustomer, p.Quote.CustomerID, []string{portal.ActionInvited, portal.ActionLinkSent},
+		d.DecidedAt).Order("id").Find(&p.Invites).Error; err != nil {
+		return fmt.Errorf("read the portal invites since the quote was approved: %w", err)
+	}
+	return nil
 }

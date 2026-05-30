@@ -187,6 +187,11 @@ type Invoice struct {
 // approved and the deposit is sent (services/invoices.KeepDeposit).
 const QuotePartDeposit = "deposit"
 
+// QuotePartOneTime is the part of a quote an invoice bills that is all it
+// bills once (Invoice.QuotePart): made and sent when the quote is approved,
+// as it asked.
+const QuotePartOneTime = "one_time"
+
 // Where autopay is with an invoice it charges (Invoice.AutopayState):
 // waiting for the day it charges it; declined, with tries left; charged,
 // paid or a bank payment under way, which a bank that returns it leaves to

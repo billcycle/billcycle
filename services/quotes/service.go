@@ -91,18 +91,29 @@ type Words interface {
 
 // Subscriptions are the customers' subscriptions, as a quote's lines billed
 // every month are added to one of them (services/subscriptions): the one a
-// quote names, and whether it can take them.
+// quote names, and whether it can take them; and, in the transaction
+// approving the quote, the lines added to it, or to one of its own.
 type Subscriptions interface {
 	Get(ctx context.Context, id uint64) (*subscriptions.One, error)
 	CannotTake(sub models.Subscription, currency string) error
+	Grow(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, c models.Customer, q models.Quote,
+		lines []models.QuoteLine) (*models.Subscription, error)
+	Start(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, q models.Quote,
+		lines []models.QuoteLine) (*models.Subscription, error)
 }
 
 // Invoices are what a quote's one-time part is billed by (services/invoices):
 // the draft of the deposit it asks for, kept in step with it through the
-// transaction it is saved or sent in, and thrown away with it.
+// transaction it is saved or sent in, and thrown away with it; and, in the
+// transaction approving the quote, the deposit or the invoice for all of it,
+// made and sent.
 type Invoices interface {
 	KeepDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer) error
 	DropDeposit(ctx context.Context, tx *gorm.DB, quote uint64) error
+	SendDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer,
+	) (*models.Invoice, error)
+	MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, run invoices.Run) (*models.Invoice, error)
+	SendDue(ctx context.Context) (int, error)
 }
 
 // Needs are what the service works with beside the database and the

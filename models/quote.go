@@ -214,3 +214,46 @@ type QuoteTax struct {
 
 // TableName is the quote_taxes table.
 func (QuoteTax) TableName() string { return "quote_taxes" }
+
+// QuoteDecision is a customer's answer to a quote, of which a quote has one:
+// given, for now, to staff, who record it for them (Approve for them). It
+// keeps the version of the quote answered, who answered and how, and who
+// recorded it.
+type QuoteDecision struct {
+	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	QuoteID uint64 `gorm:"column:quote_id;not null;uniqueIndex:idx_quote_decisions_quote_id"`
+	// Answer is the quote's status it gave: QuoteApproved.
+	Answer string `gorm:"column:answer;size:16;not null"`
+	// Version is the quote's version that was answered (Quote.Version).
+	Version int `gorm:"column:version;not null"`
+	// ByName is who answered, at the customer, as they were named.
+	ByName string `gorm:"column:by_name;size:255;not null"`
+	// Through is how the answer came: QuoteThroughStaff; GivenAs is how
+	// it was given to staff, one of the QuoteGiven ways; and GivenOn the day
+	// it was given, where the business is, as YYYY-MM-DD.
+	Through string `gorm:"column:came_through;size:16;not null"`
+	GivenAs string `gorm:"column:given_as;size:16;not null;default:''"`
+	GivenOn string `gorm:"column:given_on;size:10;not null"`
+	// DecidedAt is when the answer was recorded, which is when what it
+	// starts was started.
+	DecidedAt time.Time `gorm:"column:decided_at;not null"`
+	// RecordedBy and RecordedByID are the member of staff who recorded it.
+	RecordedBy   string  `gorm:"column:recorded_by;size:255;not null;default:''"`
+	RecordedByID *uint64 `gorm:"column:recorded_by_id"`
+}
+
+// TableName is the quote_decisions table.
+func (QuoteDecision) TableName() string { return "quote_decisions" }
+
+// QuoteThroughStaff is how a quote's answer came (QuoteDecision.Through)
+// when it was a yes given to staff, who recorded it.
+const QuoteThroughStaff = "staff"
+
+// The ways a yes is given to staff (QuoteDecision.GivenAs): by phone, by
+// email, in person, or signed on paper.
+const (
+	QuoteGivenPhone    = "phone"
+	QuoteGivenEmail    = "email"
+	QuoteGivenInPerson = "in_person"
+	QuoteGivenPaper    = "paper"
+)

@@ -133,7 +133,8 @@ func newWorld(t *testing.T) *world {
 	w.bills = invoices.New(gdb, w.rules, w.taxes, invoices.Sending{
 		Counters: counts, Links: w.links, Documents: docs, Outbox: outbox, Words: renderer,
 	}, invoices.Options{Now: clock}, testsupport.Logger())
-	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock}, testsupport.Logger())
+	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock, Mailer: outbox},
+		testsupport.Logger())
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
 		Lines: w.bills, Counters: counts, Documents: docs, Links: w.links, Outbox: outbox, Words: renderer,
 		Subscriptions: w.subs, Invoices: w.bills,

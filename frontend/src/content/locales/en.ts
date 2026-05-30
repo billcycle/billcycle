@@ -2239,6 +2239,8 @@ export const en = {
         viewed: "{who} viewed quote {number}",
         reminded: "{who} sent a reminder for quote {number}",
         link_renewed: "{who} asked for a fresh link to quote {number}",
+        // A yes they gave staff, by phone, by email, in person or on paper, recorded with Approve for them.
+        approved_for: "{who} approved quote {number} for them",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -6086,6 +6088,9 @@ export const en = {
         viewed: "viewed quote {number}",
         reminded: "sent {customer} a reminder for quote {number}",
         link_renewed: "asked for a fresh link to quote {number}",
+        // A yes the customer gave staff, recorded with Approve for them: "approved quote QUO-2026-0090 for Harbor &
+        // Pine Dental".
+        approved_for: "approved quote {number} for {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
@@ -6223,6 +6228,17 @@ export const en = {
       ranDrafts: "{n} kept as drafts | {n} kept as a draft | {n} kept as drafts",
       // Under an invoice a subscription's run made: "From the subscription Managed IT".
       fromSubscription: "From the subscription {name}",
+      // Under an invoice or a subscription a quote's approval made or grew: "From quote QUO-2026-0090".
+      fromQuote: "From quote {number}",
+      // Under a quote approved for its customer, who said yes, how and when: "Approved by Dana Whitlock by email on
+      // Dec 6".
+      approvedBy: "Approved by {by} {how} on {day}",
+      given: {
+        phone: "by phone",
+        email: "by email",
+        in_person: "in person",
+        paper: "on paper",
+      },
       // Under a run made by hand, the day it was due; under a pause over or a run skipped, the next; and under a run
       // skipped, whether the customer was emailed.
       runOf: "The {day} run",

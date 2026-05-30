@@ -97,6 +97,24 @@ func (s *Service) KeepDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, 
 	return err
 }
 
+// SendDeposit keeps the draft of the deposit quote q asks for, through tx,
+// the transaction approving q, dated today, and schedules it to be sent now,
+// as a run's invoice is (scheduleRun): the scheduled sends send it within a
+// minute, as BillCycle, the customer's yes being what sends it. c is q's
+// customer. It is the deposit invoice, or nil when q asks for none.
+func (s *Service) SendDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer,
+) (*models.Invoice, error) {
+	if err := s.KeepDeposit(ctx, tx, by, q, c); err != nil {
+		return nil, err
+	}
+	inv, err := depositOf(ctx, tx, q.ID)
+	if err != nil || inv == nil {
+		return nil, err
+	}
+	run := Run{Quote: q.ID, QuoteNumber: q.Number, Part: models.QuotePartDeposit}
+	return inv, s.scheduleRun(ctx, tx, *inv, c, run, s.now())
+}
+
 // DropDeposit throws away, through tx, the draft of the deposit the quote
 // with id asked for, its line and its taxes with it, when it has one: the
 // quote asks for none now, or was thrown away, or ran out.

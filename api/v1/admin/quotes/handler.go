@@ -22,6 +22,7 @@ package quotes
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -191,20 +192,91 @@ type quoteResponse struct {
 	// Subscription is the subscription what it bills every month is added
 	// to, null while it starts one of its own. Its page has what it is
 	// called and bills, and how it is paid; the editor has its ID alone.
+	// Once it is approved, it is the one the approval grew or made.
 	Subscription *joinsResponse `json:"subscription"`
+	// Decision is its customer's answer, and Started what the approval
+	// started beside the subscription; each null until it is approved, and
+	// for a quote approved before approvals were kept. Only its page is sent
+	// them.
+	Decision *decisionResponse `json:"decision"`
+	Started  *startedResponse  `json:"started"`
+}
+
+// approveRequest is staff's record of a yes a quote's customer gave them:
+// who said it, how ("phone", "email", "in_person" or "paper"), the day they
+// said it, as 2026-12-31, and the version of the quote the page showed. A
+// refusal names the field to fix in its details by these names.
+type approveRequest struct {
+	By      string `json:"by"`
+	How     string `json:"how"`
+	On      string `json:"on"`
+	Version int    `json:"version"`
+}
+
+// decisionResponse is a customer's answer to a quote: "approved"; the
+// version answered; who answered, and how it came, "staff" for a yes given
+// to staff, with how it was given and on which day; when it was recorded,
+// and by whom.
+type decisionResponse struct {
+	Answer     string    `json:"answer"`
+	Version    int       `json:"version"`
+	By         string    `json:"by"`
+	Through    string    `json:"through"`
+	GivenAs    string    `json:"given_as"`
+	GivenOn    string    `json:"given_on"`
+	DecidedAt  time.Time `json:"decided_at"`
+	RecordedBy string    `json:"recorded_by"`
+}
+
+// startedResponse is what a quote's approval started beside the
+// subscription: whether it made the subscription rather than adding to one
+// (made), the invoices it made, and the portal invites sent to the customer
+// since, each the first first.
+type startedResponse struct {
+	Made     bool                     `json:"made"`
+	Invoices []startedInvoiceResponse `json:"invoices"`
+	Invites  []inviteResponse         `json:"invites"`
+}
+
+// startedInvoiceResponse is an invoice a quote's approval made, as it stands
+// now: its ID, and its number once sent, "" before; the part of the quote it
+// bills, "deposit" or "one_time"; where it stands today, its total and what
+// is left to pay; and the days it was issued and is due.
+type startedInvoiceResponse struct {
+	ID       uint64 `json:"id"`
+	Number   string `json:"number"`
+	Part     string `json:"part"`
+	Status   string `json:"status"`
+	Total    int64  `json:"total"`
+	Balance  int64  `json:"balance"`
+	IssuedOn string `json:"issued_on"`
+	DueOn    string `json:"due_on"`
+}
+
+// inviteResponse is a portal invite, "invited" as the customer was added, or
+// a sign-in link sent them since, "link_sent": whom it went to, by name and
+// address, who sent it, and when.
+type inviteResponse struct {
+	Kind   string    `json:"kind"`
+	To     string    `json:"to"`
+	Email  string    `json:"email"`
+	By     string    `json:"by"`
+	SentAt time.Time `json:"sent_at"`
 }
 
 // joinsResponse is the subscription a quote's lines billed every month are
 // added to: its ID, and on the quote's page what it is called, where it
 // stands, what each invoice it makes bills before tax and its share a month,
-// and how autopay pays its invoices, null while each is emailed to pay.
+// how autopay pays its invoices, null while each is emailed to pay, and the
+// day it started, or starts.
 type joinsResponse struct {
-	ID      uint64           `json:"id"`
-	Name    string           `json:"name"`
-	Status  string           `json:"status"`
-	Amount  int64            `json:"amount"`
-	Monthly int64            `json:"monthly"`
-	Charges *chargesResponse `json:"charges"`
+	ID       uint64           `json:"id"`
+	Name     string           `json:"name"`
+	Status   string           `json:"status"`
+	Amount   int64            `json:"amount"`
+	Monthly  int64            `json:"monthly"`
+	Charges  *chargesResponse `json:"charges"`
+	StartsOn string           `json:"starts_on"`
 }
 
 // chargesResponse is how autopay pays a subscription's invoices, as its own
@@ -239,7 +311,7 @@ func newJoinsResponse(id *uint64, sub *subsvc.One) *joinsResponse {
 		return out
 	}
 	s := sub.Subscription
-	out.Name, out.Status, out.Amount, out.Monthly = s.Name, s.Status, s.Amount, s.Monthly
+	out.Name, out.Status, out.Amount, out.Monthly, out.StartsOn = s.Name, s.Status, s.Amount, s.Monthly, s.StartsOn
 	if ch := sub.Charges; ch != nil {
 		out.Charges = &chargesResponse{Status: ch.Status, ChargeOn: ch.ChargeOn, Fixed: ch.Fixed}
 		if m := ch.Method; m != nil {
@@ -266,10 +338,46 @@ func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 	out := newQuoteResponse(&p.One, today)
 	out.SentOn, out.Link = sentOn, p.StaffLink
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
+	if d := p.Decision; d != nil {
+		out.Decision = &decisionResponse{
+			Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
+			GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy,
+		}
+		out.Started = newStartedResponse(p, today)
+	}
 	for _, a := range p.Stands {
 		out.Stands = append(out.Stands, standResponse{
 			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
 			Details: json.RawMessage(a.Details),
+		})
+	}
+	return out
+}
+
+// newStartedResponse is what the approval of p's quote started beside the
+// subscription, as it stands on today.
+func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
+	out := &startedResponse{Invoices: []startedInvoiceResponse{}, Invites: []inviteResponse{}}
+	if p.Joins != nil {
+		made := p.Joins.Subscription.QuoteID
+		out.Made = made != nil && *made == p.Quote.ID
+	}
+	for _, inv := range p.Invoices {
+		number := ""
+		if inv.Number != nil {
+			number = *inv.Number
+		}
+		out.Invoices = append(out.Invoices, startedInvoiceResponse{
+			ID: inv.ID, Number: number, Part: inv.QuotePart, Status: inv.Standing(today), Total: inv.Total,
+			Balance: inv.Balance(), IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+		})
+	}
+	for _, a := range p.Invites {
+		var d struct{ Contact, To string }
+		_ = json.Unmarshal([]byte(a.Details), &d)
+		out.Invites = append(out.Invites, inviteResponse{
+			Kind: strings.TrimPrefix(a.Action, "portal."), To: d.Contact, Email: d.To, By: a.ActorName,
+			SentAt: a.OccurredAt,
 		})
 	}
 	return out
