@@ -18,7 +18,8 @@ import { longDay } from "@/utils/dates";
 // on, and under them what is billed every month, before tax, and the deposit approving it invoices, set as an invoice's
 // balance due is, as it is what is asked for first; the quote's note, under the totals as the PDF prints it;
 // whom to ask, after the day a quote that ran out was valid until, with where to ask for a new one, as the drawing's
-// expired quote and the PDF have it; and at the foot, the business, the number and the page.
+// expired quote and the PDF have it, or who approved one and on what day, as the drawing's approved quote has it; and
+// at the foot, the business, the number and the page.
 //
 // What a line billed every month comes to is for a month ("$150.00/mo"), as its rate is. Its tax is worked out on each
 // invoice its subscription makes, so the quote leaves it out of the totals; the rate column, which shows when Settings ›
@@ -98,6 +99,10 @@ const stamp = computed(() =>
 const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
 // A quote that ran out: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+const approved = computed(() => {
+  const d = q.value.decision;
+  return q.value.status === "approved" && d ? t("quotes.sheet.approvedBy", { by: d.by, day: longDay(d.given_on) }) : "";
+});
 const ranOut = computed(() => {
   if (q.value.status !== "expired") {
     return "";
@@ -191,9 +196,12 @@ const ranOut = computed(() => {
       </template>
     </dl>
     <p v-if="q.note" class="bc-sheet-message">{{ q.note }}</p>
-    <div v-if="questions || ranOut" class="bc-sheet-notes">
+    <div v-if="questions || ranOut || approved" class="bc-sheet-notes">
       <div v-if="ranOut">
         <b>{{ t("quotes.sheet.expired") }}</b>{{ ranOut }}
+      </div>
+      <div v-if="approved">
+        <b>{{ t("quotes.sheet.approved") }}</b>{{ approved }}
       </div>
       <div v-if="questions">
         <b>{{ t("invoices.sheet.questions") }}</b>{{ questions }}

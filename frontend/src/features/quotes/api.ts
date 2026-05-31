@@ -2,7 +2,16 @@
 // The calls Quotes makes, with what they answer (api/v1/admin/quotes).
 
 import { apiURL, call } from "@/api/http";
-import type { Business, CustomerRef, HistoryEntry, Line, NoTax, SentAs, Tax } from "@/features/invoices/api";
+import type {
+  Business,
+  CustomerRef,
+  HistoryEntry,
+  Standing as InvoiceStanding,
+  Line,
+  NoTax,
+  SentAs,
+  Tax,
+} from "@/features/invoices/api";
 import type { Charges, Status as SubscriptionStatus } from "@/features/subscriptions/api";
 import type { TaxBy } from "@/features/taxes/api";
 
@@ -141,8 +150,9 @@ export interface Worked {
 }
 
 // Joins is the subscription a quote's monthly lines are added to (joinsResponse): its ID, and on the quote's page what it
-// is called, where it stands, what each invoice it makes bills before tax and its share a month, and how autopay pays
-// its invoices, null while each is emailed to pay. The editor has its ID alone.
+// is called, where it stands, what each invoice it makes bills before tax and its share a month, how autopay pays
+// its invoices, null while each is emailed to pay, and the day it started, or starts. The editor has its ID alone.
+// Once the quote is approved, it is the subscription the approval added the lines to, or made for them.
 export interface Joins {
   id: number;
   name: string;
@@ -150,6 +160,65 @@ export interface Joins {
   amount: number;
   monthly: number;
   charges: Charges | null;
+  starts_on: string;
+}
+
+// Given is how a customer gave staff their yes to a quote: by phone, by email, in person or on paper.
+export type Given = "phone" | "email" | "in_person" | "paper";
+
+// Decision is a customer's answer to a quote (decisionResponse): "approved"; the version they answered; who answered,
+// and how it came, "staff" for a yes given to staff, with how it was given and the day; when it was recorded, and by
+// whom.
+export interface Decision {
+  answer: string;
+  version: number;
+  by: string;
+  through: string;
+  given_as: Given | "";
+  given_on: string;
+  decided_at: string;
+  recorded_by: string;
+}
+
+// StartedInvoice is an invoice a quote's approval made, as it stands now (startedInvoiceResponse): its ID, and its
+// number once sent, "" before; the part of the quote it bills; where it stands, its total and what is left to pay; and
+// the days it was issued and is due.
+export interface StartedInvoice {
+  id: number;
+  number: string;
+  part: "deposit" | "one_time";
+  status: InvoiceStanding;
+  total: number;
+  balance: number;
+  issued_on: string;
+  due_on: string;
+}
+
+// Invite is a portal invite sent to a quote's customer since it was approved (inviteResponse): "invited" as the
+// customer was added, or a sign-in link, "link_sent"; whom it went to, by name and address, who sent it, and when.
+export interface Invite {
+  kind: "invited" | "link_sent";
+  to: string;
+  email: string;
+  by: string;
+  sent_at: string;
+}
+
+// Started is what a quote's approval started beside the subscription (startedResponse): whether it made the
+// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first.
+export interface Started {
+  made: boolean;
+  invoices: StartedInvoice[];
+  invites: Invite[];
+}
+
+// Approval is staff's record of a yes a quote's customer gave them (approveRequest): who said it, how, the day, and the
+// version of the quote the page showed.
+export interface Approval {
+  by: string;
+  how: Given;
+  on: string;
+  version: number;
 }
 
 // Person is a member of staff, by their ID and name (personResponse).
@@ -191,6 +260,10 @@ export interface Quote {
   deposit: number;
   monthly_as: MonthlyAs;
   subscription: Joins | null;
+  // Once it is approved, its customer's answer, and what the approval started beside the subscription; each null
+  // until then, and on any response but its page's.
+  decision: Decision | null;
+  started: Started | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -304,4 +377,9 @@ export function sendQuote(number: string, email: Sending): Promise<Quote> {
 // remindQuote reminds its customer of it now, and answers with its page.
 export function remindQuote(number: string): Promise<Quote> {
   return call<Quote>("POST", `${quotePath(number)}/reminders`);
+}
+
+// approveQuote records a yes its customer gave staff, which starts what approving it does, and answers with its page.
+export function approveQuote(number: string, approval: Approval): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/approve`, approval);
 }

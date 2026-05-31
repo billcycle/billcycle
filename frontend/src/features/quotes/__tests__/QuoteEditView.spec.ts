@@ -126,6 +126,8 @@ const kept: Quote = {
   deposit: 0,
   monthly_as: "own",
   subscription: null,
+  decision: null,
+  started: null,
   created_by: "Sam Ortiz",
   created_at: "2026-12-05T14:00:00Z",
   updated_at: "2026-12-05T14:00:00Z",
@@ -1291,6 +1293,7 @@ describe("what approving a quote does", () => {
       amount: 50_000,
       monthly: 50_000,
       charges: null,
+      starts_on: "2025-01-01",
     };
     await open("/quotes/QUO-2026-0093/edit", {
       [`GET ${QUOTE}`]: { ...kept, monthly_as: "add", subscription: legacy },

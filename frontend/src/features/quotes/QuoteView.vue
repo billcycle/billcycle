@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
@@ -12,14 +12,18 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { partPaid, stamped } from "@/features/invoices/paid";
 import { getOutgoing, getQuote, quotePDF, remindQuote, sendQuote, type Quote } from "@/features/quotes/api";
+import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vue";
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import QuoteStands from "@/features/quotes/components/QuoteStands.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
+import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, fromToday, longDay } from "@/utils/dates";
+import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, shortDay } from "@/utils/dates";
 import { bankName, cardName } from "@/utils/methodNames";
 
 // A quote sent, at /quotes/{number}, as the drawing's page: the quote as its customer reads it, beside what it comes
@@ -33,18 +37,27 @@ import { bankName, cardName } from "@/utils/methodNames";
 // lines added to the subscription they join, or one of their own. One run out (expired) cannot be approved,
 // which the notice over it says: Extend and resend sends it again with a new last day, and Copy into a new quote starts
 // another from it. Sending is for the roles that send quotes, and changing or copying one for those that write them.
+//
+// Approve for them records a yes the customer gave staff, which starts what approving it does, as approving it online
+// will; it is for the roles that send invoices, as it sends one and sets up a subscription. One approved says over it
+// who approved it, on what day and how, and the sheet says so under its totals; beside it, The approval is what was
+// kept of the yes in place of Where it stands, and What it started lists the subscription the approval made or added to,
+// the invoices it made and the portal invites sent since, each a link to its own page.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useQuoteWords();
+const invoiceWords = useInvoiceWords();
+const subscriptionWords = useSubscriptionWords();
 const viewing = useViewAsCustomer();
 
 const number = computed(() => String(route.params.number ?? ""));
 const canSend = computed(() => session.can("quotes.send"));
 const canWrite = computed(() => session.can("documents.write"));
 const canViewAs = computed(() => session.can("customers.view_as"));
+const canApprove = computed(() => session.can("invoices.send"));
 
 // One read is among what the search box lists as opened lately, as a draft the editor opens is.
 const recent = useOpened();
@@ -194,6 +207,105 @@ function extended(read: Quote): void {
   quote.data.value = read;
   toasts.success(t("quotes.sending.sent", { number: read.number, to: read.send_to.join(", ") }));
 }
+
+// Approve for them: the window that records the yes.
+const approvingOpen = ref(false);
+function approved(read: Quote): void {
+  quote.data.value = read;
+  toasts.success(t("quotes.view.approvedToast", { number: read.number }));
+}
+
+// The approval, as kept of a yes given to staff: who said it, the day and how, and who recorded it, when.
+const decision = computed(() => q.value?.decision ?? null);
+const approvalRows = computed(() => {
+  const d = decision.value;
+  if (!d) {
+    return [];
+  }
+  return [
+    { label: t("quotes.view.approvalBy"), value: d.by },
+    { label: t("quotes.view.approvalWhen"), value: dayAndYear(d.given_on) },
+    { label: t("quotes.view.approvalHow"), value: t(`quotes.approving.ways.${d.given_as}`) },
+    {
+      label: t("quotes.view.approvalRecorded"),
+      value: t("quotes.view.recordedLine", { who: d.recorded_by, when: dayYearAndTime(d.decided_at) }),
+    },
+  ];
+});
+
+// What it started, each with the drawing's icon, what it is, a line under it and its badge, and the page it opens: the
+// subscription, what it bills from the quote a month and from when, for one it made; the invoices, by number once
+// sent, with what each is for and when it is due, and one waiting to go being sent; and the invites.
+interface StartedItem {
+  key: string;
+  icon: string;
+  title: string;
+  sub: string;
+  to: RouteLocationRaw;
+  badge: { label: string; status?: "due" | "overdue" | "paid"; tone?: "ok" | "warn" | "accent" } | null;
+}
+const startedItems = computed(() => {
+  const x = q.value;
+  if (!x?.started) {
+    return [];
+  }
+  const out: StartedItem[] = [];
+  const sub = x.subscription;
+  if (sub) {
+    const each = amount(x.monthly_total);
+    out.push({
+      key: `subscription-${sub.id}`,
+      icon: "arrow-repeat",
+      title: t("quotes.view.startedSubscription", { name: sub.name }),
+      sub:
+        x.started.made && sub.starts_on
+          ? t("quotes.view.startedMade", { amount: each, date: longDay(sub.starts_on) })
+          : t("quotes.view.startedAdded", { amount: each }),
+      to: { name: "admin-subscription", params: { id: sub.id } },
+      badge: sub.status
+        ? { label: subscriptionWords.status(sub.status), tone: subscriptionWords.tone(sub.status) }
+        : null,
+    });
+  }
+  for (const inv of x.started.invoices) {
+    const deposit = inv.part === "deposit";
+    const total = amount(inv.total);
+    const draft = inv.status === "draft";
+    out.push({
+      key: `invoice-${inv.id}`,
+      icon: "receipt",
+      title: inv.number
+        ? t(deposit ? "quotes.view.startedDeposit" : "quotes.view.startedInvoice", { number: inv.number })
+        : t(deposit ? "quotes.view.depositInvoice" : "quotes.view.oneTimeInvoice"),
+      sub: draft
+        ? t("quotes.view.startedSending", { amount: total })
+        : inv.due_on === inv.issued_on
+          ? t("quotes.view.startedOnReceipt", { amount: total })
+          : t("quotes.view.startedDue", { amount: total, date: calendarDay(inv.due_on) }),
+      to: inv.number
+        ? { name: "admin-invoice", params: { number: inv.number } }
+        : { name: "admin-invoice-draft", params: { id: inv.id } },
+      badge: draft
+        ? { label: invoiceWords.status("scheduled"), tone: "accent" }
+        : {
+            label: partPaid(inv) ? invoiceWords.status("partial") : invoiceWords.status(inv.status),
+            status: stamped(inv.status),
+          },
+    });
+  }
+  x.started.invites.forEach((inv, i) => {
+    const invited = inv.kind === "invited";
+    out.push({
+      key: `invite-${i}`,
+      icon: "person-check",
+      title: t(invited ? "quotes.view.startedInvite" : "quotes.view.startedLink", { to: inv.to || inv.email }),
+      sub: t("quotes.view.startedSentBy", { who: inv.by, date: shortDay(inv.sent_at) }),
+      to: { name: "admin-customer", params: { slug: x.customer.slug } },
+      badge: { label: t(invited ? "quotes.view.invited" : "quotes.view.linkSent"), tone: "accent" },
+    });
+  });
+  return out;
+});
 </script>
 
 <template>
@@ -287,6 +399,20 @@ function extended(read: Quote): void {
         </button>
       </div>
     </div>
+    <div v-if="decision" class="alert alert-success d-flex gap-2 align-items-start mb-3" role="alert">
+      <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <I18nT keypath="quotes.view.approvedAlert" scope="global">
+          <template #approvedBy
+            ><b>{{ t("quotes.view.approvedBy", { by: decision.by }) }}</b></template
+          >
+          <template #date>{{ longDay(decision.given_on) }}</template>
+          <template #how>{{ t(`quotes.view.given.${decision.given_as}`) }}</template>
+          <template #staff>{{ decision.recorded_by }}</template>
+        </I18nT>
+        <template v-if="startedItems.length > 0">{{ " " + t("quotes.view.startedRight") }}</template>
+      </div>
+    </div>
 
     <div class="row g-4">
       <div class="col-xl-8 order-2 order-xl-1">
@@ -310,8 +436,17 @@ function extended(read: Quote): void {
               {{ monthlyLine }}
             </p>
             <template v-if="pending">
-              <div v-if="canSend" class="d-grid gap-2">
+              <div v-if="canSend || canApprove" class="d-grid gap-2">
                 <button
+                  v-if="canApprove"
+                  type="button"
+                  class="btn btn-primary d-inline-flex align-items-center gap-2"
+                  @click="approvingOpen = true"
+                >
+                  <i class="bi bi-check2-circle" aria-hidden="true"></i>{{ t("quotes.view.approve") }}
+                </button>
+                <button
+                  v-if="canSend"
                   type="button"
                   class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                   :disabled="reminding.busy.value"
@@ -320,7 +455,7 @@ function extended(read: Quote): void {
                   <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("quotes.view.remind") }}
                 </button>
                 <RouterLink
-                  v-if="canWrite"
+                  v-if="canSend && canWrite"
                   :to="{ name: 'admin-quote-edit', params: { number: q.number } }"
                   role="button"
                   class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -328,7 +463,7 @@ function extended(read: Quote): void {
                   <i class="bi bi-pencil" aria-hidden="true"></i>{{ t("quotes.view.editResend") }}
                 </RouterLink>
               </div>
-              <p class="small text-body-secondary mb-0" :class="{ 'mt-2': canSend }">{{ validLine }}</p>
+              <p class="small text-body-secondary mb-0" :class="{ 'mt-2': canSend || canApprove }">{{ validLine }}</p>
               <template v-if="q.link">
                 <hr />
                 <div class="small text-body-secondary mb-1">{{ t("quotes.view.theLink") }}</div>
@@ -369,7 +504,7 @@ function extended(read: Quote): void {
             </div>
           </div>
         </div>
-        <div class="card">
+        <div v-if="!decision" class="card">
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("quotes.view.stands") }}</h2>
@@ -377,6 +512,46 @@ function extended(read: Quote): void {
           </div>
           <div class="card-body">
             <QuoteStands :entries="q.stands" :status="q.status" :valid-until="q.valid_until" />
+          </div>
+        </div>
+        <div v-else class="card" data-test="approval">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("quotes.view.approval") }}</h2>
+              <p class="bc-sub">{{ t("quotes.view.approvalSub") }}</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <dl class="bc-dl">
+              <template v-for="r in approvalRows" :key="r.label">
+                <dt>{{ r.label }}</dt>
+                <dd>{{ r.value }}</dd>
+              </template>
+            </dl>
+          </div>
+        </div>
+        <div v-if="startedItems.length > 0" class="card" data-test="started">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("quotes.view.started") }}</h2>
+            </div>
+          </div>
+          <div class="list-group list-group-flush">
+            <RouterLink
+              v-for="item in startedItems"
+              :key="item.key"
+              :to="item.to"
+              class="list-group-item list-group-item-action d-flex align-items-center gap-3"
+            >
+              <span class="bc-org" aria-hidden="true"><i class="bi" :class="`bi-${item.icon}`"></i></span>
+              <span class="flex-grow-1 min-w-0">
+                <span class="d-block fw-semibold">{{ item.title }}</span>
+                <span class="d-block small text-body-secondary">{{ item.sub }}</span>
+              </span>
+              <StatusBadge v-if="item.badge" :status="item.badge.status" :tone="item.badge.tone">{{
+                item.badge.label
+              }}</StatusBadge>
+            </RouterLink>
           </div>
         </div>
         <div v-if="pending && whenApproved.length > 0" class="card" data-test="when-approved">
@@ -397,6 +572,7 @@ function extended(read: Quote): void {
       </div>
     </div>
 
+    <QuoteApproveModal v-if="canApprove && pending" v-model:open="approvingOpen" :quote="q" @approved="approved" />
     <QuoteSendModal
       v-if="canSend"
       v-model:open="extending"

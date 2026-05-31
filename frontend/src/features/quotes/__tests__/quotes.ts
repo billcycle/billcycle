@@ -160,6 +160,8 @@ export function sentQuote(more: Partial<Quote> = {}): Quote {
     deposit: 0,
     monthly_as: "own",
     subscription: null,
+    decision: null,
+    started: null,
     created_by: "Alex Rivera",
     created_at: at(10, 30, 13, 40),
     updated_at: at(10, 30, 14, 15),

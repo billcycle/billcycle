@@ -193,6 +193,28 @@ describe("a quote as the customer reads it", () => {
     expect(texts(nowhere, ".bc-sheet-notes > div")).toEqual(["ExpiredOn December 3, 2026."]);
   });
 
+  it("says who approved one, and on what day, before whom to ask", () => {
+    const yes = { by: "Dana Whitfield", given_on: "2026-12-07" };
+    expect(texts(sheet({ status: "approved", decision: yes }), ".bc-sheet-notes > div")).toEqual([
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
+    const quiet = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, status: "approved", decision: yes },
+        business: { ...choices.business, email: "", phone: "" },
+        customer: harbor,
+        showRates: false,
+      },
+    });
+    expect(texts(quiet, ".bc-sheet-notes > div")).toEqual([
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+    ]);
+    // Only an approved quote says so, and only one whose approval was kept.
+    expect(texts(sheet({ status: "pending", decision: yes }), ".bc-sheet-notes > div")).toHaveLength(1);
+    expect(texts(sheet({ status: "approved", decision: null }), ".bc-sheet-notes > div")).toHaveLength(1);
+  });
+
   it("is stamped with where it stands once sent, in the kit's colour where it has one, unless the page says not", () => {
     const stamps = (more: Partial<SheetQuote>, unstamped = false) =>
       mount(QuoteSheet, {
