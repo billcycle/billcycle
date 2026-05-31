@@ -3782,6 +3782,8 @@ export const en = {
       autopayWith: "autopay, {method}",
       edit: "Edit",
       startsHead: "Starts {date}.",
+      // One a quote's approval made: "Made when Hannah Lee approved QUO-2026-0091 on Dec 3."
+      madeWhen: "Made when {by} approved {number} on {day}.",
       startsEmailed: "Its first invoice is emailed to pay.",
       startsDraft: "Its first invoice is made as a draft, for you to check and send.",
       startsCharged: "Its first invoice is charged to {method} {day}.",
@@ -3851,6 +3853,8 @@ export const en = {
       history: "History",
       // What happened to it, the latest first: "Sam Ortiz started it, $950.00 a month", the person in bold.
       historyStarted: "{who} started it, {amount}",
+      // One a quote's approval made: "Made by the approval of QUO-2026-0091".
+      historyMadeByQuote: "Made by the approval of {number}",
       historyChanged: "{who} changed it",
       historyChangedAmount: "{who} changed it, from {before} to {amount}",
       // A change that left it no run to come, and its last run.

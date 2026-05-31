@@ -157,6 +157,16 @@ export interface SubscriptionPage extends Subscription {
   owed: Owed | null;
   told: Told[];
   retrying: Retrying | null;
+  // The approval of the quote that made it, null for one made otherwise.
+  made: Made | null;
+}
+
+// Made is the approval of a quote that made a subscription (madeResponse): the quote's number, who said yes, and the
+// day they said it.
+export interface Made {
+  number: string;
+  by: string;
+  on: string;
 }
 
 // Owed is the invoice a cancelled subscription leaves owed (owedResponse): its number, what is left to pay of it, and

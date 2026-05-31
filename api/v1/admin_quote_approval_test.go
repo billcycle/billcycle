@@ -14,11 +14,13 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // approvedBody is a quote's page as the API sends it once approved: the
@@ -52,6 +54,7 @@ type approvedBody struct {
 		} `json:"invites"`
 	} `json:"started"`
 	Subscription *struct {
+		ID       uint64 `json:"id"`
 		Name     string `json:"name"`
 		Status   string `json:"status"`
 		Monthly  int64  `json:"monthly"`
@@ -72,7 +75,8 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 	body["one_time_as"], body["deposit_percent"] = "deposit", 25
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
 	expect(t, rec, http.StatusCreated, "")
-	path := "/api/v1/admin/quotes/" + decode[quoteBody](t, rec).Number
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
 	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
 		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
 	}}), http.StatusOK, "")
@@ -124,4 +128,27 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 		got.Started.Invites[0].By != "Sam Ortiz" || got.Started.Invites[0].To == "" {
 		t.Errorf("page %+v", got.Started)
 	}
+
+	// The subscription it made names the approval on its page; one made
+	// otherwise names none.
+	type madeBody struct {
+		Made *struct{ Number, By, On string } `json:"made"`
+	}
+	page := fmt.Sprintf("/api/v1/admin/subscriptions/%d", got.Subscription.ID)
+	rec = a.do(request{method: http.MethodGet, path: page, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if m := decode[madeBody](t, rec).Made; m == nil || m.Number != number || m.By != "Maya Brooks" || m.On != today {
+		t.Errorf("made by %+v, want %s approved by Maya Brooks on %s", m, number, today)
+	}
+	other := decode[subscriptionBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions",
+		cookie: sam, body: careBody("kestrel-law", firstOfMonths(2))}))
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", other.ID),
+		cookie: sam})
+	if m := decode[madeBody](t, rec).Made; m != nil {
+		t.Errorf("made by %+v, want none", m)
+	}
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
+		failed(t, a.do(request{method: http.MethodGet, path: page, cookie: sam}))
+	})
 }
