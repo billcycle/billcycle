@@ -82,6 +82,17 @@ type subscriptionResponse struct {
 	Cancelled    *cancelledResponse `json:"cancelled"`
 	Forgone      *nextResponse      `json:"forgone"`
 	Pending      *pendingResponse   `json:"pending"`
+	// Waiting are the quotes waiting on the customer that approving would
+	// add to it, the earliest first.
+	Waiting []waitingResponse `json:"waiting"`
+}
+
+// waitingResponse is a quote waiting on the customer that approving would add
+// to a subscription: its number, and what it adds a month before tax, in
+// minor units of the subscription's currency.
+type waitingResponse struct {
+	Number  string `json:"number"`
+	Monthly int64  `json:"monthly"`
 }
 
 // pendingResponse is a charge autopay is still to make for an invoice a
@@ -184,7 +195,11 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, EveryCount: sub.EveryCount,
 		EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn, EndsOn: sub.EndsOn,
 		PausedUntil: sub.PausedUntil, Amount: sub.Amount, ChargeItself: sub.ChargeItself,
-		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal, Autopay: p.PaidByAutopay},
+		Paid:    paidResponse{Count: p.PaidCount, Total: p.PaidTotal, Autopay: p.PaidByAutopay},
+		Waiting: make([]waitingResponse, 0, len(p.Waiting)),
+	}
+	for _, q := range p.Waiting {
+		out.Waiting = append(out.Waiting, waitingResponse{Number: q.Number, Monthly: q.Monthly})
 	}
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)

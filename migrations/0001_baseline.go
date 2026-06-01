@@ -121,6 +121,8 @@ func baselineTables() []any {
 		&models.Quote{},
 		&models.QuoteLine{},
 		&models.QuoteTax{},
+		// A customer's answer to a quote (services/quotes).
+		&models.QuoteDecision{},
 	}
 }
 

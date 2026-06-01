@@ -15,12 +15,12 @@ import { calendarDay, dayAndYear, fromToday, longDay } from "@/utils/dates";
 
 // The customer's quotes, as the drawing's portal-quotes has them: Waiting for you, the quotes sent to them that can
 // still be approved, the soonest to run out first, each with what it is for, its number, when it was sent and until when
-// it is valid, what it comes to once and then every month, Review, which opens it, and its PDF; and Earlier quotes, the
-// rest, the last sent first, each opening its own page. How many wait is put in the side nav's count each time the page
-// lists them.
+// it is valid, what it comes to once and then every month, the deposit approving it invoices, Review, which opens it,
+// and its PDF; and Earlier quotes, the rest, the last sent first, each opening its own page. How many wait is put in the
+// side nav's count each time the page lists them.
 //
-// Approving, declining and the deposit join as they are built, and with them the footer naming who can approve, which
-// the People page changes. Until then Review names only what it does, and the page's sub says what the page holds.
+// Approving and declining join as they are built, and with them the footer naming who can approve, which the People
+// page changes. Until then Review names only what it does, and the page's sub says what the page holds.
 const { t } = useI18n();
 const router = useRouter();
 const words = useQuoteWords();
@@ -97,6 +97,10 @@ const about = (q: PortalQuote, today: string): string =>
               <div v-if="q.monthly_total > 0">
                 <div class="bc-label">{{ t("portalQuotes.monthly") }}</div>
                 <div class="fw-semibold bc-money">{{ words.amount(q.monthly_total, q.currency) }}</div>
+              </div>
+              <div v-if="q.deposit > 0">
+                <div class="bc-label">{{ t("portalQuotes.deposit", { percent: q.deposit_percent }) }}</div>
+                <div class="fw-semibold bc-money">{{ words.amount(q.deposit, q.currency) }}</div>
               </div>
             </div>
           </div>

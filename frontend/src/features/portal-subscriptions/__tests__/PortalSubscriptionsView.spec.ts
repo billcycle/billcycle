@@ -42,6 +42,7 @@ async function open(subs: PortalSubscription[], answers: Answers = {}, business 
       { path: "/subscriptions", name: "portal-subscriptions", component: PortalSubscriptionsView },
       { path: "/subscriptions/:id", name: "portal-subscription", component: Page },
       { path: "/payment-methods", name: "portal-methods", component: Page },
+      { path: "/quotes/:number", name: "portal-quote", component: Page },
     ],
   });
   await router.push("/subscriptions");
@@ -118,6 +119,19 @@ describe("the portal's subscriptions", () => {
     expect(cards[0]!.get("a.btn .visually-hidden").text()).toBe("Website care");
     expect(cards[0]!.find(".bc-org .bi-arrow-repeat").exists()).toBe(true);
     expect(cards[0]!.find('[data-test="autopay"] .bi-check-circle-fill.text-success').exists()).toBe(true);
+  });
+
+  it("says under a subscription what each quote waiting on them would add to it, and opens the quote", async () => {
+    const waiting = { ...care, waiting: [{ number: "QUO-2026-0090", monthly: 39_000 }] };
+    const w = await open([waiting, support], { "GET /portal/autopay": autopayOn });
+    const alerts = w.findAll('[data-test="waiting"]');
+    expect(alerts.map((a) => a.text())).toEqual([
+      "If you approve QUO-2026-0090, $390.00 a month is added when the new work starts, making this $1,340.00 a month.Review the quote",
+    ]);
+    // It follows the card of the subscription it would add to.
+    expect(alerts[0]!.element.previousElementSibling).toBe(w.findAll('[data-test="subscription"]')[0]!.element);
+    expect(alerts[0]!.get("b").text()).toBe("QUO-2026-0090");
+    expect(alerts[0]!.get("a").attributes("href")).toBe("/quotes/QUO-2026-0090");
   });
 
   it("says how many of the invoices paid this year autopay paid: all, some, or none", async () => {

@@ -44,6 +44,17 @@ func TestAReminderNoLongerDue(t *testing.T) {
 	}
 }
 
+// A quote extended since the morning's pass found it run out keeps its
+// deposit: it is looked at again, locked, before anything goes.
+func TestADepositNoLongerLapsed(t *testing.T) {
+	s, _, q := sentOne(t, func() time.Time { return sentDay }, nil)
+	// The service has no invoices to throw a deposit away with: it must
+	// not get as far as asking them.
+	if err := s.dropLapsed(t.Context(), q.ID, "2026-12-08"); err != nil {
+		t.Errorf("dropLapsed = %v, want the quote left as it is", err)
+	}
+}
+
 // A pass stopped while it reminds stops there, and says it was stopped.
 func TestAPassStoppedPartWay(t *testing.T) {
 	morning := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)

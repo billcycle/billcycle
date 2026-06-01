@@ -104,14 +104,14 @@ var samples = map[string]map[string]any{
 	},
 	TemplateQuote: {
 		"customer": "Juniper Ridge Veterinary", "first": "Elena", "number": "QUO-2026-0092",
-		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "valid": "Dec 31, 2026",
-		"valid_long": "December 31, 2026", "link": "https://billing.fjord.example/q/2k-Rk8m",
+		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "deposit": "50%, $4,200.00",
+		"valid": "Dec 31, 2026", "valid_long": "December 31, 2026", "link": "https://billing.fjord.example/q/2k-Rk8m",
 		"subject": "Quote: New website and booking",
 		"message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
 	},
 	TemplateQuoteReminder: {
 		"customer": "Cedar & Stone Architects", "first": "", "number": "QUO-2026-0089", "title": "",
-		"amount": "$3,640.00", "monthly": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
+		"amount": "$3,640.00", "monthly": "", "deposit": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
 		"valid_short": "Dec 24", "link": "https://billing.fjord.example/q/2j-Lk4d",
 	},
 	TemplateSubscriptionAmount: {

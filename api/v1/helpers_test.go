@@ -180,6 +180,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	}, creditnotes.Options{}, log)
 	quoted := quotes.New(gdb, store, quotes.Needs{
 		Lines: bills, Counters: counts, Documents: drawer(t), Links: linked, Outbox: outbox, Words: renderer,
+		Subscriptions: recurs, Invoices: bills,
 	}, quotes.Options{}, log)
 	// The morning's pass reminds of quotes in their last week too, as main
 	// has it.

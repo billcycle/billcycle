@@ -36,7 +36,11 @@ type portalSubscriptionBody struct {
 	EndsOn      *string `json:"ends_on"`
 	PausedUntil *string `json:"paused_until"`
 	Amount      int64   `json:"amount"`
-	Next        *struct {
+	Waiting     []struct {
+		Number  string `json:"number"`
+		Monthly int64  `json:"monthly"`
+	} `json:"waiting"`
+	Next *struct {
 		On    string `json:"on"`
 		DueOn string `json:"due_on"`
 		Lines []struct {
@@ -182,6 +186,27 @@ func TestSubscriptionsInThePortal(t *testing.T) {
 	}
 	if inv := page().Invoices[0]; inv.PaidWith == nil || !inv.PaidWith.Autopay {
 		t.Errorf("paid by autopay, its invoice %+v", inv)
+	}
+
+	// A quote waiting on them that approving would add to it is said with
+	// it, on the list and on its page.
+	if len(got.Waiting) != 0 || got.Waiting == nil {
+		t.Errorf("waiting before any quote: %+v", got.Waiting)
+	}
+	quote := planBody("kestrel-law", today)
+	quote["monthly_as"], quote["subscription"] = "add", made.ID
+	number := decode[quoteBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam,
+		body: quote})).Number
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + number + "/send", cookie: sam,
+		body: map[string]any{
+			"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+		}}), http.StatusOK, "")
+	if subs, _ := list(); len(subs) != 1 || len(subs[0].Waiting) != 1 || subs[0].Waiting[0].Number != number ||
+		subs[0].Waiting[0].Monthly != 15000 {
+		t.Errorf("waiting %+v", subs)
+	}
+	if w := page().Waiting; len(w) != 1 || w[0].Number != number {
+		t.Errorf("its page has %+v waiting", w)
 	}
 
 	// Harbor & Pine Dental's subscription is theirs alone.

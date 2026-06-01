@@ -31,6 +31,7 @@ async function open(invoices: Listed[], me: Staff = biller, withCustomer?: boole
       { path: "/", name: "admin-invoices", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
     ],
   });
   await router.push("/");
@@ -216,6 +217,19 @@ describe("a list of invoices", () => {
     await wrapper!.findAll("tbody tr")[1]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0001");
+  });
+
+  it("opens the quote holding a draft, its deposit, in the draft's place, for every role that sees the list", async () => {
+    const deposit: Listed = { ...listedDraft, title: "Wholesale portal, deposit", held_by: "QUO-2026-0093" };
+    for (const me of [biller, viewer]) {
+      const router = await open([deposit], me);
+      expect(wrapper!.get("tbody tr a").attributes("href")).toBe("/quotes/QUO-2026-0093");
+      await wrapper!.get("tbody tr").find("td:nth-child(3)").trigger("click");
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
+      wrapper!.unmount();
+    }
+    wrapper = null;
   });
 
   it("leaves out who it is to on a customer's own list, and says what each is for under its number", async () => {

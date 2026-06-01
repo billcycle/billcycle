@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -43,6 +44,18 @@ type Input struct {
 	// Lines are its lines, each billed once or every month
 	// (invoices.LineInput.Monthly).
 	Lines []invoices.LineInput
+	// OneTimeAs is what approving it does with what it bills once, one of
+	// the models.QuoteOnce choices, "" for an invoice for all of it; and
+	// DepositPercent the deposit asked when that is the deposit invoice, a
+	// whole percent of what it comes to once.
+	OneTimeAs      string
+	DepositPercent int
+	// MonthlyAs is what approving it does with what it bills every month,
+	// one of the models.QuoteMonthly choices, "" for a subscription of its
+	// own; and Subscription the ID of the customer's subscription it is
+	// added to, when it is added to one.
+	MonthlyAs    string
+	Subscription uint64
 }
 
 // maxTitle is the longest a title may be, in bytes, which is never more
@@ -93,7 +106,43 @@ func tidy(in Input) (draft, error) {
 		return draft{}, err
 	}
 	q.PreparedByID = in.PreparedBy
+	if err := approving(q, in); err != nil {
+		return draft{}, err
+	}
 	return d, nil
+}
+
+// approving puts in's choices of what approving q does into q, or says which
+// is wrong: a deposit asked is 1% to 99% of what it comes to once, and lines
+// added to a subscription need the subscription. A deposit is kept only with
+// its invoice, and a subscription only for lines added to it.
+func approving(q *models.Quote, in Input) error {
+	switch in.OneTimeAs {
+	case "", models.QuoteOnceInvoice:
+		q.OneTimeAs = models.QuoteOnceInvoice
+	case models.QuoteOnceLater:
+		q.OneTimeAs = models.QuoteOnceLater
+	case models.QuoteOnceDeposit:
+		if in.DepositPercent < 1 || in.DepositPercent > settings.MaxDeposit {
+			return invalid("deposit_percent", "A deposit is 1%% to %d%% of the one-time total.", settings.MaxDeposit)
+		}
+		q.OneTimeAs, q.DepositPercent = models.QuoteOnceDeposit, in.DepositPercent
+	default:
+		return invalid("one_time_as", "Approving sends a deposit invoice, invoices all of it, or leaves it to you.")
+	}
+	switch in.MonthlyAs {
+	case "", models.QuoteMonthlyOwn:
+		q.MonthlyAs = models.QuoteMonthlyOwn
+	case models.QuoteMonthlyAdd:
+		if in.Subscription == 0 {
+			return invalid("subscription", "Choose the subscription it is added to.")
+		}
+		id := in.Subscription
+		q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyAdd, &id
+	default:
+		return invalid("monthly_as", "Approving adds it to a subscription, or starts one of its own.")
+	}
+	return nil
 }
 
 // recipients are the addresses a quote goes to, each once, in the order

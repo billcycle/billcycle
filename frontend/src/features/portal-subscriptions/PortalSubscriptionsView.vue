@@ -11,6 +11,7 @@ import { useLoad } from "@/composables/useLoad";
 import { getAutopay, type Autopay } from "@/features/portal-autopay/api";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getSubscriptions, type PortalSubscription } from "@/features/portal-subscriptions/api";
+import WaitingQuote from "@/features/portal-subscriptions/components/WaitingQuote.vue";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
@@ -187,53 +188,59 @@ const how = computed(() => {
   </div>
   <template v-if="list">
     <div v-if="list.subscriptions.length > 0" class="vstack gap-4">
-      <div v-for="s in list.subscriptions" :key="s.id" class="card" data-test="subscription">
-        <div class="card-body">
-          <div class="d-flex flex-wrap align-items-start gap-3">
-            <span class="bc-org lg d-none d-sm-inline-grid" aria-hidden="true"><i class="bi bi-arrow-repeat"></i></span>
-            <div class="flex-grow-1 min-w-0">
-              <div class="d-flex flex-wrap align-items-center gap-2">
-                <h2 class="h3 mb-0">{{ s.name }}</h2>
-                <StatusBadge :tone="words.tone(standing(s))">{{ words.status(standing(s)) }}</StatusBadge>
-              </div>
-              <div class="text-body-secondary mt-1">{{ words.line(s) }}</div>
-            </div>
-            <RouterLink :to="{ name: 'portal-subscription', params: { id: s.id } }" class="btn btn-primary"
-              >{{ t("portalSubscriptions.manage") }}<span class="visually-hidden">{{ " " + s.name }}</span></RouterLink
-            >
-          </div>
-          <div class="border-top mt-3 pt-3">
-            <div class="row g-3">
-              <div class="col-sm-4" data-test="next">
-                <div class="bc-label">{{ words.nextTitle(s) }}</div>
-                <template v-if="s.cancelled && s.status !== 'ended'">
-                  <div class="fw-semibold">{{ t("portalSubscriptions.noMore") }}</div>
-                  <div class="small text-body-secondary">
-                    {{ t("portalSubscriptions.endsOn", { day: longDay(s.cancelled.ends_on) }) }}
-                  </div>
-                </template>
-                <template v-else-if="s.next">
-                  <div class="fw-semibold">{{ longDay(s.next.on) }}</div>
-                  <div class="small text-body-secondary">{{ nextAmount(s) }}</div>
-                </template>
-                <div v-else class="fw-semibold">{{ noNext(s) }}</div>
-              </div>
-              <div v-if="standing(s) !== 'ended' && standing(s) !== 'cancelled'" class="col-sm-4" data-test="autopay">
-                <div class="bc-label">{{ t("portalSubscriptions.autopay") }}</div>
-                <div class="fw-semibold d-flex align-items-center gap-1">
-                  <i class="bi" :class="autopayOf(s).icon" aria-hidden="true"></i>{{ autopayOf(s).said }}
+      <template v-for="s in list.subscriptions" :key="s.id">
+        <div class="card" data-test="subscription">
+          <div class="card-body">
+            <div class="d-flex flex-wrap align-items-start gap-3">
+              <span class="bc-org lg d-none d-sm-inline-grid" aria-hidden="true"
+                ><i class="bi bi-arrow-repeat"></i
+              ></span>
+              <div class="flex-grow-1 min-w-0">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <h2 class="h3 mb-0">{{ s.name }}</h2>
+                  <StatusBadge :tone="words.tone(standing(s))">{{ words.status(standing(s)) }}</StatusBadge>
                 </div>
-                <div class="small text-body-secondary">{{ autopayOf(s).sub }}</div>
+                <div class="text-body-secondary mt-1">{{ words.line(s) }}</div>
               </div>
-              <div class="col-sm-4" data-test="paid">
-                <div class="bc-label">{{ t("portalSubscriptions.paidThisYear") }}</div>
-                <div class="fw-semibold">{{ words.amount(s.paid.total, s.currency) }}</div>
-                <div class="small text-body-secondary">{{ paidCount(s) }}</div>
+              <RouterLink :to="{ name: 'portal-subscription', params: { id: s.id } }" class="btn btn-primary"
+                >{{ t("portalSubscriptions.manage")
+                }}<span class="visually-hidden">{{ " " + s.name }}</span></RouterLink
+              >
+            </div>
+            <div class="border-top mt-3 pt-3">
+              <div class="row g-3">
+                <div class="col-sm-4" data-test="next">
+                  <div class="bc-label">{{ words.nextTitle(s) }}</div>
+                  <template v-if="s.cancelled && s.status !== 'ended'">
+                    <div class="fw-semibold">{{ t("portalSubscriptions.noMore") }}</div>
+                    <div class="small text-body-secondary">
+                      {{ t("portalSubscriptions.endsOn", { day: longDay(s.cancelled.ends_on) }) }}
+                    </div>
+                  </template>
+                  <template v-else-if="s.next">
+                    <div class="fw-semibold">{{ longDay(s.next.on) }}</div>
+                    <div class="small text-body-secondary">{{ nextAmount(s) }}</div>
+                  </template>
+                  <div v-else class="fw-semibold">{{ noNext(s) }}</div>
+                </div>
+                <div v-if="standing(s) !== 'ended' && standing(s) !== 'cancelled'" class="col-sm-4" data-test="autopay">
+                  <div class="bc-label">{{ t("portalSubscriptions.autopay") }}</div>
+                  <div class="fw-semibold d-flex align-items-center gap-1">
+                    <i class="bi" :class="autopayOf(s).icon" aria-hidden="true"></i>{{ autopayOf(s).said }}
+                  </div>
+                  <div class="small text-body-secondary">{{ autopayOf(s).sub }}</div>
+                </div>
+                <div class="col-sm-4" data-test="paid">
+                  <div class="bc-label">{{ t("portalSubscriptions.paidThisYear") }}</div>
+                  <div class="fw-semibold">{{ words.amount(s.paid.total, s.currency) }}</div>
+                  <div class="small text-body-secondary">{{ paidCount(s) }}</div>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+        <WaitingQuote v-for="q in s.waiting" :key="q.number" :quote="q" :amount="s.amount" :currency="s.currency" />
+      </template>
       <div v-if="how" class="card" data-test="how-autopay">
         <div class="card-header">
           <div class="min-w-0">

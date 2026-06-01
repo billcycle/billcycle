@@ -48,3 +48,27 @@ func TestWhereAQuoteStands(t *testing.T) {
 		t.Error("the quote tables are misnamed")
 	}
 }
+
+func TestADepositOfAQuote(t *testing.T) {
+	tests := []struct {
+		name    string
+		total   int64
+		percent int
+		want    int64
+	}{
+		{"half of a round sum", 405000, 50, 202500},
+		{"a quarter, half a cent rounded up", 913895, 25, 228474},
+		{"a third, rounded down", 10000, 33, 3300},
+		{"a cent's half rounded up", 1, 50, 1},
+		{"none asked", 405000, 0, 0},
+		{"nothing billed once", 0, 25, 0},
+		{"less than nothing billed once", -500, 25, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DepositOf(tt.total, tt.percent); got != tt.want {
+				t.Errorf("DepositOf(%d, %d) = %d, want %d", tt.total, tt.percent, got, tt.want)
+			}
+		})
+	}
+}

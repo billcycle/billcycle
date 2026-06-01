@@ -604,6 +604,8 @@ export const en = {
     about: "{number} · sent {sent} · valid until {until}, {when}",
     once: "One-time",
     monthly: "Then every month",
+    // The deposit approving it invoices: "Deposit on approval, 25%".
+    deposit: "Deposit on approval, {percent}%",
     // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
     review: "Review",
     pdf: "PDF",
@@ -991,6 +993,11 @@ export const en = {
   // invoices paid this year; and a subscription's own page, with its next invoice line by line and the latest it sent.
   portalSubscriptions: {
     title: "Subscriptions",
+    // Under a subscription a quote waiting on them would add to: "If you approve QUO-2026-0090, $390.00 a month is
+    // added when the new work starts, making this $1,340.00 a month."
+    waiting:
+      "If you approve {number}, {monthly} a month is added when the new work starts, making this {total} a month.",
+    reviewQuote: "Review the quote",
     // Under the title: "What Fjord Works bills you for every month", or "… on a schedule" while any runs otherwise.
     sub: "What {business} bills you for every month",
     subNoName: "What you are billed for every month",
@@ -1945,6 +1952,8 @@ export const en = {
     waitingOn: "Waiting on them",
     waitingSums: "{number} · {once} once, then {monthly} a month",
     waitingOnce: "{number} · {once} once",
+    // With the deposit it asks for: "QUO-2026-0090 · $9,138.95 once, then $390.00 a month · 25% deposit".
+    waitingDeposit: "{sums} · {percent}% deposit",
     waitingViewed: "Viewed {date} · valid until {until}",
     waitingUnseen: "Not viewed yet · valid until {until}",
     waitingOpen: "Open",
@@ -2235,6 +2244,8 @@ export const en = {
         viewed: "{who} viewed quote {number}",
         reminded: "{who} sent a reminder for quote {number}",
         link_renewed: "{who} asked for a fresh link to quote {number}",
+        // A yes they gave staff, by phone, by email, in person or on paper, recorded with Approve for them.
+        approved_for: "{who} approved quote {number} for them",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -2617,11 +2628,44 @@ export const en = {
     numberHelp: "Given when it is saved",
     preparedBy: "Prepared by",
     lines: "Lines",
-    linesSub: "Mark each line one-time or every month, and taxable or not.",
-    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax.
+    linesSub: "Mark each line one-time or every month, and taxable or not. Monthly lines are never in the deposit.",
+    // The totals under the lines: what is billed once, with its tax, then what is billed every month, before tax, and
+    // the deposit approving it invoices, a share of the one-time total: "Deposit on approval, 50%".
     onceSubtotal: "One-time subtotal",
     onceTotal: "One-time total",
     thenMonthly: "Then every month",
+    depositRow: "Deposit on approval, {percent}%",
+    // When they approve: what approving the quote sets going. Until a customer is chosen, what it will ask.
+    approveTitle: "When they approve",
+    approveSub: "What approving sets going, on its own",
+    approveFirst:
+      "Choose a customer, then say what approving does: invoice the one-time part now or ask for a deposit, and add the monthly lines to their subscription or start one.",
+    // The one-time part: "Send the deposit invoice, $2,025.00", said once a percent is typed, with when it goes, named
+    // after the contact who approves ("the moment Ava approves") or, with no contact, "the moment they approve".
+    onceGroup: "The one-time part, {amount}",
+    onceDeposit: "Send the deposit invoice, {amount}",
+    onceDepositBare: "Send the deposit invoice",
+    onceDepositHelp:
+      "It is drafted now and goes out the moment {who} approves. The other {rest} is invoiced when the work is done.",
+    onceDepositHelpThey:
+      "It is drafted now and goes out the moment they approve. The other {rest} is invoiced when the work is done.",
+    onceAll: "Invoice all {amount} at once",
+    onceLater: "Nothing yet; I will invoice it",
+    // The monthly part: each of the customer's subscriptions it can join, by what it becomes ("Add it to Website &
+    // online store, which becomes $470.00 a month"), and how its invoices are paid, which stays as it is.
+    monthlyGroup: "The monthly part, {amount} a month",
+    monthlyAdd: "Add it to {name}, which becomes {amount} a month",
+    monthlyAddAutopay: "From its first run after approval. Charged to {method} by autopay, as now.",
+    monthlyAddEmailed: "From its first run after approval. Emailed to pay, as now.",
+    monthlyOwn: "Start a subscription of its own",
+    // The Deposit card: the switch, the percent, and what it comes to: "$2,025.00 of $4,050.00".
+    depositTitle: "Deposit",
+    depositAsk: "Ask for a deposit",
+    depositPercent: "Deposit, percent",
+    depositPlaceholder: "25",
+    depositOf: "{amount} of {total}",
+    depositOfTotal: "of the one-time total",
+    depositAbout: "Invoiced the moment they approve, due on receipt.",
     note: "Note to the customer",
     optional: "(optional)",
     notePlaceholder: "Printed under the lines",
@@ -2633,9 +2677,13 @@ export const en = {
     readyAmounts: "{once} once, then {monthly} a month",
     readyOnce: "{once} once",
     readyValid: "Valid until {date}",
+    // "A 50% deposit, $2,025.00, invoiced on approval".
+    readyDeposit: "A {percent}% deposit, {amount}, invoiced on approval",
     whatTheySee: "What they see",
     whatTheySeeBody:
       "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart. The PDF prints the same.",
+    whatTheySeeDeposit:
+      "The preview is the quote as {contact} will see it: the one-time lines and the monthly ones apart, and the deposit under the total. The PDF prints the same.",
     // The sheet: a quote as the customer reads it, in their language. What a line billed every month comes to is for
     // a month: "$150.00/mo".
     sheet: {
@@ -2649,12 +2697,17 @@ export const en = {
       perMonth: "{amount}/mo",
       total: "One-time total",
       thenMonthly: "Then every month",
+      // The deposit approving it invoices, under the totals: "Deposit on approval, 25%".
+      deposit: "Deposit on approval, {percent}%",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
       // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
       expired: "Expired",
       expiredAsk: "On {day}. Ask at {email} for a new quote.",
       expiredOn: "On {day}.",
+      // A quote approved: "Hannah Lee approved it on December 3, 2026. Thank you."
+      approved: "Approved",
+      approvedBy: "{by} approved it on {day}. Thank you.",
     },
     // A quote sent, on its own page. Under the number, the customer and what it is for, as a draft's head says them,
     // or the customer alone.
@@ -2673,6 +2726,8 @@ export const en = {
       // Under the one-time total: "then $390.00 a month", or that it bills nothing monthly.
       thenMonthly: "then {amount} a month",
       nothingMonthly: "Nothing monthly",
+      // With the deposit it asks for: "then $390.00 a month · 25% deposit, $2,284.74".
+      withDeposit: "{line} · {percent}% deposit, {amount}",
       editResend: "Edit and resend",
       // "Valid until Dec 30, in 3 weeks."
       validLine: "Valid until {date}, {when}.",
@@ -2681,6 +2736,57 @@ export const en = {
       copied: "Copied",
       linkAbout: "Opens this quote only, without signing in. Safe to forward.",
       stands: "Where it stands",
+      // When it is approved: what approving it sets going, a line for each part. "The deposit invoice, $2,284.74 (25%),
+      // is sent at once, due on receipt." "$390.00 a month is added to Managed IT & website care, which becomes
+      // $1,340.00 a month, charged to Visa ••4242 by autopay." "The other $6,854.21 is invoiced when the work is done."
+      whenApproved: "When it is approved",
+      whenDeposit: "The deposit invoice, {amount} ({percent}%), is sent at once, due on receipt.",
+      whenRest: "The other {amount} is invoiced when the work is done.",
+      whenAll: "An invoice for all {amount} is sent at once.",
+      whenLater: "The one-time part, {amount}, waits for you to invoice it.",
+      whenAdd: "{monthly} a month is added to {name}, which becomes {amount} a month, charged to {method} by autopay.",
+      whenAddEmailed: "{monthly} a month is added to {name}, which becomes {amount} a month.",
+      whenOwn: "{monthly} a month starts a subscription of its own, on the 1st after approval.",
+      // Approve for them, for a yes the customer gave staff.
+      approve: "Approve for them",
+      // Over a quote approved: "Approved by Dana Whitlock on December 14, 2026, by phone, recorded by Sam Ortiz. It
+      // started what is listed on the right."
+      approvedAlert: "{approvedBy} on {date}, {how}, recorded by {staff}.",
+      approvedBy: "Approved by {by}",
+      startedRight: "It started what is listed on the right.",
+      // How the yes was given, as a sentence says it.
+      given: { phone: "by phone", email: "by email", in_person: "in person", paper: "on paper" },
+      // The approval: what is kept of a yes given to staff. "Recorded by: Sam Ortiz, Dec 15, 2026, 3:04 PM".
+      approval: "The approval",
+      approvalSub: "Kept with the quote",
+      approvalBy: "Approved by",
+      approvalWhen: "When",
+      approvalHow: "How",
+      approvalRecorded: "Recorded by",
+      recordedLine: "{who}, {when}",
+      // What it started: the subscription the approval made or added to, the invoices it made, and the invites sent
+      // since. "Subscription: Website care", "$79.00 a month from January 1, 2027"; "$390.00 a month added to it".
+      started: "What it started",
+      startedSubscription: "Subscription: {name}",
+      startedMade: "{amount} a month from {date}",
+      startedAdded: "{amount} a month added to it",
+      // "Deposit invoice INV-2026-0042", "$2,284.74, due on receipt"; one not sent yet has no number: "$2,284.74, being
+      // sent".
+      startedDeposit: "Deposit invoice {number}",
+      startedInvoice: "Invoice {number}",
+      depositInvoice: "Deposit invoice",
+      oneTimeInvoice: "Invoice",
+      startedOnReceipt: "{amount}, due on receipt",
+      startedDue: "{amount}, due {date}",
+      startedSending: "{amount}, being sent",
+      // "Portal invite to Hannah Lee", "Sent by Sam Ortiz on Dec 4".
+      startedInvite: "Portal invite to {to}",
+      startedLink: "Sign-in link to {to}",
+      startedSentBy: "Sent by {who} on {date}",
+      invited: "Invited",
+      linkSent: "Sent",
+      // After Mark approved: "QUO-2026-0090 is approved."
+      approvedToast: "{number} is approved.",
     },
     // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
     // "Sent to office@harborpine.example and 2 others by Alex Rivera".
@@ -2716,6 +2822,29 @@ export const en = {
       send: "Send quote",
       // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."
       sent: "Sent {number} to {to}.",
+    },
+    // Approve for them: staff's record of a yes the customer gave them, in a window that names the customer, "Approve
+    // for Harbor & Pine Dental", and calls their contact by name: "… as if Dana had approved it online."
+    approving: {
+      title: "Approve for {customer}",
+      about:
+        "For a yes given by phone, by email or on paper. The quote is marked approved, and what it starts goes ahead as if {name} had approved it online.",
+      aboutThem:
+        "For a yes given by phone, by email or on paper. The quote is marked approved, and what it starts goes ahead as if they had approved it online.",
+      by: "Approved by",
+      how: "How",
+      on: "On",
+      ways: { phone: "By phone", email: "By email", in_person: "In person", paper: "Signed on paper" },
+      // What approving it starts at once: "Deposit invoice, sent now … $2,284.74", "Added to Managed IT & website care
+      // … $390.00 a month".
+      deposit: "Deposit invoice, sent now",
+      invoice: "Invoice, sent now",
+      added: "Added to {name}",
+      own: "A subscription of its own",
+      aMonth: "{amount} a month",
+      record: "The record says it was approved by staff, by whom and how, and Activity logs it.",
+      cancel: "Cancel",
+      mark: "Mark approved",
     },
   },
 
@@ -3658,6 +3787,8 @@ export const en = {
       autopayWith: "autopay, {method}",
       edit: "Edit",
       startsHead: "Starts {date}.",
+      // One a quote's approval made: "Made when Hannah Lee approved QUO-2026-0091 on Dec 3."
+      madeWhen: "Made when {by} approved {number} on {day}.",
       startsEmailed: "Its first invoice is emailed to pay.",
       startsDraft: "Its first invoice is made as a draft, for you to check and send.",
       startsCharged: "Its first invoice is charged to {method} {day}.",
@@ -3727,6 +3858,8 @@ export const en = {
       history: "History",
       // What happened to it, the latest first: "Sam Ortiz started it, $950.00 a month", the person in bold.
       historyStarted: "{who} started it, {amount}",
+      // One a quote's approval made: "Made by the approval of QUO-2026-0091".
+      historyMadeByQuote: "Made by the approval of {number}",
       historyChanged: "{who} changed it",
       historyChangedAmount: "{who} changed it, from {before} to {amount}",
       // A change that left it no run to come, and its last run.
@@ -4946,6 +5079,11 @@ export const en = {
     quoteDaysLabel: "Days a quote is good for",
     days: "days",
     quoteDaysSaid: "{n} days | {n} day | {n} days",
+    // The deposit a new quote starts with, as a percent of its one-time total, under how long a quote is good for.
+    quoteDeposit: "Deposit on a new quote",
+    quoteDepositHelp: "Where a new quote starts. Each quote can ask for its own.",
+    quoteDepositLabel: "Deposit",
+    percentSaid: "{n}%",
     documentsSay: "What documents say",
     note: "Note on invoices",
     noteHelp: "At the foot of every invoice. A subscription can add its own.",
@@ -6025,6 +6163,9 @@ export const en = {
         viewed: "viewed quote {number}",
         reminded: "sent {customer} a reminder for quote {number}",
         link_renewed: "asked for a fresh link to quote {number}",
+        // A yes the customer gave staff, recorded with Approve for them: "approved quote QUO-2026-0090 for Harbor &
+        // Pine Dental".
+        approved_for: "approved quote {number} for {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
@@ -6162,6 +6303,17 @@ export const en = {
       ranDrafts: "{n} kept as drafts | {n} kept as a draft | {n} kept as drafts",
       // Under an invoice a subscription's run made: "From the subscription Managed IT".
       fromSubscription: "From the subscription {name}",
+      // Under an invoice or a subscription a quote's approval made or grew: "From quote QUO-2026-0090".
+      fromQuote: "From quote {number}",
+      // Under a quote approved for its customer, who said yes, how and when: "Approved by Dana Whitlock by email on
+      // Dec 6".
+      approvedBy: "Approved by {by} {how} on {day}",
+      given: {
+        phone: "by phone",
+        email: "by email",
+        in_person: "in person",
+        paper: "on paper",
+      },
       // Under a run made by hand, the day it was due; under a pause over or a run skipped, the next; and under a run
       // skipped, whether the customer was emailed.
       runOf: "The {day} run",
@@ -6279,6 +6431,7 @@ export const en = {
       quote_format: "quote number’s form",
       quote_digits: "quote number’s digits",
       quote_days: "days a quote is good for",
+      quote_deposit: "deposit on a new quote",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

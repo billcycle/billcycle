@@ -1271,6 +1271,33 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a quote approved for its customer, by who said yes, how and when",
+      entry(1, "quotes.approved_for", {
+        customer: harbor,
+        details: {
+          number: "QUO-2026-0090",
+          title: "Second office",
+          total: 913_895,
+          monthly: 39_000,
+          currency: "USD",
+          by: "Dana Whitlock",
+          how: "email",
+          on: "2026-12-06",
+        },
+      }),
+      "approved quote QUO-2026-0090 for Harbor & Pine Dental",
+      "Approved by Dana Whitlock by email on Dec 6 · “Second office” · $9,138.95 once, then $390.00 a month",
+    ],
+    [
+      "a quote approved for its customer, said in a way it does not know",
+      entry(1, "quotes.approved_for", {
+        customer: harbor,
+        details: { number: "QUO-2026-0090", title: "", total: 0, monthly: 0, currency: "USD", by: "Dana", how: "fax" },
+      }),
+      "approved quote QUO-2026-0090 for Harbor & Pine Dental",
+      "$0.00 once",
+    ],
+    [
       "a quote that records no sums it can write in money",
       entry(1, "quotes.draft_made", {
         customer: harbor,
@@ -1455,6 +1482,22 @@ describe("an entry in words", () => {
       }),
       "made the subscription Website care for Harbor & Pine Dental",
       "$950.00 a month",
+    ],
+    [
+      "a subscription a quote's approval made",
+      entry(1, "subscriptions.made", {
+        customer: harbor,
+        details: {
+          name: "Hosting",
+          amount: 15_000,
+          currency: "USD",
+          every_count: 1,
+          every_unit: "months",
+          quote: "QUO-2026-0090",
+        },
+      }),
+      "made the subscription Hosting for Harbor & Pine Dental",
+      "From quote QUO-2026-0090 · $150.00 a month",
     ],
     [
       "a subscription changed, by what it billed before, named as it was when it is no more",
@@ -1648,6 +1691,15 @@ describe("an entry in words", () => {
       }),
       "drafted an invoice for Harbor & Pine Dental",
       "From the subscription Website care · $950.00",
+    ],
+    [
+      "an invoice a quote's approval made, by the quote",
+      entry(1, "invoices.draft_made", {
+        customer: harbor,
+        details: { title: "Second office", quote: "QUO-2026-0090", total: 913_895, currency: "USD" },
+      }),
+      "drafted an invoice for Harbor & Pine Dental",
+      "From quote QUO-2026-0090 · “Second office” · $9,138.95",
     ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],

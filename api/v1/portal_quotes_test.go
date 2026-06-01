@@ -130,3 +130,40 @@ func TestTheirQuotesInThePortal(t *testing.T) {
 		})
 	}
 }
+
+// The deposit a quote asks for is said to its customer: in the portal's
+// list, and on the quote as the portal and its link show it.
+func TestTheirQuoteAsksForADeposit(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	body := planBody("kestrel-law", a.quoteToday(sam))
+	body["one_time_as"], body["deposit_percent"] = "deposit", 25
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + number + "/send", cookie: sam,
+		body: map[string]any{"to": []string{"billing@kestrel.example"}, "subject": "Q", "message": "Hi."}}),
+		http.StatusOK, "")
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	maya := a.portalSignIn(kestrel)
+	type deposit struct {
+		Percent int   `json:"deposit_percent"`
+		Deposit int64 `json:"deposit"`
+	}
+	want := deposit{Percent: 25, Deposit: 56853}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/quotes", cookie: maya})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[struct {
+		Waiting []deposit `json:"waiting"`
+	}](t, rec); len(listed.Waiting) != 1 || listed.Waiting[0] != want {
+		t.Errorf("listed %+v, want %+v", listed.Waiting, want)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/quotes/" + number, cookie: maya})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[deposit](t, rec); got != want {
+		t.Errorf("opened %+v, want %+v", got, want)
+	}
+}

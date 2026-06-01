@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { QuoteEmail } from "@/features/quotes/api";
+import { visaKept } from "@/features/payments/__tests__/payments";
+import type { Joins, Quote, QuoteEmail } from "@/features/quotes/api";
 import QuoteView from "@/features/quotes/QuoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -49,6 +50,8 @@ const biller: Staff = {
   permissions: ["customers.read", "documents.write", "quotes.send", "customers.view_as"],
 };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+// Billing as it is: it sends invoices too, so it may approve a quote for its customer.
+const approver: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send"] };
 
 const QUOTE = "/admin/quotes/QUO-2026-0090";
 // Redtail Outfitters' quote, which ran out on December 3 unanswered.
@@ -84,6 +87,9 @@ async function open(at = "/quotes/QUO-2026-0090", more: Answers = {}, me: Staff 
       { path: "/quotes/:number", name: "admin-quote", component: QuoteView },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: { template: "<p>editor</p>" } },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -113,6 +119,27 @@ const stands = () =>
     .findAll(".bc-tl li")
     .map((li) => li.text().replace(li.get(".when").text(), "") + " | " + li.get(".when").text());
 const toasts = () => useToastsStore().items.map((t) => t.message);
+const approving = () => wrapper!.find('[data-test="when-approved"]');
+const approves = () =>
+  approving()
+    .findAll("li")
+    .map(
+      (li) =>
+        `${li
+          .get("i")
+          .classes()
+          .find((c) => c.startsWith("bi-"))} ${li.text()}`,
+    );
+// Harbor & Pine Dental's Managed IT, which the quote's monthly lines join: $950.00 a month, charged to their Visa.
+const managed: Joins = {
+  id: 4,
+  name: "Managed IT & website care",
+  status: "active",
+  amount: 95_000,
+  monthly: 95_000,
+  charges: { status: "on", method: visaKept, charge_on: "issued", fixed: false },
+  starts_on: "2026-06-01",
+};
 
 describe("a quote waiting on its customer", () => {
   it("is drawn as its customer reads it, with what it comes to, how soon it runs out, its link and where it stands", async () => {
@@ -138,7 +165,14 @@ describe("a quote waiting on its customer", () => {
     expect(summary().find(".bc-code button").exists()).toBe(false);
     expect(summary().findAll("p")[2]!.text()).toBe("Opens this quote only, without signing in. Safe to forward.");
 
-    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual(["Where it stands"]);
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Where it stands",
+      "When it is approved",
+    ]);
+    expect(approves()).toEqual([
+      "bi-receipt An invoice for all $9,138.95 is sent at once.",
+      "bi-arrow-repeat $390.00 a month starts a subscription of its own, on the 1st after approval.",
+    ]);
     expect(stands()).toEqual([
       "Viewed by Dana Whitlock | Dec 1, 10:24 AM",
       "Sent to office@harborpine.example and 2 others by Alex Rivera | Nov 30, 2:15 PM",
@@ -155,6 +189,71 @@ describe("a quote waiting on its customer", () => {
     expect(summary().findAll("p")[0]!.text()).toBe("Nothing monthly");
     expect(summary().find("hr").exists()).toBe(false);
     expect(summary().find(".bc-code").exists()).toBe(false);
+  });
+
+  it("says what approving it sets going: the deposit at once, the subscription it joins, and the rest later", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({
+        one_time_as: "deposit",
+        deposit_percent: 25,
+        deposit: 228_474,
+        monthly_as: "add",
+        subscription: managed,
+      }),
+    });
+    expect(summary().findAll("p")[0]!.text()).toBe("then $390.00 a month · 25% deposit, $2,284.74");
+    expect(approves()).toEqual([
+      "bi-receipt The deposit invoice, $2,284.74 (25%), is sent at once, due on receipt.",
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Visa ••4242 by autopay.",
+      "bi-hourglass-split The other $6,854.21 is invoiced when the work is done.",
+    ]);
+  });
+
+  it("says what approving sets going when nothing is invoiced yet, and a subscription emailed to pay", async () => {
+    const emailed = { ...managed, charges: { ...managed.charges!, status: "paused" as const } };
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ one_time_as: "later", monthly_as: "add", subscription: emailed }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month.",
+      "bi-hourglass-split The one-time part, $9,138.95, waits for you to invoice it.",
+    ]);
+    // A bank account pays the same way, named by its bank.
+    wrapper!.unmount();
+    const bank = {
+      ...managed,
+      charges: {
+        ...managed.charges!,
+        method: { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" },
+      },
+    };
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: bank }),
+    });
+    expect(approves()).toEqual(["bi-receipt An invoice for all $9,138.95 is sent at once."]);
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({
+        subtotal: 0,
+        total: 0,
+        one_time_as: "invoice",
+        monthly_as: "add",
+        subscription: bank,
+      }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Ledyard Bank ••3307 by autopay.",
+    ]);
+  });
+
+  it("leaves out what approving does once there is nothing it would do, and once it is not waiting", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ subtotal: 0, total: 0, monthly_total: 0, one_time_as: "later" }),
+    });
+    expect(approving().exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0086");
+    expect(approving().exists()).toBe(false);
   });
 
   it("sends a reminder at once, from the head or the summary, and says to whom", async () => {
@@ -312,6 +411,290 @@ describe("a quote that ran out", () => {
     await open("/quotes/QUO-2026-0086", {}, viewer);
     expect(summary().find(".d-grid").exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
+  });
+});
+
+describe("a quote approved for its customer", () => {
+  // Harbor & Pine Dental's quote, approved by Dana by phone on December 7 and recorded by Sam Ortiz the next afternoon:
+  // its deposit invoice sent, and its monthly lines added to Managed IT.
+  const decided = (more: Partial<Quote> = {}): Quote =>
+    sentQuote({
+      status: "approved",
+      one_time_as: "deposit",
+      deposit_percent: 25,
+      deposit: 228_474,
+      monthly_as: "add",
+      subscription: managed,
+      decision: {
+        answer: "approved",
+        version: 1,
+        by: "Dana Whitfield",
+        through: "staff",
+        given_as: "phone",
+        given_on: "2026-12-07",
+        decided_at: new Date(2026, 11, 8, 15, 4).toISOString(),
+        recorded_by: "Sam Ortiz",
+      },
+      started: {
+        made: false,
+        invoices: [
+          {
+            id: 41,
+            number: "INV-2026-0042",
+            part: "deposit",
+            status: "due",
+            total: 228_474,
+            balance: 228_474,
+            issued_on: "2026-12-08",
+            due_on: "2026-12-08",
+          },
+        ],
+        invites: [],
+      },
+      ...more,
+    });
+  const headings = () => wrapper!.findAll(".card-header h2").map((h) => h.text());
+  const approval = () =>
+    wrapper!
+      .get('[data-test="approval"]')
+      .findAll("dt")
+      .map((dt) => `${dt.text()}: ${(dt.element.nextElementSibling as HTMLElement).textContent}`);
+  const started = () =>
+    wrapper!.findAll('[data-test="started"] .list-group-item').map((a) => ({
+      icon: a
+        .get(".bc-org i")
+        .classes()
+        .find((c) => c.startsWith("bi-")),
+      text: [
+        ...a.findAll(".d-block").map((s) => s.text()),
+        a.find(".bc-badge").exists() ? a.get(".bc-badge").text() : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
+      href: a.attributes("href"),
+      badge: a.find(".bc-badge").exists()
+        ? (a.get(".bc-badge").attributes("data-status") ?? a.get(".bc-badge").attributes("data-tone"))
+        : undefined,
+    }));
+
+  it("is approved for them first in the summary, for a role that sends invoices", async () => {
+    await open("/quotes/QUO-2026-0090", {}, approver);
+    expect(summaryButtons()).toEqual(["Approve for them", "Send a reminder", "Edit and resend"]);
+    const approve = summary().get(".d-grid > button");
+    expect(approve.classes()).toContain("btn-primary");
+    expect(approve.find(".bi-check2-circle").exists()).toBe(true);
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A role that sends invoices but not quotes approves alone.
+    await open(
+      "/quotes/QUO-2026-0090",
+      {},
+      { ...sam, role: "billing", permissions: ["customers.read", "invoices.send"] },
+    );
+    expect(summaryButtons()).toEqual(["Approve for them"]);
+    expect(summary().findAll("p")[1]!.classes()).toContain("mt-2");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // One that ran out cannot be approved.
+    await open("/quotes/QUO-2026-0086", {}, approver);
+    expect(summaryButtons()).not.toContain("Approve for them");
+  });
+
+  it("records the yes in the window, and shows what it started in place of where it stands", async () => {
+    await open("/quotes/QUO-2026-0090", { [`POST ${QUOTE}/approve`]: decided() }, approver);
+    const shown = once("shown.bs.modal");
+    await summary().get(".d-grid > button").trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Approve for Harbor & Pine Dental");
+    await win().get("select").setValue("phone");
+    await win().get('input[type="date"]').setValue("2026-12-07");
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, `POST ${QUOTE}/approve`)).toEqual({
+      by: "Dana Whitfield",
+      how: "phone",
+      on: "2026-12-07",
+      version: 1,
+    });
+    expect(toasts()).toEqual(["QUO-2026-0090 is approved."]);
+
+    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0090Approved");
+    expect(actions()).toEqual(["PDF", "More"]);
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.text()).toBe(
+      "Approved by Dana Whitfield on December 7, 2026, by phone, recorded by Sam Ortiz. It started what is listed on the right.",
+    );
+    expect(alert.get("b").text()).toBe("Approved by Dana Whitfield");
+    expect(alert.find(".bi-check-circle-fill").exists()).toBe(true);
+    expect(wrapper!.get(".bc-sheet-notes").text()).toContain(
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+    );
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(summary().get("p").classes()).toContain("mb-0");
+    expect(headings()).toEqual(["The approval", "What it started"]);
+    expect(wrapper!.get('[data-test="approval"] .bc-sub').text()).toBe("Kept with the quote");
+    expect(approval()).toEqual([
+      "Approved by: Dana Whitfield",
+      "When: Dec 7, 2026",
+      "How: By phone",
+      "Recorded by: Sam Ortiz, Dec 8, 2026, 3:04 PM",
+    ]);
+    expect(started()).toEqual([
+      {
+        icon: "bi-arrow-repeat",
+        text: "Subscription: Managed IT & website care | $390.00 a month added to it | Active",
+        href: "/subscriptions/4",
+        badge: "ok",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Deposit invoice INV-2026-0042 | $2,284.74, due on receipt | Due",
+        href: "/invoices/INV-2026-0042",
+        badge: "due",
+      },
+    ]);
+    // The window is gone with the button that opened it.
+    expect([...document.body.querySelectorAll(".modal-title")].map((m) => m.textContent)).not.toContain(
+      "Approve for Harbor & Pine Dental",
+    );
+  });
+
+  it("lists a subscription it made, invoices being sent or part paid, and the invites sent since", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
+        started: {
+          made: true,
+          invoices: [
+            {
+              id: 41,
+              number: "",
+              part: "deposit",
+              status: "draft",
+              total: 228_474,
+              balance: 0,
+              issued_on: "2026-12-08",
+              due_on: "2026-12-08",
+            },
+            {
+              id: 42,
+              number: "INV-2026-0043",
+              part: "one_time",
+              status: "due",
+              total: 913_895,
+              balance: 413_895,
+              issued_on: "2026-12-08",
+              due_on: "2027-01-07",
+            },
+            {
+              id: 43,
+              number: "",
+              part: "one_time",
+              status: "draft",
+              total: 10_000,
+              balance: 0,
+              issued_on: "2026-12-08",
+              due_on: "2026-12-08",
+            },
+          ],
+          invites: [
+            {
+              kind: "invited",
+              to: "Dana Whitfield",
+              email: "dana@harborpine.example",
+              by: "Sam Ortiz",
+              sent_at: new Date(2026, 11, 4, 15, 48).toISOString(),
+            },
+            {
+              kind: "link_sent",
+              to: "",
+              email: "office@harborpine.example",
+              by: "Alex Rivera",
+              sent_at: new Date(2026, 11, 8, 9, 0).toISOString(),
+            },
+          ],
+        },
+      }),
+    });
+    expect(started()).toEqual([
+      {
+        icon: "bi-arrow-repeat",
+        text: "Subscription: Managed IT | $390.00 a month from January 1, 2027 | Scheduled",
+        href: "/subscriptions/9",
+        badge: "accent",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Deposit invoice | $2,284.74, being sent | Scheduled",
+        href: "/invoices/drafts/41",
+        badge: "accent",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Invoice INV-2026-0043 | $9,138.95, due Jan 7, 2027 | Part paid",
+        href: "/invoices/INV-2026-0043",
+        badge: "due",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Invoice | $100.00, being sent | Scheduled",
+        href: "/invoices/drafts/43",
+        badge: "accent",
+      },
+      {
+        icon: "bi-person-check",
+        text: "Portal invite to Dana Whitfield | Sent by Sam Ortiz on Dec 4 | Invited",
+        href: "/customers/harbor-pine-dental",
+        badge: "accent",
+      },
+      {
+        icon: "bi-person-check",
+        text: "Sign-in link to office@harborpine.example | Sent by Alex Rivera on Dec 8 | Sent",
+        href: "/customers/harbor-pine-dental",
+        badge: "accent",
+      },
+    ]);
+  });
+
+  it("says nothing of what it started when it started nothing, and keeps where it stands without a record", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        subscription: { ...managed, status: "" },
+        started: { made: false, invoices: [], invites: [] },
+      }),
+    });
+    // A subscription whose standing is not known is listed without a badge.
+    expect(started()).toEqual([
+      {
+        icon: "bi-arrow-repeat",
+        text: "Subscription: Managed IT & website care | $390.00 a month added to it",
+        href: "/subscriptions/4",
+        badge: undefined,
+      },
+    ]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({ subscription: null, started: { made: false, invoices: [], invites: [] } }),
+    });
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Approved by Dana Whitfield on December 7, 2026, by phone, recorded by Sam Ortiz.",
+    );
+    expect(headings()).toEqual(["The approval"]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A quote approved before approvals were kept has no record to show, nor anything it started: where it stands is
+    // all there is.
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: sentQuote({ status: "approved" }) });
+    expect(wrapper!.find(".alert-success").exists()).toBe(false);
+    expect(headings()).toEqual(["Where it stands"]);
+    expect(wrapper!.get(".bc-sheet-notes").text()).not.toContain("Approved");
   });
 });
 

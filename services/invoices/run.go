@@ -30,6 +30,11 @@ import (
 // as the customer reads it, which the email's subject names; how long the
 // invoice gives to pay it; its lines, their words filled in for the run; and
 // whether it is sent as it is made.
+//
+// It is also the invoice a quote's approval makes, for a part of what the
+// quote bills: Quote, QuoteNumber and Part name the quote and the part
+// (models.QuotePart…) in place of the subscription and the day, and with no
+// month the email's subject is an invoice's own.
 type Run struct {
 	Subscription uint64
 	Name         string
@@ -39,8 +44,11 @@ type Run struct {
 	Lines        []models.InvoiceLine
 	// Note is the subscription's note to the customer, printed under the
 	// invoice's lines.
-	Note string
-	Send bool
+	Note        string
+	Send        bool
+	Quote       uint64
+	QuoteNumber string
+	Part        string
 }
 
 // MakeRun makes, through tx, the draft invoice a subscription's run makes
@@ -65,7 +73,11 @@ func (s *Service) MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, r
 		return nil, err
 	}
 	ds := details(inv)
-	ds["subscription"], ds["run_on"] = run.Name, run.On
+	if run.Quote != 0 {
+		ds["quote"] = run.QuoteNumber
+	} else {
+		ds["subscription"], ds["run_on"] = run.Name, run.On
+	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: audit.System, Action: ActionDraftMade, Details: ds, About: audit.Invoice(inv.ID, c.ID),
 	}); err != nil {
@@ -123,18 +135,16 @@ func (s *Service) runMade(on string) time.Time {
 // that day. Nothing is kept: the draft is returned with its lines, worked.
 func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issued, now time.Time,
 ) (models.Invoice, draft, Worked, error) {
-	// Every address c's invoices go to, which is never none for a customer
-	// kept as the customers service keeps them; their email, should it be.
-	to := append([]string{}, c.SendTo...)
-	if len(to) == 0 {
-		to = []string{c.Email}
-	}
 	d := draft{invoice: models.Invoice{
 		CustomerID: c.ID, Status: models.InvoiceDraft, Title: run.Name, IssuedOn: issued.Format(time.DateOnly),
 		TermsDays: run.TermsDays, DueOn: issued.AddDate(0, 0, run.TermsDays).Format(time.DateOnly),
-		Currency: c.Currency, SendTo: to, Note: run.Note, CreatedBy: audit.System.Name,
+		Currency: c.Currency, SendTo: invoicedTo(c), Note: run.Note, CreatedBy: audit.System.Name,
 		CreatedAt: now, UpdatedAt: now, SubscriptionID: &run.Subscription, RunOn: &run.On,
 	}}
+	if run.Quote != 0 {
+		d.invoice.SubscriptionID, d.invoice.RunOn = nil, nil
+		d.invoice.QuoteID, d.invoice.QuotePart = &run.Quote, run.Part
+	}
 	for _, l := range run.Lines {
 		l.ID, l.InvoiceID = 0, 0
 		d.lines = append(d.lines, line{InvoiceLine: l})
@@ -146,6 +156,17 @@ func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issu
 	inv := d.invoice
 	totals(&inv, worked)
 	return inv, d, worked, nil
+}
+
+// invoicedTo is every address c's invoices go to, which is never none for a
+// customer kept as the customers service keeps them; their email, should it
+// be.
+func invoicedTo(c models.Customer) []string {
+	to := append([]string{}, c.SendTo...)
+	if len(to) == 0 {
+		to = []string{c.Email}
+	}
+	return to
 }
 
 // scheduleRun schedules the run's invoice inv to be sent at now, with the
@@ -177,16 +198,19 @@ func (s *Service) scheduleRun(ctx context.Context, tx *gorm.DB, inv models.Invoi
 // runEmail is the email a run sends its invoice inv with, written for the
 // number number: the one the send window would offer for it, to every address
 // it goes to and carrying the PDF as Settings say, but for its subject, which
-// names the run's month ("Your December invoice").
+// names the run's month ("Your December invoice"). An invoice a quote's
+// approval makes has no month, and keeps the window's subject.
 func (s *Service) runEmail(inv models.Invoice, c models.Customer, run Run, number string) (email, error) {
 	out, err := s.outgoing(inv, c, number)
 	if err != nil {
 		return email{}, err
 	}
-	subject, err := s.sending.Words.Block(c.Language, mailer.TemplateInvoice, "run_subject",
-		map[string]any{"month": run.Month})
-	if err != nil {
-		return email{}, err
+	subject := out.Subject
+	if run.Month != "" {
+		if subject, err = s.sending.Words.Block(c.Language, mailer.TemplateInvoice, "run_subject",
+			map[string]any{"month": run.Month}); err != nil {
+			return email{}, err
+		}
 	}
 	return email{to: out.To, subject: subject, message: out.Message, attach: out.AttachPDF}, nil
 }

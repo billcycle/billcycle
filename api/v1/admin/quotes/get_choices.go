@@ -32,7 +32,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 	b := ch.Business
 	out := choicesResponse{
 		Today: ch.Today, Days: ch.Days, NextNumber: ch.Next, Currency: ch.Currency, TaxBy: ch.TaxBy,
-		ShowRates: ch.ShowRates,
+		ShowRates: ch.ShowRates, Deposit: ch.Deposit,
 		Business: sheet.Business{
 			Name: b.BusinessName, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber,
 			Email: b.BillingEmail, Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,

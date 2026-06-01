@@ -221,6 +221,11 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, number string, in Se
 		if err := s.keepSent(ctx, tx, q, r, until, e, by); err != nil {
 			return err
 		}
+		// The deposit is drafted again for a quote that ran out, which lost
+		// it, and kept in step with the editor's changes.
+		if err := s.bills.KeepDeposit(ctx, tx, by, *q, *c); err != nil {
+			return err
+		}
 		ds := details(*q)
 		ds["to"], ds["version"], ds["valid_until"] = e.to, q.Version, q.ValidUntil
 		if q.Total != before.Total || q.MonthlyTotal != before.MonthlyTotal {
@@ -309,8 +314,12 @@ func (s *Service) toSend(ctx context.Context, tx *gorm.DB, q *models.Quote, c *m
 		return ready{}, err
 	}
 	r := ready{quote: *q, checked: checked, customer: c, preparer: o.Preparer}
-	w := checked.Worked
-	r.quote.Subtotal, r.quote.TaxTotal, r.quote.Total, r.quote.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
+	worked(&r.quote, checked)
+	// The subscription it joins may have ended since it was saved, which the
+	// customer is not told it joins: the editor chooses another.
+	if err := s.joins(ctx, r.quote, c); err != nil {
+		return ready{}, err
+	}
 	return r, nil
 }
 
@@ -425,13 +434,16 @@ func (s *Service) staffLink(ctx context.Context, tx *gorm.DB, id uint64) error {
 // approved, as the business writes a day, as a letter does and as a subject
 // does.
 func quoteParams(q models.Quote, c *models.Customer, format, link string) map[string]any {
-	monthly := ""
+	monthly, deposit := "", ""
 	if q.MonthlyTotal > 0 {
 		monthly = utils.Money(q.MonthlyTotal, q.Currency)
 	}
+	if q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0 {
+		deposit = fmt.Sprintf("%d%%, %s", q.DepositPercent, utils.Money(q.Deposit, q.Currency))
+	}
 	return map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": q.Number, "title": q.Title,
-		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly,
+		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly, "deposit": deposit,
 		"valid": utils.WriteDay(format, q.ValidUntil), "valid_long": utils.FullDay(q.ValidUntil),
 		"valid_short": utils.MonthDay(q.ValidUntil), "link": link,
 	}

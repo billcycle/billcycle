@@ -15,6 +15,7 @@ export const northwind: Listed = {
   currency: "USD",
   total: 405000,
   monthly_total: 15000,
+  deposit_percent: 0,
   sent_on: "",
   viewed_at: null,
 };
@@ -29,6 +30,7 @@ export const harbor: Listed = {
   currency: "USD",
   total: 913895,
   monthly_total: 39000,
+  deposit_percent: 0,
   sent_on: "2026-11-30",
   viewed_at: "2026-12-01T12:00:00Z",
 };
@@ -43,6 +45,7 @@ export const maple: Listed = {
   currency: "USD",
   total: 60000,
   monthly_total: 7900,
+  deposit_percent: 0,
   sent_on: "2026-12-01",
   viewed_at: "2026-12-02T14:00:00Z",
 };
@@ -57,6 +60,7 @@ export const hilltop: Listed = {
   currency: "USD",
   total: 609000,
   monthly_total: 0,
+  deposit_percent: 0,
   sent_on: "2026-11-09",
   viewed_at: null,
 };
@@ -151,6 +155,13 @@ export function sentQuote(more: Partial<Quote> = {}): Quote {
     tax_total: 0,
     total: 913_895,
     monthly_total: 39_000,
+    one_time_as: "invoice",
+    deposit_percent: 0,
+    deposit: 0,
+    monthly_as: "own",
+    subscription: null,
+    decision: null,
+    started: null,
     created_by: "Alex Rivera",
     created_at: at(10, 30, 13, 40),
     updated_at: at(10, 30, 14, 15),

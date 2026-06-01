@@ -15,6 +15,7 @@ package documents
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
@@ -273,8 +274,9 @@ func (s *quoteSheet) taxCell(l models.QuoteLine) string {
 
 // totals are the quote's sums: the subtotal of the lines billed once; a line
 // for each tax on them, on what it was charged on; what they come to, over a
-// hairline and 8 pixels; and what the lines billed every month come to
-// before tax, when there are any.
+// hairline and 8 pixels; what the lines billed every month come to before
+// tax, when there are any; and the deposit approving it invoices, when it
+// asks for one, under the total it is a share of.
 func (s *quoteSheet) totals() block {
 	q := s.q.Quote
 	rows := []totalRow{s.mutedRow(s.w.t("sheet.subtotal"), s.amount(q.Subtotal))}
@@ -291,6 +293,12 @@ func (s *quoteSheet) totals() block {
 	})
 	if q.MonthlyTotal > 0 {
 		rows = append(rows, s.mutedRow(s.w.t("quote.thenMonthly"), s.amount(q.MonthlyTotal)))
+	}
+	// The deposit is what approving asks for first, so it closes the
+	// totals as an invoice's balance due does.
+	if q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0 {
+		rows = append(rows, s.dueRow(s.w.t("quote.deposit", "percent", strconv.Itoa(q.DepositPercent)),
+			s.amount(q.Deposit)))
 	}
 	return s.sums(rows)
 }

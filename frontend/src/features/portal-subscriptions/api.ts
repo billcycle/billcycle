@@ -49,8 +49,9 @@ export interface Pending {
 // false for one staff took off autopay, whose invoices are emailed to pay, as they are for every subscription while
 // autopay is off. cancel_ends is the day it would run to if it were cancelled now, null when it cannot be cancelled;
 // cancelled is its cancellation, null unless the customer cancelled it; forgone is the invoice a cancelled one's next
-// run would have made, which keeping it makes after all; and pending is the charge autopay is still to make for an
-// invoice it sent, null for none, which a cancelled or ended one still has made.
+// run would have made, which keeping it makes after all; pending is the charge autopay is still to make for an
+// invoice it sent, null for none, which a cancelled or ended one still has made; and waiting are the quotes waiting
+// on the customer that approving would add to it, the earliest first.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -70,6 +71,14 @@ export interface PortalSubscription {
   cancelled: Cancelled | null;
   forgone: NextInvoice | null;
   pending: Pending | null;
+  waiting: Waiting[];
+}
+
+// Waiting is a quote waiting on the customer that approving would add to a subscription (waitingResponse): its number,
+// and what it adds a month before tax, in minor units of the subscription's currency.
+export interface Waiting {
+  number: string;
+  monthly: number;
 }
 
 // TheirSubscriptions is the customer's subscriptions (subscriptionsResponse), those that bill first, then any paused,

@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -99,6 +100,8 @@ type world struct {
 	team  map[string]models.Staff
 	links *links.Service
 	keys  *secrets.Secrets
+	subs  *subscriptions.Service
+	bills *invoices.Service
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -112,8 +115,6 @@ func newWorld(t *testing.T) *world {
 	w := &world{db: gdb, rules: business(), taxes: &vermont{}, team: map[string]models.Staff{}, clock: now}
 	clock := func() time.Time { return w.clock }
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	bills := invoices.New(gdb, w.rules, w.taxes, invoices.Sending{}, invoices.Options{Now: clock},
-		testsupport.Logger())
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -127,9 +128,16 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.links = links.New(gdb, w.keys, site, clock)
+	outbox := mail.NewOutbox(w.keys, renderer, clock)
+	// The invoices draft and send what a quote bills, as they send any.
+	w.bills = invoices.New(gdb, w.rules, w.taxes, invoices.Sending{
+		Counters: counts, Links: w.links, Documents: docs, Outbox: outbox, Words: renderer,
+	}, invoices.Options{Now: clock}, testsupport.Logger())
+	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock, Mailer: outbox},
+		testsupport.Logger())
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
-		Lines: bills, Counters: counts, Documents: docs, Links: w.links,
-		Outbox: mail.NewOutbox(w.keys, renderer, clock), Words: renderer,
+		Lines: w.bills, Counters: counts, Documents: docs, Links: w.links, Outbox: outbox, Words: renderer,
+		Subscriptions: w.subs, Invoices: w.bills,
 	}, quotes.Options{Now: clock}, testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},
@@ -236,4 +244,33 @@ func (w *world) trail(t *testing.T) []string {
 		out = append(out, r.Action+" "+d.Number)
 	}
 	return out
+}
+
+// subscription adds a subscription of c's called name, billing 950.00 every
+// month on the 1st from January 1 as the subscriptions would have kept it;
+// edit changes it before it is kept.
+func (w *world) subscription(t *testing.T, c models.Customer, name string, edit func(*models.Subscription),
+) models.Subscription {
+	t.Helper()
+	next := "2027-01-01"
+	sub := models.Subscription{
+		CustomerID: c.ID, Name: name, Status: models.SubscriptionActive, Currency: c.Currency, EveryCount: 1,
+		EveryUnit: models.EveryMonths, OnDay: 1, StartsOn: "2026-06-01", NextRunOn: &next, TermsDays: 30,
+		SendItself: true, Amount: 95000, Monthly: 95000, CreatedBy: "Sam Ortiz", CreatedAt: now, UpdatedAt: now,
+		Runs: 6,
+	}
+	if edit != nil {
+		edit(&sub)
+	}
+	if err := w.db.Create(&sub).Error; err != nil {
+		t.Fatal(err)
+	}
+	line := models.SubscriptionLine{
+		SubscriptionID: sub.ID, LineNo: 1, Kind: models.LineItem, Description: name, Quantity: 1000,
+		UnitPrice: sub.Amount, Amount: sub.Amount,
+	}
+	if err := w.db.Create(&line).Error; err != nil {
+		t.Fatal(err)
+	}
+	return sub
 }

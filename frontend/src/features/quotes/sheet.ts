@@ -4,7 +4,7 @@
 
 import type { Tax } from "@/features/invoices/api";
 import type { SheetLine } from "@/features/invoices/sheet";
-import type { Standing } from "@/features/quotes/api";
+import type { Decision, Standing } from "@/features/quotes/api";
 
 // SheetQuoteLine is a line as the sheet prints it, with what it comes to in minor units, for a month when it is billed
 // every month: a discount's below zero.
@@ -15,7 +15,9 @@ export interface SheetQuoteLine extends SheetLine {
 // SheetQuote is what the sheet prints of a quote. number is the one it has, or for a new quote the one it will take
 // when it is saved; status is where it stands; the days are the business's, as 2026-12-31; the amounts are in minor
 // units of currency: subtotal, taxes and total of what is billed once, and monthly_total what is billed every month,
-// before tax.
+// before tax; deposit is what approving it invoices first, deposit_percent of the one-time total, both 0 when it asks
+// for none. One approved has who approved it, and the day, in decision; one being written, and one the customer reads
+// in the portal, has none.
 export interface SheetQuote {
   number: string;
   status: Standing;
@@ -29,4 +31,7 @@ export interface SheetQuote {
   subtotal: number;
   total: number;
   monthly_total: number;
+  deposit_percent: number;
+  deposit: number;
+  decision?: Pick<Decision, "by" | "given_on"> | null;
 }

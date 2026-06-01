@@ -47,6 +47,9 @@ type Choices struct {
 	// Preparers are the members of staff who may be named as having prepared
 	// a quote: those who write them, with their accounts on, by name.
 	Preparers []Person
+	// Deposit is the deposit a new quote asks for, a whole percent of what
+	// it comes to once, 0 for none (Settings › Invoices & quotes).
+	Deposit int
 }
 
 // Choices are the editor's choices.
@@ -58,7 +61,7 @@ func (s *Service) Choices(ctx context.Context) (Choices, error) {
 	}
 	out := Choices{
 		Today: s.Today(), Days: v.Invoicing.QuoteDays, Next: next, Currency: v.General.Currency, TaxBy: v.Taxes.By,
-		ShowRates: v.Taxes.ShowRates, Business: v.General, Preparers: []Person{},
+		ShowRates: v.Taxes.ShowRates, Business: v.General, Preparers: []Person{}, Deposit: v.Invoicing.QuoteDeposit,
 	}
 	if err := s.db.WithContext(ctx).Where("archived_at IS NULL").Order("name_key").Order("id").
 		Find(&out.Customers).Error; err != nil {

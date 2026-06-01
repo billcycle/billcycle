@@ -22,6 +22,7 @@ package quotes
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -29,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -47,17 +49,25 @@ func NewHandler(s *qsvc.Service) *Handler {
 // for; the day it is dated and the last day it can be approved, as
 // 2026-12-31; the note printed under its lines; the ID of the member of
 // staff who prepared it, 0 to keep who did, and for a new quote whoever
-// saves it; and its lines. A refusal names the field to fix in its details
-// by these names.
+// saves it; and its lines. Then what approving it does: with what it bills
+// once, "deposit", "invoice" or "later" (one_time_as), with the deposit as a
+// whole percent of it (deposit_percent); and with what it bills every month,
+// "add" to the subscription with the ID given (subscription), or start
+// one of its "own" (monthly_as). A refusal names the field to fix in its
+// details by these names.
 type quoteRequest struct {
-	Customer   string        `json:"customer"`
-	SendTo     []string      `json:"send_to"`
-	Title      string        `json:"title"`
-	IssuedOn   string        `json:"issued_on"`
-	ValidUntil string        `json:"valid_until"`
-	Note       string        `json:"note"`
-	PreparedBy uint64        `json:"prepared_by"`
-	Lines      []lineRequest `json:"lines"`
+	Customer       string        `json:"customer"`
+	SendTo         []string      `json:"send_to"`
+	Title          string        `json:"title"`
+	IssuedOn       string        `json:"issued_on"`
+	ValidUntil     string        `json:"valid_until"`
+	Note           string        `json:"note"`
+	PreparedBy     uint64        `json:"prepared_by"`
+	Lines          []lineRequest `json:"lines"`
+	OneTimeAs      string        `json:"one_time_as"`
+	DepositPercent int           `json:"deposit_percent"`
+	MonthlyAs      string        `json:"monthly_as"`
+	Subscription   uint64        `json:"subscription"`
 }
 
 // lineRequest is a line as an invoice's is, which is billed once, or every
@@ -76,7 +86,8 @@ func (r quoteRequest) input() qsvc.Input {
 	}
 	return qsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, ValidUntil: r.ValidUntil,
-		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines,
+		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines, OneTimeAs: r.OneTimeAs, DepositPercent: r.DepositPercent,
+		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription,
 	}
 }
 
@@ -169,6 +180,146 @@ type quoteResponse struct {
 	// first. Only its page is sent them.
 	Link   string          `json:"link"`
 	Stands []standResponse `json:"stands"`
+	// OneTimeAs is what approving it does with what it bills once:
+	// "deposit", "invoice" or "later"; DepositPercent and Deposit are the
+	// deposit asked and what it comes to, 0 without one. MonthlyAs is what
+	// it does with what it bills every month: "add" it to a subscription, or
+	// start one of its "own".
+	OneTimeAs      string `json:"one_time_as"`
+	DepositPercent int    `json:"deposit_percent"`
+	Deposit        int64  `json:"deposit"`
+	MonthlyAs      string `json:"monthly_as"`
+	// Subscription is the subscription what it bills every month is added
+	// to, null while it starts one of its own. Its page has what it is
+	// called and bills, and how it is paid; the editor has its ID alone.
+	// Once it is approved, it is the one the approval grew or made.
+	Subscription *joinsResponse `json:"subscription"`
+	// Decision is its customer's answer, and Started what the approval
+	// started beside the subscription; each null until it is approved, and
+	// for a quote approved before approvals were kept. Only its page is sent
+	// them.
+	Decision *decisionResponse `json:"decision"`
+	Started  *startedResponse  `json:"started"`
+}
+
+// approveRequest is staff's record of a yes a quote's customer gave them:
+// who said it, how ("phone", "email", "in_person" or "paper"), the day they
+// said it, as 2026-12-31, and the version of the quote the page showed. A
+// refusal names the field to fix in its details by these names.
+type approveRequest struct {
+	By      string `json:"by"`
+	How     string `json:"how"`
+	On      string `json:"on"`
+	Version int    `json:"version"`
+}
+
+// decisionResponse is a customer's answer to a quote: "approved"; the
+// version answered; who answered, and how it came, "staff" for a yes given
+// to staff, with how it was given and on which day; when it was recorded,
+// and by whom.
+type decisionResponse struct {
+	Answer     string    `json:"answer"`
+	Version    int       `json:"version"`
+	By         string    `json:"by"`
+	Through    string    `json:"through"`
+	GivenAs    string    `json:"given_as"`
+	GivenOn    string    `json:"given_on"`
+	DecidedAt  time.Time `json:"decided_at"`
+	RecordedBy string    `json:"recorded_by"`
+}
+
+// startedResponse is what a quote's approval started beside the
+// subscription: whether it made the subscription rather than adding to one
+// (made), the invoices it made, and the portal invites sent to the customer
+// since, each the first first.
+type startedResponse struct {
+	Made     bool                     `json:"made"`
+	Invoices []startedInvoiceResponse `json:"invoices"`
+	Invites  []inviteResponse         `json:"invites"`
+}
+
+// startedInvoiceResponse is an invoice a quote's approval made, as it stands
+// now: its ID, and its number once sent, "" before; the part of the quote it
+// bills, "deposit" or "one_time"; where it stands today, its total and what
+// is left to pay; and the days it was issued and is due.
+type startedInvoiceResponse struct {
+	ID       uint64 `json:"id"`
+	Number   string `json:"number"`
+	Part     string `json:"part"`
+	Status   string `json:"status"`
+	Total    int64  `json:"total"`
+	Balance  int64  `json:"balance"`
+	IssuedOn string `json:"issued_on"`
+	DueOn    string `json:"due_on"`
+}
+
+// inviteResponse is a portal invite, "invited" as the customer was added, or
+// a sign-in link sent them since, "link_sent": whom it went to, by name and
+// address, who sent it, and when.
+type inviteResponse struct {
+	Kind   string    `json:"kind"`
+	To     string    `json:"to"`
+	Email  string    `json:"email"`
+	By     string    `json:"by"`
+	SentAt time.Time `json:"sent_at"`
+}
+
+// joinsResponse is the subscription a quote's lines billed every month are
+// added to: its ID, and on the quote's page what it is called, where it
+// stands, what each invoice it makes bills before tax and its share a month,
+// how autopay pays its invoices, null while each is emailed to pay, and the
+// day it started, or starts.
+type joinsResponse struct {
+	ID       uint64           `json:"id"`
+	Name     string           `json:"name"`
+	Status   string           `json:"status"`
+	Amount   int64            `json:"amount"`
+	Monthly  int64            `json:"monthly"`
+	Charges  *chargesResponse `json:"charges"`
+	StartsOn string           `json:"starts_on"`
+}
+
+// chargesResponse is how autopay pays a subscription's invoices, as its own
+// page says it: the customer's autopay, on or paused waiting for another
+// method; the card or bank account it charges, null while it is paused; and
+// the day it charges each invoice, with whether Settings › Autopay fixes it.
+type chargesResponse struct {
+	Status   string                 `json:"status"`
+	Method   *chargedMethodResponse `json:"method"`
+	ChargeOn string                 `json:"charge_on"`
+	Fixed    bool                   `json:"fixed"`
+}
+
+// chargedMethodResponse is the saved card or bank account autopay charges:
+// the way it pays (card or bank_account), the card's brand or the account's
+// bank, and the last four digits.
+type chargedMethodResponse struct {
+	Method string `json:"method"`
+	Brand  string `json:"brand"`
+	Bank   string `json:"bank"`
+	Last4  string `json:"last4"`
+}
+
+// newJoinsResponse is the subscription a quote with id joins, as its page
+// shows it when one is read (sub), and by its ID alone when not.
+func newJoinsResponse(id *uint64, sub *subsvc.One) *joinsResponse {
+	if id == nil {
+		return nil
+	}
+	out := &joinsResponse{ID: *id}
+	if sub == nil {
+		return out
+	}
+	s := sub.Subscription
+	out.Name, out.Status, out.Amount, out.Monthly, out.StartsOn = s.Name, s.Status, s.Amount, s.Monthly, s.StartsOn
+	if ch := sub.Charges; ch != nil {
+		out.Charges = &chargesResponse{Status: ch.Status, ChargeOn: ch.ChargeOn, Fixed: ch.Fixed}
+		if m := ch.Method; m != nil {
+			out.Charges.Method = &chargedMethodResponse{Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName,
+				Last4: m.Last4}
+		}
+	}
+	return out
 }
 
 // standResponse is a line of Where it stands: what was done with the quote,
@@ -186,10 +337,47 @@ type standResponse struct {
 func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 	out := newQuoteResponse(&p.One, today)
 	out.SentOn, out.Link = sentOn, p.StaffLink
+	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
+	if d := p.Decision; d != nil {
+		out.Decision = &decisionResponse{
+			Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
+			GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy,
+		}
+		out.Started = newStartedResponse(p, today)
+	}
 	for _, a := range p.Stands {
 		out.Stands = append(out.Stands, standResponse{
 			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
 			Details: json.RawMessage(a.Details),
+		})
+	}
+	return out
+}
+
+// newStartedResponse is what the approval of p's quote started beside the
+// subscription, as it stands on today.
+func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
+	out := &startedResponse{Invoices: []startedInvoiceResponse{}, Invites: []inviteResponse{}}
+	if p.Joins != nil {
+		made := p.Joins.Subscription.QuoteID
+		out.Made = made != nil && *made == p.Quote.ID
+	}
+	for _, inv := range p.Invoices {
+		number := ""
+		if inv.Number != nil {
+			number = *inv.Number
+		}
+		out.Invoices = append(out.Invoices, startedInvoiceResponse{
+			ID: inv.ID, Number: number, Part: inv.QuotePart, Status: inv.Standing(today), Total: inv.Total,
+			Balance: inv.Balance(), IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+		})
+	}
+	for _, a := range p.Invites {
+		var d struct{ Contact, To string }
+		_ = json.Unmarshal([]byte(a.Details), &d)
+		out.Invites = append(out.Invites, inviteResponse{
+			Kind: strings.TrimPrefix(a.Action, "portal."), To: d.Contact, Email: d.To, By: a.ActorName,
+			SentAt: a.OccurredAt,
 		})
 	}
 	return out
@@ -224,7 +412,9 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
 		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
-		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{},
+		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
+		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs,
+		Subscription: newJoinsResponse(q.SubscriptionID, nil),
 	}
 }
 
@@ -241,17 +431,19 @@ func sentAs(a *models.SentAs) *sheet.SentAs {
 // listedResponse is a quote as the list shows it. Status is where it stands,
 // as the tabs name it: draft, pending, approved, declined or expired. Total
 // is what it comes to once, with tax, and MonthlyTotal what it bills every
-// month, before tax.
+// month, before tax; DepositPercent is the deposit approving it invoices, 0
+// when it asks for none.
 type listedResponse struct {
-	Number       string           `json:"number"`
-	Status       string           `json:"status"`
-	Title        string           `json:"title"`
-	Customer     customerResponse `json:"customer"`
-	IssuedOn     string           `json:"issued_on"`
-	ValidUntil   string           `json:"valid_until"`
-	Currency     string           `json:"currency"`
-	Total        int64            `json:"total"`
-	MonthlyTotal int64            `json:"monthly_total"`
+	Number         string           `json:"number"`
+	Status         string           `json:"status"`
+	Title          string           `json:"title"`
+	Customer       customerResponse `json:"customer"`
+	IssuedOn       string           `json:"issued_on"`
+	ValidUntil     string           `json:"valid_until"`
+	Currency       string           `json:"currency"`
+	Total          int64            `json:"total"`
+	MonthlyTotal   int64            `json:"monthly_total"`
+	DepositPercent int              `json:"deposit_percent"`
 	// SentOn is the day it was last sent, where the business is, "" for a
 	// draft; ViewedAt when the customer first opened it since, null until
 	// then.
@@ -263,7 +455,8 @@ func newListedResponse(q models.Quote, c models.Customer, today, sentOn string) 
 	return listedResponse{
 		Number: q.Number, Status: q.Standing(today), Title: q.Title,
 		Customer: customerResponse{Slug: c.Slug, Name: c.Name}, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil,
-		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal, SentOn: sentOn, ViewedAt: q.ViewedAt,
+		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal, DepositPercent: q.DepositPercent,
+		SentOn: sentOn, ViewedAt: q.ViewedAt,
 	}
 }
 
@@ -329,8 +522,8 @@ func newFigureResponse(f qsvc.Figure) figureResponse {
 // after it a new quote is good for; the number the next quote saved takes;
 // the currency a quote is in until it has a customer; how tax is charged,
 // and whether the sheet shows each line's rate; who quotes are from; the
-// customers a quote can be for; and who can be named as having prepared
-// one.
+// customers a quote can be for; who can be named as having prepared one;
+// and the deposit a new quote asks for.
 type choicesResponse struct {
 	Today      string             `json:"today"`
 	Days       int                `json:"days"`
@@ -341,6 +534,9 @@ type choicesResponse struct {
 	Business   sheet.Business     `json:"business"`
 	Customers  []customerResponse `json:"customers"`
 	Preparers  []personResponse   `json:"preparers"`
+	// Deposit is the deposit a new quote starts with, a whole percent of
+	// its one-time total, 0 for none (Settings › Invoices & quotes).
+	Deposit int `json:"deposit"`
 }
 
 // waitingResponse is how many quotes wait on their customers, which the rail

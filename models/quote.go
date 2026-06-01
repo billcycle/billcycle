@@ -99,6 +99,49 @@ type Quote struct {
 	// a week, since it was last sent; nil when they have not been. Each send
 	// clears it, as the reminder is of the last day the latest says.
 	RemindedAt *time.Time `gorm:"column:reminded_at"`
+	// OneTimeAs is what approving the quote does with what it bills once,
+	// one of the QuoteOnce choices, and MonthlyAs with what it bills every
+	// month, one of the QuoteMonthly choices. Each is kept as the editor
+	// chose it, and acted on only when the quote bills something that way.
+	OneTimeAs string `gorm:"column:one_time_as;size:16;not null;default:'invoice'"`
+	MonthlyAs string `gorm:"column:monthly_as;size:16;not null;default:'own'"`
+	// DepositPercent is the deposit asked, a whole percent of Total, and 0
+	// unless approving sends the deposit invoice; Deposit is what that
+	// comes to, in minor units of Currency, worked out whenever Total is.
+	DepositPercent int   `gorm:"column:deposit_percent;not null;default:0"`
+	Deposit        int64 `gorm:"column:deposit;not null;default:0"`
+	// SubscriptionID is the subscription of the customer's that the lines
+	// billed every month are added to, while the quote waits on them, and
+	// once it is approved the one they were added to or that it started;
+	// nil while it starts one of its own.
+	SubscriptionID *uint64 `gorm:"column:subscription_id;index:idx_quotes_subscription_id"`
+}
+
+// What approving a quote does with what it bills once (Quote.OneTimeAs):
+// sends the deposit invoice, drafted with the quote, for a share of it and
+// leaves the rest to be invoiced when the work is done; sends an invoice
+// for all of it; or nothing yet, staff invoicing it when they choose.
+const (
+	QuoteOnceDeposit = "deposit"
+	QuoteOnceInvoice = "invoice"
+	QuoteOnceLater   = "later"
+)
+
+// What approving a quote does with what it bills every month
+// (Quote.MonthlyAs): adds it to a subscription the customer has
+// (Quote.SubscriptionID), or starts a subscription of its own.
+const (
+	QuoteMonthlyAdd = "add"
+	QuoteMonthlyOwn = "own"
+)
+
+// DepositOf is percent of total, a quote's deposit, in the same minor units:
+// rounded half up to the nearest, and nothing of nothing.
+func DepositOf(total int64, percent int) int64 {
+	if total <= 0 || percent <= 0 {
+		return 0
+	}
+	return (total*int64(percent) + 50) / 100
 }
 
 // TableName is the quotes table.
@@ -171,3 +214,46 @@ type QuoteTax struct {
 
 // TableName is the quote_taxes table.
 func (QuoteTax) TableName() string { return "quote_taxes" }
+
+// QuoteDecision is a customer's answer to a quote, of which a quote has one:
+// given, for now, to staff, who record it for them (Approve for them). It
+// keeps the version of the quote answered, who answered and how, and who
+// recorded it.
+type QuoteDecision struct {
+	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	QuoteID uint64 `gorm:"column:quote_id;not null;uniqueIndex:idx_quote_decisions_quote_id"`
+	// Answer is the quote's status it gave: QuoteApproved.
+	Answer string `gorm:"column:answer;size:16;not null"`
+	// Version is the quote's version that was answered (Quote.Version).
+	Version int `gorm:"column:version;not null"`
+	// ByName is who answered, at the customer, as they were named.
+	ByName string `gorm:"column:by_name;size:255;not null"`
+	// Through is how the answer came: QuoteThroughStaff; GivenAs is how
+	// it was given to staff, one of the QuoteGiven ways; and GivenOn the day
+	// it was given, where the business is, as YYYY-MM-DD.
+	Through string `gorm:"column:came_through;size:16;not null"`
+	GivenAs string `gorm:"column:given_as;size:16;not null;default:''"`
+	GivenOn string `gorm:"column:given_on;size:10;not null"`
+	// DecidedAt is when the answer was recorded, which is when what it
+	// starts was started.
+	DecidedAt time.Time `gorm:"column:decided_at;not null"`
+	// RecordedBy and RecordedByID are the member of staff who recorded it.
+	RecordedBy   string  `gorm:"column:recorded_by;size:255;not null;default:''"`
+	RecordedByID *uint64 `gorm:"column:recorded_by_id"`
+}
+
+// TableName is the quote_decisions table.
+func (QuoteDecision) TableName() string { return "quote_decisions" }
+
+// QuoteThroughStaff is how a quote's answer came (QuoteDecision.Through)
+// when it was a yes given to staff, who recorded it.
+const QuoteThroughStaff = "staff"
+
+// The ways a yes is given to staff (QuoteDecision.GivenAs): by phone, by
+// email, in person, or signed on paper.
+const (
+	QuoteGivenPhone    = "phone"
+	QuoteGivenEmail    = "email"
+	QuoteGivenInPerson = "in_person"
+	QuoteGivenPaper    = "paper"
+)

@@ -1,0 +1,154 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// approvedBody is a quote's page as the API sends it once approved: the
+// approval, and what it started.
+type approvedBody struct {
+	Status   string `json:"status"`
+	Decision *struct {
+		Answer     string `json:"answer"`
+		Version    int    `json:"version"`
+		By         string `json:"by"`
+		Through    string `json:"through"`
+		GivenAs    string `json:"given_as"`
+		GivenOn    string `json:"given_on"`
+		RecordedBy string `json:"recorded_by"`
+	} `json:"decision"`
+	Started *struct {
+		Made     bool `json:"made"`
+		Invoices []struct {
+			Number  string `json:"number"`
+			Part    string `json:"part"`
+			Status  string `json:"status"`
+			Total   int64  `json:"total"`
+			Balance int64  `json:"balance"`
+			DueOn   string `json:"due_on"`
+		} `json:"invoices"`
+		Invites []struct {
+			Kind  string `json:"kind"`
+			To    string `json:"to"`
+			Email string `json:"email"`
+			By    string `json:"by"`
+		} `json:"invites"`
+	} `json:"started"`
+	Subscription *struct {
+		ID       uint64 `json:"id"`
+		Name     string `json:"name"`
+		Status   string `json:"status"`
+		Monthly  int64  `json:"monthly"`
+		StartsOn string `json:"starts_on"`
+	} `json:"subscription"`
+}
+
+// Approve for them records a yes given by phone, by email, in person or on
+// paper, for those who send invoices, as approving one does: here the
+// deposit, sent at once, and a subscription of its own from the next 1st.
+// Staff, who send quotes but not invoices, may not; a yes said wrongly is
+// refused, and so is a second.
+func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	body := planBody("kestrel-law", today)
+	body["one_time_as"], body["deposit_percent"] = "deposit", 25
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+
+	yes := map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}
+	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
+	pat := a.signIn("pat", patPassword, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: pat, body: yes}),
+		http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam, raw: []byte("{")}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "", "how": "email", "on": today, "version": 1}}),
+		http.StatusUnprocessableEntity, "validation_failed")
+
+	rec = a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam, body: yes})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[approvedBody](t, rec)
+	if d := got.Decision; got.Status != "approved" || d == nil || d.Answer != "approved" || d.Version != 1 ||
+		d.By != "Maya Brooks" || d.Through != "staff" || d.GivenAs != "email" || d.GivenOn != today ||
+		d.RecordedBy != "Sam Ortiz" {
+		t.Errorf("approved %s, %+v", got.Status, got.Decision)
+	}
+	day, _ := time.Parse(time.DateOnly, today)
+	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	if s := got.Subscription; s == nil || s.Name != "Hosting" || s.Status != "scheduled" || s.Monthly != 15000 ||
+		s.StartsOn != first {
+		t.Errorf("subscription %+v, want Hosting from %s", got.Subscription, first)
+	}
+	st := got.Started
+	if st == nil || !st.Made || len(st.Invoices) != 1 || len(st.Invites) != 0 {
+		t.Fatalf("started %+v, want the deposit and the subscription it made", st)
+	}
+	if i := st.Invoices[0]; i.Number == "" || i.Part != "deposit" || i.Status != "due" || i.Total != 56853 ||
+		i.Balance != 56853 || i.DueOn != today {
+		t.Errorf("deposit %+v, want 568.53 sent at once, due today", i)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam, body: yes}),
+		http.StatusConflict, "conflict")
+
+	// Its page says so too, and a sign-in link sent the contact since is
+	// among what it started.
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/sign-in-links",
+		cookie: sam}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[approvedBody](t, rec); got.Decision == nil || got.Started == nil ||
+		len(got.Started.Invites) != 1 || got.Started.Invites[0].Kind != "link_sent" ||
+		got.Started.Invites[0].By != "Sam Ortiz" || got.Started.Invites[0].To == "" {
+		t.Errorf("page %+v", got.Started)
+	}
+
+	// The subscription it made names the approval on its page; one made
+	// otherwise names none.
+	type madeBody struct {
+		Made *struct{ Number, By, On string } `json:"made"`
+	}
+	page := fmt.Sprintf("/api/v1/admin/subscriptions/%d", got.Subscription.ID)
+	rec = a.do(request{method: http.MethodGet, path: page, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if m := decode[madeBody](t, rec).Made; m == nil || m.Number != number || m.By != "Maya Brooks" || m.On != today {
+		t.Errorf("made by %+v, want %s approved by Maya Brooks on %s", m, number, today)
+	}
+	other := decode[subscriptionBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions",
+		cookie: sam, body: careBody("kestrel-law", firstOfMonths(2))}))
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", other.ID),
+		cookie: sam})
+	if m := decode[madeBody](t, rec).Made; m != nil {
+		t.Errorf("made by %+v, want none", m)
+	}
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
+		failed(t, a.do(request{method: http.MethodGet, path: page, cookie: sam}))
+	})
+}

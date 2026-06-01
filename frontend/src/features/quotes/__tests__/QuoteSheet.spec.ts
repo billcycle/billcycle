@@ -59,6 +59,8 @@ const quote: SheetQuote = {
   subtotal: 327_600,
   total: 333_738,
   monthly_total: 15_000,
+  deposit_percent: 0,
+  deposit: 0,
 };
 
 function sheet(more: Partial<SheetQuote> = {}, showRates = false) {
@@ -136,6 +138,14 @@ describe("a quote as the customer reads it", () => {
     expect(texts(sheet({ monthly_total: 0 }), ".bc-totals dt")).not.toContain("Then every month");
   });
 
+  it("puts the deposit approving it invoices under the totals, as what is due", () => {
+    const w = sheet({ deposit_percent: 25, deposit: 83_435 });
+    expect(texts(w, ".bc-totals dt").at(-1)).toBe("Deposit on approval, 25%");
+    expect(texts(w, ".bc-totals dd").at(-1)).toBe("$834.35");
+    expect(texts(w, ".bc-totals .due")).toEqual(["Deposit on approval, 25%", "$834.35"]);
+    expect(sheet().find(".bc-totals .due").exists()).toBe(false);
+  });
+
   it("shows each line's tax when the business puts rates on documents, a dash where there is none", () => {
     const w = sheet({}, true);
     expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Tax", "Amount"]);
@@ -181,6 +191,28 @@ describe("a quote as the customer reads it", () => {
       },
     });
     expect(texts(nowhere, ".bc-sheet-notes > div")).toEqual(["ExpiredOn December 3, 2026."]);
+  });
+
+  it("says who approved one, and on what day, before whom to ask", () => {
+    const yes = { by: "Dana Whitfield", given_on: "2026-12-07" };
+    expect(texts(sheet({ status: "approved", decision: yes }), ".bc-sheet-notes > div")).toEqual([
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
+    const quiet = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, status: "approved", decision: yes },
+        business: { ...choices.business, email: "", phone: "" },
+        customer: harbor,
+        showRates: false,
+      },
+    });
+    expect(texts(quiet, ".bc-sheet-notes > div")).toEqual([
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+    ]);
+    // Only an approved quote says so, and only one whose approval was kept.
+    expect(texts(sheet({ status: "pending", decision: yes }), ".bc-sheet-notes > div")).toHaveLength(1);
+    expect(texts(sheet({ status: "approved", decision: null }), ".bc-sheet-notes > div")).toHaveLength(1);
   });
 
   it("is stamped with where it stands once sent, in the kit's colour where it has one, unless the page says not", () => {

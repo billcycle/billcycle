@@ -39,6 +39,10 @@ type Draft struct {
 	// Schedule is the draft's scheduled send, waiting or one that could not
 	// be made, and nil when it has none.
 	Schedule *models.ScheduledSend
+	// HeldBy is the number of the quote holding the draft, the deposit it
+	// asks for, which is changed and sent with the quote (KeepDeposit); ""
+	// for a draft no quote holds.
+	HeldBy string
 }
 
 // WorkOut works out a draft's totals as it is typed, without saving it. A
@@ -118,7 +122,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		inv := d.invoice
 		inv.ID, inv.CustomerID, inv.Status, inv.Currency = before.ID, c.ID, before.Status, c.Currency
 		inv.CreatedBy, inv.CreatedAt, inv.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
-		inv.Number = before.Number
+		inv.Number, inv.QuoteID, inv.QuotePart = before.Number, before.QuoteID, before.QuotePart
 		if in.Reminders == nil {
 			inv.RemindersOff = before.RemindersOff
 		}
@@ -301,7 +305,8 @@ func productsOf(ctx context.Context, tx *gorm.DB, lines []line) error {
 	return nil
 }
 
-// lockedDraft is the draft with id, its row locked for the rest of tx.
+// lockedDraft is the draft with id, its row locked for the rest of tx. The
+// deposit a quote holds is refused, as it changes with the quote (held).
 func lockedDraft(ctx context.Context, tx *gorm.DB, id uint64) (*models.Invoice, error) {
 	var inv models.Invoice
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&inv, id).Error; err != nil {
@@ -312,6 +317,9 @@ func lockedDraft(ctx context.Context, tx *gorm.DB, id uint64) (*models.Invoice, 
 	}
 	if !inv.IsDraft() {
 		return nil, apierr.Conflict("This invoice was sent, and is kept as it was sent.")
+	}
+	if err := held(ctx, tx, &inv); err != nil {
+		return nil, err
 	}
 	return &inv, nil
 }
@@ -383,7 +391,8 @@ func taxRows(id uint64, worked Worked) []models.InvoiceTax {
 	return out
 }
 
-// read is inv with its lines, its taxes, its customer and its products.
+// read is inv with its lines, its taxes, its customer and its products, and
+// for a draft, its scheduled send and the quote holding it.
 func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*Draft, error) {
 	out := &Draft{Invoice: *inv, Products: map[uint64]string{}}
 	var err error
@@ -398,6 +407,9 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	}
 	if inv.IsDraft() {
 		if out.Schedule, err = scheduleOf(ctx, tx, inv.ID); err != nil {
+			return nil, err
+		}
+		if out.HeldBy, err = holder(ctx, tx, inv); err != nil {
 			return nil, err
 		}
 	}

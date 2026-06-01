@@ -154,6 +154,31 @@ func TestQuoteOfOneKind(t *testing.T) {
 	}
 }
 
+// A quote asking for a deposit says so under its totals, as a share of the
+// one-time total; one that invoices all of it on approval says nothing of a
+// deposit, whatever it kept of one.
+func TestQuoteWithADeposit(t *testing.T) {
+	tests := []struct {
+		name string
+		as   string
+		want bool
+	}{
+		{"the deposit invoice", models.QuoteOnceDeposit, true},
+		{"all of it at once", models.QuoteOnceInvoice, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := quote()
+			q.Quote.OneTimeAs, q.Quote.DepositPercent, q.Quote.Deposit = tt.as, 25, 228474
+			got := saidOn(quotePages(t, q, stamped))
+			if said := follows(got, "One-time total", "$9,138.95", "Then every month", "$390.00",
+				"Deposit on approval, 25%", "$2,284.74"); said != tt.want {
+				t.Errorf("the deposit is said %v, want %v, in\n%q", said, tt.want, got)
+			}
+		})
+	}
+}
+
 // A quote whose PDF cannot be written says which.
 func TestQuoteThatCannotBeDrawn(t *testing.T) {
 	sh, pp := service(t).quoteLayout(quote(), stamped)

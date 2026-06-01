@@ -47,4 +47,9 @@ describe("the quote waiting on a customer", () => {
     await open({ ...harbor, title: "", monthly_total: 0, viewed_at: null });
     expect(lines()).toEqual(["QUO-2026-0090", "QUO-2026-0090 · $9,138.95 once", "Not viewed yet · valid until Dec 30"]);
   });
+
+  it("says the deposit it asks for after what it comes to", async () => {
+    await open({ ...harbor, deposit_percent: 25 });
+    expect(lines()[1]).toBe("QUO-2026-0090 · $9,138.95 once, then $390.00 a month · 25% deposit");
+  });
 });

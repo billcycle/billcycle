@@ -7,8 +7,9 @@ import type { OpenedQuote } from "@/features/links/api";
 import type { Standing } from "@/features/quotes/api";
 
 // PortalQuote is a quote as Quotes lists it (listedResponse): where it stands today; what it is for; the day it was
-// last sent and the last day it can be approved, as YYYY-MM-DD; and what it comes to once, with tax, and every month,
-// before tax, in minor units of its currency.
+// last sent and the last day it can be approved, as YYYY-MM-DD; what it comes to once, with tax, and every month,
+// before tax, in minor units of its currency; and the deposit approving it invoices, its percent and what that comes
+// to, both 0 when it asks for none.
 export interface PortalQuote {
   number: string;
   status: Exclude<Standing, "draft">;
@@ -18,6 +19,8 @@ export interface PortalQuote {
   currency: string;
   total: number;
   monthly_total: number;
+  deposit_percent: number;
+  deposit: number;
 }
 
 // PortalQuotes is Quotes (quotesResponse): the quotes waiting for the customer, the soonest to run out first, and the

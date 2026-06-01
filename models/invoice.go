@@ -173,7 +173,24 @@ type Invoice struct {
 	// ticked; whether autopay charges it once sent is AutopayState's to say,
 	// as it does only while the customer's autopay is on with a method.
 	AutopayAgreed bool `gorm:"column:autopay_agreed;not null;default:false"`
+	// QuoteID is the quote the invoice bills a part of, and QuotePart which
+	// part, one of the QuotePart values below; nil and "" for an invoice
+	// made by hand or by a subscription's run. A quote bills each part once,
+	// which the index they share keeps true, two servers at once included.
+	QuoteID   *uint64 `gorm:"column:quote_id;uniqueIndex:idx_invoices_quote_part"`
+	QuotePart string  `gorm:"column:quote_part;size:16;not null;default:'';uniqueIndex:idx_invoices_quote_part"`
 }
+
+// QuotePartDeposit is the part of a quote an invoice bills that is the
+// deposit it asks for (Invoice.QuotePart): drafted by the save that asks for
+// it and held for the quote, which keeps it in step with itself until it is
+// approved and the deposit is sent (services/invoices.KeepDeposit).
+const QuotePartDeposit = "deposit"
+
+// QuotePartOneTime is the part of a quote an invoice bills that is all it
+// bills once (Invoice.QuotePart): made and sent when the quote is approved,
+// as it asked.
+const QuotePartOneTime = "one_time"
 
 // Where autopay is with an invoice it charges (Invoice.AutopayState):
 // waiting for the day it charges it; declined, with tries left; charged,

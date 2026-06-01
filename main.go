@@ -473,14 +473,26 @@ func runContext(ctx context.Context) error {
 		Outbox: outbox,
 	}, creditnotes.Options{}, log)
 
+	// The subscriptions, whose lines are checked as an invoice's are, so that
+	// each invoice a run makes from them is one saving it would take; a
+	// customer told of a run skipped, an end or their cancelling, and staff
+	// told of a cancellation or a change asked for, are emailed through the
+	// outbox, with links into the portal and admin.
+	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
+		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+	}, log)
+
 	// The quotes, numbered from their own count as they are first saved,
 	// their lines worked out as an invoice's are, with each customer's
 	// rates, by the invoices above, and drawn by the documents. Sending one
 	// queues its email, with its links, in the outbox. The invoices'
-	// morning pass reminds customers of those in their last week.
+	// morning pass reminds customers of those in their last week, and
+	// throws away the deposits of those that ran out. What one bills every
+	// month joins a subscription of the customer's, or starts one; the
+	// deposit it asks for is drafted by the invoices.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
-		Outbox: outbox, Words: renderer,
+		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService, Invoices: invoiceService,
 	}, quotes.Options{}, log)
 	invoiceService.MorningWith(quoteService)
 
@@ -495,15 +507,6 @@ func runContext(ctx context.Context) error {
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
 	activityService := activity.New(gdb)
-
-	// The subscriptions, whose lines are checked as an invoice's are, so that
-	// each invoice a run makes from them is one saving it would take; a
-	// customer told of a run skipped, an end or their cancelling, and staff
-	// told of a cancellation or a change asked for, are emailed through the
-	// outbox, with links into the portal and admin.
-	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
-		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
-	}, log)
 
 	// Autopay, which the payments above make, emails a customer before it
 	// charges an invoice the subscriptions have yet to issue, and tells

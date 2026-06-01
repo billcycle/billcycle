@@ -16,8 +16,10 @@ import {
   worked as invoiceWorked,
 } from "@/features/invoices/__tests__/invoices";
 import type { Tax } from "@/features/invoices/api";
+import { visaKept } from "@/features/payments/__tests__/payments";
 import type { Choices, Quote, QuoteLine, Worked } from "@/features/quotes/api";
 import QuoteEditView from "@/features/quotes/QuoteEditView.vue";
+import { listed, subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -77,6 +79,7 @@ const choices: Choices = {
     { id: sam.id, name: "Sam Ortiz" },
     { id: 7, name: "Riley Chen" },
   ],
+  deposit: 0,
 };
 
 const line = (more: Partial<QuoteLine & { amount: number }>): QuoteLine & { amount: number } => ({
@@ -118,6 +121,13 @@ const kept: Quote = {
   tax_total: 6138,
   total: 333_738,
   monthly_total: 15_000,
+  one_time_as: "invoice",
+  deposit_percent: 0,
+  deposit: 0,
+  monthly_as: "own",
+  subscription: null,
+  decision: null,
+  started: null,
   created_by: "Sam Ortiz",
   created_at: "2026-12-05T14:00:00Z",
   updated_at: "2026-12-05T14:00:00Z",
@@ -171,6 +181,7 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${QUOTE}`]: kept,
   [`PUT ${QUOTE}`]: kept,
   [`DELETE ${QUOTE}`]: () => new Response(null, { status: 204 }),
+  "GET /admin/subscriptions": subscriptionList([]),
   "GET /admin/products": {
     items: [
       product(),
@@ -322,6 +333,10 @@ describe("a new quote", () => {
       note: "",
       prepared_by: 0,
       lines: [],
+      one_time_as: "invoice",
+      deposit_percent: 0,
+      monthly_as: "own",
+      subscription: 0,
     });
   });
 
@@ -526,6 +541,10 @@ describe("a new quote", () => {
           monthly: true,
         },
       ],
+      one_time_as: "invoice",
+      deposit_percent: 0,
+      monthly_as: "own",
+      subscription: 0,
     });
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
@@ -1123,5 +1142,293 @@ describe("sending from the editor", () => {
     const router = await open("/quotes/QUO-2026-0093/edit", { [`GET ${QUOTE}`]: { ...kept, status: "expired" } });
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
     expect(wrapper!.text()).toBe("quote page");
+  });
+});
+
+describe("what approving a quote does", () => {
+  const card = () => wrapper!.get('[data-test="approving"]');
+  const groupNames = () =>
+    card()
+      .findAll(".bc-label")
+      .map((l) => l.text());
+  // Each group's radios, as "(•) label | help".
+  const groups = () =>
+    card()
+      .findAll('[role="radiogroup"]')
+      .map((g) =>
+        g.findAll(".form-check").map((c) => {
+          const on = (c.get("input").element as HTMLInputElement).checked ? "(•)" : "( )";
+          const help = c.find(".form-text");
+          return `${on} ${c.get("label").text()}${help.exists() ? ` | ${help.text()}` : ""}`;
+        }),
+      );
+  const pick = (label: string) =>
+    card()
+      .findAll(".form-check")
+      .find((c) => c.get("label").text().startsWith(label))!
+      .get("input")
+      .setValue(true);
+  const deposit = () => wrapper!.get('[data-test="deposit"]');
+  const asking = () => deposit().get<HTMLInputElement>('input[role="switch"]');
+  const percent = () => deposit().get<HTMLInputElement>('input[aria-label="Deposit, percent"]');
+  const comesTo = () => deposit().get(".col-7").text();
+
+  // Harbor & Pine Dental's subscriptions: Website & online store, $320.00 a month charged to their Visa, and Phones,
+  // paused and emailed to pay, which the monthly lines can join; and those they cannot: one ended, one yearly, one
+  // every three months, one in another currency and one they cancelled.
+  const theirs = subscriptionList([
+    listed(3, { name: "Old hosting", status: "ended" }),
+    listed(4, {
+      name: "Website & online store",
+      status: "active",
+      amount: 32_000,
+      monthly: 32_000,
+      charges: { status: "on", method: visaKept, charge_on: "issued", fixed: false },
+    }),
+    listed(5, { name: "Domain", every_unit: "years", monthly: 167 }),
+    listed(6, { name: "Backups", every_count: 3 }),
+    listed(7, { name: "Hosting in Canada", currency: "CAD" }),
+    listed(8, {
+      name: "Email",
+      cancelled: { at: "2026-12-01T15:00:00Z", by: "Dana Whitfield", reason: "", ends_on: "2026-12-31" },
+    }),
+    listed(9, { name: "Phones", status: "paused", amount: 9000, monthly: 9000 }),
+  ]);
+
+  it("starts with the deposit Settings asks for, and the first subscription the monthly lines can join", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      "GET /admin/quotes/choices": { ...choices, deposit: 25 },
+      [WORK]: worked([405_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions": theirs,
+    });
+    expect(asked(fetchMock)).toContain("GET /admin/subscriptions?customer=harbor-pine-dental&limit=100");
+    expect(card().get("h2").text()).toBe("When they approve");
+    expect(card().get(".bc-sub").text()).toBe("What approving sets going, on its own");
+    expect(groupNames()).toEqual(["The one-time part, $4,050.00", "The monthly part, $150.00 a month"]);
+    expect(groups()).toEqual([
+      [
+        "(•) Send the deposit invoice, $1,012.50 | It is drafted now and goes out the moment Dana approves. The other $3,037.50 is invoiced when the work is done.",
+        "( ) Invoice all $4,050.00 at once",
+        "( ) Nothing yet; I will invoice it",
+      ],
+      [
+        "(•) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to Visa ••4242 by autopay, as now.",
+        "( ) Add it to Phones, which becomes $240.00 a month | From its first run after approval. Emailed to pay, as now.",
+        "( ) Start a subscription of its own",
+      ],
+    ]);
+    expect(deposit().get("h2").text()).toBe("Deposit");
+    expect(asking().element.checked).toBe(true);
+    expect(percent().element.value).toBe("25");
+    expect(comesTo()).toBe("$1,012.50 of $4,050.00");
+    expect(deposit().text()).toContain("Invoiced the moment they approve, due on receipt.");
+    expect(totals()).toContainEqual(["Deposit on approval, 25%", "$1,012.50"]);
+
+    // Another percent is worked out at once; another subscription, or one of its own, is chosen by its radio.
+    await percent().setValue("50");
+    expect(comesTo()).toBe("$2,025.00 of $4,050.00");
+    expect(groups()[0]![0]).toBe(
+      "(•) Send the deposit invoice, $2,025.00 | It is drafted now and goes out the moment Dana approves. The other $2,025.00 is invoiced when the work is done.",
+    );
+    await pick("Add it to Phones");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/quotes")).toMatchObject({
+      one_time_as: "deposit",
+      deposit_percent: 50,
+      monthly_as: "add",
+      subscription: 9,
+    });
+  });
+
+  it("turns the deposit off by choosing another way, and back on with its percent as it was", async () => {
+    await open("/quotes/QUO-2026-0093/edit", {
+      [`GET ${QUOTE}`]: { ...kept, one_time_as: "later" },
+      [WORK]: keptWorked,
+      "GET /admin/subscriptions": theirs,
+    });
+    // Kept as nothing yet, with no deposit: the switch is off, and the deposit is not one of the ways.
+    expect(groups()[0]).toEqual(["( ) Invoice all $3,337.38 at once", "(•) Nothing yet; I will invoice it"]);
+    expect(asking().element.checked).toBe(false);
+    expect(percent().element.value).toBe("");
+    expect(percent().attributes("placeholder")).toBe("25");
+    expect(comesTo()).toBe("of the one-time total");
+    // Kept with a subscription of its own, which stays chosen while there are others to join.
+    expect(groups()[1]!.at(-1)).toBe("(•) Start a subscription of its own");
+
+    await asking().setValue(true);
+    expect(groups()[0]![0]).toBe(
+      "(•) Send the deposit invoice | It is drafted now and goes out the moment Dana approves. The other $3,337.38 is invoiced when the work is done.",
+    );
+    await percent().setValue("50");
+    expect(groups()[0]![0]).toMatch(/^\(•\) Send the deposit invoice, \$1,668\.69 \| /);
+    expect(totals()).toContainEqual(["Deposit on approval, 50%", "$1,668.69"]);
+    await pick("Invoice all");
+    expect(asking().element.checked).toBe(false);
+    expect(groups()[0]).toEqual(["(•) Invoice all $3,337.38 at once", "( ) Nothing yet; I will invoice it"]);
+    expect(percent().element.value).toBe("50");
+    expect(totals().map((r) => r[0])).not.toContain("Deposit on approval, 50%");
+    await asking().setValue(true);
+    expect(groups()[0]![0]).toMatch(/^\(•\) Send the deposit invoice, \$1,668\.69/);
+    await asking().setValue(false);
+    expect(groups()[0]![0]).toBe("(•) Invoice all $3,337.38 at once");
+    // Typing a percent asks for it again.
+    await percent().setValue("40");
+    expect(asking().element.checked).toBe(true);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({
+      one_time_as: "deposit",
+      deposit_percent: 40,
+      monthly_as: "own",
+      subscription: 0,
+    });
+  });
+
+  it("keeps the subscription a draft joins, which is shown when it can no longer take the lines", async () => {
+    const legacy = {
+      id: 11,
+      name: "Legacy care",
+      status: "ended" as const,
+      amount: 50_000,
+      monthly: 50_000,
+      charges: null,
+      starts_on: "2025-01-01",
+    };
+    await open("/quotes/QUO-2026-0093/edit", {
+      [`GET ${QUOTE}`]: { ...kept, monthly_as: "add", subscription: legacy },
+      [WORK]: keptWorked,
+      "GET /admin/subscriptions": theirs,
+    });
+    expect(groups()[1]).toEqual([
+      "( ) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to Visa ••4242 by autopay, as now.",
+      "( ) Add it to Phones, which becomes $240.00 a month | From its first run after approval. Emailed to pay, as now.",
+      "(•) Add it to Legacy care, which becomes $650.00 a month | From its first run after approval. Emailed to pay, as now.",
+      "( ) Start a subscription of its own",
+    ]);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({ monthly_as: "add", subscription: 11 });
+    // Chosen afresh with the customer, from what they have now.
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(groups()[1]).toEqual(["(•) Start a subscription of its own"]);
+  });
+
+  it("says what the server refused of it under the part it names, until that part is changed", async () => {
+    await open("/quotes/QUO-2026-0093/edit", {
+      [WORK]: keptWorked,
+      "GET /admin/subscriptions": theirs,
+      [`PUT ${QUOTE}`]: refused("A deposit is 1% to 99% of the one-time total.", "deposit_percent"),
+    });
+    await percent().setValue("100");
+    expect(comesTo()).toBe("of the one-time total");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({ one_time_as: "deposit", deposit_percent: 100 });
+    expect(percent().classes()).toContain("is-invalid");
+    expect(deposit().get(".invalid-feedback").text()).toBe("A deposit is 1% to 99% of the one-time total.");
+    await percent().setValue("10");
+    expect(deposit().find(".invalid-feedback").exists()).toBe(false);
+
+    for (const [error, name, part] of [
+      ["Choose what approving does with the one-time part.", "one_time_as", 0],
+      ["Website & online store has ended.", "subscription", 1],
+    ] as const) {
+      answer(
+        fetchMock,
+        answers({ [WORK]: keptWorked, "GET /admin/subscriptions": theirs, [`PUT ${QUOTE}`]: refused(error, name) }),
+      );
+      await saveButton().trigger("click");
+      await settle();
+      expect(
+        card()
+          .findAll('[role="alert"]')
+          .map((a) => a.text()),
+      ).toEqual([error]);
+      expect(card().get('[role="alert"]').element.previousElementSibling!.getAttribute("role")).toBe("radiogroup");
+      expect(card().findAll('[role="radiogroup"]')[part]!.element.nextElementSibling!.textContent!.trim()).toBe(error);
+      await pick(part === 0 ? "Nothing yet" : "Add it to Phones");
+      expect(card().find('[role="alert"]').exists()).toBe(false);
+    }
+  });
+
+  it("asks for a customer first, and shows only the parts the quote bills", async () => {
+    await open("/quotes/new");
+    expect(card().text()).toContain(
+      "Choose a customer, then say what approving does: invoice the one-time part now or ask for a deposit, and add the monthly lines to their subscription or start one.",
+    );
+    expect(card().find(".bc-sub").exists()).toBe(false);
+    expect(card().find('[role="radiogroup"]').exists()).toBe(false);
+    expect(asked(fetchMock).some((a) => a.startsWith("GET /admin/subscriptions"))).toBe(false);
+    wrapper!.unmount();
+
+    // Nothing monthly: the one-time part alone, and the deposit's help says "they" for a customer with no contact.
+    await open("/quotes/new?customer=kestrel-law", {
+      "GET /admin/quotes/choices": { ...choices, deposit: 20 },
+      [WORK]: worked([100_000]),
+    });
+    expect(groupNames()).toEqual(["The one-time part, ZZZ\u00a01,000.00"]);
+    expect(groups()[0]![0]).toBe(
+      "(•) Send the deposit invoice, ZZZ\u00a0200.00 | It is drafted now and goes out the moment they approve. The other ZZZ\u00a0800.00 is invoiced when the work is done.",
+    );
+    wrapper!.unmount();
+
+    // Monthly alone: the monthly part alone, with a subscription of its own when theirs cannot be read.
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([], { monthly: 15_000 }),
+      "GET /admin/subscriptions": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(groupNames()).toEqual(["The monthly part, $150.00 a month"]);
+    expect(groups()).toEqual([["(•) Start a subscription of its own"]]);
+  });
+
+  it("keeps the subscriptions of the customer last chosen, whichever answers first", async () => {
+    const slow = pending();
+    const retainer = listed(12, {
+      name: "Retainer",
+      currency: "ZZZ",
+      customer: { slug: "kestrel-law", name: "Kestrel Law" },
+    });
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([100_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions?customer=harbor-pine-dental&limit=100": slow.answer,
+      "GET /admin/subscriptions?customer=kestrel-law&limit=100": subscriptionList([retainer]),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    slow.release(json(theirs));
+    await settle();
+    expect(groups()[1]).toEqual([
+      "(•) Add it to Retainer, which becomes ZZZ\u00a01,100.00 a month | From its first run after approval. Emailed to pay, as now.",
+      "( ) Start a subscription of its own",
+    ]);
+    // One that fails too late is let go of as well.
+    wrapper!.unmount();
+    const failing = pending();
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([100_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions?customer=harbor-pine-dental&limit=100": failing.answer,
+      "GET /admin/subscriptions?customer=kestrel-law&limit=100": subscriptionList([retainer]),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    failing.release(json({ error: "internal error", code: "internal_error" }, 500));
+    await settle();
+    expect(groups()[1]![0]).toMatch(/^\(•\) Add it to Retainer/);
+  });
+
+  it("previews the deposit under the total, and says so in the checks", async () => {
+    await open("/quotes/QUO-2026-0093/edit?view=preview", {
+      [`GET ${QUOTE}`]: { ...kept, one_time_as: "deposit", deposit_percent: 50, deposit: 166_869 },
+      [WORK]: keptWorked,
+    });
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-totals .due").map((d) => d.text())).toEqual(["Deposit on approval, 50%", "$1,668.69"]);
+    const checks = wrapper!.findAll(".col-xl-4 .card");
+    expect(checks[0]!.findAll("li").map((li) => li.text())).toContain("A 50% deposit, $1,668.69, invoiced on approval");
+    expect(checks[1]!.text()).toContain(
+      "The preview is the quote as Dana Whitfield will see it: the one-time lines and the monthly ones apart, and the deposit under the total.",
+    );
   });
 });

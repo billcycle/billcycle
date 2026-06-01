@@ -173,6 +173,34 @@ describe("a subscription", () => {
     expect(card("History").get(".bc-tl b").text()).toBe("Sam Ortiz");
   });
 
+  it("says which quote's approval made one, and who approved it, over it and in its history", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: subscription({
+        made: { number: "QUO-2026-0090", by: "Dana Whitlock", on: "2026-12-07" },
+        history: [
+          {
+            occurred_at: MADE,
+            actor_kind: "staff",
+            actor_name: "Sam Ortiz",
+            action: "subscriptions.made",
+            details: {
+              name: "Website care",
+              amount: 95000,
+              currency: "USD",
+              every_count: 1,
+              every_unit: "months",
+              quote: "QUO-2026-0090",
+            },
+          },
+        ],
+      }),
+    });
+    expect(wrapper!.get(".alert-info").text()).toBe(
+      "Starts January 1, 2027. Made when Dana Whitlock approved QUO-2026-0090 on Dec 7. Its first invoice is emailed to pay.",
+    );
+    expect(history()).toEqual([[["ok"], "Made by the approval of QUO-2026-0090Today, 10:04 AM"]]);
+  });
+
   it("says when one that runs runs next, as a draft, with the one run left before it ends, and its changes", async () => {
     await open("/subscriptions/7", {
       [ONE]: subscription({

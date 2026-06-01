@@ -305,3 +305,89 @@ func TestQuotesRefusedOrFailing(t *testing.T) {
 		})
 	}
 }
+
+// What approving a quote does is saved with it, and its page names the
+// subscription its monthly lines join, with what that bills and how it is
+// paid; a new quote starts with the deposit Settings says.
+func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/invoicing", cookie: sam,
+		body: map[string]any{"quote_deposit": 25}}), http.StatusOK, "")
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/choices", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	choices := decode[struct {
+		Today   string `json:"today"`
+		Deposit int    `json:"deposit"`
+	}](t, rec)
+	if choices.Deposit != 25 {
+		t.Errorf("a new quote starts with a deposit of %d%%, want Settings' 25%%", choices.Deposit)
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(1))})
+	expect(t, rec, http.StatusCreated, "")
+	care := decode[struct {
+		ID uint64 `json:"id"`
+	}](t, rec)
+
+	body := planBody("kestrel-law", choices.Today)
+	body["one_time_as"], body["deposit_percent"] = "deposit", 25
+	body["monthly_as"], body["subscription"] = "add", care.ID
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	type approves struct {
+		Number       string `json:"number"`
+		OneTimeAs    string `json:"one_time_as"`
+		Percent      int    `json:"deposit_percent"`
+		Deposit      int64  `json:"deposit"`
+		MonthlyAs    string `json:"monthly_as"`
+		Subscription *struct {
+			ID      uint64 `json:"id"`
+			Name    string `json:"name"`
+			Status  string `json:"status"`
+			Amount  int64  `json:"amount"`
+			Monthly int64  `json:"monthly"`
+			Charges *struct {
+				Status string `json:"status"`
+			} `json:"charges"`
+		} `json:"subscription"`
+	}
+	made := decode[approves](t, rec)
+	if made.OneTimeAs != "deposit" || made.Percent != 25 || made.Deposit != 56853 || made.MonthlyAs != "add" ||
+		made.Subscription == nil || made.Subscription.ID != care.ID || made.Subscription.Name != "" {
+		t.Errorf("made %+v, want a deposit of 25%% of 227412 and the subscription by its ID", made)
+	}
+	// Its deposit is drafted with it, held for it: listed and opened as the
+	// quote's, and refused on its own.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=draft", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	type held struct {
+		ID     uint64 `json:"id"`
+		Total  int64  `json:"total"`
+		HeldBy string `json:"held_by"`
+	}
+	drafts := decode[struct {
+		Items []held `json:"items"`
+	}](t, rec)
+	if len(drafts.Items) != 1 || drafts.Items[0].HeldBy != made.Number || drafts.Items[0].Total != 56853 {
+		t.Fatalf("the drafts are %+v, want the deposit, held by %s", drafts.Items, made.Number)
+	}
+	path := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", drafts.Items[0].ID)
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if d := decode[held](t, rec); d.HeldBy != made.Number {
+		t.Errorf("the draft is %+v, want it held by %s", d, made.Number)
+	}
+	expect(t, a.do(request{method: http.MethodDelete, path: path, cookie: sam}), http.StatusConflict, "conflict")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + made.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[approves](t, rec)
+	if s := page.Subscription; s == nil || s.Name != "Managed IT" || s.Status != "scheduled" || s.Amount != 219600 ||
+		s.Monthly != 219600 || s.Charges != nil {
+		t.Errorf("the page's subscription is %+v", page.Subscription)
+	}
+
+	body["subscription"] = 9999
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body}),
+		http.StatusUnprocessableEntity, "validation_failed")
+}

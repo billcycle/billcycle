@@ -78,6 +78,7 @@ const TONES: Record<string, string> = {
   "quotes.sent": "accent",
   "quotes.sent_again": "accent",
   "quotes.extended": "accent",
+  "quotes.approved_for": "ok",
   "invoices.draft_deleted": "warn",
   "invoices.sent": "accent",
   "invoices.sent_again": "accent",
@@ -386,7 +387,19 @@ export function useEntryWords() {
       case "quotes.draft_deleted":
       case "quotes.sent":
       case "quotes.sent_again":
-      case "quotes.extended": {
+      case "quotes.extended":
+      case "quotes.approved_for": {
+        // Who said yes, how and on which day, for a quote approved for its customer.
+        const how = text(d.how);
+        if (text(d.by) && te(`activity.detail.given.${how}`) && isDay(text(d.on))) {
+          parts.push(
+            t("activity.detail.approvedBy", {
+              by: text(d.by),
+              how: t(`activity.detail.given.${how}`),
+              day: calendarDay(text(d.on)),
+            }),
+          );
+        }
         if (text(d.title)) {
           parts.push(t("activity.detail.title", { title: text(d.title) }));
         }
@@ -408,6 +421,9 @@ export function useEntryWords() {
       case "invoices.voided": {
         if (text(d.subscription)) {
           parts.push(t("activity.detail.fromSubscription", { name: text(d.subscription) }));
+        }
+        if (text(d.quote)) {
+          parts.push(t("activity.detail.fromQuote", { number: text(d.quote) }));
         }
         // A run's invoice is titled by its subscription, which the line before names already.
         if (text(d.title) && text(d.title) !== text(d.subscription)) {
@@ -664,6 +680,9 @@ export function useEntryWords() {
       // it: "Was $900.00, now $950.00 a month".
       case "subscriptions.made":
       case "subscriptions.changed": {
+        if (text(d.quote)) {
+          parts.push(t("activity.detail.fromQuote", { number: text(d.quote) }));
+        }
         const currency = text(d.currency);
         const unit = text(d.every_unit) as Unit;
         if (!whole(d.amount) || !/^[A-Z]{3}$/.test(currency) || !whole(d.every_count) || !units.includes(unit)) {

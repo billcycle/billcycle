@@ -301,6 +301,17 @@ type pageResponse struct {
 	// Retrying is the invoice autopay is retrying for the subscription,
 	// null while it is retrying none.
 	Retrying *retryingResponse `json:"retrying"`
+	// Made is the approval of the quote that made it, null for one made
+	// otherwise.
+	Made *madeResponse `json:"made"`
+}
+
+// madeResponse is the approval of a quote that made a subscription: the
+// quote's number, who said yes, and the day they said it.
+type madeResponse struct {
+	Number string `json:"number"`
+	By     string `json:"by"`
+	On     string `json:"on"`
 }
 
 // owedResponse is the invoice a cancelled subscription leaves owed: its
@@ -363,6 +374,11 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 		response.Fail(c, err)
 		return
 	}
+	made, err := h.subscriptions.MadeBy(ctx, one.Subscription)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	today := h.subscriptions.Today()
 	var skipTo *string
 	if to, ok := subsvc.SkipTo(one.Subscription); ok {
@@ -377,6 +393,9 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 		History:              historyOf(history),
 		Told:                 []toldResponse{},
 		Retrying:             retryingOf(retrying),
+	}
+	if made != nil {
+		out.Made = &madeResponse{Number: made.Number, By: made.By, On: made.On}
 	}
 	if one.Subscription.CancelledAt != nil {
 		cancellation, err := h.subscriptions.Cancellation(ctx, one.Subscription)

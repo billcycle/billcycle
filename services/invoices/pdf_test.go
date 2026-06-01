@@ -49,6 +49,10 @@ func (d *drawer) LateFeeTerms(lang string, days int, r models.SentLateFee, curre
 	return d.real.LateFeeTerms(lang, days, r, currency)
 }
 
+func (d *drawer) DepositLine(lang, title string, percent int, number string) (string, string) {
+	return d.real.DepositLine(lang, title, percent, number)
+}
+
 func (d *drawer) Statement(st documents.Statement, opt documents.Options) (*documents.File, error) {
 	d.statements, d.opts = append(d.statements, st), append(d.opts, opt)
 	if d.err != nil {

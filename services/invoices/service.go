@@ -115,11 +115,13 @@ type Words interface {
 
 // Documents draws a sent invoice, and a customer's statement, as PDFs
 // (services/documents), and writes the terms of an invoice sent under the
-// late fee's rule, as its foot prints them.
+// late fee's rule, as its foot prints them, and the line a quote's deposit
+// is billed with.
 type Documents interface {
 	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
 	Statement(st documents.Statement, opt documents.Options) (*documents.File, error)
 	LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string
+	DepositLine(lang, title string, percent int, number string) (what, details string)
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for
@@ -200,10 +202,12 @@ type Service struct {
 
 // QuotePass is the quotes' part of the reminders worker's morning pass
 // (services/quotes): reminding customers of the quotes in their last week,
-// after the invoices' reminders. It is handed over by main, as the quotes
-// work their lines out through the invoices, and so cannot be imported here.
+// after the invoices' reminders, and then throwing away the deposit drafts
+// of the quotes that ran out. It is handed over by main, as the quotes work
+// their lines out through the invoices, and so cannot be imported here.
 type QuotePass interface {
 	RemindDue(ctx context.Context) (int, error)
+	DropLapsed(ctx context.Context) error
 }
 
 // MorningWith gives the morning pass the quotes' part of it. main gives it

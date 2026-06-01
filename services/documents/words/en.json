@@ -553,8 +553,14 @@
     "perMonth": "{amount}/mo",
     "total": "One-time total",
     "thenMonthly": "Then every month",
+    "deposit": "Deposit on approval, {percent}%",
     "expired": "Expired",
     "expiredAsk": "On {day}. Ask at {email} for a new quote.",
     "expiredOn": "On {day}."
+  },
+  "deposit": {
+    "line": "{title}, deposit",
+    "untitled": "Deposit on {number}",
+    "details": "{percent}% of the one-time total of {number}"
   }
 }

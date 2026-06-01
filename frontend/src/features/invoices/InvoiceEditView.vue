@@ -933,10 +933,17 @@ watch(
     }
     try {
       const d = await getDraft(now);
-      if (id.value === now) {
-        fill(d);
-        recent.note(`invoice:${d.id}`);
+      if (id.value !== now) {
+        return;
       }
+      // The deposit a quote holds is changed with the quote, whose page it opens in its place, at the draft's address
+      // replaced, from wherever it was linked.
+      if (d.held_by) {
+        await router.replace({ name: "admin-quote", params: { number: d.held_by } });
+        return;
+      }
+      fill(d);
+      recent.note(`invoice:${d.id}`);
     } catch (e) {
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);

@@ -122,6 +122,9 @@ type Subscription struct {
 	// invoice it makes as an invoice's is, above the note every invoice has
 	// at its foot (Settings › Invoices & quotes); empty for none.
 	Note string `gorm:"column:note;size:1000;not null;default:''"`
+	// QuoteID is the quote whose approval made it, to bill what the quote
+	// bills every month; nil for one staff made.
+	QuoteID *uint64 `gorm:"column:quote_id;index:idx_subscriptions_quote_id"`
 }
 
 // TableName is the subscriptions table.
@@ -152,6 +155,9 @@ type SubscriptionLine struct {
 	DiscountPercent int   `gorm:"column:discount_percent;not null"`
 	DiscountAmount  int64 `gorm:"column:discount_amount;not null"`
 	Amount          int64 `gorm:"column:amount;not null"`
+	// QuoteID is the quote whose approval added the line, one it billed every
+	// month; nil for a line staff wrote.
+	QuoteID *uint64 `gorm:"column:quote_id"`
 }
 
 // TableName is the subscription_lines table.

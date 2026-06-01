@@ -30,7 +30,9 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // One is a quote as it is kept: the quote, its lines and its taxes, in
@@ -78,7 +80,7 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (invoices.Worked, error
 // Create saves a new quote for a customer on the lists, in their currency,
 // as a draft numbered from the quotes' count in the same transaction: the
 // number is the quote's from its first save, and one thrown away leaves a
-// gap.
+// gap. The deposit it asks for is drafted with it (invoices.KeepDeposit).
 func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, error) {
 	r, err := s.ready(ctx, by, in, 0)
 	if err != nil {
@@ -102,6 +104,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 		if out, err = writeParts(ctx, tx, created, r); err != nil {
 			return err
 		}
+		if err := s.bills.KeepDeposit(ctx, tx, by, created, *r.customer); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionDraftMade, Details: details(created), About: audit.Quote(created.ID, created.CustomerID),
 		})
@@ -113,8 +118,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 	return out, nil
 }
 
-// Change saves the editor over the draft numbered number. Nothing is written
-// when nothing changed; a quote that is not a draft any more is refused.
+// Change saves the editor over the draft numbered number, and its deposit's
+// draft with it. Nothing is written when nothing changed; a quote that is
+// not a draft any more is refused.
 func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in Input) (*One, error) {
 	prior, err := byNumber(ctx, s.db, number)
 	if err != nil {
@@ -160,6 +166,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 		if out, err = writeParts(ctx, tx, q, r); err != nil {
 			return err
 		}
+		if err := s.bills.KeepDeposit(ctx, tx, by, q, *r.customer); err != nil {
+			return err
+		}
 		ds := details(q)
 		if q.Total != before.Total || q.MonthlyTotal != before.MonthlyTotal {
 			ds["total_before"], ds["monthly_before"] = before.Total, before.MonthlyTotal
@@ -174,13 +183,16 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 	return out, nil
 }
 
-// Delete throws away the draft numbered number, its lines and its taxes. Its
-// number is not given again. A quote that is not a draft any more is
+// Delete throws away the draft numbered number, its lines and its taxes, and
+// the draft of the deposit it asks for. Its number is not given again. A quote that is not a draft any more is
 // refused: once sent, it is kept.
 func (s *Service) Delete(ctx context.Context, by audit.Actor, number string) error {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		q, err := lockedDraft(ctx, tx, number)
 		if err != nil {
+			return err
+		}
+		if err := s.bills.DropDeposit(ctx, tx, q.ID); err != nil {
 			return err
 		}
 		if err := clearParts(ctx, tx, q.ID); err != nil {
@@ -297,9 +309,44 @@ func (s *Service) ready(ctx context.Context, by audit.Actor, in Input, prepared 
 	}
 	q := d.quote
 	q.PreparedByID = p.ID
+	worked(&q, checked)
+	if err := s.joins(ctx, q, c); err != nil {
+		return ready{}, err
+	}
+	return ready{quote: q, checked: checked, customer: c, preparer: p}, nil
+}
+
+// worked puts what checked's lines come to into q: its totals, and the
+// deposit asked, a share of what it comes to once. Without a line billed
+// every month there is nothing to add to a subscription, and q is kept as
+// starting one of its own, which it never does.
+func worked(q *models.Quote, checked invoices.Checked) {
 	w := checked.Worked
 	q.Subtotal, q.TaxTotal, q.Total, q.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
-	return ready{quote: q, checked: checked, customer: c, preparer: p}, nil
+	q.Deposit = models.DepositOf(q.Total, q.DepositPercent)
+	if !slices.Contains(checked.Monthly, true) {
+		q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyOwn, nil
+	}
+}
+
+// joins checks the subscription q's lines billed every month are added to,
+// when they are added to one: one of c's, which can take them in c's
+// currency, the one q is in as it is kept and sent.
+func (s *Service) joins(ctx context.Context, q models.Quote, c *models.Customer) error {
+	if q.SubscriptionID == nil {
+		return nil
+	}
+	one, err := s.subs.Get(ctx, *q.SubscriptionID)
+	if err != nil {
+		if e, ok := apierr.As(err); ok && e.Code == apierr.CodeNotFound {
+			return invalid("subscription", "There is no subscription %d.", *q.SubscriptionID)
+		}
+		return err
+	}
+	if one.Subscription.CustomerID != c.ID {
+		return invalid("subscription", "%s is not a subscription of %s's.", one.Subscription.Name, c.Name)
+	}
+	return s.subs.CannotTake(one.Subscription, c.Currency)
 }
 
 // preparerOf is the member of staff with id, who prepared a quote: one who
@@ -513,7 +560,10 @@ func same(before models.Quote, beforeLines []models.QuoteLine, beforeTaxes []mod
 		before.ValidUntil != after.ValidUntil || before.Currency != after.Currency ||
 		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note ||
 		before.PreparedByID != after.PreparedByID || before.Subtotal != after.Subtotal ||
-		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal {
+		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal ||
+		before.OneTimeAs != after.OneTimeAs || before.DepositPercent != after.DepositPercent ||
+		before.Deposit != after.Deposit || before.MonthlyAs != after.MonthlyAs ||
+		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) {
 		return false
 	}
 	return slices.EqualFunc(beforeLines, linesOf(before, r), sameLine) &&
@@ -548,11 +598,24 @@ var standsActions = []string{
 
 // Page is a quote as its page in admin shows it: the quote, the link staff
 // copy, which is "" for a draft or while none opens it, and Where it stands,
-// what was done with it since it was written, the latest first.
+// what was done with it since it was written, the latest first. Joins is the
+// subscription what it bills every month is added to, as it stands, nil
+// while it starts one of its own; once it is approved, the one its approval
+// grew or made.
+//
+// Once it is approved, Decision is the approval, and Invoices and Invites
+// are what it started beside the subscription: the invoices it made, each
+// as it stands now, and the portal invites and sign-in links sent to its
+// customer's contact since, the first first. A quote approved before
+// approvals were kept has none of them.
 type Page struct {
 	One
 	StaffLink string
 	Stands    []models.Activity
+	Joins     *subscriptions.One
+	Decision  *models.QuoteDecision
+	Invoices  []models.Invoice
+	Invites   []models.Activity
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -580,5 +643,40 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 		models.SubjectQuote, q.ID, standsActions).Order("id DESC").Find(&out.Stands).Error; err != nil {
 		return nil, fmt.Errorf("read what happened to the quote: %w", err)
 	}
+	if id := q.SubscriptionID; id != nil {
+		if out.Joins, err = s.subs.Get(ctx, *id); err != nil {
+			return nil, err
+		}
+	}
+	if q.Status == models.QuoteApproved {
+		if err := s.started(ctx, out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// started fills in p's approval, and what it started beside the
+// subscription: the invoices it made, and the portal invites and sign-in
+// links sent to the customer's contact since, which the approval is often
+// what calls for.
+func (s *Service) started(ctx context.Context, p *Page) error {
+	var d models.QuoteDecision
+	err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Take(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the quote's approval: %w", err)
+	}
+	p.Decision, p.Invoices, p.Invites = &d, []models.Invoice{}, []models.Activity{}
+	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
+		return fmt.Errorf("read the invoices the quote started: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ? AND occurred_at >= ?",
+		models.SubjectCustomer, p.Quote.CustomerID, []string{portal.ActionInvited, portal.ActionLinkSent},
+		d.DecidedAt).Order("id").Find(&p.Invites).Error; err != nil {
+		return fmt.Errorf("read the portal invites since the quote was approved: %w", err)
+	}
+	return nil
 }

@@ -112,6 +112,22 @@ const charged = computed(() => {
       }
     : null;
 });
+// What the notice over one yet to start says after the day it starts: the approval that made it, when a quote's did,
+// as drawn, then how its first invoice goes.
+const startsLine = computed(() => {
+  const s = sub.value;
+  if (!s) {
+    return "";
+  }
+  const first = charged.value
+    ? t("subscriptions.view.startsCharged", charged.value)
+    : s.send_itself
+      ? t("subscriptions.view.startsEmailed")
+      : t("subscriptions.view.startsDraft");
+  return s.made
+    ? `${t("subscriptions.view.madeWhen", { by: s.made.by, number: s.made.number, day: calendarDay(s.made.on) })} ${first}`
+    : first;
+});
 // How each invoice goes, as the head says it; for one cancelled, the day it ends.
 const how = computed(() => {
   if (cancelled.value) {
@@ -440,7 +456,10 @@ function said(h: HistoryEntry): Said | null {
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
   switch (h.action) {
     case "subscriptions.made":
-      return { ...base, keypath: "subscriptions.view.historyStarted" };
+      // One a quote's approval made says so, as drawn, in green.
+      return typeof d.quote === "string"
+        ? { ...base, keypath: "subscriptions.view.historyMadeByQuote", number: d.quote, tone: "ok" }
+        : { ...base, keypath: "subscriptions.view.historyStarted" };
     case "subscriptions.changed":
       return {
         ...base,
@@ -754,13 +773,7 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.startsHead", { date: longDay(sub.starts_on) }) }}</b>
-        {{
-          charged
-            ? t("subscriptions.view.startsCharged", charged)
-            : sub.send_itself
-              ? t("subscriptions.view.startsEmailed")
-              : t("subscriptions.view.startsDraft")
-        }}
+        {{ startsLine }}
       </div>
     </div>
 
