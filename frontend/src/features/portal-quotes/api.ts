@@ -3,7 +3,7 @@
 // customer, which the side nav counts, is asked by the frame (stores/portalQuotes.ts).
 
 import { apiURL, call } from "@/api/http";
-import type { OpenedQuote } from "@/features/links/api";
+import type { Answer, OpenedQuote } from "@/features/links/api";
 import type { Standing } from "@/features/quotes/api";
 
 // PortalQuote is a quote as Quotes lists it (listedResponse): where it stands today; what it is for; the day it was
@@ -40,6 +40,17 @@ export function getQuotes(signal?: AbortSignal): Promise<PortalQuotes> {
 // getQuote is one of the customer's quotes as it was last sent, as its link opens it.
 export function getQuote(number: string, signal?: AbortSignal): Promise<OpenedQuote> {
   return call<OpenedQuote>("GET", quotePath(number), undefined, signal);
+}
+
+// approveQuote approves one of the customer's quotes, signed as a says, as the person signed in, and answers it as the
+// page then shows it.
+export function approveQuote(number: string, a: Answer): Promise<OpenedQuote> {
+  return call<OpenedQuote>("POST", `${quotePath(number)}/approve`, a);
+}
+
+// declineQuote declines one of the customer's quotes, with why, if a says, and answers it as the page then shows it.
+export function declineQuote(number: string, a: Answer): Promise<OpenedQuote> {
+  return call<OpenedQuote>("POST", `${quotePath(number)}/decline`, a);
 }
 
 // quotePDF is the address that saves a quote's PDF, under the PDF's name.

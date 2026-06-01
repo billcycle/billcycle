@@ -1375,6 +1375,86 @@ export const en = {
     ask: "Ask for a new quote",
     askSubject: "A new quote in place of {number}",
   },
+  // Answering a quote, on its link and in the portal: approving it, signed with the name typed and the terms agreed to,
+  // or declining it, saying why if they like; what approving it starts, and once approved what it started; and the
+  // quote once it is answered.
+  quoteAnswer: {
+    approve: "Approve",
+    decline: "Decline",
+    // The deposit approving it invoices, in the box: "Deposit on approval, 25%".
+    depositOnApproval: "Deposit on approval, {percent}%",
+    // Approving: "Approving QUO-2026-0090" over the link's box, "Approve QUO-2026-0090" over the portal's window.
+    approving: "Approving {number}",
+    approveTitle: "Approve {number}",
+    onceTotal: "One-time total",
+    everyMonth: "Then every month",
+    depositNow: "Deposit now, {percent}%",
+    starts: "What approving starts",
+    started: "What it started",
+    terms: "Terms",
+    sign: "Type your full name to sign",
+    signName: "Your full name",
+    signHelp: "Your name, the time and your IP address are kept with the quote.",
+    agree: "I approve this quote and accept the terms",
+    approveQuote: "Approve quote",
+    cancel: "Cancel",
+    // What approving starts, a line for each part: "A deposit invoice for $2,284.74, 25% of the one-time total, due on
+    // receipt." "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month.
+    // Autopay pays it with Visa ••4242." "The rest, $6,854.21, invoiced when the work is done." Once approved, an
+    // invoice is on its way: "… is on its way to office@harborpine.example and 2 others."
+    startsDeposit: "A deposit invoice for {amount}, {percent}% of the one-time total, due on receipt.",
+    startedDeposit: "A deposit invoice for {amount}, {percent}% of the one-time total, is on its way to {to}.",
+    startsAll: "An invoice for the one-time total, {amount}, sent at once.",
+    startedAll: "An invoice for the one-time total, {amount}, is on its way to {to}.",
+    adds: "{monthly} a month added to your {name} subscription, making it {amount} a month.",
+    autopay: "Autopay pays it with {method}.",
+    startsOwn: "{monthly} a month as a new subscription, from {date}.",
+    startedOwn: "{monthly} a month as your new {name} subscription, from {date}.",
+    rest: "The rest, {amount}, invoiced when the work is done.",
+    later: "The one-time total, {amount}, invoiced when the work is done.",
+    toOthers: "{to} and {n} others | {to} and {n} other | {to} and {n} others",
+    // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
+    otherCurrency:
+      "This quote is in {quote}, and you are billed in {billed} now. Ask {business} to send it again in {billed}.",
+    // Declining, in its window: "Decline QUO-2026-0090?"
+    declineTitle: "Decline {number}?",
+    declineTold: "{business} is told, and the quote stays here, marked declined.",
+    why: "Why are you declining it?",
+    optional: "(optional)",
+    whyPlaceholder: "The price, the timing, or something else",
+    whyHelp: "It helps {business} send a better quote.",
+    declineQuote: "Decline quote",
+    // A quote approved, on its link: "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Fjord Works has been
+    // told." One approved for them, by staff, says how it was given instead: "… approved it on December 6, 2026, by
+    // phone."
+    approvedThanks: "Approved. Thank you.",
+    approvedBy: "{by} approved it on {date} at {time}. {business} has been told.",
+    approvedGiven: "{by} approved it on {date}, {how}.",
+    downloadApproved: "Download the approved quote",
+    // A quote declined: "Dr. Ian Murray declined it on November 19, 2026, and Fjord Works was told."
+    declinedTitle: "This quote was declined",
+    declinedBy: "{by} declined it on {date}, and {business} was told.",
+    reasonGiven: "The reason given",
+    reason: "“{reason}”",
+    changedMind: "Changed your mind, or need something different? Ask for a new quote.",
+    changedMindCall: "Changed your mind, or need something different? Ask for a new quote, or call {phone}.",
+    // A quote answered, in the portal's box: "Approved", "by Dana Whitlock", "December 6, 2026 at 10:14 AM, signed “Dana
+    // Whitlock”"; one approved for them by staff: "December 6, 2026, by phone".
+    approved: "Approved",
+    declined: "Declined",
+    by: "by {by}",
+    signedAt: "{date} at {time}, signed “{name}”",
+    answeredAt: "{date} at {time}",
+    givenOn: "{date}, {how}",
+    given: { phone: "by phone", email: "by email", in_person: "in person", paper: "on paper" },
+    deposit: "Deposit, {percent}%",
+    seeInvoices: "See invoices",
+    // After the answer: "Approved. Fjord Works has been told, and the deposit invoice is on its way."
+    approvedToast: "Approved. {business} has been told.",
+    approvedToastDeposit: "Approved. {business} has been told, and the deposit invoice is on its way.",
+    approvedToastInvoice: "Approved. {business} has been told, and the invoice is on its way.",
+    declinedToast: "{number} is declined. {business} has been told.",
+  },
   portalAccount: {
     title: "Company details",
     sub: "The name and address on your invoices, and where they are sent.",

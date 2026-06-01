@@ -3,7 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
-import type { QuoteLine, Standing as QuoteStanding } from "@/features/quotes/api";
+import type { Given, MonthlyAs, OneTimeAs, QuoteLine, Standing as QuoteStanding } from "@/features/quotes/api";
 import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
@@ -143,10 +143,54 @@ export function receiptLinkPDF(token: string): string {
   return apiURL(`${receiptPath(token)}/pdf`);
 }
 
-// OpenedQuote is a quote as its link and the portal show it (sheet.Quote), as it was last sent: where it stands on
-// today, the business's day; what the sheet prints, the deposit approving it invoices with it (its percent of the
+// QuoteSubscription is the subscription a quote's monthly lines are added to, as its customer reads it
+// (sheet.TheirSubscription): by its name, where it stands, what it bills every month, before tax, and the day it
+// started or starts; whether the quote's approval made it; and the card or bank account autopay pays it with, null
+// unless autopay is on.
+export interface QuoteSubscription {
+  name: string;
+  status: string;
+  monthly: number;
+  starts_on: string;
+  made: boolean;
+  method: { method: "card" | "bank"; brand: string; bank: string; last4: string } | null;
+}
+
+// QuoteAnswer is the customer's answer to a quote (sheet.TheirDecision): approved or declined; who gave it, by the
+// name or the address it was given as, with the name typed to sign an approval; where it came from, "link", "portal"
+// or "staff" for a yes given to staff, recorded for them, with how it was given; the day it was given, and the moment
+// it was kept; and why a decline was, "" when they did not say.
+export interface QuoteAnswer {
+  answer: "approved" | "declined";
+  by: string;
+  typed_name: string;
+  through: "link" | "portal" | "staff";
+  given_as: Given | "";
+  given_on: string;
+  decided_at: string;
+  reason: string;
+}
+
+// QuoteInvoice is an invoice a quote's approval made (sheet.TheirInvoice): the part of the quote it bills, its number
+// once sent, what it comes to, and the first address it went to, with how many more.
+export interface QuoteInvoice {
+  part: "deposit" | "one_time";
+  number: string;
+  total: number;
+  to: string;
+  others: number;
+}
+
+// OpenedQuote is a quote as its link and the portal show it (sheet.TheirQuote), as it was last sent: where it stands
+// on today, the business's day; what the sheet prints, the deposit approving it invoices with it (its percent of the
 // one-time total and what that comes to, both 0 when it asks for none); and sent_on, the day it was last sent, where
 // the business is. Its lines name no product.
+//
+// What the page needs to answer it beside: the version it was last sent as, which an answer names; what approving it
+// does with what it bills once and every month, and the subscription that joins, or once approved the one it joined
+// or made; while it waits, the terms approving it agrees to, the name the box to sign it starts with, and the currency
+// the customer is billed in now, which must be the quote's. Once answered, the answer, and for an approval the invoices
+// it started.
 export interface OpenedQuote {
   number: string;
   status: Exclude<QuoteStanding, "draft">;
@@ -166,6 +210,25 @@ export interface OpenedQuote {
   deposit: number;
   sent_on: string;
   sent_as: SentAs;
+  version: number;
+  one_time_as: OneTimeAs;
+  monthly_as: MonthlyAs;
+  subscription: QuoteSubscription | null;
+  terms: string;
+  signer: string;
+  billed_in: string;
+  decision: QuoteAnswer | null;
+  started: QuoteInvoice[];
+}
+
+// Answer is the customer's answer to a quote, as the page sends it (answerRequest): the version it showed; for an
+// approval, the name typed, the box ticked and the terms it showed, word for word; for a decline, why, if they said.
+export interface Answer {
+  version: number;
+  name?: string;
+  agreed?: boolean;
+  terms?: string;
+  reason?: string;
 }
 
 const quotePath = (token: string): string => `/quote-links/${encodeURIComponent(token)}`;
@@ -177,6 +240,16 @@ export function getQuoteLink(token: string, signal?: AbortSignal): Promise<Opene
 // quoteLinkPDF is the address that saves the quote a link opens as its PDF.
 export function quoteLinkPDF(token: string): string {
   return apiURL(`${quotePath(token)}/pdf?download=1`);
+}
+
+// approveQuoteLink approves the quote a link opens, signed as a says, and answers it as the page then shows it.
+export function approveQuoteLink(token: string, a: Answer): Promise<OpenedQuote> {
+  return call<OpenedQuote>("POST", `${quotePath(token)}/approve`, a);
+}
+
+// declineQuoteLink declines the quote a link opens, with why, if a says, and answers it as the page then shows it.
+export function declineQuoteLink(token: string, a: Answer): Promise<OpenedQuote> {
+  return call<OpenedQuote>("POST", `${quotePath(token)}/decline`, a);
 }
 
 // renewQuoteLink emails a fresh link to the quote to the address a link that has run out was sent to.

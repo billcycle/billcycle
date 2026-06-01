@@ -50,6 +50,15 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     deposit: q.deposit,
     sent_on: q.sent_on,
     sent_as: q.sent_as!,
+    version: 1,
+    one_time_as: q.one_time_as,
+    monthly_as: q.monthly_as,
+    subscription: null,
+    terms: "Approving this quote accepts the work and the prices above.",
+    signer: "Dana Whitlock",
+    billed_in: "USD",
+    decision: null,
+    started: [],
     ...more,
   };
 }
