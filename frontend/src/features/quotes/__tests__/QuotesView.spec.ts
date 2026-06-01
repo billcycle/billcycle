@@ -39,7 +39,9 @@ async function open(at = "/quotes", answers: Answers = {}, me: Staff = viewer): 
     routes: [
       { path: "/quotes", name: "admin-quotes", component: QuotesView },
       { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
     ],
   });
   await router.push(at);
@@ -137,7 +139,12 @@ describe("Quotes", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/quotes?status=pending&limit=50&offset=0"]);
     expect(tabs()[2]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".bc-kpis").exists()).toBe(false);
-    expect(wrapper!.get(".alert-info").text()).toBe("3 quotes waiting: $21,178.95 once and $485.00 a month.");
+    const reminder = "Customers get a reminder a week before a quote runs out, as Settings › Invoices & quotes has it.";
+    expect(wrapper!.get(".alert-info").text()).toBe(
+      `3 quotes waiting: $21,178.95 once and $485.00 a month. ${reminder}`,
+    );
+    expect(wrapper!.get(".alert-info b").text()).toBe("3 quotes waiting: $21,178.95 once and $485.00 a month.");
+    expect(wrapper!.get(".alert-info a").attributes("href")).toBe("/settings/invoicing");
     // Nothing billed monthly is left unsaid, and a quote in another currency is said beside it.
     answer(fetchMock, {
       "GET /admin/quotes": quoteList([harbor], {
@@ -156,7 +163,7 @@ describe("Quotes", () => {
     });
     await router.push("/quotes?status=pending&q=office");
     await flushPromises();
-    expect(wrapper!.get(".alert-info").text()).toBe("2 quotes waiting: €900.00 once.");
+    expect(wrapper!.get(".alert-info b").text()).toBe("2 quotes waiting: €900.00 once.");
     // Another tab has neither.
     await router.push("/quotes?status=draft");
     await flushPromises();

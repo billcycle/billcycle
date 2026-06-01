@@ -60,6 +60,8 @@ const INVOICES = "/admin/invoices?customer=harbor-pine-dental&when=any-time&limi
 const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
 // Their quotes, whenever they are dated, a page at a time, which the Quotes tab lists and counts.
 const QUOTES = "/admin/quotes?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
+// The latest quote waiting on them, for the Overview.
+const WAITING = "/admin/quotes?customer=harbor-pine-dental&status=pending&when=any-time&limit=1";
 // Their payments, whenever they came in, a page at a time; and the latest three, for the Overview.
 const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
@@ -111,6 +113,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
       { path: "/customers/:slug/quotes", name: "admin-customer-quotes", component: CustomerView },
       { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
       { path: "/customers/:slug/subscriptions", name: "admin-customer-subscriptions", component: CustomerView },
       { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
@@ -189,12 +192,28 @@ describe("a customer's page", () => {
     expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["customer:harbor-pine-dental"]');
   });
 
+  it("shows the latest quote waiting on them, under the invoices open, and says why it could not", async () => {
+    await open("/customers/harbor-pine-dental", biller, { [`GET ${WAITING}`]: quoteList([harborQuote]) });
+    const wide = wrapper!.get(".col-xl-8");
+    expect(wide.findAll("h2").map((h) => h.text())).toEqual(["Open invoices", "Waiting on them Pending"]);
+    expect(wide.get('a[href="/quotes/QUO-2026-0090"]').text()).toBe("Open");
+    wrapper!.unmount();
+
+    await open("/customers/harbor-pine-dental", biller, {
+      [`GET ${WAITING}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".col-xl-8 .alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
+  });
+
   it("shows Staff where the customer stands and their details, without asking what happened", async () => {
     await open("/customers/harbor-pine-dental", staff);
     expect(asked(fetchMock)).toEqual([
       `GET ${HARBOR}`,
       `GET ${HARBOR}/account`,
       `GET ${LATEST}`,
+      `GET ${WAITING}`,
       SUBSCRIPTIONS,
       KEPT,
       AUTOPAY,
@@ -518,7 +537,7 @@ describe("a customer's page", () => {
       },
       "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
     });
-    const years = () => asked(fetchMock).filter((a) => a.endsWith("&limit=1"));
+    const years = () => asked(fetchMock).filter((a) => a.startsWith("GET /admin/invoices") && a.endsWith("&limit=1"));
     expect(years()).toEqual([]);
     await router.push("/customers/harbor-pine-dental/invoices");
     await flushPromises();
@@ -622,9 +641,9 @@ describe("a customer's quotes", () => {
     expect(wrapper!.findAll("tbody tr")).toHaveLength(5);
     await router.push("/customers/juniper-ridge-veterinary/quotes");
     await flushPromises();
-    expect(asked(fetchMock).filter((a) => a.startsWith("GET /admin/quotes?customer=juniper"))).toEqual([
-      "GET /admin/quotes?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0",
-    ]);
+    expect(
+      asked(fetchMock).filter((a) => a.startsWith("GET /admin/quotes?customer=juniper") && a.includes("offset=")),
+    ).toEqual(["GET /admin/quotes?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0"]);
   });
 
   it("says when their quotes could not be read", async () => {

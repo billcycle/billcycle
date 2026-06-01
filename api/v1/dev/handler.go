@@ -102,11 +102,12 @@ type autopayResponse struct {
 }
 
 // morningResponse is what the reminders worker's morning pass did: the late
-// fees it added, and how many invoices have been reminded today, by it or a
-// pass before it.
+// fees it added, how many invoices have been reminded today, by it or a pass
+// before it, and how many quotes it reminded customers of.
 type morningResponse struct {
 	Fees     int `json:"fees"`
 	Reminded int `json:"reminded"`
+	Quotes   int `json:"quotes"`
 }
 
 // expiryResponse is what the card reminders found: how many saved cards end

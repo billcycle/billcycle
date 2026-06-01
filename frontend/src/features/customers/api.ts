@@ -18,6 +18,9 @@ export interface Customer {
   email: string;
   // Where invoices go: the email alone, unless others are given.
   send_to: string[];
+  // Where a new quote to them goes, to start with: where their invoices go, with the contact's own address while their
+  // Quotes switch in the portal is on, and without it while it is off.
+  quotes_to: string[];
   phone: string;
   tax_id: string;
   address_line1: string;

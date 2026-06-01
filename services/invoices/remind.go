@@ -130,25 +130,28 @@ func (s *Service) lookForReminders(ctx context.Context, done string) string {
 		s.remindingFailed(ctx, err)
 		return done
 	}
-	s.log.Info("the day's reminders went", "invoices", m.Reminded, "late_fees", m.Fees)
+	s.log.Info("the day's reminders went", "invoices", m.Reminded, "late_fees", m.Fees, "quotes", m.Quotes)
 	if s.runs != nil {
 		s.runs.Counted(ctx, jobs.Reminders, m.Reminded)
 	}
 	return today
 }
 
-// Morning is what a morning's pass did: the late fees it added, and the
-// invoices it reminded, by this pass or one before it that day.
+// Morning is what a morning's pass did: the late fees it added, the invoices
+// it reminded, by this pass or one before it that day, and the quotes it
+// reminded customers of.
 type Morning struct {
 	Fees     int
 	Reminded int
+	Quotes   int
 }
 
 // MorningPass is the day's pass of the reminders worker: it adds the late fees
 // due (AddLateFees), then sends the reminders due (RemindDue), which say what
-// is owed with them. Each is safe to repeat the same day. Trouble with the
-// fees leaves the reminders to go, and is returned once they have, so that
-// the next look tries what met it again.
+// is owed with them, then the reminders of quotes in their last week, when
+// it was given them (MorningWith). Each is safe to repeat the same day.
+// Trouble with the fees or the quotes leaves the rest to go, and is returned
+// once they have, so that the next look tries what met it again.
 func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
 	var m Morning
 	var trouble error
@@ -159,6 +162,13 @@ func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
 	var err error
 	if m.Reminded, err = s.RemindDue(ctx); err != nil {
 		return m, err
+	}
+	if s.quotes != nil {
+		n, err := s.quotes.RemindDue(ctx)
+		m.Quotes = n
+		if err != nil {
+			trouble = err
+		}
 	}
 	return m, trouble
 }

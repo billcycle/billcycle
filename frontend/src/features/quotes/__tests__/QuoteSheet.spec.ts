@@ -165,4 +165,40 @@ describe("a quote as the customer reads it", () => {
     expect(texts(bare, ".bc-sheet-from p")).toEqual(["Fjord Works"]);
     expect(texts(bare, ".bc-sheet-party")[0]).toBe("Harbor & Pine Dental\nPortland, ME");
   });
+
+  it("says when a quote that ran out was valid until, and where to ask for a new one, before whom to ask", () => {
+    const w = sheet({ status: "expired", valid_until: "2026-12-03" });
+    expect(texts(w, ".bc-sheet-notes > div")).toEqual([
+      "ExpiredOn December 3, 2026. Ask at billing@fjordworks.example for a new quote.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
+    const nowhere = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, status: "expired", valid_until: "2026-12-03" },
+        business: { ...choices.business, email: "", phone: "" },
+        customer: harbor,
+        showRates: false,
+      },
+    });
+    expect(texts(nowhere, ".bc-sheet-notes > div")).toEqual(["ExpiredOn December 3, 2026."]);
+  });
+
+  it("is stamped with where it stands once sent, in the kit's colour where it has one, unless the page says not", () => {
+    const stamps = (more: Partial<SheetQuote>, unstamped = false) =>
+      mount(QuoteSheet, {
+        props: {
+          quote: { ...quote, ...more },
+          business: choices.business,
+          customer: harbor,
+          showRates: false,
+          unstamped,
+        },
+      })
+        .findAll(".bc-sheet-parties .bc-stamp")
+        .map((e) => [e.text(), e.attributes("data-status")]);
+    expect(stamps({})).toEqual([]);
+    expect(stamps({ status: "pending" })).toEqual([["Pending", "pending"]]);
+    expect(stamps({ status: "expired" })).toEqual([["Expired", undefined]]);
+    expect(stamps({ status: "pending" }, true)).toEqual([]);
+  });
 });

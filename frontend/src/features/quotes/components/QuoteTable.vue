@@ -8,7 +8,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, daysApart, fromToday } from "@/utils/dates";
+import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
 
 // A list of quotes, as the drawing's: each one's number, with what it is for under it; who it is for; the days it was
 // sent and is valid until; what it comes to once, with tax, and what it bills every month, before tax; and where it
@@ -19,11 +19,12 @@ import { calendarDay, daysApart, fromToday } from "@/utils/dates";
 //
 // A draft has not been sent, so its day sent is a dash, as is the monthly amount of a quote that bills nothing monthly.
 // One waiting on its customer says under its last day how soon it runs out: in days, in the warning colour, in its last
-// three weeks, and otherwise as a calendar would. Each is badged with where it stands, in the brand kit's colour for
-// pending, approved and declined, and the muted frame for a draft and one run out.
+// three weeks, and otherwise as a calendar would; and under its status whether the customer has viewed it since it was
+// last sent, which a phone says after the customer instead. Each is badged with where it stands, in the brand kit's
+// colour for pending, approved and declined, and the muted frame for a draft and one run out.
 //
-// A draft's row opens it in the editor, for a role that may write quotes; the number is the link to it, for the
-// keyboard. A quote sent opens its own page once that page is built.
+// A draft's row opens it in the editor, for a role that may write quotes, and a quote sent opens its own page; the
+// number is the link to it, for the keyboard.
 const props = withDefaults(defineProps<{ quotes: Listed[]; empty: string; withCustomer?: boolean; today?: string }>(), {
   withCustomer: true,
   today: "",
@@ -34,9 +35,10 @@ const router = useRouter();
 const session = useAdminSessionStore();
 
 function opening(q: Listed): RouteLocationRaw | null {
-  return q.status === "draft" && session.can("documents.write")
-    ? { name: "admin-quote-edit", params: { number: q.number } }
-    : null;
+  if (q.status !== "draft") {
+    return { name: "admin-quote", params: { number: q.number } };
+  }
+  return session.can("documents.write") ? { name: "admin-quote-edit", params: { number: q.number } } : null;
 }
 // A click anywhere on a row opens it, but a click on the link in it is the link's.
 function open(q: Listed, event: MouseEvent): void {
@@ -51,6 +53,8 @@ function open(q: Listed, event: MouseEvent): void {
 const left = (q: Listed): number | null =>
   q.status === "pending" && props.today ? daysApart(props.today, q.valid_until) : null;
 const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { numeric: "auto" }).format(n, "day");
+// The day the customer viewed one, where the browser is: "Dec 1".
+const viewedOn = (q: Listed): string => (q.viewed_at ? calendarDay(localDay(q.viewed_at)) : "");
 </script>
 
 <template>
@@ -83,7 +87,13 @@ const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { 
             <span v-if="!withCustomer" class="bc-cell-sub">{{ q.title }}</span>
             <span v-else class="bc-cell-sub"
               ><span class="d-none d-md-inline">{{ q.title }}</span
-              ><span class="d-md-none">{{ q.customer.name }}</span></span
+              ><span class="d-md-none">{{
+                q.status !== "pending"
+                  ? q.customer.name
+                  : q.viewed_at
+                    ? t("quotes.phoneViewed", { customer: q.customer.name, date: viewedOn(q) })
+                    : t("quotes.phoneNotViewed", { customer: q.customer.name })
+              }}</span></span
             >
           </td>
           <td v-if="withCustomer" class="d-none d-md-table-cell">
@@ -93,8 +103,8 @@ const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { 
             </span>
           </td>
           <td class="d-none d-md-table-cell">
-            <span v-if="q.status === 'draft'" class="text-body-secondary">{{ t("quotes.nothing") }}</span>
-            <span v-else class="bc-num">{{ calendarDay(q.issued_on) }}</span>
+            <span v-if="!q.sent_on" class="text-body-secondary">{{ t("quotes.nothing") }}</span>
+            <span v-else class="bc-num">{{ calendarDay(q.sent_on) }}</span>
           </td>
           <td class="d-none" :class="withCustomer ? 'd-lg-table-cell' : 'd-md-table-cell'">
             <span class="bc-num">{{ calendarDay(q.valid_until) }}</span>
@@ -110,6 +120,9 @@ const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { 
           </td>
           <td>
             <StatusBadge :status="words.stamp(q.status)">{{ words.status(q.status) }}</StatusBadge>
+            <span v-if="q.status === 'pending'" class="bc-cell-sub text-nowrap d-none d-md-block">{{
+              q.viewed_at ? t("quotes.viewedOn", { date: viewedOn(q) }) : t("quotes.notViewed")
+            }}</span>
           </td>
         </tr>
         <tr v-if="quotes.length === 0">

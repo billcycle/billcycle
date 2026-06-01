@@ -158,6 +158,12 @@ type Customer struct {
 	// one day for everyone in Settings › Autopay, and is theirs again when
 	// the fix is undone.
 	AutopayChargeOn string `gorm:"column:autopay_charge_on;size:8;not null;default:'issued'"`
+	// QuotesOff leaves the contact's own address out of where a new quote
+	// goes, as they chose on the portal's Emails: its Quotes switch, which is
+	// theirs, as Invoices is, and says what is turned off for the reason
+	// RemindersOff does. The addresses their invoices go to are not theirs
+	// alone, so the switch leaves those as they are (QuotesTo).
+	QuotesOff bool `gorm:"column:quotes_off;not null;default:false"`
 }
 
 // The states a customer's autopay is in (Customer.Autopay). Paused is on, but
@@ -261,6 +267,28 @@ func (c *Customer) NameAt(address string) string {
 		return c.Contact
 	}
 	return ""
+}
+
+// QuotesTo is where a new quote to the customer goes, to start with: where
+// their invoices go, with the contact's own address among them while their
+// Quotes switch is on, and left out while it is off, wherever their invoices
+// go (QuotesOff).
+func (c *Customer) QuotesTo() []string {
+	out := make([]string, 0, len(c.SendTo)+1)
+	mine := false
+	for _, a := range c.SendTo {
+		if strings.EqualFold(a, c.Email) {
+			mine = true
+			if c.QuotesOff {
+				continue
+			}
+		}
+		out = append(out, a)
+	}
+	if !mine && !c.QuotesOff && c.Email != "" {
+		out = append([]string{c.Email}, out...)
+	}
+	return out
 }
 
 // CustomerNote is something one member of staff wrote down about a

@@ -25,15 +25,19 @@ import {
   createQuote,
   deleteQuote,
   getChoices,
+  getOutgoing,
   getQuote,
   quotePDF,
   saveQuote,
+  sendQuote,
   workOut,
   type Quote,
+  type QuoteEmail,
   type QuoteForm,
   type QuoteLine,
   type Worked,
 } from "@/features/quotes/api";
+import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetQuote } from "@/features/quotes/sheet";
@@ -48,7 +52,7 @@ import { money } from "@/utils/money";
 // A quote takes its number when it is first saved, in that save's year, so a new one's head says the number it will
 // take, and the field shows it, read-only, as it does a draft's own.
 //
-// Customer and dates: choosing a customer fills Send to with where their invoices go, and their address sets the tax;
+// Customer and dates: choosing a customer fills Send to with where their quotes go, and their address sets the tax;
 // a new quote is dated today and valid for as many days as Settings › Invoices & quotes says, Valid until following the
 // quote date until it is typed; Prepared by is whoever writes it, or anybody who writes quotes, and is for staff alone.
 // A new quote can start from a customer (?customer=) or from another quote (?from=), as Copy into a new quote makes it:
@@ -58,7 +62,12 @@ import { money } from "@/utils/money";
 // every month, before tax, which each invoice its subscription makes is taxed on. Until a customer is chosen there is
 // no tax to come between the subtotal and the total, so the subtotal waits for one, as the drawing's new quote has it. Preview is the quote as the customer
 // will read it, beside what sending it will say: where it goes, its language and currency, what it comes to, and the
-// last day it can be approved. Sending, and what approving sets going, join as they are built.
+// last day it can be approved. What approving sets going joins as it is built.
+//
+// Send opens the send window, for the roles that send quotes, and sends the quote as the editor has it, keeping it as it
+// goes; a new quote is saved first, to take its number. A quote waiting on its customer opens here too, from its page's
+// Edit and resend: it is changed only as it is sent again, so the editor offers Send alone, and it stays with its
+// customer. Any other quote sent has its page instead, which its address here opens.
 //
 // Save draft keeps it as it is. More, on a draft, opens its PDF, starts a new quote from it, and deletes it, which
 // leaves its number unused. A refusal is said under the field it names until what is in the field changes, as in the
@@ -87,6 +96,7 @@ const ids = {
 
 const number = computed(() => (route.name === "admin-quote-edit" ? String(route.params.number) : ""));
 const editing = computed(() => number.value !== "");
+const canSend = computed(() => session.can("quotes.send"));
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
 // d-none, as the box its cards are laid out in is shown with d-grid, which is !important.
 const previewing = computed(() => route.query.view === "preview");
@@ -218,7 +228,8 @@ async function readCustomer(slug: string): Promise<Customer | null> {
   }
 }
 
-// choose is a customer chosen: the quote goes where their invoices go.
+// choose is a customer chosen: the quote goes where their invoices go, with their contact while the contact takes
+// quotes by email, as the portal's Quotes switch says.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -229,7 +240,7 @@ async function choose(slug: string): Promise<void> {
   }
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.sendTo = [...c.send_to];
+    form.sendTo = [...c.quotes_to];
   }
 }
 
@@ -452,24 +463,28 @@ const busy = ref(false);
 // save keeps the quote as it is. A number that cannot be read is said under it already, and the save waits until it
 // is changed. The quote as kept is put back in the form when nothing was typed while it was being kept, before a new
 // one's address becomes the draft's, so that the form stays as it is while the address changes.
-async function save(): Promise<void> {
-  const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
-  if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
-    return;
+// formOut is the editor as a quote takes it, every field.
+const formOut = (): QuoteForm => ({
+  customer: form.customer,
+  send_to: form.sendTo,
+  title: form.title,
+  issued_on: form.issuedOn,
+  valid_until: validShown.value,
+  note: form.note,
+  prepared_by: form.preparedBy,
+  lines: rows.value.map(lineOf),
+});
+// unread is whether a number on a line cannot be read, which is said under it already.
+const unread = (): boolean => rows.value.some((r) => readRow(r, currency.value, locale.value).unread.length > 0);
+
+async function save(): Promise<boolean> {
+  if (busy.value || !ready.value || unread()) {
+    return false;
   }
   busy.value = true;
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
-  const out: QuoteForm = {
-    customer: form.customer,
-    send_to: form.sendTo,
-    title: form.title,
-    issued_on: form.issuedOn,
-    valid_until: validShown.value,
-    note: form.note,
-    prepared_by: form.preparedBy,
-    lines: rows.value.map(lineOf),
-  };
+  const out = formOut();
   const asSent = JSON.stringify([form, rows.value]);
   try {
     const q = editing.value ? await saveQuote(number.value, out) : await createQuote(out);
@@ -488,11 +503,32 @@ async function save(): Promise<void> {
         query: previewing.value ? { view: "preview" } : {},
       });
     }
+    return true;
   } catch (e) {
     saveRefusal.value = refusalOf(e, keys);
+    return false;
   } finally {
     busy.value = false;
   }
+}
+
+// ---- sending
+// The window opens on the email the template writes for the quote as the editor has it: what it is for, and where it
+// goes. Once sent, the quote's page takes the editor's place.
+const sending = ref(false);
+async function startSending(): Promise<void> {
+  if (busy.value || !ready.value || unread() || (!editing.value && !(await save()))) {
+    return;
+  }
+  sending.value = true;
+}
+async function outgoing(): Promise<QuoteEmail> {
+  const e = await getOutgoing(number.value, form.title);
+  return form.sendTo.length > 0 ? { ...e, to: [...form.sendTo] } : e;
+}
+function sent(q: Quote): void {
+  toasts.success(t("quotes.sending.sent", { number: q.number, to: q.send_to.join(", ") }));
+  void router.push({ name: "admin-quote", params: { number: q.number } });
 }
 
 // ---- deleting
@@ -603,10 +639,15 @@ watch(
     }
     try {
       const q = await getQuote(now);
-      if (number.value === now) {
-        recent.note(`quote:${q.number}`);
-        fill(q);
+      if (number.value !== now) {
+        return;
       }
+      if (q.status !== "draft" && q.status !== "pending") {
+        await router.replace({ name: "admin-quote", params: { number: q.number } });
+        return;
+      }
+      recent.note(`quote:${q.number}`);
+      fill(q);
     } catch (e) {
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);
@@ -657,8 +698,23 @@ watch(
       }}</template>
     </template>
     <template #actions>
-      <button type="button" class="btn btn-outline-secondary" :disabled="!ready || busy" @click="save()">
+      <button
+        v-if="kept?.status !== 'pending'"
+        type="button"
+        class="btn btn-outline-secondary"
+        :disabled="!ready || busy"
+        @click="save()"
+      >
         {{ t("quotes.saveDraft") }}
+      </button>
+      <button
+        v-if="canSend"
+        type="button"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+        :disabled="!ready || busy"
+        @click="startSending()"
+      >
+        <i class="bi bi-send" aria-hidden="true"></i>{{ t("quotes.send") }}
       </button>
       <div v-if="editing" class="dropdown">
         <button
@@ -747,6 +803,7 @@ watch(
                   :value="form.customer"
                   class="form-select"
                   :class="{ 'is-invalid': fieldError('customer') || customerError }"
+                  :disabled="kept?.status === 'pending'"
                   required
                   @change="choose(($event.target as HTMLSelectElement).value)"
                 >
@@ -958,6 +1015,14 @@ watch(
     </div>
   </template>
 
+  <QuoteSendModal
+    v-if="canSend && editing"
+    v-model:open="sending"
+    :number="number"
+    :load="outgoing"
+    :send="(email) => sendQuote(number, { ...email, quote: formOut() })"
+    @sent="sent"
+  />
   <BaseModal
     v-model:open="confirming"
     :title="t('quotes.deleteTitle', { number })"

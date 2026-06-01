@@ -180,3 +180,41 @@ func TestQuoteFallsBack(t *testing.T) {
 		t.Errorf("the quote says %q", got)
 	}
 }
+
+// A quote sent is stamped with where it stands, when Settings stamps
+// documents; one that ran out says so in its notes, with where to ask for a
+// new one when the business has an address.
+func TestQuoteStamped(t *testing.T) {
+	tests := []struct {
+		name     string
+		standing string
+		email    string
+		opt      Options
+		stamps   int
+		want     []string
+	}{
+		{"waiting", models.QuotePending, "billing@fjord.example", stamped, 1, nil},
+		{"unstamped", models.QuotePending, "billing@fjord.example", Options{}, 0, nil},
+		{"run out", models.QuoteExpired, "billing@fjord.example", stamped, 1,
+			[]string{"Expired", "On December 30, 2026. Ask at billing@fjord.example", "for a new quote."}},
+		{"run out, with nowhere to ask", models.QuoteExpired, "", stamped, 1,
+			[]string{"Expired", "On December 30, 2026."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := quote()
+			q.Quote.Status, q.Standing, q.Business.Email = models.QuotePending, tt.standing, tt.email
+			pages := quotePages(t, q, tt.opt)
+			if n := len(pages[0].stamps); n != tt.stamps {
+				t.Errorf("%d stamps, want %d", n, tt.stamps)
+			}
+			got := saidOn(pages)
+			if tt.want != nil && !follows(got, tt.want...) {
+				t.Errorf("the quote does not say %q in\n%q", tt.want, got)
+			}
+			if tt.want == nil && slices.Contains(got, "Expired") {
+				t.Errorf("a quote waiting says it ran out: %q", got)
+			}
+		})
+	}
+}

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { inbox, newEmail } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Quotes through the real server: one written on New quote with a line billed once and one billed every month, which
 // takes its number as it is first saved; found on the list and opened from there; copied into a new quote, which takes
-// the next number; and deleted, which leaves its number unused. Quotes are numbered by a count of their own, from the
-// first, so the test has a server to itself, with its first Admin, on a port no other test running at once has.
+// the next number; and deleted, which leaves its number unused. Then one sent: its link opened by the customer, which
+// staff see as Viewed; read in the portal; and changed and sent again. Quotes are numbered by a count of their own, from
+// the first, so each test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -43,6 +45,15 @@ async function signIn(page: Page): Promise<void> {
 }
 
 const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
+
+// literally is text as a regular expression that matches it alone.
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// addDays is the day n days after day, both as YYYY-MM-DD, counted on the calendar alone.
+function addDays(day: string, n: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
+}
 
 // nextNumber is the number the next quote saved takes.
 async function nextNumber(api: APIRequestContext): Promise<string> {
@@ -142,5 +153,135 @@ test("a quote with lines billed once and every month is numbered as it is saved,
   await expect(page.locator("tbody tr").filter({ hasText: first })).toHaveCount(0);
   expect(await nextNumber(api)).toBe(`QUO-${year}-0003`);
   expect((await api.get(`/api/v1/admin/quotes/${first}`)).status()).toBe(404);
+  await api.dispose();
+});
+
+test("a quote is sent, its link opened, read in the portal, changed and sent again", async ({ page, browser }) => {
+  const api = await staff();
+  const customer = "Harbor & Pine Dental";
+  const contact = "Dana Whitlock";
+  const email = `dana-${test.info().project.name}@quotes.example`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name: customer, contact, email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today, days } = (await (await api.get("/api/v1/admin/quotes/choices")).json()) as {
+    today: string;
+    days: number;
+  };
+  const title = "Second office";
+  const line = { kind: "item", product: "", details: "", quantity: 1000, taxable: false };
+  const made = await api.post("/api/v1/admin/quotes", {
+    data: {
+      customer: slug,
+      send_to: [email],
+      title,
+      issued_on: today,
+      valid_until: addDays(today, days),
+      note: "",
+      prepared_by: 0,
+      lines: [
+        { ...line, description: "Network setup", unit_price: 680_000, discount_percent: 0, discount_amount: 0 },
+        {
+          ...line,
+          description: "Managed IT",
+          unit_price: 39_000,
+          discount_percent: 0,
+          discount_amount: 0,
+          monthly: true,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { number } = (await made.json()) as { number: string };
+
+  // Sent from the editor, to the address it is for, after which it has a page of its own.
+  await signIn(page);
+  await page.goto(at(`/admin/quotes/${number}/edit`));
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const sending = page.getByRole("dialog", { name: `Send ${number}` });
+  await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`Quote: ${title}`);
+  await expect(sending.getByRole("button", { name: "Send quote" })).toBeEnabled();
+  await sending.getByRole("button", { name: "Send quote" }).click();
+  await expect(toast(page, `Sent ${number} to ${email}.`)).toBeVisible();
+  await expect(page).toHaveURL(at(`/admin/quotes/${number}`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${number}Pending`);
+  const stands = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Where it stands" }) });
+  await expect(stands).toContainText(`Sent to ${email} by ${ADMIN.name}; not viewed yet`);
+  const summary = page.locator(".card").filter({ hasText: "One-time total" });
+  await expect(summary.locator(".bc-figure")).toHaveText("$6,800.00");
+  await expect(summary).toContainText("then $390.00 a month");
+  await expect(summary.locator(".bc-code")).toContainText("/q/");
+
+  // The customer's email, with the link that opens the quote.
+  const received = await newEmail(email, 0, server!.log);
+  expect(received.subject).toBe(`Quote: ${title}`);
+  expect(received.text).toContain(`Here is our quote ${number}, for ${title}.`);
+  const link = new RegExp(`${literally(server!.address)}/q/[A-Za-z0-9_-]+`).exec(received.text)?.[0];
+  expect(link, `a link in the email to ${email}:\n${received.text}`).toBeTruthy();
+
+  // Opened by the customer, who has not signed in: the quote as it was sent, which staff then see they viewed.
+  const visitor = await browser.newContext({ locale: "en-US" });
+  const theirs = await visitor.newPage();
+  await theirs.goto(link!);
+  await expect(theirs.getByText("Opened from your email link")).toBeVisible();
+  await expect(theirs).toHaveTitle(new RegExp(`Quote ${number}`));
+  const box = theirs.locator(".card").filter({ hasText: "One-time total" });
+  await expect(box.locator(".bc-figure")).toHaveText("$6,800.00");
+  await expect(box).toContainText("then $390.00 a month");
+  await expect(box).toContainText("This link opens this quote only.");
+  await expect(theirs.getByRole("article", { name: `Quote ${number}` })).toContainText("Network setup");
+  await page.reload();
+  await expect(stands).toContainText(`Viewed by ${contact}`);
+  await expect(stands).not.toContainText("not viewed yet");
+
+  // Read in the portal, signed in with a link emailed to the contact: Quotes counts it and lists it as waiting.
+  const signIns = () => inbox(email, server!.log).filter((m) => m.subject === "Sign-in link");
+  const portal = await request.newContext({ baseURL: server!.address });
+  expect((await portal.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await portal.dispose();
+  await expect.poll(() => signIns().length, { message: `a sign-in link to ${email}`, timeout: 15_000 }).toBe(1);
+  const signInLink = new RegExp(`${literally(server!.address)}/sign-in/link#[A-Za-z0-9_-]+`).exec(
+    signIns()[0]!.text,
+  )?.[0];
+  expect(signInLink, `a sign-in link in:\n${signIns()[0]!.text}`).toBeTruthy();
+  await theirs.goto(signInLink!);
+  await expect(theirs).toHaveURL(at("/"));
+  const quotes = theirs.locator('nav[aria-label="Your account"]').getByRole("link", { name: /^Quotes/ });
+  await expect(quotes.locator(".badge")).toContainText("1");
+  await quotes.click();
+  const waiting = theirs.locator(".card").filter({ has: theirs.getByRole("heading", { name: /^Waiting for you/ }) });
+  await expect(waiting).toContainText(title);
+  await waiting.getByRole("link", { name: `Review ${number}` }).click();
+  await expect(theirs).toHaveURL(at(`/quotes/${number}`));
+  await expect(theirs.getByRole("heading", { level: 1 })).toHaveText(`${number}Pending`);
+  await expect(theirs.locator(".bc-figure-plain")).toHaveText("$6,800.00");
+  await expect(theirs.locator(".bc-row-line")).toContainText("Valid until");
+
+  // Changed and sent again, from Edit and resend, under the same number.
+  await page.getByRole("button", { name: "Edit and resend" }).click();
+  await expect(page).toHaveURL(at(`/admin/quotes/${number}/edit`));
+  const rates = page.getByRole("textbox", { name: "Rate" });
+  await expect(rates).toHaveCount(2);
+  await rates.first().fill("7200");
+  await expect(page.locator(".bc-admin-totals")).toContainText("One-time total$7,200.00");
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const again = page.getByRole("dialog", { name: `Send ${number}` });
+  await expect(again.getByRole("button", { name: "Send quote" })).toBeEnabled();
+  await again.getByRole("button", { name: "Send quote" }).click();
+  await expect(toast(page, `Sent ${number} to ${email}.`).last()).toBeVisible();
+  await expect(page).toHaveURL(at(`/admin/quotes/${number}`));
+  await expect(summary.locator(".bc-figure")).toHaveText("$7,200.00");
+  await expect(stands).toContainText(`Sent again to ${email} by ${ADMIN.name}; not viewed yet`);
+  // Each email carries a link of its own, and the link sent first opens the quote as it was sent last.
+  const resent = await newEmail(email, 2, server!.log);
+  expect(resent.subject).toBe(`Quote: ${title}`);
+  expect(resent.text).toContain("$7,200.00");
+  expect(resent.text).toMatch(new RegExp(`${literally(server!.address)}/q/[A-Za-z0-9_-]+`));
+  await theirs.goto(link!);
+  await expect(theirs.locator(".card").filter({ hasText: "One-time total" }).locator(".bc-figure")).toHaveText(
+    "$7,200.00",
+  );
+  await visitor.close();
   await api.dispose();
 });

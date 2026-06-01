@@ -18,11 +18,13 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the quotes. see may read the list, the count of quotes
 // waiting on customers, the editor's choices, and each quote and its PDF;
 // write may work a quote out as it is typed, save a new one, change a draft
-// and throw one away.
+// and throw one away; send may send one, which is how a quote sent is
+// changed or given a new last day, as the email it is sent with offers, and
+// remind its customer of it.
 //
 // A number always has a digit in it, so it is never one of the words beside
 // it here.
-func RegisterRoutes(see, write *gin.RouterGroup, h *Handler) {
+func RegisterRoutes(see, write, send *gin.RouterGroup, h *Handler) {
 	see.GET("/quotes", h.getQuotes)
 	see.GET("/quotes/choices", h.getChoices)
 	see.GET("/quotes/waiting", h.getWaiting)
@@ -32,4 +34,7 @@ func RegisterRoutes(see, write *gin.RouterGroup, h *Handler) {
 	write.POST("/quotes/work-out", h.postWorkOut)
 	write.PUT("/quotes/:number", h.putQuote)
 	write.DELETE("/quotes/:number", h.deleteQuote)
+	send.GET("/quotes/:number/outgoing", h.getOutgoing)
+	send.POST("/quotes/:number/send", h.postSend)
+	send.POST("/quotes/:number/reminders", h.postReminder)
 }

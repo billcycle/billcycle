@@ -46,8 +46,8 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
-  // A reminder, a scheduled invoice or a subscription's run Coming up lists, opened as it will be sent, on the same page
-  // as an email that went.
+  // A reminder, a scheduled invoice, a subscription's run or a quote's reminder Coming up lists, opened as it will be
+  // sent, on the same page as an email that went.
   {
     path: "/emails/coming-up/reminders/:number/:day",
     name: "admin-email-coming-reminder",
@@ -63,6 +63,12 @@ export const adminRoutes: RouteRecordRaw[] = [
   {
     path: "/emails/coming-up/runs/:id(\\d+)/:day",
     name: "admin-email-coming-run",
+    component: () => import("@/features/emails/EmailMessageView.vue"),
+    meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
+  },
+  {
+    path: "/emails/coming-up/quotes/:number",
+    name: "admin-email-coming-quote",
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
@@ -195,9 +201,10 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "customers.title", name: "admin-customers" }],
         },
       },
-      // Quotes: the list, and the editor, which writes a new one at quotes/new and changes a draft at
-      // quotes/{number}/edit, a quote having its number from its first save. Reading the list is for everybody who sees
-      // the customers; writing, for the roles that write invoices.
+      // Quotes: the list; the editor, which writes a new one at quotes/new and changes a draft, or one waiting on its
+      // customer as it is sent again, at quotes/{number}/edit, a quote having its number from its first save; and a
+      // quote sent, on its own page at quotes/{number}. Reading is for everybody who sees the customers; writing, for
+      // the roles that write invoices.
       {
         path: "quotes",
         name: "admin-quotes",
@@ -211,6 +218,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: {
           title: "quotes.new",
           permission: "documents.write",
+          crumbs: [{ title: "quotes.title", name: "admin-quotes" }],
+        },
+      },
+      {
+        path: "quotes/:number",
+        name: "admin-quote",
+        component: () => import("@/features/quotes/QuoteView.vue"),
+        meta: {
+          title: "quotes.title",
+          permission: "customers.read",
           crumbs: [{ title: "quotes.title", name: "admin-quotes" }],
         },
       },

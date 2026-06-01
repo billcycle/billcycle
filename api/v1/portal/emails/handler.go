@@ -16,9 +16,11 @@
 // their company was sent, each of which opens as it landed.
 //
 // Invoices go to the addresses on Company details, and the contact's own is
-// one of them or not by their switch here. Reminders are the customer's own,
-// the switch staff have on the customer's form. Sign-in links always go, so
-// they have no switch to turn.
+// one of them or not by their switch here. A new quote goes there too, and to
+// the contact's own address while their Quotes switch is on, whatever their
+// Invoices switch says. Reminders are the customer's own, the switch staff
+// have on the customer's form. Sign-in links always go, so they have no
+// switch to turn.
 package emails
 
 import (
@@ -71,12 +73,13 @@ func choice(c *gin.Context) (on, ok bool) {
 
 // emailsResponse is the page: the address the contact gets email at; whether
 // invoices go to it, and whether it is the only address they go to, which
-// keeps them coming; whether the customer is in reminders; and the last
-// sendings to the company, the newest first.
+// keeps them coming; whether new quotes go to it; whether the customer is in
+// reminders; and the last sendings to the company, the newest first.
 type emailsResponse struct {
 	Email     string            `json:"email"`
 	Invoices  bool              `json:"invoices"`
 	Only      bool              `json:"only"`
+	Quotes    bool              `json:"quotes"`
 	Reminders bool              `json:"reminders"`
 	Sent      []sendingResponse `json:"sent"`
 }
@@ -109,6 +112,21 @@ type messageResponse struct {
 	Hidden      bool             `json:"hidden"`
 	HTML        string           `json:"html"`
 	Invoice     *invoiceResponse `json:"invoice"`
+	Quote       *quoteResponse   `json:"quote"`
+}
+
+// quoteResponse is the quote an email carried, by its number, which its page
+// in the portal is at.
+type quoteResponse struct {
+	Number string `json:"number"`
+}
+
+// newQuoteResponse is the quote an email is about, unless it is gone.
+func newQuoteResponse(a mail.About) *quoteResponse {
+	if a.QuoteNumber == "" {
+		return nil
+	}
+	return &quoteResponse{Number: a.QuoteNumber}
 }
 
 // invoiceResponse is the invoice an email carried, by its number, which its
@@ -135,8 +153,9 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 	}
 	mine := slices.ContainsFunc(c.SendTo, func(a string) bool { return strings.EqualFold(a, c.Email) })
 	out := emailsResponse{
-		Email: c.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Reminders: !c.RemindersOff,
-		Sent: make([]sendingResponse, 0, len(sent)),
+		Email: c.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Quotes: !c.QuotesOff,
+		Reminders: !c.RemindersOff,
+		Sent:      make([]sendingResponse, 0, len(sent)),
 	}
 	for _, s := range sent {
 		out.Sent = append(out.Sent, sendingResponse{

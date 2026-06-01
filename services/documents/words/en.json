@@ -136,7 +136,11 @@
     "void": "Void",
     "open": "Open",
     "applied": "Applied",
-    "refunded": "Refunded"
+    "refunded": "Refunded",
+    "pending": "Pending",
+    "approved": "Approved",
+    "declined": "Declined",
+    "expired": "Expired"
   },
   "methods": {
     "check": "Check",
@@ -548,6 +552,9 @@
     "monthly": "Every month",
     "perMonth": "{amount}/mo",
     "total": "One-time total",
-    "thenMonthly": "Then every month"
+    "thenMonthly": "Then every month",
+    "expired": "Expired",
+    "expiredAsk": "On {day}. Ask at {email} for a new quote.",
+    "expiredOn": "On {day}."
   }
 }

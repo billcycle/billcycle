@@ -21,6 +21,7 @@
 package quotes
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -126,8 +127,10 @@ type lineResponse struct {
 // and its taxes as they were worked out when it was saved, and its totals.
 // Status is where it stands, as the tabs name it.
 type quoteResponse struct {
-	Number     string           `json:"number"`
-	Status     string           `json:"status"`
+	Number string `json:"number"`
+	Status string `json:"status"`
+	// Today is the business's day, which Status was worked out on.
+	Today      string           `json:"today"`
 	Customer   customerResponse `json:"customer"`
 	SendTo     []string         `json:"send_to"`
 	Title      string           `json:"title"`
@@ -146,6 +149,50 @@ type quoteResponse struct {
 	CreatedBy    string         `json:"created_by"`
 	CreatedAt    time.Time      `json:"created_at"`
 	UpdatedAt    time.Time      `json:"updated_at"`
+	// Version is how many times it was sent, 0 for a draft. SentAt and SentBy
+	// are when it was last sent and by whom, SentOn that day where the
+	// business is, and SentAs what it said then of who it is from and to,
+	// which it prints from then on; null and empty for a draft. ViewedAt and
+	// ViewedBy are when the customer first opened it since, and who;
+	// RemindedAt when they were last reminded of it since. Each is null
+	// until then.
+	Version    int           `json:"version"`
+	SentAt     *time.Time    `json:"sent_at"`
+	SentBy     string        `json:"sent_by"`
+	SentOn     string        `json:"sent_on"`
+	SentAs     *sheet.SentAs `json:"sent_as"`
+	ViewedAt   *time.Time    `json:"viewed_at"`
+	ViewedBy   string        `json:"viewed_by"`
+	RemindedAt *time.Time    `json:"reminded_at"`
+	// Link is the link staff copy, which opens the quote as its customer
+	// reads it, "" for a draft; Stands is Where it stands, the latest
+	// first. Only its page is sent them.
+	Link   string          `json:"link"`
+	Stands []standResponse `json:"stands"`
+}
+
+// standResponse is a line of Where it stands: what was done with the quote,
+// when, by whom, and what the trail kept of it.
+type standResponse struct {
+	OccurredAt time.Time       `json:"occurred_at"`
+	ActorKind  string          `json:"actor_kind"`
+	ActorName  string          `json:"actor_name"`
+	Action     string          `json:"action"`
+	Details    json.RawMessage `json:"details"`
+}
+
+// newPageResponse is the quote p as its page shows it on today, sent last on
+// sentOn.
+func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
+	out := newQuoteResponse(&p.One, today)
+	out.SentOn, out.Link = sentOn, p.StaffLink
+	for _, a := range p.Stands {
+		out.Stands = append(out.Stands, standResponse{
+			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
+			Details: json.RawMessage(a.Details),
+		})
+	}
+	return out
 }
 
 func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
@@ -170,12 +217,25 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		})
 	}
 	return quoteResponse{
-		Number: q.Number, Status: q.Standing(today), Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name},
-		SendTo: q.SendTo, Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil, Currency: q.Currency,
+		Number: q.Number, Status: q.Standing(today), Today: today,
+		Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name},
+		SendTo:   q.SendTo, Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil, Currency: q.Currency,
 		Note: q.Note, PreparedBy: personResponse{ID: o.Preparer.ID, Name: o.Preparer.Name}, Lines: lines, Taxes: ts,
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
+		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
+		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{},
 	}
+}
+
+// sentAs is what a quote said when it was last sent, a, as the sheet is sent
+// it; nil for a draft, which says nothing yet.
+func sentAs(a *models.SentAs) *sheet.SentAs {
+	if a == nil {
+		return nil
+	}
+	out := sheet.NewSentAs(a)
+	return &out
 }
 
 // listedResponse is a quote as the list shows it. Status is where it stands,
@@ -192,13 +252,18 @@ type listedResponse struct {
 	Currency     string           `json:"currency"`
 	Total        int64            `json:"total"`
 	MonthlyTotal int64            `json:"monthly_total"`
+	// SentOn is the day it was last sent, where the business is, "" for a
+	// draft; ViewedAt when the customer first opened it since, null until
+	// then.
+	SentOn   string     `json:"sent_on"`
+	ViewedAt *time.Time `json:"viewed_at"`
 }
 
-func newListedResponse(q models.Quote, c models.Customer, today string) listedResponse {
+func newListedResponse(q models.Quote, c models.Customer, today, sentOn string) listedResponse {
 	return listedResponse{
 		Number: q.Number, Status: q.Standing(today), Title: q.Title,
 		Customer: customerResponse{Slug: c.Slug, Name: c.Name}, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil,
-		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
+		Currency: q.Currency, Total: q.Total, MonthlyTotal: q.MonthlyTotal, SentOn: sentOn, ViewedAt: q.ViewedAt,
 	}
 }
 
@@ -282,4 +347,43 @@ type choicesResponse struct {
 // says beside Quotes.
 type waitingResponse struct {
 	Count int64 `json:"count"`
+}
+
+// emailRequest is the send window: whom the email goes to, its subject, its
+// message, and whether it carries the quote's PDF, null for as Settings ›
+// Invoices & quotes says. ValidUntil is the new last day Extend and resend
+// gives it, as 2026-12-31, "" to keep its own; Quote is the editor, when a
+// quote waiting on its customer is changed as it is sent again, null to send
+// it as it is kept.
+type emailRequest struct {
+	To         []string      `json:"to"`
+	Subject    string        `json:"subject"`
+	Message    string        `json:"message"`
+	AttachPDF  *bool         `json:"attach_pdf"`
+	ValidUntil string        `json:"valid_until"`
+	Quote      *quoteRequest `json:"quote"`
+}
+
+func (r emailRequest) input() qsvc.SendInput {
+	in := qsvc.SendInput{
+		To: r.To, Subject: r.Subject, Message: r.Message, AttachPDF: r.AttachPDF, ValidUntil: r.ValidUntil,
+	}
+	if r.Quote != nil {
+		q := r.Quote.input()
+		in.Quote = &q
+	}
+	return in
+}
+
+// outgoingResponse is the email a quote would be sent with, as the send
+// window opens it: whom it goes to, its subject and its message as its
+// template writes them, and whether it carries the PDF, as Settings ›
+// Invoices & quotes says. ValidUntil is the last day Extend and resend
+// offers, as 2026-12-31.
+type outgoingResponse struct {
+	To         []string `json:"to"`
+	Subject    string   `json:"subject"`
+	Message    string   `json:"message"`
+	AttachPDF  bool     `json:"attach_pdf"`
+	ValidUntil string   `json:"valid_until"`
 }

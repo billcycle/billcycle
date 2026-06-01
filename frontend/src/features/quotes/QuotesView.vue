@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery, type RouteLocationRaw } from "vue-router";
 
 import BasePager from "@/components/BasePager.vue";
@@ -278,9 +278,14 @@ const matched = computed(() => {
       role="status"
     >
       <i class="bi bi-hourglass-split flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">
-        <b>{{ waitingNotice }}</b>
-      </div>
+      <I18nT keypath="quotes.waitingReminder" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #waiting
+          ><b>{{ waitingNotice }}</b></template
+        >
+        <template #link>
+          <RouterLink :to="{ name: 'admin-settings-invoicing' }">{{ t("quotes.waitingReminderLink") }}</RouterLink>
+        </template>
+      </I18nT>
     </div>
     <div class="bc-filters mb-3">
       <div class="bc-find">

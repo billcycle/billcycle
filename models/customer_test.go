@@ -14,6 +14,7 @@
 package models
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -62,6 +63,37 @@ func TestNameAt(t *testing.T) {
 		t.Run(tt.address, func(t *testing.T) {
 			if got := c.NameAt(tt.address); got != tt.want {
 				t.Errorf("NameAt(%q) = %q, want %q", tt.address, got, tt.want)
+			}
+		})
+	}
+}
+
+// A new quote goes where the customer's invoices go, with the contact's own
+// address first when the invoices do not go to it; the contact's Quotes
+// switch leaves their own address out, wherever it is.
+func TestQuotesTo(t *testing.T) {
+	tests := []struct {
+		name   string
+		sendTo []string
+		off    bool
+		email  string
+		want   string
+	}{
+		{"with the invoices", []string{"office@hp.example", "Dana@HP.example"}, false, "dana@hp.example",
+			"[office@hp.example Dana@HP.example]"},
+		{"and the contact", []string{"office@hp.example"}, false, "dana@hp.example",
+			"[dana@hp.example office@hp.example]"},
+		{"without the contact", []string{"office@hp.example", "Dana@HP.example"}, true, "dana@hp.example",
+			"[office@hp.example]"},
+		{"without the contact, who has none", []string{"office@hp.example"}, true, "dana@hp.example",
+			"[office@hp.example]"},
+		{"with no address of their own", []string{"office@hp.example"}, false, "", "[office@hp.example]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Customer{SendTo: tt.sendTo, QuotesOff: tt.off, Email: tt.email}
+			if got := fmt.Sprint(c.QuotesTo()); got != tt.want {
+				t.Errorf("QuotesTo() = %s, want %s", got, tt.want)
 			}
 		})
 	}

@@ -16,7 +16,13 @@ import { modes } from "@/stores/theme";
 // type and not here (Every).
 const devices = ["computer", "phone", "tablet"] as const satisfies readonly Device[];
 const taxBys = ["location", "one_rate"] as const satisfies readonly TaxBy[];
-const comingKinds = ["invoice", "reminder", "overdue", "runs"] as const satisfies readonly ComingUp["kind"][];
+const comingKinds = [
+  "invoice",
+  "reminder",
+  "overdue",
+  "runs",
+  "quote_reminder",
+] as const satisfies readonly ComingUp["kind"][];
 const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
 const permissions = [
   "customers.read",

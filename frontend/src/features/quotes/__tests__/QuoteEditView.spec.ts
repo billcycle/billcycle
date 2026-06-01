@@ -48,6 +48,7 @@ const kestrel: Customer = {
   contact: "",
   email: "billing@kestrel.example",
   send_to: [],
+  quotes_to: ["billing@kestrel.example"],
   city: "Burlington",
   region: "VT",
   currency: "ZZZ",
@@ -120,6 +121,17 @@ const kept: Quote = {
   created_by: "Sam Ortiz",
   created_at: "2026-12-05T14:00:00Z",
   updated_at: "2026-12-05T14:00:00Z",
+  today: "2026-12-05",
+  version: 0,
+  sent_at: null,
+  sent_by: "",
+  sent_on: "",
+  sent_as: null,
+  viewed_at: null,
+  viewed_by: "",
+  reminded_at: null,
+  link: "",
+  stands: [],
 };
 
 const WORK = "POST /admin/quotes/work-out";
@@ -182,6 +194,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/quotes", name: "admin-quotes", component: Blank },
       { path: "/quotes/new", name: "admin-quote-new", component: QuoteEditView },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: QuoteEditView },
+      { path: "/quotes/:number", name: "admin-quote", component: { template: "<p>quote page</p>" } },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -320,11 +333,14 @@ describe("a new quote", () => {
     expect(options("Prepared by")).toEqual(["Sam Ortiz", "Riley Chen"]);
   });
 
-  it("goes where the chosen customer's invoices go, and lets go of them when none is chosen", async () => {
-    await open("/quotes/new");
+  it("goes where the chosen customer's quotes go, and lets go of them when none is chosen", async () => {
+    await open("/quotes/new", {
+      // Dana, their contact, turned quotes off in the portal.
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, quotes_to: ["billing@harborpine.example"] },
+    });
     await field("Customer").setValue("harbor-pine-dental");
     await settle(300);
-    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(chips()).toEqual(["billing@harborpine.example"]);
     expect(field("Send to").attributes("placeholder")).toBe("Add a recipient");
     expect(sent(fetchMock, WORK)).toMatchObject({ customer: "harbor-pine-dental" });
     await field("Customer").setValue("");
@@ -987,5 +1003,125 @@ describe("a draft quote", () => {
     expect(works()).toHaveLength(before);
     const last = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)!;
     expect(last[1]!.signal!.aborted).toBe(true);
+  });
+});
+
+describe("sending from the editor", () => {
+  // Billing, who sends quotes too.
+  const sender: Staff = { ...biller, permissions: [...biller.permissions, "quotes.send"] };
+  const email = {
+    to: ["billing@harborpine.example"],
+    subject: "Quote: Second office",
+    message: "Hi Dana,\n\nHere is the quote.",
+    attach_pdf: true,
+    valid_until: "2027-01-07",
+  };
+  const OUTGOING = `GET ${QUOTE}/outgoing`;
+  const SEND = `POST ${QUOTE}/send`;
+  const sendButton = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => b.text() === "Send")!;
+  const headButtons = () =>
+    wrapper!
+      .findAll(".bc-head .bc-acts > button, .bc-head .bc-acts > .dropdown > button")
+      .map((b) => b.text() || b.attributes("aria-label"));
+
+  it("sends a draft as the editor has it, to where it says, and opens the quote's page", async () => {
+    const router = await open(
+      "/quotes/QUO-2026-0093/edit",
+      { [OUTGOING]: email, [SEND]: { ...kept, status: "pending" } },
+      sender,
+    );
+    expect(headButtons()).toEqual(["Save draft", "Send", "More"]);
+    expect(sendButton().classes()).toContain("btn-primary");
+    await field("Title").setValue("Second office, phones");
+    const shown = once("shown.bs.modal");
+    await sendButton().trigger("click");
+    await shown;
+    expect(asked(fetchMock)).toContain(`${OUTGOING}?title=Second+office%2C+phones`);
+    expect(win().get(".modal-title").text()).toBe("Send QUO-2026-0093");
+    // The editor's Send to, not what the template found.
+    expect(
+      win()
+        .findAll(".bc-admin-to .badge .text-truncate")
+        .map((c) => c.text()),
+    ).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await settle();
+    await hidden;
+    await settle();
+    const body = sent(fetchMock, SEND) as { to: string[]; quote: { title: string; lines: unknown[] } };
+    expect(body.to).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(body.quote.title).toBe("Second office, phones");
+    expect(body.quote.lines).toHaveLength(4);
+    expect(toasts()).toEqual(["Sent QUO-2026-0093 to billing@harborpine.example, dana@harborpine.example."]);
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
+  });
+
+  it("keeps the template's addresses when the editor has none", async () => {
+    await open("/quotes/QUO-2026-0093/edit", { [`GET ${QUOTE}`]: { ...kept, send_to: [] }, [OUTGOING]: email }, sender);
+    const shown = once("shown.bs.modal");
+    await sendButton().trigger("click");
+    await shown;
+    expect(
+      win()
+        .findAll(".bc-admin-to .badge .text-truncate")
+        .map((c) => c.text()),
+    ).toEqual(["billing@harborpine.example"]);
+  });
+
+  it("saves a new quote first, to number it, then opens the window", async () => {
+    const router = await open("/quotes/new?customer=harbor-pine-dental", { [OUTGOING]: email }, sender);
+    expect(headButtons()).toEqual(["Save draft", "Send"]);
+    await typeLine(0, "Network setup", "500");
+    await sendButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).toContain("POST /admin/quotes");
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
+    // The window is made once the quote has its number, after the window that deletes a draft.
+    const sending = [...document.body.querySelectorAll(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === "Send QUO-2026-0093",
+    )!;
+    if (!sending.classList.contains("show")) {
+      await new Promise<void>((resolve) => sending.addEventListener("shown.bs.modal", () => resolve(), { once: true }));
+    }
+    await settle();
+    // What was kept is in the editor by then, and the email names what it is for.
+    expect(asked(fetchMock)).toContain(`${OUTGOING}?title=Second+office`);
+  });
+
+  it("opens no window while a number cannot be read, or a new quote's save is refused", async () => {
+    await open(
+      "/quotes/new?customer=harbor-pine-dental",
+      { "POST /admin/quotes": refused("Choose who the quote is for.", "customer") },
+      sender,
+    );
+    await typeLine(0, "Cabling", "lots");
+    await sendButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).not.toContain("POST /admin/quotes");
+    await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("125");
+    await sendButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).toContain("POST /admin/quotes");
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    expect(feedback("Customer").text()).toBe("Choose who the quote is for.");
+  });
+
+  it("changes a quote waiting on its customer only as it is sent again, for the same customer", async () => {
+    await open(
+      "/quotes/QUO-2026-0093/edit",
+      { [`GET ${QUOTE}`]: { ...kept, status: "pending", version: 1 }, [OUTGOING]: email },
+      sender,
+    );
+    expect(headButtons()).toEqual(["Send", "More"]);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Pending");
+    expect((field("Customer").element as HTMLSelectElement).disabled).toBe(true);
+    expect(wrapper!.findAll(".dropdown-menu li").map((l) => l.text())).toEqual(["PDF", "Copy into a new quote"]);
+  });
+
+  it("opens the page of a quote answered or run out instead", async () => {
+    const router = await open("/quotes/QUO-2026-0093/edit", { [`GET ${QUOTE}`]: { ...kept, status: "expired" } });
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
+    expect(wrapper!.text()).toBe("quote page");
   });
 });

@@ -63,6 +63,7 @@ const onlyOffice: PortalEmails = {
   email: "office@harborpine.example",
   invoices: true,
   only: true,
+  quotes: true,
   reminders: true,
   sent: [signIn, invoice],
 };
@@ -118,11 +119,13 @@ describe("Emails", () => {
         true,
         false,
       ],
+      ["Quotes", "Each new quote, with a link to review it.", true, true],
       ["Reminders", "A few days before an invoice is due, and when it is overdue.", true, true],
       ["Sign-in links", "When you ask for one. Always sent.", true, false],
     ]);
     expect(w.findAll("input[role=switch]").map((i) => i.attributes("aria-label"))).toEqual([
       "Invoices",
+      "Quotes",
       "Reminders",
       "Sign-in links",
     ]);
@@ -189,6 +192,22 @@ describe("Emails", () => {
     expect(box(w, "reminders").element.checked).toBe(true);
   });
 
+  it("stops new quotes coming to Dana, and starts them again", async () => {
+    const { w } = await open(onlyOffice, {
+      "PUT /portal/emails/quotes": { ...onlyOffice, quotes: false },
+    });
+    await box(w, "quotes").setValue(false);
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/emails/quotes")).toEqual({ on: false });
+    expect(box(w, "quotes").element.checked).toBe(false);
+
+    answer(fetchMock, { "PUT /portal/emails/quotes": onlyOffice });
+    await box(w, "quotes").setValue(true);
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/emails/quotes")).toEqual({ on: true });
+    expect(box(w, "quotes").element.checked).toBe(true);
+  });
+
   it("stops invoices coming to Dana once another address gets them, and starts them again", async () => {
     const { w } = await open(withOthers, {
       "PUT /portal/emails/invoices": { ...withOthers, invoices: false },
@@ -210,10 +229,12 @@ describe("Emails", () => {
       true,
       true,
       true,
+      true,
     ]);
     finish(json({ ...withOthers, reminders: false }));
     await flushPromises();
     expect(w.findAll<HTMLInputElement>("input[role=switch]").map((i) => i.element.disabled)).toEqual([
+      false,
       false,
       false,
       true,
@@ -243,7 +264,7 @@ describe("Emails", () => {
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
-    expect(kinds(w)).toHaveLength(3);
+    expect(kinds(w)).toHaveLength(4);
   });
 
   it("keeps the switches off for staff viewing the portal as the contact sees it, and the emails to open", async () => {

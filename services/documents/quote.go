@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A quote is work offered to a customer, as the drawing's doc-quote prints
@@ -29,9 +30,11 @@ import (
 // billed every month after; its note; and whom to ask.
 
 // Quote is a quote as its PDF prints it: who it is from and for, as they are
-// today, in the customer's language; the quote, in its currency, with its
-// lines and the taxes on those billed once; and whether the sheet prints
-// each line's rate of tax (Settings › Taxes).
+// today for a draft and as they were when it was last sent for any other, in
+// the customer's language; the quote, in its currency, with its lines and the
+// taxes on those billed once; whether the sheet prints each line's rate of
+// tax (Settings › Taxes); and where it stands today (models.Quote.Standing),
+// which a quote sent is stamped with, and which says when one ran out.
 type Quote struct {
 	Business  models.SentBusiness
 	Customer  models.SentCustomer
@@ -40,6 +43,7 @@ type Quote struct {
 	Lines     []models.QuoteLine
 	Taxes     []models.QuoteTax
 	ShowRates bool
+	Standing  string
 }
 
 // Quote draws q as a PDF, in the customer's language (English when there is
@@ -99,6 +103,9 @@ func (s *quoteSheet) paginate(pp paper) []page {
 		after = append(after, s.message(n))
 	}
 	var notes []note
+	if s.q.Standing == models.QuoteExpired {
+		notes = append(notes, s.expired())
+	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)
 	}
@@ -116,8 +123,22 @@ func (s *quoteSheet) facts() [][2]string {
 	}
 }
 
+// expired is the note a quote that ran out unanswered carries: the day it
+// was last valid, and where to ask for a new one, when the business has an
+// address to ask at.
+func (s *quoteSheet) expired() note {
+	on := utils.FullDay(s.q.Quote.ValidUntil)
+	if e := s.business.Email; e != "" {
+		return note{s.w.t("quote.expired"), s.w.t("quote.expiredAsk", "day", on, "email", e)}
+	}
+	return note{s.w.t("quote.expired"), s.w.t("quote.expiredOn", "day", on)}
+}
+
 // parties are who the quote is prepared for, as the drawing names them
-// (their name, their contact, their town, their email), and what it is for.
+// (their name, their contact, their town, their email), and what it is for,
+// with the stamp of where a quote sent stands at the right when Settings
+// stamps documents. A draft has none: it stands nowhere with the customer
+// yet.
 func (s *quoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.q.Customer
@@ -130,6 +151,11 @@ func (s *quoteSheet) parties() block {
 		pa := line(t, body)
 		pa.white = preLine
 		boxes = append(boxes, s.labelled(s.w.t("sheet.for"), column{pa}))
+	}
+	if st := s.q.Standing; st != "" && st != models.QuoteDraft {
+		if m, ok := s.stamp(st); ok {
+			boxes = append(boxes, stampBox(m))
+		}
 	}
 	return s.partyRow(boxes)
 }

@@ -143,7 +143,7 @@ test("a late fee is added to an invoice overdue under the rule, told to the cust
   // The morning's pass, run now: the fee, and no reminder, since 15 days after the due date is none of their days.
   const ran = await api.post("/api/v1/admin/dev/reminders");
   expect(ran.status()).toBe(200);
-  expect(await ran.json()).toEqual({ fees: 1, reminded: 0 });
+  expect(await ran.json()).toEqual({ fees: 1, reminded: 0, quotes: 0 });
   // The customer is told the fee, what is owed now, and when the next comes.
   const told = await newEmail(email, 1, server!.log);
   expect(told.subject).toBe("Late fee added to your invoice");
@@ -155,7 +155,7 @@ test("a late fee is added to an invoice overdue under the rule, told to the cust
     `If it is still unpaid on ${long(before(today, -30))}, another late fee of $25.00 is added.`,
   );
   // Run again, the pass adds nothing more.
-  expect(await (await api.post("/api/v1/admin/dev/reminders")).json()).toEqual({ fees: 0, reminded: 0 });
+  expect(await (await api.post("/api/v1/admin/dev/reminders")).json()).toEqual({ fees: 0, reminded: 0, quotes: 0 });
 
   // Settings › Late fees counts it, and works the rule out on its invoice.
   await page.reload();
@@ -208,7 +208,7 @@ test("the portal says the late fee and the day the next comes, and the statement
   // One 15 days overdue, a day past its first fee's day, and one 5 days overdue, whose first fee comes in 9 days.
   const late = (await sendDatedBack(api, slug, email, "Charter software, October", before(today, 30))).number;
   const lately = (await sendDatedBack(api, slug, email, "Charter software, November", before(today, 20))).number;
-  expect(await (await api.post("/api/v1/admin/dev/reminders")).json()).toEqual({ fees: 1, reminded: 0 });
+  expect(await (await api.post("/api/v1/admin/dev/reminders")).json()).toEqual({ fees: 1, reminded: 0, quotes: 0 });
 
   // Viewed as the customer, the late invoice lists its fee beside what is owed, and says when the next comes.
   await page.goto(at(`/admin/invoices/${late}`));

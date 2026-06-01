@@ -88,6 +88,7 @@ async function open(at: string, me: Staff = charger, more: Answers = {}): Promis
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
       { path: "/customers/:slug/quotes", name: "admin-customer-quotes", component: CustomerView },
       { path: "/quotes/new", name: "admin-quote-new", component: Blank },
+      { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
       { path: "/customers/:slug/subscriptions", name: "admin-customer-subscriptions", component: CustomerView },
       { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },

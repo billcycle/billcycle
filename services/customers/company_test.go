@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,6 +302,31 @@ func TestChooseReminders(t *testing.T) {
 		t.Fatalf("on again: %v, %v", got, err)
 	}
 	if _, err := w.svc.ChooseReminders(t.Context(), who, "nobody", true); err == nil {
+		t.Error("chose for a customer there is none of")
+	}
+}
+
+// The contact's Quotes switch leaves their own address out of where new
+// quotes go, or puts it back, recorded as theirs.
+func TestChooseQuotes(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	who := audit.Contact(*c)
+
+	got, err := w.svc.ChooseQuotes(t.Context(), who, c.Slug, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.QuotesOff || !w.stored(t, c.ID).QuotesOff || slices.Contains(got.QuotesTo(), c.Email) {
+		t.Fatalf("quotes still go to %v", got.QuotesTo())
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["quotes"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+	if got, err := w.svc.ChooseQuotes(t.Context(), who, c.Slug, true); err != nil || got.QuotesOff {
+		t.Fatalf("on again: %v, %v", got, err)
+	}
+	if _, err := w.svc.ChooseQuotes(t.Context(), who, "nobody", true); err == nil {
 		t.Error("chose for a customer there is none of")
 	}
 }

@@ -33,14 +33,15 @@ import (
 
 // About is what an email is about, as it is now: the customer, by the slug
 // their page is at and their name, the invoice it carried, by its number and
-// status, and the credit note it carried, by its number. Each is empty when
-// the email is about none, or it is gone.
+// status, and the credit note or the quote it carried, by its number. Each is
+// empty when the email is about none, or it is gone.
 type About struct {
 	CustomerSlug     string
 	CustomerName     string
 	InvoiceNumber    string
 	InvoiceStatus    string
 	CreditNoteNumber string
+	QuoteNumber      string
 }
 
 // Listed is an email as Emails lists it: the email, and what it is about.
@@ -79,23 +80,26 @@ type Shown struct {
 	Hidden bool
 }
 
-// listed is the emails with the customer and the invoice or the credit note
-// each is about joined, for what Emails says of them now and for finding an
-// email by its customer's name. No join can add a row: each meets at most
-// one customer, one invoice and one credit note, by their primary keys.
+// listed is the emails with the customer and the invoice, the credit note or
+// the quote each is about joined, for what Emails says of them now and for
+// finding an email by its customer's name. No join can add a row: each meets
+// at most one customer, one invoice, one credit note and one quote, by their
+// primary keys.
 func (s *Service) listed(ctx context.Context) *gorm.DB {
 	return s.db.WithContext(ctx).Table("emails").
 		Joins("LEFT JOIN customers ON customers.id = emails.customer_id").
 		Joins("LEFT JOIN invoices ON invoices.id = emails.document_id AND emails.document_kind = ?", models.LinkInvoice).
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = emails.document_id AND emails.document_kind = ?",
-			models.DocumentCreditNote)
+			models.DocumentCreditNote).
+		Joins("LEFT JOIN quotes ON quotes.id = emails.document_id AND emails.document_kind = ?", models.LinkQuote)
 }
 
 // listedColumns are a Listed's, from the joined emails. What a join does not
 // meet is NULL, and is read as nothing.
 const listedColumns = "emails.*, COALESCE(customers.slug, '') AS customer_slug, " +
 	"COALESCE(customers.name, '') AS customer_name, COALESCE(invoices.number, '') AS invoice_number, " +
-	"COALESCE(invoices.status, '') AS invoice_status, COALESCE(credit_notes.number, '') AS credit_note_number"
+	"COALESCE(invoices.status, '') AS invoice_status, COALESCE(credit_notes.number, '') AS credit_note_number, " +
+	"COALESCE(quotes.number, '') AS quote_number"
 
 // find is the email with id, as listed.
 func (s *Service) find(ctx context.Context, id uint64) (Listed, error) {

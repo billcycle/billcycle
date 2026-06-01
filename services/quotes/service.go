@@ -36,6 +36,8 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -73,12 +75,29 @@ type Documents interface {
 	Quote(q documents.Quote, opt documents.Options) (*documents.File, error)
 }
 
+// Outbox queues email through the transaction of the change it is about
+// (services/mail).
+type Outbox interface {
+	Queue(ctx context.Context, tx *gorm.DB, m mailer.Message) error
+}
+
+// Words writes the parts of an email that are offered to be changed before
+// it is sent, in the language it is written in (mail.Renderer).
+type Words interface {
+	Block(lang, template, block string, params map[string]any) (string, error)
+}
+
 // Needs are what the service works with beside the database and the
-// settings: what works its lines out, what numbers it, and what draws it.
+// settings: what works its lines out, what numbers it, and what draws it;
+// and, to send it, the links that open it, the outbox its emails go through,
+// and the words its email is offered with.
 type Needs struct {
 	Lines     Lines
 	Counters  Counters
 	Documents Documents
+	Links     *links.Service
+	Outbox    Outbox
+	Words     Words
 }
 
 // Options are the service's settings for tests; the zero value is what the
@@ -95,6 +114,9 @@ type Service struct {
 	lines    Lines
 	counters Counters
 	docs     Documents
+	links    *links.Service
+	outbox   Outbox
+	words    Words
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -107,7 +129,8 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents, now: now,
+		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
+		links: needs.Links, outbox: needs.Outbox, words: needs.Words, now: now,
 		log: log.With("component", "quotes"),
 	}
 }
@@ -124,4 +147,16 @@ func (s *Service) zone() *time.Location {
 		return time.UTC
 	}
 	return loc
+}
+
+// local is the day t falls on where the business is, as 2006-01-02.
+func (s *Service) local(t time.Time) string { return t.In(s.zone()).Format(time.DateOnly) }
+
+// SentOn is the day q was last sent, where the business is, as 2006-01-02;
+// "" for a draft.
+func (s *Service) SentOn(q models.Quote) string {
+	if q.SentAt == nil {
+		return ""
+	}
+	return s.local(*q.SentAt)
 }

@@ -39,6 +39,21 @@ const invoice: PortalMessage = {
   hidden: true,
   html: HTML,
   invoice: { number: "INV-2026-0435" },
+  quote: null,
+};
+
+// The quote Harbor & Pine Dental were sent on Nov 30, with its PDF.
+const QUOTE_HTML =
+  '<!DOCTYPE html><html><body><h1>Quote from Fjord Works</h1><a href="#">Review quote</a>' +
+  '<a href="#" data-attachment>QUO-2026-0090 Harbor &amp; Pine Dental.pdf</a></body></html>';
+const quote: PortalMessage = {
+  ...invoice,
+  id: 38,
+  template: "quote",
+  subject: "Quote: Second office: network, phones and website",
+  html: QUOTE_HTML,
+  invoice: null,
+  quote: { number: "QUO-2026-0090" },
 };
 
 async function open(answers: Record<string, unknown>, path = "/emails/37") {
@@ -48,6 +63,7 @@ async function open(answers: Record<string, unknown>, path = "/emails/37") {
     routes: [
       { path: "/emails/:id(\\d+)", name: "portal-email", component: PortalEmailView },
       { path: "/invoices/:number", name: "portal-invoice", component: { template: "<p>invoice</p>" } },
+      { path: "/quotes/:number", name: "portal-quote", component: { template: "<p>quote</p>" } },
     ],
   });
   await router.push(path);
@@ -98,6 +114,15 @@ describe("an email as it landed, in the portal", () => {
     expect(button!.hasAttribute("href")).toBe(false);
     expect(pdf!.getAttribute("href")).toBe("/api/v1/portal/invoices/INV-2026-0435/pdf");
     expect(pdf!.getAttribute("target")).toBe("_blank");
+  });
+
+  it("leads to the quote an email carried, and opens its PDF in the browser's viewer", async () => {
+    const w = await open({ "GET /portal/emails/38": quote }, "/emails/38");
+    expect(head(w)[4]).toEqual(["Link", "Its button works from the email itself, not here. Open QUO-2026-0090"]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/quotes/QUO-2026-0090");
+    const [button, pdf] = [...(await load(w)).contentDocument!.querySelectorAll("a")];
+    expect(button!.hasAttribute("href")).toBe(false);
+    expect(pdf!.getAttribute("href")).toBe("/api/v1/portal/quotes/QUO-2026-0090/pdf");
   });
 
   it("leads nowhere from an email whose invoice is void, and dates an email not sent yet when it was written", async () => {

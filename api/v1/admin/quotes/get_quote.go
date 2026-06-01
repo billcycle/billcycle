@@ -19,12 +19,13 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getQuote is the quote numbered number, as the editor opens it.
+// getQuote is the quote numbered number, as the editor and its page open it:
+// with the link staff copy, and Where it stands.
 func (h *Handler) getQuote(c *gin.Context) {
-	o, err := h.quotes.Get(c.Request.Context(), c.Param("number"))
+	p, err := h.quotes.Page(c.Request.Context(), c.Param("number"))
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newQuoteResponse(o, h.quotes.Today()))
+	response.OK(c, newPageResponse(p, h.quotes.Today(), h.quotes.SentOn(p.Quote)))
 }

@@ -138,6 +138,17 @@ func (s *Service) ChooseInvoices(ctx context.Context, by audit.Actor, slug strin
 	})
 }
 
+// ChooseQuotes puts the contact's own address among those a new quote to the
+// customer whose address name is slug goes to, or leaves it out, as they, by,
+// choose on Emails (models.Customer.QuotesTo). Quotes sent already went where
+// they went.
+func (s *Service) ChooseQuotes(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		c.QuotesOff = !on
+		return nil
+	})
+}
+
 // ChooseReminders puts the customer whose address name is slug in reminders,
 // or leaves them out, as their contact, by, chooses on Emails: the switch
 // staff have on the customer's form. Each invoice's own stays as it was.

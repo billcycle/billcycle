@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
+import type { QuoteLine, Standing as QuoteStanding } from "@/features/quotes/api";
 import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
@@ -140,4 +141,42 @@ export function getReceiptLink(token: string, signal?: AbortSignal): Promise<Rec
 // receiptLinkPDF is the address that shows the PDF of the receipt a link opens, in the browser.
 export function receiptLinkPDF(token: string): string {
   return apiURL(`${receiptPath(token)}/pdf`);
+}
+
+// OpenedQuote is a quote as its link and the portal show it (sheet.Quote), as it was last sent: where it stands on
+// today, the business's day; what the sheet prints; and sent_on, the day it was last sent, where the business is. Its
+// lines name no product.
+export interface OpenedQuote {
+  number: string;
+  status: Exclude<QuoteStanding, "draft">;
+  today: string;
+  title: string;
+  issued_on: string;
+  valid_until: string;
+  currency: string;
+  note: string;
+  lines: (QuoteLine & { amount: number })[];
+  taxes: Tax[];
+  subtotal: number;
+  tax_total: number;
+  total: number;
+  monthly_total: number;
+  sent_on: string;
+  sent_as: SentAs;
+}
+
+const quotePath = (token: string): string => `/quote-links/${encodeURIComponent(token)}`;
+
+export function getQuoteLink(token: string, signal?: AbortSignal): Promise<OpenedQuote> {
+  return call<OpenedQuote>("GET", quotePath(token), undefined, signal);
+}
+
+// quoteLinkPDF is the address that saves the quote a link opens as its PDF.
+export function quoteLinkPDF(token: string): string {
+  return apiURL(`${quotePath(token)}/pdf?download=1`);
+}
+
+// renewQuoteLink emails a fresh link to the quote to the address a link that has run out was sent to.
+export function renewQuoteLink(token: string): Promise<{ sent_to: string }> {
+  return call<{ sent_to: string }>("POST", `${quotePath(token)}/renewals`);
 }

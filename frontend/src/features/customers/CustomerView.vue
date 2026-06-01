@@ -25,6 +25,7 @@ import CustomerPayments from "@/features/customers/components/CustomerPayments.v
 import CustomerQuotes from "@/features/customers/components/CustomerQuotes.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
+import CustomerWaitingQuote from "@/features/customers/components/CustomerWaitingQuote.vue";
 import { getCreditNotes } from "@/features/credit-notes/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
@@ -52,9 +53,9 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
 // starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
-// The Overview is the drawing's: their balance, the invoices open and their latest payments down its wide column, and
-// their autopay while it is on or paused, the details and the activity down its narrow one. The open invoices and the payments are left out while there are
-// none; the other tabs join as what each names is built. Activity is for the roles that may read it: Staff see the
+// The Overview is the drawing's: their balance, the invoices open, the latest quote waiting on them and their latest
+// payments down its wide column, and their autopay while it is on or paused, the details and the activity down its
+// narrow one. The open invoices, the quote and the payments are left out while there are none; the other tabs join as what each names is built. Activity is for the roles that may read it: Staff see the
 // details and the notes alone. Its card on Notes leads to the whole trail about the customer on the Activity page, from
 // the first entry.
 //
@@ -147,6 +148,8 @@ const quotes = useLoad(() =>
   getQuotes({ customer: slug.value, when: "any-time", limit: QUOTES, offset: quotesFrom.value }),
 );
 watch(quotesFrom, () => void quotes.load());
+// The latest quote sent that waits on them, for the Overview, read apart, so that paging through the tab leaves it be.
+const waiting = useLoad(() => getQuotes({ customer: slug.value, status: "pending", when: "any-time", limit: 1 }));
 
 // Their payments, whenever they came in, for the tab and its count, with this year's figures; and the latest few, for
 // the Overview, read apart, so that paging through the tab leaves them be.
@@ -204,6 +207,7 @@ watch(
       void customer.load();
       void account.load();
       void latest.load();
+      void waiting.load();
       void subscriptions.load();
       void kept.load();
       void autopay.load();
@@ -512,6 +516,8 @@ function noted(): void {
             :account="account.data.value"
           />
         </template>
+        <div v-if="waiting.error.value" class="alert alert-danger mb-0" role="alert">{{ waiting.error.value }}</div>
+        <CustomerWaitingQuote v-else-if="waiting.data.value?.items[0]" :quote="waiting.data.value.items[0]" />
         <div v-if="latest.error.value" class="alert alert-danger mb-0" role="alert">{{ latest.error.value }}</div>
         <CustomerRecentPayments
           v-else-if="latest.data.value && latest.data.value.items.length > 0"

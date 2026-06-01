@@ -6,28 +6,35 @@ import { useI18n } from "vue-i18n";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { longDay } from "@/utils/dates";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
 // the quote's number, the day it is dated and the last day it is valid; who it is prepared for, by their contact, town
 // and email, and what it is for; its lines, those billed once first and those billed every month after them, each
 // under a heading when there are both; the totals of what is billed once, with a line for each tax on what it is charged
 // on, and under them what is billed every month, before tax; the quote's note, under the totals as the PDF prints it;
-// whom to ask; and at the foot, the business, the number and the page.
+// whom to ask, after the day a quote that ran out was valid until, with where to ask for a new one, as the drawing's
+// expired quote and the PDF have it; and at the foot, the business, the number and the page.
 //
 // What a line billed every month comes to is for a month ("$150.00/mo"), as its rate is. Its tax is worked out on each
 // invoice its subscription makes, so the quote leaves it out of the totals; the rate column, which shows when Settings ›
-// Taxes puts each line's rate on documents (showRates), says what it is taxed at all the same. A draft is not stamped:
-// it is not the customer's yet. With no logo to print yet, the business's name heads the sheet.
+// Taxes puts each line's rate on documents (showRates), says what it is taxed at all the same. A quote sent is stamped
+// beside the parties with where it stands, in the kit's stamps; a draft is not, as it is not the customer's yet, and nor
+// is the sheet on staff's own page of a quote (unstamped), whose heading already says it. With no logo to print yet,
+// the business's name heads the sheet.
 const props = defineProps<{
   quote: SheetQuote;
   business: Business;
   customer: Billed;
   showRates: boolean;
+  unstamped?: boolean;
 }>();
 const { t } = useI18n();
 const words = useInvoiceWords();
+const quoteWords = useQuoteWords();
 const customerWords = useCustomerWords();
 const tax = useTaxWords();
 
@@ -80,8 +87,24 @@ const rateCell = (l: SheetQuoteLine): string =>
 const taxes = computed(() => q.value.taxes.filter((x) => x.base !== 0));
 const columns = computed(() => (props.showRates ? 5 : 4));
 
+// The stamp, for a quote sent unless the page says it already.
+const stamp = computed(() =>
+  q.value.status === "draft" || props.unstamped
+    ? null
+    : { status: quoteWords.stamp(q.value.status), word: quoteWords.status(q.value.status) },
+);
+
 const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
+// A quote that ran out: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+const ranOut = computed(() => {
+  if (q.value.status !== "expired") {
+    return "";
+  }
+  const day = longDay(q.value.valid_until);
+  const email = props.business.email;
+  return email ? t("quotes.sheet.expiredAsk", { day, email }) : t("quotes.sheet.expiredOn", { day });
+});
 </script>
 
 <template>
@@ -114,6 +137,9 @@ const questions = computed(() => [props.business.email, props.business.phone].fi
       <div v-if="q.title">
         <p class="bc-sheet-label">{{ t("invoices.sheet.for") }}</p>
         <p class="bc-sheet-party">{{ q.title }}</p>
+      </div>
+      <div v-if="stamp" class="bc-sheet-stamp">
+        <span class="bc-stamp" :data-status="stamp.status">{{ stamp.word }}</span>
       </div>
     </div>
     <div class="bc-sheet-scroll">
@@ -160,8 +186,11 @@ const questions = computed(() => [props.business.email, props.business.phone].fi
       </template>
     </dl>
     <p v-if="q.note" class="bc-sheet-message">{{ q.note }}</p>
-    <div v-if="questions" class="bc-sheet-notes">
-      <div>
+    <div v-if="questions || ranOut" class="bc-sheet-notes">
+      <div v-if="ranOut">
+        <b>{{ t("quotes.sheet.expired") }}</b>{{ ranOut }}
+      </div>
+      <div v-if="questions">
         <b>{{ t("invoices.sheet.questions") }}</b>{{ questions }}
       </div>
     </div>

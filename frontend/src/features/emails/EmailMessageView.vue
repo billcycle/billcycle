@@ -8,6 +8,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
 import {
   getComingInvoice,
+  getComingQuote,
   getComingReminder,
   getComingRun,
   getMessage,
@@ -16,6 +17,7 @@ import {
 } from "@/features/emails/api";
 import { creditNotePDF } from "@/features/credit-notes/api";
 import { invoicePDF } from "@/features/invoices/api";
+import { quotePDF } from "@/features/quotes/api";
 import MailFrame from "@/components/MailFrame.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -23,19 +25,21 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 
 // See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
 // message: who it was from and to, its subject and when. What it said is written again by the server from what was kept
-// of it (api/v1/admin/emails), and shown in a frame of its own, always light, as most mail apps show mail, sized to it so
-// that the page scrolls rather than the frame.
+// of it (api/v1/admin/emails), and shown in a frame of its own, always light, as most mail apps show mail, sized to it
+// so that the page scrolls rather than the frame.
 //
 // The frame (MailFrame) takes out the links in it, as what opened anything was never kept, and the head says why the
-// button leads nowhere (hidden), with the invoice or credit note the email carried for whoever came for it. An email
-// that carried its invoice's or credit note's PDF ends with the file, which the frame points at that PDF.
+// button leads nowhere (hidden), with the invoice, credit note or quote the email carried for whoever came for it. An
+// email that carried its invoice's, credit note's or quote's PDF ends with the file, which the frame points at that
+// PDF.
 //
-// A reminder, a scheduled invoice or a subscription's run Coming up lists opens here too, as it will be sent, with
-// today's figures: dated when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is
-// made only when it goes, one for each address it goes to, so its button leads nowhere either, and the head says so,
-// and how many addresses it goes to past the one it names. A scheduled invoice, and a run's invoice, take their number
-// when they go, so the email names the number it would take now, and the head says that too. A scheduled invoice leads
-// to its draft, for a role that may change one, a run to its subscription, and a reminder to its invoice.
+// A reminder, a scheduled invoice, a subscription's run or a quote's reminder Coming up lists opens here too, as it
+// will be sent, with today's figures: dated when it goes where the business is, and badged Scheduled, as the drawing
+// heads it. Its link is made only when it goes, one for each address it goes to, so its button leads nowhere either,
+// and the head says so, and how many addresses it goes to past the one it names. A scheduled invoice, and a run's
+// invoice, take their number when they go, so the email names the number it would take now, and the head says that too.
+// A scheduled invoice leads to its draft, for a role that may change one, a run to its subscription, a reminder to its
+// invoice, and a quote's reminder to its quote.
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
@@ -49,6 +53,8 @@ function read(): Promise<Message | ComingMessage> {
       return getComingInvoice(Number(route.params.id));
     case "admin-email-coming-run":
       return getComingRun(Number(route.params.id), String(route.params.day));
+    case "admin-email-coming-quote":
+      return getComingQuote(String(route.params.number));
     default:
       return getMessage(Number(route.params.id));
   }
@@ -82,8 +88,8 @@ const said = computed(() => {
   };
 });
 
-// Where the head leads: to the invoice or credit note the email is about, to the draft a scheduled invoice sends, or to
-// the subscription whose run it is.
+// Where the head leads: to the invoice, credit note or quote the email is about, to the draft a scheduled invoice
+// sends, or to the subscription whose run it is.
 const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
   const v = m.value;
   if (v?.invoice) {
@@ -96,6 +102,12 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
     return {
       to: { name: "admin-credit-note", params: { number: v.credit_note.number } },
       label: t("emails.message.openInvoice", { number: v.credit_note.number }),
+    };
+  }
+  if (v?.quote) {
+    return {
+      to: { name: "admin-quote", params: { number: v.quote.number } },
+      label: t("emails.message.openInvoice", { number: v.quote.number }),
     };
   }
   if (v && "draft" in v && v.draft && session.can("documents.write")) {
@@ -113,11 +125,14 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
   return null;
 });
 
-// The PDF an email carried, which ends it: its invoice's, or its credit note's.
+// The PDF an email carried, which ends it: its invoice's, its credit note's, or its quote's.
 const attachment = computed((): string | undefined => {
   const v = m.value;
   if (v?.invoice) {
     return invoicePDF(v.invoice.number);
+  }
+  if (v?.quote) {
+    return quotePDF(v.quote.number);
   }
   return v && "credit_note" in v && v.credit_note ? creditNotePDF(v.credit_note.number) : undefined;
 });

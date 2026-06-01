@@ -126,6 +126,34 @@ export const en = {
     signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
     renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+    // A quote's link: the quote as it was sent, beside what it comes to once and then every month, and the last day it
+    // can be approved: "Dec 30 · in 3 weeks". Questions go to the business, by reply or by its phone when it has one.
+    quote: {
+      // The tab's title: "Quote QUO-2026-0090".
+      title: "Quote {number}",
+      onceTotal: "One-time total",
+      thenMonthly: "then {amount} a month",
+      nothingMonthly: "Nothing monthly",
+      validUntil: "Valid until",
+      validOn: "{date} · {when}",
+      questions: "Questions? Reply to the quote email.",
+      questionsCall: "Questions? Reply to the quote email, or call {phone}.",
+      safe: "This link opens this quote only.",
+      // A quote that ran out: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new quote, an email to
+      // the business with the quote's number in its subject.
+      expired: "Expired",
+      ranOut: "It was valid until {date}, {when}.",
+      ranOutWhy:
+        "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+      ask: "Ask for a new quote",
+      askSubject: "A new quote in place of {number}",
+      // A link that has run out, as an invoice's says it.
+      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for 90 days.",
+      still: "The quote is still there. We can email a fresh link to {address}, the address it was sent to.",
+      stillAsk: "The quote is still there. Ask whoever gave you this link for a fresh one.",
+      signInAll: "Sign in to see all your quotes",
+      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for 90 days.",
+    },
     // A receipt's link, which opens the receipt's PDF in the browser.
     receipt: {
       // The tab's title: "Receipt RCT-2026-0415".
@@ -417,6 +445,7 @@ export const en = {
     nav: "Your account",
     overview: "Overview",
     invoices: "Invoices",
+    quotes: "Quotes",
     subscriptions: "Subscriptions",
     payments: "Payments",
     methods: "Payment methods",
@@ -425,6 +454,8 @@ export const en = {
     emails: "Emails",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
     toPay: "{n} to pay",
+    // Beside Quotes, as a screen reader hears how many wait for the customer: "1 waiting".
+    quotesWaiting: "{n} waiting",
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
@@ -562,6 +593,27 @@ export const en = {
     paidNone: "No invoices paid yet.",
     paidNoneThisYear: "No invoices paid this year.",
     paidNoneIn: "No invoices paid in {year}.",
+  },
+  portalQuotes: {
+    title: "Quotes",
+    // Under the head: "The quotes Fjord Works sends you."
+    sub: "The quotes {business} sends you.",
+    waiting: "Waiting for you",
+    noneWaiting: "No quotes waiting for you.",
+    // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
+    about: "{number} · sent {sent} · valid until {until}, {when}",
+    once: "One-time",
+    monthly: "Then every month",
+    // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
+    review: "Review",
+    pdf: "PDF",
+    earlier: "Earlier quotes",
+    earlierSub: "Kept here with their PDFs, whatever was decided.",
+    quote: "Quote",
+    sent: "Sent",
+    status: "Status",
+    // Under what an earlier quote was for: "then $150.00 a month".
+    thenMonthly: "then {amount} a month",
   },
   // The development stand-in's card field, drawn as Stripe's is.
   devCard: {
@@ -1293,6 +1345,29 @@ export const en = {
     alsoDueUntitled: "Due {day}",
   },
   // The customer's company as invoices print it, the addresses invoices go to, and what they are written to and billed in.
+  portalQuote: {
+    // The tab's title: "Quote QUO-2026-0090".
+    title: "Quote {number}",
+    back: "Quotes",
+    // "Second office: network, phones and website · sent Nov 30, 2026"
+    sub: "{title} · sent {day}",
+    subUntitled: "Sent {day}",
+    onceTotal: "One-time total",
+    thenMonthly: "then {amount} a month",
+    nothingMonthly: "Nothing monthly",
+    validUntil: "Valid until",
+    // "Dec 30 · in 3 weeks"
+    validOn: "{date} · {when}",
+    pdf: "Download PDF",
+    // A quote that ran out, as its link says it: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new
+    // quote, an email to the business with the quote's number in its subject.
+    expired: "Expired",
+    ranOut: "It was valid until {date}, {when}.",
+    ranOutWhy:
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+    ask: "Ask for a new quote",
+    askSubject: "A new quote in place of {number}",
+  },
   portalAccount: {
     title: "Company details",
     sub: "The name and address on your invoices, and where they are sent.",
@@ -1420,6 +1495,8 @@ export const en = {
     invoicesSub: "Each new invoice, with a link to view it.",
     // After invoicesSub while theirs is the only address invoices go to, which keeps the switch on.
     invoicesOnly: "Always sent while no other address gets them.",
+    quotes: "Quotes",
+    quotesSub: "Each new quote, with a link to review it.",
     reminders: "Reminders",
     remindersSub: "A few days before an invoice is due, and when it is overdue.",
     signIn: "Sign-in links",
@@ -1451,6 +1528,7 @@ export const en = {
       link: "Link",
       notKept: "Its button works from the email itself, not here.",
       openInvoice: "Open {number}",
+      openQuote: "Open {number}",
     },
   },
   firstPassword: {
@@ -1862,6 +1940,14 @@ export const en = {
     quotes: "Quotes",
     quotesCount: "{n} quotes | {n} quote | {n} quotes",
     quotesSub: "{approved} approved, {waiting} waiting",
+    // The Overview's quote waiting on them: "QUO-2026-0090 · $9,138.95 once, then $390.00 a month", and "Viewed Dec 1 ·
+    // valid until Dec 30".
+    waitingOn: "Waiting on them",
+    waitingSums: "{number} · {once} once, then {monthly} a month",
+    waitingOnce: "{number} · {once} once",
+    waitingViewed: "Viewed {date} · valid until {until}",
+    waitingUnseen: "Not viewed yet · valid until {until}",
+    waitingOpen: "Open",
     newQuote: "New quote",
     noQuotes: "No quotes yet",
     noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
@@ -2143,6 +2229,12 @@ export const en = {
         draft_made: "{who} drafted quote {number}",
         draft_changed: "{who} changed draft quote {number}",
         draft_deleted: "{who} deleted draft quote {number}",
+        sent: "{who} sent quote {number}",
+        sent_again: "{who} sent quote {number} again",
+        extended: "{who} extended quote {number} and sent it again",
+        viewed: "{who} viewed quote {number}",
+        reminded: "{who} sent a reminder for quote {number}",
+        link_renewed: "{who} asked for a fresh link to quote {number}",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -2202,6 +2294,7 @@ export const en = {
       tax_exempt: "sales tax",
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
+      quotes: "quote emails",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",
@@ -2447,6 +2540,9 @@ export const en = {
     // Over the Pending tab, while any are: "3 quotes waiting: $21,178.95 once and $485.00 a month."
     waitingNotice: "{quotes} waiting: {once} once and {monthly} a month.",
     waitingNoticeOnce: "{quotes} waiting: {once} once.",
+    // The notice in full: what waits, then when customers are reminded, and where the days a quote is good for are set.
+    waitingReminder: "{waiting} Customers get a reminder a week before a quote runs out, as {link} has it.",
+    waitingReminderLink: "Settings › Invoices & quotes",
     find: "Find a quote, customer or amount",
     customer: "Customer",
     allCustomers: "All customers",
@@ -2467,6 +2563,12 @@ export const en = {
     monthly: "Monthly",
     status: "Status",
     nothing: "—",
+    // Under a quote waiting on its customer, whether they have viewed it since it was last sent: "Viewed Dec 1"; on a
+    // phone, after the customer: "Harbor & Pine Dental · viewed Dec 1".
+    viewedOn: "Viewed {date}",
+    notViewed: "Not viewed yet",
+    phoneViewed: "{customer} · viewed {date}",
+    phoneNotViewed: "{customer} · not viewed yet",
     // Where a quote stands, by the status the API gives.
     statuses: {
       draft: "Draft",
@@ -2492,6 +2594,7 @@ export const en = {
     preview: "Preview",
     saveDraft: "Save draft",
     saved: "Draft saved.",
+    send: "Send",
     // More, on a draft: its PDF, a new quote filled in from it, and deleting it, which leaves its number unused.
     more: "More",
     pdf: "PDF",
@@ -2548,6 +2651,71 @@ export const en = {
       thenMonthly: "Then every month",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
+      // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+      expired: "Expired",
+      expiredAsk: "On {day}. Ask at {email} for a new quote.",
+      expiredOn: "On {day}.",
+    },
+    // A quote sent, on its own page. Under the number, the customer and what it is for, as a draft's head says them,
+    // or the customer alone.
+    view: {
+      subUntitled: "{customer}",
+      remind: "Send a reminder",
+      // After Send a reminder: "Sent a reminder to office@harborpine.example."
+      reminded: "Sent a reminder to {to}.",
+      viewAs: "View as customer",
+      // Over a quote that ran out: "Ran out on December 3, 2026 without an answer. …"
+      ranOut: "Ran out on {date}",
+      expiredAlert:
+        "{ranOut} without an answer. It cannot be approved now; extend it to send it again with a new date.",
+      extend: "Extend and resend",
+      onceTotal: "One-time total",
+      // Under the one-time total: "then $390.00 a month", or that it bills nothing monthly.
+      thenMonthly: "then {amount} a month",
+      nothingMonthly: "Nothing monthly",
+      editResend: "Edit and resend",
+      // "Valid until Dec 30, in 3 weeks."
+      validLine: "Valid until {date}, {when}.",
+      theLink: "The customer’s link",
+      copyLink: "Copy link",
+      copied: "Copied",
+      linkAbout: "Opens this quote only, without signing in. Safe to forward.",
+      stands: "Where it stands",
+    },
+    // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
+    // "Sent to office@harborpine.example and 2 others by Alex Rivera".
+    stands: {
+      written: "Written by {who}",
+      sent: "Sent to {to} by {who}",
+      sentAgain: "Sent again to {to} by {who}",
+      // Extend and resend: "Extended to Jan 14 and sent to cody@redtail.example by Alex Rivera".
+      extended: "Extended to {date} and sent to {to} by {who}",
+      toMany: "{first} and {n} other | {first} and {n} others",
+      // The latest send, while nobody has opened it since: "Sent to cody@redtail.example by Alex Rivera; not viewed
+      // yet".
+      notViewed: "{line}; not viewed yet",
+      viewed: "Viewed by {who}",
+      // A reminder, by how long the quote had left: "Reminder sent: a week left", as the morning's is; one sent from
+      // the quote's page names who sent it.
+      reminded: "Reminder sent: {left}",
+      remindedBy: "Reminder sent by {who}: {left}",
+      week: "a week left",
+      left: "its last day | a day left | {n} days left",
+      ranOut: "Ran out, never approved",
+    },
+    // The send window, which names the quote: "Send QUO-2026-0093". Extend and resend opens it with a new last day.
+    sending: {
+      title: "Send {number}",
+      extendTitle: "Extend and resend {number}",
+      to: "To",
+      subject: "Subject",
+      message: "Message",
+      attach: "Attach the PDF",
+      note: "The email’s Review quote button opens this quote only.",
+      cancel: "Cancel",
+      send: "Send quote",
+      // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."
+      sent: "Sent {number} to {to}.",
     },
   },
 
@@ -5395,6 +5563,8 @@ export const en = {
       support_code: "Support code",
       autopay_link: "Link to turn on autopay",
       card_expiring: "Card expiring",
+      quote: "Quote",
+      quote_reminder: "Quote reminder",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
@@ -5409,6 +5579,7 @@ export const en = {
       receipts: "Receipts",
       subscriptions: "Subscriptions",
       autopay: "Autopay",
+      quotes: "Quotes",
       signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
@@ -5494,6 +5665,7 @@ export const en = {
       reminder: "Reminder | Reminders",
       overdue: "Overdue reminder | Overdue reminders",
       runs: "New invoice | New invoices",
+      quote_reminder: "Quote reminder",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
@@ -5501,6 +5673,8 @@ export const en = {
     // Who a day's reminders are for: "Copperline Logistics, INV-2026-0402, due Dec 15", or "10 invoices due Dec 16".
     comingReminder: "{customer}, {number}, due {due}",
     comingReminders: "{n} invoices due {due}",
+    // Who a quote's reminder is for: "Harbor & Pine Dental, QUO-2026-0090, valid until Dec 30".
+    comingQuote: "{customer}, {number}, valid until {until}",
     // Who a day's runs of subscriptions bill, as drawn: "Juniper Ridge Veterinary's subscription, $45.00", with what its
     // invoice will come to; or "7 subscriptions".
     comingRun: "{customer}'s subscription, {total}",
@@ -5845,6 +6019,12 @@ export const en = {
         draft_made: "drafted quote {number} for {customer}",
         draft_changed: "changed draft quote {number} for {customer}",
         draft_deleted: "deleted draft quote {number} for {customer}",
+        sent: "sent quote {number} to {customer}",
+        sent_again: "sent quote {number} to {customer} again",
+        extended: "extended quote {number} for {customer} and sent it again",
+        viewed: "viewed quote {number}",
+        reminded: "sent {customer} a reminder for quote {number}",
+        link_renewed: "asked for a fresh link to quote {number}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

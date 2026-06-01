@@ -31,6 +31,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       ...(drafts
         ? [
             { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+            { path: "/quotes/:number", name: "admin-quote", component: Blank },
             { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
             { path: "/payments/:number", name: "admin-payment", component: Blank },
@@ -1215,6 +1216,61 @@ describe("an entry in words", () => {
       "$0.00 once",
     ],
     [
+      "a quote sent, to the customer it is for, by what it is for and comes to, and what it came to before",
+      entry(1, "quotes.sent_again", {
+        customer: harbor,
+        quote: { number: "QUO-2026-0090", status: "pending" },
+        details: {
+          number: "QUO-2026-0090",
+          title: "Second office",
+          total: 913_895,
+          monthly: 39_000,
+          total_before: 900_000,
+          monthly_before: 39_000,
+          currency: "USD",
+          to: ["office@harborpine.example"],
+        },
+      }),
+      "sent quote QUO-2026-0090 to Harbor & Pine Dental again",
+      "“Second office” · Was $9,000.00 once, then $390.00 a month, now $9,138.95 once, then $390.00 a month",
+    ],
+    [
+      "a quote viewed",
+      entry(1, "quotes.viewed", { customer: harbor, details: { number: "QUO-2026-0090" } }),
+      "viewed quote QUO-2026-0090",
+      "",
+    ],
+    [
+      "a quote reminded of",
+      entry(1, "quotes.reminded", { customer: harbor, details: { number: "QUO-2026-0090" } }),
+      "sent Harbor & Pine Dental a reminder for quote QUO-2026-0090",
+      "",
+    ],
+    [
+      "a quote extended",
+      entry(1, "quotes.extended", {
+        customer: harbor,
+        details: { number: "QUO-2026-0086", title: "", total: 570_000, monthly: 0, currency: "USD" },
+      }),
+      "extended quote QUO-2026-0086 for Harbor & Pine Dental and sent it again",
+      "$5,700.00 once",
+    ],
+    [
+      "a quote sent first",
+      entry(1, "quotes.sent", {
+        customer: harbor,
+        details: { number: "QUO-2026-0093", title: "", total: 405_000, monthly: 0, currency: "USD" },
+      }),
+      "sent quote QUO-2026-0093 to Harbor & Pine Dental",
+      "$4,050.00 once",
+    ],
+    [
+      "a quote's link renewed",
+      entry(1, "quotes.link_renewed", { customer: harbor, details: { number: "QUO-2026-0090" } }),
+      "asked for a fresh link to quote QUO-2026-0090",
+      "",
+    ],
+    [
       "a quote that records no sums it can write in money",
       entry(1, "quotes.draft_made", {
         customer: harbor,
@@ -1747,7 +1803,7 @@ describe("where an entry leads", () => {
     expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
   });
 
-  it("leads an entry about a draft quote to its editor, for the roles that write quotes, and otherwise to its customer", () => {
+  it("leads an entry about a draft quote to its editor, for the roles that write quotes, and one sent to its page", () => {
     const about = entry(1, "quotes.draft_made", {
       customer: harbor,
       quote: { number: "QUO-2026-0093", status: "draft" },
@@ -1757,8 +1813,13 @@ describe("where an entry leads", () => {
     expect(words(writer).target(about)).toEqual({ name: "admin-quote-edit", params: { number: "QUO-2026-0093" } });
     expect(words(["customers.read"]).target(about)).toEqual(customer);
     expect(words(writer, false).target(about)).toEqual(customer);
-    // A quote sent has no page of its own, and a draft deleted since is no quote at all.
-    expect(words(writer).target({ ...about, quote: { number: "QUO-2026-0093", status: "pending" } })).toEqual(customer);
+    // A quote sent leads to its page, for every role that may see customers, where there is one; a draft deleted since
+    // is no quote at all.
+    const sent = { ...about, quote: { number: "QUO-2026-0093", status: "pending" } };
+    const page = { name: "admin-quote", params: { number: "QUO-2026-0093" } };
+    expect(words(writer).target(sent)).toEqual(page);
+    expect(words(["customers.read"]).target(sent)).toEqual(page);
+    expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, quote: null })).toEqual(customer);
   });
 

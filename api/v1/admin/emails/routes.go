@@ -17,8 +17,8 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds Emails. see may read every email and its tries, what
 // it said, how many failed that nobody has dealt with, and what is coming
-// up, a reminder, a scheduled invoice or a subscription's run opened as it
-// will be sent; resend may deal with one that failed, by sending it again or
+// up, a reminder, a scheduled invoice, a subscription's run or a quote's
+// reminder opened as it will be sent; resend may deal with one that failed, by sending it again or
 // marking it handled.
 func RegisterRoutes(see, resend *gin.RouterGroup, h *Handler) {
 	see.GET("/emails", h.getEmails)
@@ -27,6 +27,7 @@ func RegisterRoutes(see, resend *gin.RouterGroup, h *Handler) {
 	see.GET("/emails/coming-up/reminders/:number/:day", h.getComingReminder)
 	see.GET("/emails/coming-up/invoices/:id", h.getComingInvoice)
 	see.GET("/emails/coming-up/runs/:id/:day", h.getComingRun)
+	see.GET("/emails/coming-up/quotes/:number", h.getComingQuote)
 	see.GET("/emails/:id", h.getEmail)
 	see.GET("/emails/:id/message", h.getEmailMessage)
 	resend.PUT("/emails/:id/handled", h.putEmailHandled)

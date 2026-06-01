@@ -1,0 +1,23 @@
+{{define "subject"}}Quote reminder: valid until {{.Params.valid_short}}{{end}}
+{{define "content"}}A quote from {{or .Business.Name "BillCycle"}}
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Our quote {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} is valid until {{.Params.valid_long}}.
+
+{{.Params.amount}}
+{{if .Params.monthly}}one-time, then {{.Params.monthly}} a month{{else}}one-time{{end}}
+
+Review quote:
+{{.Params.link}}
+
+Quote: {{.Params.number}}
+One-time: {{.Params.amount}}
+{{with .Params.monthly}}Then monthly: {{.}}
+{{end}}Valid until: {{.Params.valid}}
+
+The link opens this quote only, with no account needed. Questions? Reply to this email.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}Sent because {{or .Business.Name "BillCycle"}} sent {{.Params.customer}} a quote.{{end}}

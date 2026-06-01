@@ -30,6 +30,18 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-invoices/PortalInvoiceView.vue"),
       },
       {
+        path: "quotes",
+        name: "portal-quotes",
+        component: () => import("@/features/portal-quotes/PortalQuotesView.vue"),
+        meta: { title: "portalQuotes.title" },
+      },
+      // A quote's page titles itself with its number, once it has it.
+      {
+        path: "quotes/:number",
+        name: "portal-quote",
+        component: () => import("@/features/portal-quotes/PortalQuoteView.vue"),
+      },
+      {
         path: "pay",
         name: "portal-pay",
         component: () => import("@/features/portal-pay/PortalPayView.vue"),
@@ -109,6 +121,8 @@ export const routes: RouteRecordRaw[] = [
   },
   // An invoice opened from the link in its email, by the token in the link, without signing in.
   { path: "/i/:token", name: "invoice-link", component: () => import("@/features/links/InvoiceLinkView.vue") },
+  // A quote opened from the link in its email, by the token in the link, without signing in.
+  { path: "/q/:token", name: "quote-link", component: () => import("@/features/links/QuoteLinkView.vue") },
   // A payment's receipt opened from the link in its email, by the token in the link, without signing in.
   { path: "/r/:token", name: "receipt-link", component: () => import("@/features/links/ReceiptLinkView.vue") },
   {
