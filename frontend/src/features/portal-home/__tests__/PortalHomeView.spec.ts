@@ -7,12 +7,14 @@ import { answer, asked } from "@/__tests__/answer";
 import { dana, fresh, late, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirPayment } from "@/features/portal-payments/api";
+import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import PortalHomeView from "@/features/portal-home/PortalHomeView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PortalOverview } from "@/stores/portalAccount";
+import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,6 +47,7 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/pay", name: "portal-pay", component: Blank },
       { path: "/subscriptions", name: "portal-subscriptions", component: Blank },
       { path: "/subscriptions/:id", name: "portal-subscription", component: Blank },
+      { path: "/quotes/:number", name: "portal-quote", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -147,9 +150,14 @@ describe("the customer's overview", () => {
     answer(fetchMock, { "GET /portal/overview": owing });
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    // The payments were asked for as the page opened, and are not asked for again; what can be paid online is asked
-    // for with where they stand.
-    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview", "GET /portal/pay"]);
+    // The payments and the quotes were asked for as the page opened, and are not asked for again; what can be paid
+    // online is asked for with where they stand.
+    expect(asked(fetchMock)).toEqual([
+      "GET /portal/payments",
+      "GET /portal/quotes",
+      "GET /portal/overview",
+      "GET /portal/pay",
+    ]);
     expect(w.find('[role="alert"]').exists()).toBe(false);
     expect(w.get("tbody tr td").text()).toBe("INV-2026-0406");
   });
@@ -403,5 +411,79 @@ describe("the overview's Subscription", () => {
       "To pay",
       "Subscription",
     ]);
+  });
+});
+
+// The quote the drawing has waiting for Harbor & Pine Dental: its second office, $9,138.95 once and then $390.00 a
+// month, valid until December 30.
+const office: PortalQuote = {
+  number: "QUO-2026-0090",
+  status: "pending",
+  title: "Second office: network, phones and website",
+  sent_on: "2026-11-30",
+  valid_until: "2026-12-30",
+  currency: "USD",
+  total: 913_895,
+  monthly_total: 39_000,
+  deposit_percent: 0,
+  deposit: 0,
+};
+const quotes = (...waiting: PortalQuote[]): PortalQuotes => ({ waiting, earlier: [], today: "2026-12-06" });
+const waitingCard = (w: ReturnType<typeof open>) => w.get('[data-test="waiting"]');
+
+describe("the overview's Waiting for you", () => {
+  it("lists the quotes waiting for an answer over To pay, as drawn, each with Review opening it", async () => {
+    answer(fetchMock, { "GET /portal/quotes": quotes(office) });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Your balance over the last twelve months",
+      "Waiting for you 1",
+      "To pay",
+    ]);
+    expect(waitingCard(w).get(".fw-semibold").text()).toBe("Second office: network, phones and website");
+    expect(waitingCard(w).get(".small").text()).toBe(
+      "QUO-2026-0090 · $9,138.95 once, then $390.00 a month · valid until Dec 30",
+    );
+    const review = waitingCard(w).get("a");
+    expect(review.text()).toBe("Review QUO-2026-0090");
+    expect(review.attributes("href")).toBe("/quotes/QUO-2026-0090");
+    // The side nav's count is the one the page was just given.
+    expect(usePortalQuotesStore().count).toBe(1);
+  });
+
+  it("says a quote with nothing monthly once, and parts several with a rule", async () => {
+    const site = { ...office, number: "QUO-2026-0091", title: "", total: 120_000, monthly_total: 0 };
+    answer(fetchMock, { "GET /portal/quotes": quotes(office, site) });
+    const w = open(owing);
+    await flushPromises();
+    expect(waitingCard(w).get("h2").text()).toBe("Waiting for you 2");
+    const second = waitingCard(w).findAll(".d-flex")[1]!;
+    expect(second.classes()).toContain("border-top");
+    // A quote with no title is named by its number, as Quotes names it.
+    expect(second.get(".fw-semibold").text()).toBe("QUO-2026-0091");
+    expect(second.get(".small").text()).toBe("QUO-2026-0091 · $1,200.00 once · valid until Dec 30");
+  });
+
+  it("is shown over the welcome of a customer who has not been sent an invoice yet", async () => {
+    answer(fetchMock, { "GET /portal/quotes": quotes(office) });
+    const w = open(fresh);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Waiting for you 1", "Invoices"]);
+    expect(w.text()).toContain("Second office: network, phones and website");
+  });
+
+  it("is left out while no quote waits, or when they cannot be read", async () => {
+    answer(fetchMock, { "GET /portal/quotes": quotes() });
+    let w = open(owing);
+    await flushPromises();
+    expect(w.find('[data-test="waiting"]').exists()).toBe(false);
+    expect(usePortalQuotesStore().count).toBe(0);
+
+    answer(fetchMock, { "GET /portal/quotes": () => json({ error: "internal error", code: "internal_error" }, 500) });
+    w = open(owing);
+    await flushPromises();
+    expect(w.find('[data-test="waiting"]').exists()).toBe(false);
+    expect(w.find('[role="alert"]').exists()).toBe(false);
   });
 });

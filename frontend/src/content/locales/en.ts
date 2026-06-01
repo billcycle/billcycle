@@ -529,6 +529,12 @@ export const en = {
     nextDue: "The next is due {day}.",
     overdueSince: "Overdue since {day}.",
     allPaid: "All paid up: thank you.",
+    // The quotes waiting for the customer, each with Review, heard with its number: "QUO-2026-0090 · $9,138.95 once,
+    // then $390.00 a month · valid until Dec 30".
+    waiting: "Waiting for you",
+    waitingLine: "{number} · {once} once, then {monthly} a month · valid until {date}",
+    waitingLineOnce: "{number} · {once} once · valid until {date}",
+    review: "Review",
     toPay: "To pay",
     allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",

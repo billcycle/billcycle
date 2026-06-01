@@ -13,9 +13,12 @@ import { useLoad } from "@/composables/useLoad";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPayments, receiptPDF, type TheirPayment } from "@/features/portal-payments/api";
+import WaitingQuotes from "@/features/portal-home/components/WaitingQuotes.vue";
+import { getQuotes } from "@/features/portal-quotes/api";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing } from "@/stores/portalAccount";
+import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 
@@ -39,8 +42,13 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 //
 // Each invoice that can be paid online has Pay beside it, which opens the Pay page with only that invoice ticked.
 //
-// What waits on later work is left out: Waiting for you (quotes), and the getting-started card of a new customer (its
-// four steps are about payments, subscriptions and people).
+// Waiting for you, over To pay, lists the quotes waiting for the customer's answer, as Quotes has them, each by what it
+// is for, its number, what it comes to once and every month, and the last day it is valid, with Review, which opens
+// it. It is left out while none waits, or when they could not be read, as Quotes says why; a customer not yet invoiced
+// has it over the welcome (not drawn), as a quote is often what comes first.
+//
+// What waits on later work is left out: the getting-started card of a new customer (its four steps are about payments,
+// subscriptions and people).
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -51,6 +59,15 @@ const subWords = useSubscriptionWords();
 
 const payments = useLoad(() => getPayments());
 onMounted(payments.load);
+
+const waitingCount = usePortalQuotesStore();
+const quotes = useLoad(async () => {
+  const p = await getQuotes();
+  waitingCount.count = p.waiting.length;
+  return p;
+});
+onMounted(quotes.load);
+const waiting = computed(() => quotes.data.value?.waiting ?? []);
 const recent = computed(() => (payments.data.value?.payments ?? []).slice(0, 3));
 // How a payment came, under its amount: by autopay, as the drawing says it, or its way.
 const how = (p: TheirPayment): string => (p.autopay ? t("portalHome.byAutopay") : words.how(p));
@@ -133,6 +150,7 @@ const outlook = computed(() => {
         <p class="small text-body-secondary mb-0 mt-1">{{ t("portalHome.upAndDown") }} {{ outlook }}</p>
       </div>
     </div>
+    <WaitingQuotes v-if="waiting.length > 0" :quotes="waiting" class="mb-4" />
     <div class="card">
       <div class="card-header">
         <div class="min-w-0">
@@ -234,20 +252,23 @@ const outlook = computed(() => {
       </div>
     </div>
   </template>
-  <div v-else-if="overview" class="card">
-    <div class="card-header">
-      <div class="min-w-0">
-        <h2>{{ t("portal.invoices") }}</h2>
+  <template v-else-if="overview">
+    <WaitingQuotes v-if="waiting.length > 0" :quotes="waiting" class="mb-4" />
+    <div class="card">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("portal.invoices") }}</h2>
+        </div>
+      </div>
+      <div class="card-body">
+        <EmptyState :title="t('portal.noInvoices')" :level="3">
+          {{
+            business.facts?.name
+              ? t("portal.noInvoicesBody", { business: business.facts.name })
+              : t("portal.noInvoicesBodyNoName")
+          }}
+        </EmptyState>
       </div>
     </div>
-    <div class="card-body">
-      <EmptyState :title="t('portal.noInvoices')" :level="3">
-        {{
-          business.facts?.name
-            ? t("portal.noInvoicesBody", { business: business.facts.name })
-            : t("portal.noInvoicesBodyNoName")
-        }}
-      </EmptyState>
-    </div>
-  </div>
+  </template>
 </template>
