@@ -2246,6 +2246,9 @@ export const en = {
         link_renewed: "{who} asked for a fresh link to quote {number}",
         // A yes they gave staff, by phone, by email, in person or on paper, recorded with Approve for them.
         approved_for: "{who} approved quote {number} for them",
+        // A yes or a no they gave themselves, from the emailed link or in the portal.
+        approved: "{who} approved quote {number}",
+        declined: "{who} declined quote {number}",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -6171,6 +6174,10 @@ export const en = {
         // A yes the customer gave staff, recorded with Approve for them: "approved quote QUO-2026-0090 for Harbor &
         // Pine Dental".
         approved_for: "approved quote {number} for {customer}",
+        // A yes or a no the customer gave themselves, from the emailed link or in the portal: "approved quote
+        // QUO-2026-0091".
+        approved: "approved quote {number}",
+        declined: "declined quote {number}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
@@ -6313,6 +6320,8 @@ export const en = {
       // Under a quote approved for its customer, who said yes, how and when: "Approved by Dana Whitlock by email on
       // Dec 6".
       approvedBy: "Approved by {by} {how} on {day}",
+      // Under a quote its customer approved themselves, the name they typed to sign it: "typed name: Hannah Lee".
+      typedName: "typed name: {name}",
       given: {
         phone: "by phone",
         email: "by email",

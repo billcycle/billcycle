@@ -216,38 +216,63 @@ type QuoteTax struct {
 func (QuoteTax) TableName() string { return "quote_taxes" }
 
 // QuoteDecision is a customer's answer to a quote, of which a quote has one:
-// given, for now, to staff, who record it for them (Approve for them). It
-// keeps the version of the quote answered, who answered and how, and who
-// recorded it.
+// given online, by the quote's link or in the portal, or to staff, who
+// record it for them (Approve for them). It keeps the version of the quote
+// answered, who answered and how, and who recorded it. It is the business's
+// record of the customer's word, so it is kept as it was given and never
+// changed, as an autopay agreement is not.
 type QuoteDecision struct {
 	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	QuoteID uint64 `gorm:"column:quote_id;not null;uniqueIndex:idx_quote_decisions_quote_id"`
-	// Answer is the quote's status it gave: QuoteApproved.
+	// Answer is the quote's status it gave: QuoteApproved or QuoteDeclined.
 	Answer string `gorm:"column:answer;size:16;not null"`
 	// Version is the quote's version that was answered (Quote.Version).
 	Version int `gorm:"column:version;not null"`
-	// ByName is who answered, at the customer, as they were named.
+	// ByName is who answered, at the customer, as they were named: the
+	// person signed in to the portal; whom the link was sent to, by name, or
+	// else by the address it went to; the name typed on a link that was sent
+	// to nobody; or whom staff say gave them the answer.
 	ByName string `gorm:"column:by_name;size:255;not null"`
-	// Through is how the answer came: QuoteThroughStaff; GivenAs is how
-	// it was given to staff, one of the QuoteGiven ways; and GivenOn the day
-	// it was given, where the business is, as YYYY-MM-DD.
+	// Through is how the answer came, one of the QuoteThrough ways; GivenAs
+	// is how a yes was given to staff, one of the QuoteGiven ways, and ""
+	// for an answer given online; and GivenOn the day it was given, where
+	// the business is, as YYYY-MM-DD.
 	Through string `gorm:"column:came_through;size:16;not null"`
 	GivenAs string `gorm:"column:given_as;size:16;not null;default:''"`
 	GivenOn string `gorm:"column:given_on;size:10;not null"`
 	// DecidedAt is when the answer was recorded, which is when what it
 	// starts was started.
 	DecidedAt time.Time `gorm:"column:decided_at;not null"`
-	// RecordedBy and RecordedByID are the member of staff who recorded it.
+	// RecordedBy and RecordedByID are the member of staff who recorded it;
+	// "" and nil for an answer the customer gave online.
 	RecordedBy   string  `gorm:"column:recorded_by;size:255;not null;default:''"`
 	RecordedByID *uint64 `gorm:"column:recorded_by_id"`
+	// TypedName is the name typed to sign a yes given online, as typed, and
+	// Terms the words agreed to with it, word for word, as they were shown
+	// then; both "" for a decline and for a yes given to staff.
+	TypedName string `gorm:"column:typed_name;size:255;not null;default:''"`
+	Terms     string `gorm:"column:terms;type:text;not null"`
+	// Reason is why the quote was declined, in the customer's words, ""
+	// when they gave none.
+	Reason string `gorm:"column:reason;size:1000;not null;default:''"`
+	// IPAddress is the address an answer given online came from, and
+	// UserAgent what its browser said it was, which the device it was given
+	// on is read from when it is shown; both "" for one given to staff.
+	IPAddress string `gorm:"column:ip_address;size:45;not null;default:''"`
+	UserAgent string `gorm:"column:user_agent;size:255;not null;default:''"`
 }
 
 // TableName is the quote_decisions table.
 func (QuoteDecision) TableName() string { return "quote_decisions" }
 
-// QuoteThroughStaff is how a quote's answer came (QuoteDecision.Through)
-// when it was a yes given to staff, who recorded it.
-const QuoteThroughStaff = "staff"
+// How a quote's answer came (QuoteDecision.Through): by the quote's link,
+// from whoever held it; in the portal, from the person signed in; or as a
+// yes given to staff, who recorded it.
+const (
+	QuoteThroughLink   = "link"
+	QuoteThroughPortal = "portal"
+	QuoteThroughStaff  = "staff"
+)
 
 // The ways a yes is given to staff (QuoteDecision.GivenAs): by phone, by
 // email, in person, or signed on paper.

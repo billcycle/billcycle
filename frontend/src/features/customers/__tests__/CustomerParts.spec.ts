@@ -576,7 +576,7 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", ""]);
   });
 
-  it("says a quote by its number, a draft deleted in amber", () => {
+  it("says a quote by its number, a draft deleted in amber and an approval in green", () => {
     const wrapper = mount(CustomerActivity, {
       props: {
         entries: [
@@ -594,9 +594,9 @@ describe("what happened with a customer", () => {
       "Sam Ortiz deleted draft quote QUO-2026-0094",
       "Sam Ortiz changed draft quote QUO-2026-0093",
       "Sam Ortiz drafted quote QUO-2026-0093",
-      "Sam Ortiz: quotes.approved",
+      "Sam Ortiz approved quote QUO-2026-0093",
     ]);
-    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", ""]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "ok"]);
     // A number is kept whole on its line, as drawn.
     expect(items[0]!.find(".text-nowrap").text()).toBe("QUO-2026-0094");
   });

@@ -243,7 +243,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalpayments.RegisterRoutes(customer, acting, portalpayments.NewHandler(d.Payments))
 	portalpay.RegisterRoutes(customer, portalpay.NewHandler(d.Payments))
 	portalcreditnotes.RegisterRoutes(customer, portalcreditnotes.NewHandler(d.CreditNotes))
-	portalquotes.RegisterRoutes(customer, portalquotes.NewHandler(d.Quotes))
+	portalquotes.RegisterRoutes(customer, acting, portalquotes.NewHandler(d.Quotes))
 	portalmethods.RegisterRoutes(customer, acting, portalmethods.NewHandler(d.Payments))
 	portalautopay.RegisterRoutes(customer, acting, portalautopay.NewHandler(d.Payments))
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))

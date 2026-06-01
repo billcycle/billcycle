@@ -72,9 +72,12 @@ type Counters interface {
 	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
 }
 
-// Documents draw a quote as its PDF (services/documents).
+// Documents draw a quote as its PDF, and write BillCycle's own terms on
+// quotes, which a customer agrees to as they approve one while Settings has
+// none of the business's (services/documents).
 type Documents interface {
 	Quote(q documents.Quote, opt documents.Options) (*documents.File, error)
+	QuoteTerms(lang string) string
 }
 
 // Outbox queues email through the transaction of the change it is about

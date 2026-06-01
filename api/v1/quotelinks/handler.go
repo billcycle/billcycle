@@ -12,9 +12,11 @@
 // limitations under the License.
 
 // Package quotelinks is what Review quote in a quote's email opens, without
-// signing in: the quote, as it was last sent, with its PDF, and a fresh link
-// in place of one that has run out. A link opens one quote and nothing else
-// of the account, so it is safe to forward to whoever decides.
+// signing in: the quote, as it was last sent, with its PDF; approving it,
+// signed with a typed name, or declining it; and a fresh link in place of
+// one that has run out. A link opens one quote and nothing else of the
+// account, so it is safe to forward to whoever decides, who answers for the
+// customer.
 //
 // A token that opens nothing is a 404, and a link that has run out a 410,
 // which says which quote it opened, when it stopped and where a fresh one
@@ -22,6 +24,8 @@
 package quotelinks
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 )
@@ -36,12 +40,33 @@ func NewHandler(s *qsvc.Service) *Handler {
 	return &Handler{quotes: s}
 }
 
-// linkResponse is the quote a link opens, as its customer reads it, on today,
+// linkResponse is the quote a link opens, as its customer reads it, with
+// what the page needs to answer it or says once it is answered, on today,
 // the business's day as 2026-12-31, which the page says how long it is valid
 // from.
 type linkResponse struct {
-	sheet.Quote
+	sheet.TheirQuote
 	Today string `json:"today"`
+}
+
+// answerRequest is a customer's answer to the quote, as the page gives it:
+// the version of the quote it showed; for an approval, the name typed to
+// sign it, whether the box was ticked that says they approve it and accept
+// the terms, and the terms it showed, word for word; for a decline, why, if
+// they say. A refusal names the field to fix in its details by these names.
+type answerRequest struct {
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	Agreed  bool   `json:"agreed"`
+	Terms   string `json:"terms"`
+	Reason  string `json:"reason"`
+}
+
+func (r answerRequest) answer(c *gin.Context) qsvc.Answer {
+	return qsvc.Answer{
+		Version: r.Version, Name: r.Name, Agreed: r.Agreed, Terms: r.Terms, Reason: r.Reason,
+		Client: qsvc.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()},
+	}
 }
 
 // renewedResponse says where the fresh link went: the address the old one

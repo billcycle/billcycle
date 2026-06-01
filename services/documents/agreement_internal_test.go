@@ -71,3 +71,18 @@ func TestAgreement(t *testing.T) {
 		}
 	}
 }
+
+// TestQuoteTerms checks BillCycle's own terms on quotes, which are the
+// interface's too (frontend's invoicing.termsWords), in a language with a
+// catalog and in one without, which falls back to English.
+func TestQuoteTerms(t *testing.T) {
+	s := service(t)
+	const want = "Approving this quote accepts the work and the prices above. What approving starts is listed with it."
+	for _, lang := range []string{"en", "tlh"} {
+		t.Run(lang, func(t *testing.T) {
+			if got := s.QuoteTerms(lang); got != want {
+				t.Errorf("QuoteTerms(%q) = %q, want %q", lang, got, want)
+			}
+		})
+	}
+}

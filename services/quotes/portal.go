@@ -73,12 +73,14 @@ func (s *Service) WaitingFor(ctx context.Context, id uint64) (int64, error) {
 }
 
 // Their is the quote numbered number of the customer with id, as the portal
-// opens it. Opened by the customer's contact, who, it is viewed by them, as
-// Open keeps it; staff viewing the portal as them (viewing) view nothing. A
-// draft, and anybody else's quote, is not found, alike, so that a customer
-// learns nothing of any quote but the ones sent to them.
-func (s *Service) Their(ctx context.Context, id uint64, number string, who audit.Actor, viewing bool) (*One, error) {
-	var out *One
+// opens it, with its answer once it has one (Shown), and the box to sign it
+// starting with the name of who, the person signed in. Opened by the
+// customer's contact, it is viewed by them, as Open keeps it; staff viewing
+// the portal as them (viewing) view nothing. A draft, and anybody else's
+// quote, is not found, alike, so that a customer learns nothing of any quote
+// but the ones sent to them.
+func (s *Service) Their(ctx context.Context, id uint64, number string, who audit.Actor, viewing bool) (*Shown, error) {
+	var out *Shown
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		q, err := theirs(ctx, tx, id, number)
 		if err != nil {
@@ -89,10 +91,17 @@ func (s *Service) Their(ctx context.Context, id uint64, number string, who audit
 				return err
 			}
 		}
-		out, err = s.read(ctx, tx, &q)
+		o, err := s.read(ctx, tx, &q)
+		if err != nil {
+			return err
+		}
+		out, err = s.shown(ctx, tx, o, who.Name)
 		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := s.joined(ctx, out); err != nil {
 		return nil, err
 	}
 	return out, nil

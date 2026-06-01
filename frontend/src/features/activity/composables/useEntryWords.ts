@@ -79,6 +79,8 @@ const TONES: Record<string, string> = {
   "quotes.sent_again": "accent",
   "quotes.extended": "accent",
   "quotes.approved_for": "ok",
+  "quotes.approved": "ok",
+  "quotes.declined": "warn",
   "invoices.draft_deleted": "warn",
   "invoices.sent": "accent",
   "invoices.sent_again": "accent",
@@ -380,6 +382,18 @@ export function useEntryWords() {
         }
         break;
       }
+      // A quote its customer approved themselves says only the name they typed to sign it, as the drawing has it; one
+      // they declined, why, when they said.
+      case "quotes.approved":
+        if (text(d.typed)) {
+          parts.push(t("activity.detail.typedName", { name: text(d.typed) }));
+        }
+        break;
+      case "quotes.declined":
+        if (text(d.reason)) {
+          parts.push(t("activity.detail.why", { why: text(d.reason) }));
+        }
+        break;
       // What a quote is for, and what it comes to once and every month, or what it came to before the change, or the
       // send that changed it, and after.
       case "quotes.draft_made":

@@ -556,7 +556,8 @@
     "deposit": "Deposit on approval, {percent}%",
     "expired": "Expired",
     "expiredAsk": "On {day}. Ask at {email} for a new quote.",
-    "expiredOn": "On {day}."
+    "expiredOn": "On {day}.",
+    "terms": "Approving this quote accepts the work and the prices above. What approving starts is listed with it."
   },
   "deposit": {
     "line": "{title}, deposit",

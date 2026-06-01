@@ -37,17 +37,18 @@ import (
 const renewWait = 15 * time.Minute
 
 // Open is the quote token opens, as its customer reads it, whatever it
-// stands at: the latest it was sent as. Opened by a link sent to somebody,
-// it is viewed by them, which the quote keeps the first time since it was
-// last sent (viewed). Staff's own link names nobody, as whoever has it may be
-// staff checking it, so it is counted on the link alone.
+// stands at: the latest it was sent as, with its answer once it has one
+// (Shown). Opened by a link sent to somebody, it is viewed by them, which
+// the quote keeps the first time since it was last sent (viewed). Staff's
+// own link names nobody, as whoever has it may be staff checking it, so it
+// is counted on the link alone.
 //
 // A token that names no link, or a link to a quote there is no longer, is
 // not found; a link that has run out is refused as expired, saying which
 // quote it opened, when it stopped, and the address a fresh link would go
 // to, masked, which is "" for staff's own link.
-func (s *Service) Open(ctx context.Context, token string) (*One, error) {
-	var out *One
+func (s *Service) Open(ctx context.Context, token string) (*Shown, error) {
+	var out *Shown
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		l, q, err := s.linked(ctx, tx, token)
 		if err != nil {
@@ -64,10 +65,17 @@ func (s *Service) Open(ctx context.Context, token string) (*One, error) {
 				return err
 			}
 		}
-		out, err = s.read(ctx, tx, &q)
+		o, err := s.read(ctx, tx, &q)
+		if err != nil {
+			return err
+		}
+		out, err = s.shown(ctx, tx, o, signerOf(l, o.Customer))
 		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := s.joined(ctx, out); err != nil {
 		return nil, err
 	}
 	return out, nil
