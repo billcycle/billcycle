@@ -8,8 +8,10 @@ import { startWithAdmin, type Started } from "./start";
 // Quotes through the real server: one written on New quote with a line billed once and one billed every month, which
 // takes its number as it is first saved; found on the list and opened from there; copied into a new quote, which takes
 // the next number; and deleted, which leaves its number unused. Then one sent: its link opened by the customer, which
-// staff see as Viewed; read in the portal; and changed and sent again. Quotes are numbered by a count of their own, from
-// the first, so each test has a server to itself, with its first Admin, on a port no other test running at once has.
+// staff see as Viewed; read in the portal; and changed and sent again. Then two approved by staff for their customer: one
+// whose deposit invoice is emailed at once and whose monthly part grows a subscription the customer has, and one whose
+// monthly part starts a subscription of its own. Quotes are numbered by a count of their own, from the first, so each
+// test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -283,5 +285,158 @@ test("a quote is sent, its link opened, read in the portal, changed and sent aga
     "$7,200.00",
   );
   await visitor.close();
+  await api.dispose();
+});
+
+// firstOfNextMonth is the first day of the month after day's, both as YYYY-MM-DD.
+function firstOfNextMonth(day: string): string {
+  const [year, month] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month!, 1)).toISOString().slice(0, 10);
+}
+
+test("a quote approved for its customer emails its deposit invoice and grows a subscription; another starts one", async ({
+  page,
+}) => {
+  const api = await staff();
+  const customer = "Harbor & Pine Dental";
+  const contact = "Dana Whitlock";
+  const email = `dana-${test.info().project.name}@quotes.example`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name: customer, contact, email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today, days } = (await (await api.get("/api/v1/admin/quotes/choices")).json()) as {
+    today: string;
+    days: number;
+  };
+  const subscribed = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 95_000 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOfNextMonth(today),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(subscribed.status()).toBe(201);
+  const { id: subscription } = (await subscribed.json()) as { id: number };
+
+  // quote saves a quote for the customer, a line billed once and a line billed every month, with what approving it
+  // does with each; and sends it, as only a quote waiting on its customer can be approved.
+  const line = { kind: "item", product: "", details: "", quantity: 1000, taxable: false };
+  const priced = { discount_percent: 0, discount_amount: 0 };
+  async function quote(
+    title: string,
+    once: [string, number],
+    monthly: [string, number],
+    approving: Record<string, unknown>,
+  ): Promise<string> {
+    const made = await api.post("/api/v1/admin/quotes", {
+      data: {
+        customer: slug,
+        send_to: [email],
+        title,
+        issued_on: today,
+        valid_until: addDays(today, days),
+        note: "",
+        prepared_by: 0,
+        lines: [
+          { ...line, ...priced, description: once[0], unit_price: once[1] },
+          { ...line, ...priced, description: monthly[0], unit_price: monthly[1], monthly: true },
+        ],
+        ...approving,
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { number } = (await made.json()) as { number: string };
+    const sent = await api.post(`/api/v1/admin/quotes/${number}/send`, {
+      data: { to: [email], subject: `Quote: ${title}`, message: "Here is our quote.", attach_pdf: false },
+    });
+    expect(sent.status()).toBe(200);
+    return number;
+  }
+  const grows = await quote("Second office", ["Network setup", 680_000], ["Managed IT", 39_000], {
+    one_time_as: "deposit",
+    deposit_percent: 25,
+    monthly_as: "add",
+    subscription,
+  });
+
+  // Approved for them by phone, from its page, in a window that says what approving it starts.
+  await signIn(page);
+  await page.goto(at(`/admin/quotes/${grows}`));
+  await page.getByRole("button", { name: "Approve for them" }).click();
+  const approving = page.getByRole("dialog", { name: `Approve for ${customer}` });
+  await expect(approving.getByRole("textbox", { name: "Approved by" })).toHaveValue(contact);
+  const starts = approving.locator('[data-test="starts"] .bc-row-line');
+  await expect(starts).toHaveCount(2);
+  await expect(starts.first()).toContainText("Deposit invoice, sent now");
+  await expect(starts.first()).toContainText("$1,700.00");
+  await expect(starts.last()).toContainText("Added to Website care");
+  await expect(starts.last()).toContainText("$390.00 a month");
+  await approving.getByRole("combobox", { name: "How" }).selectOption({ label: "By phone" });
+  await approving.getByRole("button", { name: "Mark approved" }).click();
+  await expect(toast(page, `${grows} is approved.`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${grows}Approved`);
+  const approved = page.locator(".alert-success");
+  await expect(approved).toContainText(`Approved by ${contact} on`);
+  await expect(approved).toContainText(`by phone, recorded by ${ADMIN.name}. It started what is listed on the right.`);
+  await expect(page.locator('[data-test="approval"]')).toContainText("By phone");
+  await expect(page.getByRole("heading", { name: "Where it stands" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve for them" })).toHaveCount(0);
+
+  // What it started: the deposit invoice, sent, and the subscription, grown by the monthly part.
+  const read = (await (await api.get(`/api/v1/admin/quotes/${grows}`)).json()) as {
+    started: { invoices: { number: string }[] };
+  };
+  const deposit = read.started.invoices[0]!.number;
+  const started = page.locator('[data-test="started"]');
+  const invoice = started.getByRole("link", { name: new RegExp(`^Deposit invoice ${literally(deposit)}`) });
+  await expect(invoice).toContainText("$1,700.00, due on receipt");
+  await expect(invoice.locator(".bc-badge")).toHaveText("Due");
+  const grown = started.getByRole("link", { name: /^Subscription: Website care/ });
+  await expect(grown).toContainText("$390.00 a month added to it");
+
+  // The deposit invoice is emailed as the approval is recorded, not at the scheduled sends' next look a minute on.
+  const invoiced = () => inbox(email, server!.log).filter((m) => m.text.includes(`Invoice: ${deposit}`));
+  await expect.poll(() => invoiced().length, { message: `${deposit} emailed to ${email}`, timeout: 15_000 }).toBe(1);
+  expect(invoiced()[0]!.subject).toBe("New invoice: Second office, deposit");
+  expect(invoiced()[0]!.text).toContain("Amount: $1,700.00");
+
+  await grown.click();
+  await expect(page).toHaveURL(at(`/admin/subscriptions/${subscription}`));
+  await expect(page.locator("main")).toContainText("$1,340.00 a month");
+  await expect(page.locator("main")).toContainText("from $950.00 to $1,340.00 a month");
+
+  // Another, whose one-time part is invoiced in full and whose monthly part starts a subscription of its own, which
+  // says on its page which approval made it.
+  const own = await quote("Phones", ["Phone system", 60_000], ["Phone support", 7_900], {
+    one_time_as: "invoice",
+    monthly_as: "own",
+  });
+  await page.goto(at(`/admin/quotes/${own}`));
+  await page.getByRole("button", { name: "Approve for them" }).click();
+  const again = page.getByRole("dialog", { name: `Approve for ${customer}` });
+  const startsAgain = again.locator('[data-test="starts"] .bc-row-line');
+  await expect(startsAgain).toHaveCount(2);
+  await expect(startsAgain.first()).toContainText("Invoice, sent now");
+  await expect(startsAgain.first()).toContainText("$600.00");
+  await expect(startsAgain.last()).toContainText("A subscription of its own");
+  await expect(startsAgain.last()).toContainText("$79.00 a month");
+  await again.getByRole("button", { name: "Mark approved" }).click();
+  await expect(toast(page, `${own} is approved.`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${own}Approved`);
+  await expect(started.getByRole("link", { name: /^Invoice / })).toContainText("$600.00, due");
+  const made = started.getByRole("link", { name: /^Subscription: / });
+  await expect(made).toContainText("$79.00 a month from");
+  await expect(made.locator(".bc-badge")).toHaveText("Scheduled");
+  await made.click();
+  await expect(page).toHaveURL(new RegExp(`${literally(at("/admin/subscriptions/"))}\\d+$`));
+  await expect(page.locator("main")).toContainText(`Made when ${contact} approved ${own} on`);
+  await expect(page.locator("main")).toContainText("$79.00 a month");
   await api.dispose();
 });
