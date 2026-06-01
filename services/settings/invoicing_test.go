@@ -76,6 +76,8 @@ func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
 		{"Net 20", func(x *Invoicing) { x.PaymentTerms = 20 }, "payment_terms"},
 		{"a note of a few lines", func(x *Invoicing) { x.InvoiceNote = "Thank you.\n\nQuestions: billing@example.com" }, ""},
 		{"a note too long", func(x *Invoicing) { x.InvoiceNote = strings.Repeat("a", 1001) }, "invoice_note"},
+		{"terms of a few paragraphs", func(x *Invoicing) { x.QuoteTerms = "Work starts in ten days.\n\nEquipment stays ours." }, ""},
+		{"terms too long", func(x *Invoicing) { x.QuoteTerms = strings.Repeat("a", 4001) }, "quote_terms"},
 		{"A4", func(x *Invoicing) { x.PaperSize = " A4 " }, ""},
 		{"legal paper", func(x *Invoicing) { x.PaperSize = "legal" }, "paper_size"},
 		{"the number alone", func(x *Invoicing) { x.PDFName = "{number}.PDF" }, ""},
