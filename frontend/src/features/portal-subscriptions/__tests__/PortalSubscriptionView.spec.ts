@@ -84,6 +84,7 @@ async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession
       { path: "/invoices", name: "portal-invoices", component: Page },
       { path: "/invoices/:number", name: "portal-invoice", component: Page },
       { path: "/payment-methods", name: "portal-methods", component: Page },
+      { path: "/quotes/:number", name: "portal-quote", component: Page },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -167,6 +168,30 @@ describe("a subscription in the portal", () => {
       [["INV-2026-0344"], ["September 2026"], ["Sep 14", "Check 2901"], ["$950.00"]],
     ]);
     expect(list.get("tbody a").attributes("href")).toBe("/invoices/INV-2026-0412");
+  });
+
+  it("says over its invoices what each quote waiting on them would add to it, and opens the quote", async () => {
+    await open({
+      "GET /portal/subscriptions/7": {
+        ...carePage,
+        waiting: [
+          { number: "QUO-2026-0090", monthly: 39_000 },
+          { number: "QUO-2026-0094", monthly: 5_000 },
+        ],
+      },
+    });
+    const alerts = wrapper!.findAll('[data-test="waiting"]');
+    expect(alerts.map((a) => [a.text(), a.get("a").attributes("href")])).toEqual([
+      [
+        "If you approve QUO-2026-0090, $390.00 a month is added when the new work starts, making this $1,340.00 a month.Review the quote",
+        "/quotes/QUO-2026-0090",
+      ],
+      [
+        "If you approve QUO-2026-0094, $50.00 a month is added when the new work starts, making this $1,000.00 a month.Review the quote",
+        "/quotes/QUO-2026-0094",
+      ],
+    ]);
+    expect(alerts[1]!.element.nextElementSibling).toBe(wrapper!.get('[data-test="invoices"]').element);
   });
 
   it("has the customer's autopay beside the next invoice, and says what it will charge for it", async () => {

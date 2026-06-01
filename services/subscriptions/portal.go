@@ -36,8 +36,9 @@ const portalLatest = 6
 // be made today, or nil when it runs no more or its runs wait; for one
 // cancelled, in Forgone, the invoice the run after the day it runs to would
 // have made, which is not; how many of the invoices it issued this year are
-// paid, with what they came to and how many of them autopay paid; and the
-// charge autopay is still to make for an invoice it sent, nil for none.
+// paid, with what they came to and how many of them autopay paid; the
+// charge autopay is still to make for an invoice it sent, nil for none; and
+// the quotes waiting on the customer that approving would add to it.
 type Portal struct {
 	Subscription  models.Subscription
 	Next          *NextInvoice
@@ -46,6 +47,15 @@ type Portal struct {
 	PaidTotal     int64
 	PaidByAutopay int64
 	Pending       *Pending
+	Waiting       []Waiting
+}
+
+// Waiting is a quote waiting on its customer whose lines billed every month
+// approving it adds to one of their subscriptions: its number, and what it
+// adds a month, before tax.
+type Waiting struct {
+	Number  string
+	Monthly int64
 }
 
 // Pending is a charge autopay is still to make for an invoice a subscription
@@ -193,10 +203,14 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 	if err != nil {
 		return nil, err
 	}
+	waiting, err := s.waiting(ctx, c, subs, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, sub := range subs {
 		p := Portal{
 			Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID], PaidByAutopay: auto[sub.ID],
-			Pending: pending[sub.ID],
+			Pending: pending[sub.ID], Waiting: waiting[sub.ID],
 		}
 		// A cancelled one has no next run: the run it forwent is the one
 		// keeping it would put back.
@@ -225,6 +239,34 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 			}
 		}
 		out = append(out, p)
+	}
+	return out, nil
+}
+
+// waiting are the quotes waiting on customer c, sent and not run out, whose
+// lines billed every month approving them adds to one of subs, with ids, by
+// that subscription's id, the earliest number first. A subscription that can
+// no longer take them leaves approving to start one of their own, so they
+// are not waiting to join it.
+func (s *Service) waiting(ctx context.Context, c models.Customer, subs []models.Subscription,
+	ids []uint64,
+) (map[uint64][]Waiting, error) {
+	var qs []models.Quote
+	if err := s.db.WithContext(ctx).Select("number", "currency", "monthly_total", "subscription_id").
+		Where("customer_id = ? AND status = ? AND valid_until >= ? AND monthly_as = ? AND monthly_total > 0 AND "+
+			"subscription_id IN ?", c.ID, models.QuotePending, s.Today(), models.QuoteMonthlyAdd, ids).
+		Order("number").Find(&qs).Error; err != nil {
+		return nil, fmt.Errorf("find the quotes waiting to add to the subscriptions: %w", err)
+	}
+	byID := make(map[uint64]models.Subscription, len(subs))
+	for _, sub := range subs {
+		byID[sub.ID] = sub
+	}
+	out := map[uint64][]Waiting{}
+	for _, q := range qs {
+		if id := *q.SubscriptionID; s.CannotTake(byID[id], q.Currency) == nil {
+			out[id] = append(out[id], Waiting{Number: q.Number, Monthly: q.MonthlyTotal})
+		}
 	}
 	return out, nil
 }

@@ -993,6 +993,11 @@ export const en = {
   // invoices paid this year; and a subscription's own page, with its next invoice line by line and the latest it sent.
   portalSubscriptions: {
     title: "Subscriptions",
+    // Under a subscription a quote waiting on them would add to: "If you approve QUO-2026-0090, $390.00 a month is
+    // added when the new work starts, making this $1,340.00 a month."
+    waiting:
+      "If you approve {number}, {monthly} a month is added when the new work starts, making this {total} a month.",
+    reviewQuote: "Review the quote",
     // Under the title: "What Fjord Works bills you for every month", or "… on a schedule" while any runs otherwise.
     sub: "What {business} bills you for every month",
     subNoName: "What you are billed for every month",

@@ -24,6 +24,7 @@ import {
 } from "@/features/portal-subscriptions/api";
 import CancelModal from "@/features/portal-subscriptions/components/CancelModal.vue";
 import ChangeModal from "@/features/portal-subscriptions/components/ChangeModal.vue";
+import WaitingQuote from "@/features/portal-subscriptions/components/WaitingQuote.vue";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import {
   standing as standingOf,
@@ -411,6 +412,7 @@ const standing = (inv: SubscriptionInvoice): string =>
           />
         </div>
       </div>
+      <WaitingQuote v-for="q in sub.waiting" :key="q.number" :quote="q" :amount="sub.amount" :currency="sub.currency" />
       <div class="card" data-test="invoices">
         <div class="card-header">
           <div class="min-w-0">

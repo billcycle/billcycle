@@ -15,6 +15,7 @@ package subscriptions_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -99,6 +100,57 @@ func TestTheApprovalThatMadeASubscription(t *testing.T) {
 	t.Run("when the database fails", func(t *testing.T) {
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
 		if _, err := w.svc.MadeBy(t.Context(), of(&made.ID)); !errors.Is(err, testsupport.ErrInjected) {
+			t.Errorf("err %v, want the database's", err)
+		}
+	})
+}
+
+// The portal tells a customer on each subscription of the quotes waiting on
+// them that approving would add to it, the earliest first: not one that ran
+// out or was answered, one that starts a subscription of its own or adds
+// nothing a month, nor one whose subscription can no longer take its lines.
+func TestTheQuotesWaitingToJoinASubscriptionInThePortal(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	care := w.subscribeFor(t, harbor, from(today))
+	backups := w.subscribeFor(t, harbor, from(today), named("Backups"))
+	w.set(t, backups, "status", models.SubscriptionEnded)
+	w.set(t, backups, "next_run_on", nil)
+	joining := func(sub models.Subscription, edits ...func(*models.Quote)) func(*models.Quote) {
+		return func(q *models.Quote) {
+			q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyAdd, &sub.ID
+			for _, edit := range edits {
+				edit(q)
+			}
+		}
+	}
+	w.quote(t, harbor, "QUO-2026-0092", joining(care, func(q *models.Quote) { q.MonthlyTotal = 15000 }))
+	w.quote(t, harbor, "QUO-2026-0090", joining(care))
+	w.quote(t, harbor, "QUO-2026-0089", joining(care, func(q *models.Quote) { q.ValidUntil = "2026-12-07" }))
+	w.quote(t, harbor, "QUO-2026-0088", joining(care, func(q *models.Quote) { q.Status = models.QuoteApproved }))
+	w.quote(t, harbor, "QUO-2026-0087", joining(care, func(q *models.Quote) { q.MonthlyAs = models.QuoteMonthlyOwn }))
+	w.quote(t, harbor, "QUO-2026-0086", joining(care, func(q *models.Quote) { q.MonthlyTotal = 0 }))
+	w.quote(t, harbor, "QUO-2026-0085", joining(backups))
+	want := []subscriptions.Waiting{{Number: "QUO-2026-0090", Monthly: 39000}, {Number: "QUO-2026-0092", Monthly: 15000}}
+
+	got, err := w.svc.Portal(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range got {
+		if mine := p.Subscription.ID == care.ID; mine && !slices.Equal(p.Waiting, want) || !mine && p.Waiting != nil {
+			t.Errorf("%s has %+v waiting", p.Subscription.Name, p.Waiting)
+		}
+	}
+	one, err := w.svc.PortalOne(t.Context(), *harbor, care.ID)
+	if err != nil || !slices.Equal(one.Waiting, want) {
+		t.Errorf("its page has %+v waiting, %v", one, err)
+	}
+
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "quotes"})
+		if _, err := w.svc.Portal(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) {
 			t.Errorf("err %v, want the database's", err)
 		}
 	})
