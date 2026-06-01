@@ -254,11 +254,11 @@ test("a quote is sent, its link opened, read in the portal, changed and sent aga
   await quotes.click();
   const waiting = theirs.locator(".card").filter({ has: theirs.getByRole("heading", { name: /^Waiting for you/ }) });
   await expect(waiting).toContainText(title);
-  await waiting.getByRole("link", { name: `Review ${number}` }).click();
+  await waiting.getByRole("link", { name: `Review and approve ${number}` }).click();
   await expect(theirs).toHaveURL(at(`/quotes/${number}`));
   await expect(theirs.getByRole("heading", { level: 1 })).toHaveText(`${number}Pending`);
   await expect(theirs.locator(".bc-figure-plain")).toHaveText("$6,800.00");
-  await expect(theirs.locator(".bc-row-line")).toContainText("Valid until");
+  await expect(theirs.locator(".bc-row-line").filter({ hasText: "Valid until" })).toBeVisible();
 
   // Changed and sent again, from Edit and resend, under the same number.
   await page.getByRole("button", { name: "Edit and resend" }).click();

@@ -596,8 +596,8 @@ export const en = {
   },
   portalQuotes: {
     title: "Quotes",
-    // Under the head: "The quotes Fjord Works sends you."
-    sub: "The quotes {business} sends you.",
+    // Under the head: "Approve or decline the quotes Fjord Works sends you."
+    sub: "Approve or decline the quotes {business} sends you.",
     waiting: "Waiting for you",
     noneWaiting: "No quotes waiting for you.",
     // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
@@ -606,9 +606,11 @@ export const en = {
     monthly: "Then every month",
     // The deposit approving it invoices: "Deposit on approval, 25%".
     deposit: "Deposit on approval, {percent}%",
-    // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
-    review: "Review",
+    // Opens the quote, heard with its number ("Review and approve QUO-2026-0090"), as is the link that saves its PDF.
+    review: "Review and approve",
     pdf: "PDF",
+    // Under the quotes waiting: "Dana Whitlock can approve quotes for Harbor & Pine Dental."
+    canApprove: "{name} can approve quotes for {customer}.",
     earlier: "Earlier quotes",
     earlierSub: "Kept here with their PDFs, whatever was decided.",
     quote: "Quote",

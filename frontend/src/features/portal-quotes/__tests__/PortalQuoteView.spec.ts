@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { OpenedQuote } from "@/features/links/api";
 import PortalQuoteView from "@/features/portal-quotes/PortalQuoteView.vue";
 import { sentQuote } from "@/features/quotes/__tests__/quotes";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the day the quote's today is.
@@ -70,17 +73,70 @@ async function open(answers: Answers, at = "/quotes/QUO-2026-0090"): Promise<Rou
     routes: [
       { path: "/quotes", name: "portal-quotes", component: { template: "<p>quotes</p>" } },
       { path: "/quotes/:number", name: "portal-quote", component: PortalQuoteView },
+      { path: "/invoices", name: "portal-invoices", component: { template: "<p>invoices</p>" } },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
 
 // box is the box across the top as it reads, a part to a line.
 const box = (w: VueWrapper) => w.findAll(".card-body .row > div").map((col) => col.text());
+const button = (words: string) => wrapper!.findAll("button").find((b) => b.text() === words)!;
+const toasts = () => useToastsStore().items.map((t) => t.message);
+
+// once is when a window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal", title: string): Promise<void> {
+  const el = [...document.body.querySelectorAll(".modal")].find(
+    (m) => m.querySelector(".modal-title")?.textContent === title,
+  )!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const dialog = (title: string) =>
+  new DOMWrapper(
+    [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === title,
+    )!,
+  );
+
+// asking is the quote asking for a deposit and adding to a subscription autopay pays, as the drawing's does.
+const asking = (more: Partial<OpenedQuote> = {}): OpenedQuote =>
+  opened({
+    one_time_as: "deposit",
+    deposit_percent: 25,
+    deposit: 228_474,
+    monthly_as: "add",
+    subscription: {
+      name: "Managed IT & website care",
+      status: "active",
+      monthly: 95_000,
+      starts_on: "2024-03-01",
+      made: false,
+      method: { method: "card", brand: "visa", bank: "", last4: "4242" },
+    },
+    ...more,
+  });
+const approvedBy = (): OpenedQuote =>
+  asking({
+    status: "approved",
+    terms: "",
+    subscription: { ...asking().subscription!, monthly: 134_000 },
+    decision: {
+      answer: "approved",
+      by: "Dana Whitlock",
+      typed_name: "Dana Whitlock",
+      through: "portal",
+      given_as: "",
+      given_on: "2026-12-06",
+      decided_at: new Date(2026, 11, 6, 10, 14).toISOString(),
+      reason: "",
+    },
+    started: [{ part: "deposit", number: "INV-2026-0042", total: 228_474, to: "office@harborpine.example", others: 2 }],
+  });
 
 describe("a quote in the portal", () => {
   it("shows a quote waiting as drawn: what it comes to, until when it is valid, its PDF and the quote", async () => {
@@ -100,8 +156,13 @@ describe("a quote in the portal", () => {
     expect(w.get(".card-body .col-md-4 p").text()).toBe("then $390.00 a month");
     expect(w.findAll(".bc-row-line span").map((s) => s.text())).toEqual(["Valid until", "Dec 30 · in 3 weeks"]);
     const buttons = w.findAll(".card-body .btn");
-    expect(buttons.map((b) => b.text())).toEqual(["Download PDF"]);
-    expect(buttons[0]!.attributes("href")).toBe("/api/v1/portal/quotes/QUO-2026-0090/pdf?download=1");
+    expect(buttons.map((b) => b.text())).toEqual(["Approve", "Decline", "Download PDF"]);
+    expect(buttons[2]!.attributes("href")).toBe("/api/v1/portal/quotes/QUO-2026-0090/pdf?download=1");
+    expect(w.get(".card-body hr + .bc-label").text()).toBe("What approving starts");
+    expect(w.findAll(".card-body li").map((li) => li.text())).toEqual([
+      "An invoice for the one-time total, $9,138.95, sent at once.",
+      "$390.00 a month as a new subscription, from January 1, 2027.",
+    ]);
     expect(w.findAll(".card-body .row > div").map((c) => c.classes().filter((k) => k.startsWith("order")))).toEqual([
       [],
       ["order-2", "order-md-1"],
@@ -144,10 +205,150 @@ describe("a quote in the portal", () => {
     expect(wrapper!.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Download PDF"]);
   });
 
-  it("leaves until when out for a quote that was answered", async () => {
-    await open({ [`GET ${QUOTE}`]: opened({ status: "approved" }) });
-    expect(wrapper!.find(".bc-row-line").exists()).toBe(false);
-    expect(wrapper!.get(".bc-label").text()).toBe("One-time total");
+  it("approves it in the drawn window, signed as the person signed in, and then says by whom and what it started", async () => {
+    await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: approvedBy(),
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    expect(box(wrapper!)[1]).toBe("Deposit on approval, 25%$2,284.74Valid untilDec 30 · in 3 weeks");
+    const title = "Approve QUO-2026-0090";
+    const shown = once("shown.bs.modal", title);
+    await button("Approve").trigger("click");
+    await shown;
+    const d = dialog(title);
+    expect(d.get(".modal-dialog").classes()).toContain("modal-lg");
+    expect(d.findAll(".bc-row-line").map((r) => r.text())).toEqual([
+      "One-time total$9,138.95",
+      "Then every month$390.00",
+      "Deposit now, 25%$2,284.74",
+    ]);
+    expect(d.findAll("h3").map((h) => h.text())).toEqual(["What approving starts", "Terms"]);
+    expect((d.get("input[type=text]").element as HTMLInputElement).value).toBe("Dana Whitlock");
+    expect(d.findAll(".modal-footer button").map((b) => b.text())).toEqual(["Cancel", "Approve quote"]);
+    await d.get("input[type=checkbox]").setValue(true);
+    const hidden = once("hidden.bs.modal", title);
+    await d.get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, `POST ${QUOTE}/approve`)).toEqual({
+      version: 1,
+      name: "Dana Whitlock",
+      agreed: true,
+      terms: "Approving this quote accepts the work and the prices above.",
+    });
+    expect(toasts()).toEqual(["Approved. Fjord Works has been told, and the deposit invoice is on its way."]);
+    expect(asked(fetchMock)).toContain("GET /portal/quotes/waiting");
+    expect(box(wrapper!)).toEqual([
+      "Approvedby Dana WhitlockDecember 6, 2026 at 10:14 AM, signed “Dana Whitlock”",
+      "One-time total$9,138.95Then every month$390.00Deposit, 25%$2,284.74",
+      "Download PDFSee invoices",
+    ]);
+    expect(wrapper!.get(".card-body .col-md-4 .h3").text()).toBe("by Dana Whitlock");
+    expect(wrapper!.get(".card-body hr + .bc-label").text()).toBe("What it started");
+    expect(wrapper!.findAll(".card-body li").map((li) => li.text())).toEqual([
+      "A deposit invoice for $2,284.74, 25% of the one-time total, is on its way to office@harborpine.example and 2 others.",
+      "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month. Autopay pays it with Visa ••4242.",
+      "The rest, $6,854.21, invoiced when the work is done.",
+    ]);
+    expect(wrapper!.get("a[href='/invoices']").text()).toBe("See invoices");
+  });
+
+  it("says a quote approved for them by staff, how it was given, and leaves its invoices out until it made some", async () => {
+    await open({
+      [`GET ${QUOTE}`]: {
+        ...approvedBy(),
+        decision: {
+          ...approvedBy().decision!,
+          through: "staff",
+          typed_name: "",
+          given_as: "phone",
+          given_on: "2026-12-05",
+        },
+        started: [],
+      },
+    });
+    expect(box(wrapper!)[0]).toBe("Approvedby Dana WhitlockDecember 5, 2026, by phone");
+    expect(box(wrapper!)[2]).toBe("Download PDF");
+  });
+
+  it("declines it in its window, saying why, and goes back to Quotes", async () => {
+    const declined = asking({
+      status: "declined",
+      terms: "",
+      decision: {
+        answer: "declined",
+        by: "Dana Whitlock",
+        typed_name: "",
+        through: "portal",
+        given_as: "",
+        given_on: "2026-12-08",
+        decided_at: new Date(2026, 11, 8, 9, 30).toISOString(),
+        reason: "The timing does not work.",
+      },
+    });
+    const router = await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/decline`]: declined,
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Decline QUO-2026-0090?";
+    const shown = once("shown.bs.modal", title);
+    await button("Decline").trigger("click");
+    await shown;
+    await dialog(title).get("textarea").setValue("The timing does not work.");
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, `POST ${QUOTE}/decline`)).toEqual({ version: 1, reason: "The timing does not work." });
+    expect(toasts()).toEqual(["QUO-2026-0090 is declined. Fjord Works has been told."]);
+    expect(router.currentRoute.value.name).toBe("portal-quotes");
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({ [`GET ${QUOTE}`]: declined });
+    expect(box(wrapper!)).toEqual([
+      "Declinedby Dana WhitlockDecember 8, 2026 at 9:30 AM",
+      "The reason given“The timing does not work.”",
+      "Ask for a new quoteDownload PDF",
+    ]);
+    expect(wrapper!.find(".card-body li").exists()).toBe(false);
+  });
+
+  it("reads the quote again when an approval is refused as answered meanwhile, and says why", async () => {
+    await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: () => json({ error: "QUO-2026-0090 was declined already.", code: "conflict" }, 409),
+    });
+    const title = "Approve QUO-2026-0090";
+    const shown = once("shown.bs.modal", title);
+    await button("Approve").trigger("click");
+    await shown;
+    await dialog(title).get("input[type=checkbox]").setValue(true);
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(asked(fetchMock).filter((a) => a === `GET ${QUOTE}`)).toHaveLength(2);
+    expect(wrapper!.get(".alert-warning").text()).toBe("QUO-2026-0090 was declined already.");
+  });
+
+  it("offers nothing to staff viewing the portal, and no Approve for a quote in another currency", async () => {
+    usePortalSessionStore().me = viewed;
+    await open({ [`GET ${QUOTE}`]: opened() });
+    expect(button("Approve").attributes("disabled")).toBeDefined();
+    expect(button("Decline").attributes("disabled")).toBeDefined();
+    wrapper!.unmount();
+    wrapper = null;
+
+    usePortalSessionStore().me = null;
+    await open({ [`GET ${QUOTE}`]: opened({ billed_in: "CAD" }) });
+    expect(wrapper!.get("[data-test=other-currency]").text()).toBe(
+      "This quote is in USD, and you are billed in CAD now. Ask Fjord Works to send it again in CAD.",
+    );
+    expect(wrapper!.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Decline", "Download PDF"]);
   });
 
   it("reads the quote again when the address names another", async () => {

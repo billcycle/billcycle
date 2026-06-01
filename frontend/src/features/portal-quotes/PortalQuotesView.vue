@@ -11,6 +11,7 @@ import { getQuotes, quotePDF, type PortalQuote } from "@/features/portal-quotes/
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, dayAndYear, fromToday, longDay } from "@/utils/dates";
 
 // The customer's quotes, as the drawing's portal-quotes has them: Waiting for you, the quotes sent to them that can
@@ -19,13 +20,18 @@ import { calendarDay, dayAndYear, fromToday, longDay } from "@/utils/dates";
 // and its PDF; and Earlier quotes, the rest, the last sent first, each opening its own page. How many wait is put in the
 // side nav's count each time the page lists them.
 //
-// Approving and declining join as they are built, and with them the footer naming who can approve, which the People
-// page changes. Until then Review names only what it does, and the page's sub says what the page holds.
+// Under the quotes waiting, the drawing's footer names who can approve them: the person signed in, who is the
+// customer's contact until the People page lets others in, and which leaves Change who out until then.
 const { t } = useI18n();
 const router = useRouter();
 const words = useQuoteWords();
 const business = useBusinessStore();
 const waiting = usePortalQuotesStore();
+const session = usePortalSessionStore();
+
+const approvers = computed(() =>
+  session.me ? t("portalQuotes.canApprove", { name: session.me.person.name, customer: session.me.customer.name }) : "",
+);
 
 const load = useLoad(async () => {
   const p = await getQuotes();
@@ -116,6 +122,11 @@ const about = (q: PortalQuote, today: string): string =>
         </div>
       </div>
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalQuotes.noneWaiting") }}</p>
+      <div v-if="page.waiting.length > 0 && approvers" class="card-footer bg-transparent">
+        <span class="small text-body-secondary"
+          ><i class="bi bi-people me-1" aria-hidden="true"></i>{{ approvers }}</span
+        >
+      </div>
     </div>
     <div v-if="page.earlier.length > 0" class="card">
       <div class="card-header">

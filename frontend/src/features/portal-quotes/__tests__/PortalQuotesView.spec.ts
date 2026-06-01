@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
+import { dana } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
 import PortalQuotesView from "@/features/portal-quotes/PortalQuotesView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the drawing's day, December 8, 2026.
@@ -99,11 +101,14 @@ const rows = (w: VueWrapper) => w.findAll("tbody tr").map((tr) => tr.findAll("td
 
 describe("the portal's quotes", () => {
   it("shows the quote waiting as drawn, and the earlier ones, and counts those waiting in the nav", async () => {
+    usePortalSessionStore().me = dana;
     await open({ "GET /portal/quotes": drawn });
     const w = wrapper!;
     expect(asked(fetchMock)).toEqual(["GET /portal/quotes"]);
     expect(w.get("h1").text()).toBe("Quotes");
-    expect(w.get(".bc-head .bc-sub").text()).toBe("The quotes Fjord Works sends you.");
+    expect(w.get(".bc-head .bc-sub").text()).toBe("Approve or decline the quotes Fjord Works sends you.");
+    expect(w.get(".card-footer").text()).toBe("Dana Whitlock can approve quotes for Harbor & Pine Dental.");
+    expect(w.get(".card-footer i").classes()).toEqual(["bi", "bi-people", "me-1"]);
     expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Waiting for you 1", "Earlier quotes"]);
     expect(w.get(".card-header h2 .badge").classes()).toEqual(["badge", "rounded-pill", "text-bg-primary", "ms-1"]);
     expect(w.get(".card-header .bc-sub").text()).toBe("Kept here with their PDFs, whatever was decided.");
@@ -120,7 +125,7 @@ describe("the portal's quotes", () => {
       ["Then every month", "$390.00"],
     ]);
     const [review, pdf] = item.findAll(".btn");
-    expect(review!.text()).toBe("Review QUO-2026-0090");
+    expect(review!.text()).toBe("Review and approve QUO-2026-0090");
     expect(review!.attributes("href")).toBe("/quotes/QUO-2026-0090");
     expect(review!.classes()).toContain("btn-primary");
     expect(pdf!.text()).toBe("PDF QUO-2026-0090");
