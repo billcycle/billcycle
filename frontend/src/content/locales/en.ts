@@ -4957,6 +4957,9 @@ export const en = {
     signedIn: "Signed in {when} · {ip}",
     signOut: "Sign out",
     signOutOthers: "Sign out everywhere else",
+    emails: "Emails to you",
+    quoteNotices: "A quote is approved or declined",
+    autopayNotices: "Autopay fails",
   },
 
   // ---- settings

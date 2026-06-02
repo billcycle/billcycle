@@ -403,10 +403,17 @@ func (w *world) told(t *testing.T) []mailed {
 func TestStaffAreToldOfAnAnswer(t *testing.T) {
 	w := newWorld(t)
 	// An Admin with no address of their own is left out, as Ana is, being
-	// turned off; Lee and Vic are neither Admin nor Billing.
-	kim := models.Staff{Username: "kim", Name: "Kim Ito", Role: models.RoleAdmin, CreatedAt: now, UpdatedAt: now}
-	if err := w.db.Create(&kim).Error; err != nil {
-		t.Fatal(err)
+	// turned off, and Jo, who turned the email off in her profile; Lee and
+	// Vic are neither Admin nor Billing.
+	for _, m := range []models.Staff{
+		{Username: "kim", Name: "Kim Ito", Role: models.RoleAdmin},
+		{Username: "jo", Name: "Jo Sato", Email: "jo@fjordworks.example", Role: models.RoleBilling,
+			QuoteNoticesOff: true},
+	} {
+		m.CreatedAt, m.UpdatedAt = now, now
+		if err := w.db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
 	terms := ownTerms(t)

@@ -14,4 +14,4 @@ Tried: {{join .Params.tried " and "}}
 Charged to: {{.Params.method}}{{if .Params.contact}}
 
 {{.Params.contact}} was emailed that autopay is paused.{{end}}{{end}}
-{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and Settings › Autopay & retries emails staff when autopay stops.{{end}}
+{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.{{end}}

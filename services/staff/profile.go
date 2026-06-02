@@ -81,6 +81,49 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 	return out, nil
 }
 
+// Notices are the emails to staff somebody can turn off for themselves:
+// Quotes, the one telling them a customer approved or declined a quote, and
+// Autopay, the one telling them autopay stopped after its last try failed.
+// Each goes to Admins and Billing alone.
+type Notices struct {
+	Quotes  bool
+	Autopay bool
+}
+
+// NoticesOf are the notices a gets, as their profile shows them.
+func NoticesOf(a *models.Staff) Notices {
+	return Notices{Quotes: !a.QuoteNoticesOff, Autopay: !a.AutopayNoticesOff}
+}
+
+// SetNotices turns the notices of whoever p is on and off, as in says, and
+// returns their account as it then is. It is theirs alone, so the trail is
+// not told: what reaches a person's own inbox is nobody else's business.
+func (s *Service) SetNotices(ctx context.Context, p *Principal, in Notices) (*models.Staff, error) {
+	now := s.now()
+	var out *models.Staff
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		a, err := lockStaff(ctx, tx, p.Staff.ID)
+		if err != nil {
+			return err
+		}
+		out = a
+		if NoticesOf(a) == in {
+			return nil
+		}
+		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(map[string]any{
+			"quote_notices_off": !in.Quotes, "autopay_notices_off": !in.Autopay, "updated_at": now,
+		}).Error; err != nil {
+			return fmt.Errorf("save the notices: %w", err)
+		}
+		a.QuoteNoticesOff, a.AutopayNoticesOff, a.UpdatedAt = !in.Quotes, !in.Autopay, now
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // cleanName is a person's name as it is kept: without spaces around it, and
 // not empty.
 func cleanName(name string) (string, error) {

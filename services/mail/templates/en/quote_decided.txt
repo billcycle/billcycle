@@ -16,4 +16,4 @@ Open the quote:
 {{.Params.link}}
 
 {{if .Params.approved}}Nothing needs doing: the quote's page shows what approving it started.{{else}}Nothing needs doing. Copy into a new quote, on its page, offers the work again.{{end}}{{end}}
-{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and staff are told when a customer approves or declines a quote.{{end}}
+{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.{{end}}

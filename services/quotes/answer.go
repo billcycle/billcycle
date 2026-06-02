@@ -372,14 +372,15 @@ func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *m
 // the trail's details of it, say what approving it started: who answered,
 // where and when, and why a decline was given, with the quote's page in
 // admin. It is in English, as staff have no language of their own yet. One
-// who is turned off, or has no address, is left out. An answer staff gave
-// for the customer tells nobody: whoever gave it knows.
+// who is turned off, has no address, or turned the email off in their
+// profile, is left out. An answer staff gave for the customer tells nobody:
+// whoever gave it knows.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,
 	d models.QuoteDecision, ds map[string]any,
 ) error {
 	var staff []models.Staff
-	if err := tx.WithContext(ctx).Where("role IN ? AND disabled = ? AND email <> ?",
-		[]string{models.RoleAdmin, models.RoleBilling}, false, "").Order("id").Find(&staff).Error; err != nil {
+	if err := tx.WithContext(ctx).Where("role IN ? AND disabled = ? AND email <> ? AND quote_notices_off = ?",
+		[]string{models.RoleAdmin, models.RoleBilling}, false, "", false).Order("id").Find(&staff).Error; err != nil {
 		return fmt.Errorf("find the staff to tell: %w", err)
 	}
 	// What approving started is said by what it billed: the deposit's or

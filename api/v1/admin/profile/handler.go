@@ -57,6 +57,22 @@ func newProfileResponse(a *models.Staff) profileResponse {
 	return profileResponse{ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role}
 }
 
+// noticesRequest and noticesResponse are the emails to staff somebody gets,
+// each on or off: a customer's answer to a quote, and autopay stopping.
+type noticesRequest struct {
+	Quotes  bool `json:"quotes"`
+	Autopay bool `json:"autopay"`
+}
+
+type noticesResponse struct {
+	Quotes  bool `json:"quotes"`
+	Autopay bool `json:"autopay"`
+}
+
+func newNoticesResponse(n staff.Notices) noticesResponse {
+	return noticesResponse{Quotes: n.Quotes, Autopay: n.Autopay}
+}
+
 // SessionResponse is one place somebody is signed in.
 type SessionResponse struct {
 	ID         uint64    `json:"id"`

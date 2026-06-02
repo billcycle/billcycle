@@ -80,6 +80,33 @@ func TestTheProfile(t *testing.T) {
 	a.signIn("lchen", "copper-harbor-62-elm", phoneUA)
 }
 
+// The emails to staff somebody gets are each on until they turn them off,
+// and the answer says how both then stand.
+func TestTheEmailsToYou(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	path := "/api/v1/admin/profile/notices"
+
+	rec := a.do(request{method: http.MethodGet, path: path, cookie: lee})
+	expect(t, rec, http.StatusOK, "")
+	if got := rec.Body.String(); got != `{"quotes":true,"autopay":true}` {
+		t.Fatalf("a new account gets %s", got)
+	}
+	rec = a.do(request{method: http.MethodPut, path: path, cookie: lee, body: map[string]bool{"autopay": true}})
+	expect(t, rec, http.StatusOK, "")
+	if got := rec.Body.String(); got != `{"quotes":false,"autopay":true}` {
+		t.Fatalf("turned %s", got)
+	}
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: lee})
+	if got := rec.Body.String(); got != `{"quotes":false,"autopay":true}` {
+		t.Fatalf("kept %s", got)
+	}
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: lee, body: "on"}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusUnauthorized, "")
+}
+
 func TestEndingSessions(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
@@ -141,6 +168,8 @@ func TestTheProfileWhenTheDatabaseFails(t *testing.T) {
 			body: map[string]string{"name": "Lee Chen-Park", "email": "lee@harborpine.example"}}, trail},
 		{"changing the password", request{method: http.MethodPut, path: "/api/v1/admin/profile/password",
 			body: map[string]string{"current_password": leePassword, "new_password": "copper-harbor-62-elm"}}, trail},
+		{"turning the emails to them off", request{method: http.MethodPut, path: "/api/v1/admin/profile/notices",
+			body: map[string]bool{}}, testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
 		// The session check's own read of the sessions comes first, and is
 		// let through.
 		{"listing the sessions", request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions"},
