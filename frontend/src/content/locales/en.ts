@@ -2844,7 +2844,15 @@ export const en = {
       // started what is listed on the right."
       approvedAlert: "{approvedBy} on {date}, {how}, recorded by {staff}.",
       approvedBy: "Approved by {by}",
+      // Over a quote approved online: "Approved by Hannah Lee on December 3, 2026, from the emailed link."
+      approvedOnline: "{approvedBy} on {date}, {from}.",
+      from: { link: "from the emailed link", portal: "in the portal" },
       startedRight: "It started what is listed on the right.",
+      // Over a quote declined: "Declined by Dr. Ian Murray on November 19, 2026: “Going with our current vendor for the
+      // firewall this year.”", without the reason when they gave none.
+      declinedAlert: "{declinedBy} on {date}.",
+      declinedAlertWhy: "{declinedBy} on {date}: “{reason}”",
+      declinedBy: "Declined by {by}",
       // How the yes was given, as a sentence says it.
       given: { phone: "by phone", email: "by email", in_person: "in person", paper: "on paper" },
       // The approval: what is kept of a yes given to staff. "Recorded by: Sam Ortiz, Dec 15, 2026, 3:04 PM".
@@ -2855,6 +2863,20 @@ export const en = {
       approvalHow: "How",
       approvalRecorded: "Recorded by",
       recordedLine: "{who}, {when}",
+      // What is kept of an approval given online: "Typed name: “Hannah Lee”", "From: The emailed link", "Device: Safari
+      // on an iPhone", "Agreed to: Fjord Works's terms, as shown with the quote".
+      approvalTyped: "Typed name",
+      approvalFrom: "From",
+      approvalAddress: "IP address",
+      approvalDevice: "Device",
+      approvalAgreed: "Agreed to",
+      agreedTerms: "{business}'s terms, as shown with the quote",
+      through: { link: "The emailed link", portal: "The portal" },
+      quoted: "“{words}”",
+      // The decline, in place of Where it stands: who declined it, when, from where, and their reason, if they gave one.
+      decline: "The decline",
+      declineBy: "Declined by",
+      declineReason: "Their reason",
       // What it started: the subscription the approval made or added to, the invoices it made, and the invites sent
       // since. "Subscription: Website care", "$79.00 a month from January 1, 2027"; "$390.00 a month added to it".
       started: "What it started",

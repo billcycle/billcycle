@@ -24,7 +24,7 @@ export function useSecurityWords() {
 
   // deviceName is a device as its browser says it is: "Safari on an iPhone"; the browser alone when the system is not
   // said; "A browser on Windows" when the browser is not; and with neither, what kind of device it is.
-  function deviceName(d: PortalDevice): string {
+  function deviceName(d: Pick<PortalDevice, "browser" | "system" | "device">): string {
     const key = `portalSecurity.systems.${d.system}`;
     const system = d.system && te(key) ? t(key) : "";
     if (system) {

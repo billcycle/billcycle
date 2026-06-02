@@ -32,6 +32,7 @@ import (
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the quotes.
@@ -213,10 +214,14 @@ type approveRequest struct {
 	Version int    `json:"version"`
 }
 
-// decisionResponse is a customer's answer to a quote: "approved"; the
-// version answered; who answered, and how it came, "staff" for a yes given
-// to staff, with how it was given and on which day; when it was recorded,
-// and by whom.
+// decisionResponse is a customer's answer to a quote: "approved" or
+// "declined"; the version answered; who answered, and how it came, "link"
+// or "portal" for an answer given online and "staff" for a yes given to
+// staff, with how it was given and on which day; when it was recorded, and
+// by whom, for one given to staff. One given online has the name an
+// approval was signed with (typed_name), the reason a decline gave, and
+// where it came from: the address, and the browser, system and kind of
+// device, as its browser said them; each is "" when it is not known.
 type decisionResponse struct {
 	Answer     string    `json:"answer"`
 	Version    int       `json:"version"`
@@ -226,6 +231,28 @@ type decisionResponse struct {
 	GivenOn    string    `json:"given_on"`
 	DecidedAt  time.Time `json:"decided_at"`
 	RecordedBy string    `json:"recorded_by"`
+	TypedName  string    `json:"typed_name"`
+	Reason     string    `json:"reason"`
+	IPAddress  string    `json:"ip_address"`
+	Browser    string    `json:"browser"`
+	System     string    `json:"system"`
+	Device     string    `json:"device"`
+}
+
+// newDecisionResponse is the answer d, as the quote's page shows it. A
+// browser that said nothing of itself, as staff's record of a yes has none,
+// is no device at all rather than the computer ReadAgent takes it for.
+func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
+	var agent utils.Agent
+	if d.UserAgent != "" {
+		agent = utils.ReadAgent(d.UserAgent)
+	}
+	return &decisionResponse{
+		Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
+		GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy, TypedName: d.TypedName,
+		Reason: d.Reason, IPAddress: d.IPAddress, Browser: agent.Browser, System: agent.System,
+		Device: agent.Device,
+	}
 }
 
 // startedResponse is what a quote's approval started beside the
@@ -339,11 +366,10 @@ func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 	out.SentOn, out.Link = sentOn, p.StaffLink
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	if d := p.Decision; d != nil {
-		out.Decision = &decisionResponse{
-			Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
-			GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy,
+		out.Decision = newDecisionResponse(d)
+		if d.Answer == models.QuoteApproved {
+			out.Started = newStartedResponse(p, today)
 		}
-		out.Started = newStartedResponse(p, today)
 	}
 	for _, a := range p.Stands {
 		out.Stands = append(out.Stands, standResponse{

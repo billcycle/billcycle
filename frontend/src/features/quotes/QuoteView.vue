@@ -19,6 +19,7 @@ import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vu
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import QuoteStands from "@/features/quotes/components/QuoteStands.vue";
+import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -39,10 +40,15 @@ import { bankName, cardName } from "@/utils/methodNames";
 // another from it. Sending is for the roles that send quotes, and changing or copying one for those that write them.
 //
 // Approve for them records a yes the customer gave staff, which starts what approving it does, as approving it online
-// will; it is for the roles that send invoices, as it sends one and sets up a subscription. One approved says over it
+// does; it is for the roles that send invoices, as it sends one and sets up a subscription. One approved says over it
 // who approved it, on what day and how, and the sheet says so under its totals; beside it, The approval is what was
 // kept of the yes in place of Where it stands, and What it started lists the subscription the approval made or added to,
-// the invoices it made and the portal invites sent since, each a link to its own page.
+// the invoices it made and the portal invites sent since, each a link to its own page. A yes given online, from the
+// emailed link or in the portal, keeps the name it was signed with, when, and the address and device it came from,
+// and that it agreed to the business's terms as the quote showed them.
+//
+// One declined says over it who declined it, on what day, and their reason, as the drawing's; The decline takes the
+// place of Where it stands, and Copy into a new quote is how its work is offered again.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -99,6 +105,7 @@ usePageTitle(() => q.value?.number ?? "");
 
 const pending = computed(() => q.value?.status === "pending");
 const expired = computed(() => q.value?.status === "expired");
+const declined = computed(() => q.value?.status === "declined");
 const amount = (minor: number): string => words.amount(minor, q.value?.currency ?? "USD");
 
 // The line under the figure: what it bills every month after, or that it bills nothing monthly; and the deposit it asks
@@ -215,21 +222,59 @@ function approved(read: Quote): void {
   toasts.success(t("quotes.view.approvedToast", { number: read.number }));
 }
 
-// The approval, as kept of a yes given to staff: who said it, the day and how, and who recorded it, when.
+// The answer kept: an approval, or a decline. A yes given to staff is kept as who said it, the day and how, and who
+// recorded it, when; one given online, as who gave it, the name they signed with, when, from where, the address and
+// device it came from, and the terms agreed to. A decline is who declined it, when, from where, and their reason.
+const security = useSecurityWords();
 const decision = computed(() => q.value?.decision ?? null);
+const approval = computed(() => (decision.value?.answer === "approved" ? decision.value : null));
+const refusal = computed(() => (decision.value?.answer === "declined" ? decision.value : null));
+const online = computed(() => decision.value !== null && decision.value.through !== "staff");
 const approvalRows = computed(() => {
-  const d = decision.value;
+  const d = approval.value;
+  if (!d) {
+    return [];
+  }
+  if (d.through === "staff") {
+    return [
+      { label: t("quotes.view.approvalBy"), value: d.by },
+      { label: t("quotes.view.approvalWhen"), value: dayAndYear(d.given_on) },
+      { label: t("quotes.view.approvalHow"), value: t(`quotes.approving.ways.${d.given_as}`) },
+      {
+        label: t("quotes.view.approvalRecorded"),
+        value: t("quotes.view.recordedLine", { who: d.recorded_by, when: dayYearAndTime(d.decided_at) }),
+      },
+    ];
+  }
+  return [
+    { label: t("quotes.view.approvalBy"), value: d.by },
+    { label: t("quotes.view.approvalTyped"), value: t("quotes.view.quoted", { words: d.typed_name }) },
+    { label: t("quotes.view.approvalWhen"), value: dayYearAndTime(d.decided_at) },
+    { label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${d.through}`) },
+    ...(d.ip_address ? [{ label: t("quotes.view.approvalAddress"), value: d.ip_address, mono: true }] : []),
+    ...(d.device
+      ? [{ label: t("quotes.view.approvalDevice"), value: security.deviceName({ ...d, device: d.device }) }]
+      : []),
+    {
+      label: t("quotes.view.approvalAgreed"),
+      value: t("quotes.view.agreedTerms", { business: q.value?.sent_as?.business.name ?? "" }),
+    },
+  ];
+});
+const declineRows = computed(() => {
+  const d = refusal.value;
   if (!d) {
     return [];
   }
   return [
-    { label: t("quotes.view.approvalBy"), value: d.by },
-    { label: t("quotes.view.approvalWhen"), value: dayAndYear(d.given_on) },
-    { label: t("quotes.view.approvalHow"), value: t(`quotes.approving.ways.${d.given_as}`) },
-    {
-      label: t("quotes.view.approvalRecorded"),
-      value: t("quotes.view.recordedLine", { who: d.recorded_by, when: dayYearAndTime(d.decided_at) }),
-    },
+    { label: t("quotes.view.declineBy"), value: d.by },
+    { label: t("quotes.view.approvalWhen"), value: dayYearAndTime(d.decided_at) },
+    ...(d.through !== "staff"
+      ? [{ label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${d.through}`) }]
+      : []),
+    ...(d.reason
+      ? [{ label: t("quotes.view.declineReason"), value: t("quotes.view.quoted", { words: d.reason }) }]
+      : []),
   ];
 });
 
@@ -399,19 +444,41 @@ const startedItems = computed(() => {
         </button>
       </div>
     </div>
-    <div v-if="decision" class="alert alert-success d-flex gap-2 align-items-start mb-3" role="alert">
+    <div v-if="approval" class="alert alert-success d-flex gap-2 align-items-start mb-3" role="alert">
       <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
-        <I18nT keypath="quotes.view.approvedAlert" scope="global">
+        <I18nT v-if="online" keypath="quotes.view.approvedOnline" scope="global">
           <template #approvedBy
-            ><b>{{ t("quotes.view.approvedBy", { by: decision.by }) }}</b></template
+            ><b>{{ t("quotes.view.approvedBy", { by: approval.by }) }}</b></template
           >
-          <template #date>{{ longDay(decision.given_on) }}</template>
-          <template #how>{{ t(`quotes.view.given.${decision.given_as}`) }}</template>
-          <template #staff>{{ decision.recorded_by }}</template>
+          <template #date>{{ longDay(approval.given_on) }}</template>
+          <template #from>{{ t(`quotes.view.from.${approval.through}`) }}</template>
+        </I18nT>
+        <I18nT v-else keypath="quotes.view.approvedAlert" scope="global">
+          <template #approvedBy
+            ><b>{{ t("quotes.view.approvedBy", { by: approval.by }) }}</b></template
+          >
+          <template #date>{{ longDay(approval.given_on) }}</template>
+          <template #how>{{ t(`quotes.view.given.${approval.given_as}`) }}</template>
+          <template #staff>{{ approval.recorded_by }}</template>
         </I18nT>
         <template v-if="startedItems.length > 0">{{ " " + t("quotes.view.startedRight") }}</template>
       </div>
+    </div>
+    <div v-if="refusal" class="alert alert-secondary d-flex gap-2 align-items-start mb-3" role="alert">
+      <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT
+        :keypath="refusal.reason ? 'quotes.view.declinedAlertWhy' : 'quotes.view.declinedAlert'"
+        tag="div"
+        class="flex-grow-1 min-w-0"
+        scope="global"
+      >
+        <template #declinedBy
+          ><b>{{ t("quotes.view.declinedBy", { by: refusal.by }) }}</b></template
+        >
+        <template #date>{{ longDay(refusal.given_on) }}</template>
+        <template #reason>{{ refusal.reason }}</template>
+      </I18nT>
     </div>
 
     <div class="row g-4">
@@ -431,7 +498,7 @@ const startedItems = computed(() => {
             <div class="bc-figure">{{ amount(q.total) }}</div>
             <p
               class="small text-body-secondary mt-1"
-              :class="pending || (expired && (canSend || canWrite)) ? 'mb-3' : 'mb-0'"
+              :class="pending || (expired && (canSend || canWrite)) || (declined && canWrite) ? 'mb-3' : 'mb-0'"
             >
               {{ monthlyLine }}
             </p>
@@ -502,6 +569,15 @@ const startedItems = computed(() => {
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
             </div>
+            <div v-else-if="declined && canWrite" class="d-grid gap-2">
+              <RouterLink
+                :to="{ name: 'admin-quote-new', query: { from: q.number } }"
+                role="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+              >
+                <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
+              </RouterLink>
+            </div>
           </div>
         </div>
         <div v-if="!decision" class="card">
@@ -514,7 +590,7 @@ const startedItems = computed(() => {
             <QuoteStands :entries="q.stands" :status="q.status" :valid-until="q.valid_until" />
           </div>
         </div>
-        <div v-else class="card" data-test="approval">
+        <div v-else-if="approval" class="card" data-test="approval">
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("quotes.view.approval") }}</h2>
@@ -524,6 +600,25 @@ const startedItems = computed(() => {
           <div class="card-body">
             <dl class="bc-dl">
               <template v-for="r in approvalRows" :key="r.label">
+                <dt>{{ r.label }}</dt>
+                <dd>
+                  <span v-if="'mono' in r" class="font-monospace">{{ r.value }}</span><template v-else>{{
+                    r.value
+                  }}</template>
+                </dd>
+              </template>
+            </dl>
+          </div>
+        </div>
+        <div v-else class="card" data-test="decline">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("quotes.view.decline") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <dl class="bc-dl">
+              <template v-for="r in declineRows" :key="r.label">
                 <dt>{{ r.label }}</dt>
                 <dd>{{ r.value }}</dd>
               </template>

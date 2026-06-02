@@ -603,11 +603,11 @@ var standsActions = []string{
 // while it starts one of its own; once it is approved, the one its approval
 // grew or made.
 //
-// Once it is approved, Decision is the approval, and Invoices and Invites
-// are what it started beside the subscription: the invoices it made, each
-// as it stands now, and the portal invites and sign-in links sent to its
-// customer's contact since, the first first. A quote approved before
-// approvals were kept has none of them.
+// Once it is answered, Decision is the answer: the approval or the decline.
+// Once it is approved, Invoices and Invites are what it started beside the
+// subscription: the invoices it made, each as it stands now, and the portal
+// invites and sign-in links sent to its customer's contact since, the first
+// first. A quote approved before approvals were kept has none of them.
 type Page struct {
 	One
 	StaffLink string
@@ -648,7 +648,7 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 			return nil, err
 		}
 	}
-	if q.Status == models.QuoteApproved {
+	if q.Status == models.QuoteApproved || q.Status == models.QuoteDeclined {
 		if err := s.started(ctx, out); err != nil {
 			return nil, err
 		}
@@ -656,8 +656,8 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 	return out, nil
 }
 
-// started fills in p's approval, and what it started beside the
-// subscription: the invoices it made, and the portal invites and sign-in
+// started fills in p's answer, and for an approval, what it started beside
+// the subscription: the invoices it made, and the portal invites and sign-in
 // links sent to the customer's contact since, which the approval is often
 // what calls for.
 func (s *Service) started(ctx context.Context, p *Page) error {
@@ -667,9 +667,13 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read the quote's approval: %w", err)
+		return fmt.Errorf("read the quote's answer: %w", err)
 	}
-	p.Decision, p.Invoices, p.Invites = &d, []models.Invoice{}, []models.Activity{}
+	p.Decision = &d
+	if p.Quote.Status != models.QuoteApproved {
+		return nil
+	}
+	p.Invoices, p.Invites = []models.Invoice{}, []models.Activity{}
 	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
 		return fmt.Errorf("read the invoices the quote started: %w", err)
 	}

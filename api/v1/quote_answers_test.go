@@ -165,8 +165,38 @@ func TestAnsweringAQuoteThroughTheAPI(t *testing.T) {
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/quote-links/" + quoteToken(t, links[len(links)-1]) +
 		"/decline", body: map[string]any{"version": 1, "reason": "Too dear."}})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[answeredBody](t, rec); got.Status != "declined" || got.Decision == nil ||
-		got.Decision.Through != "link" || got.Decision.Reason != "Too dear." {
-		t.Errorf("declined by the link %+v", got)
+	declined := decode[answeredBody](t, rec)
+	if declined.Status != "declined" || declined.Decision == nil || declined.Decision.Through != "link" ||
+		declined.Decision.Reason != "Too dear." {
+		t.Errorf("declined by the link %+v", declined)
+	}
+
+	// Staff's page of each says how it was answered, and where from; a
+	// decline started nothing.
+	type staffsAnswer struct {
+		Decision struct {
+			Answer    string `json:"answer"`
+			Through   string `json:"through"`
+			TypedName string `json:"typed_name"`
+			Reason    string `json:"reason"`
+			IPAddress string `json:"ip_address"`
+			Browser   string `json:"browser"`
+			System    string `json:"system"`
+			Device    string `json:"device"`
+		} `json:"decision"`
+		Started *struct{} `json:"started"`
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if d := decode[staffsAnswer](t, rec); d.Decision.Answer != "approved" || d.Decision.Through != "link" ||
+		d.Decision.TypedName != "Maya Brooks" || d.Decision.IPAddress == "" || d.Decision.Browser != "" ||
+		d.Decision.System != "iphone" || d.Decision.Device != "phone" || d.Started == nil {
+		t.Errorf("staff see the approval as %+v", d)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + declined.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if d := decode[staffsAnswer](t, rec); d.Decision.Answer != "declined" || d.Decision.Reason != "Too dear." ||
+		d.Decision.TypedName != "" || d.Decision.Device != "computer" || d.Started != nil {
+		t.Errorf("staff see the decline as %+v", d)
 	}
 }
