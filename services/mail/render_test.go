@@ -114,6 +114,13 @@ var samples = map[string]map[string]any{
 		"amount": "$3,640.00", "monthly": "", "deposit": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
 		"valid_short": "Dec 24", "link": "https://billing.fjord.example/q/2j-Lk4d",
 	},
+	TemplateQuoteDecided: {
+		"customer": "Maple Street Yoga", "number": "QUO-2026-0091", "title": "Website care and setup",
+		"approved": true, "by": "Hannah Lee", "through": "link", "when": "Thursday, December 3 at 10:04 AM",
+		"typed": "Hannah Lee", "reason": "", "amount": "$1,850.00", "monthly": "$120.00", "deposit": "$925.00",
+		"invoiced": "", "subscription": "Website care", "subscription_made": true,
+		"link": "https://billing.fjord.example/admin/quotes/QUO-2026-0091",
+	},
 	TemplateSubscriptionAmount: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
 		"before": "$79.00 a month", "next": "Jan 1, 2027",
@@ -1569,6 +1576,80 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 			strings.Contains(part, "Open the subscription") {
 			t.Fatalf("nothing open, no reason and no page: %q", part)
 		}
+	}
+}
+
+// The email that tells staff a customer answered a quote online: who, where
+// and when, what it comes to and what approving it started, or why it was
+// declined, with the quote's page in admin.
+func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	page := "https://billing.fjord.example/admin/quotes/QUO-2026-0091"
+	got, err := r.Render("en", TemplateQuoteDecided, samples[TemplateQuoteDecided])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Maple Street Yoga approved QUO-2026-0091" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "Open the quote:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{
+			"Hannah Lee approved it from the emailed link on Thursday, December 3 at 10:04 AM, signing it as " +
+				"“Hannah Lee”.",
+			"QUO-2026-0091, Website care and setup", "$1,850.00", "$120.00", "$925.00, on its way to them",
+			"Website care, made for it", "the quote", "page shows what approving it started.",
+			"staff are told when a customer approves or declines a quote."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+		if strings.Contains(part, "Their reason") || strings.Contains(part, "Invoice for all of it") {
+			t.Fatalf("an approval with a deposit says neither a reason nor a whole invoice: %q", part)
+		}
+	}
+
+	tests := []struct {
+		name   string
+		change map[string]any
+		want   []string
+		not    []string
+	}{
+		{"declined in the portal, saying why", map[string]any{
+			"approved": false, "through": "portal", "typed": "", "reason": "We went with another studio.",
+			"deposit": "", "subscription": "", "title": "",
+		}, []string{
+			"Maple Street Yoga declined QUO-2026-0091", "Hannah Lee declined it in the portal on Thursday, " +
+				"December 3 at 10:04 AM.", "“We went with another studio.”", "Copy into a new quote",
+		}, []string{"signing it as", "on its way", "Subscription", "QUO-2026-0091, "}},
+		{"approved, invoiced in full, joining a subscription", map[string]any{
+			"deposit": "", "invoiced": "$1,850.00", "subscription_made": false, "amount": "",
+		}, []string{"$1,850.00, on its way to them", "Website care, its monthly lines added"},
+			[]string{"Deposit invoice", "One-time"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := maps.Clone(samples[TemplateQuoteDecided])
+			maps.Copy(params, tt.change)
+			got, err := r.Render("en", TemplateQuoteDecided, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{got.Subject + "\n" + got.Text, got.Subject + "\n" + got.HTML} {
+				for _, want := range tt.want {
+					if !strings.Contains(part, want) {
+						t.Errorf("%q is not in %q", want, part)
+					}
+				}
+				for _, not := range tt.not {
+					if strings.Contains(part, not) {
+						t.Errorf("%q is in %q", not, part)
+					}
+				}
+			}
+		})
 	}
 }
 

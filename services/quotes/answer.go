@@ -16,7 +16,9 @@ package quotes
 import (
 	"context"
 	"fmt"
+	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -25,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -110,7 +113,7 @@ func (s *Service) DeclineByLink(ctx context.Context, token string, in Answer) (*
 			return err
 		}
 		signer = signerOf(l, *c)
-		return s.decline(ctx, tx, answerer(l, *c), q, a, models.QuoteThroughLink)
+		return s.decline(ctx, tx, answerer(l, *c), q, *c, a, models.QuoteThroughLink)
 	})
 	if err != nil {
 		return nil, err
@@ -155,11 +158,11 @@ func (s *Service) DeclineTheirs(ctx context.Context, id uint64, number string, w
 		return nil, err
 	}
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		q, _, err := lockedTheirs(ctx, tx, id, number)
+		q, c, err := lockedTheirs(ctx, tx, id, number)
 		if err != nil {
 			return err
 		}
-		return s.decline(ctx, tx, who, q, a, models.QuoteThroughPortal)
+		return s.decline(ctx, tx, who, q, *c, a, models.QuoteThroughPortal)
 	})
 	if err != nil {
 		return nil, err
@@ -321,15 +324,19 @@ func (s *Service) approveOnline(ctx context.Context, tx *gorm.DB, by audit.Actor
 	}
 	ds := details(*q)
 	ds["typed"], ds["through"], ds["version"] = a.Name, through, q.Version
-	return s.approveIn(ctx, tx, by, q, c, d, ActionApproved, ds)
+	billed, err := s.approveIn(ctx, tx, by, q, c, d, ActionApproved, ds)
+	if err != nil {
+		return false, err
+	}
+	return billed, s.tellStaff(ctx, tx, *q, c, d, ds)
 }
 
 // decline declines q, its row locked through tx, as by, the customer, said
 // in a, which came through the link or the portal: the answer is kept, the
 // deposit drafted with it thrown away, and the trail says so. A quote
 // declined is never approved: its work is offered again in a new quote.
-func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, a Answer,
-	through string,
+func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, c models.Customer,
+	a Answer, through string,
 ) error {
 	if err := s.answerable(*q, a.Version); err != nil {
 		return err
@@ -352,9 +359,67 @@ func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *m
 	}
 	ds := details(*q)
 	ds["reason"], ds["through"], ds["version"] = a.Reason, through, q.Version
-	return audit.Record(ctx, tx, now, audit.Event{
+	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionDeclined, Details: ds, About: audit.Quote(q.ID, q.CustomerID),
-	})
+	}); err != nil {
+		return err
+	}
+	return s.tellStaff(ctx, tx, *q, c, d, ds)
+}
+
+// tellStaff queues, through tx, the email that tells each Admin and each
+// member of Billing that c answered q online, as d keeps the answer and ds,
+// the trail's details of it, say what approving it started: who answered,
+// where and when, and why a decline was given, with the quote's page in
+// admin. It is in English, as staff have no language of their own yet. One
+// who is turned off, or has no address, is left out. An answer staff gave
+// for the customer tells nobody: whoever gave it knows.
+func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,
+	d models.QuoteDecision, ds map[string]any,
+) error {
+	var staff []models.Staff
+	if err := tx.WithContext(ctx).Where("role IN ? AND disabled = ? AND email <> ?",
+		[]string{models.RoleAdmin, models.RoleBilling}, false, "").Order("id").Find(&staff).Error; err != nil {
+		return fmt.Errorf("find the staff to tell: %w", err)
+	}
+	// What approving started is said by what it billed: the deposit's or
+	// the whole invoice's amount, and the subscription the monthly part
+	// went to. A decline started nothing, and says none of them.
+	money := func(key string) string {
+		if v, ok := ds[key].(int64); ok {
+			return utils.Money(v, q.Currency)
+		}
+		return ""
+	}
+	amount, monthly := "", ""
+	if q.Total > 0 {
+		amount = utils.Money(q.Total, q.Currency)
+	}
+	if q.MonthlyTotal > 0 {
+		monthly = utils.Money(q.MonthlyTotal, q.Currency)
+	}
+	sub, _ := ds["subscription"].(string)
+	made, _ := ds["subscription_made"].(bool)
+	at := d.DecidedAt.In(s.zone())
+	params := map[string]any{
+		"customer": c.Name, "number": q.Number, "title": q.Title, "approved": d.Answer == models.QuoteApproved,
+		"by": d.ByName, "through": d.Through, "when": utils.LongDay(at.Format(time.DateOnly)) + " at " +
+			at.Format("3:04 PM"),
+		"typed": d.TypedName, "reason": d.Reason, "amount": amount, "monthly": monthly, "deposit": money("deposit"),
+		"invoiced": money("invoiced"), "subscription": sub, "subscription_made": made,
+		"link": s.admin + "/quotes/" + q.Number,
+	}
+	for _, a := range staff {
+		if err := s.outbox.Queue(ctx, tx, mailer.Message{
+			Template: mailer.TemplateQuoteDecided, To: mail.Address{Name: a.Name, Address: a.Email},
+			StaffID: &a.ID, CustomerID: &c.ID, Params: params,
+			Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
+			DedupeKey: fmt.Sprintf("quote_decided:%d:%d", q.ID, a.ID),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // termsFor are the terms a customer, c, agrees to as they approve a quote

@@ -5799,6 +5799,7 @@ export const en = {
       card_expiring: "Card expiring",
       quote: "Quote",
       quote_reminder: "Quote reminder",
+      quote_decided: "Quote answered, to staff",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
@@ -5870,6 +5871,7 @@ export const en = {
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
       card_expiring: "An email saying a saved card is about to expire could not be delivered.",
+      quote_decided: "An email telling staff of a quote's answer could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",

@@ -140,6 +140,9 @@ type Needs struct {
 type Options struct {
 	// Now is the clock; nil means db.Now.
 	Now func() time.Time
+	// AdminPage is admin's address, which staff told of a customer's answer
+	// open the quote from.
+	AdminPage string
 }
 
 // Service is the quotes.
@@ -155,6 +158,7 @@ type Service struct {
 	subs     Subscriptions
 	bills    Invoices
 	now      func() time.Time
+	admin    string
 	log      *slog.Logger
 }
 
@@ -168,7 +172,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
 		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
-		bills: needs.Invoices, now: now,
+		bills: needs.Invoices, now: now, admin: opts.AdminPage,
 		log: log.With("component", "quotes"),
 	}
 }

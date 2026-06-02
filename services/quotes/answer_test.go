@@ -16,6 +16,7 @@ package quotes_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // ownTerms are BillCycle's own terms on quotes, in English, which a
@@ -373,7 +375,88 @@ func TestWhenTheDatabaseFailsOnAnAnswer(t *testing.T) {
 		// The deposit's draft and the subscription made are written to the
 		// trail before the approval is.
 		{"the trail of the approval", on(testsupport.Create, "activity", 2), approve, "record quotes.approved"},
+		{"finding the staff to tell", q("staff", 0), decline, "find the staff to tell"},
+		{"telling staff of a decline", on(testsupport.Create, "emails", 0), decline,
+			"queue the quote_decided email"},
+		{"telling staff of an approval", on(testsupport.Create, "emails", 0), approve,
+			"queue the quote_decided email"},
 	})
+}
+
+// told are the emails queued telling staff of an answer to a quote, the
+// first first.
+func (w *world) told(t *testing.T) []mailed {
+	t.Helper()
+	var out []mailed
+	for _, m := range w.outbox(t) {
+		if m.Template == "quote_decided" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Each Admin and each member of Billing who can be emailed is told of a
+// customer's answer given online, once, with who gave it, where and when,
+// and what approving it started or why it was declined. An answer staff
+// gave for the customer tells nobody.
+func TestStaffAreToldOfAnAnswer(t *testing.T) {
+	w := newWorld(t)
+	// An Admin with no address of their own is left out, as Ana is, being
+	// turned off; Lee and Vic are neither Admin nor Billing.
+	kim := models.Staff{Username: "kim", Name: "Kim Ito", Role: models.RoleAdmin, CreatedAt: now, UpdatedAt: now}
+	if err := w.db.Create(&kim).Error; err != nil {
+		t.Fatal(err)
+	}
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	terms := ownTerms(t)
+	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs, in.DepositPercent = models.QuoteOnceDeposit, 25 })
+	w.clock = now.Add(time.Hour)
+	if _, err := w.svc.ApproveByLink(t.Context(), w.links.Token(w.linksOf(t, q.ID)[0]), signed(terms)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.told(t)
+	if len(got) != 1 {
+		t.Fatalf("told %d, want Sam alone", len(got))
+	}
+	sam := w.team["sam"]
+	m := got[0]
+	if m.ToAddress != "sam@fjordworks.example" || m.StaffID == nil || *m.StaffID != sam.ID ||
+		m.CustomerID == nil || *m.CustomerID != c.ID || m.DocumentKind != models.LinkQuote ||
+		m.DocumentID == nil || *m.DocumentID != q.ID || m.Subject != "Northwind Cycles approved "+q.Number {
+		t.Errorf("told %+v", m.Email)
+	}
+	want := map[string]any{
+		"customer": "Northwind Cycles", "number": q.Number, "title": "Online store", "approved": true,
+		"by": "owner@northwind-cycles.example", "through": "link", "when": "Tuesday, December 8 at 4:00 PM",
+		"typed": "Gerald Park", "reason": "", "amount": utils.Money(q.Total, "USD"), "monthly": "$150.00",
+		"deposit": utils.Money(q.Deposit, "USD"), "invoiced": "", "subscription": "Hosting",
+		"subscription_made": true, "link": site + "/admin/quotes/" + q.Number,
+	}
+	if !maps.Equal(m.Params, want) {
+		t.Errorf("told %v\nwant %v", m.Params, want)
+	}
+
+	// A decline in the portal says why; one invoiced all at once, approved
+	// for them by staff, tells nobody.
+	declining := w.offered(t, c, nil)
+	if _, err := w.svc.DeclineTheirs(t.Context(), c.ID, declining.Number, audit.Contact(c),
+		quotes.Answer{Version: 1, Reason: "Not this year."}); err != nil {
+		t.Fatal(err)
+	}
+	staffs := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs = models.QuoteOnceInvoice })
+	w.approve(t, staffs.Number, quotes.Approval{By: "Gerald Park", How: models.QuoteGivenPhone, On: today,
+		Version: 1})
+	got = w.told(t)
+	if len(got) != 2 {
+		t.Fatalf("told %d, want the approval and the decline", len(got))
+	}
+	m = got[1]
+	if m.Subject != "Northwind Cycles declined "+declining.Number || m.Params["approved"] != false ||
+		m.Params["through"] != "portal" || m.Params["by"] != "Gerald Park" || m.Params["typed"] != "" ||
+		m.Params["reason"] != "Not this year." || m.Params["deposit"] != "" || m.Params["subscription"] != "" {
+		t.Errorf("told of the decline as %q, %v", m.Subject, m.Params)
+	}
 }
 
 // An answer kept is kept even when the page cannot be read back after it:

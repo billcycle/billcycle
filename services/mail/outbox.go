@@ -261,6 +261,19 @@ const (
 	TemplateQuoteReminder = "quote_reminder"
 )
 
+// TemplateQuoteDecided tells Admins and Billing a customer answered a quote
+// online: params customer, number, title, approved (whether they approved
+// it, rather than declined it), by (who answered), through ("link" or
+// "portal"), when (the day and time, where the business is), typed (the
+// name an approval was signed with), reason (why a decline was given, or
+// empty), amount (what it comes to once, with tax, or empty for nothing),
+// monthly (what it bills every month, or empty), deposit and invoiced (the
+// invoice approving it made: a deposit, or all of it, or empty),
+// subscription (the subscription its monthly part went to, or empty),
+// subscription_made (whether the approval made that subscription) and link
+// (the quote's page in admin).
+const TemplateQuoteDecided = "quote_decided"
+
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayStopped,
@@ -269,7 +282,7 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
-	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder,
+	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder, TemplateQuoteDecided,
 }
 
 // secretParams are each template's params that open something, which are
