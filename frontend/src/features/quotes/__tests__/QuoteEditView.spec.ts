@@ -208,6 +208,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/quotes/:number/edit", name: "admin-quote-edit", component: QuoteEditView },
       { path: "/quotes/:number", name: "admin-quote", component: { template: "<p>quote page</p>" } },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -266,6 +267,7 @@ const totals = () =>
     .findAll(".bc-admin-totals .bc-row-line")
     .map((r) => [...r.element.children].map((c) => c.textContent!.trim()));
 const head = () => wrapper!.get(".bc-head");
+const answering = () => wrapper!.get('[data-test="answering"]');
 const saveButton = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => b.text() === "Save draft")!;
 const works = () => asked(fetchMock).filter((a) => a === WORK);
 const toasts = () => useToastsStore().items.map((t) => t.message);
@@ -323,6 +325,17 @@ describe("a new quote", () => {
       ["Then every month", "$0.00"],
     ]);
     expect(field("Note to the customer").attributes("placeholder")).toBe("Printed under the lines");
+    // How the customer approves it, until its last day, and where the terms they agree to are worded, as drawn.
+    expect(answering().get("h2").text()).toBe("Approving");
+    expect(
+      answering()
+        .findAll("p")
+        .map((p) => p.text()),
+    ).toEqual([
+      "They approve with their name typed and the terms ticked, from the email link or the portal, until January 7, 2027.",
+      "The wording of the terms is in Settings › Invoices & quotes. Staff can also record an approval given by phone or on paper.",
+    ]);
+    expect(answering().get("a").attributes("href")).toBe("/settings/invoicing");
     // The totals are asked for at once, with what they need and nothing else.
     expect(works()).toHaveLength(1);
     expect(sent(fetchMock, WORK)).toEqual({
@@ -509,6 +522,9 @@ describe("a new quote", () => {
     await settle(300);
     expect(value("Valid until")).toBe("");
     expect(works()).toHaveLength(before);
+    expect(answering().get("p").text()).toBe(
+      "They approve with their name typed and the terms ticked, from the email link or the portal.",
+    );
   });
 
   it("is saved with everything typed, which numbers it, and goes to its address without reading it again", async () => {

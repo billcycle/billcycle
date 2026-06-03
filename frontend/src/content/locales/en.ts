@@ -2760,6 +2760,15 @@ export const en = {
     depositOf: "{amount} of {total}",
     depositOfTotal: "of the one-time total",
     depositAbout: "Invoiced the moment they approve, due on receipt.",
+    // The Approving card: how a customer approves, until the last day the quote can be, and where the terms they agree
+    // to are worded.
+    answeringTitle: "Approving",
+    answeringHow:
+      "They approve with their name typed and the terms ticked, from the email link or the portal, until {date}.",
+    answeringHowAlways: "They approve with their name typed and the terms ticked, from the email link or the portal.",
+    answeringTerms:
+      "The wording of the terms is in {link}. Staff can also record an approval given by phone or on paper.",
+    answeringTermsLink: "Settings › Invoices & quotes",
     note: "Note to the customer",
     optional: "(optional)",
     notePlaceholder: "Printed under the lines",

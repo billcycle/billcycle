@@ -1320,6 +1320,29 @@ watch(
                 <p class="small text-body-secondary mt-2 mb-0">{{ t("quotes.depositAbout") }}</p>
               </div>
             </div>
+            <div class="card" data-test="answering">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("quotes.answeringTitle") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <p class="small mb-2">
+                  {{
+                    validShown
+                      ? t("quotes.answeringHow", { date: longDay(validShown) })
+                      : t("quotes.answeringHowAlways")
+                  }}
+                </p>
+                <I18nT keypath="quotes.answeringTerms" tag="p" class="small text-body-secondary mb-0" scope="global">
+                  <template #link>
+                    <RouterLink :to="{ name: 'admin-settings-invoicing' }">{{
+                      t("quotes.answeringTermsLink")
+                    }}</RouterLink>
+                  </template>
+                </I18nT>
+              </div>
+            </div>
           </div>
         </div>
       </div>
