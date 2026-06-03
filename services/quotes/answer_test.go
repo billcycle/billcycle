@@ -351,6 +351,14 @@ func TestWhenTheDatabaseFailsOnAnAnswer(t *testing.T) {
 		_, err := w.svc.DeclineByLink(ctx, token, quotes.Answer{Version: 1, Reason: "No."})
 		return err
 	}
+	// The signed copy is emailed before staff are told.
+	approveSigned := func(ctx context.Context, w *world, token string) error {
+		if err := w.db.Model(&models.Quote{}).Where("number = ?", "QUO-2026-0002").
+			Update("signed_copy", true).Error; err != nil {
+			return err
+		}
+		return approve(ctx, w, token)
+	}
 	approveTheirs := func(ctx context.Context, w *world, _ string) error {
 		_, err := w.svc.ApproveTheirs(ctx, 1, "QUO-2026-0002", who, signed(terms))
 		return err
@@ -380,6 +388,8 @@ func TestWhenTheDatabaseFailsOnAnAnswer(t *testing.T) {
 			"queue the quote_decided email"},
 		{"telling staff of an approval", on(testsupport.Create, "emails", 0), approve,
 			"queue the quote_decided email"},
+		{"emailing the signed copy", on(testsupport.Create, "emails", 0), approveSigned,
+			"queue the quote_approved email"},
 	})
 }
 

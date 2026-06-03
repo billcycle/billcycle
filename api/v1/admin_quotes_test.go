@@ -306,9 +306,10 @@ func TestQuotesRefusedOrFailing(t *testing.T) {
 	}
 }
 
-// What approving a quote does is saved with it, and its page names the
-// subscription its monthly lines join, with what that bills and how it is
-// paid; a new quote starts with the deposit Settings says.
+// What approving a quote does is saved with it, the signed copy asked for
+// included, and its page names the subscription its monthly lines join,
+// with what that bills and how it is paid; a new quote starts with the
+// deposit Settings says.
 func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -332,7 +333,7 @@ func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 
 	body := planBody("kestrel-law", choices.Today)
 	body["one_time_as"], body["deposit_percent"] = "deposit", 25
-	body["monthly_as"], body["subscription"] = "add", care.ID
+	body["monthly_as"], body["subscription"], body["signed_copy"] = "add", care.ID, true
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
 	expect(t, rec, http.StatusCreated, "")
 	type approves struct {
@@ -341,6 +342,7 @@ func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 		Percent      int    `json:"deposit_percent"`
 		Deposit      int64  `json:"deposit"`
 		MonthlyAs    string `json:"monthly_as"`
+		SignedCopy   bool   `json:"signed_copy"`
 		Subscription *struct {
 			ID      uint64 `json:"id"`
 			Name    string `json:"name"`
@@ -354,8 +356,8 @@ func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 	}
 	made := decode[approves](t, rec)
 	if made.OneTimeAs != "deposit" || made.Percent != 25 || made.Deposit != 56853 || made.MonthlyAs != "add" ||
-		made.Subscription == nil || made.Subscription.ID != care.ID || made.Subscription.Name != "" {
-		t.Errorf("made %+v, want a deposit of 25%% of 227412 and the subscription by its ID", made)
+		made.Subscription == nil || made.Subscription.ID != care.ID || made.Subscription.Name != "" || !made.SignedCopy {
+		t.Errorf("made %+v, want a deposit of 25%% of 227412, the subscription by its ID and the signed copy", made)
 	}
 	// Its deposit is drafted with it, held for it: listed and opened as the
 	// quote's, and refused on its own.

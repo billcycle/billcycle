@@ -109,6 +109,7 @@ const ids = {
   percent: useId(),
   once: useId(),
   monthly: useId(),
+  signedCopy: useId(),
 };
 
 const number = computed(() => (route.name === "admin-quote-edit" ? String(route.params.number) : ""));
@@ -138,6 +139,8 @@ const form = reactive({
   depositPercent: "",
   monthlyAs: "own" as MonthlyAs,
   subscription: 0,
+  // Whether the customer is emailed the signed copy once they approve it online: on for a new quote.
+  signedCopy: true,
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who the sheet is prepared for, their address for the tax's words, and
@@ -176,6 +179,7 @@ function startNew(): void {
     depositPercent: c.deposit > 0 ? String(c.deposit) : "",
     monthlyAs: "own",
     subscription: 0,
+    signedCopy: true,
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
@@ -191,8 +195,9 @@ function startNew(): void {
   }
 }
 
-// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note, and what approving it
-// does with what it bills once. What it does with what it bills every month is chosen afresh, as for a customer chosen.
+// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note, what approving it does
+// with what it bills once, and whether it emails the signed copy. What it does with what it bills every month is chosen
+// afresh, as for a customer chosen.
 async function copyFrom(from: string): Promise<void> {
   try {
     const q = await getQuote(from);
@@ -206,6 +211,7 @@ async function copyFrom(from: string): Promise<void> {
       note: q.note,
       oneTimeAs: q.one_time_as,
       depositPercent: q.deposit_percent > 0 ? String(q.deposit_percent) : form.depositPercent,
+      signedCopy: q.signed_copy,
     });
     rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
     void readCustomer(q.customer.slug).then(() => offer(q.customer.slug, true));
@@ -231,6 +237,7 @@ function fill(q: Quote): void {
     depositPercent: q.deposit_percent > 0 ? String(q.deposit_percent) : "",
     monthlyAs: q.monthly_as,
     subscription: q.subscription?.id ?? 0,
+    signedCopy: q.signed_copy,
   });
   rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = {
@@ -366,6 +373,12 @@ const depositHelp = computed(() => {
   const who = callName(chosen.value?.contact ?? "");
   return who ? t("quotes.onceDepositHelp", { who, rest }) : t("quotes.onceDepositHelpThey", { rest });
 });
+// The switch for the signed copy, named after the contact who approves ("Email Ava a signed copy…"), or with no
+// contact, "Email them…".
+const signedCopyLabel = computed(() => {
+  const who = callName(chosen.value?.contact ?? "");
+  return who ? t("quotes.signedCopy", { who }) : t("quotes.signedCopyThem");
+});
 function joinTo(id: number): void {
   Object.assign(form, { monthlyAs: "add", subscription: id });
 }
@@ -442,6 +455,7 @@ const toWorkOut = computed(() => {
     deposit_percent: 0,
     monthly_as: "own",
     subscription: 0,
+    signed_copy: false,
   };
   return { form: sent, keys: a.rows.map((i) => rows.value[i]!.key) };
 });
@@ -634,6 +648,7 @@ const formOut = (): QuoteForm => ({
   deposit_percent: askingDeposit.value ? percent.value || Number(form.depositPercent) || 0 : 0,
   monthly_as: form.monthlyAs,
   subscription: form.monthlyAs === "add" ? form.subscription : 0,
+  signed_copy: form.signedCopy,
 });
 // unread is whether a number on a line cannot be read, which is said under it already.
 const unread = (): boolean => rows.value.some((r) => readRow(r, currency.value, locale.value).unread.length > 0);
@@ -1221,6 +1236,17 @@ watch(
                       {{ fieldError("monthly_as") || fieldError("subscription") }}
                     </p>
                   </template>
+                  <hr v-if="onceShown || monthlyShown" class="my-3" />
+                  <div class="form-check form-switch" data-test="signed-copy">
+                    <input
+                      :id="ids.signedCopy"
+                      v-model="form.signedCopy"
+                      class="form-check-input"
+                      type="checkbox"
+                      role="switch"
+                    />
+                    <label class="form-check-label" :for="ids.signedCopy">{{ signedCopyLabel }}</label>
+                  </div>
                 </template>
               </div>
             </div>

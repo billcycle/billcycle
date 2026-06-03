@@ -54,8 +54,9 @@ func NewHandler(s *qsvc.Service) *Handler {
 // once, "deposit", "invoice" or "later" (one_time_as), with the deposit as a
 // whole percent of it (deposit_percent); and with what it bills every month,
 // "add" to the subscription with the ID given (subscription), or start
-// one of its "own" (monthly_as). A refusal names the field to fix in its
-// details by these names.
+// one of its "own" (monthly_as); and whether the customer is emailed its
+// signed copy once they approve it online (signed_copy). A refusal names
+// the field to fix in its details by these names.
 type quoteRequest struct {
 	Customer       string        `json:"customer"`
 	SendTo         []string      `json:"send_to"`
@@ -69,6 +70,7 @@ type quoteRequest struct {
 	DepositPercent int           `json:"deposit_percent"`
 	MonthlyAs      string        `json:"monthly_as"`
 	Subscription   uint64        `json:"subscription"`
+	SignedCopy     bool          `json:"signed_copy"`
 }
 
 // lineRequest is a line as an invoice's is, which is billed once, or every
@@ -88,7 +90,7 @@ func (r quoteRequest) input() qsvc.Input {
 	return qsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, ValidUntil: r.ValidUntil,
 		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines, OneTimeAs: r.OneTimeAs, DepositPercent: r.DepositPercent,
-		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription,
+		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription, SignedCopy: r.SignedCopy,
 	}
 }
 
@@ -190,6 +192,9 @@ type quoteResponse struct {
 	DepositPercent int    `json:"deposit_percent"`
 	Deposit        int64  `json:"deposit"`
 	MonthlyAs      string `json:"monthly_as"`
+	// SignedCopy is whether its customer is emailed the signed copy once
+	// they approve it online.
+	SignedCopy bool `json:"signed_copy"`
 	// Subscription is the subscription what it bills every month is added
 	// to, null while it starts one of its own. Its page has what it is
 	// called and bills, and how it is paid; the editor has its ID alone.
@@ -439,7 +444,7 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
 		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
 		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
-		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs,
+		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs, SignedCopy: q.SignedCopy,
 		Subscription: newJoinsResponse(q.SubscriptionID, nil),
 	}
 }

@@ -328,7 +328,39 @@ func (s *Service) approveOnline(ctx context.Context, tx *gorm.DB, by audit.Actor
 	if err != nil {
 		return false, err
 	}
+	if err := s.sendSignedCopy(ctx, tx, *q, c, d); err != nil {
+		return false, err
+	}
 	return billed, s.tellStaff(ctx, tx, *q, c, d, ds)
+}
+
+// sendSignedCopy queues, through tx, the email that carries the signed copy
+// of q, approved online by its customer c as d keeps it, to each address q
+// was sent to, when q's editor asked for it (SignedCopy): the quote's PDF,
+// drawn when the email goes, which prints the approval, and who signed it,
+// how and when.
+func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,
+	d models.QuoteDecision,
+) error {
+	if !q.SignedCopy {
+		return nil
+	}
+	at := d.DecidedAt.In(s.zone())
+	for i, address := range q.SendTo {
+		params := quoteParams(q, &c, s.settings.Current().General.DateFormat, "")
+		delete(params, "link")
+		params["by"], params["through"], params["typed"] = d.ByName, d.Through, d.TypedName
+		params["when"] = utils.FullDay(d.GivenOn) + " at " + at.Format("3:04 PM")
+		if err := s.outbox.Queue(ctx, tx, mailer.Message{
+			Template: mailer.TemplateQuoteApproved, Language: c.Language,
+			To: mail.Address{Name: c.NameAt(address), Address: address}, CustomerID: &c.ID, Params: params,
+			Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID, AttachPDF: true},
+			DedupeKey: fmt.Sprintf("quote_approved:%d:to%d", q.ID, i),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // decline declines q, its row locked through tx, as by, the customer, said

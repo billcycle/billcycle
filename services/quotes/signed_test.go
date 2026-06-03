@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/testsupport"
@@ -84,6 +85,81 @@ func TestTheSignedCopy(t *testing.T) {
 	if d.Decision == nil || d.Decision.Through != models.QuoteThroughStaff || d.Started == nil ||
 		d.Started.Subscription != "Hosting" || d.Started.Made || len(d.Started.Invoices) != 0 {
 		t.Errorf("drawn answered %+v, starting %+v, want the subscription grown", d.Decision, d.Started)
+	}
+}
+
+// signedCopies are the emails queued carrying a quote's signed copy, the
+// first first.
+func (w *world) signedCopies(t *testing.T) []mailed {
+	t.Helper()
+	var out []mailed
+	for _, m := range w.outbox(t) {
+		if m.Template == "quote_approved" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// A quote whose editor asked for it emails its signed copy, the PDF
+// attached, to each address it was sent to once the customer approves it
+// online, by its link or in the portal: who signed it, as what, where and
+// when. One that did not ask emails none, and nor does a yes staff record
+// for the customer, which nobody signed.
+func TestTheSignedCopyIsEmailed(t *testing.T) {
+	terms := ownTerms(t)
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	asked := func(in *quotes.Input) { in.SignedCopy = true }
+	q := w.offered(t, c, asked)
+	if !q.SignedCopy {
+		t.Fatal("the quote is kept without its signed copy asked for")
+	}
+	if err := w.db.Model(&q).Update("send_to", `["owner@northwind-cycles.example","ap@northwind-cycles.example"]`).
+		Error; err != nil {
+		t.Fatal(err)
+	}
+	token := w.links.Token(w.linksOf(t, q.ID)[0])
+	if _, err := w.svc.ApproveByLink(t.Context(), token, signed(terms)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.signedCopies(t)
+	if len(got) != 2 || got[0].ToAddress != "owner@northwind-cycles.example" ||
+		got[1].ToAddress != "ap@northwind-cycles.example" {
+		t.Fatalf("signed copies %+v, want one to each address the quote went to", got)
+	}
+	m := got[0]
+	if m.Subject != "Quote approved: Online store" || !m.AttachPDF || m.DocumentKind != models.LinkQuote ||
+		m.DocumentID == nil || *m.DocumentID != q.ID || m.CustomerID == nil || *m.CustomerID != c.ID ||
+		m.Language != "en" {
+		t.Errorf("signed copy %q, attached %v, about %s %v", m.Subject, m.AttachPDF, m.DocumentKind, m.DocumentID)
+	}
+	p := m.Params
+	if p["typed"] != "Gerald Park" || p["through"] != models.QuoteThroughLink || p["number"] != q.Number ||
+		p["when"] != "December 8, 2026 at 3:00 PM" || p["link"] != nil {
+		t.Errorf("signed copy said %v", p)
+	}
+
+	// In the portal, the same.
+	theirs := w.offered(t, c, asked)
+	if _, err := w.svc.ApproveTheirs(t.Context(), c.ID, theirs.Number, audit.Contact(c), signed(terms)); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.signedCopies(t); len(got) != 3 || got[2].Params["through"] != models.QuoteThroughPortal {
+		t.Errorf("signed copies %+v, want one more, from the portal", got)
+	}
+
+	// Neither a quote that did not ask for it nor a yes recorded by staff
+	// emails one.
+	plain := w.offered(t, c, nil)
+	if _, err := w.svc.ApproveByLink(t.Context(), w.links.Token(w.linksOf(t, plain.ID)[0]), signed(terms)); err != nil {
+		t.Fatal(err)
+	}
+	recorded := w.offered(t, c, asked)
+	w.approve(t, recorded.Number, quotes.Approval{By: "Gerald Park", How: models.QuoteGivenPhone, On: today,
+		Version: 1})
+	if got := w.signedCopies(t); len(got) != 3 {
+		t.Errorf("%d signed copies, want no more", len(got))
 	}
 }
 

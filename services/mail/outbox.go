@@ -263,6 +263,14 @@ const (
 	TemplateQuoteReminder = "quote_reminder"
 )
 
+// TemplateQuoteApproved carries the signed copy of a quote its customer
+// approved online to each address it was sent to, the quote's PDF attached
+// as it stands when the email goes: approved, with how it was signed. Its
+// params are the quote emails', but for link, which it has none of, with by
+// (who approved it), through ("link" or "portal"), when (the day and time,
+// where the business is) and typed (the name it was signed with).
+const TemplateQuoteApproved = "quote_approved"
+
 // TemplateQuoteDecided tells Admins and Billing a customer answered a quote
 // online: params customer, number, title, approved (whether they approved
 // it, rather than declined it), by (who answered), through ("link" or
@@ -284,7 +292,8 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
-	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder, TemplateQuoteDecided,
+	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder, TemplateQuoteApproved,
+	TemplateQuoteDecided,
 }
 
 // secretParams are each template's params that open something, which are

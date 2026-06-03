@@ -2749,6 +2749,9 @@ export const en = {
     monthlyAddAutopay: "From its first run after approval. Charged to {method} by autopay, as now.",
     monthlyAddEmailed: "From its first run after approval. Emailed to pay, as now.",
     monthlyOwn: "Start a subscription of its own",
+    // The switch for the signed copy, named after the contact who approves, as the deposit's help is.
+    signedCopy: "Email {who} a signed copy when they approve",
+    signedCopyThem: "Email them a signed copy when they approve",
     // The Deposit card: the switch, the percent, and what it comes to: "$2,025.00 of $4,050.00".
     depositTitle: "Deposit",
     depositAsk: "Ask for a deposit",
@@ -5836,6 +5839,7 @@ export const en = {
       card_expiring: "Card expiring",
       quote: "Quote",
       quote_reminder: "Quote reminder",
+      quote_approved: "Quote approved",
       quote_decided: "Quote answered, to staff",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
@@ -5908,6 +5912,7 @@ export const en = {
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
       card_expiring: "An email saying a saved card is about to expire could not be delivered.",
+      quote_approved: "A signed copy of an approved quote could not be delivered.",
       quote_decided: "An email telling staff of a quote's answer could not be delivered.",
     },
     failedKind: "An email could not be delivered.",

@@ -133,6 +133,7 @@ export interface QuoteForm {
   deposit_percent: number;
   monthly_as: MonthlyAs;
   subscription: number;
+  signed_copy: boolean;
 }
 
 // Worked is what a quote's lines come to (workedResponse): each line's amount, in order, a monthly one's for one month;
@@ -268,6 +269,8 @@ export interface Quote {
   deposit: number;
   monthly_as: MonthlyAs;
   subscription: Joins | null;
+  // Whether its customer is emailed the signed copy once they approve it online.
+  signed_copy: boolean;
   // Once it is approved, its customer's answer, and what the approval started beside the subscription; each null
   // until then, and on any response but its page's.
   decision: Decision | null;

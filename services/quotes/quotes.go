@@ -603,7 +603,7 @@ func same(before models.Quote, beforeLines []models.QuoteLine, beforeTaxes []mod
 		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal ||
 		before.OneTimeAs != after.OneTimeAs || before.DepositPercent != after.DepositPercent ||
 		before.Deposit != after.Deposit || before.MonthlyAs != after.MonthlyAs ||
-		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) {
+		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) || before.SignedCopy != after.SignedCopy {
 		return false
 	}
 	return slices.EqualFunc(beforeLines, linesOf(before, r), sameLine) &&

@@ -126,6 +126,7 @@ const kept: Quote = {
   deposit: 0,
   monthly_as: "own",
   subscription: null,
+  signed_copy: true,
   decision: null,
   started: null,
   created_by: "Sam Ortiz",
@@ -337,6 +338,7 @@ describe("a new quote", () => {
       deposit_percent: 0,
       monthly_as: "own",
       subscription: 0,
+      signed_copy: false,
     });
   });
 
@@ -545,6 +547,7 @@ describe("a new quote", () => {
       deposit_percent: 0,
       monthly_as: "own",
       subscription: 0,
+      signed_copy: true,
     });
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
@@ -596,10 +599,13 @@ describe("a new quote", () => {
     expect(value("Note to the customer")).toBe("Prices hold for 30 days.");
     expect(descriptions()).toEqual(["Network setup", "Website care", "Desktop workstation", "Discount"]);
     expect(billed()).toEqual(["false", "true", "false", ""]);
-    // A quote kept with no lines gives the copy an empty one to type on.
+    // A quote kept with no lines gives the copy an empty one to type on; the copy asks for the signed copy as the
+    // quote it copies did.
     wrapper!.unmount();
-    await open("/quotes/new?from=QUO-2026-0093", { [`GET ${QUOTE}`]: { ...kept, lines: [] } });
+    await open("/quotes/new?from=QUO-2026-0093", { [`GET ${QUOTE}`]: { ...kept, lines: [], signed_copy: false } });
     expect(descriptions()).toEqual([""]);
+    const copyAsks = wrapper!.get<HTMLInputElement>('[data-test="signed-copy"] input[role="switch"]');
+    expect(copyAsks.element.checked).toBe(false);
   });
 
   it("says when the quote it is a copy of could not be read", async () => {
@@ -1172,6 +1178,7 @@ describe("what approving a quote does", () => {
   const asking = () => deposit().get<HTMLInputElement>('input[role="switch"]');
   const percent = () => deposit().get<HTMLInputElement>('input[aria-label="Deposit, percent"]');
   const comesTo = () => deposit().get(".col-7").text();
+  const signedCopy = () => card().get('[data-test="signed-copy"]');
 
   // Harbor & Pine Dental's subscriptions: Website & online store, $320.00 a month charged to their Visa, and Phones,
   // paused and emailed to pay, which the monthly lines can join; and those they cannot: one ended, one yearly, one
@@ -1217,6 +1224,10 @@ describe("what approving a quote does", () => {
         "( ) Start a subscription of its own",
       ],
     ]);
+    // The signed copy is emailed when they approve, unless switched off, as drawn.
+    expect(signedCopy().text()).toBe("Email Dana a signed copy when they approve");
+    expect(signedCopy().get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(true);
+    expect(card().find("hr").exists()).toBe(true);
     expect(deposit().get("h2").text()).toBe("Deposit");
     expect(asking().element.checked).toBe(true);
     expect(percent().element.value).toBe("25");
@@ -1231,9 +1242,11 @@ describe("what approving a quote does", () => {
       "(•) Send the deposit invoice, $2,025.00 | It is drafted now and goes out the moment Dana approves. The other $2,025.00 is invoiced when the work is done.",
     );
     await pick("Add it to Phones");
+    await signedCopy().get('input[role="switch"]').setValue(false);
     await saveButton().trigger("click");
     await settle();
     expect(sent(fetchMock, "POST /admin/quotes")).toMatchObject({
+      signed_copy: false,
       one_time_as: "deposit",
       deposit_percent: 50,
       monthly_as: "add",
@@ -1243,10 +1256,12 @@ describe("what approving a quote does", () => {
 
   it("turns the deposit off by choosing another way, and back on with its percent as it was", async () => {
     await open("/quotes/QUO-2026-0093/edit", {
-      [`GET ${QUOTE}`]: { ...kept, one_time_as: "later" },
+      [`GET ${QUOTE}`]: { ...kept, one_time_as: "later", signed_copy: false },
       [WORK]: keptWorked,
       "GET /admin/subscriptions": theirs,
     });
+    // Kept without the signed copy, which stays off.
+    expect(signedCopy().get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(false);
     // Kept as nothing yet, with no deposit: the switch is off, and the deposit is not one of the ways.
     expect(groups()[0]).toEqual(["( ) Invoice all $3,337.38 at once", "(•) Nothing yet; I will invoice it"]);
     expect(asking().element.checked).toBe(false);
@@ -1282,6 +1297,7 @@ describe("what approving a quote does", () => {
       deposit_percent: 40,
       monthly_as: "own",
       subscription: 0,
+      signed_copy: false,
     });
   });
 
@@ -1360,6 +1376,7 @@ describe("what approving a quote does", () => {
     );
     expect(card().find(".bc-sub").exists()).toBe(false);
     expect(card().find('[role="radiogroup"]').exists()).toBe(false);
+    expect(card().find('[data-test="signed-copy"]').exists()).toBe(false);
     expect(asked(fetchMock).some((a) => a.startsWith("GET /admin/subscriptions"))).toBe(false);
     wrapper!.unmount();
 
@@ -1372,6 +1389,7 @@ describe("what approving a quote does", () => {
     expect(groups()[0]![0]).toBe(
       "(•) Send the deposit invoice, ZZZ\u00a0200.00 | It is drafted now and goes out the moment they approve. The other ZZZ\u00a0800.00 is invoiced when the work is done.",
     );
+    expect(signedCopy().text()).toBe("Email them a signed copy when they approve");
     wrapper!.unmount();
 
     // Monthly alone: the monthly part alone, with a subscription of its own when theirs cannot be read.

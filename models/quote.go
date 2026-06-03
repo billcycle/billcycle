@@ -115,6 +115,12 @@ type Quote struct {
 	// once it is approved the one they were added to or that it started;
 	// nil while it starts one of its own.
 	SubscriptionID *uint64 `gorm:"column:subscription_id;index:idx_quotes_subscription_id"`
+	// SignedCopy emails each address the quote went to its signed copy, the
+	// PDF of the approval, once the customer approves it online. The editor
+	// turns it on for a new quote; its default here is off only because
+	// GORM leaves a false value out of an insert and lets the column's
+	// default stand in for it.
+	SignedCopy bool `gorm:"column:signed_copy;not null;default:false"`
 }
 
 // What approving a quote does with what it bills once (Quote.OneTimeAs):
