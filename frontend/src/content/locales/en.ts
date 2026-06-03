@@ -2867,6 +2867,9 @@ export const en = {
       // The approval: what is kept of a yes given to staff. "Recorded by: Sam Ortiz, Dec 15, 2026, 3:04 PM".
       approval: "The approval",
       approvalSub: "Kept with the quote",
+      // Under The approval of one given online, whose PDF is the signed copy; and the summary's button to it.
+      approvalSubSigned: "Kept with the quote, and printed on the signed copy",
+      signedCopy: "Signed copy",
       approvalBy: "Approved by",
       approvalWhen: "When",
       approvalHow: "How",

@@ -230,6 +230,8 @@ const decision = computed(() => q.value?.decision ?? null);
 const approval = computed(() => (decision.value?.answer === "approved" ? decision.value : null));
 const refusal = computed(() => (decision.value?.answer === "declined" ? decision.value : null));
 const online = computed(() => decision.value !== null && decision.value.through !== "staff");
+// A quote approved online has a signed copy: its PDF, which prints the approval as it was given.
+const signedCopy = computed(() => approval.value !== null && online.value);
 const approvalRows = computed(() => {
   const d = approval.value;
   if (!d) {
@@ -498,7 +500,9 @@ const startedItems = computed(() => {
             <div class="bc-figure">{{ amount(q.total) }}</div>
             <p
               class="small text-body-secondary mt-1"
-              :class="pending || (expired && (canSend || canWrite)) || (declined && canWrite) ? 'mb-3' : 'mb-0'"
+              :class="
+                pending || (expired && (canSend || canWrite)) || (declined && canWrite) || signedCopy ? 'mb-3' : 'mb-0'
+              "
             >
               {{ monthlyLine }}
             </p>
@@ -569,6 +573,18 @@ const startedItems = computed(() => {
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
             </div>
+            <div v-else-if="signedCopy" class="d-grid gap-2">
+              <a
+                :href="quotePDF(q.number)"
+                target="_blank"
+                rel="noopener"
+                role="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                data-test="signed-copy"
+              >
+                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("quotes.view.signedCopy") }}
+              </a>
+            </div>
             <div v-else-if="declined && canWrite" class="d-grid gap-2">
               <RouterLink
                 :to="{ name: 'admin-quote-new', query: { from: q.number } }"
@@ -594,7 +610,7 @@ const startedItems = computed(() => {
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("quotes.view.approval") }}</h2>
-              <p class="bc-sub">{{ t("quotes.view.approvalSub") }}</p>
+              <p class="bc-sub">{{ online ? t("quotes.view.approvalSubSigned") : t("quotes.view.approvalSub") }}</p>
             </div>
           </div>
           <div class="card-body">

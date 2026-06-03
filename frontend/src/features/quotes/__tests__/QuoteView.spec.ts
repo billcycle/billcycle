@@ -540,6 +540,7 @@ describe("a quote approved for its customer", () => {
       "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
     );
     expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(summary().find('[data-test="signed-copy"]').exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
     expect(headings()).toEqual(["The approval", "What it started"]);
     expect(wrapper!.get('[data-test="approval"] .bc-sub').text()).toBe("Kept with the quote");
@@ -736,6 +737,15 @@ describe("a quote approved for its customer", () => {
       "Agreed to: Fjord Works's terms, as shown with the quote",
     ]);
     expect(wrapper!.get('[data-test="approval"] .font-monospace').text()).toBe("203.0.113.48");
+    expect(wrapper!.get('[data-test="approval"] .bc-sub').text()).toBe(
+      "Kept with the quote, and printed on the signed copy",
+    );
+    // Its PDF is the signed copy, which the summary opens, as drawn.
+    const copy = summary().get('[data-test="signed-copy"]');
+    expect(copy.text()).toBe("Signed copy");
+    expect(copy.attributes("href")).toBe("/api/v1/admin/quotes/QUO-2026-0090/pdf");
+    expect(copy.find(".bi-file-earmark-pdf").exists()).toBe(true);
+    expect(summary().get("p").classes()).toContain("mb-3");
     wrapper!.unmount();
     wrapper = null;
 

@@ -38,8 +38,9 @@ import (
 // which a quote sent is stamped with, and which says how it can be answered,
 // or when one ran out. Site is the address customers sign in at, where one
 // waiting can be answered too, "" to say only its link; Decision is the
-// answer one approved or declined was given, nil for any other, and for one
-// answered before answers were kept.
+// answer one approved or declined was given, its DecidedAt in the
+// business's time, nil for any other, and for one answered before answers
+// were kept; Started is what approving one started, nil for any other.
 type Quote struct {
 	Business  models.SentBusiness
 	Customer  models.SentCustomer
@@ -51,6 +52,19 @@ type Quote struct {
 	Standing  string
 	Site      string
 	Decision  *models.QuoteDecision
+	Started   *QuoteStarted
+}
+
+// QuoteStarted is what approving a quote started, as its PDF says once it
+// is approved: the subscription its monthly lines went to, by name, made
+// for it (Made) from the day it starts (From, as 2006-01-02) or else grown
+// by them, "" when it bills nothing monthly; and the invoices it made, the
+// deposit's and the one for all it bills once, each as it is kept now.
+type QuoteStarted struct {
+	Subscription string
+	Made         bool
+	From         string
+	Invoices     []models.Invoice
 }
 
 // Quote draws q as a PDF, in the customer's language (English when there is
@@ -119,11 +133,16 @@ func (s *quoteSheet) paginate(pp paper) []page {
 		if d := s.q.Decision; d != nil {
 			notes = append(notes, s.ended("quote.declined", d.GivenOn))
 		}
+	case models.QuoteApproved:
+		notes = append(notes, s.approved()...)
 	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)
 	}
 	after = append(after, s.notes(notes))
+	if d := s.signed(); d != nil && d.Terms != "" {
+		after = append(after, s.agreed(d.Terms))
+	}
 	return s.onto(pp, before, s.lines(), after, s.w.t("quote.word")+" "+s.q.Quote.Number)
 }
 
@@ -167,6 +186,144 @@ func (s *quoteSheet) ended(word, day string) note {
 		return note{s.w.t(word), s.w.t("quote.expiredAsk", "day", on, "email", e)}
 	}
 	return note{s.w.t(word), s.w.t("quote.expiredOn", "day", on)}
+}
+
+// signed is the answer an approved quote was given online, which makes its
+// PDF the signed copy: nil for one staff approved for the customer, and for
+// one approved before answers were kept.
+func (s *quoteSheet) signed() *models.QuoteDecision {
+	d := s.q.Decision
+	if s.q.Standing != models.QuoteApproved || d == nil || d.Through == models.QuoteThroughStaff {
+		return nil
+	}
+	return d
+}
+
+// approved are the notes an approved quote carries in place of how to
+// answer it, as the drawing's signed copy has them: who approved it and
+// when, and for one approved online where and how, by typing their name and
+// agreeing to the terms, which one approved by staff says as the page's
+// sheet does; what approving it started; and for one approved online, the
+// name typed, in what and from where, as far as they are known. The terms
+// themselves follow the notes (agreed).
+func (s *quoteSheet) approved() []note {
+	var out []note
+	if d := s.q.Decision; d != nil {
+		says := s.w.t("quote.approvedOn", "by", d.ByName, "day", utils.FullDay(d.GivenOn))
+		if s.signed() != nil {
+			key := "quote.approvedLink"
+			if d.Through == models.QuoteThroughPortal {
+				key = "quote.approvedPortal"
+			}
+			says = s.w.t(key, "by", d.ByName, "customer", s.q.Customer.Name, "day", utils.FullDay(d.GivenOn),
+				"time", d.DecidedAt.Format("3:04 PM"), "business", s.business.Name)
+		}
+		out = append(out, note{s.w.t("quote.approved"), says})
+	}
+	if n, ok := s.started(); ok {
+		out = append(out, n)
+	}
+	if d := s.signed(); d != nil {
+		out = append(out, note{s.w.t("quote.signed"), s.signature(*d)})
+	}
+	return out
+}
+
+// started is the note on what approving the quote started, as the
+// drawing's signed copy has it: the subscription its monthly lines started
+// or grew, then each invoice it made, and what is left to invoice when the
+// work is done. A quote that started none of them has none.
+func (s *quoteSheet) started() (note, bool) {
+	st := s.q.Started
+	if st == nil {
+		return note{}, false
+	}
+	q := s.q.Quote
+	var says []string
+	if st.Subscription != "" && q.MonthlyTotal > 0 {
+		monthly := s.amount(q.MonthlyTotal)
+		if st.Made {
+			says = append(says, s.w.t("quote.startedOwn", "name", st.Subscription, "monthly", monthly,
+				"day", utils.FullDay(st.From)))
+		} else {
+			says = append(says, s.w.t("quote.startedAdds", "name", st.Subscription, "monthly", monthly))
+		}
+	}
+	// An invoice is named by its number, which one still being sent may
+	// not have taken yet.
+	for _, inv := range st.Invoices {
+		number, soon := "", ""
+		if inv.Number != nil {
+			number = *inv.Number
+		} else {
+			soon = "Soon"
+		}
+		switch inv.QuotePart {
+		case models.QuotePartDeposit:
+			says = append(says, s.w.t("quote.startedDeposit"+soon, "number", number, "amount", s.amount(inv.Total),
+				"percent", strconv.Itoa(q.DepositPercent)))
+			if rest := q.Total - inv.Total; rest > 0 {
+				says = append(says, s.w.t("quote.startedRest", "amount", s.amount(rest)))
+			}
+		case models.QuotePartOneTime:
+			says = append(says, s.w.t("quote.startedAll"+soon, "number", number, "amount", s.amount(inv.Total)))
+		}
+	}
+	if q.OneTimeAs == models.QuoteOnceLater && q.Total > 0 {
+		says = append(says, s.w.t("quote.startedLater", "amount", s.amount(q.Total)))
+	}
+	if len(says) == 0 {
+		return note{}, false
+	}
+	return note{s.w.t("quote.started"), strings.Join(says, " ")}, true
+}
+
+// signature is how the customer signed d, an approval given online: the
+// name they typed, in what they typed it and from what address, each said
+// as far as it is known.
+func (s *quoteSheet) signature(d models.QuoteDecision) string {
+	device := s.device(d.UserAgent)
+	switch {
+	case device != "" && d.IPAddress != "":
+		return s.w.t("quote.signedFull", "name", d.TypedName, "device", device, "ip", d.IPAddress)
+	case device != "":
+		return s.w.t("quote.signedDevice", "name", d.TypedName, "device", device)
+	case d.IPAddress != "":
+		return s.w.t("quote.signedFrom", "name", d.TypedName, "ip", d.IPAddress)
+	}
+	return s.w.t("quote.signedName", "name", d.TypedName)
+}
+
+// device is the browser a user agent says it is, as the quote's page names
+// it: "Safari on an iPhone"; the browser alone when the system is not said;
+// "a browser on Windows" when the browser is not; and "" with neither, as
+// what kind of device it is would be a guess.
+func (s *quoteSheet) device(userAgent string) string {
+	a := utils.ReadAgent(userAgent)
+	system := ""
+	if a.System != "" {
+		system = s.w.t("quote.systems." + a.System)
+	}
+	switch {
+	case a.Browser != "" && system != "":
+		return s.w.t("quote.device", "browser", a.Browser, "system", system)
+	case system != "":
+		return s.w.t("quote.deviceSystem", "system", system)
+	}
+	return a.Browser
+}
+
+// agreed is the terms an approval given online agreed to, word for word,
+// under the notes and across the page, as the small print of the signed
+// copy: a heading as the notes have, and the terms in their own lines.
+func (s *quoteSheet) agreed(terms string) block {
+	head := line(s.w.t("quote.termsAgreed"), s.text(600, sizeLabel, inkText))
+	head.after = 4
+	words := line(terms, s.text(400, sizeNote, inkMuted))
+	words.white = preLine
+	out := block{margin: 18}
+	out.height = column{head, words}.draw(&out.page, 0, 0, s.width)
+	return out
 }
 
 // parties are who the quote is prepared for, as the drawing names them

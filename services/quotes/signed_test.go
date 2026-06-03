@@ -1,0 +1,116 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package quotes_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// lastDrawn is the quote the PDF last drawn was drawn from.
+func (w *world) lastDrawn(t *testing.T) documents.Quote {
+	t.Helper()
+	if len(w.drawing.asked) == 0 {
+		t.Fatal("no quote was drawn")
+	}
+	return w.drawing.asked[len(w.drawing.asked)-1]
+}
+
+// The PDF of a quote approved online is its signed copy: drawn with the
+// answer, at the time it was given where the business is, and with what
+// approving it started, here the deposit invoice and the subscription made
+// for it. One whose monthly lines went to a subscription the customer had
+// says that it grew it. A quote waiting is drawn with neither.
+func TestTheSignedCopy(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs, in.DepositPercent = models.QuoteOnceDeposit, 25 })
+	if _, err := w.svc.PDF(t.Context(), q.Number); err != nil {
+		t.Fatal(err)
+	}
+	if d := w.lastDrawn(t); d.Decision != nil || d.Started != nil {
+		t.Fatalf("a quote waiting is drawn answered %v, starting %v", d.Decision, d.Started)
+	}
+	token := w.links.Token(w.linksOf(t, q.ID)[0])
+	if _, err := w.svc.ApproveByLink(t.Context(), token, signed(ownTerms(t))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.PDF(t.Context(), q.Number); err != nil {
+		t.Fatal(err)
+	}
+	d := w.lastDrawn(t)
+	if d.Standing != models.QuoteApproved || d.Decision == nil || d.Decision.TypedName != "Gerald Park" ||
+		d.Decision.Through != models.QuoteThroughLink || d.Decision.IPAddress != "203.0.113.7" {
+		t.Fatalf("drawn %s, answered %+v", d.Standing, d.Decision)
+	}
+	if zone := d.Decision.DecidedAt.Location().String(); zone != "America/New_York" {
+		t.Errorf("the answer is drawn at its time in %s, want the business's", zone)
+	}
+	st := d.Started
+	if st == nil || st.Subscription != "Hosting" || !st.Made || st.From == "" || len(st.Invoices) != 1 ||
+		st.Invoices[0].QuotePart != models.QuotePartDeposit || st.Invoices[0].Number == nil {
+		t.Fatalf("drawn starting %+v, want the subscription made and the deposit invoice", st)
+	}
+
+	// Another quote adds its monthly lines to the subscription the first
+	// made, and invoices the rest when the work is done.
+	next := w.offered(t, c, func(in *quotes.Input) {
+		in.OneTimeAs = models.QuoteOnceLater
+		in.MonthlyAs, in.Subscription = models.QuoteMonthlyAdd, *w.fresh(t, q.Number).SubscriptionID
+	})
+	w.approve(t, next.Number, quotes.Approval{By: "Gerald Park", How: models.QuoteGivenPhone, On: today,
+		Version: 1})
+	if _, err := w.svc.PDF(t.Context(), next.Number); err != nil {
+		t.Fatal(err)
+	}
+	d = w.lastDrawn(t)
+	if d.Decision == nil || d.Decision.Through != models.QuoteThroughStaff || d.Started == nil ||
+		d.Started.Subscription != "Hosting" || d.Started.Made || len(d.Started.Invoices) != 0 {
+		t.Errorf("drawn answered %+v, starting %+v, want the subscription grown", d.Decision, d.Started)
+	}
+}
+
+// A signed copy that cannot read what approving the quote started is not
+// drawn: it would say less than happened.
+func TestTheSignedCopyWhenTheDatabaseFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"},
+			"read the invoices the quote started"},
+		{"the subscription", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
+			"read the subscription the quote started"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+			q := w.offered(t, c, nil)
+			w.approve(t, q.Number, yes)
+			testsupport.Fail(t, w.db, tt.fault)
+			_, err := w.svc.PDF(t.Context(), q.Number)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}
