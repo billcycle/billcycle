@@ -118,7 +118,13 @@ const approval = refusal(402, "payment_requires_action", "Your bank wants you to
 const Page = { template: "<p>page</p>" };
 let router: Router;
 async function open(methods: Methods | (() => Response) = harbor, more: Answers = {}, at = "/payment-methods") {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({
     history: createMemoryHistory(),

@@ -60,24 +60,34 @@ func (s *Service) shown(ctx context.Context, tx *gorm.DB, o *One, signer string)
 	if q.Standing(s.Today()) == models.QuotePending {
 		out.Terms = s.termsFor(o.Customer)
 	}
-	if q.Status != models.QuoteApproved && q.Status != models.QuoteDeclined {
-		return out, nil
+	d, err := answerOf(ctx, tx, q)
+	if err != nil || d == nil {
+		return out, err
 	}
-	var d models.QuoteDecision
-	err := tx.WithContext(ctx).Where("quote_id = ?", q.ID).Take(&d).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return out, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read the quote's answer: %w", err)
-	}
-	out.Decision = &d
+	out.Decision = d
 	if q.Status == models.QuoteApproved {
 		if err := tx.WithContext(ctx).Where("quote_id = ?", q.ID).Order("id").Find(&out.Invoices).Error; err != nil {
 			return nil, fmt.Errorf("read the invoices the quote started: %w", err)
 		}
 	}
 	return out, nil
+}
+
+// answerOf is the answer q was given, read through tx: nil while it has
+// none, and for one answered before answers were kept.
+func answerOf(ctx context.Context, tx *gorm.DB, q models.Quote) (*models.QuoteDecision, error) {
+	if q.Status != models.QuoteApproved && q.Status != models.QuoteDeclined {
+		return nil, nil
+	}
+	var d models.QuoteDecision
+	err := tx.WithContext(ctx).Where("quote_id = ?", q.ID).Take(&d).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the quote's answer: %w", err)
+	}
+	return &d, nil
 }
 
 // joined fills in the subscription out's monthly lines are added to, or

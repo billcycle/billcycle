@@ -17,7 +17,7 @@ One-time: {{.Params.amount}}
 {{end}}{{with .Params.deposit}}Deposit on approval: {{.}}
 {{end}}Valid until: {{.Params.valid}}
 
-The link opens this quote only, with no account needed. Questions? Reply to this email.
+You can approve or decline it from the link, with no account needed.{{if eq .Params.approving "deposit"}} Approving sends the deposit invoice.{{else if eq .Params.approving "invoice"}} Approving sends the invoice.{{end}} Questions? Reply to this email.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

@@ -138,7 +138,8 @@ func newWorld(t *testing.T) *world {
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
 		Lines: w.bills, Counters: counts, Documents: docs, Links: w.links, Outbox: outbox, Words: renderer,
 		Subscriptions: w.subs, Invoices: w.bills,
-	}, quotes.Options{Now: clock, AdminPage: site + "/admin"}, testsupport.Logger())
+	}, quotes.Options{Now: clock, AdminPage: site + "/admin", Site: "billing.fjordworks.example"},
+		testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},
 		{Username: "lee", Name: "Lee Park", Role: models.RoleStaff},

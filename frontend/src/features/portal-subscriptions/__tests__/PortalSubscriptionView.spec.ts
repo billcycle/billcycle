@@ -73,7 +73,13 @@ const invoices: SubscriptionInvoice[] = [
 const carePage: SubscriptionPage = { ...care, invoices, this_year: 12, today };
 
 async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession = dana): Promise<Router> {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   usePortalSessionStore().me = me;
   answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });
   const router = createRouter({

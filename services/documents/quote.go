@@ -35,7 +35,11 @@ import (
 // the customer's language; the quote, in its currency, with its lines and the
 // taxes on those billed once; whether the sheet prints each line's rate of
 // tax (Settings › Taxes); and where it stands today (models.Quote.Standing),
-// which a quote sent is stamped with, and which says when one ran out.
+// which a quote sent is stamped with, and which says how it can be answered,
+// or when one ran out. Site is the address customers sign in at, where one
+// waiting can be answered too, "" to say only its link; Decision is the
+// answer one approved or declined was given, nil for any other, and for one
+// answered before answers were kept.
 type Quote struct {
 	Business  models.SentBusiness
 	Customer  models.SentCustomer
@@ -45,6 +49,8 @@ type Quote struct {
 	Taxes     []models.QuoteTax
 	ShowRates bool
 	Standing  string
+	Site      string
+	Decision  *models.QuoteDecision
 }
 
 // Quote draws q as a PDF, in the customer's language (English when there is
@@ -104,8 +110,15 @@ func (s *quoteSheet) paginate(pp paper) []page {
 		after = append(after, s.message(n))
 	}
 	var notes []note
-	if s.q.Standing == models.QuoteExpired {
-		notes = append(notes, s.expired())
+	switch s.q.Standing {
+	case models.QuotePending:
+		notes = append(notes, s.approving())
+	case models.QuoteExpired:
+		notes = append(notes, s.ended("quote.expired", s.q.Quote.ValidUntil))
+	case models.QuoteDeclined:
+		if d := s.q.Decision; d != nil {
+			notes = append(notes, s.ended("quote.declined", d.GivenOn))
+		}
 	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)
@@ -124,15 +137,36 @@ func (s *quoteSheet) facts() [][2]string {
 	}
 }
 
-// expired is the note a quote that ran out unanswered carries: the day it
-// was last valid, and where to ask for a new one, when the business has an
-// address to ask at.
-func (s *quoteSheet) expired() note {
-	on := utils.FullDay(s.q.Quote.ValidUntil)
-	if e := s.business.Email; e != "" {
-		return note{s.w.t("quote.expired"), s.w.t("quote.expiredAsk", "day", on, "email", e)}
+// approving is the note a quote waiting on its customer carries, as the
+// drawing's: how to answer it, by the link in the email or in their account
+// at the address customers sign in at, and what approving it sets going
+// first, as the quote chose.
+func (s *quoteSheet) approving() note {
+	how := s.w.t("quote.approvingLink")
+	if site := s.q.Site; site != "" {
+		how = s.w.t("quote.approvingHow", "site", site)
 	}
-	return note{s.w.t("quote.expired"), s.w.t("quote.expiredOn", "day", on)}
+	q := s.q.Quote
+	starts := s.w.t("quote.starts")
+	switch {
+	case q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0:
+		starts = s.w.t("quote.startsDeposit")
+	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
+		starts = s.w.t("quote.startsInvoice")
+	}
+	return note{s.w.t("quote.approving"), how + " " + starts}
+}
+
+// ended is the note a quote that can no longer be approved carries, under
+// word: one that ran out unanswered, the day it was last valid, and one
+// declined, the day it was. Both say where to ask for a new one, when the
+// business has an address to ask at.
+func (s *quoteSheet) ended(word, day string) note {
+	on := utils.FullDay(day)
+	if e := s.business.Email; e != "" {
+		return note{s.w.t(word), s.w.t("quote.expiredAsk", "day", on, "email", e)}
+	}
+	return note{s.w.t(word), s.w.t("quote.expiredOn", "day", on)}
 }
 
 // parties are who the quote is prepared for, as the drawing names them

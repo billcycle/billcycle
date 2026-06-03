@@ -555,8 +555,15 @@
     "thenMonthly": "Then every month",
     "deposit": "Deposit on approval, {percent}%",
     "expired": "Expired",
+    "declined": "Declined",
     "expiredAsk": "On {day}. Ask at {email} for a new quote.",
     "expiredOn": "On {day}.",
+    "approving": "Approving",
+    "approvingHow": "Approve or decline online with the link in your email, or in your account at {site}.",
+    "approvingLink": "Approve or decline online with the link in your email.",
+    "startsDeposit": "Approving starts the work and sends the deposit invoice.",
+    "startsInvoice": "Approving starts the work and sends the invoice.",
+    "starts": "Approving starts the work.",
     "terms": "Approving this quote accepts the work and the prices above. What approving starts is listed with it."
   },
   "deposit": {

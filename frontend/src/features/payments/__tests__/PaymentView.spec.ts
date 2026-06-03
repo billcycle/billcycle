@@ -95,7 +95,13 @@ const trail = () =>
 
 describe("a payment", () => {
   it("is the money, what it paid, its details and its trail, as the drawing has it", async () => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`]);
     expect(useTitleStore().own).toBe("PAY-2026-0414");
@@ -358,7 +364,13 @@ describe("a payment that came to more than its invoices took", () => {
       .map((tr) => tr.findAll("td").map((td) => td.text()));
 
   it("says what was kept as account credit among the money, under what it paid and in its trail", async () => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, credit: 7500 };
     await open(undefined, {
@@ -419,7 +431,13 @@ describe("a payment that came to more than its invoices took", () => {
   });
 
   it("says what was marked to give back among the money, under what it paid while it waits, and in its trail", async () => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, give_back: 7500 };
     await open(undefined, {
@@ -528,7 +546,13 @@ describe("a payment paid online", () => {
   const opened = (more = paidOnline()) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });
 
   it("is the money charged to its card with the card fee on top, its details and its trail, as the drawing has it", async () => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     await opened();
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Succeeded");
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 1, 2026 · Paid online");
@@ -792,7 +816,13 @@ describe("money given back from a payment", () => {
   });
 
   it("says what went back over the page, in its money, in Refunds and in its trail", async () => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     useAdminSessionStore().me = refunder;
     await open(undefined, { [`GET ${PAYMENT}`]: twiceRefunded });
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0414Part refunded");
@@ -1180,7 +1210,13 @@ describe("a bank payment", () => {
     details: { number: "PAY-2026-0412", amount: 65000, currency: "USD", method: "bank_account", ...details },
   });
   beforeEach(() => {
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
     useAdminSessionStore().me = refunder;
   });
   afterEach(() => {

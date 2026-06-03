@@ -105,14 +105,15 @@ var samples = map[string]map[string]any{
 	TemplateQuote: {
 		"customer": "Juniper Ridge Veterinary", "first": "Elena", "number": "QUO-2026-0092",
 		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "deposit": "50%, $4,200.00",
-		"valid": "Dec 31, 2026", "valid_long": "December 31, 2026", "link": "https://billing.fjord.example/q/2k-Rk8m",
+		"approving": "deposit", "valid": "Dec 31, 2026", "valid_long": "December 31, 2026",
+		"link":    "https://billing.fjord.example/q/2k-Rk8m",
 		"subject": "Quote: New website and booking",
 		"message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
 	},
 	TemplateQuoteReminder: {
 		"customer": "Cedar & Stone Architects", "first": "", "number": "QUO-2026-0089", "title": "",
 		"amount": "$3,640.00", "monthly": "", "deposit": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
-		"valid_short": "Dec 24", "link": "https://billing.fjord.example/q/2j-Lk4d",
+		"valid_short": "Dec 24", "approving": "", "link": "https://billing.fjord.example/q/2j-Lk4d",
 	},
 	TemplateQuoteDecided: {
 		"customer": "Maple Street Yoga", "number": "QUO-2026-0091", "title": "Website care and setup",
@@ -1575,6 +1576,37 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 		if strings.Contains(part, "Still open") || strings.Contains(part, "Their reason") ||
 			strings.Contains(part, "Open the subscription") {
 			t.Fatalf("nothing open, no reason and no page: %q", part)
+		}
+	}
+}
+
+// A quote's emails say it can be answered from the link, and what approving
+// it sends first, as the drawing's quote email does.
+func TestTheQuoteEmailsSayHowToAnswer(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	tests := []struct {
+		approving, says string
+	}{
+		{"deposit", " Approving sends the deposit invoice. Questions?"},
+		{"invoice", " Approving sends the invoice. Questions?"},
+		{"", " Questions?"},
+	}
+	for _, template := range []string{TemplateQuote, TemplateQuoteReminder} {
+		for _, tt := range tests {
+			t.Run(template+" "+tt.approving, func(t *testing.T) {
+				params := maps.Clone(samples[template])
+				params["approving"] = tt.approving
+				got, err := r.Render("en", template, params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "You can approve or decline it from the link, with no account needed." + tt.says
+				for _, part := range []string{got.Text, got.HTML} {
+					if !strings.Contains(part, want) {
+						t.Errorf("%q is not in %q", want, part)
+					}
+				}
+			})
 		}
 	}
 }

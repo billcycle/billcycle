@@ -49,7 +49,13 @@ const refusal =
     json({ error, code, details }, status);
 
 function box(pay: LinkPay = offer, more: Answers = {}, returning = ""): VueWrapper {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {
     props: { token: "4-Hq2Lk7", number: "INV-2026-0406", pay, returning },

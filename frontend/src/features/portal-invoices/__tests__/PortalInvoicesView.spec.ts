@@ -78,7 +78,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
+const business = {
+  name: "Fjord Works",
+  email: "billing@fjord.example",
+  phone: "(802) 555-0142",
+  version: "1.0.0",
+  site: "billing.fjord.example",
+};
 const Page = { template: "<p>page</p>" };
 
 // open shows the invoices page at the address at, where the customer stands as the frame was told, once the paid

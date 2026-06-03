@@ -493,7 +493,7 @@ func runContext(ctx context.Context) error {
 	quoteService := quotes.New(gdb, store, quotes.Needs{
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
 		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService, Invoices: invoiceService,
-	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath}, log)
+	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath, Site: cfg.App.PublicSite()}, log)
 	invoiceService.MorningWith(quoteService)
 
 	// An invoice's email, a receipt's, a credit note's and a quote's carry

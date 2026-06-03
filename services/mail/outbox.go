@@ -248,7 +248,9 @@ const TemplateCreditNote = "credit_note"
 // empty), number, title, amount (what it comes to once, with tax), monthly
 // (what it bills every month, before tax, or empty for nothing), valid (the
 // last day it can be approved, as the business writes a day), valid_long (as
-// a letter writes it) and link (not kept).
+// a letter writes it), approving (what approving it sends: "deposit", the
+// deposit invoice, "invoice", one for all it bills once, or empty for
+// neither) and link (not kept).
 const (
 	// TemplateQuote carries a quote to its customer, its PDF attached when
 	// the send window says, with message (what the person sending it wrote,

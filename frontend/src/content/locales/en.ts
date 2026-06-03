@@ -2796,6 +2796,15 @@ export const en = {
       expired: "Expired",
       expiredAsk: "On {day}. Ask at {email} for a new quote.",
       expiredOn: "On {day}.",
+      // A quote declined says the same of the day it was declined.
+      declined: "Declined",
+      // A quote waiting: how to answer it, and what approving it sets going first.
+      approving: "Approving",
+      approvingHow: "Approve or decline online with the link in your email, or in your account at {site}.",
+      approvingLink: "Approve or decline online with the link in your email.",
+      startsDeposit: "Approving starts the work and sends the deposit invoice.",
+      startsInvoice: "Approving starts the work and sends the invoice.",
+      starts: "Approving starts the work.",
       // A quote approved: "Hannah Lee approved it on December 3, 2026. Thank you."
       approved: "Approved",
       approvedBy: "{by} approved it on {day}. Thank you.",

@@ -750,6 +750,7 @@ const sheet = computed<SheetQuote | null>(() => {
     monthly_total: w.monthly,
     deposit_percent: depositAmount.value > 0 ? percent.value : 0,
     deposit: depositAmount.value,
+    one_time_as: form.oneTimeAs,
   };
 });
 

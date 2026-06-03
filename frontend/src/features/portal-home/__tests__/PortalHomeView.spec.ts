@@ -28,7 +28,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
+const business = {
+  name: "Fjord Works",
+  email: "billing@fjord.example",
+  phone: "(802) 555-0142",
+  version: "1.0.0",
+  site: "billing.fjord.example",
+};
 
 const Blank = { template: "<p>page</p>" };
 

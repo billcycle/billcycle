@@ -82,7 +82,13 @@ const earlier: PortalQuote[] = [
 const drawn: PortalQuotes = { waiting: [waiting], earlier, today: "2026-12-08" };
 
 async function open(answers: Answers): Promise<Router> {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, answers);
   const router = createRouter({
     history: createMemoryHistory(),

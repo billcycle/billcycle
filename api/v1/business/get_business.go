@@ -19,8 +19,9 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getBusiness is the business's name, its billing email and phone, and the
-// version of BillCycle, as the settings stand now.
+// getBusiness is the business's name, its billing email and phone, the
+// version of BillCycle, as the settings stand now, and where customers sign
+// in.
 func (h *Handler) getBusiness(c *gin.Context) {
 	general := h.settings.Current().General
 	response.OK(c, businessResponse{
@@ -28,5 +29,6 @@ func (h *Handler) getBusiness(c *gin.Context) {
 		Email:   general.BillingEmail,
 		Phone:   general.Phone,
 		Version: h.version,
+		Site:    h.site,
 	})
 }

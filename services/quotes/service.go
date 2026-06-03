@@ -143,6 +143,9 @@ type Options struct {
 	// AdminPage is admin's address, which staff told of a customer's answer
 	// open the quote from.
 	AdminPage string
+	// Site is the address customers sign in at, as they type it, where a
+	// quote's PDF says they can answer it too.
+	Site string
 }
 
 // Service is the quotes.
@@ -159,6 +162,7 @@ type Service struct {
 	bills    Invoices
 	now      func() time.Time
 	admin    string
+	site     string
 	log      *slog.Logger
 }
 
@@ -172,7 +176,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
 		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
-		bills: needs.Invoices, now: now, admin: opts.AdminPage,
+		bills: needs.Invoices, now: now, admin: opts.AdminPage, site: opts.Site,
 		log: log.With("component", "quotes"),
 	}
 }

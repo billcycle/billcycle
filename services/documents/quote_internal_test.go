@@ -210,25 +210,43 @@ func TestQuoteFallsBack(t *testing.T) {
 // documents; one that ran out says so in its notes, with where to ask for a
 // new one when the business has an address.
 func TestQuoteStamped(t *testing.T) {
+	declined := &models.QuoteDecision{Answer: models.QuoteDeclined, GivenOn: "2026-12-04"}
 	tests := []struct {
 		name     string
 		standing string
 		email    string
+		edit     func(*Quote)
 		opt      Options
 		stamps   int
 		want     []string
 	}{
-		{"waiting", models.QuotePending, "billing@fjord.example", stamped, 1, nil},
-		{"unstamped", models.QuotePending, "billing@fjord.example", Options{}, 0, nil},
-		{"run out", models.QuoteExpired, "billing@fjord.example", stamped, 1,
+		{"waiting", models.QuotePending, "billing@fjord.example", func(q *Quote) { q.Site = "billing.fjord.example" },
+			stamped, 1, []string{"Approving", "Approve or decline online with the link in your email,",
+				"or in your account at billing.fjord.example. Approving", "starts the work."}},
+		{"unstamped", models.QuotePending, "billing@fjord.example", nil, Options{}, 0, nil},
+		{"waiting for a deposit", models.QuotePending, "", func(q *Quote) {
+			q.Quote.OneTimeAs, q.Quote.Deposit = models.QuoteOnceDeposit, 228474
+		}, stamped, 1, []string{"Approving", "Approve or decline online with the link in your email.",
+			"Approving starts the work and sends the deposit", "invoice."}},
+		{"waiting to be invoiced", models.QuotePending, "", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceInvoice
+		}, stamped, 1, []string{"Approving", "Approve or decline online with the link in your email.",
+			"Approving starts the work and sends the invoice."}},
+		{"run out", models.QuoteExpired, "billing@fjord.example", nil, stamped, 1,
 			[]string{"Expired", "On December 30, 2026. Ask at billing@fjord.example", "for a new quote."}},
-		{"run out, with nowhere to ask", models.QuoteExpired, "", stamped, 1,
+		{"run out, with nowhere to ask", models.QuoteExpired, "", nil, stamped, 1,
 			[]string{"Expired", "On December 30, 2026."}},
+		{"declined", models.QuoteDeclined, "billing@fjord.example", func(q *Quote) { q.Decision = declined }, stamped,
+			1, []string{"Declined", "On December 4, 2026. Ask at billing@fjord.example", "for a new quote."}},
+		{"declined before answers were kept", models.QuoteDeclined, "", nil, stamped, 1, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			q := quote()
 			q.Quote.Status, q.Standing, q.Business.Email = models.QuotePending, tt.standing, tt.email
+			if tt.edit != nil {
+				tt.edit(&q)
+			}
 			pages := quotePages(t, q, tt.opt)
 			if n := len(pages[0].stamps); n != tt.stamps {
 				t.Errorf("%d stamps, want %d", n, tt.stamps)
@@ -237,8 +255,8 @@ func TestQuoteStamped(t *testing.T) {
 			if tt.want != nil && !follows(got, tt.want...) {
 				t.Errorf("the quote does not say %q in\n%q", tt.want, got)
 			}
-			if tt.want == nil && slices.Contains(got, "Expired") {
-				t.Errorf("a quote waiting says it ran out: %q", got)
+			if tt.want == nil && (slices.Contains(got, "Expired") || slices.Contains(got, "Declined")) {
+				t.Errorf("the quote says it ran out or was declined: %q", got)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import { harbor } from "@/features/customers/__tests__/customers";
 import { choices } from "@/features/invoices/__tests__/invoices";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
+import { useBusinessStore } from "@/stores/business";
 
 const line = (more: Partial<SheetQuoteLine>): SheetQuoteLine => ({
   kind: "item",
@@ -61,6 +62,7 @@ const quote: SheetQuote = {
   monthly_total: 15_000,
   deposit_percent: 0,
   deposit: 0,
+  one_time_as: "invoice",
 };
 
 function sheet(more: Partial<SheetQuote> = {}, showRates = false) {
@@ -158,12 +160,16 @@ describe("a quote as the customer reads it", () => {
   it("prints its note under the totals, whom to ask, and at the foot the business, the number and the page", () => {
     const w = sheet();
     expect(texts(w, ".bc-sheet-message")).toEqual(["Prices hold for 30 days."]);
-    expect(w.get(".bc-sheet-notes").text()).toBe("Questionsbilling@fjordworks.example · (802) 555-0140");
+    expect(texts(w, ".bc-sheet-notes > div")).toEqual([
+      "ApprovingApprove or decline online with the link in your email. Approving starts the work and sends the invoice.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
     expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Quote QUO-2026-0093 · Page 1 of 1");
-    // An amount off says it in the amount alone; with no note and nobody to ask, neither is printed.
+    // An amount off says it in the amount alone; with no note and nobody to ask, neither is printed, and one answered
+    // already says nothing of how to answer it.
     const bare = mount(QuoteSheet, {
       props: {
-        quote: { ...quote, note: "", lines: [{ ...tenOff, discount_percent: 0, amount: -5000 }] },
+        quote: { ...quote, status: "approved", note: "", lines: [{ ...tenOff, discount_percent: 0, amount: -5000 }] },
         business: { ...choices.business, legal_name: "", tax_number: "", email: "", phone: "", address: "" },
         customer: { ...harbor, contact: "", email: "" },
         showRates: false,
@@ -211,8 +217,46 @@ describe("a quote as the customer reads it", () => {
       "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
     ]);
     // Only an approved quote says so, and only one whose approval was kept.
-    expect(texts(sheet({ status: "pending", decision: yes }), ".bc-sheet-notes > div")).toHaveLength(1);
+    expect(texts(sheet({ status: "pending", decision: yes }), ".bc-sheet-notes > div")).not.toContain(
+      "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
+    );
     expect(texts(sheet({ status: "approved", decision: null }), ".bc-sheet-notes > div")).toHaveLength(1);
+  });
+
+  it("says how to answer one waiting, in their account at the address customers sign in at, and what approving starts", () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+    };
+    const how =
+      "ApprovingApprove or decline online with the link in your email, or in your account at billing.fjord.example.";
+    expect(
+      texts(sheet({ status: "pending", one_time_as: "deposit", deposit: 83_435 }), ".bc-sheet-notes > div")[0],
+    ).toBe(`${how} Approving starts the work and sends the deposit invoice.`);
+    expect(texts(sheet({ status: "pending", one_time_as: "later" }), ".bc-sheet-notes > div")[0]).toBe(
+      `${how} Approving starts the work.`,
+    );
+    // Nothing billed once is nothing to invoice.
+    expect(texts(sheet({ status: "pending", total: 0 }), ".bc-sheet-notes > div")[0]).toBe(
+      `${how} Approving starts the work.`,
+    );
+    expect(texts(sheet({ status: "expired" }), ".bc-sheet-notes > div")[0]).toMatch(/^Expired/);
+    useBusinessStore().facts = null;
+  });
+
+  it("says when one was declined, and where to ask for a new one, before whom to ask", () => {
+    const no = { by: "Dr. Ian Murray", given_on: "2026-11-19" };
+    expect(texts(sheet({ status: "declined", decision: no }), ".bc-sheet-notes > div")).toEqual([
+      "DeclinedOn November 19, 2026. Ask at billing@fjordworks.example for a new quote.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
+    // One declined before answers were kept says nothing of when.
+    expect(texts(sheet({ status: "declined", decision: null }), ".bc-sheet-notes > div")).toEqual([
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+    ]);
   });
 
   it("is stamped with where it stands once sent, in the kit's colour where it has one, unless the page says not", () => {

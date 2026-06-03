@@ -51,7 +51,13 @@ const refused = (message: string, field?: string, status = 422): (() => Response
 
 // open shows Company details, the server answering as answers say and the account read as account is.
 async function open(account: Account = harbor, answers: Answers = {}, name = "Fjord Works"): Promise<VueWrapper> {
-  useBusinessStore().facts = { name, email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name,
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   usePortalSessionStore().me = structuredClone(dana);
   answer(fetchMock, { "GET /portal/account": account, ...answers });
   wrapper = mount(PortalAccountView);
@@ -281,7 +287,13 @@ describe("Company details", () => {
 
   it("says why the account could not be read, and reads it again", async () => {
     answer(fetchMock, { "GET /portal/account": refused("The server is having a moment.", "", 500) });
-    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "1.0.0" };
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+    };
     usePortalSessionStore().me = structuredClone(dana);
     wrapper = mount(PortalAccountView);
     await flushPromises();

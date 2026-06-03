@@ -230,13 +230,18 @@ func (s *Service) PDF(ctx context.Context, number string) (*documents.File, erro
 	return s.pdf(ctx, s.db, &q)
 }
 
-// pdf is q, read through tx, drawn as its PDF (drawn).
+// pdf is q, read through tx with the answer it was given, drawn as its PDF
+// (drawn).
 func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*documents.File, error) {
 	o, err := s.read(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
-	return s.drawn(o)
+	d, err := answerOf(ctx, tx, *q)
+	if err != nil {
+		return nil, err
+	}
+	return s.drawn(o, d)
 }
 
 // Attachment is the PDF of the quote with id, as the email carrying it
@@ -261,12 +266,13 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 // a draft from the business and the customer as they are now, and a quote
 // sent as they were when it was last sent, as its customer read it; on the
 // paper, with the stamps and under the file name Settings gives documents
-// now.
-func (s *Service) drawn(o *One) (*documents.File, error) {
+// now. d is the answer it was given, which its note says, or nil.
+func (s *Service) drawn(o *One, d *models.QuoteDecision) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
 		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
+		Site: s.site, Decision: d,
 	}
 	if as := o.Quote.SentAs; as != nil {
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates

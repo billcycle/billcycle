@@ -20,6 +20,7 @@ const larkspur: Business = {
   email: "accounts@larkspur.example",
   phone: "(802) 555-0188",
   version: "1.0.0",
+  site: "billing.fjord.example",
 };
 
 const router = () =>
@@ -62,10 +63,10 @@ describe("the foot of a bare page", () => {
   });
 
   it("says which BillCycle this is until the business has a name", async () => {
-    const before = { name: "", email: "", phone: "", version: "1.0.0" };
+    const before = { name: "", email: "", phone: "", version: "1.0.0", site: "billing.fjord.example" };
     expect(await foot(before)).toBe("BillCycle 1.0.0");
     expect(await foot(before, "business")).toBe("BillCycle 1.0.0");
-    expect(await foot({ ...before, version: "" }, "version")).toBe("BillCycle");
+    expect(await foot({ ...before, version: "", site: "billing.fjord.example" }, "version")).toBe("BillCycle");
   });
 
   it("keeps the colour mode within reach, even with nothing to say", async () => {
