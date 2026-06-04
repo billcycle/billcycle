@@ -53,6 +53,7 @@ type subscriptionBody struct {
 	PausedUntil *string `json:"paused_until"`
 	PausedBy    string  `json:"paused_by"`
 	Lines       []struct {
+		ID          uint64 `json:"id"`
 		Kind        string `json:"kind"`
 		Product     string `json:"product"`
 		Description string `json:"description"`
@@ -178,7 +179,8 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 		!slices.Equal(made.Next, runsFrom(t, start)) || made.History != nil {
 		t.Fatalf("made %+v", made)
 	}
-	if len(made.Lines) != 3 || made.Lines[1].Product != "hw-7020" || made.Lines[2].Amount != -24400 {
+	if len(made.Lines) != 3 || made.Lines[1].Product != "hw-7020" || made.Lines[2].Amount != -24400 ||
+		made.Lines[0].ID == 0 || made.Lines[1].ID == made.Lines[0].ID {
 		t.Errorf("lines %+v", made.Lines)
 	}
 
@@ -202,8 +204,21 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 	changed := careBody("kestrel-law", start)
 	changed["name"], changed["ends"], changed["ends_after"] = "Managed IT & care", "after", 12
 	changed["note"] = " Thank you for being with us. "
+	// The editor sends each line back with its ID, so that the workstations
+	// a quote added stay the quote's.
+	for i, l := range changed["lines"].([]map[string]any) {
+		l["id"] = made.Lines[i].ID
+	}
+	if err := a.db.Model(&models.SubscriptionLine{}).Where("id = ?", made.Lines[1].ID).
+		Update("quote_id", 91).Error; err != nil {
+		t.Fatal(err)
+	}
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
+	if n := a.rows(&models.SubscriptionLine{}, "subscription_id = ? AND quote_id = ? AND description = ?", made.ID,
+		91, "Desktop workstation"); n != 1 {
+		t.Errorf("%d of the quote's lines kept, want 1", n)
+	}
 	if got := decode[subscriptionBody](t, rec); got.Name != "Managed IT & care" || got.Ends != "after" ||
 		got.EndsAfter == nil || *got.EndsAfter != 12 || got.Note != "Thank you for being with us." {
 		t.Fatalf("changed to %+v", got)

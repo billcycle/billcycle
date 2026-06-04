@@ -118,6 +118,9 @@ export interface Line {
   taxable: boolean;
   discount_percent: number;
   discount_amount: number;
+  // A subscription's line has its ID, which the editor sends back with it, so that the line keeps what the editor does
+  // not show of it (the quote that added it). No other line has one.
+  id?: number;
 }
 
 // InvoiceForm is the editor as it is sent: every field, each time (invoiceRequest). due_on "" is terms_days after

@@ -23,6 +23,8 @@ export interface Row {
   by: "percent" | "amount";
   off: string;
   monthly: boolean;
+  // The ID of the subscription's line the row was opened from, sent back with it; none for any other row.
+  id?: number;
 }
 
 // The parts of a line that can be typed so that they cannot be read, by the names a refusal gives them
@@ -114,6 +116,7 @@ export function rowOf(l: Line & { monthly?: boolean }, currency: string, locale:
         ? moneyTyped(l.discount_amount, currency, locale)
         : thousandthsTyped(l.discount_percent, locale),
     monthly: !discount && (l.monthly ?? false),
+    ...(l.id ? { id: l.id } : {}),
   };
 }
 
@@ -144,6 +147,7 @@ export function readRow(r: Row, currency: string, locale: string): Read {
     taxable: false,
     discount_percent: 0,
     discount_amount: 0,
+    ...(r.id ? { id: r.id } : {}),
   };
   if (r.kind === "discount") {
     if (r.by === "percent") {

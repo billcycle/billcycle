@@ -87,7 +87,8 @@ export interface Subscription {
   paused_until: string | null;
   paused_by: string;
   cancelled: Cancelled | null;
-  lines: (Line & { amount: number })[];
+  // Its lines, each with its ID, which the editor sends back with it.
+  lines: (Line & { id: number; amount: number })[];
   amount: number;
   monthly: number;
   next: Run[];

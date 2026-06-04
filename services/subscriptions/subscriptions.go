@@ -172,7 +172,7 @@ func (s *Service) Make(ctx context.Context, by audit.Actor, in Input) (*One, err
 			return fmt.Errorf("make the subscription: %w", err)
 		}
 		var err error
-		if out, err = writeLines(ctx, tx, made, checked, c); err != nil {
+		if out, err = writeLines(ctx, tx, made, linesFor(made, checked), checked, c); err != nil {
 			return err
 		}
 		if err := s.withCharges(ctx, tx, out); err != nil {
@@ -251,7 +251,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
 		}
 		sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
-		if same(*before, beforeLines, sub, checked) {
+		lines := linesFor(sub, checked)
+		keepMarks(lines, checked, p.kept, beforeLines)
+		if same(*before, beforeLines, sub, lines) {
 			if out, err = s.read(ctx, tx, before); err != nil {
 				return err
 			}
@@ -265,7 +267,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err := tx.WithContext(ctx).Where("subscription_id = ?", id).Delete(&models.SubscriptionLine{}).Error; err != nil {
 			return fmt.Errorf("clear the subscription's lines: %w", err)
 		}
-		if out, err = writeLines(ctx, tx, sub, checked, c); err != nil {
+		if out, err = writeLines(ctx, tx, sub, lines, checked, c); err != nil {
 			return err
 		}
 		if err := s.withCharges(ctx, tx, out); err != nil {
@@ -441,11 +443,33 @@ func linesFor(sub models.Subscription, checked invoices.Checked) []models.Subscr
 	return out
 }
 
-// writeLines writes sub's lines, and returns it as One.
-func writeLines(ctx context.Context, tx *gorm.DB, sub models.Subscription, checked invoices.Checked,
-	c *models.Customer,
+// keepMarks gives each of lines, checked's lines as sub keeps them, what the
+// editor does not show of the line of before it was kept from, by kept, the
+// ID of that line for each line typed (0 for one added): the quote that
+// added it. A line kept twice, as a line copied in the editor is, keeps them
+// on the first alone, so that a quote's line is never billed twice over.
+func keepMarks(lines []models.SubscriptionLine, checked invoices.Checked, kept []uint64,
+	before []models.SubscriptionLine,
+) {
+	was := make(map[uint64]models.SubscriptionLine, len(before))
+	for _, l := range before {
+		was[l.ID] = l
+	}
+	for i := range lines {
+		if at := checked.From[i]; at < len(kept) {
+			if l, ok := was[kept[at]]; ok {
+				delete(was, l.ID)
+				lines[i].QuoteID = l.QuoteID
+			}
+		}
+	}
+}
+
+// writeLines writes lines, sub's as checked, and returns it as One.
+func writeLines(ctx context.Context, tx *gorm.DB, sub models.Subscription, lines []models.SubscriptionLine,
+	checked invoices.Checked, c *models.Customer,
 ) (*One, error) {
-	out := &One{Subscription: sub, Lines: linesFor(sub, checked), Customer: *c, Products: map[uint64]string{}}
+	out := &One{Subscription: sub, Lines: lines, Customer: *c, Products: map[uint64]string{}}
 	for i, l := range out.Lines {
 		if l.ProductID != nil {
 			out.Products[*l.ProductID] = checked.Products[i]
@@ -485,10 +509,10 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, sub *models.Subscriptio
 	return out, nil
 }
 
-// same reports whether sub, with checked's lines, would be as before is, with
+// same reports whether sub, with lines, would be as before is, with
 // beforeLines, which is then left alone.
 func same(before models.Subscription, beforeLines []models.SubscriptionLine, sub models.Subscription,
-	checked invoices.Checked,
+	after []models.SubscriptionLine,
 ) bool {
 	b, a := before, sub
 	b.UpdatedAt, a.UpdatedAt = time.Time{}, time.Time{}
@@ -499,16 +523,15 @@ func same(before models.Subscription, beforeLines []models.SubscriptionLine, sub
 	if b != a {
 		return false
 	}
-	after := linesFor(sub, checked)
 	if len(beforeLines) != len(after) {
 		return false
 	}
 	for i := range after {
 		bl, al := beforeLines[i], after[i]
-		if !sameID(bl.ProductID, al.ProductID) {
+		if !sameID(bl.ProductID, al.ProductID) || !sameID(bl.QuoteID, al.QuoteID) {
 			return false
 		}
-		bl.ID, bl.ProductID, al.ProductID = 0, nil, nil
+		bl.ID, bl.ProductID, al.ProductID, bl.QuoteID, al.QuoteID = 0, nil, nil, nil, nil
 		if bl != al {
 			return false
 		}

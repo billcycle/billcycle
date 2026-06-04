@@ -114,6 +114,9 @@ type draft struct {
 type line struct {
 	product string
 	monthly bool
+	// typed is the line's place among the lines as they were typed, which
+	// those with nothing typed on them, left out, no longer match.
+	typed int
 	models.InvoiceLine
 }
 
@@ -187,7 +190,7 @@ func tidyLines(in []LineInput, monthly bool) ([]line, error) {
 			return nil, err
 		}
 		if keep {
-			l.LineNo = len(out) + 1
+			l.LineNo, l.typed = len(out)+1, i
 			out = append(out, l)
 		}
 	}
