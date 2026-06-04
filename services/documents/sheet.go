@@ -439,12 +439,14 @@ const (
 	stampSpacing = 0.04
 )
 
-// stamp is the stamp of where a document stands (due, overdue or void), when
-// Settings › Invoices & quotes stamps documents: due and overdue are the brand kit's own stamps,
-// worn as the screen wears them, which say their word in English; void, and
-// any state in another language, is the word drawn in the stamp's frame in
-// the secondary text's ink, as the screen draws a state the kit has no stamp
-// for, but for a credit note still open, which the screen draws in the
+// stamp is the stamp of where a document stands (an invoice due, overdue,
+// paid or void, a credit note, or a quote sent), when Settings › Invoices &
+// quotes stamps documents: due, overdue and paid, and a quote pending,
+// approved or declined, are the brand kit's own stamps, worn as the screen
+// wears them, which say their word in English; void, a quote that ran out,
+// and any state in another language, is the word drawn in the stamp's frame
+// in the secondary text's ink, as the screen draws a state the kit has no
+// stamp for, but for a credit note still open, which the screen draws in the
 // accent's, as the drawing stamps it. Its box is the one the screen lays the
 // stamp out in.
 func (d *doc) stamp(standing string) (stampMark, bool) {

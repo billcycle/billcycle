@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
@@ -329,12 +328,7 @@ func TestReceiptAsSettingsHaveIt(t *testing.T) {
 
 // A receipt whose PDF cannot be written says which.
 func TestReceiptThatCannotBeDrawn(t *testing.T) {
-	due, _ := stampFiles.ReadFile("stamps/due.png")
-	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
-	paid, _ := stampFiles.ReadFile("stamps/paid.png")
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
-		"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: overdue}, "stamps/paid.png": {Data: paid[:64]},
-	})
+	s, err := newService(fontFiles, wordFiles, cutStamp(t, "paid"))
 	if err != nil {
 		t.Fatal(err)
 	}

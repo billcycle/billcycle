@@ -251,6 +251,11 @@ func TestQuoteStamped(t *testing.T) {
 			if n := len(pages[0].stamps); n != tt.stamps {
 				t.Errorf("%d stamps, want %d", n, tt.stamps)
 			}
+			// Waiting and declined are the brand kit's stamps, as on screen;
+			// one that ran out is its word in the frame.
+			if art, _ := stampFiles.ReadFile("stamps/" + tt.standing + ".png"); tt.stamps == 1 && !bytes.Equal(pages[0].stamps[0].art, art) {
+				t.Errorf("stamped with %d bytes of art, want %d", len(pages[0].stamps[0].art), len(art))
+			}
 			got := saidOn(pages)
 			if tt.want != nil && !follows(got, tt.want...) {
 				t.Errorf("the quote does not say %q in\n%q", tt.want, got)
@@ -341,8 +346,9 @@ func TestQuoteApproved(t *testing.T) {
 			q.Quote.Status, q.Standing = models.QuoteApproved, models.QuoteApproved
 			tt.edit(&q)
 			pages := quotePages(t, q, stamped)
-			if n := len(pages[0].stamps); n != 1 {
-				t.Errorf("%d stamps, want the one", n)
+			approved, _ := stampFiles.ReadFile("stamps/approved.png")
+			if s := pages[0].stamps; len(s) != 1 || !bytes.Equal(s[0].art, approved) {
+				t.Errorf("stamped %d times, not with the brand kit's Approved", len(s))
 			}
 			got := saidOn(pages)
 			for _, want := range tt.want {

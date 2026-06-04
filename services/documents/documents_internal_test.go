@@ -93,15 +93,31 @@ func TestInvoice(t *testing.T) {
 	}
 }
 
+// cutStamp is the stamps built in, but with state's cut to the head of its
+// picture, which reads well while the rest of it is not there.
+func cutStamp(t *testing.T, state string) fstest.MapFS {
+	t.Helper()
+	files := fstest.MapFS{}
+	err := fs.WalkDir(stampFiles, "stamps", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := stampFiles.ReadFile(path)
+		if path == "stamps/"+state+".png" {
+			b = b[:64]
+		}
+		files[path] = &fstest.MapFile{Data: b}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
 // An invoice whose PDF cannot be written says which.
 func TestInvoiceThatCannotBeDrawn(t *testing.T) {
-	due, _ := stampFiles.ReadFile("stamps/due.png")
-	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
-	paid, _ := stampFiles.ReadFile("stamps/paid.png")
-	// The head of a picture reads well; the rest of it is not there.
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
-		"stamps/due.png": {Data: due[:64]}, "stamps/overdue.png": {Data: overdue}, "stamps/paid.png": {Data: paid},
-	})
+	s, err := newService(fontFiles, wordFiles, cutStamp(t, "due"))
 	if err != nil {
 		t.Fatal(err)
 	}
