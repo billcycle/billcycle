@@ -126,11 +126,15 @@ type Quote struct {
 // What approving a quote does with what it bills once (Quote.OneTimeAs):
 // sends the deposit invoice, drafted with the quote, for a share of it and
 // leaves the rest to be invoiced when the work is done; sends an invoice
-// for all of it; or nothing yet, staff invoicing it when they choose.
+// for all of it; nothing yet, staff invoicing it when they choose; or bills
+// it with the first invoice of the subscription its monthly lines start,
+// or the next of the one they are added to, which only a quote billing
+// something every month can.
 const (
-	QuoteOnceDeposit = "deposit"
-	QuoteOnceInvoice = "invoice"
-	QuoteOnceLater   = "later"
+	QuoteOnceDeposit      = "deposit"
+	QuoteOnceInvoice      = "invoice"
+	QuoteOnceLater        = "later"
+	QuoteOnceSubscription = "subscription"
 )
 
 // What approving a quote does with what it bills every month

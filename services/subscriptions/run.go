@@ -268,10 +268,17 @@ func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscrip
 	due := BilledAt(lines, *sub.NextRunOn, "")
 	if len(due) > 0 {
 		on := day(*sub.NextRunOn)
-		if _, err := s.invoices.MakeRun(ctx, tx, c, invoices.Run{
+		run := invoices.Run{
 			Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
 			TermsDays: sub.TermsDays, Lines: filled(due, on, c.Language), Note: sub.Note, Send: sub.SendItself,
-		}); err != nil {
+		}
+		if run.Quote, run.QuoteNumber, err = onceFor(ctx, tx, due); err != nil {
+			return false, err
+		}
+		if run.Quote != 0 {
+			run.Part = models.QuotePartOneTime
+		}
+		if _, err := s.invoices.MakeRun(ctx, tx, c, run); err != nil {
 			return false, err
 		}
 		sub.Runs++
@@ -295,6 +302,34 @@ func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscrip
 		Actor: audit.System, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
 		About: audit.Subscription(sub.ID, c.ID),
 	})
+}
+
+// onceFor is the quote whose one-time part, billed with the subscription,
+// a run billing due bills, by its id and number: the run's invoice is kept
+// as that part's invoice, which the quote's page lists. It is 0 for a run
+// billing none, and for a quote whose part has an invoice already, which
+// only one made by hand could be. A run billing the parts of two quotes,
+// both added while it waited, is kept as the first's.
+func onceFor(ctx context.Context, tx *gorm.DB, due []models.SubscriptionLine) (uint64, string, error) {
+	for _, l := range due {
+		if !l.Once || l.QuoteID == nil {
+			continue
+		}
+		var q models.Quote
+		if err := tx.WithContext(ctx).Select("id", "number").Take(&q, *l.QuoteID).Error; err != nil {
+			return 0, "", fmt.Errorf("find the quote the run bills: %w", err)
+		}
+		var n int64
+		if err := tx.WithContext(ctx).Model(&models.Invoice{}).
+			Where("quote_id = ? AND quote_part = ?", q.ID, models.QuotePartOneTime).Count(&n).Error; err != nil {
+			return 0, "", fmt.Errorf("find the quote's invoice: %w", err)
+		}
+		if n > 0 {
+			return 0, "", nil
+		}
+		return q.ID, q.Number, nil
+	}
+	return 0, "", nil
 }
 
 // takeOff takes off, through tx, the lines of billed, those a run has just

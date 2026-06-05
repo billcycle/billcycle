@@ -52,6 +52,11 @@ type approvedBody struct {
 			Email string `json:"email"`
 			By    string `json:"by"`
 		} `json:"invites"`
+		Waiting *struct {
+			On     string `json:"on"`
+			Amount int64  `json:"amount"`
+			With   int64  `json:"with"`
+		} `json:"waiting"`
 	} `json:"started"`
 	Subscription *struct {
 		ID       uint64 `json:"id"`
@@ -151,4 +156,33 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
 		failed(t, a.do(request{method: http.MethodGet, path: page, cookie: sam}))
 	})
+}
+
+// A quote billing what it bills once with the subscription it starts
+// invoices nothing as it is approved: its page says what waits for the
+// subscription's first run, and on what day, with what that run bills
+// every month.
+func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	body := planBody("kestrel-law", today)
+	body["one_time_as"] = "subscription"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}})
+	expect(t, rec, http.StatusOK, "")
+	day, _ := time.Parse(time.DateOnly, today)
+	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	st := decode[approvedBody](t, rec).Started
+	if st == nil || !st.Made || len(st.Invoices) != 0 || st.Waiting == nil || st.Waiting.On != first ||
+		st.Waiting.Amount != 219600 || st.Waiting.With != 15000 {
+		t.Fatalf("started %+v, want 2,196.00 waiting for the first run, on %s", st, first)
+	}
 }

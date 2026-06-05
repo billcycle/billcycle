@@ -85,3 +85,39 @@ func lastLine(lines []models.SubscriptionLine) int {
 	}
 	return n
 }
+
+// startRuns is how many of a subscription's runs to come a quote's part
+// billed with it is looked for among: a year of monthly runs.
+const startRuns = 12
+
+// Part is a quote's one-time part that a subscription bills with a run
+// (models.QuoteOnceSubscription), while it waits for it: the day of that
+// run, what the part comes to, and what the run bills besides of the lines
+// billed at every run.
+type Part struct {
+	On           string
+	Amount, With int64
+}
+
+// PartOf is the part the quote with id bills once that sub, with lines, is
+// to bill; nil once its run has billed it, or when none of its runs to come
+// will.
+func PartOf(sub models.Subscription, lines []models.SubscriptionLine, quote uint64) *Part {
+	before := ""
+	for _, r := range Next(sub, startRuns) {
+		p, found := Part{On: r.On}, false
+		for _, l := range BilledAt(lines, r.On, before) {
+			switch {
+			case !l.Once:
+				p.With += l.Amount
+			case l.QuoteID != nil && *l.QuoteID == quote:
+				p.Amount, found = p.Amount+l.Amount, true
+			}
+		}
+		if found {
+			return &p
+		}
+		before = r.On
+	}
+	return nil
+}

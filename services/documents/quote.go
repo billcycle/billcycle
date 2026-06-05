@@ -240,18 +240,25 @@ func (s *quoteSheet) started() (note, bool) {
 	}
 	q := s.q.Quote
 	var says []string
+	// What it bills once, billed with the subscription, is said with it,
+	// and not again as the invoice that bills it with a month of the rest.
+	part, with := s.billedWith()
 	if st.Subscription != "" && q.MonthlyTotal > 0 {
 		monthly := s.amount(q.MonthlyTotal)
 		if st.Made {
-			says = append(says, s.w.t("quote.startedOwn", "name", st.Subscription, "monthly", monthly,
-				"day", utils.FullDay(st.From)))
+			says = append(says, s.w.t("quote.startedOwn"+with, "name", st.Subscription, "monthly", monthly,
+				"day", utils.FullDay(st.From), "part", part, "amount", s.amount(q.Subtotal)))
 		} else {
-			says = append(says, s.w.t("quote.startedAdds", "name", st.Subscription, "monthly", monthly))
+			says = append(says, s.w.t("quote.startedAdds"+with, "name", st.Subscription, "monthly", monthly,
+				"part", part, "amount", s.amount(q.Subtotal)))
 		}
 	}
 	// An invoice is named by its number, which one still being sent may
 	// not have taken yet.
 	for _, inv := range st.Invoices {
+		if with != "" && inv.QuotePart == models.QuotePartOneTime {
+			continue
+		}
 		number, soon := "", ""
 		if inv.Number != nil {
 			number = *inv.Number
@@ -276,6 +283,30 @@ func (s *quoteSheet) started() (note, bool) {
 		return note{}, false
 	}
 	return note{s.w.t("quote.started"), strings.Join(says, " ")}, true
+}
+
+// billedWith is what the quote bills once, as the subscription's invoice
+// bills it with the rest, when the quote bills it that way: its first line,
+// and how many more there are, with "With", the ending of the words that
+// say so; "" and "" for a quote that bills it any other way.
+func (s *quoteSheet) billedWith() (string, string) {
+	q := s.q.Quote
+	if q.OneTimeAs != models.QuoteOnceSubscription {
+		return "", ""
+	}
+	var items []string
+	for _, l := range s.q.Lines {
+		if !l.Monthly && l.Kind == models.LineItem {
+			items = append(items, l.Description)
+		}
+	}
+	switch len(items) {
+	case 0:
+		return "", ""
+	case 1:
+		return items[0], "With"
+	}
+	return s.w.t("quote.partMore", "first", items[0], "n", strconv.Itoa(len(items)-1)), "With"
 }
 
 // signature is how the customer signed d, an approval given online: the

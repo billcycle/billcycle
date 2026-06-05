@@ -312,6 +312,36 @@ func TestQuoteApproved(t *testing.T) {
 			"terms.", "What it started", "The Managed IT subscription, at $390.00 a month",
 			"from January 1, 2027. Invoice INV-2026-0151, for the", "one-time total, $9,138.95.", "Signed",
 			"“Dana Whitlock”, typed from IP address 203.0.113.48."}}, nil},
+		// What it bills once, billed with the subscription's first invoice,
+		// is said with the subscription, and the invoice that bills it with
+		// the first month is not said again.
+		{"billed with its own subscription", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceSubscription
+			q.Decision = online(models.QuoteThroughPortal, "", "")
+			q.Started = &QuoteStarted{Subscription: "Managed IT", Made: true, From: "2027-01-01",
+				Invoices: []models.Invoice{{Number: numbered("INV-2027-0001"), Total: 952895,
+					QuotePart: models.QuotePartOneTime}}}
+		}, [][]string{{"What it started", "The Managed IT subscription, at $390.00 a month",
+			"from January 1, 2027, with Network and phone setup,", "second office and 2 more ($9,090.00) on the first",
+			"invoice.", "Signed"}}, []string{"INV-2027-0001"}},
+		{"billed with the next invoice", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceSubscription
+			q.Decision = online(models.QuoteThroughPortal, "", "")
+			q.Lines = slices.DeleteFunc(slices.Clone(q.Lines), func(l models.QuoteLine) bool {
+				return !l.Monthly && l.Description != q.Lines[0].Description
+			})
+			q.Quote.Subtotal = 680000
+			q.Started = &QuoteStarted{Subscription: "Managed IT & website care"}
+		}, [][]string{{"What it started", "$390.00 a month added to the Managed IT & website",
+			"care subscription, with Network and phone setup,", "second office ($6,800.00) on its next invoice.",
+			"Signed"}}, nil},
+		{"billing nothing once", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceSubscription
+			q.Decision = online(models.QuoteThroughPortal, "", "")
+			q.Lines = slices.DeleteFunc(slices.Clone(q.Lines), func(l models.QuoteLine) bool { return !l.Monthly })
+			q.Started = &QuoteStarted{Subscription: "Managed IT", Made: true, From: "2027-01-01"}
+		}, [][]string{{"What it started", "The Managed IT subscription, at $390.00 a month",
+			"from January 1, 2027.", "Signed"}}, nil},
 		{"on a computer that names no browser", func(q *Quote) {
 			q.Quote.OneTimeAs = models.QuoteOnceLater
 			q.Decision = online(models.QuoteThroughLink, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "")

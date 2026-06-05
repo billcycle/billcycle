@@ -95,14 +95,15 @@ type Words interface {
 // Subscriptions are the customers' subscriptions, as a quote's lines billed
 // every month are added to one of them (services/subscriptions): the one a
 // quote names, and whether it can take them; and, in the transaction
-// approving the quote, the lines added to it, or to one of its own.
+// approving the quote, the lines added to it, or to one of its own, with
+// those billed once that it bills with them.
 type Subscriptions interface {
 	Get(ctx context.Context, id uint64) (*subscriptions.One, error)
 	CannotTake(sub models.Subscription, currency string) error
 	Grow(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, c models.Customer, q models.Quote,
-		lines []models.QuoteLine) (*models.Subscription, error)
+		lines, once []models.QuoteLine) (*models.Subscription, error)
 	Start(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, q models.Quote,
-		lines []models.QuoteLine) (*models.Subscription, error)
+		lines, once []models.QuoteLine) (*models.Subscription, error)
 }
 
 // Invoices are what a quote's one-time part is billed by (services/invoices):

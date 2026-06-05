@@ -263,11 +263,23 @@ func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
 // startedResponse is what a quote's approval started beside the
 // subscription: whether it made the subscription rather than adding to one
 // (made), the invoices it made, and the portal invites sent to the customer
-// since, each the first first.
+// since, each the first first. Waiting is what it bills once, for a quote
+// billing that with the subscription, until the run that bills it, which
+// then lists among the invoices; null for any other.
 type startedResponse struct {
 	Made     bool                     `json:"made"`
 	Invoices []startedInvoiceResponse `json:"invoices"`
 	Invites  []inviteResponse         `json:"invites"`
+	Waiting  *partResponse            `json:"waiting"`
+}
+
+// partResponse is a quote's one-time part that its subscription bills with
+// a run: the day of that run, what the part comes to, and what the run bills
+// besides of the lines billed every month, each in minor units.
+type partResponse struct {
+	On     string `json:"on"`
+	Amount int64  `json:"amount"`
+	With   int64  `json:"with"`
 }
 
 // startedInvoiceResponse is an invoice a quote's approval made, as it stands
@@ -389,9 +401,12 @@ func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 // subscription, as it stands on today.
 func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 	out := &startedResponse{Invoices: []startedInvoiceResponse{}, Invites: []inviteResponse{}}
-	if p.Joins != nil {
-		made := p.Joins.Subscription.QuoteID
+	if j := p.Joins; j != nil {
+		made := j.Subscription.QuoteID
 		out.Made = made != nil && *made == p.Quote.ID
+		if w := subsvc.PartOf(j.Subscription, j.Lines, p.Quote.ID); w != nil {
+			out.Waiting = &partResponse{On: w.On, Amount: w.Amount, With: w.With}
+		}
 	}
 	for _, inv := range p.Invoices {
 		number := ""

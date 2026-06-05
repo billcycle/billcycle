@@ -221,8 +221,9 @@ func approver(ctx context.Context, tx *gorm.DB, q models.Quote) (*models.Custome
 }
 
 // billOnce invoices what q bills once as it asks, through tx: the deposit,
-// or all of it, each sent now; or nothing yet. ds, the approval's entry,
-// says which.
+// or all of it, each sent now; or nothing yet, which is also what it does
+// for a quote billing it with the subscription (billMonthly). ds, the
+// approval's entry, says which.
 func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer,
 	lines []models.QuoteLine, ds map[string]any,
 ) error {
@@ -255,15 +256,19 @@ func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q m
 }
 
 // billMonthly adds what q bills every month to the subscription it names, or
-// to one of its own, through tx, and names it on q. ds, the approval's
-// entry, says which.
+// to one of its own, through tx, and names it on q, with what it bills once
+// when q bills that with the subscription. ds, the approval's entry, says
+// which.
 func (s *Service) billMonthly(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote,
 	c models.Customer, lines []models.QuoteLine, ds map[string]any,
 ) error {
-	var monthly []models.QuoteLine
+	var monthly, once []models.QuoteLine
 	for _, l := range lines {
-		if l.Monthly {
+		switch {
+		case l.Monthly:
 			monthly = append(monthly, l)
+		case q.OneTimeAs == models.QuoteOnceSubscription:
+			once = append(once, l)
 		}
 	}
 	if len(monthly) == 0 {
@@ -272,13 +277,13 @@ func (s *Service) billMonthly(ctx context.Context, tx *gorm.DB, by audit.Actor, 
 	var sub *models.Subscription
 	var err error
 	if q.MonthlyAs == models.QuoteMonthlyAdd && q.SubscriptionID != nil {
-		if sub, err = s.subs.Grow(ctx, tx, by, *q.SubscriptionID, c, *q, monthly); err != nil {
+		if sub, err = s.subs.Grow(ctx, tx, by, *q.SubscriptionID, c, *q, monthly, once); err != nil {
 			return err
 		}
 	}
 	ds["subscription_made"] = sub == nil
 	if sub == nil {
-		if sub, err = s.subs.Start(ctx, tx, by, c, *q, monthly); err != nil {
+		if sub, err = s.subs.Start(ctx, tx, by, c, *q, monthly, once); err != nil {
 			return err
 		}
 	}

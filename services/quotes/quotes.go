@@ -359,13 +359,17 @@ func (s *Service) ready(ctx context.Context, by audit.Actor, in Input, prepared 
 // worked puts what checked's lines come to into q: its totals, and the
 // deposit asked, a share of what it comes to once. Without a line billed
 // every month there is nothing to add to a subscription, and q is kept as
-// starting one of its own, which it never does.
+// starting one of its own, which it never does; nor a subscription to bill
+// what it bills once with, which is invoiced all at once in its place.
 func worked(q *models.Quote, checked invoices.Checked) {
 	w := checked.Worked
 	q.Subtotal, q.TaxTotal, q.Total, q.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
 	q.Deposit = models.DepositOf(q.Total, q.DepositPercent)
 	if !slices.Contains(checked.Monthly, true) {
 		q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyOwn, nil
+		if q.OneTimeAs == models.QuoteOnceSubscription {
+			q.OneTimeAs = models.QuoteOnceInvoice
+		}
 	}
 }
 
