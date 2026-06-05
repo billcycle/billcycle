@@ -140,6 +140,20 @@ describe("a subscription", () => {
     expect(next().get("hr + div").text()).toBe("Then Feb 1, 2027, $950.00 and Mar 1, 2027, $1,340.00.");
   });
 
+  it("says what a quote's setup adds to the first run, as drawn", async () => {
+    const next0 = { on: "2027-01-01", due_on: "2027-01-16", amount: 155000, once: 60000 };
+    const later = (on: string) => ({ on, due_on: on.replace("-01", "-16"), amount: 95000, once: 0 });
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ next: [next0, later("2027-02-01"), later("2027-03-01")] }),
+    });
+    expect(next().get(".bc-money").text()).toBe("$1,550.00");
+    expect(next().get(".bc-money + .small").text()).toBe("with the $600.00 setup");
+    expect(next().get("hr + div").text()).toBe("Then Feb 1, 2027 and Mar 1, 2027, $950.00 each.");
+    expect(card("The invoices it issued").get(".bc-empty p").text()).toBe(
+      "The first invoice is made on January 1, 2027: Website care, $950.00, with the $600.00 setup from the quote.",
+    );
+  });
+
   it("says what its first run does, and the two after, with its details and who started it, as drawn", async () => {
     await open();
     expect(asked(fetchMock)).toEqual([ONE, HARBOR]);

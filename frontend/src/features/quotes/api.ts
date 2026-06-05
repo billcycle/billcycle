@@ -111,8 +111,9 @@ export interface QuoteLine extends Line {
 }
 
 // What approving a quote does with what it bills once: sends a deposit invoice for a share of it, invoices all of it,
-// or leaves it to staff to invoice.
-export type OneTimeAs = "deposit" | "invoice" | "later";
+// leaves it to staff to invoice, or bills it with the first invoice of the subscription its monthly lines start, or the
+// next of the one they join.
+export type OneTimeAs = "deposit" | "invoice" | "later" | "subscription";
 // What approving a quote does with what it bills every month: adds it to a subscription of the customer's, or starts
 // one of its own.
 export type MonthlyAs = "add" | "own";
@@ -214,11 +215,22 @@ export interface Invite {
 }
 
 // Started is what a quote's approval started beside the subscription (startedResponse): whether it made the
-// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first.
+// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first; and
+// for a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise.
 export interface Started {
   made: boolean;
   invoices: StartedInvoice[];
   invites: Invite[];
+  waiting: Part | null;
+}
+
+// Part is a quote's one-time part that its subscription bills with a run, while it waits for it (partResponse): the
+// day of that run, what the part comes to, and what the run bills besides of the lines billed every month, in minor
+// units.
+export interface Part {
+  on: string;
+  amount: number;
+  with: number;
 }
 
 // Approval is staff's record of a yes a quote's customer gave them (approveRequest): who said it, how, the day, and the

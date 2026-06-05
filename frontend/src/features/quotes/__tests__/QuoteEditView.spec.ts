@@ -1233,6 +1233,7 @@ describe("what approving a quote does", () => {
         "(•) Send the deposit invoice, $1,012.50 | It is drafted now and goes out the moment Dana approves. The other $3,037.50 is invoiced when the work is done.",
         "( ) Invoice all $4,050.00 at once",
         "( ) Nothing yet; I will invoice it",
+        "( ) Bill it with the subscription's next invoice",
       ],
       [
         "(•) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to Visa ••4242 by autopay, as now.",
@@ -1270,6 +1271,27 @@ describe("what approving a quote does", () => {
     });
   });
 
+  it("bills the one-time part with the subscription's first or next invoice, while it bills something monthly", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([405_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions": theirs,
+    });
+    await pick("Bill it with");
+    expect(groups()[0]!.at(-1)).toBe("(•) Bill it with the subscription's next invoice");
+    await pick("Start a subscription of its own");
+    expect(groups()[0]!.at(-1)).toBe("(•) Bill it with the subscription's first invoice");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/quotes")).toMatchObject({ one_time_as: "subscription", monthly_as: "own" });
+
+    // With nothing billed every month there is no subscription to bill it with, and it is invoiced at once.
+    vi.useFakeTimers();
+    answer(fetchMock, answers({ [WORK]: worked([405_000]) }));
+    await typeLine(0, "Cabling", "4050");
+    await settle(300);
+    expect(groups()[0]).toEqual(["(•) Invoice all $4,050.00 at once", "( ) Nothing yet; I will invoice it"]);
+  });
+
   it("turns the deposit off by choosing another way, and back on with its percent as it was", async () => {
     await open("/quotes/QUO-2026-0093/edit", {
       [`GET ${QUOTE}`]: { ...kept, one_time_as: "later", signed_copy: false },
@@ -1279,7 +1301,11 @@ describe("what approving a quote does", () => {
     // Kept without the signed copy, which stays off.
     expect(signedCopy().get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(false);
     // Kept as nothing yet, with no deposit: the switch is off, and the deposit is not one of the ways.
-    expect(groups()[0]).toEqual(["( ) Invoice all $3,337.38 at once", "(•) Nothing yet; I will invoice it"]);
+    expect(groups()[0]).toEqual([
+      "( ) Invoice all $3,337.38 at once",
+      "(•) Nothing yet; I will invoice it",
+      "( ) Bill it with the subscription's first invoice",
+    ]);
     expect(asking().element.checked).toBe(false);
     expect(percent().element.value).toBe("");
     expect(percent().attributes("placeholder")).toBe("25");
@@ -1296,7 +1322,11 @@ describe("what approving a quote does", () => {
     expect(totals()).toContainEqual(["Deposit on approval, 50%", "$1,668.69"]);
     await pick("Invoice all");
     expect(asking().element.checked).toBe(false);
-    expect(groups()[0]).toEqual(["(•) Invoice all $3,337.38 at once", "( ) Nothing yet; I will invoice it"]);
+    expect(groups()[0]).toEqual([
+      "(•) Invoice all $3,337.38 at once",
+      "( ) Nothing yet; I will invoice it",
+      "( ) Bill it with the subscription's first invoice",
+    ]);
     expect(percent().element.value).toBe("50");
     expect(totals().map((r) => r[0])).not.toContain("Deposit on approval, 50%");
     await asking().setValue(true);

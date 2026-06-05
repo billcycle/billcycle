@@ -838,6 +838,9 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                 <div class="text-sm-end">
                   <div class="bc-label">{{ t("subscriptions.view.amount") }}</div>
                   <div class="fs-5 fw-bold bc-money">{{ words.amount(next.amount, sub.currency) }}</div>
+                  <div v-if="next.once > 0" class="small text-body-secondary">
+                    {{ t("subscriptions.view.amountSetup", { setup: words.amount(next.once, sub.currency) }) }}
+                  </div>
                 </div>
               </div>
               <template v-if="then">

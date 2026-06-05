@@ -209,6 +209,23 @@ describe("a quote waiting on its customer", () => {
     ]);
   });
 
+  it("says the one-time part is billed with the next invoice of the subscription it joins, or its own's first", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ one_time_as: "subscription", monthly_as: "add", subscription: managed }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Visa ••4242 by autopay.",
+      "bi-receipt The one-time part, $9,138.95, is billed with its next invoice.",
+    ]);
+
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: sentQuote({ one_time_as: "subscription" }) });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month starts a subscription of its own, on the 1st after approval.",
+      "bi-receipt The one-time part, $9,138.95, is billed with its first invoice.",
+    ]);
+  });
+
   it("says what approving sets going when nothing is invoiced yet, and a subscription emailed to pay", async () => {
     const emailed = { ...managed, charges: { ...managed.charges!, status: "paused" as const } };
     await open("/quotes/QUO-2026-0090", {
@@ -443,6 +460,7 @@ describe("a quote approved for its customer", () => {
       },
       started: {
         made: false,
+        waiting: null,
         invoices: [
           {
             id: 41,
@@ -576,6 +594,7 @@ describe("a quote approved for its customer", () => {
         subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
         started: {
           made: true,
+          waiting: null,
           invoices: [
             {
               id: 41,
@@ -667,11 +686,48 @@ describe("a quote approved for its customer", () => {
     ]);
   });
 
+  it("lists the one-time part its subscription bills with a run, by its lines, until that run", async () => {
+    const part = { on: "2027-01-01", amount: 909_000, with: 39_000 };
+    const [setup, it] = sentQuote().lines;
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        one_time_as: "subscription",
+        lines: [setup!, { ...setup!, description: "Cabling" }, { ...setup!, description: "Phones" }, it!],
+        subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
+        started: { made: true, waiting: part, invoices: [], invites: [] },
+      }),
+    });
+    expect(started()).toEqual([
+      {
+        icon: "bi-arrow-repeat",
+        text: "Subscription: Managed IT | $390.00 a month from January 1, 2027 | Scheduled",
+        href: "/subscriptions/9",
+        badge: "accent",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Network setup and 2 more, $9,090.00 | On the first invoice, Jan 1, 2027, with January's $390.00",
+        href: "/subscriptions/9",
+        badge: undefined,
+      },
+    ]);
+
+    // Added to a subscription, at a run that bills nothing besides; a line alone is named by itself.
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        one_time_as: "subscription",
+        started: { made: false, waiting: { ...part, amount: 680_000, with: 0 }, invoices: [], invites: [] },
+      }),
+    });
+    expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
+  });
+
   it("says nothing of what it started when it started nothing, and keeps where it stands without a record", async () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: { ...managed, status: "" },
-        started: { made: false, invoices: [], invites: [] },
+        started: { made: false, invoices: [], invites: [], waiting: null },
       }),
     });
     // A subscription whose standing is not known is listed without a badge.
@@ -687,7 +743,10 @@ describe("a quote approved for its customer", () => {
     wrapper = null;
 
     await open("/quotes/QUO-2026-0090", {
-      [`GET ${QUOTE}`]: decided({ subscription: null, started: { made: false, invoices: [], invites: [] } }),
+      [`GET ${QUOTE}`]: decided({
+        subscription: null,
+        started: { made: false, invoices: [], invites: [], waiting: null },
+      }),
     });
     expect(wrapper!.get(".alert-success").text()).toBe(
       "Approved by Dana Whitfield on December 7, 2026, by phone, recorded by Sam Ortiz.",

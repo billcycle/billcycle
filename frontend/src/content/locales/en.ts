@@ -1420,6 +1420,9 @@ export const en = {
     startedOwn: "{monthly} a month as your new {name} subscription, from {date}.",
     rest: "The rest, {amount}, invoiced when the work is done.",
     later: "The one-time total, {amount}, invoiced when the work is done.",
+    // A one-time part billed with the subscription, after the line on it.
+    withFirst: "The one-time total, {amount}, billed with its first invoice.",
+    withNext: "The one-time total, {amount}, billed with its next invoice.",
     toOthers: "{to} and {n} others | {to} and {n} other | {to} and {n} others",
     // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
     otherCurrency:
@@ -2742,6 +2745,10 @@ export const en = {
       "It is drafted now and goes out the moment they approve. The other {rest} is invoiced when the work is done.",
     onceAll: "Invoice all {amount} at once",
     onceLater: "Nothing yet; I will invoice it",
+    // Offered while it bills something every month: with the first invoice of the subscription it starts, or the next
+    // of the one it is added to.
+    onceFirst: "Bill it with the subscription's first invoice",
+    onceNext: "Bill it with the subscription's next invoice",
     // The monthly part: each of the customer's subscriptions it can join, by what it becomes ("Add it to Website &
     // online store, which becomes $470.00 a month"), and how its invoices are paid, which stays as it is.
     monthlyGroup: "The monthly part, {amount} a month",
@@ -2859,6 +2866,10 @@ export const en = {
       whenAdd: "{monthly} a month is added to {name}, which becomes {amount} a month, charged to {method} by autopay.",
       whenAddEmailed: "{monthly} a month is added to {name}, which becomes {amount} a month.",
       whenOwn: "{monthly} a month starts a subscription of its own, on the 1st after approval.",
+      // A one-time part billed with the subscription, after the line on it: "The one-time part, $600.00, is billed with
+      // its first invoice."
+      whenFirst: "The one-time part, {amount}, is billed with its first invoice.",
+      whenNext: "The one-time part, {amount}, is billed with its next invoice.",
       // Approve for them, for a yes the customer gave staff.
       approve: "Approve for them",
       // Over a quote approved: "Approved by Dana Whitlock on December 14, 2026, by phone, recorded by Sam Ortiz. It
@@ -2907,6 +2918,14 @@ export const en = {
       startedSubscription: "Subscription: {name}",
       startedMade: "{amount} a month from {date}",
       startedAdded: "{amount} a month added to it",
+      // A one-time part billed with the subscription, until the run that bills it: "Website setup, $600.00", "On the
+      // first invoice, Jan 1, 2027, with January's $79.00"; with more lines: "Website setup and 2 more, $1,450.00".
+      startedPart: "{part}, {amount}",
+      partMore: "{first} and {n} more",
+      startedFirst: "On the first invoice, {date}",
+      startedFirstWith: "On the first invoice, {date}, with {month}'s {amount}",
+      startedNext: "On the next invoice, {date}",
+      startedNextWith: "On the next invoice, {date}, with {month}'s {amount}",
       // "Deposit invoice INV-2026-0042", "$2,284.74, due on receipt"; one not sent yet has no number: "$2,284.74, being
       // sent".
       startedDeposit: "Deposit invoice {number}",
@@ -2978,6 +2997,9 @@ export const en = {
       invoice: "Invoice, sent now",
       added: "Added to {name}",
       own: "A subscription of its own",
+      // A one-time part billed with the subscription: "With its first invoice … $600.00".
+      withFirst: "With its first invoice",
+      withNext: "With its next invoice",
       aMonth: "{amount} a month",
       record: "The record says it was approved by staff, by whom and how, and Activity logs it.",
       cancel: "Cancel",
@@ -3941,6 +3963,8 @@ export const en = {
       howChargedDraft: "{when} · an invoice made as a draft, for you to send, then charged to {method} {day}",
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
       amount: "Amount",
+      // Under the amount of a run that bills a quote's one-time part too: "with the $600.00 setup".
+      amountSetup: "with the {setup} setup",
       then: "Then {days}, {amount} each.",
       thenOne: "Then {day}, {amount}.",
       // Runs that bill apart, as a line that starts at a later run makes them: "Then Feb 1, 2027, $950.00 and Mar 1,
@@ -3969,6 +3993,9 @@ export const en = {
       seeAll: "See them all",
       noInvoices: "No invoices yet",
       firstInvoice: "The first invoice is made on {date}: {name}, {amount}.",
+      // One that bills a quote's one-time part with it: "…: Website care, $79.00, with the $600.00 setup from the quote."
+      firstInvoiceSetup:
+        "The first invoice is made on {date}: {name}, {amount}, with the {setup} setup from the quote.",
       // Over the page, when its next run waits rather than running on its day.
       waitsHead: "It is not running.",
       waitsArchived: "{customer} is archived, and nobody archived is billed. Bring them back to start it again.",

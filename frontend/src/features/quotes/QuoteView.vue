@@ -24,7 +24,7 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, shortDay } from "@/utils/dates";
+import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, monthName, shortDay } from "@/utils/dates";
 import { bankName, cardName } from "@/utils/methodNames";
 
 // A quote sent, at /quotes/{number}, as the drawing's page: the quote as its customer reads it, beside what it comes
@@ -124,7 +124,7 @@ const monthlyLine = computed(() => {
 });
 
 // When it is approved, a line for each part, with the drawing's icon for each: what is invoiced at once, what the
-// monthly lines do, and what is left to invoice later.
+// monthly lines do, with what is billed once when the subscription bills it, and what is left to invoice later.
 const whenApproved = computed(() => {
   const x = q.value;
   if (!x) {
@@ -156,6 +156,10 @@ const whenApproved = computed(() => {
       });
     } else {
       out.push({ icon: "arrow-repeat", text: t("quotes.view.whenOwn", { monthly: amount(x.monthly_total) }) });
+    }
+    if (x.one_time_as === "subscription" && x.total > 0) {
+      const key = x.monthly_as === "add" && sub ? "quotes.view.whenNext" : "quotes.view.whenFirst";
+      out.push({ icon: "receipt", text: t(key, { amount: amount(x.total) }) });
     }
   }
   if (deposit) {
@@ -281,8 +285,10 @@ const declineRows = computed(() => {
 });
 
 // What it started, each with the drawing's icon, what it is, a line under it and its badge, and the page it opens: the
-// subscription, what it bills from the quote a month and from when, for one it made; the invoices, by number once
-// sent, with what each is for and when it is due, and one waiting to go being sent; and the invites.
+// subscription, what it bills from the quote a month and from when, for one it made; what it bills once, when the
+// subscription bills it, until the run that does, by its lines, with the day and what the run bills besides; the
+// invoices, by number once sent, with what each is for and when it is due, and one waiting to go being sent; and the
+// invites.
 interface StartedItem {
   key: string;
   icon: string;
@@ -290,6 +296,13 @@ interface StartedItem {
   sub: string;
   to: RouteLocationRaw;
   badge: { label: string; status?: "due" | "overdue" | "paid"; tone?: "ok" | "warn" | "accent" } | null;
+}
+// The one-time part by its lines: the first, and how many more ("Website setup and 2 more").
+function onceName(x: Quote): string {
+  const items = x.lines.filter((l) => !l.monthly && l.kind === "item");
+  return items.length > 1
+    ? t("quotes.view.partMore", { first: items[0]!.description, n: items.length - 1 })
+    : (items[0]?.description ?? "");
 }
 const startedItems = computed(() => {
   const x = q.value;
@@ -313,6 +326,22 @@ const startedItems = computed(() => {
         ? { label: subscriptionWords.status(sub.status), tone: subscriptionWords.tone(sub.status) }
         : null,
     });
+    const part = x.started.waiting;
+    if (part) {
+      const first = x.started.made;
+      const said = { date: dayAndYear(part.on), month: monthName(part.on), amount: amount(part.with) };
+      out.push({
+        key: "waiting",
+        icon: "receipt",
+        title: t("quotes.view.startedPart", { part: onceName(x), amount: amount(part.amount) }),
+        sub:
+          part.with > 0
+            ? t(first ? "quotes.view.startedFirstWith" : "quotes.view.startedNextWith", said)
+            : t(first ? "quotes.view.startedFirst" : "quotes.view.startedNext", said),
+        to: { name: "admin-subscription", params: { id: sub.id } },
+        badge: null,
+      });
+    }
   }
   for (const inv of x.started.invoices) {
     const deposit = inv.part === "deposit";

@@ -494,6 +494,26 @@ describe("a quote opened from its email", () => {
     expect(box().get("h2").text()).toBe("Approved. Thank you.");
   });
 
+  it("says the one-time part is billed with the first invoice of a new subscription, or the next of theirs", async () => {
+    const starts = async (): Promise<string[]> => {
+      await button("Approve").trigger("click");
+      return box()
+        .get("form[data-test=approving]")
+        .findAll("li")
+        .map((li) => li.text());
+    };
+    await open({ [`GET ${LINK}`]: opened({ one_time_as: "subscription" }) });
+    expect(await starts()).toEqual([
+      "$390.00 a month as a new subscription, from January 1, 2027.",
+      "The one-time total, $9,138.95, billed with its first invoice.",
+    ]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({ [`GET ${LINK}`]: asking({ one_time_as: "subscription", deposit_percent: 0, deposit: 0 }) });
+    expect((await starts()).slice(-1)).toEqual(["The one-time total, $9,138.95, billed with its next invoice."]);
+  });
+
   it("says a quote approved for them by staff, how it was given, and one in another currency cannot be approved", async () => {
     await open({
       [`GET ${LINK}`]: {
