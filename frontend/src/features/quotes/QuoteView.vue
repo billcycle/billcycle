@@ -19,6 +19,7 @@ import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vu
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import QuoteStands from "@/features/quotes/components/QuoteStands.vue";
+import QuoteStartModal from "@/features/quotes/components/QuoteStartModal.vue";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
@@ -226,6 +227,16 @@ function approved(read: Quote): void {
   toasts.success(t("quotes.view.approvedToast", { number: read.number }));
 }
 
+// Move the start: the window that moves what an approved quote started to a later run of its subscription, in More,
+// for those who approve quotes, while no run has billed it.
+const movingOpen = ref(false);
+const canMove = computed(() => canApprove.value && (q.value?.started?.moves.length ?? 0) > 0);
+function moved(read: Quote): void {
+  quote.data.value = read;
+  const day = read.started?.billed_from.monthly ?? "";
+  toasts.success(t("quotes.view.startMovedToast", { number: read.number, day: day ? dayAndYear(day) : "" }));
+}
+
 // The answer kept: an approval, or a decline. A yes given to staff is kept as who said it, the day and how, and who
 // recorded it, when; one given online, as who gave it, the name they signed with, when, from where, the address and
 // device it came from, and the terms agreed to. A decline is who declined it, when, from where, and their reason.
@@ -431,7 +442,7 @@ const startedItems = computed(() => {
         >
           <i class="bi bi-eye" aria-hidden="true"></i>{{ t("quotes.view.viewAs") }}
         </button>
-        <div v-if="canWrite" class="dropdown">
+        <div v-if="canWrite || canMove" class="dropdown">
           <button
             type="button"
             class="btn btn-outline-secondary"
@@ -443,13 +454,23 @@ const startedItems = computed(() => {
             <i class="bi bi-three-dots" aria-hidden="true"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li>
+            <li v-if="canWrite">
               <RouterLink
                 :to="{ name: 'admin-quote-new', query: { from: q.number } }"
                 class="dropdown-item d-flex align-items-center gap-2"
               >
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
+            </li>
+            <li v-if="canMove">
+              <button
+                type="button"
+                class="dropdown-item d-flex align-items-center gap-2"
+                data-test="move-start"
+                @click="movingOpen = true"
+              >
+                <i class="bi bi-calendar-event" aria-hidden="true"></i>{{ t("quotes.view.moveStart") }}
+              </button>
             </li>
           </ul>
         </div>
@@ -714,6 +735,7 @@ const startedItems = computed(() => {
     </div>
 
     <QuoteApproveModal v-if="canApprove && pending" v-model:open="approvingOpen" :quote="q" @approved="approved" />
+    <QuoteStartModal v-if="canMove" v-model:open="movingOpen" :quote="q" @moved="moved" />
     <QuoteSendModal
       v-if="canSend"
       v-model:open="extending"

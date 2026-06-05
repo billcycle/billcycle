@@ -61,6 +61,7 @@ type approvedBody struct {
 			Monthly string `json:"monthly"`
 			Once    string `json:"once"`
 		} `json:"billed_from"`
+		Moves []string `json:"moves"`
 	} `json:"started"`
 	Subscription *struct {
 		ID       uint64 `json:"id"`
@@ -189,5 +190,57 @@ func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
 		st.Waiting.Amount != 219600 || st.Waiting.With != 15000 || st.BilledFrom.Monthly != first ||
 		st.BilledFrom.Once != first {
 		t.Fatalf("started %+v, want 2,196.00 waiting for the first run, on %s", st, first)
+	}
+}
+
+// Move the start, for those who approve quotes, moves what an approved
+// quote started to a later run of its subscription, one of those its page
+// offers, and answers with the page as it stands then. A day it does not
+// run on is refused, naming the field, and so is a quote not approved.
+// Staff, who send quotes but not invoices, may not move it.
+func TestMovingAQuotesStartThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam,
+		body: planBody("kestrel-law", today)})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	day, _ := time.Parse(time.DateOnly, today)
+	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	third := time.Date(day.Year(), day.Month()+3, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	later := map[string]any{"on": third}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, body: later}),
+		http.StatusConflict, "conflict")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}})
+	expect(t, rec, http.StatusOK, "")
+	if st := decode[approvedBody](t, rec).Started; st == nil || len(st.Moves) != 11 || st.Moves[1] != third {
+		t.Fatalf("started %+v, want the eleven runs after %s to move to", st, first)
+	}
+
+	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
+	pat := a.signIn("pat", patPassword, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: pat, body: later}),
+		http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, raw: []byte("{")}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	rec = a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam,
+		body: map[string]any{"on": first[:8] + "15"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if f := decode[errorBody](t, rec).Details["field"]; f != "on" {
+		t.Errorf("field %v, want on", f)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, body: later})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[approvedBody](t, rec)
+	if got.Subscription == nil || got.Subscription.StartsOn != third || got.Started == nil ||
+		got.Started.BilledFrom.Monthly != third || len(got.Started.Moves) != 11 || got.Started.Moves[0] <= third {
+		t.Fatalf("page %+v, %+v, want it starting %s", got.Subscription, got.Started, third)
 	}
 }

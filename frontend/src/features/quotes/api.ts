@@ -216,14 +216,16 @@ export interface Invite {
 
 // Started is what a quote's approval started beside the subscription (startedResponse): whether it made the
 // subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first; for
-// a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise; and
-// the days its parts are billed from, which notes beside its lines say.
+// a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise;
+// the days its parts are billed from, which notes beside its lines say; and the later runs its start can move to, the
+// next first, while no run has billed what it started (none after that).
 export interface Started {
   made: boolean;
   invoices: StartedInvoice[];
   invites: Invite[];
   waiting: Part | null;
   billed_from: BilledFrom;
+  moves: string[];
 }
 
 // BilledFrom are the days an approved quote's parts are billed from by the subscription it made or grew
@@ -415,4 +417,10 @@ export function remindQuote(number: string): Promise<Quote> {
 // approveQuote records a yes its customer gave staff, which starts what approving it does, and answers with its page.
 export function approveQuote(number: string, approval: Approval): Promise<Quote> {
   return call<Quote>("POST", `${quotePath(number)}/approve`, approval);
+}
+
+// moveStart moves the start of what an approved quote started to the later run of its subscription on the day on, one
+// of its moves, and answers with its page as it stands then.
+export function moveStart(number: string, on: string): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/start`, { on });
 }

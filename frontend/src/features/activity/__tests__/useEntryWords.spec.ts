@@ -1644,6 +1644,15 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a quote's start moved to a later run, with the run it was to start with",
+      entry(1, "subscriptions.start_moved", {
+        customer: harbor,
+        details: { name: "Website care", number: "QUO-2026-0091", from: "2027-01-01", starts_on: "2027-03-01" },
+      }),
+      "moved the start of quote QUO-2026-0091 on Website care for Harbor & Pine Dental to Mar 1, 2027",
+      "It was to start Jan 1, 2027",
+    ],
+    [
       "a cancellation in the portal, by the day it runs to, with the reason given",
       entry(1, "subscriptions.cancelled", {
         customer: harbor,

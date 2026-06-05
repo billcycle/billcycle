@@ -814,6 +814,11 @@ describe("acting on a subscription", () => {
       [ONE]: running({
         invoices: [],
         history: [
+          entry(12, "subscriptions.start_moved", {
+            number: "QUO-2026-0091",
+            from: "2027-01-01",
+            starts_on: "2027-03-01",
+          }),
           entry(11, "subscriptions.end_set", { ends_on: "2027-03-15" }),
           entry(10, "subscriptions.skipped", { skipped: "2027-01-01", why: "Closed" }),
           entry(9, "subscriptions.resumed", {}, true),
@@ -826,6 +831,7 @@ describe("acting on a subscription", () => {
       }),
     });
     expect(history()).toEqual([
+      [[], "Sam Ortiz moved the start of QUO-2026-0091 to Mar 1, 2027Today, 12:00 PM"],
       [["warn"], "Sam Ortiz set it to end on Mar 15, 2027Today, 11:00 AM"],
       [["warn"], "Sam Ortiz skipped the Jan 1, 2027 runToday, 10:00 AM"],
       [[], "Resumed on its ownToday, 9:00 AM"],

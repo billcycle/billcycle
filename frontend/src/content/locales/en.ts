@@ -2948,6 +2948,10 @@ export const en = {
       linkSent: "Sent",
       // After Mark approved: "QUO-2026-0090 is approved."
       approvedToast: "{number} is approved.",
+      // In More, while no run has billed what an approved quote started; and once it has moved: "QUO-2026-0091 now
+      // starts with the run on Mar 1, 2027."
+      moveStart: "Move the start",
+      startMovedToast: "{number} now starts with the run on {day}.",
     },
     // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
     // "Sent to office@harborpine.example and 2 others by Alex Rivera".
@@ -3009,6 +3013,18 @@ export const en = {
       record: "The record says it was approved by staff, by whom and how, and Activity logs it.",
       cancel: "Cancel",
       mark: "Mark approved",
+    },
+    // Move the start, a window the drawing does not have, over an approved quote: "Website care bills what QUO-2026-0091
+    // started from its run on January 1, 2027." The runs are offered by day: "Mar 1, 2027".
+    moving: {
+      title: "Move the start of {number}",
+      about:
+        "{name} bills what {number} started from its run on {day}. When the new work starts later, choose the run it starts with.",
+      once: "What it bills once moves with it, to that run's invoice.",
+      on: "Start with the run on",
+      told: "Nobody is emailed, and Activity logs it.",
+      cancel: "Cancel",
+      move: "Move the start",
     },
   },
 
@@ -4061,6 +4077,8 @@ export const en = {
       historyResumedItself: "Resumed on its own",
       historySkipped: "{who} skipped the {day} run",
       historyEndSet: "{who} set it to end on {day}",
+      // The start of what a quote started moved to a later run: "Sam Ortiz moved the start of QUO-2027-0004 to Mar 1".
+      historyStartMoved: "{who} moved the start of {number} to {day}",
       // The head's actions, by where it stands: Run now and Pause while it runs, Resume while paused, Start now while
       // scheduled; End until it has ended. Skip it is on What happens next.
       runNow: "Run now",
@@ -6437,6 +6455,9 @@ export const en = {
         skipped: "skipped the {day} run of {subscription} for {customer}",
         // An end set for later, after the next run or on a day, by the last day it may run on.
         end_set: "set the subscription {subscription} for {customer} to end on {day}",
+        // The start of what an approved quote started, moved to a later run before any run billed it: "moved the
+        // start of quote QUO-2027-0004 on Managed IT for Harbor & Pine Dental to Mar 1".
+        start_moved: "moved the start of quote {number} on {subscription} for {customer} to {day}",
         // A cancellation in the portal by the customer, to the last day it runs to; its undoing, by the customer or by
         // staff as the customer asked; and a change the customer asked staff for. "cancelled the subscription Online
         // store hosting for Wildflower Florist, which runs to Dec 31".
@@ -6512,6 +6533,8 @@ export const en = {
       customerTold: "The customer was emailed",
       // The day a change a customer asked for would start from.
       changeFrom: "From {day}",
+      // Under a quote's start moved, the run it was to start with.
+      startWas: "It was to start {day}",
       temporary: "With a temporary password",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",

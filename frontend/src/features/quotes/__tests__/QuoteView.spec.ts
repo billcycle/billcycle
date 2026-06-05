@@ -462,6 +462,7 @@ describe("a quote approved for its customer", () => {
         made: false,
         waiting: null,
         billed_from: { monthly: "", once: "" },
+        moves: [],
         invoices: [
           {
             id: 41,
@@ -597,6 +598,7 @@ describe("a quote approved for its customer", () => {
           made: true,
           waiting: null,
           billed_from: { monthly: "", once: "" },
+          moves: [],
           invoices: [
             {
               id: 41,
@@ -702,6 +704,7 @@ describe("a quote approved for its customer", () => {
           invoices: [],
           invites: [],
           billed_from: { monthly: "2027-01-01", once: "2027-01-01" },
+          moves: [],
         },
       }),
     });
@@ -736,17 +739,86 @@ describe("a quote approved for its customer", () => {
           invoices: [],
           invites: [],
           billed_from: { monthly: "", once: "" },
+          moves: [],
         },
       }),
     });
     expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
   });
 
+  it("moves its start from More, for a role that approves quotes, while no run has billed it, and says so", async () => {
+    const sub: Joins = { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" };
+    const begun = {
+      made: true,
+      waiting: null,
+      invoices: [],
+      invites: [],
+      billed_from: { monthly: "2027-01-01", once: "" },
+      moves: ["2027-02-01", "2027-03-01"],
+    };
+    const movedTo = decided({
+      subscription: { ...sub, starts_on: "2027-03-01" },
+      started: { ...begun, billed_from: { monthly: "2027-03-01", once: "" }, moves: ["2027-04-01"] },
+    });
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: decided({ subscription: sub, started: begun }), [`POST ${QUOTE}/start`]: movedTo },
+      approver,
+    );
+    expect(wrapper!.findAll(".bc-head .dropdown-item").map((i) => i.text())).toEqual([
+      "Copy into a new quote",
+      "Move the start",
+    ]);
+    const shown = once("shown.bs.modal");
+    await wrapper!.get('[data-test="move-start"]').trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Move the start of QUO-2026-0090");
+    await win().get("select").setValue("2027-03-01");
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(toasts()).toEqual(["QUO-2026-0090 now starts with the run on Mar 1, 2027."]);
+    expect(started()[0]!.text).toBe("Subscription: Managed IT | $390.00 a month from March 1, 2027 | Scheduled");
+
+    // A role that approves but writes no quotes has More for the move alone; one that does not approve, none.
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    const quote = { [`GET ${QUOTE}`]: decided({ subscription: sub, started: begun }) };
+    await open("/quotes/QUO-2026-0090", quote, {
+      ...sam,
+      role: "billing",
+      permissions: ["customers.read", "invoices.send"],
+    });
+    expect(wrapper!.findAll(".bc-head .dropdown-item").map((i) => i.text())).toEqual(["Move the start"]);
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    await open("/quotes/QUO-2026-0090", quote, biller);
+    expect(wrapper!.find('[data-test="move-start"]').exists()).toBe(false);
+
+    // Once a run has billed it, there is nothing to move.
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: decided({ subscription: sub, started: { ...begun, moves: [] } }) },
+      approver,
+    );
+    expect(wrapper!.find('[data-test="move-start"]').exists()).toBe(false);
+  });
+
   it("says nothing of what it started when it started nothing, and keeps where it stands without a record", async () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: { ...managed, status: "" },
-        started: { made: false, invoices: [], invites: [], waiting: null, billed_from: { monthly: "", once: "" } },
+        started: {
+          made: false,
+          invoices: [],
+          invites: [],
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
       }),
     });
     // A subscription whose standing is not known is listed without a badge.
@@ -764,7 +836,14 @@ describe("a quote approved for its customer", () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: null,
-        started: { made: false, invoices: [], invites: [], waiting: null, billed_from: { monthly: "", once: "" } },
+        started: {
+          made: false,
+          invoices: [],
+          invites: [],
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
       }),
     });
     expect(wrapper!.get(".alert-success").text()).toBe(

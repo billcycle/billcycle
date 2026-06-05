@@ -524,6 +524,13 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historySkipped", day: dayOf(d.skipped), tone: "warn" };
     case "subscriptions.end_set":
       return { ...base, keypath: "subscriptions.view.historyEndSet", day: dayOf(d.ends_on), tone: "warn" };
+    case "subscriptions.start_moved":
+      return {
+        ...base,
+        keypath: "subscriptions.view.historyStartMoved",
+        number: text(d.number),
+        day: dayOf(d.starts_on),
+      };
     // Autopay's try at an invoice it issued, by its number there, in the bank's words, and who tried it now when staff
     // did; and autopay giving up after the last try, unless it paused the subscription too, which that entry says.
     case "payments.autopay_declined": {

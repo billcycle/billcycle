@@ -66,6 +66,10 @@ const (
 	// ActionEndSet is an end set by hand for later: after the next run, or
 	// on a day.
 	ActionEndSet = "subscriptions.end_set"
+	// ActionStartMoved is the start of what a quote's approval added to a
+	// subscription, or of one it made, moved by hand to a later run, as the
+	// new work starts later.
+	ActionStartMoved = "subscriptions.start_moved"
 )
 
 // Settings is where the service reads where the business is, whose time zone

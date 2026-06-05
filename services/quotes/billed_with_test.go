@@ -14,15 +14,20 @@
 package quotes_test
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // run makes the subscriptions' runs due on the day on, at 3 PM that day.
@@ -255,4 +260,170 @@ func TestTheSignedCopyKnowsWhenThePartsAreBilled(t *testing.T) {
 	if st := w.lastDrawn(t).Started; st == nil || st.MonthlyFrom != "2027-01-01" || st.OnceOn != "2027-01-01" {
 		t.Fatalf("started = %+v, want both from January 1", st)
 	}
+}
+
+// The start of what an approved quote started moves to a later run while
+// no run has billed it: a subscription of its own starts then, with the
+// setup billed with it, and the lines added to one start then, those
+// billed once too. The subscription's trail says from what day to what.
+func TestMovingTheStartOfAQuote(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs = models.QuoteOnceSubscription })
+	w.approve(t, q.Number, yes)
+	if _, err := w.svc.MoveStart(t.Context(), w.as("sam"), q.Number, "2027-01-01"); err != nil {
+		t.Fatalf("MoveStart to the start it has = %v, want nothing to do", err)
+	}
+	p, err := w.svc.MoveStart(t.Context(), w.as("sam"), q.Number, "2027-03-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub := p.Joins.Subscription; sub.StartsOn != "2027-03-01" || *sub.NextRunOn != "2027-03-01" {
+		t.Fatalf("subscription = %+v, want it starting March 1", sub)
+	}
+	_, ds := w.entry(t, subscriptions.ActionStartMoved)
+	if ds["number"] != q.Number || ds["from"] != "2027-01-01" || ds["starts_on"] != "2027-03-01" ||
+		ds["name"] != "Hosting" {
+		t.Fatalf("entry = %v, want the move from January 1 to March 1", ds)
+	}
+	var moved int64
+	w.db.Model(&models.Activity{}).Where("action = ?", subscriptions.ActionStartMoved).Count(&moved)
+	if moved != 1 {
+		t.Fatalf("%d moves recorded, want the one that moved it", moved)
+	}
+	w.run(t, "2027-03-01")
+	runs := w.runInvoices(t, p.Joins.Subscription.ID)
+	if len(runs) != 1 || *runs[0].RunOn != "2027-03-01" || runs[0].Subtotal != 379500 {
+		t.Fatalf("invoices = %+v, want March's with the setup", runs)
+	}
+
+	// Back before that first run, a quote grows another subscription.
+	w.clock = now
+	care := w.subscription(t, c, "Website care", nil)
+	q = w.offered(t, c, func(in *quotes.Input) {
+		in.OneTimeAs, in.MonthlyAs, in.Subscription = models.QuoteOnceSubscription, models.QuoteMonthlyAdd, care.ID
+	})
+	w.approve(t, q.Number, yes)
+	if _, err := w.svc.MoveStart(t.Context(), w.as("sam"), q.Number, "2027-02-01"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"1 Website care 95000 0",
+		fmt.Sprintf("2 Hosting 15000 %d from 2027-02-01", q.ID),
+		fmt.Sprintf("3 Web development 405000 %d from 2027-02-01 once", q.ID),
+		fmt.Sprintf("4 Launch discount -40500 %d from 2027-02-01 once", q.ID),
+	}
+	if got := w.subscriptionLines(t, care.ID); !slices.Equal(got, want) {
+		t.Fatalf("lines = %q, want %q", got, want)
+	}
+	w.run(t, "2027-01-01")
+	w.run(t, "2027-02-01")
+	runs = w.runInvoices(t, care.ID)
+	if len(runs) != 2 || runs[0].Subtotal != 95000 || runs[1].Subtotal != 474500 || runs[1].QuoteID == nil {
+		t.Fatalf("invoices = %+v, want January's alone, and the quote's from February", runs)
+	}
+}
+
+// A start is moved only to a later run of the subscription's year to come,
+// only while no run has billed what the quote started, and only for a
+// quote approved that started one.
+func TestMovingTheStartIsRefused(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	q := w.offered(t, c, nil)
+	w.approve(t, q.Number, yes)
+	waiting := w.offered(t, c, nil)
+	once := w.offered(t, c, func(in *quotes.Input) { in.Lines = in.Lines[:2] })
+	w.approve(t, once.Number, yes)
+	// The subscription's editor takes off the lines a quote added to it.
+	care := w.subscription(t, c, "Website care", nil)
+	grew := w.offered(t, c, func(in *quotes.Input) { in.MonthlyAs, in.Subscription = models.QuoteMonthlyAdd, care.ID })
+	w.approve(t, grew.Number, yes)
+	if err := w.db.Where("quote_id = ?", grew.ID).Delete(&models.SubscriptionLine{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, number, on string
+		status           int
+		says             string
+	}{
+		{"on no day", q.Number, "soon", http.StatusUnprocessableEntity, "Choose the run it starts on."},
+		{"on a day it does not run", q.Number, "2027-02-15", http.StatusUnprocessableEntity,
+			"February 15, 2027 is not one of the runs of Hosting it can start on."},
+		{"more than a year on", q.Number, "2028-02-01", http.StatusUnprocessableEntity, "not one of the runs"},
+		{"not approved", waiting.Number, "2027-02-01", http.StatusConflict, "is not approved"},
+		{"starting no subscription", once.Number, "2027-02-01", http.StatusConflict, "started no subscription."},
+		{"its lines taken off", grew.Number, "2027-03-01", http.StatusConflict, "can no longer move."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := w.svc.MoveStart(t.Context(), w.as("sam"), tt.number, tt.on)
+			e, ok := apierr.As(err)
+			if !ok || e.Status != tt.status || !strings.Contains(e.Message, tt.says) {
+				t.Fatalf("got %v, want %d saying %q", err, tt.status, tt.says)
+			}
+		})
+	}
+
+	// Once its first run is made, it has started.
+	w.run(t, "2027-01-01")
+	_, err := w.svc.MoveStart(t.Context(), w.as("sam"), q.Number, "2027-03-01")
+	if e, ok := apierr.As(err); !ok || e.Status != http.StatusConflict ||
+		e.Message != "The start of what "+q.Number+" started on Hosting can no longer move." {
+		t.Fatalf("got %v, want it refused once started", err)
+	}
+}
+
+// When the database fails as a start is moved, nothing moves, and the
+// failure is the server's.
+func TestWhenTheDatabaseFailsMovingAStart(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	care := w.subscription(t, c, "Website care", nil)
+	grows := w.offered(t, c, func(in *quotes.Input) { in.MonthlyAs, in.Subscription = models.QuoteMonthlyAdd, care.ID })
+	w.approve(t, grows.Number, yes)
+	starts := w.offered(t, c, nil)
+	w.approve(t, starts.Number, yes)
+	tests := []struct {
+		name  string
+		quote models.Quote
+		fault testsupport.Fault
+		want  string
+	}{
+		{"finding the quote", grows, testsupport.Fault{Op: testsupport.Query, Table: "quotes"}, "find quote"},
+		{"locking the subscription", grows, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
+			"find the subscription"},
+		{"reading its lines", grows, testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
+			"read the subscription's lines"},
+		{"moving the lines", grows, testsupport.Fault{Op: testsupport.Update, Table: "subscription_lines"},
+			"move the start of the quote's lines"},
+		{"moving the subscription", starts, testsupport.Fault{Op: testsupport.Update, Table: "subscriptions"},
+			"move the subscription's start"},
+		{"recording it", grows, testsupport.Fault{Op: testsupport.Create, Table: "activity"}, "record"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, w.db, tt.fault)
+			_, err := w.svc.MoveStart(t.Context(), w.as("sam"), tt.quote.Number, "2027-03-01")
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got %v, want the failure to %s", err, tt.want)
+			}
+			if _, ok := apierr.As(err); ok {
+				t.Fatalf("got %v, want a failure of the server's", err)
+			}
+		})
+	}
+	var moved int64
+	w.db.Model(&models.SubscriptionLine{}).Where("starts_on = ?", "2027-03-01").Count(&moved)
+	if moved != 0 {
+		t.Fatalf("%d lines moved, want none", moved)
+	}
+	// Moved, the page it answers with is read as it stands then.
+	t.Run("reading the page", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "quote_decisions"})
+		if _, err := w.svc.MoveStart(t.Context(), w.as("sam"), grows.Number, "2027-03-01"); !errors.Is(err,
+			testsupport.ErrInjected) {
+			t.Fatalf("got %v, want the failure to read the page", err)
+		}
+	})
 }

@@ -260,3 +260,49 @@ func TestWhatIsBilledOnceWhenTheDatabaseFails(t *testing.T) {
 		})
 	}
 }
+
+// The runs a quote's start can move to are the later runs of the year to
+// come, while no run has billed what it started: for a subscription of
+// its own, while it is to start, and for lines it added to one, while
+// they start no sooner than its next run. A quote that added nothing has
+// none to move.
+func TestTheRunsAStartCanMoveTo(t *testing.T) {
+	jan, feb, quote, other := "2027-01-01", "2027-02-01", uint64(7), uint64(8)
+	sub := func(status string, of *uint64) models.Subscription {
+		return models.Subscription{
+			Status: status, EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, StartsOn: jan, NextRunOn: &jan,
+			QuoteID: of,
+		}
+	}
+	added := func(starts string) []models.SubscriptionLine {
+		l := line("Hosting", 15000, starts, false)
+		l.QuoteID = &quote
+		return []models.SubscriptionLine{line("Website care", 95000, "", false), l}
+	}
+	ended := sub(models.SubscriptionActive, nil)
+	ended.NextRunOn = nil
+	tests := []struct {
+		name  string
+		sub   models.Subscription
+		lines []models.SubscriptionLine
+		first string
+		count int
+	}{
+		{"its own, to start", sub(models.SubscriptionScheduled, &quote), nil, "2027-02-01", 11},
+		{"its own, started", sub(models.SubscriptionActive, &quote), nil, "", 0},
+		{"lines starting with its next run", sub(models.SubscriptionActive, &other), added(jan), "2027-02-01", 11},
+		{"lines from the next run", sub(models.SubscriptionActive, &other), added(""), "2027-02-01", 11},
+		{"lines starting later", sub(models.SubscriptionActive, &other), added("2027-03-01"), "2027-04-01", 9},
+		{"lines billed", sub(models.SubscriptionActive, &other), added("2026-12-01"), "", 0},
+		{"no lines of the quote", sub(models.SubscriptionActive, &other), added(jan)[:1], "", 0},
+		{"running no more", ended, added(feb), "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := subscriptions.Moves(tt.sub, tt.lines, quote)
+			if len(got) != tt.count || tt.count > 0 && got[0] != tt.first {
+				t.Fatalf("moves = %q, want %d from %s", got, tt.count, tt.first)
+			}
+		})
+	}
+}
