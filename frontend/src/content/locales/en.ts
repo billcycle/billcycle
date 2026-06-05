@@ -3943,6 +3943,10 @@ export const en = {
       amount: "Amount",
       then: "Then {days}, {amount} each.",
       thenOne: "Then {day}, {amount}.",
+      // Runs that bill apart, as a line that starts at a later run makes them: "Then Feb 1, 2027, $950.00 and Mar 1,
+      // 2027, $1,340.00."
+      thenApart: "Then {runs}.",
+      thenRun: "{day}, {amount}",
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
       // One autopay paused after its last try, which has no day it runs again from.

@@ -66,7 +66,8 @@ func (w *world) scheduled(t *testing.T, id uint64) []models.ScheduledSend {
 }
 
 // subscriptionLines are the lines of the subscription with id, in order, as
-// "description amount quote", the quote's ID or 0.
+// "description amount quote", the quote's ID or 0, then the run it starts
+// from, if it has one, and whether it is billed once.
 func (w *world) subscriptionLines(t *testing.T, id uint64) []string {
 	t.Helper()
 	var rows []models.SubscriptionLine
@@ -79,7 +80,14 @@ func (w *world) subscriptionLines(t *testing.T, id uint64) []string {
 		if l.QuoteID != nil {
 			quote = *l.QuoteID
 		}
-		out = append(out, fmt.Sprintf("%d %s %d %d", l.LineNo, l.Description, l.Amount, quote))
+		line := fmt.Sprintf("%d %s %d %d", l.LineNo, l.Description, l.Amount, quote)
+		if l.StartsOn != nil {
+			line += " from " + *l.StartsOn
+		}
+		if l.Once {
+			line += " once"
+		}
+		out = append(out, line)
 	}
 	return out
 }
@@ -138,7 +146,9 @@ func TestApprovingAQuoteSendsItsDepositAndGrowsTheSubscription(t *testing.T) {
 	if p.Joins == nil || p.Joins.Subscription.Amount != 110000 || p.Joins.Subscription.Monthly != 110000 {
 		t.Fatalf("joins = %+v, want 1,100.00 a month", p.Joins)
 	}
-	want := []string{"1 Website care 95000 0", fmt.Sprintf("2 Hosting 15000 %d", q.ID)}
+	// The quote's line starts from the subscription's next run, the first
+	// after the approval.
+	want := []string{"1 Website care 95000 0", fmt.Sprintf("2 Hosting 15000 %d from 2027-01-01", q.ID)}
 	if got := w.subscriptionLines(t, care.ID); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("lines = %q, want %q", got, want)
 	}

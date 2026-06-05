@@ -55,9 +55,17 @@ export interface Run {
   due_on: string;
 }
 
+// Billing is a run to come as a subscription's page has it (billingResponse): what its invoice bills before tax, from
+// each line's start, and of that what lines billed once bring, a quote's setup billed with it.
+export interface Billing extends Run {
+  amount: number;
+  once: number;
+}
+
 // Subscription is one as the editor opens it and its page shows it (subscriptionResponse). Amounts are in minor units
 // of currency, the customer's: amount is what each invoice bills before tax, and monthly its share of monthly
-// recurring. next_run_on is null once it runs no more, and next is its next three runs from it; runs is how many
+// recurring. next_run_on is null once it runs no more, and next is its next three runs from it, each with what it
+// bills; runs is how many
 // invoices it has made, which an end after so many counts down from. A paused one has the day it runs again from in
 // paused_until, and who paused it in paused_by, and its next are from that day. today is the business's day.
 export interface Subscription {
@@ -87,11 +95,12 @@ export interface Subscription {
   paused_until: string | null;
   paused_by: string;
   cancelled: Cancelled | null;
-  // Its lines, each with its ID, which the editor sends back with it.
-  lines: (Line & { id: number; amount: number })[];
+  // Its lines billed at each run, each with its ID, which the editor sends back with it, and the day of the first run
+  // that bills it, null for one billed from the next; those billed once are not the editor's.
+  lines: (Line & { id: number; amount: number; starts_on: string | null })[];
   amount: number;
   monthly: number;
-  next: Run[];
+  next: Billing[];
   today: string;
   created_by: string;
   created_at: string;

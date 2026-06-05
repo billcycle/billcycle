@@ -158,6 +158,17 @@ type SubscriptionLine struct {
 	// QuoteID is the quote whose approval added the line, one it billed every
 	// month; nil for a line staff wrote.
 	QuoteID *uint64 `gorm:"column:quote_id"`
+	// Once marks a line billed by one run alone, the first that bills it,
+	// which then takes it off: what a quote bills once, billed with an
+	// invoice of the subscription its approval started or grew. Every other
+	// line is billed at each run, and counts in Amount.
+	Once bool `gorm:"column:once;not null;default:false"`
+	// StartsOn is the day of the first run that bills the line, as
+	// 2006-01-02, the runs before it leaving it out; nil for a line billed
+	// from the next run there is. A quote's lines added to a subscription
+	// start from the run after its approval, or a later one staff move them
+	// to, when the new work starts.
+	StartsOn *string `gorm:"column:starts_on;size:10"`
 }
 
 // TableName is the subscription_lines table.

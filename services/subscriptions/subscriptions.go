@@ -215,10 +215,13 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if before.Cancelled() {
 			return errCancelled(before)
 		}
-		beforeLines, err := linesOf(ctx, tx, id)
+		kept, err := linesOf(ctx, tx, id)
 		if err != nil {
 			return err
 		}
+		// The editor has the lines billed at each run; those billed once,
+		// with the run a quote's approval asked for, are kept as they are.
+		beforeLines, once := Recurring(kept), onceOf(kept)
 		sub := p.sub
 		sub.ID, sub.Status, sub.CreatedBy, sub.CreatedAt, sub.UpdatedAt =
 			before.ID, before.Status, before.CreatedBy, before.CreatedAt, before.UpdatedAt
@@ -268,6 +271,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			return fmt.Errorf("clear the subscription's lines: %w", err)
 		}
 		if out, err = writeLines(ctx, tx, sub, lines, checked, c); err != nil {
+			return err
+		}
+		if err := keepOnce(ctx, tx, out, once); err != nil {
 			return err
 		}
 		if err := s.withCharges(ctx, tx, out); err != nil {
@@ -459,10 +465,38 @@ func keepMarks(lines []models.SubscriptionLine, checked invoices.Checked, kept [
 		if at := checked.From[i]; at < len(kept) {
 			if l, ok := was[kept[at]]; ok {
 				delete(was, l.ID)
-				lines[i].QuoteID = l.QuoteID
+				lines[i].QuoteID, lines[i].StartsOn = l.QuoteID, l.StartsOn
 			}
 		}
 	}
+}
+
+// onceOf are the lines of lines billed once.
+func onceOf(lines []models.SubscriptionLine) []models.SubscriptionLine {
+	out := []models.SubscriptionLine{}
+	for _, l := range lines {
+		if l.Once {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// keepOnce writes once, the lines one's subscription bills once, through tx,
+// after one's lines, which the editor wrote, and adds them to one's lines.
+func keepOnce(ctx context.Context, tx *gorm.DB, one *One, once []models.SubscriptionLine) error {
+	if len(once) == 0 {
+		return nil
+	}
+	after := lastLine(one.Lines)
+	for i := range once {
+		once[i].ID, once[i].LineNo = 0, after+i+1
+	}
+	if err := tx.WithContext(ctx).Create(&once).Error; err != nil {
+		return fmt.Errorf("keep the lines the subscription bills once: %w", err)
+	}
+	one.Lines = append(one.Lines, once...)
+	return nil
 }
 
 // writeLines writes lines, sub's as checked, and returns it as One.
@@ -528,10 +562,13 @@ func same(before models.Subscription, beforeLines []models.SubscriptionLine, sub
 	}
 	for i := range after {
 		bl, al := beforeLines[i], after[i]
-		if !sameID(bl.ProductID, al.ProductID) || !sameID(bl.QuoteID, al.QuoteID) {
+		if !sameID(bl.ProductID, al.ProductID) || !sameID(bl.QuoteID, al.QuoteID) || !sameDay(bl.StartsOn, al.StartsOn) {
 			return false
 		}
 		bl.ID, bl.ProductID, al.ProductID, bl.QuoteID, al.QuoteID = 0, nil, nil, nil, nil
+		// The order is what counts: a line billed once and taken off leaves
+		// a gap in the numbers that saving closes.
+		bl.StartsOn, al.StartsOn, bl.LineNo, al.LineNo = nil, nil, 0, 0
 		if bl != al {
 			return false
 		}

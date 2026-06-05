@@ -75,8 +75,13 @@ func (s *Service) RunNow(ctx context.Context, by audit.Actor, id uint64) error {
 			return err
 		}
 		on := *sub.NextRunOn
-		if err := s.makeRun(ctx, tx, sub, c); err != nil {
+		made, err := s.makeRun(ctx, tx, sub, c)
+		if err != nil {
 			return err
+		}
+		if !made {
+			return apierr.Conflict("Nothing it bills starts by its next run, on %s: there is nothing to invoice yet.",
+				utils.FullDay(on))
 		}
 		sent = sub.SendItself
 		return audit.Record(ctx, tx, s.now(), audit.Event{

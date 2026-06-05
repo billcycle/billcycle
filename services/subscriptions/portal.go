@@ -222,11 +222,16 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 		// Its runs wait while its customer pays in another currency now
 		// than it bills in, and an archived customer is billed nothing:
 		// neither has a next invoice to show.
-		if next := Next(runs, 1); len(next) == 1 && c.ArchivedAt == nil && c.Currency == sub.Currency {
+		next := Next(runs, 1)
+		var due []models.SubscriptionLine
+		if len(next) == 1 {
+			due = BilledAt(lines[sub.ID], next[0].On, "")
+		}
+		if len(due) > 0 && c.ArchivedAt == nil && c.Currency == sub.Currency {
 			d := day(next[0].On)
 			sheet, err := s.invoices.WorkRun(ctx, c, invoices.Run{
 				Subscription: sub.ID, Name: sub.Name, On: next[0].On, Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Note: sub.Note,
+				TermsDays: sub.TermsDays, Lines: filled(due, d, c.Language), Note: sub.Note,
 				Send: sub.SendItself,
 			})
 			if err != nil {

@@ -123,6 +123,23 @@ const history = () =>
 const next = () => card("What happens next").get(".card-body");
 
 describe("a subscription", () => {
+  it("says what each run bills, as a line that starts at a later run makes them apart", async () => {
+    const runs = (amounts: number[]) =>
+      amounts.map((amount, i) => ({
+        on: `2027-0${i + 1}-01`,
+        due_on: `2027-0${i + 1}-16`,
+        amount,
+        once: 0,
+      }));
+    await open("/subscriptions/7", { [ONE]: subscription({ next: runs([95000, 134000, 134000]) }) });
+    expect(next().get(".bc-money").text()).toBe("$950.00");
+    expect(next().get("hr + div").text()).toBe("Then Feb 1, 2027 and Mar 1, 2027, $1,340.00 each.");
+
+    wrapper!.unmount();
+    await open("/subscriptions/7", { [ONE]: subscription({ next: runs([95000, 95000, 134000]) }) });
+    expect(next().get("hr + div").text()).toBe("Then Feb 1, 2027, $950.00 and Mar 1, 2027, $1,340.00.");
+  });
+
   it("says what its first run does, and the two after, with its details and who started it, as drawn", async () => {
     await open();
     expect(asked(fetchMock)).toEqual([ONE, HARBOR]);
@@ -213,8 +230,8 @@ describe("a subscription", () => {
         ends: "after",
         ends_after: 4,
         next: [
-          { on: "2026-12-15", due_on: "2026-12-30" },
-          { on: "2027-03-15", due_on: "2027-03-30" },
+          { on: "2026-12-15", due_on: "2026-12-30", amount: 95000, once: 0 },
+          { on: "2027-03-15", due_on: "2027-03-30", amount: 95000, once: 0 },
         ],
         history: [
           {
@@ -304,7 +321,9 @@ describe("a subscription", () => {
   });
 
   it("says one that runs once more has nothing after it", async () => {
-    await open("/subscriptions/7", { [ONE]: subscription({ next: [{ on: "2027-01-01", due_on: "2027-01-16" }] }) });
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ next: [{ on: "2027-01-01", due_on: "2027-01-16", amount: 95000, once: 0 }] }),
+    });
     expect(next().find("hr").exists()).toBe(false);
   });
 
@@ -583,8 +602,8 @@ describe("acting on a subscription", () => {
       next_run_on: "2027-02-01",
       runs: 2,
       next: [
-        { on: "2027-02-01", due_on: "2027-02-16" },
-        { on: "2027-03-01", due_on: "2027-03-16" },
+        { on: "2027-02-01", due_on: "2027-02-16", amount: 95000, once: 0 },
+        { on: "2027-03-01", due_on: "2027-03-16", amount: 95000, once: 0 },
       ],
       invoices: [issued(2, "2027-01-01"), issued(1, "2026-12-01")],
     });
@@ -634,9 +653,9 @@ describe("acting on a subscription", () => {
       paused_by: "Sam Ortiz",
       skip_to: null,
       next: [
-        { on: "2027-03-01", due_on: "2027-03-16" },
-        { on: "2027-04-01", due_on: "2027-04-16" },
-        { on: "2027-05-01", due_on: "2027-05-16" },
+        { on: "2027-03-01", due_on: "2027-03-16", amount: 95000, once: 0 },
+        { on: "2027-04-01", due_on: "2027-04-16", amount: 95000, once: 0 },
+        { on: "2027-05-01", due_on: "2027-05-16", amount: 95000, once: 0 },
       ],
     });
     await open("/subscriptions/7", {

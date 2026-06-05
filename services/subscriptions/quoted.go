@@ -77,7 +77,7 @@ func (s *Service) Grow(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint
 		return nil, err
 	}
 	in := make([]invoices.LineInput, 0, len(have)+len(lines))
-	for _, l := range have {
+	for _, l := range Recurring(have) {
 		in = append(in, invoices.LineInput{
 			Kind: l.Kind, Description: l.Description, Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
 			Taxable: l.Taxable, DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount,
@@ -98,7 +98,9 @@ func (s *Service) Grow(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint
 	if err := tx.WithContext(ctx).Model(&sub).Select("amount", "monthly", "updated_at").Updates(&sub).Error; err != nil {
 		return nil, fmt.Errorf("add the quote's lines to the subscription: %w", err)
 	}
-	if err := writeQuoted(ctx, tx, sub, len(have), q.ID, lines); err != nil {
+	// They start from its next run, which follows the approval: the run that
+	// a later start, when the new work starts, is moved on from.
+	if err := writeQuoted(ctx, tx, sub, lastLine(have), q.ID, s.billsFrom(*was), lines); err != nil {
 		return nil, err
 	}
 	ds := details(sub)
@@ -143,7 +145,7 @@ func (s *Service) Start(ctx context.Context, tx *gorm.DB, by audit.Actor, c mode
 	if err := tx.WithContext(ctx).Create(&sub).Error; err != nil {
 		return nil, fmt.Errorf("start the quote's subscription: %w", err)
 	}
-	if err := writeQuoted(ctx, tx, sub, 0, q.ID, lines); err != nil {
+	if err := writeQuoted(ctx, tx, sub, 0, q.ID, nil, lines); err != nil {
 		return nil, err
 	}
 	ds := details(sub)
@@ -171,10 +173,11 @@ func quotedInput(lines []models.QuoteLine) []invoices.LineInput {
 }
 
 // writeQuoted writes lines, those of the quote with id billed every month,
-// to sub after the after lines it has, each as it was worked out on the
-// quote and marked as the quote's.
+// to sub after its line numbered after, each as it was worked out on the
+// quote, marked as the quote's and starting from the run on starts, nil for
+// its first.
 func writeQuoted(ctx context.Context, tx *gorm.DB, sub models.Subscription, after int, quote uint64,
-	lines []models.QuoteLine,
+	starts *string, lines []models.QuoteLine,
 ) error {
 	out := make([]models.SubscriptionLine, 0, len(lines))
 	for i, l := range lines {
@@ -182,7 +185,7 @@ func writeQuoted(ctx context.Context, tx *gorm.DB, sub models.Subscription, afte
 			SubscriptionID: sub.ID, LineNo: after + i + 1, Kind: l.Kind, ProductID: l.ProductID,
 			Description: l.Description, Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
 			Taxable: l.Taxable, DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount, Amount: l.Amount,
-			QuoteID: &quote,
+			QuoteID: &quote, StartsOn: starts,
 		})
 	}
 	if err := tx.WithContext(ctx).Create(&out).Error; err != nil {

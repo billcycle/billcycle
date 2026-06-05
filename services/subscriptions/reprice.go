@@ -100,10 +100,13 @@ func (s *Service) repriceOne(ctx context.Context, tx *gorm.DB, by audit.Actor, i
 	if err != nil {
 		return err
 	}
-	lines, err := linesOf(ctx, tx, id)
+	kept, err := linesOf(ctx, tx, id)
 	if err != nil {
 		return err
 	}
+	// A line billed once is what a quote's customer approved, at its price
+	// then: only the lines billed at each run follow the product.
+	lines := Recurring(kept)
 	in, priced := repriced(lines, before, after)
 	if !priced || s.billsFrom(*was) == nil || was.Currency != before.Currency {
 		return nil

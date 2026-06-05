@@ -494,3 +494,48 @@ func TestSubscriptionsWhenTheDatabaseFails(t *testing.T) {
 		t.Errorf("the failed save left it named %q", got.Name)
 	}
 }
+
+// A subscription's page has the lines its editor changes, each with its
+// start, and not those billed once, which are the runs' to bill; and what
+// each run to come bills, a setup billed once with the first.
+func TestASubscriptionsLinesFromTheirStart(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	start, second := firstOfMonths(2), firstOfMonths(3)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", start)})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	added := []models.SubscriptionLine{
+		{SubscriptionID: made.ID, LineNo: 4, Kind: "item", Description: "Setup", Quantity: 1000, UnitPrice: 60000,
+			Amount: 60000, Once: true},
+		{SubscriptionID: made.ID, LineNo: 5, Kind: "item", Description: "Seats", Quantity: 1000, UnitPrice: 39000,
+			Amount: 39000, StartsOn: &second},
+	}
+	if err := a.db.Create(&added).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[struct {
+		Lines []struct {
+			Description string  `json:"description"`
+			StartsOn    *string `json:"starts_on"`
+		} `json:"lines"`
+		Next []struct {
+			On     string `json:"on"`
+			Amount int64  `json:"amount"`
+			Once   int64  `json:"once"`
+		} `json:"next"`
+	}](t, rec)
+	if len(got.Lines) != 4 || got.Lines[3].Description != "Seats" || got.Lines[3].StartsOn == nil ||
+		*got.Lines[3].StartsOn != second || got.Lines[0].StartsOn != nil {
+		t.Errorf("lines %+v", got.Lines)
+	}
+	if len(got.Next) != 3 || got.Next[0].Amount != 279600 || got.Next[0].Once != 60000 ||
+		got.Next[1].On != second || got.Next[1].Amount != 258600 || got.Next[1].Once != 0 {
+		t.Errorf("next %+v", got.Next)
+	}
+}
