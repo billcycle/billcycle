@@ -72,9 +72,12 @@ type Counters interface {
 	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
 }
 
-// Documents draw a quote as its PDF (services/documents).
+// Documents draw a quote as its PDF, and write BillCycle's own terms on
+// quotes, which a customer agrees to as they approve one while Settings has
+// none of the business's (services/documents).
 type Documents interface {
 	Quote(q documents.Quote, opt documents.Options) (*documents.File, error)
+	QuoteTerms(lang string) string
 }
 
 // Outbox queues email through the transaction of the change it is about
@@ -137,6 +140,12 @@ type Needs struct {
 type Options struct {
 	// Now is the clock; nil means db.Now.
 	Now func() time.Time
+	// AdminPage is admin's address, which staff told of a customer's answer
+	// open the quote from.
+	AdminPage string
+	// Site is the address customers sign in at, as they type it, where a
+	// quote's PDF says they can answer it too.
+	Site string
 }
 
 // Service is the quotes.
@@ -152,6 +161,8 @@ type Service struct {
 	subs     Subscriptions
 	bills    Invoices
 	now      func() time.Time
+	admin    string
+	site     string
 	log      *slog.Logger
 }
 
@@ -165,7 +176,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
 		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
-		bills: needs.Invoices, now: now,
+		bills: needs.Invoices, now: now, admin: opts.AdminPage, site: opts.Site,
 		log: log.With("component", "quotes"),
 	}
 }

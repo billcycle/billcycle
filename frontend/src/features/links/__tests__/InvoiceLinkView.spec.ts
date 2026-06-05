@@ -58,7 +58,13 @@ const expired = (sentTo: string) => () =>
   );
 
 async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, answers);
   const router = createRouter({
     history: createMemoryHistory(),

@@ -438,14 +438,19 @@ func quoteParams(q models.Quote, c *models.Customer, format, link string) map[st
 	if q.MonthlyTotal > 0 {
 		monthly = utils.Money(q.MonthlyTotal, q.Currency)
 	}
-	if q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0 {
+	approving := ""
+	switch {
+	case q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0:
 		deposit = fmt.Sprintf("%d%%, %s", q.DepositPercent, utils.Money(q.Deposit, q.Currency))
+		approving = models.QuoteOnceDeposit
+	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
+		approving = models.QuoteOnceInvoice
 	}
 	return map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": q.Number, "title": q.Title,
 		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly, "deposit": deposit,
 		"valid": utils.WriteDay(format, q.ValidUntil), "valid_long": utils.FullDay(q.ValidUntil),
-		"valid_short": utils.MonthDay(q.ValidUntil), "link": link,
+		"valid_short": utils.MonthDay(q.ValidUntil), "approving": approving, "link": link,
 	}
 }
 

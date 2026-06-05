@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/billcycle/billcycle/models"
 )
@@ -377,12 +376,7 @@ func TestStatementDays(t *testing.T) {
 
 // A statement whose PDF cannot be written says which.
 func TestStatementThatCannotBeDrawn(t *testing.T) {
-	due, _ := stampFiles.ReadFile("stamps/due.png")
-	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
-	paid, _ := stampFiles.ReadFile("stamps/paid.png")
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
-		"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: overdue[:64]}, "stamps/paid.png": {Data: paid},
-	})
+	s, err := newService(fontFiles, wordFiles, cutStamp(t, "overdue"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -84,7 +84,7 @@ const KINDS: Record<string, string[]> = {
     "autopay_new_card",
     "autopay_stopped",
   ],
-  quotes: ["quote", "quote_reminder"],
+  quotes: ["quote", "quote_reminder", "quote_approved", "quote_decided"],
   signin_links: ["signin_link", "portal_invite"],
   password_reset: ["password_reset"],
 };

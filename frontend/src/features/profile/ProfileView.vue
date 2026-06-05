@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
@@ -9,19 +9,23 @@ import { useLoad } from "@/composables/useLoad";
 import { endOtherSessions, endSession, getSessions } from "@/features/profile/api";
 import ProfileDetails from "@/features/profile/components/ProfileDetails.vue";
 import ProfileIdentity from "@/features/profile/components/ProfileIdentity.vue";
+import ProfileNotices from "@/features/profile/components/ProfileNotices.vue";
 import ProfilePassword from "@/features/profile/components/ProfilePassword.vue";
 import ProfileSessions from "@/features/profile/components/ProfileSessions.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-// Your own account: who you are signed in as, your details, your password, and where you are signed in. It is reached
-// from the account menu in the bar, and has no place in the rail.
+// Your own account: who you are signed in as, your details, your password, where you are signed in, and, for Admins
+// and Billing, who are the staff BillCycle emails about what customers and autopay do, which of those emails come to
+// you. It is reached from the account menu in the bar, and has no place in the rail.
 //
-// The drawing's two-step sign-in and emails to you join with two-step sign-in and with the notices; its language and
-// time zone, with the choice of them.
+// The drawing's two-step sign-in joins with two-step sign-in; its language and time zone, with the choice of them.
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
+
+// Only Admins and Billing are emailed what Emails to you turns off, so only they are shown it.
+const told = computed(() => session.me?.role === "admin" || session.me?.role === "billing");
 
 const sessions = useLoad(() => getSessions());
 onMounted(sessions.load);
@@ -59,6 +63,7 @@ async function signOutOf(end: () => Promise<unknown>): Promise<void> {
         @end="(id) => signOutOf(() => endSession(id))"
         @end-others="signOutOf(endOtherSessions)"
       />
+      <ProfileNotices v-if="told" />
     </div>
   </div>
 </template>

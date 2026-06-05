@@ -27,14 +27,22 @@ func TestLoadStamps(t *testing.T) {
 	if due := stamps["due"]; math.Abs(due.w-70.8) > 0.5 || math.Abs(due.h-49.2) > 0.5 || len(due.png) == 0 {
 		t.Errorf("the due stamp is %v by %v", due.w, due.h)
 	}
-	if len(stamps) != 3 || stamps["overdue"].w <= stamps["due"].w || len(stamps["paid"].png) == 0 {
-		t.Errorf("the stamps are %v", stamps)
+	if len(stamps) != 6 || stamps["overdue"].w <= stamps["due"].w || len(stamps["paid"].png) == 0 {
+		t.Errorf("the stamps are %d", len(stamps))
+	}
+	// A quote's too, in the colours the screen gives them.
+	for _, state := range []string{"pending", "approved", "declined"} {
+		if len(stamps[state].png) == 0 || stamps[state].w <= stamps["due"].w {
+			t.Errorf("the %s stamp is %v by %v", state, stamps[state].w, stamps[state].h)
+		}
 	}
 	due, _ := stampFiles.ReadFile("stamps/due.png")
+	invoices := fstest.MapFS{"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: due}, "stamps/paid.png": {Data: due}}
 	for name, files := range map[string]fstest.MapFS{
 		"overdue stamp": {"stamps/due.png": {Data: due}},
 		"due stamp":     {"stamps/due.png": {Data: []byte("not a picture")}, "stamps/overdue.png": {Data: due}},
 		"paid stamp":    {"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: due}},
+		"pending stamp": invoices,
 	} {
 		if _, err := loadStamps(files); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("loadStamps = %v, want it to name the %s", err, name)

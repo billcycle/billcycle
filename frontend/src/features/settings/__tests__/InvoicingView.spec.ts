@@ -63,6 +63,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     setting("restart_each_year", true),
     setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
     setting("invoice_note", ""),
+    setting("quote_terms", ""),
     setting("paper_size", "letter", { choices: ["letter", "a4"] }),
     setting("attach_pdf", true),
     setting("pdf_name", "{number} {customer}.pdf"),
@@ -525,6 +526,24 @@ describe("Settings › Invoices & quotes", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ quote_deposit: 25 });
     expect(source(w, "Deposit on a new quote")).toBe("Changed by Sam Ortiz, Dec 8 · default none Reset");
+  });
+
+  it("shows BillCycle's terms on quotes until others are typed, and keeps BillCycle's when they are typed again", async () => {
+    const own = "Approving this quote accepts the work and the prices above. What approving starts is listed with it.";
+    const ours = "Work starts within ten business days.\n\nEquipment stays ours until it is paid for.";
+    const w = await open({ [SAVE]: () => saved({ quote_terms: ours }) });
+    expect(help(w, "Terms on quotes")).toBe("Shown above Approve, and agreed to with the customer's typed name.");
+    const box = row(w, "Terms on quotes").get<HTMLTextAreaElement>("textarea");
+    expect(box.element.value).toBe(own);
+    expect(source(w, "Terms on quotes")).toBe("Default: BillCycle's wording");
+    await box.setValue(ours);
+    expect(source(w, "Terms on quotes")).toBe("Not saved yet · was BillCycle's wording");
+    await box.setValue(`${own} `);
+    expect(source(w, "Terms on quotes")).toBe("Default: BillCycle's wording");
+    await box.setValue(ours);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_terms: ours });
+    expect(source(w, "Terms on quotes")).toBe("Changed by Sam Ortiz, Dec 8 · default BillCycle's wording Reset");
   });
 
   it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {

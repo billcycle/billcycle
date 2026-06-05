@@ -10,8 +10,10 @@ import { startWithAdmin, type Started } from "./start";
 // the next number; and deleted, which leaves its number unused. Then one sent: its link opened by the customer, which
 // staff see as Viewed; read in the portal; and changed and sent again. Then two approved by staff for their customer: one
 // whose deposit invoice is emailed at once and whose monthly part grows a subscription the customer has, and one whose
-// monthly part starts a subscription of its own. Quotes are numbered by a count of their own, from the first, so each
-// test has a server to itself, with its first Admin, on a port no other test running at once has.
+// monthly part starts a subscription of its own. Then one approved by its customer from its link, with their name typed,
+// whose signed copy reaches them and whose approval reaches staff, and one declined in the portal with a reason. Quotes
+// are numbered by a count of their own, from the first, so each test has a server to itself, with its first Admin, on a
+// port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -254,11 +256,11 @@ test("a quote is sent, its link opened, read in the portal, changed and sent aga
   await quotes.click();
   const waiting = theirs.locator(".card").filter({ has: theirs.getByRole("heading", { name: /^Waiting for you/ }) });
   await expect(waiting).toContainText(title);
-  await waiting.getByRole("link", { name: `Review ${number}` }).click();
+  await waiting.getByRole("link", { name: `Review and approve ${number}` }).click();
   await expect(theirs).toHaveURL(at(`/quotes/${number}`));
   await expect(theirs.getByRole("heading", { level: 1 })).toHaveText(`${number}Pending`);
   await expect(theirs.locator(".bc-figure-plain")).toHaveText("$6,800.00");
-  await expect(theirs.locator(".bc-row-line")).toContainText("Valid until");
+  await expect(theirs.locator(".bc-row-line").filter({ hasText: "Valid until" })).toBeVisible();
 
   // Changed and sent again, from Edit and resend, under the same number.
   await page.getByRole("button", { name: "Edit and resend" }).click();
@@ -438,5 +440,147 @@ test("a quote approved for its customer emails its deposit invoice and grows a s
   await expect(page).toHaveURL(new RegExp(`${literally(at("/admin/subscriptions/"))}\\d+$`));
   await expect(page.locator("main")).toContainText(`Made when ${contact} approved ${own} on`);
   await expect(page.locator("main")).toContainText("$79.00 a month");
+  await api.dispose();
+});
+
+test("a quote approved from its link emails the signed copy and tells staff; another is declined in the portal", async ({
+  page,
+  browser,
+}) => {
+  const api = await staff();
+  const customer = "Maple Street Yoga";
+  const contact = "Hannah Lee";
+  const email = `hannah-${test.info().project.name}@quotes.example`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name: customer, contact, email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today, days } = (await (await api.get("/api/v1/admin/quotes/choices")).json()) as {
+    today: string;
+    days: number;
+  };
+  const line = { kind: "item", product: "", details: "", quantity: 1000, taxable: false, discount_percent: 0 };
+  // quote makes a quote of one line billed once and one billed every month, asking for the signed copy, and sends it to
+  // the contact, without its PDF.
+  async function quote(title: string): Promise<string> {
+    const made = await api.post("/api/v1/admin/quotes", {
+      data: {
+        customer: slug,
+        send_to: [email],
+        title,
+        issued_on: today,
+        valid_until: addDays(today, days),
+        note: "",
+        prepared_by: 0,
+        lines: [
+          { ...line, description: "Website setup", unit_price: 60_000, discount_amount: 0 },
+          { ...line, description: "Website care", unit_price: 7_900, discount_amount: 0, monthly: true },
+        ],
+        one_time_as: "invoice",
+        monthly_as: "own",
+        signed_copy: true,
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { number } = (await made.json()) as { number: string };
+    const sent = await api.post(`/api/v1/admin/quotes/${number}/send`, {
+      data: { to: [email], subject: `Quote: ${title}`, message: "Here is our quote.", attach_pdf: false },
+    });
+    expect(sent.status()).toBe(200);
+    return number;
+  }
+  const titled = (subject: string) => inbox(email, server!.log).filter((m) => m.subject === subject);
+  const told = (subject: string) => inbox(ADMIN.email, server!.log).filter((m) => m.subject === subject);
+
+  // Approved from the emailed link, by whoever holds it, with their name typed and the terms ticked.
+  const approving = await quote("Website care and setup");
+  await expect
+    .poll(() => titled("Quote: Website care and setup").length, { message: `the quote to ${email}`, timeout: 15_000 })
+    .toBe(1);
+  const link = new RegExp(`${literally(server!.address)}/q/[A-Za-z0-9_-]+`).exec(
+    titled("Quote: Website care and setup")[0]!.text,
+  )?.[0];
+  expect(link, "a link in the quote's email").toBeTruthy();
+  const visitor = await browser.newContext({ locale: "en-US" });
+  const theirs = await visitor.newPage();
+  await theirs.goto(link!);
+  await theirs.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(theirs.getByRole("region", { name: "Terms" })).toBeVisible();
+  await theirs.getByRole("textbox", { name: "Your full name" }).fill(contact);
+  await theirs.getByLabel("I approve this quote and accept the terms").check();
+  await theirs.getByRole("button", { name: "Approve quote" }).click();
+  // The box then says so, in place of a toast.
+  await expect(theirs.getByText("Approved. Thank you.")).toBeVisible();
+  await expect(theirs.getByText(new RegExp(`${contact} approved it on .+ has been told\\.`))).toBeVisible();
+
+  // The signed copy reaches the contact, the quote's PDF attached, and staff are told who signed it.
+  await expect
+    .poll(() => titled("Quote approved: Website care and setup").length, {
+      message: `the signed copy to ${email}`,
+      timeout: 15_000,
+    })
+    .toBe(1);
+  const copy = titled("Quote approved: Website care and setup")[0]!;
+  expect(copy.text).toContain(`Quote ${approving}, for Website care and setup, was approved from the emailed link.`);
+  expect(copy.text).toContain(`Signed as: “${contact}”`);
+  expect(copy.attachments).toHaveLength(1);
+  expect(copy.attachments[0]).toMatch(/\.pdf$/);
+  await expect
+    .poll(() => told(`${customer} approved ${approving}`).length, { message: "staff told", timeout: 15_000 })
+    .toBe(1);
+  const notified = told(`${customer} approved ${approving}`)[0]!;
+  expect(notified.text).toContain(`${contact} approved it from the emailed link on`);
+  expect(notified.text).toContain(`signing it as “${contact}”`);
+
+  // Staff's page of it says how it was approved, and opens the signed copy.
+  await signIn(page);
+  await page.goto(at(`/admin/quotes/${approving}`));
+  await expect(page.locator(".alert-success")).toContainText(`Approved by ${contact} on`);
+  await expect(page.locator(".alert-success")).toContainText("from the emailed link");
+  const approval = page.locator('[data-test="approval"]');
+  await expect(approval).toContainText("Kept with the quote, and printed on the signed copy");
+  await expect(approval).toContainText(`“${contact}”`);
+  const signedCopy = page.getByRole("button", { name: "Signed copy" });
+  await expect(signedCopy).toHaveAttribute("href", `/api/v1/admin/quotes/${approving}/pdf`);
+  const pdf = await api.get(`/api/v1/admin/quotes/${approving}/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+
+  // Another, declined in the portal with a reason, signed in with a link emailed to the contact.
+  const declining = await quote("Yoga studio photos");
+  const signIns = () => titled("Sign-in link");
+  const portal = await request.newContext({ baseURL: server!.address });
+  expect((await portal.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await portal.dispose();
+  await expect.poll(() => signIns().length, { message: `a sign-in link to ${email}`, timeout: 15_000 }).toBe(1);
+  const signInLink = new RegExp(`${literally(server!.address)}/sign-in/link#[A-Za-z0-9_-]+`).exec(
+    signIns()[0]!.text,
+  )?.[0];
+  expect(signInLink, "a sign-in link").toBeTruthy();
+  await theirs.goto(signInLink!);
+  await expect(theirs).toHaveURL(at("/"));
+  await theirs.goto(at(`/quotes/${declining}`));
+  await theirs.getByRole("button", { name: "Decline", exact: true }).click();
+  const asked = theirs.getByRole("dialog", { name: `Decline ${declining}?` });
+  await asked.getByRole("textbox", { name: /Why are you declining it/ }).fill("The timing is wrong this year.");
+  await asked.getByRole("button", { name: "Decline quote" }).click();
+  await expect(toast(theirs, new RegExp(`${literally(declining)} is declined\\..* has been told\\.`))).toBeVisible();
+  // Declining goes back to Quotes, where it is among the earlier quotes; its page keeps the reason given.
+  await expect(theirs).toHaveURL(at("/quotes"));
+  await expect(theirs.getByText("No quotes waiting for you.")).toBeVisible();
+  await theirs.getByRole("link", { name: declining }).click();
+  await expect(theirs.getByRole("heading", { level: 1 })).toHaveText(`${declining}Declined`);
+  await expect(theirs.getByText("“The timing is wrong this year.”")).toBeVisible();
+
+  // Staff are told why, and no signed copy goes out for it.
+  await expect
+    .poll(() => told(`${customer} declined ${declining}`).length, { message: "staff told", timeout: 15_000 })
+    .toBe(1);
+  const notice = told(`${customer} declined ${declining}`)[0]!;
+  expect(notice.text).toContain(`${contact} declined it in the portal on`);
+  expect(notice.text).toContain("Their reason: “The timing is wrong this year.”");
+  expect(titled("Quote approved: Yoga studio photos")).toHaveLength(0);
+  await page.goto(at(`/admin/quotes/${declining}`));
+  await expect(page.locator('[data-test="decline"]')).toContainText("The timing is wrong this year.");
+  await visitor.close();
   await api.dispose();
 });

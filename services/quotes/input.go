@@ -56,6 +56,9 @@ type Input struct {
 	// added to, when it is added to one.
 	MonthlyAs    string
 	Subscription uint64
+	// SignedCopy emails the signed copy to where it was sent once the
+	// customer approves it online (models.Quote.SignedCopy).
+	SignedCopy bool
 }
 
 // maxTitle is the longest a title may be, in bytes, which is never more
@@ -105,7 +108,7 @@ func tidy(in Input) (draft, error) {
 	if q.Note, err = invoices.CheckNote(in.Note); err != nil {
 		return draft{}, err
 	}
-	q.PreparedByID = in.PreparedBy
+	q.PreparedByID, q.SignedCopy = in.PreparedBy, in.SignedCopy
 	if err := approving(q, in); err != nil {
 		return draft{}, err
 	}

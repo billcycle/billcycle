@@ -20,6 +20,8 @@ import "github.com/gin-gonic/gin"
 func RegisterRoutes(chosen *gin.RouterGroup, h *Handler) {
 	chosen.PATCH("/profile", h.patchProfile)
 	chosen.PUT("/profile/password", h.putPassword)
+	chosen.GET("/profile/notices", h.getNotices)
+	chosen.PUT("/profile/notices", h.putNotices)
 	chosen.GET("/profile/sessions", h.getSessions)
 	chosen.DELETE("/profile/sessions", h.deleteSessions)
 	chosen.DELETE("/profile/sessions/:id", h.deleteSession)

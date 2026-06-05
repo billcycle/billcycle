@@ -219,6 +219,10 @@ var actions = map[string]string{
 	quotes.ActionLinkRenewed: AreaQuotes,
 	// A yes its customer gave staff, recorded for them.
 	quotes.ActionApprovedFor: AreaQuotes,
+	// A yes or a no its customer gave themselves, from the emailed link or
+	// in the portal.
+	quotes.ActionApproved: AreaQuotes,
+	quotes.ActionDeclined: AreaQuotes,
 
 	creditnotes.ActionIssued:   AreaCreditNotes,
 	creditnotes.ActionSent:     AreaCreditNotes,

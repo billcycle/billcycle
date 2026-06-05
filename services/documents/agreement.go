@@ -80,3 +80,14 @@ func (s *Service) Agreement(lang string, t AgreementTerms) string {
 	}
 	return strings.Join(said, "\n\n")
 }
+
+// QuoteTerms are BillCycle's own terms on quotes, in lang (English when
+// there is no catalog for it): what a customer agrees to as they approve a
+// quote while Settings › Invoices & quotes has no words of the business's.
+func (s *Service) QuoteTerms(lang string) string {
+	w, ok := s.words[lang]
+	if !ok {
+		w = s.words[fallback]
+	}
+	return w.t("quote.terms")
+}

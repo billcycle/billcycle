@@ -118,6 +118,82 @@ func TestAProfileThatCannotBeSaved(t *testing.T) {
 	}
 }
 
+// The emails to staff are each on until somebody turns them off for
+// themselves, which the trail is not told of; turning them to what they
+// are already changes nothing.
+func TestNotices(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if got := NoticesOf(lee); got != (Notices{Quotes: true, Autopay: true}) {
+		t.Fatalf("a new account gets %+v, want both", got)
+	}
+	trail := actions(t, gdb)
+
+	tests := []struct {
+		name string
+		in   Notices
+	}{
+		{"the quotes' off", Notices{Autopay: true}},
+		{"both off", Notices{}},
+		{"autopay's back on", Notices{Autopay: true}},
+		{"both on", Notices{Quotes: true, Autopay: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c.advance(time.Minute)
+			got, err := s.SetNotices(t.Context(), &in.Principal, tt.in)
+			if err != nil || NoticesOf(got) != tt.in {
+				t.Fatalf("SetNotices = %+v, %v", got, err)
+			}
+			if a := reload(t, gdb, lee.ID); NoticesOf(&a) != tt.in || !a.UpdatedAt.Equal(c.now()) {
+				t.Fatalf("kept %+v at %s", NoticesOf(&a), a.UpdatedAt)
+			}
+		})
+	}
+	if again := actions(t, gdb); len(again) != len(trail) {
+		t.Fatalf("%d entries, want the %d there were", len(again), len(trail))
+	}
+
+	before := footprint(t, gdb, lee.ID)
+	c.advance(time.Minute)
+	if got, err := s.SetNotices(t.Context(), &in.Principal, Notices{Quotes: true, Autopay: true}); err != nil ||
+		got.Username != "lchen" {
+		t.Fatalf("SetNotices = %+v, %v", got, err)
+	}
+	unchanged(t, gdb, lee.ID, before)
+}
+
+func TestNoticesThatCannotBeSaved(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		{"reading the account", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{"saving them", "save the notices", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.SetNotices(t.Context(), &in.Principal, Notices{})
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("SetNotices = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
 // The longest address that can be delivered to, 254 bytes, is taken as it is.
 func TestTheLongestAddressThatCanBeDeliveredTo(t *testing.T) {
 	gdb, c := openDB(t), newClock()

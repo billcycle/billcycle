@@ -469,18 +469,25 @@ describe("Emails", () => {
     ]);
   });
 
-  it("names a quote's emails, and lists its reminders with it under Quotes", async () => {
+  it("names a quote's emails, and lists its reminders, signed copies and the notices of its answer with it under Quotes", async () => {
     serve(
       page([
+        email(11, { template: "quote_approved", subject: "Quote approved: Second office" }),
+        email(10, { template: "quote_decided", subject: "Harbor & Pine Dental approved QUO-2026-0090" }),
         email(9, { template: "quote_reminder", subject: "A reminder: quote QUO-2026-0090 is valid until Dec 30" }),
         email(8, { template: "quote", subject: "Quote QUO-2026-0090 from Fjord Works" }),
       ]),
     );
     const w = await open();
-    expect(rows(w).map((r) => r[2])).toEqual(["Quote reminder · Dec 2, 9:12 AM", "Quote · Dec 2, 9:12 AM"]);
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Quote approved · Dec 2, 9:12 AM",
+      "Quote answered, to staff · Dec 2, 9:12 AM",
+      "Quote reminder · Dec 2, 9:12 AM",
+      "Quote · Dec 2, 9:12 AM",
+    ]);
     await w.get('select[aria-label="Kind"]').setValue("quotes");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["quote", "quote_reminder"]);
+    expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved", "quote_decided"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {

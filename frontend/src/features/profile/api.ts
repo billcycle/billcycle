@@ -27,6 +27,22 @@ export interface Session {
   current: boolean;
 }
 
+// Notices are the emails to staff somebody gets, each on until they turn it off (noticesResponse): quotes, telling
+// them a customer approved or declined a quote, and autopay, telling them autopay stopped after its last try failed.
+export interface Notices {
+  quotes: boolean;
+  autopay: boolean;
+}
+
+export function getNotices(signal?: AbortSignal): Promise<Notices> {
+  return call<Notices>("GET", "/admin/profile/notices", undefined, signal);
+}
+
+// setNotices answers the notices as they then are.
+export function setNotices(n: Notices): Promise<Notices> {
+  return call<Notices>("PUT", "/admin/profile/notices", n);
+}
+
 export function updateProfile(name: string, email: string): Promise<Profile> {
   return call<Profile>("PATCH", "/admin/profile", { name, email });
 }

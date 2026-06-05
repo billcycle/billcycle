@@ -87,54 +87,75 @@ func (s *Service) Approve(ctx context.Context, by audit.Actor, number string, in
 		if err != nil {
 			return err
 		}
-		lines, _, err := partsOf(ctx, tx, q.ID)
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		decision := models.QuoteDecision{
+		d := models.QuoteDecision{
 			QuoteID: q.ID, Answer: models.QuoteApproved, Version: q.Version, ByName: a.By,
-			Through: models.QuoteThroughStaff, GivenAs: a.How, GivenOn: a.On, DecidedAt: now, RecordedBy: by.Name,
-			RecordedByID: by.ID,
-		}
-		if err := tx.WithContext(ctx).Create(&decision).Error; err != nil {
-			return fmt.Errorf("keep the quote's approval: %w", err)
+			Through: models.QuoteThroughStaff, GivenAs: a.How, GivenOn: a.On, DecidedAt: s.now(),
+			RecordedBy: by.Name, RecordedByID: by.ID,
 		}
 		ds := details(*q)
 		ds["by"], ds["how"], ds["on"], ds["version"] = a.By, a.How, a.On, q.Version
-		if err := s.billOnce(ctx, tx, by, *q, *c, lines, ds); err != nil {
-			return err
-		}
-		_, deposit := ds["deposit"]
-		_, invoiced := ds["invoiced"]
-		billed = deposit || invoiced
-		if err := s.billMonthly(ctx, tx, by, q, *c, lines, ds); err != nil {
-			return err
-		}
-		q.Status, q.UpdatedAt = models.QuoteApproved, now
-		if err := tx.WithContext(ctx).Model(q).Select("status", "subscription_id", "updated_at").
-			Updates(q).Error; err != nil {
-			return fmt.Errorf("approve the quote: %w", err)
-		}
-		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionApprovedFor, Details: ds, About: audit.Quote(q.ID, c.ID),
-		})
+		billed, err = s.approveIn(ctx, tx, by, q, *c, d, ActionApprovedFor, ds)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("quote approved for its customer", "quote", number, "by", by.Name)
-	// The invoice it made is sent now, as one a subscription runs now is,
-	// rather than at the scheduled sends' next look: the window that
-	// approved it said so. What cannot be sent is kept with why, as for any
-	// scheduled send, and the approval stands.
-	if billed {
-		if _, err := s.bills.SendDue(ctx); err != nil {
-			s.log.Error("could not send the invoice the approval made; the scheduled sends will", "quote", number,
-				"error", err)
-		}
-	}
+	s.approved(ctx, number, billed)
 	return s.Page(ctx, number)
+}
+
+// approveIn approves q, its row locked through tx, for its customer c, with
+// the decision d, which it keeps, and starts what the quote asks its
+// approval to start, as by: what it bills once, invoiced as it asks, and
+// what it bills every month, added to a subscription, which it then names.
+// The trail's entry, action, says so with ds, the quote's details, to which
+// it adds what was started. It says whether an invoice was made to be sent
+// now, which approved sends once the transaction is kept.
+func (s *Service) approveIn(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, c models.Customer,
+	d models.QuoteDecision, action string, ds map[string]any,
+) (bool, error) {
+	lines, _, err := partsOf(ctx, tx, q.ID)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.WithContext(ctx).Create(&d).Error; err != nil {
+		return false, fmt.Errorf("keep the quote's approval: %w", err)
+	}
+	if err := s.billOnce(ctx, tx, by, *q, c, lines, ds); err != nil {
+		return false, err
+	}
+	_, deposit := ds["deposit"]
+	_, invoiced := ds["invoiced"]
+	if err := s.billMonthly(ctx, tx, by, q, c, lines, ds); err != nil {
+		return false, err
+	}
+	q.Status, q.UpdatedAt = models.QuoteApproved, d.DecidedAt
+	if err := tx.WithContext(ctx).Model(q).Select("status", "subscription_id", "updated_at").
+		Updates(q).Error; err != nil {
+		return false, fmt.Errorf("approve the quote: %w", err)
+	}
+	if err := audit.Record(ctx, tx, d.DecidedAt, audit.Event{
+		Actor: by, Action: action, Details: ds, About: audit.Quote(q.ID, c.ID),
+	}); err != nil {
+		return false, err
+	}
+	return deposit || invoiced, nil
+}
+
+// approved follows the approval of the quote numbered number, once it is
+// kept: the invoice it made (billed) is sent now, as one a subscription runs
+// now is, rather than at the scheduled sends' next look, as what approved it
+// said. What cannot be sent is kept with why, as for any scheduled send, and
+// the approval stands.
+func (s *Service) approved(ctx context.Context, number string, billed bool) {
+	s.log.Info("quote approved", "quote", number)
+	if !billed {
+		return
+	}
+	if _, err := s.bills.SendDue(ctx); err != nil {
+		s.log.Error("could not send the invoice the approval made; the scheduled sends will", "quote", number,
+			"error", err)
+	}
 }
 
 // tidyApproval checks in and returns it as it is kept, its words trimmed, or

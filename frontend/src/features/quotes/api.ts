@@ -133,6 +133,7 @@ export interface QuoteForm {
   deposit_percent: number;
   monthly_as: MonthlyAs;
   subscription: number;
+  signed_copy: boolean;
 }
 
 // Worked is what a quote's lines come to (workedResponse): each line's amount, in order, a monthly one's for one month;
@@ -166,18 +167,26 @@ export interface Joins {
 // Given is how a customer gave staff their yes to a quote: by phone, by email, in person or on paper.
 export type Given = "phone" | "email" | "in_person" | "paper";
 
-// Decision is a customer's answer to a quote (decisionResponse): "approved"; the version they answered; who answered,
-// and how it came, "staff" for a yes given to staff, with how it was given and the day; when it was recorded, and by
-// whom.
+// Decision is a customer's answer to a quote (decisionResponse): "approved" or "declined"; the version they answered;
+// who answered, and how it came, "link" or "portal" for an answer given online, "staff" for a yes given to staff, with
+// how it was given and the day; when it was recorded, and by whom, for a yes given to staff. One given online has the
+// name an approval was signed with (typed_name), the reason a decline gave, and where it came from: the address, and
+// the browser, system and kind of device its browser said, each "" when it is not known.
 export interface Decision {
-  answer: string;
+  answer: "approved" | "declined";
   version: number;
   by: string;
-  through: string;
+  through: "link" | "portal" | "staff";
   given_as: Given | "";
   given_on: string;
   decided_at: string;
   recorded_by: string;
+  typed_name: string;
+  reason: string;
+  ip_address: string;
+  browser: string;
+  system: string;
+  device: "computer" | "phone" | "tablet" | "";
 }
 
 // StartedInvoice is an invoice a quote's approval made, as it stands now (startedInvoiceResponse): its ID, and its
@@ -260,6 +269,8 @@ export interface Quote {
   deposit: number;
   monthly_as: MonthlyAs;
   subscription: Joins | null;
+  // Whether its customer is emailed the signed copy once they approve it online.
+  signed_copy: boolean;
   // Once it is approved, its customer's answer, and what the approval started beside the subscription; each null
   // until then, and on any response but its page's.
   decision: Decision | null;

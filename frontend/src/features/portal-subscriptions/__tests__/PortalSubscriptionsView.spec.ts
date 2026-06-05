@@ -29,7 +29,13 @@ const Page = { template: "<p>page</p>" };
 
 // open shows Subscriptions for Dana, with subs, the server answering as answers say, from a business called business.
 async function open(subs: PortalSubscription[], answers: Answers = {}, business = "Fjord Works"): Promise<VueWrapper> {
-  useBusinessStore().facts = { name: business, email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: business,
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   usePortalSessionStore().me = dana;
   answer(fetchMock, {
     "GET /portal/subscriptions": { subscriptions: subs, today },

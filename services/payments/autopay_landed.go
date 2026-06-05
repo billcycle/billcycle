@@ -380,7 +380,8 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 // was declined: what became of the invoice, whether its subscription,
 // sub, was paused, and whom of the customer's was emailed, contact. It is in
 // English, as staff have no language of their own yet, and opens the invoice
-// in admin. One who is turned off, or has no address, is left out.
+// in admin. One who is turned off, has no address, or turned the email off
+// in their profile, is left out.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice, c models.Customer,
 	last models.PaymentTry, sub, contact string,
 ) error {
@@ -388,8 +389,8 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice
 		return nil
 	}
 	var staff []models.Staff
-	if err := tx.WithContext(ctx).Where("role IN ? AND disabled = ? AND email <> ?",
-		[]string{models.RoleAdmin, models.RoleBilling}, false, "").Order("id").Find(&staff).Error; err != nil {
+	if err := tx.WithContext(ctx).Where("role IN ? AND disabled = ? AND email <> ? AND autopay_notices_off = ?",
+		[]string{models.RoleAdmin, models.RoleBilling}, false, "", false).Order("id").Find(&staff).Error; err != nil {
 		return fmt.Errorf("find the staff to tell: %w", err)
 	}
 	tried, err := s.triedDays(ctx, tx, inv.ID)

@@ -473,7 +473,7 @@ func TestWhenTheDatabaseFailsOnAnApproval(t *testing.T) {
 		{"approving it", grows, testsupport.Fault{Op: testsupport.Update, Table: "quotes"}, "approve the quote"},
 		{"recording it", grows, testsupport.Fault{Op: testsupport.Create, Table: "activity"}, "record"},
 		{"reading the approval back", grows, testsupport.Fault{Op: testsupport.Query, Table: "quote_decisions"},
-			"read the quote's approval"},
+			"read the quote's answer"},
 		{"reading what it started", grows, testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 2},
 			"read the invoices the quote started"},
 		{"reading the invites since", grows, testsupport.Fault{Op: testsupport.Query, Table: "activity", After: 1},

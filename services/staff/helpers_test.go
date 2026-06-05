@@ -200,6 +200,7 @@ func footprint(t *testing.T, gdb *gorm.DB, id uint64) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s %q <%s> %s off=%v updated %s signed in %s\n", a.Username, a.Name, a.Email, a.Role, a.Disabled,
 		stamp(&a.UpdatedAt), stamp(a.LastSignInAt))
+	fmt.Fprintf(&b, "notices off: quotes %v, autopay %v\n", a.QuoteNoticesOff, a.AutopayNoticesOff)
 	fmt.Fprintf(&b, "password %q changed %s\n", a.PasswordHash, stamp(a.PasswordChangedAt))
 	fmt.Fprintf(&b, "temporary %q by %q set %s expires %s used %s\n", a.TemporaryHash, a.TemporarySetBy,
 		stamp(a.TemporarySetAt), stamp(a.TemporaryExpiresAt), stamp(a.TemporaryUsedAt))

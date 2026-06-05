@@ -14,6 +14,8 @@
 package sheet
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/models"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -97,4 +99,128 @@ func NewQuote(o *qsvc.One, today, sentOn string) Quote {
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		DepositPercent: q.DepositPercent, Deposit: q.Deposit, SentOn: sentOn, SentAs: NewSentAs(q.SentAs),
 	}
+}
+
+// TheirQuote is a quote as its customer reads it, by its link and in the
+// portal: the sheet, and what the page needs to answer it or says once it is
+// answered.
+//
+// Version is the version it was last sent as, which an answer names, so
+// that one given on a page that showed an older one is refused. OneTimeAs
+// and MonthlyAs are what approving it does with what it bills once
+// ("deposit", "invoice" or "later") and every month ("add" or "own"), and
+// Subscription the subscription what it bills every month is added to, or,
+// once it is approved, was added to or started; null while it starts one of
+// its own. While it waits, Terms are the words approving it agrees to now,
+// and Signer the name the box to sign it starts with, "" for none. BilledIn
+// is the currency the customer is billed in now: while it is not the quote's,
+// the quote cannot be approved until it is sent again.
+//
+// Once it is answered, Decision is the answer, null for a quote approved
+// before answers were kept; and once it is approved, Started the invoices
+// its approval made, the first first.
+type TheirQuote struct {
+	Quote
+	Version      int                `json:"version"`
+	OneTimeAs    string             `json:"one_time_as"`
+	MonthlyAs    string             `json:"monthly_as"`
+	Subscription *TheirSubscription `json:"subscription"`
+	Terms        string             `json:"terms"`
+	Signer       string             `json:"signer"`
+	BilledIn     string             `json:"billed_in"`
+	Decision     *TheirDecision     `json:"decision"`
+	Started      []TheirInvoice     `json:"started"`
+}
+
+// TheirSubscription is the subscription a quote's monthly lines join, as its
+// customer reads of it: what it is called, where it stands, what it bills a
+// month before tax, the day it starts, whether the quote's approval made it,
+// and the card or bank account autopay pays it with, null while each of its
+// invoices is emailed to pay.
+type TheirSubscription struct {
+	Name     string         `json:"name"`
+	Status   string         `json:"status"`
+	Monthly  int64          `json:"monthly"`
+	StartsOn string         `json:"starts_on"`
+	Made     bool           `json:"made"`
+	Method   *ChargedMethod `json:"method"`
+}
+
+// ChargedMethod is a saved card or bank account autopay charges, as it is
+// shown: the way it pays (card or bank_account), the card's brand or the
+// account's bank, and the last four digits.
+type ChargedMethod struct {
+	Method string `json:"method"`
+	Brand  string `json:"brand"`
+	Bank   string `json:"bank"`
+	Last4  string `json:"last4"`
+}
+
+// TheirDecision is the customer's answer to a quote, as they read it back:
+// "approved" or "declined"; who answered, and the name they typed to sign a
+// yes given online; how it came ("link", "portal", or "staff" for a yes
+// given to staff, with how they gave it and the day); when it was kept; and
+// why they declined it, "" when they did not say. Where it came from, by
+// address and device, is the business's alone.
+type TheirDecision struct {
+	Answer    string    `json:"answer"`
+	By        string    `json:"by"`
+	TypedName string    `json:"typed_name"`
+	Through   string    `json:"through"`
+	GivenAs   string    `json:"given_as"`
+	GivenOn   string    `json:"given_on"`
+	DecidedAt time.Time `json:"decided_at"`
+	Reason    string    `json:"reason"`
+}
+
+// TheirInvoice is an invoice a quote's approval made, as its customer reads
+// of it: the part of the quote it bills ("deposit" or "one_time"), its
+// number once it is sent, "" before, its total, and where it goes: the first
+// address, and how many others.
+type TheirInvoice struct {
+	Part   string `json:"part"`
+	Number string `json:"number"`
+	Total  int64  `json:"total"`
+	To     string `json:"to"`
+	Others int    `json:"others"`
+}
+
+// NewTheirQuote is the quote s as its customer reads it, standing as it
+// does on today, sent last on sentOn.
+func NewTheirQuote(s *qsvc.Shown, today, sentOn string) TheirQuote {
+	q := s.Quote
+	out := TheirQuote{
+		Quote: NewQuote(&s.One, today, sentOn), Version: q.Version, OneTimeAs: q.OneTimeAs, MonthlyAs: q.MonthlyAs,
+		Terms: s.Terms, Signer: s.Signer, BilledIn: s.BilledIn, Started: []TheirInvoice{},
+	}
+	if j := s.Joins; j != nil {
+		sub := j.Subscription
+		out.Subscription = &TheirSubscription{
+			Name: sub.Name, Status: sub.Status, Monthly: sub.Monthly, StartsOn: sub.StartsOn,
+			Made: sub.QuoteID != nil && *sub.QuoteID == q.ID,
+		}
+		if ch := j.Charges; ch != nil && ch.Status == models.AutopayOn && ch.Method != nil {
+			m := ch.Method
+			out.Subscription.Method = &ChargedMethod{Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4}
+		}
+	}
+	if d := s.Decision; d != nil {
+		out.Decision = &TheirDecision{
+			Answer: d.Answer, By: d.ByName, TypedName: d.TypedName, Through: d.Through, GivenAs: d.GivenAs,
+			GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, Reason: d.Reason,
+		}
+	}
+	for _, inv := range s.Invoices {
+		number, to := "", ""
+		if inv.Number != nil {
+			number = *inv.Number
+		}
+		if len(inv.SendTo) > 0 {
+			to = inv.SendTo[0]
+		}
+		out.Started = append(out.Started, TheirInvoice{
+			Part: inv.QuotePart, Number: number, Total: inv.Total, To: to, Others: max(len(inv.SendTo)-1, 0),
+		})
+	}
+	return out
 }

@@ -12,13 +12,15 @@ import { ref } from "vue";
 
 import { call } from "@/api/http";
 
-// Business is what the server says of the business (api/v1/business, businessResponse). Each part but the version is
-// "" until setup has asked for it.
+// Business is what the server says of the business (api/v1/business, businessResponse). Each part but the version and
+// the site is "" until setup has asked for it. site is the address customers sign in at, as they type it
+// ("billing.fjord.example"), which a quote waiting on them says they can answer it at.
 export interface Business {
   name: string;
   email: string;
   phone: string;
   version: string;
+  site: string;
 }
 
 export const useBusinessStore = defineStore("business", () => {

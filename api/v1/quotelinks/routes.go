@@ -20,5 +20,7 @@ import "github.com/gin-gonic/gin"
 func RegisterRoutes(site *gin.RouterGroup, h *Handler) {
 	site.GET("/quote-links/:token", h.getQuoteLink)
 	site.GET("/quote-links/:token/pdf", h.getQuoteLinkPDF)
+	site.POST("/quote-links/:token/approve", h.postApprove)
+	site.POST("/quote-links/:token/decline", h.postDecline)
 	site.POST("/quote-links/:token/renewals", h.postRenewal)
 }

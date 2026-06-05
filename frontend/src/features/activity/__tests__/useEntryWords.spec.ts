@@ -1298,6 +1298,36 @@ describe("an entry in words", () => {
       "$0.00 once",
     ],
     [
+      "a quote its customer approved, by the name they typed to sign it",
+      entry(1, "quotes.approved", {
+        customer: harbor,
+        details: { number: "QUO-2026-0091", total: 913_895, monthly: 0, currency: "USD", typed: "Hannah Lee" },
+      }),
+      "approved quote QUO-2026-0091",
+      "typed name: Hannah Lee",
+    ],
+    [
+      "a quote its customer approved, with no name kept",
+      entry(1, "quotes.approved", { customer: harbor, details: { number: "QUO-2026-0091" } }),
+      "approved quote QUO-2026-0091",
+      "",
+    ],
+    [
+      "a quote its customer declined, saying why",
+      entry(1, "quotes.declined", {
+        customer: harbor,
+        details: { number: "QUO-2026-0087", reason: "Going with our current vendor." },
+      }),
+      "declined quote QUO-2026-0087",
+      "Why: Going with our current vendor.",
+    ],
+    [
+      "a quote its customer declined without saying why",
+      entry(1, "quotes.declined", { customer: harbor, details: { number: "QUO-2026-0087", reason: "" } }),
+      "declined quote QUO-2026-0087",
+      "",
+    ],
+    [
       "a quote that records no sums it can write in money",
       entry(1, "quotes.draft_made", {
         customer: harbor,

@@ -9,6 +9,7 @@ import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { useBusinessStore } from "@/stores/business";
 import { longDay } from "@/utils/dates";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
@@ -17,9 +18,11 @@ import { longDay } from "@/utils/dates";
 // under a heading when there are both; the totals of what is billed once, with a line for each tax on what it is charged
 // on, and under them what is billed every month, before tax, and the deposit approving it invoices, set as an invoice's
 // balance due is, as it is what is asked for first; the quote's note, under the totals as the PDF prints it;
-// whom to ask, after the day a quote that ran out was valid until, with where to ask for a new one, as the drawing's
-// expired quote and the PDF have it, or who approved one and on what day, as the drawing's approved quote has it; and
-// at the foot, the business, the number and the page.
+// whom to ask, after the day a quote that ran out was valid until, or one was declined, with where to ask for a new
+// one, as the drawing's expired and declined quotes and the PDF have it, or who approved one and on what day, as the
+// drawing's approved quote has it; and at the foot, the business, the number and the page. One waiting on its
+// customer, and one being written, which the preview shows as it will be sent, says how to answer it, by the link in
+// the email or in their account at the address customers sign in at, and what approving it sets going first.
 //
 // What a line billed every month comes to is for a month ("$150.00/mo"), as its rate is. Its tax is worked out on each
 // invoice its subscription makes, so the quote leaves it out of the totals; the rate column, which shows when Settings ›
@@ -97,20 +100,37 @@ const stamp = computed(() =>
 );
 
 const seller = computed(() => props.business.name);
+const site = computed(() => useBusinessStore().facts?.site ?? "");
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
-// A quote that ran out: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+// A quote waiting: "Approve or decline online with the link in your email, or in your account at billing.fjord.example.
+// Approving starts the work and sends the deposit invoice."
+const approving = computed(() => {
+  const x = q.value;
+  if (x.status !== "pending" && x.status !== "draft") {
+    return "";
+  }
+  const how = site.value ? t("quotes.sheet.approvingHow", { site: site.value }) : t("quotes.sheet.approvingLink");
+  if (x.one_time_as === "deposit" && x.deposit > 0) {
+    return `${how} ${t("quotes.sheet.startsDeposit")}`;
+  }
+  return `${how} ${x.one_time_as === "invoice" && x.total > 0 ? t("quotes.sheet.startsInvoice") : t("quotes.sheet.starts")}`;
+});
+// A quote that ran out, or was declined: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
+const asked = (day: string): string => {
+  const email = props.business.email;
+  return email
+    ? t("quotes.sheet.expiredAsk", { day: longDay(day), email })
+    : t("quotes.sheet.expiredOn", { day: longDay(day) });
+};
+const declined = computed(() => {
+  const d = q.value.decision;
+  return q.value.status === "declined" && d ? asked(d.given_on) : "";
+});
 const approved = computed(() => {
   const d = q.value.decision;
   return q.value.status === "approved" && d ? t("quotes.sheet.approvedBy", { by: d.by, day: longDay(d.given_on) }) : "";
 });
-const ranOut = computed(() => {
-  if (q.value.status !== "expired") {
-    return "";
-  }
-  const day = longDay(q.value.valid_until);
-  const email = props.business.email;
-  return email ? t("quotes.sheet.expiredAsk", { day, email }) : t("quotes.sheet.expiredOn", { day });
-});
+const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.valid_until) : ""));
 </script>
 
 <template>
@@ -196,9 +216,15 @@ const ranOut = computed(() => {
       </template>
     </dl>
     <p v-if="q.note" class="bc-sheet-message">{{ q.note }}</p>
-    <div v-if="questions || ranOut || approved" class="bc-sheet-notes">
+    <div v-if="questions || approving || ranOut || declined || approved" class="bc-sheet-notes">
+      <div v-if="approving">
+        <b>{{ t("quotes.sheet.approving") }}</b>{{ approving }}
+      </div>
       <div v-if="ranOut">
         <b>{{ t("quotes.sheet.expired") }}</b>{{ ranOut }}
+      </div>
+      <div v-if="declined">
+        <b>{{ t("quotes.sheet.declined") }}</b>{{ declined }}
       </div>
       <div v-if="approved">
         <b>{{ t("quotes.sheet.approved") }}</b>{{ approved }}

@@ -434,6 +434,12 @@ describe("a quote approved for its customer", () => {
         given_on: "2026-12-07",
         decided_at: new Date(2026, 11, 8, 15, 4).toISOString(),
         recorded_by: "Sam Ortiz",
+        typed_name: "",
+        reason: "",
+        ip_address: "",
+        browser: "",
+        system: "",
+        device: "",
       },
       started: {
         made: false,
@@ -534,6 +540,7 @@ describe("a quote approved for its customer", () => {
       "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
     );
     expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(summary().find('[data-test="signed-copy"]').exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
     expect(headings()).toEqual(["The approval", "What it started"]);
     expect(wrapper!.get('[data-test="approval"] .bc-sub').text()).toBe("Kept with the quote");
@@ -695,6 +702,137 @@ describe("a quote approved for its customer", () => {
     expect(wrapper!.find(".alert-success").exists()).toBe(false);
     expect(headings()).toEqual(["Where it stands"]);
     expect(wrapper!.get(".bc-sheet-notes").text()).not.toContain("Approved");
+  });
+
+  it("says a yes given online came from the emailed link, signed with a typed name, from where, as drawn", async () => {
+    const online = decided().decision!;
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        decision: {
+          ...online,
+          by: "Hannah Lee",
+          through: "link",
+          given_as: "",
+          given_on: "2026-12-03",
+          decided_at: new Date(2026, 11, 3, 10, 4).toISOString(),
+          recorded_by: "",
+          typed_name: "Hannah Lee",
+          ip_address: "203.0.113.48",
+          browser: "Safari",
+          system: "iphone",
+          device: "phone",
+        },
+      }),
+    });
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Approved by Hannah Lee on December 3, 2026, from the emailed link. It started what is listed on the right.",
+    );
+    expect(approval()).toEqual([
+      "Approved by: Hannah Lee",
+      "Typed name: “Hannah Lee”",
+      "When: Dec 3, 2026, 10:04 AM",
+      "From: The emailed link",
+      "IP address: 203.0.113.48",
+      "Device: Safari on an iPhone",
+      "Agreed to: Fjord Works's terms, as shown with the quote",
+    ]);
+    expect(wrapper!.get('[data-test="approval"] .font-monospace').text()).toBe("203.0.113.48");
+    expect(wrapper!.get('[data-test="approval"] .bc-sub').text()).toBe(
+      "Kept with the quote, and printed on the signed copy",
+    );
+    // Its PDF is the signed copy, which the summary opens, as drawn.
+    const copy = summary().get('[data-test="signed-copy"]');
+    expect(copy.text()).toBe("Signed copy");
+    expect(copy.attributes("href")).toBe("/api/v1/admin/quotes/QUO-2026-0090/pdf");
+    expect(copy.find(".bi-file-earmark-pdf").exists()).toBe(true);
+    expect(summary().get("p").classes()).toContain("mb-3");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // One given in the portal says so; an address and a device that were not known are left out.
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        decision: { ...online, through: "portal", recorded_by: "", typed_name: "Dana Whitfield" },
+      }),
+    });
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Approved by Dana Whitfield on December 7, 2026, in the portal. It started what is listed on the right.",
+    );
+    expect(approval()).toEqual([
+      "Approved by: Dana Whitfield",
+      "Typed name: “Dana Whitfield”",
+      "When: Dec 8, 2026, 3:04 PM",
+      "From: The portal",
+      "Agreed to: Fjord Works's terms, as shown with the quote",
+    ]);
+  });
+});
+
+describe("a quote declined", () => {
+  // Hilltop Animal Hospital's office network refresh, as the drawing's: declined in the portal by Dr. Ian Murray on
+  // November 19, saying why.
+  const refused = (more: Partial<NonNullable<Quote["decision"]>> = {}): Quote =>
+    sentQuote({
+      status: "declined",
+      monthly_total: 0,
+      decision: {
+        answer: "declined",
+        version: 1,
+        by: "Dr. Ian Murray",
+        through: "portal",
+        given_as: "",
+        given_on: "2026-11-19",
+        decided_at: new Date(2026, 10, 19, 15, 12).toISOString(),
+        recorded_by: "",
+        typed_name: "",
+        reason: "Going with our current vendor for the firewall this year.",
+        ip_address: "198.51.100.40",
+        browser: "Chrome",
+        system: "windows",
+        device: "computer",
+        ...more,
+      },
+      started: null,
+    });
+  const declineRows = () =>
+    wrapper!
+      .get('[data-test="decline"]')
+      .findAll("dt")
+      .map((dt) => `${dt.text()}: ${(dt.element.nextElementSibling as HTMLElement).textContent}`);
+
+  it("says who declined it, when and why, as drawn, with The decline in place of where it stands", async () => {
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: refused() });
+    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0090Declined");
+    expect(actions()).toEqual(["PDF", "More"]);
+    const alert = wrapper!.get(".alert-secondary");
+    expect(alert.text()).toBe(
+      "Declined by Dr. Ian Murray on November 19, 2026: “Going with our current vendor for the firewall this year.”",
+    );
+    expect(alert.get("b").text()).toBe("Declined by Dr. Ian Murray");
+    expect(alert.find(".bi-info-circle").exists()).toBe(true);
+    expect(wrapper!.find(".alert-success").exists()).toBe(false);
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual(["The decline"]);
+    expect(declineRows()).toEqual([
+      "Declined by: Dr. Ian Murray",
+      "When: Nov 19, 2026, 3:12 PM",
+      "From: The portal",
+      "Their reason: “Going with our current vendor for the firewall this year.”",
+    ]);
+    expect(summaryButtons()).toEqual(["Copy into a new quote"]);
+    expect(summary().get(".d-grid a").attributes("href")).toBe("/quotes/new?from=QUO-2026-0090");
+    expect(summary().get("p").classes()).toContain("mb-3");
+  });
+
+  it("leaves out a reason they did not give, and Copy for a role that does not write quotes", async () => {
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: refused({ reason: "", through: "link" }) }, viewer);
+    expect(wrapper!.get(".alert-secondary").text()).toBe("Declined by Dr. Ian Murray on November 19, 2026.");
+    expect(declineRows()).toEqual([
+      "Declined by: Dr. Ian Murray",
+      "When: Nov 19, 2026, 3:12 PM",
+      "From: The emailed link",
+    ]);
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(summary().get("p").classes()).toContain("mb-0");
   });
 });
 

@@ -17,7 +17,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
@@ -290,12 +289,7 @@ func TestCreditNoteAppliedIsStampedMuted(t *testing.T) {
 
 // A credit note whose stamp cannot be drawn fails, naming it.
 func TestCreditNoteThatCannotBeDrawn(t *testing.T) {
-	due, _ := stampFiles.ReadFile("stamps/due.png")
-	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
-	paid, _ := stampFiles.ReadFile("stamps/paid.png")
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
-		"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: overdue}, "stamps/paid.png": {Data: paid[:64]},
-	})
+	s, err := newService(fontFiles, wordFiles, cutStamp(t, "paid"))
 	if err != nil {
 		t.Fatal(err)
 	}

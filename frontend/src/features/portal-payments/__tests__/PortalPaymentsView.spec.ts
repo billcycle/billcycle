@@ -81,7 +81,13 @@ const harbor: Paying = {
 // open shows Payments for Dana, the server answering as answers say and the page read as paying is, from a business
 // called business.
 async function open(paying: Paying = harbor, answers: Answers = {}, business = "Fjord Works"): Promise<VueWrapper> {
-  useBusinessStore().facts = { name: business, email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: business,
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   usePortalSessionStore().me = dana;
   answer(fetchMock, { "GET /portal/payments": paying, ...answers });
   const router = createRouter({

@@ -51,7 +51,13 @@ const harbor: ToPay = {
 const Page = { template: "<p>page</p>" };
 let router: Router;
 async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}, at = "/pay"): Promise<VueWrapper> {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({
     history: createMemoryHistory(),

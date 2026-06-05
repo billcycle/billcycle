@@ -529,6 +529,12 @@ export const en = {
     nextDue: "The next is due {day}.",
     overdueSince: "Overdue since {day}.",
     allPaid: "All paid up: thank you.",
+    // The quotes waiting for the customer, each with Review, heard with its number: "QUO-2026-0090 · $9,138.95 once,
+    // then $390.00 a month · valid until Dec 30".
+    waiting: "Waiting for you",
+    waitingLine: "{number} · {once} once, then {monthly} a month · valid until {date}",
+    waitingLineOnce: "{number} · {once} once · valid until {date}",
+    review: "Review",
     toPay: "To pay",
     allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",
@@ -596,8 +602,8 @@ export const en = {
   },
   portalQuotes: {
     title: "Quotes",
-    // Under the head: "The quotes Fjord Works sends you."
-    sub: "The quotes {business} sends you.",
+    // Under the head: "Approve or decline the quotes Fjord Works sends you."
+    sub: "Approve or decline the quotes {business} sends you.",
     waiting: "Waiting for you",
     noneWaiting: "No quotes waiting for you.",
     // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
@@ -606,9 +612,11 @@ export const en = {
     monthly: "Then every month",
     // The deposit approving it invoices: "Deposit on approval, 25%".
     deposit: "Deposit on approval, {percent}%",
-    // Opens the quote, heard with its number ("Review QUO-2026-0090"), as is the link that saves its PDF.
-    review: "Review",
+    // Opens the quote, heard with its number ("Review and approve QUO-2026-0090"), as is the link that saves its PDF.
+    review: "Review and approve",
     pdf: "PDF",
+    // Under the quotes waiting: "Dana Whitlock can approve quotes for Harbor & Pine Dental."
+    canApprove: "{name} can approve quotes for {customer}.",
     earlier: "Earlier quotes",
     earlierSub: "Kept here with their PDFs, whatever was decided.",
     quote: "Quote",
@@ -1374,6 +1382,86 @@ export const en = {
       "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
     ask: "Ask for a new quote",
     askSubject: "A new quote in place of {number}",
+  },
+  // Answering a quote, on its link and in the portal: approving it, signed with the name typed and the terms agreed to,
+  // or declining it, saying why if they like; what approving it starts, and once approved what it started; and the
+  // quote once it is answered.
+  quoteAnswer: {
+    approve: "Approve",
+    decline: "Decline",
+    // The deposit approving it invoices, in the box: "Deposit on approval, 25%".
+    depositOnApproval: "Deposit on approval, {percent}%",
+    // Approving: "Approving QUO-2026-0090" over the link's box, "Approve QUO-2026-0090" over the portal's window.
+    approving: "Approving {number}",
+    approveTitle: "Approve {number}",
+    onceTotal: "One-time total",
+    everyMonth: "Then every month",
+    depositNow: "Deposit now, {percent}%",
+    starts: "What approving starts",
+    started: "What it started",
+    terms: "Terms",
+    sign: "Type your full name to sign",
+    signName: "Your full name",
+    signHelp: "Your name, the time and your IP address are kept with the quote.",
+    agree: "I approve this quote and accept the terms",
+    approveQuote: "Approve quote",
+    cancel: "Cancel",
+    // What approving starts, a line for each part: "A deposit invoice for $2,284.74, 25% of the one-time total, due on
+    // receipt." "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month.
+    // Autopay pays it with Visa ••4242." "The rest, $6,854.21, invoiced when the work is done." Once approved, an
+    // invoice is on its way: "… is on its way to office@harborpine.example and 2 others."
+    startsDeposit: "A deposit invoice for {amount}, {percent}% of the one-time total, due on receipt.",
+    startedDeposit: "A deposit invoice for {amount}, {percent}% of the one-time total, is on its way to {to}.",
+    startsAll: "An invoice for the one-time total, {amount}, sent at once.",
+    startedAll: "An invoice for the one-time total, {amount}, is on its way to {to}.",
+    adds: "{monthly} a month added to your {name} subscription, making it {amount} a month.",
+    autopay: "Autopay pays it with {method}.",
+    startsOwn: "{monthly} a month as a new subscription, from {date}.",
+    startedOwn: "{monthly} a month as your new {name} subscription, from {date}.",
+    rest: "The rest, {amount}, invoiced when the work is done.",
+    later: "The one-time total, {amount}, invoiced when the work is done.",
+    toOthers: "{to} and {n} others | {to} and {n} other | {to} and {n} others",
+    // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
+    otherCurrency:
+      "This quote is in {quote}, and you are billed in {billed} now. Ask {business} to send it again in {billed}.",
+    // Declining, in its window: "Decline QUO-2026-0090?"
+    declineTitle: "Decline {number}?",
+    declineTold: "{business} is told, and the quote stays here, marked declined.",
+    why: "Why are you declining it?",
+    optional: "(optional)",
+    whyPlaceholder: "The price, the timing, or something else",
+    whyHelp: "It helps {business} send a better quote.",
+    declineQuote: "Decline quote",
+    // A quote approved, on its link: "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Fjord Works has been
+    // told." One approved for them, by staff, says how it was given instead: "… approved it on December 6, 2026, by
+    // phone."
+    approvedThanks: "Approved. Thank you.",
+    approvedBy: "{by} approved it on {date} at {time}. {business} has been told.",
+    approvedGiven: "{by} approved it on {date}, {how}.",
+    downloadApproved: "Download the approved quote",
+    // A quote declined: "Dr. Ian Murray declined it on November 19, 2026, and Fjord Works was told."
+    declinedTitle: "This quote was declined",
+    declinedBy: "{by} declined it on {date}, and {business} was told.",
+    reasonGiven: "The reason given",
+    reason: "“{reason}”",
+    changedMind: "Changed your mind, or need something different? Ask for a new quote.",
+    changedMindCall: "Changed your mind, or need something different? Ask for a new quote, or call {phone}.",
+    // A quote answered, in the portal's box: "Approved", "by Dana Whitlock", "December 6, 2026 at 10:14 AM, signed “Dana
+    // Whitlock”"; one approved for them by staff: "December 6, 2026, by phone".
+    approved: "Approved",
+    declined: "Declined",
+    by: "by {by}",
+    signedAt: "{date} at {time}, signed “{name}”",
+    answeredAt: "{date} at {time}",
+    givenOn: "{date}, {how}",
+    given: { phone: "by phone", email: "by email", in_person: "in person", paper: "on paper" },
+    deposit: "Deposit, {percent}%",
+    seeInvoices: "See invoices",
+    // After the answer: "Approved. Fjord Works has been told, and the deposit invoice is on its way."
+    approvedToast: "Approved. {business} has been told.",
+    approvedToastDeposit: "Approved. {business} has been told, and the deposit invoice is on its way.",
+    approvedToastInvoice: "Approved. {business} has been told, and the invoice is on its way.",
+    declinedToast: "{number} is declined. {business} has been told.",
   },
   portalAccount: {
     title: "Company details",
@@ -2246,6 +2334,9 @@ export const en = {
         link_renewed: "{who} asked for a fresh link to quote {number}",
         // A yes they gave staff, by phone, by email, in person or on paper, recorded with Approve for them.
         approved_for: "{who} approved quote {number} for them",
+        // A yes or a no they gave themselves, from the emailed link or in the portal.
+        approved: "{who} approved quote {number}",
+        declined: "{who} declined quote {number}",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
@@ -2658,6 +2749,9 @@ export const en = {
     monthlyAddAutopay: "From its first run after approval. Charged to {method} by autopay, as now.",
     monthlyAddEmailed: "From its first run after approval. Emailed to pay, as now.",
     monthlyOwn: "Start a subscription of its own",
+    // The switch for the signed copy, named after the contact who approves, as the deposit's help is.
+    signedCopy: "Email {who} a signed copy when they approve",
+    signedCopyThem: "Email them a signed copy when they approve",
     // The Deposit card: the switch, the percent, and what it comes to: "$2,025.00 of $4,050.00".
     depositTitle: "Deposit",
     depositAsk: "Ask for a deposit",
@@ -2666,6 +2760,15 @@ export const en = {
     depositOf: "{amount} of {total}",
     depositOfTotal: "of the one-time total",
     depositAbout: "Invoiced the moment they approve, due on receipt.",
+    // The Approving card: how a customer approves, until the last day the quote can be, and where the terms they agree
+    // to are worded.
+    answeringTitle: "Approving",
+    answeringHow:
+      "They approve with their name typed and the terms ticked, from the email link or the portal, until {date}.",
+    answeringHowAlways: "They approve with their name typed and the terms ticked, from the email link or the portal.",
+    answeringTerms:
+      "The wording of the terms is in {link}. Staff can also record an approval given by phone or on paper.",
+    answeringTermsLink: "Settings › Invoices & quotes",
     note: "Note to the customer",
     optional: "(optional)",
     notePlaceholder: "Printed under the lines",
@@ -2705,6 +2808,15 @@ export const en = {
       expired: "Expired",
       expiredAsk: "On {day}. Ask at {email} for a new quote.",
       expiredOn: "On {day}.",
+      // A quote declined says the same of the day it was declined.
+      declined: "Declined",
+      // A quote waiting: how to answer it, and what approving it sets going first.
+      approving: "Approving",
+      approvingHow: "Approve or decline online with the link in your email, or in your account at {site}.",
+      approvingLink: "Approve or decline online with the link in your email.",
+      startsDeposit: "Approving starts the work and sends the deposit invoice.",
+      startsInvoice: "Approving starts the work and sends the invoice.",
+      starts: "Approving starts the work.",
       // A quote approved: "Hannah Lee approved it on December 3, 2026. Thank you."
       approved: "Approved",
       approvedBy: "{by} approved it on {day}. Thank you.",
@@ -2753,17 +2865,42 @@ export const en = {
       // started what is listed on the right."
       approvedAlert: "{approvedBy} on {date}, {how}, recorded by {staff}.",
       approvedBy: "Approved by {by}",
+      // Over a quote approved online: "Approved by Hannah Lee on December 3, 2026, from the emailed link."
+      approvedOnline: "{approvedBy} on {date}, {from}.",
+      from: { link: "from the emailed link", portal: "in the portal" },
       startedRight: "It started what is listed on the right.",
+      // Over a quote declined: "Declined by Dr. Ian Murray on November 19, 2026: “Going with our current vendor for the
+      // firewall this year.”", without the reason when they gave none.
+      declinedAlert: "{declinedBy} on {date}.",
+      declinedAlertWhy: "{declinedBy} on {date}: “{reason}”",
+      declinedBy: "Declined by {by}",
       // How the yes was given, as a sentence says it.
       given: { phone: "by phone", email: "by email", in_person: "in person", paper: "on paper" },
       // The approval: what is kept of a yes given to staff. "Recorded by: Sam Ortiz, Dec 15, 2026, 3:04 PM".
       approval: "The approval",
       approvalSub: "Kept with the quote",
+      // Under The approval of one given online, whose PDF is the signed copy; and the summary's button to it.
+      approvalSubSigned: "Kept with the quote, and printed on the signed copy",
+      signedCopy: "Signed copy",
       approvalBy: "Approved by",
       approvalWhen: "When",
       approvalHow: "How",
       approvalRecorded: "Recorded by",
       recordedLine: "{who}, {when}",
+      // What is kept of an approval given online: "Typed name: “Hannah Lee”", "From: The emailed link", "Device: Safari
+      // on an iPhone", "Agreed to: Fjord Works's terms, as shown with the quote".
+      approvalTyped: "Typed name",
+      approvalFrom: "From",
+      approvalAddress: "IP address",
+      approvalDevice: "Device",
+      approvalAgreed: "Agreed to",
+      agreedTerms: "{business}'s terms, as shown with the quote",
+      through: { link: "The emailed link", portal: "The portal" },
+      quoted: "“{words}”",
+      // The decline, in place of Where it stands: who declined it, when, from where, and their reason, if they gave one.
+      decline: "The decline",
+      declineBy: "Declined by",
+      declineReason: "Their reason",
       // What it started: the subscription the approval made or added to, the invoices it made, and the invites sent
       // since. "Subscription: Website care", "$79.00 a month from January 1, 2027"; "$390.00 a month added to it".
       started: "What it started",
@@ -4866,6 +5003,9 @@ export const en = {
     signedIn: "Signed in {when} · {ip}",
     signOut: "Sign out",
     signOutOthers: "Sign out everywhere else",
+    emails: "Emails to you",
+    quoteNotices: "A quote is approved or declined",
+    autopayNotices: "Autopay fails",
   },
 
   // ---- settings
@@ -5087,6 +5227,11 @@ export const en = {
     documentsSay: "What documents say",
     note: "Note on invoices",
     noteHelp: "At the foot of every invoice. A subscription can add its own.",
+    // What a customer agrees to as they approve a quote: while the setting is empty, BillCycle's own words, termsWords.
+    quoteTerms: "Terms on quotes",
+    quoteTermsHelp: "Shown above Approve, and agreed to with the customer's typed name.",
+    ownTerms: "BillCycle's wording",
+    termsWords: "Approving this quote accepts the work and the prices above. What approving starts is listed with it.",
     none: "none",
     pdf: "PDF",
     paper: "Paper",
@@ -5703,6 +5848,8 @@ export const en = {
       card_expiring: "Card expiring",
       quote: "Quote",
       quote_reminder: "Quote reminder",
+      quote_approved: "Quote approved",
+      quote_decided: "Quote answered, to staff",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
@@ -5774,6 +5921,8 @@ export const en = {
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
       card_expiring: "An email saying a saved card is about to expire could not be delivered.",
+      quote_approved: "A signed copy of an approved quote could not be delivered.",
+      quote_decided: "An email telling staff of a quote's answer could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
@@ -6166,6 +6315,10 @@ export const en = {
         // A yes the customer gave staff, recorded with Approve for them: "approved quote QUO-2026-0090 for Harbor &
         // Pine Dental".
         approved_for: "approved quote {number} for {customer}",
+        // A yes or a no the customer gave themselves, from the emailed link or in the portal: "approved quote
+        // QUO-2026-0091".
+        approved: "approved quote {number}",
+        declined: "declined quote {number}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.
@@ -6308,6 +6461,8 @@ export const en = {
       // Under a quote approved for its customer, who said yes, how and when: "Approved by Dana Whitlock by email on
       // Dec 6".
       approvedBy: "Approved by {by} {how} on {day}",
+      // Under a quote its customer approved themselves, the name they typed to sign it: "typed name: Hannah Lee".
+      typedName: "typed name: {name}",
       given: {
         phone: "by phone",
         email: "by email",
@@ -6432,6 +6587,7 @@ export const en = {
       quote_digits: "quote number’s digits",
       quote_days: "days a quote is good for",
       quote_deposit: "deposit on a new quote",
+      quote_terms: "terms on quotes",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

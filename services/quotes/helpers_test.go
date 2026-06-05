@@ -102,8 +102,22 @@ type world struct {
 	keys  *secrets.Secrets
 	subs  *subscriptions.Service
 	bills *invoices.Service
+	// drawing is what the quotes are drawn by.
+	drawing *drawing
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
+}
+
+// drawing draws quotes as the documents do, keeping each it was asked to
+// draw, so that a test can tell what a PDF was drawn from.
+type drawing struct {
+	*documents.Service
+	asked []documents.Quote
+}
+
+func (d *drawing) Quote(q documents.Quote, opt documents.Options) (*documents.File, error) {
+	d.asked = append(d.asked, q)
+	return d.Service.Quote(q, opt)
 }
 
 func newWorld(t *testing.T) *world {
@@ -135,10 +149,12 @@ func newWorld(t *testing.T) *world {
 	}, invoices.Options{Now: clock}, testsupport.Logger())
 	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock, Mailer: outbox},
 		testsupport.Logger())
+	w.drawing = &drawing{Service: docs}
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
-		Lines: w.bills, Counters: counts, Documents: docs, Links: w.links, Outbox: outbox, Words: renderer,
+		Lines: w.bills, Counters: counts, Documents: w.drawing, Links: w.links, Outbox: outbox, Words: renderer,
 		Subscriptions: w.subs, Invoices: w.bills,
-	}, quotes.Options{Now: clock}, testsupport.Logger())
+	}, quotes.Options{Now: clock, AdminPage: site + "/admin", Site: "billing.fjordworks.example"},
+		testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},
 		{Username: "lee", Name: "Lee Park", Role: models.RoleStaff},

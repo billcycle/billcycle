@@ -105,14 +105,28 @@ var samples = map[string]map[string]any{
 	TemplateQuote: {
 		"customer": "Juniper Ridge Veterinary", "first": "Elena", "number": "QUO-2026-0092",
 		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "deposit": "50%, $4,200.00",
-		"valid": "Dec 31, 2026", "valid_long": "December 31, 2026", "link": "https://billing.fjord.example/q/2k-Rk8m",
+		"approving": "deposit", "valid": "Dec 31, 2026", "valid_long": "December 31, 2026",
+		"link":    "https://billing.fjord.example/q/2k-Rk8m",
 		"subject": "Quote: New website and booking",
 		"message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
 	},
 	TemplateQuoteReminder: {
 		"customer": "Cedar & Stone Architects", "first": "", "number": "QUO-2026-0089", "title": "",
 		"amount": "$3,640.00", "monthly": "", "deposit": "", "valid": "Dec 24, 2026", "valid_long": "December 24, 2026",
-		"valid_short": "Dec 24", "link": "https://billing.fjord.example/q/2j-Lk4d",
+		"valid_short": "Dec 24", "approving": "", "link": "https://billing.fjord.example/q/2j-Lk4d",
+	},
+	TemplateQuoteApproved: {
+		"customer": "Maple Street Yoga", "first": "Hannah", "number": "QUO-2026-0091",
+		"title": "Website care and setup", "amount": "$600.00", "monthly": "$79.00", "deposit": "",
+		"approving": "invoice", "valid": "Dec 31, 2026", "valid_long": "December 31, 2026",
+		"by": "Hannah Lee", "through": "link", "when": "December 3, 2026 at 10:04 AM", "typed": "Hannah Lee",
+	},
+	TemplateQuoteDecided: {
+		"customer": "Maple Street Yoga", "number": "QUO-2026-0091", "title": "Website care and setup",
+		"approved": true, "by": "Hannah Lee", "through": "link", "when": "Thursday, December 3 at 10:04 AM",
+		"typed": "Hannah Lee", "reason": "", "amount": "$1,850.00", "monthly": "$120.00", "deposit": "$925.00",
+		"invoiced": "", "subscription": "Website care", "subscription_made": true,
+		"link": "https://billing.fjord.example/admin/quotes/QUO-2026-0091",
 	},
 	TemplateSubscriptionAmount: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
@@ -1569,6 +1583,164 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 			strings.Contains(part, "Open the subscription") {
 			t.Fatalf("nothing open, no reason and no page: %q", part)
 		}
+	}
+}
+
+// A quote's emails say it can be answered from the link, and what approving
+// it sends first, as the drawing's quote email does.
+func TestTheQuoteEmailsSayHowToAnswer(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	tests := []struct {
+		approving, says string
+	}{
+		{"deposit", " Approving sends the deposit invoice. Questions?"},
+		{"invoice", " Approving sends the invoice. Questions?"},
+		{"", " Questions?"},
+	}
+	for _, template := range []string{TemplateQuote, TemplateQuoteReminder} {
+		for _, tt := range tests {
+			t.Run(template+" "+tt.approving, func(t *testing.T) {
+				params := maps.Clone(samples[template])
+				params["approving"] = tt.approving
+				got, err := r.Render("en", template, params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "You can approve or decline it from the link, with no account needed." + tt.says
+				for _, part := range []string{got.Text, got.HTML} {
+					if !strings.Contains(part, want) {
+						t.Errorf("%q is not in %q", want, part)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The signed copy's email: the quote approved, where, by whom, signed as
+// what and when, and what comes next, with the PDF attached; a quote with
+// no title is named by its number, and one approved in the portal says so.
+func TestTheQuoteApprovedEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateQuoteApproved, samples[TemplateQuoteApproved])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Quote approved: Website care and setup" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	for _, want := range []string{
+		"Quote approved. Thank you.\n\nHi Hannah,\n\nQuote QUO-2026-0091, for Website care and setup, was approved " +
+			"from the emailed link. The signed copy is attached: the quote as approved, with what approving it " +
+			"started and the terms agreed to.\n\n$600.00\none-time, then $79.00 a month\n\nQuote: QUO-2026-0091\n" +
+			"Approved by: Hannah Lee\nSigned as: “Hannah Lee”\nWhen: December 3, 2026 at 10:04 AM\n\n" +
+			"The invoice comes in an email of its own. Questions? Reply to this email.",
+		"Sent because Maple Street Yoga approved a quote from Fjord Works, at billing.fjord.example.",
+	} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the text does not say %q:\n%s", want, got.Text)
+		}
+	}
+	for _, want := range []string{"Quote approved. Thank you.", "Signed as", "“Hannah Lee”",
+		"The invoice comes in an email of its own. Questions?"} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the HTML does not say %q", want)
+		}
+	}
+
+	params := maps.Clone(samples[TemplateQuoteApproved])
+	params["title"], params["through"], params["approving"], params["deposit"] = "", "portal", "deposit", "50%, $300.00"
+	got, err = r.Render("en", TemplateQuoteApproved, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Quote QUO-2026-0091 approved" {
+		t.Errorf("subject %q", got.Subject)
+	}
+	for _, want := range []string{"Quote QUO-2026-0091 was approved in the portal.", "Deposit on approval: 50%, $300.00",
+		"The deposit invoice comes in an email of its own. Questions?"} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the text does not say %q:\n%s", want, got.Text)
+		}
+	}
+	params["approving"] = ""
+	if got, err = r.Render("en", TemplateQuoteApproved, params); err != nil || !strings.Contains(got.Text,
+		"\n\nQuestions? Reply to this email.") {
+		t.Errorf("with nothing invoiced: %v\n%s", err, got.Text)
+	}
+}
+
+// The email that tells staff a customer answered a quote online: who, where
+// and when, what it comes to and what approving it started, or why it was
+// declined, with the quote's page in admin.
+func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	page := "https://billing.fjord.example/admin/quotes/QUO-2026-0091"
+	got, err := r.Render("en", TemplateQuoteDecided, samples[TemplateQuoteDecided])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Maple Street Yoga approved QUO-2026-0091" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "Open the quote:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{
+			"Hannah Lee approved it from the emailed link on Thursday, December 3 at 10:04 AM, signing it as " +
+				"“Hannah Lee”.",
+			"QUO-2026-0091, Website care and setup", "$1,850.00", "$120.00", "$925.00, on its way to them",
+			"Website care, made for it", "the quote", "page shows what approving it started.",
+			"staff are told when a customer approves or declines a quote."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+		if strings.Contains(part, "Their reason") || strings.Contains(part, "Invoice for all of it") {
+			t.Fatalf("an approval with a deposit says neither a reason nor a whole invoice: %q", part)
+		}
+	}
+
+	tests := []struct {
+		name   string
+		change map[string]any
+		want   []string
+		not    []string
+	}{
+		{"declined in the portal, saying why", map[string]any{
+			"approved": false, "through": "portal", "typed": "", "reason": "We went with another studio.",
+			"deposit": "", "subscription": "", "title": "",
+		}, []string{
+			"Maple Street Yoga declined QUO-2026-0091", "Hannah Lee declined it in the portal on Thursday, " +
+				"December 3 at 10:04 AM.", "“We went with another studio.”", "Copy into a new quote",
+		}, []string{"signing it as", "on its way", "Subscription", "QUO-2026-0091, "}},
+		{"approved, invoiced in full, joining a subscription", map[string]any{
+			"deposit": "", "invoiced": "$1,850.00", "subscription_made": false, "amount": "",
+		}, []string{"$1,850.00, on its way to them", "Website care, its monthly lines added"},
+			[]string{"Deposit invoice", "One-time"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := maps.Clone(samples[TemplateQuoteDecided])
+			maps.Copy(params, tt.change)
+			got, err := r.Render("en", TemplateQuoteDecided, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, part := range []string{got.Subject + "\n" + got.Text, got.Subject + "\n" + got.HTML} {
+				for _, want := range tt.want {
+					if !strings.Contains(part, want) {
+						t.Errorf("%q is not in %q", want, part)
+					}
+				}
+				for _, not := range tt.not {
+					if strings.Contains(part, not) {
+						t.Errorf("%q is in %q", not, part)
+					}
+				}
+			}
+		})
 	}
 }
 

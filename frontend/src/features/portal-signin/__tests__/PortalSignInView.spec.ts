@@ -22,7 +22,13 @@ afterEach(() => {
 });
 
 const Blank = { template: "<p>page</p>" };
-const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
+const business = {
+  name: "Fjord Works",
+  email: "billing@fjord.example",
+  phone: "(802) 555-0142",
+  version: "1.0.0",
+  site: "billing.fjord.example",
+};
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.
 async function open(path = "/sign-in", state: Record<string, string | boolean> = {}) {

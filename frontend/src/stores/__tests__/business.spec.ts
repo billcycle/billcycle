@@ -16,6 +16,7 @@ const larkspur: Business = {
   email: "accounts@larkspur.example",
   phone: "(802) 555-0188",
   version: "1.0.0",
+  site: "billing.fjord.example",
 };
 
 describe("the business's facts", () => {

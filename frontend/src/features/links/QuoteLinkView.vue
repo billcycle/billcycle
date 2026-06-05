@@ -9,15 +9,35 @@ import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getQuoteLink, quoteLinkPDF, renewQuoteLink, type OpenedQuote, type Stopped } from "@/features/links/api";
+import {
+  approveQuoteLink,
+  declineQuoteLink,
+  getQuoteLink,
+  quoteLinkPDF,
+  renewQuoteLink,
+  type OpenedQuote,
+  type Stopped,
+} from "@/features/links/api";
+import QuoteApproveForm from "@/features/portal-quotes/components/QuoteApproveForm.vue";
+import QuoteDeclineModal from "@/features/portal-quotes/components/QuoteDeclineModal.vue";
+import QuoteStarts from "@/features/portal-quotes/components/QuoteStarts.vue";
+import { useApproving } from "@/features/portal-quotes/composables/useApproving";
+import { useQuoteStarts } from "@/features/portal-quotes/composables/useQuoteStarts";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
-import { calendarDay, fromToday, localDay, longDay } from "@/utils/dates";
+import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/dates";
 
 // What Review quote in a quote's email opens, at /q/{token}, without signing in, as the drawing's: under the bar, the
-// quote as it was last sent, and beside it what it comes to once and then every month, the last day it can be
-// approved, Download PDF, whom to ask, and that the link opens this quote alone, with the way to sign in to the
-// account. On a phone the box comes first. Approving and declining join as they are built.
+// quote as it was last sent, and beside it what it comes to once and then every month, the deposit approving it sends,
+// the last day it can be approved, Approve, Decline and Download PDF, whom to ask, and that the link opens this quote
+// alone, with the way to sign in to the account. On a phone the box comes first.
+//
+// Approve turns the box into the drawing's Approving: what it comes to, What approving starts, the terms, the name
+// typed to sign it and the box ticked, and Approve quote, which approves it for whoever holds the link. The box then
+// says it is approved, by whom and when, What it started, and Download the approved quote. Decline opens the portal's
+// window, asking why; the box then says it was declined, by whom and when, the reason given, and Ask for a new quote.
+// A quote in another currency than the customer is billed in now says so in place of Approve. A quote answered,
+// changed or run out since the page was opened is read again, and the box says why the answer was refused.
 //
 // A quote that ran out says so in its box: when it was valid until, that it can no longer be approved, and Ask for a
 // new quote, an email to the business's address with the quote's number in its subject.
@@ -30,6 +50,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = useQuoteWords();
+const { starts } = useQuoteStarts();
 
 const token = computed(() => String(route.params.token ?? ""));
 const opened = ref<OpenedQuote | null>(null);
@@ -105,6 +126,86 @@ const ask = computed(() => {
   return `mailto:${o.sent_as.business.email}?subject=${subject}`;
 });
 
+const business = computed(() => opened.value?.sent_as.business.name ?? "");
+const deposit = computed(() => !!opened.value && opened.value.deposit > 0);
+// A quote in another currency than the customer is billed in now cannot be approved until it is sent again.
+const otherCurrency = computed(() => {
+  const o = opened.value;
+  return o && o.billed_in && o.billed_in !== o.currency
+    ? t("quoteAnswer.otherCurrency", { quote: o.currency, billed: o.billed_in, business: business.value })
+    : "";
+});
+
+// mode is the box's: "" for the quote, "approving" for the drawing's Approving. notice is why an answer was refused
+// once the quote has been read again.
+const mode = ref<"" | "approving">("");
+const notice = ref("");
+const declining = ref(false);
+async function reload(): Promise<void> {
+  try {
+    opened.value = await getQuoteLink(token.value);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+const approving = useApproving(
+  () => opened.value,
+  (a) => approveQuoteLink(token.value, a),
+  (q) => {
+    opened.value = q;
+    mode.value = "";
+  },
+  async (said) => {
+    notice.value = said;
+    mode.value = "";
+    await reload();
+  },
+);
+function approve(): void {
+  notice.value = "";
+  approving.start();
+  mode.value = "approving";
+}
+function decline(): void {
+  notice.value = "";
+  declining.value = true;
+}
+const sendDecline = (reason: string): Promise<OpenedQuote> =>
+  declineQuoteLink(token.value, { version: opened.value?.version ?? 0, reason });
+
+// Who answered and when, as the box says it: "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Fjord Works
+// has been told."; a yes given to staff, how it was given: "… approved it on December 6, 2026, by phone."
+const answered = computed(() => {
+  const d = opened.value?.decision;
+  if (!d) {
+    return "";
+  }
+  if (d.answer === "declined") {
+    return t("quoteAnswer.declinedBy", {
+      by: d.by,
+      date: longDay(localDay(d.decided_at)),
+      business: business.value,
+    });
+  }
+  if (d.through === "staff") {
+    return t("quoteAnswer.approvedGiven", {
+      by: d.by,
+      date: longDay(d.given_on),
+      how: d.given_as ? t(`quoteAnswer.given.${d.given_as}`) : "",
+    });
+  }
+  return t("quoteAnswer.approvedBy", {
+    by: d.by,
+    date: longDay(localDay(d.decided_at)),
+    time: timeOfDay(d.decided_at),
+    business: business.value,
+  });
+});
+const changedMind = computed(() => {
+  const phone = opened.value?.sent_as.business.phone ?? "";
+  return phone ? t("quoteAnswer.changedMindCall", { phone }) : t("quoteAnswer.changedMind");
+});
+
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
@@ -147,15 +248,115 @@ const renewing = useAction(async () => {
                     </a>
                   </div>
                 </template>
+                <template v-else-if="opened.status === 'approved'">
+                  <div class="text-center py-2">
+                    <span class="bc-stamp" :data-status="words.stamp(opened.status)" style="font-size: 1.5rem">{{
+                      words.status(opened.status)
+                    }}</span>
+                    <h2 class="h5 mt-3">{{ t("quoteAnswer.approvedThanks") }}</h2>
+                    <p v-if="answered" class="small text-body-secondary mb-0">{{ answered }}</p>
+                  </div>
+                  <template v-if="starts(opened).length > 0">
+                    <hr />
+                    <div class="bc-label mb-2">{{ t("quoteAnswer.started") }}</div>
+                    <QuoteStarts :items="starts(opened)" />
+                  </template>
+                  <div class="d-grid gap-2 mt-3">
+                    <a
+                      :href="quoteLinkPDF(token)"
+                      class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                    >
+                      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("quoteAnswer.downloadApproved") }}
+                    </a>
+                  </div>
+                  <hr />
+                  <p class="small text-body-secondary mb-0">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.quote.safe") }}
+                    <I18nT keypath="links.account" scope="global">
+                      <template #signIn>
+                        <RouterLink :to="{ name: 'portal-signin' }">{{ t("links.accountSignIn") }}</RouterLink>
+                      </template>
+                    </I18nT>
+                  </p>
+                </template>
+                <template v-else-if="opened.status === 'declined'">
+                  <div class="text-center py-2">
+                    <span class="bc-stamp" :data-status="words.stamp(opened.status)" style="font-size: 1.5rem">{{
+                      words.status(opened.status)
+                    }}</span>
+                    <h2 class="h5 mt-3">{{ t("quoteAnswer.declinedTitle") }}</h2>
+                    <p v-if="answered" class="small text-body-secondary mb-0">{{ answered }}</p>
+                  </div>
+                  <hr />
+                  <template v-if="opened.decision?.reason">
+                    <div class="small" data-test="reason">
+                      <div class="bc-label mb-1">{{ t("quoteAnswer.reasonGiven") }}</div>
+                      <span>{{ t("quoteAnswer.reason", { reason: opened.decision.reason }) }}</span>
+                    </div>
+                    <hr />
+                  </template>
+                  <p class="small text-body-secondary">{{ changedMind }}</p>
+                  <div class="d-grid gap-2">
+                    <a v-if="ask" :href="ask" class="btn btn-outline-secondary">{{ t("links.quote.ask") }}</a>
+                    <a
+                      :href="quoteLinkPDF(token)"
+                      class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                    >
+                      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
+                    </a>
+                  </div>
+                </template>
+                <form
+                  v-else-if="mode === 'approving'"
+                  novalidate
+                  data-test="approving"
+                  @submit.prevent="approving.submit()"
+                >
+                  <div class="bc-label mb-2">{{ t("quoteAnswer.approving", { number: opened.number }) }}</div>
+                  <div v-if="approving.problem.value" class="alert alert-danger small" role="alert">
+                    {{ approving.problem.value }}
+                  </div>
+                  <QuoteApproveForm
+                    v-model:name="approving.name.value"
+                    v-model:agreed="approving.agreed.value"
+                    :quote="opened"
+                    :refused="approving.refused.value"
+                    :said="approving.said.value"
+                  />
+                  <div class="d-grid gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary" :disabled="approving.busy.value">
+                      {{ t("quoteAnswer.approveQuote") }}
+                    </button>
+                    <button type="button" class="btn btn-link" @click="mode = ''">{{ t("quoteAnswer.cancel") }}</button>
+                  </div>
+                </form>
                 <template v-else>
+                  <div v-if="notice" class="alert alert-warning small" role="alert">{{ notice }}</div>
                   <div class="bc-label">{{ t("links.quote.onceTotal") }}</div>
                   <div class="bc-figure">{{ amount(opened.total) }}</div>
                   <p class="small text-body-secondary mt-1 mb-3">{{ monthlyLine }}</p>
+                  <div v-if="deposit" class="bc-row-line">
+                    <span class="text-body-secondary">{{
+                      t("quoteAnswer.depositOnApproval", { percent: opened.deposit_percent })
+                    }}</span>
+                    <span class="text-end"
+                      ><span class="bc-money">{{ amount(opened.deposit) }}</span></span
+                    >
+                  </div>
                   <div class="bc-row-line">
                     <span class="text-body-secondary">{{ t("links.quote.validUntil") }}</span>
                     <span class="text-end">{{ validOn }}</span>
                   </div>
+                  <p v-if="otherCurrency" class="small text-danger mt-3 mb-0" data-test="other-currency">
+                    {{ otherCurrency }}
+                  </p>
                   <div class="d-grid gap-2 mt-3">
+                    <button v-if="!otherCurrency" type="button" class="btn btn-primary" @click="approve">
+                      {{ t("quoteAnswer.approve") }}
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" @click="decline">
+                      {{ t("quoteAnswer.decline") }}
+                    </button>
                     <a
                       :href="quoteLinkPDF(token)"
                       class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -222,5 +423,15 @@ const renewing = useAction(async () => {
         <div class="alert alert-danger mb-0" role="alert">{{ loadError }}</div>
       </div>
     </div>
+
+    <QuoteDeclineModal
+      v-if="opened"
+      v-model:open="declining"
+      :number="opened.number"
+      :business="business"
+      :send="sendDecline"
+      @done="(q) => (opened = q)"
+      @stale="reload"
+    />
   </BarePage>
 </template>

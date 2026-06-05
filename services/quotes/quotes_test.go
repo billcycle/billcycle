@@ -262,8 +262,10 @@ func TestChangingADraft(t *testing.T) {
 			again.Quote.UpdatedAt, said(o), now)
 	}
 
-	// Each of these is a change, though the totals are as they were.
+	// Each of these is a change, though the totals are as they were: asking
+	// for the signed copy too.
 	for _, edit := range []func(*quotes.Input){
+		func(in *quotes.Input) { in.SignedCopy = true },
 		func(in *quotes.Input) { in.Lines[2].Product = "hosting" },
 		func(in *quotes.Input) { in.Lines[2].Product = "backups" },
 		func(in *quotes.Input) { in.Lines[2].Description = "Hosting, managed" },
@@ -297,8 +299,11 @@ func TestChangingADraft(t *testing.T) {
 		t.Errorf("%d lines and %d taxes kept, want the 4 and the 1 it has now", lines, taxes)
 	}
 	trail := w.trail(t)
-	if len(trail) != 6 || trail[5] != "quotes.draft_changed QUO-2026-0001" {
-		t.Errorf("trail = %v, want the draft made and changed five times", trail)
+	if len(trail) != 7 || trail[6] != "quotes.draft_changed QUO-2026-0001" {
+		t.Errorf("trail = %v, want the draft made and changed six times", trail)
+	}
+	if !changed.Quote.SignedCopy {
+		t.Error("the signed copy asked for is not kept")
 	}
 	var last models.Activity
 	if err := w.db.Order("id DESC").Take(&last).Error; err != nil {

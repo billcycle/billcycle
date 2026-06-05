@@ -14,7 +14,7 @@
 // Package quotes is a signed-in customer's own quotes in the portal: those
 // waiting for them, and the earlier ones, as Quotes lists them, with how
 // many are waiting, which the side nav counts; and one as its page shows it,
-// with its PDF.
+// with its PDF, approved with the name typed to sign it, or declined.
 //
 // A quote is the customer's only once it was sent to them; any other number
 // is not found, whoever's it is, so that a customer learns nothing of any
@@ -22,6 +22,8 @@
 package quotes
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
@@ -83,8 +85,29 @@ type waitingResponse struct {
 	Count int64 `json:"count"`
 }
 
-// quoteResponse is a quote as its page shows it, on today.
+// quoteResponse is a quote as its page shows it, with what the page needs
+// to answer it or says once it is answered, on today.
 type quoteResponse struct {
-	sheet.Quote
+	sheet.TheirQuote
 	Today string `json:"today"`
+}
+
+// answerRequest is the customer's answer to the quote, as the page gives
+// it: the version of the quote it showed; for an approval, the name typed to
+// sign it, whether the box was ticked that says they approve it and accept
+// the terms, and the terms it showed, word for word; for a decline, why, if
+// they say. A refusal names the field to fix in its details by these names.
+type answerRequest struct {
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	Agreed  bool   `json:"agreed"`
+	Terms   string `json:"terms"`
+	Reason  string `json:"reason"`
+}
+
+func (r answerRequest) answer(c *gin.Context) qsvc.Answer {
+	return qsvc.Answer{
+		Version: r.Version, Name: r.Name, Agreed: r.Agreed, Terms: r.Terms, Reason: r.Reason,
+		Client: qsvc.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()},
+	}
 }

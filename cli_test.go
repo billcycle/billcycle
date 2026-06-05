@@ -131,7 +131,7 @@ func TestTheAdminsCommandRefusesWhatItCannotUse(t *testing.T) {
 		// names the columns this one lacks.
 		{"a staff table of another program's", func(t *testing.T) {
 			prepared(t, madeBy("CREATE TABLE staff (id INTEGER PRIMARY KEY, login VARCHAR(64))"))
-		}, "column(s): staff.created_at"},
+		}, "staff.created_at"},
 		// An Admin another program wrote, with times that are not times.
 		{"Admins it cannot read", func(t *testing.T) {
 			prepared(t, migratedThen("INSERT INTO staff (username, name, email, role, password_hash, temporary_hash, "+

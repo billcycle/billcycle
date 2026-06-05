@@ -32,5 +32,5 @@ func (h *Handler) getQuote(c *gin.Context) {
 		return
 	}
 	today := h.quotes.Today()
-	response.OK(c, quoteResponse{Quote: sheet.NewQuote(o, today, h.quotes.SentOn(o.Quote)), Today: today})
+	response.OK(c, quoteResponse{TheirQuote: sheet.NewTheirQuote(o, today, h.quotes.SentOn(o.Quote)), Today: today})
 }

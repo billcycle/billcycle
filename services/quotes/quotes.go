@@ -230,13 +230,44 @@ func (s *Service) PDF(ctx context.Context, number string) (*documents.File, erro
 	return s.pdf(ctx, s.db, &q)
 }
 
-// pdf is q, read through tx, drawn as its PDF (drawn).
+// pdf is q, read through tx with the answer it was given and what
+// approving it started, drawn as its PDF (drawn).
 func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*documents.File, error) {
 	o, err := s.read(ctx, tx, q)
 	if err != nil {
 		return nil, err
 	}
-	return s.drawn(o)
+	d, err := answerOf(ctx, tx, *q)
+	if err != nil {
+		return nil, err
+	}
+	st, err := startedBy(ctx, tx, *q)
+	if err != nil {
+		return nil, err
+	}
+	return s.drawn(o, d, st)
+}
+
+// startedBy is what approving q started, read through tx, as its PDF says
+// it: the invoices it made, and the subscription its monthly lines went to,
+// made for it or grown; nil for a quote not approved.
+func startedBy(ctx context.Context, tx *gorm.DB, q models.Quote) (*documents.QuoteStarted, error) {
+	if q.Status != models.QuoteApproved {
+		return nil, nil
+	}
+	out := &documents.QuoteStarted{}
+	if err := tx.WithContext(ctx).Where("quote_id = ?", q.ID).Order("id").Find(&out.Invoices).Error; err != nil {
+		return nil, fmt.Errorf("read the invoices the quote started: %w", err)
+	}
+	if id := q.SubscriptionID; id != nil {
+		var sub models.Subscription
+		if err := tx.WithContext(ctx).Take(&sub, *id).Error; err != nil {
+			return nil, fmt.Errorf("read the subscription the quote started: %w", err)
+		}
+		out.Subscription, out.From = sub.Name, sub.StartsOn
+		out.Made = sub.QuoteID != nil && *sub.QuoteID == q.ID
+	}
+	return out, nil
 }
 
 // Attachment is the PDF of the quote with id, as the email carrying it
@@ -261,12 +292,21 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 // a draft from the business and the customer as they are now, and a quote
 // sent as they were when it was last sent, as its customer read it; on the
 // paper, with the stamps and under the file name Settings gives documents
-// now.
-func (s *Service) drawn(o *One) (*documents.File, error) {
+// now. d is the answer it was given, which its notes say, or nil, and st
+// what approving it started, or nil.
+func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
 		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
+		Site: s.site, Started: st,
+	}
+	// The answer is printed at the time it was given where the business is,
+	// as its day is kept.
+	if d != nil {
+		local := *d
+		local.DecidedAt = d.DecidedAt.In(s.zone())
+		q.Decision = &local
 	}
 	if as := o.Quote.SentAs; as != nil {
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
@@ -563,7 +603,7 @@ func same(before models.Quote, beforeLines []models.QuoteLine, beforeTaxes []mod
 		before.Total != after.Total || before.TaxTotal != after.TaxTotal || before.MonthlyTotal != after.MonthlyTotal ||
 		before.OneTimeAs != after.OneTimeAs || before.DepositPercent != after.DepositPercent ||
 		before.Deposit != after.Deposit || before.MonthlyAs != after.MonthlyAs ||
-		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) {
+		idOf(before.SubscriptionID) != idOf(after.SubscriptionID) || before.SignedCopy != after.SignedCopy {
 		return false
 	}
 	return slices.EqualFunc(beforeLines, linesOf(before, r), sameLine) &&
@@ -603,11 +643,11 @@ var standsActions = []string{
 // while it starts one of its own; once it is approved, the one its approval
 // grew or made.
 //
-// Once it is approved, Decision is the approval, and Invoices and Invites
-// are what it started beside the subscription: the invoices it made, each
-// as it stands now, and the portal invites and sign-in links sent to its
-// customer's contact since, the first first. A quote approved before
-// approvals were kept has none of them.
+// Once it is answered, Decision is the answer: the approval or the decline.
+// Once it is approved, Invoices and Invites are what it started beside the
+// subscription: the invoices it made, each as it stands now, and the portal
+// invites and sign-in links sent to its customer's contact since, the first
+// first. A quote approved before approvals were kept has none of them.
 type Page struct {
 	One
 	StaffLink string
@@ -648,7 +688,7 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 			return nil, err
 		}
 	}
-	if q.Status == models.QuoteApproved {
+	if q.Status == models.QuoteApproved || q.Status == models.QuoteDeclined {
 		if err := s.started(ctx, out); err != nil {
 			return nil, err
 		}
@@ -656,8 +696,8 @@ func (s *Service) Page(ctx context.Context, number string) (*Page, error) {
 	return out, nil
 }
 
-// started fills in p's approval, and what it started beside the
-// subscription: the invoices it made, and the portal invites and sign-in
+// started fills in p's answer, and for an approval, what it started beside
+// the subscription: the invoices it made, and the portal invites and sign-in
 // links sent to the customer's contact since, which the approval is often
 // what calls for.
 func (s *Service) started(ctx context.Context, p *Page) error {
@@ -667,9 +707,13 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read the quote's approval: %w", err)
+		return fmt.Errorf("read the quote's answer: %w", err)
 	}
-	p.Decision, p.Invoices, p.Invites = &d, []models.Invoice{}, []models.Activity{}
+	p.Decision = &d
+	if p.Quote.Status != models.QuoteApproved {
+		return nil
+	}
+	p.Invoices, p.Invites = []models.Invoice{}, []models.Activity{}
 	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
 		return fmt.Errorf("read the invoices the quote started: %w", err)
 	}

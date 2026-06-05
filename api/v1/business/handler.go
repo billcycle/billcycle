@@ -12,7 +12,9 @@
 // limitations under the License.
 
 // Package business is what the foot of every page says of the business and of
-// BillCycle: the business's name and how to reach it, and the version running.
+// BillCycle: the business's name and how to reach it, the version running, and
+// the address customers sign in at, which a quote tells them they can answer
+// it at.
 //
 // It is public, because the pages it is for are the ones open to anybody: the
 // sign-in pages, setup, and the system's own pages. Nothing in it is more than
@@ -28,11 +30,13 @@ import (
 type Handler struct {
 	settings *settings.Service
 	version  string
+	site     string
 }
 
-// NewHandler returns the handler. version is the build's, as main stamped it.
-func NewHandler(s *settings.Service, version string) *Handler {
-	return &Handler{settings: s, version: version}
+// NewHandler returns the handler. version is the build's, as main stamped it,
+// and site the public address as people type it (config.AppConfig.PublicSite).
+func NewHandler(s *settings.Service, version, site string) *Handler {
+	return &Handler{settings: s, version: version, site: site}
 }
 
 // businessResponse is the foot of a page. Before setup has named the business
@@ -42,4 +46,5 @@ type businessResponse struct {
 	Email   string `json:"email"`
 	Phone   string `json:"phone"`
 	Version string `json:"version"`
+	Site    string `json:"site"`
 }

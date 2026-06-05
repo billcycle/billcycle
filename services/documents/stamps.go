@@ -21,7 +21,8 @@ import (
 	"io/fs"
 )
 
-// The brand kit's stamps for the states it gives a colour, as the large
+// The brand kit's stamps for the states it gives a colour (an invoice due,
+// overdue or paid, and a quote waiting, approved or declined), as the large
 // pictures it makes for PDF tools that take only PNGs
 // (badges/png/billcycle-stamp-<state>-light-large.png): turned and worn as
 // the screen's stamp is, and drawn at 2.4 times the units of the kit's art,
@@ -44,7 +45,7 @@ type art struct {
 // test), by the state each stamps.
 func loadStamps(files fs.FS) (map[string]art, error) {
 	out := map[string]art{}
-	for _, state := range []string{"due", "overdue", "paid"} {
+	for _, state := range []string{"due", "overdue", "paid", "pending", "approved", "declined"} {
 		b, err := fs.ReadFile(files, "stamps/"+state+".png")
 		if err != nil {
 			return nil, fmt.Errorf("read the %s stamp: %w", state, err)

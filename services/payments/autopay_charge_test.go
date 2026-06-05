@@ -123,8 +123,9 @@ func (w *world) mailsOf(t *testing.T, template string) []mailed {
 
 // staffed adds the staff autopay tells when it gives up on an invoice, Ada
 // Park, an Admin, and Bo Lind, of Billing; and those it does not tell: Cy
-// Moss, who only views, Di Hart, an Admin turned off, and Ed Vance, of
-// Billing, with no address.
+// Moss, who only views, Di Hart, an Admin turned off, Ed Vance, of
+// Billing, with no address, and Fay Lund, of Billing, who turned the email
+// off in her profile.
 func (w *world) staffed(t *testing.T) {
 	t.Helper()
 	for _, s := range []models.Staff{
@@ -133,6 +134,7 @@ func (w *world) staffed(t *testing.T) {
 		{Username: "cy", Name: "Cy Moss", Email: "cy@example.com", Role: models.RoleViewer},
 		{Username: "di", Name: "Di Hart", Email: "di@example.com", Role: models.RoleAdmin, Disabled: true},
 		{Username: "ed", Name: "Ed Vance", Role: models.RoleBilling},
+		{Username: "fay", Name: "Fay Lund", Email: "fay@example.com", Role: models.RoleBilling, AutopayNoticesOff: true},
 	} {
 		s.CreatedAt, s.UpdatedAt = now, now
 		if err := w.db.Create(&s).Error; err != nil {

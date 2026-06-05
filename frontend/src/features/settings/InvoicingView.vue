@@ -29,9 +29,11 @@ import { namedZone } from "@/utils/zones";
 // number, how many were numbered this year, and the raise, which is made in a window of its own and saved as it is
 // made. The settings are saved together, at the foot of the page.
 //
-// How long a quote is good for is a row of the terms, as drawn, which sets a new quote's Valid until. A new quote's
-// deposit and the terms on quotes join with approving quotes, and how to pay with Payments' settings. The file name's example is written from the latest invoice sent, once
-// invoices are; until then its help says what the names in it stand for.
+// How long a quote is good for is a row of the terms, as drawn, which sets a new quote's Valid until, and a new quote's
+// deposit follows it. The terms on quotes, what a customer agrees to as they approve one, are among what documents say:
+// empty, they are BillCycle's own words, which the box shows until they are changed, and typing those words again keeps
+// BillCycle's. How to pay joins with Payments' settings. The file name's example is written from the latest invoice
+// sent, once invoices are; until then its help says what the names in it stand for.
 const NUMBER = ["invoice_format", "invoice_digits"];
 const PAYMENT = ["payment_format", "payment_digits"];
 const CREDIT_NOTE = ["credit_note_format", "credit_note_digits"];
@@ -47,6 +49,7 @@ const ROWS = [
   "quote_days",
   "quote_deposit",
   "invoice_note",
+  "quote_terms",
   "paper_size",
   "attach_pdf",
   "pdf_name",
@@ -104,6 +107,11 @@ const quoteDeposit = computed({
 });
 const terms = whole("payment_terms");
 const note = text("invoice_note");
+const ownTerms = computed(() => t("invoicing.termsWords"));
+const quoteTerms = computed({
+  get: () => String(values.quote_terms ?? "") || ownTerms.value,
+  set: (s: string) => (values.quote_terms = s.trim() === ownTerms.value ? "" : s),
+});
 const paper = text("paper_size");
 const restart = flag("restart_each_year");
 const attach = flag("attach_pdf");
@@ -151,6 +159,13 @@ function said(name: string, value: Value | null | undefined): string {
           .split("\n")
           .filter(Boolean)
           .join(" ") || t("invoicing.none")
+      );
+    case "quote_terms":
+      return (
+        String(value ?? "")
+          .split("\n")
+          .filter(Boolean)
+          .join(" ") || t("invoicing.ownTerms")
       );
     case "quote_days":
       return t("invoicing.quoteDaysSaid", { n: Number(value) }, Number(value));
@@ -625,6 +640,23 @@ function raised(c: Count): void {
               class="form-control"
               :class="{ 'is-invalid': c.invalid }"
               rows="3"
+              :aria-labelledby="c.labelledby"
+              :aria-describedby="c.describedby"
+            ></textarea>
+          </SettingRow>
+          <SettingRow
+            v-slot="c"
+            v-bind="row('quote_terms')"
+            :title="t('invoicing.quoteTerms')"
+            :help="t('invoicing.quoteTermsHelp')"
+            resettable
+            @reset="form.reset('quote_terms')"
+          >
+            <textarea
+              v-model="quoteTerms"
+              class="form-control"
+              :class="{ 'is-invalid': c.invalid }"
+              rows="4"
               :aria-labelledby="c.labelledby"
               :aria-describedby="c.describedby"
             ></textarea>

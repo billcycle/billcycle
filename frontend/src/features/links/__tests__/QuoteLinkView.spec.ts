@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { OpenedQuote } from "@/features/links/api";
 import QuoteLinkView from "@/features/links/QuoteLinkView.vue";
@@ -50,9 +50,58 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     deposit: q.deposit,
     sent_on: q.sent_on,
     sent_as: { ...q.sent_as!, business: { ...q.sent_as!.business, phone: "(802) 555-0142" } },
+    version: 1,
+    one_time_as: q.one_time_as,
+    monthly_as: q.monthly_as,
+    subscription: null,
+    terms: TERMS,
+    signer: "Dana Whitlock",
+    billed_in: "USD",
+    decision: null,
+    started: [],
     ...more,
   };
 }
+
+// The business's terms, two paragraphs of them.
+const TERMS = "Work starts within ten business days.\nEquipment stays Fjord Works's until it is paid for.";
+
+// asking is the quote asking for a deposit and adding to a subscription autopay pays, as the drawing's does.
+const asking = (more: Partial<OpenedQuote> = {}): OpenedQuote =>
+  opened({
+    one_time_as: "deposit",
+    deposit_percent: 25,
+    deposit: 228_474,
+    monthly_as: "add",
+    subscription: {
+      name: "Managed IT & website care",
+      status: "active",
+      monthly: 95_000,
+      starts_on: "2024-03-01",
+      made: false,
+      method: { method: "card", brand: "visa", bank: "", last4: "4242" },
+    },
+    ...more,
+  });
+
+// approvedBy is what asking is once Dana approved it on December 6 at 10:14 AM, where the browser is.
+const approvedBy = (): OpenedQuote =>
+  asking({
+    status: "approved",
+    terms: "",
+    subscription: { ...asking().subscription!, monthly: 134_000 },
+    decision: {
+      answer: "approved",
+      by: "Dana Whitlock",
+      typed_name: "Dana Whitlock",
+      through: "link",
+      given_as: "",
+      given_on: "2026-12-06",
+      decided_at: new Date(2026, 11, 6, 10, 14).toISOString(),
+      reason: "",
+    },
+    started: [{ part: "deposit", number: "INV-2026-0042", total: 228_474, to: "office@harborpine.example", others: 2 }],
+  });
 const expired = (sentTo: string) => () =>
   json(
     {
@@ -64,7 +113,13 @@ const expired = (sentTo: string) => () =>
   );
 
 async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
-  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, answers);
   const router = createRouter({
     history: createMemoryHistory(),
@@ -76,12 +131,21 @@ async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
 
 const box = () => wrapper!.get(".col-lg-4 .card");
+const button = (words: string) => wrapper!.findAll("button").find((b) => b.text() === words)!;
+
+// once is when the window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  const el = document.body.querySelector(".modal")!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const dialog = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
 
 describe("a quote opened from its email", () => {
   it("is the quote as it was sent, beside what it comes to, how long it is valid, and whom to ask, as drawn", async () => {
@@ -106,7 +170,12 @@ describe("a quote opened from its email", () => {
     expect(box().findAll("p")[1]!.text()).toBe("Questions? Reply to the quote email, or call (802) 555-0142.");
     expect(box().findAll("p")[2]!.text()).toBe("This link opens this quote only. To see your account, sign in.");
     expect(box().get("p a").attributes("href")).toBe("/sign-in");
-    expect(box().find(".btn-primary").exists()).toBe(false);
+    expect(
+      box()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Approve", "Decline", "Download PDF"]);
+    expect(box().get(".btn-primary").text()).toBe("Approve");
   });
 
   it("says when it bills nothing monthly, and to reply when the business has no phone", async () => {
@@ -212,6 +281,248 @@ describe("a quote opened from its email", () => {
     await open({ [`GET ${LINK}`]: () => json({ error: "internal error", code: "internal_error" }, 500) });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(useTitleStore().own).toBe("");
+  });
+
+  it("approves it signed with the name typed and the terms ticked, as drawn, and says what it started", async () => {
+    await open({ [`GET ${LINK}`]: asking(), [`POST ${LINK}/approve`]: approvedBy() });
+    expect(
+      box()
+        .findAll(".bc-row-line span.text-body-secondary")
+        .map((s) => s.text()),
+    ).toEqual(["Deposit on approval, 25%", "Valid until"]);
+    expect(box().get(".bc-money").text()).toBe("$2,284.74");
+    await button("Approve").trigger("click");
+    const form = box().get("form[data-test=approving]");
+    expect(form.get(".bc-label").text()).toBe("Approving QUO-2026-0090");
+    expect(form.findAll(".bc-row-line").map((r) => r.text())).toEqual([
+      "One-time total$9,138.95",
+      "Then every month$390.00",
+      "Deposit now, 25%$2,284.74",
+    ]);
+    expect(form.findAll("h3").map((h) => h.text())).toEqual(["What approving starts", "Terms"]);
+    expect(form.findAll("li").map((li) => li.text())).toEqual([
+      "A deposit invoice for $2,284.74, 25% of the one-time total, due on receipt.",
+      "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month. Autopay pays it with Visa ••4242.",
+      "The rest, $6,854.21, invoiced when the work is done.",
+    ]);
+    expect(form.findAll("li i").map((i) => i.classes()[1])).toEqual([
+      "bi-receipt",
+      "bi-arrow-repeat",
+      "bi-check2-square",
+    ]);
+    expect(form.findAll("[data-test=terms] p").map((p) => [p.text(), p.classes()])).toEqual([
+      ["Work starts within ten business days.", ["mb-2"]],
+      ["Equipment stays Fjord Works's until it is paid for.", ["mb-0"]],
+    ]);
+    expect(form.get("label.form-label").text()).toBe("Type your full name to sign");
+    expect((form.get("input[type=text]").element as HTMLInputElement).value).toBe("Dana Whitlock");
+    expect(form.get(".form-text").text()).toBe("Your name, the time and your IP address are kept with the quote.");
+    expect(form.get(".form-check-label").text()).toBe("I approve this quote and accept the terms");
+    expect(form.findAll(".d-grid button").map((b) => [b.text(), b.classes()[1]])).toEqual([
+      ["Approve quote", "btn-primary"],
+      ["Cancel", "btn-link"],
+    ]);
+
+    await form.get("input[type=checkbox]").setValue(true);
+    await form.trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, `POST ${LINK}/approve`)).toEqual({
+      version: 1,
+      name: "Dana Whitlock",
+      agreed: true,
+      terms: TERMS,
+    });
+    expect(box().get(".bc-stamp").text()).toBe("Approved");
+    expect(box().get("h2").text()).toBe("Approved. Thank you.");
+    expect(box().get(".text-center p").text()).toBe(
+      "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Fjord Works has been told.",
+    );
+    expect(box().get(".bc-label").text()).toBe("What it started");
+    expect(
+      box()
+        .findAll("li")
+        .map((li) => li.text()),
+    ).toEqual([
+      "A deposit invoice for $2,284.74, 25% of the one-time total, is on its way to office@harborpine.example and 2 others.",
+      "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month. Autopay pays it with Visa ••4242.",
+      "The rest, $6,854.21, invoiced when the work is done.",
+    ]);
+    expect(box().get(".d-grid a").text()).toBe("Download the approved quote");
+    expect(box().findAll("p").at(-1)!.text()).toBe("This link opens this quote only. To see your account, sign in.");
+  });
+
+  it("says under each part what was refused, shows terms that changed, and reads a quote changed again", async () => {
+    const refusal = (field: string, error: string) => () =>
+      json({ error, code: "validation_failed", details: { field } }, 422);
+    await open({
+      [`GET ${LINK}`]: asking(),
+      [`POST ${LINK}/approve`]: refusal("name", "Type your full name to sign."),
+    });
+    await button("Approve").trigger("click");
+    const form = () => box().get("form");
+    await form().get("input[type=text]").setValue("  ");
+    await form().trigger("submit");
+    await flushPromises();
+    expect(form().get("input[type=text]").classes()).toContain("is-invalid");
+    expect(form().get(".invalid-feedback").text()).toBe("Type your full name to sign.");
+    expect(sent(fetchMock, `POST ${LINK}/approve`)).toMatchObject({ name: "", agreed: false });
+
+    answer(fetchMock, {
+      [`POST ${LINK}/approve`]: refusal("agreed", "Tick the box to say you approve the quote and accept the terms."),
+    });
+    await form().trigger("submit");
+    await flushPromises();
+    expect(form().get("input[type=checkbox]").classes()).toContain("is-invalid");
+    expect(form().get(".form-check .invalid-feedback").text()).toBe(
+      "Tick the box to say you approve the quote and accept the terms.",
+    );
+
+    answer(fetchMock, {
+      [`POST ${LINK}/approve`]: () =>
+        json(
+          {
+            error: "The terms have changed. Read them again before you approve the quote.",
+            code: "words_changed",
+            details: { words: "Pay the deposit first." },
+          },
+          409,
+        ),
+    });
+    await form().get("input[type=checkbox]").setValue(true);
+    await form().trigger("submit");
+    await flushPromises();
+    expect(form().get(".alert-danger").text()).toBe(
+      "The terms have changed. Read them again before you approve the quote.",
+    );
+    expect(form().get("[data-test=terms]").text()).toBe("Pay the deposit first.");
+    expect((form().get("input[type=checkbox]").element as HTMLInputElement).checked).toBe(false);
+
+    answer(fetchMock, {
+      [`GET ${LINK}`]: asking({ version: 2 }),
+      [`POST ${LINK}/approve`]: () =>
+        json(
+          {
+            error:
+              "QUO-2026-0090 was changed and sent again since this page was opened: read it again before you answer it.",
+            code: "conflict",
+          },
+          409,
+        ),
+    });
+    await form().get("input[type=checkbox]").setValue(true);
+    await form().trigger("submit");
+    await flushPromises();
+    expect(box().find("form").exists()).toBe(false);
+    expect(box().get(".alert-warning").text()).toBe(
+      "QUO-2026-0090 was changed and sent again since this page was opened: read it again before you answer it.",
+    );
+    expect(asked(fetchMock).filter((a) => a === `GET ${LINK}`)).toHaveLength(2);
+    await button("Approve").trigger("click");
+    expect(box().find(".alert-warning").exists()).toBe(false);
+    await button("Cancel").trigger("click");
+    expect(box().find("form").exists()).toBe(false);
+  });
+
+  it("declines it in the portal's window, saying why, and then says it was declined, with the reason", async () => {
+    const declined = asking({
+      status: "declined",
+      terms: "",
+      decision: {
+        answer: "declined",
+        by: "Dana Whitlock",
+        typed_name: "",
+        through: "link",
+        given_as: "",
+        given_on: "2026-12-08",
+        decided_at: new Date(2026, 11, 8, 9, 30).toISOString(),
+        reason: "Going with our current vendor.",
+      },
+    });
+    await open({ [`GET ${LINK}`]: asking(), [`POST ${LINK}/decline`]: declined });
+    const shown = once("shown.bs.modal");
+    await button("Decline").trigger("click");
+    await shown;
+    expect(dialog().get(".modal-title").text()).toBe("Decline QUO-2026-0090?");
+    expect(dialog().get(".modal-body p").text()).toBe(
+      "Fjord Works is told, and the quote stays here, marked declined.",
+    );
+    expect(dialog().get("label").text()).toBe("Why are you declining it? (optional)");
+    expect(dialog().get("textarea").attributes("placeholder")).toBe("The price, the timing, or something else");
+    expect(dialog().get(".form-text").text()).toBe("It helps Fjord Works send a better quote.");
+    expect(
+      dialog()
+        .findAll(".modal-footer button")
+        .map((b) => b.text()),
+    ).toEqual(["Cancel", "Decline quote"]);
+    await dialog().get("textarea").setValue("  Going with our current vendor. ");
+    const hidden = once("hidden.bs.modal");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, `POST ${LINK}/decline`)).toEqual({ version: 1, reason: "Going with our current vendor." });
+    expect(box().get(".bc-stamp").text()).toBe("Declined");
+    expect(box().get("h2").text()).toBe("This quote was declined");
+    expect(box().get(".text-center p").text()).toBe(
+      "Dana Whitlock declined it on December 8, 2026, and Fjord Works was told.",
+    );
+    expect(box().get("[data-test=reason]").text()).toBe("The reason given“Going with our current vendor.”");
+    expect(box().findAll("p").at(-1)!.text()).toBe(
+      "Changed your mind, or need something different? Ask for a new quote, or call (802) 555-0142.",
+    );
+    expect(
+      box()
+        .findAll(".d-grid a")
+        .map((a) => a.text()),
+    ).toEqual(["Ask for a new quote", "Download PDF"]);
+  });
+
+  it("says a decline refused in its window, and reads the quote again when it was answered meanwhile", async () => {
+    await open({
+      [`GET ${LINK}`]: asking(),
+      [`POST ${LINK}/decline`]: () => json({ error: "QUO-2026-0090 was approved already.", code: "conflict" }, 409),
+    });
+    const shown = once("shown.bs.modal");
+    await button("Decline").trigger("click");
+    await shown;
+    answer(fetchMock, {
+      [`GET ${LINK}`]: approvedBy(),
+      [`POST ${LINK}/decline`]: () => json({ error: "QUO-2026-0090 was approved already.", code: "conflict" }, 409),
+    });
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    expect(dialog().get(".alert-danger").text()).toBe("QUO-2026-0090 was approved already.");
+    expect(box().get("h2").text()).toBe("Approved. Thank you.");
+  });
+
+  it("says a quote approved for them by staff, how it was given, and one in another currency cannot be approved", async () => {
+    await open({
+      [`GET ${LINK}`]: {
+        ...approvedBy(),
+        decision: { ...approvedBy().decision!, through: "staff", given_as: "phone", given_on: "2026-12-05" },
+        started: [],
+        one_time_as: "later",
+        subscription: null,
+        monthly_total: 0,
+      },
+    });
+    expect(box().get(".text-center p").text()).toBe("Dana Whitlock approved it on December 5, 2026, by phone.");
+    expect(
+      box()
+        .findAll("li")
+        .map((li) => li.text()),
+    ).toEqual(["The one-time total, $9,138.95, invoiced when the work is done."]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({ [`GET ${LINK}`]: opened({ billed_in: "CAD" }) });
+    expect(box().get("[data-test=other-currency]").text()).toBe(
+      "This quote is in USD, and you are billed in CAD now. Ask Fjord Works to send it again in CAD.",
+    );
+    expect(
+      box()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Decline", "Download PDF"]);
   });
 
   it("reads the quote again when the address names another link, and leaves a late answer alone", async () => {

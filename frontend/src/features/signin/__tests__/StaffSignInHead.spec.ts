@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import { useBusinessStore } from "@/stores/business";
 
-const facts = { email: "accounts@larkspur.example", phone: "", version: "1.0.0" };
+const facts = { email: "accounts@larkspur.example", phone: "", version: "1.0.0", site: "billing.fjord.example" };
 
 describe("the heading of staff's way in", () => {
   it("says whose billing this is, under Staff sign-in", () => {

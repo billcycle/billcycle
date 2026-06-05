@@ -75,6 +75,14 @@ type Staff struct {
 	// clock: GORM is told not to set it, as it would on every update, sign-in
 	// counters included, by its own.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+
+	// QuoteNoticesOff and AutopayNoticesOff are the emails to staff that
+	// somebody turned off for themselves in their profile: the one telling
+	// them a customer answered a quote, and the one telling them autopay
+	// stopped. Each is on until they turn it off, so that an Admin or a
+	// member of Billing who never opens their profile is still told.
+	QuoteNoticesOff   bool `gorm:"column:quote_notices_off;not null;default:false"`
+	AutopayNoticesOff bool `gorm:"column:autopay_notices_off;not null;default:false"`
 }
 
 // TableName is the staff table.

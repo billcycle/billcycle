@@ -210,35 +210,156 @@ func TestQuoteFallsBack(t *testing.T) {
 // documents; one that ran out says so in its notes, with where to ask for a
 // new one when the business has an address.
 func TestQuoteStamped(t *testing.T) {
+	declined := &models.QuoteDecision{Answer: models.QuoteDeclined, GivenOn: "2026-12-04"}
 	tests := []struct {
 		name     string
 		standing string
 		email    string
+		edit     func(*Quote)
 		opt      Options
 		stamps   int
 		want     []string
 	}{
-		{"waiting", models.QuotePending, "billing@fjord.example", stamped, 1, nil},
-		{"unstamped", models.QuotePending, "billing@fjord.example", Options{}, 0, nil},
-		{"run out", models.QuoteExpired, "billing@fjord.example", stamped, 1,
+		{"waiting", models.QuotePending, "billing@fjord.example", func(q *Quote) { q.Site = "billing.fjord.example" },
+			stamped, 1, []string{"Approving", "Approve or decline online with the link in your email,",
+				"or in your account at billing.fjord.example. Approving", "starts the work."}},
+		{"unstamped", models.QuotePending, "billing@fjord.example", nil, Options{}, 0, nil},
+		{"waiting for a deposit", models.QuotePending, "", func(q *Quote) {
+			q.Quote.OneTimeAs, q.Quote.Deposit = models.QuoteOnceDeposit, 228474
+		}, stamped, 1, []string{"Approving", "Approve or decline online with the link in your email.",
+			"Approving starts the work and sends the deposit", "invoice."}},
+		{"waiting to be invoiced", models.QuotePending, "", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceInvoice
+		}, stamped, 1, []string{"Approving", "Approve or decline online with the link in your email.",
+			"Approving starts the work and sends the invoice."}},
+		{"run out", models.QuoteExpired, "billing@fjord.example", nil, stamped, 1,
 			[]string{"Expired", "On December 30, 2026. Ask at billing@fjord.example", "for a new quote."}},
-		{"run out, with nowhere to ask", models.QuoteExpired, "", stamped, 1,
+		{"run out, with nowhere to ask", models.QuoteExpired, "", nil, stamped, 1,
 			[]string{"Expired", "On December 30, 2026."}},
+		{"declined", models.QuoteDeclined, "billing@fjord.example", func(q *Quote) { q.Decision = declined }, stamped,
+			1, []string{"Declined", "On December 4, 2026. Ask at billing@fjord.example", "for a new quote."}},
+		{"declined before answers were kept", models.QuoteDeclined, "", nil, stamped, 1, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			q := quote()
 			q.Quote.Status, q.Standing, q.Business.Email = models.QuotePending, tt.standing, tt.email
+			if tt.edit != nil {
+				tt.edit(&q)
+			}
 			pages := quotePages(t, q, tt.opt)
 			if n := len(pages[0].stamps); n != tt.stamps {
 				t.Errorf("%d stamps, want %d", n, tt.stamps)
+			}
+			// Waiting and declined are the brand kit's stamps, as on screen;
+			// one that ran out is its word in the frame.
+			if art, _ := stampFiles.ReadFile("stamps/" + tt.standing + ".png"); tt.stamps == 1 && !bytes.Equal(pages[0].stamps[0].art, art) {
+				t.Errorf("stamped with %d bytes of art, want %d", len(pages[0].stamps[0].art), len(art))
 			}
 			got := saidOn(pages)
 			if tt.want != nil && !follows(got, tt.want...) {
 				t.Errorf("the quote does not say %q in\n%q", tt.want, got)
 			}
-			if tt.want == nil && slices.Contains(got, "Expired") {
-				t.Errorf("a quote waiting says it ran out: %q", got)
+			if tt.want == nil && (slices.Contains(got, "Expired") || slices.Contains(got, "Declined")) {
+				t.Errorf("the quote says it ran out or was declined: %q", got)
+			}
+		})
+	}
+}
+
+func TestQuoteApproved(t *testing.T) {
+	iPhone := "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+		"Version/18.1 Mobile/15E148 Safari/604.1"
+	numbered := func(n string) *string { return &n }
+	online := func(through, ua, ip string) *models.QuoteDecision {
+		return &models.QuoteDecision{
+			Answer: models.QuoteApproved, Through: through, ByName: "Dana Whitlock", GivenOn: "2026-12-06",
+			DecidedAt: time.Date(2026, 12, 6, 10, 14, 0, 0, time.UTC), TypedName: "Dana Whitlock",
+			Terms:     "Approving this quote accepts the work.\nWhat approving starts is listed with it.",
+			IPAddress: ip, UserAgent: ua,
+		}
+	}
+	tests := []struct {
+		name string
+		edit func(*Quote)
+		want [][]string
+		not  []string
+	}{
+		{"from the link", func(q *Quote) {
+			q.Quote.OneTimeAs, q.Quote.DepositPercent = models.QuoteOnceDeposit, 25
+			q.Decision = online(models.QuoteThroughLink, iPhone, "203.0.113.48")
+			q.Started = &QuoteStarted{Subscription: "Managed IT & website care", Invoices: []models.Invoice{
+				{Number: numbered("INV-2026-0150"), Total: 228474, QuotePart: models.QuotePartDeposit},
+			}}
+		}, [][]string{
+			{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it",
+				"from the emailed link on December 6, 2026 at 10:14", "AM, by typing their name and agreeing to Fjord",
+				"Works's terms.", "What it started", "$390.00 a month added to the Managed IT & website",
+				"care subscription. Deposit invoice INV-2026-0150, for", "$2,284.74, 25% of the one-time total. The rest,",
+				"$6,854.21, invoiced when the work is done.", "Signed",
+				"“Dana Whitlock”, typed in Safari on an iPhone, from IP", "address 203.0.113.48.", "Questions"},
+			{"Terms agreed to", "Approving this quote accepts the work.", "What approving starts is listed with it.",
+				"Fjord Works · Quote QUO-2026-0090 · Page 2 of 2"},
+		}, nil},
+		{"in the portal", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceInvoice
+			q.Decision = online(models.QuoteThroughPortal, "", "203.0.113.48")
+			q.Started = &QuoteStarted{Subscription: "Managed IT", Made: true, From: "2027-01-01",
+				Invoices: []models.Invoice{{Number: numbered("INV-2026-0151"), Total: 913895,
+					QuotePart: models.QuotePartOneTime}}}
+		}, [][]string{{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it in",
+			"the portal on December 6, 2026 at 10:14 AM, by", "typing their name and agreeing to Fjord Works's",
+			"terms.", "What it started", "The Managed IT subscription, at $390.00 a month",
+			"from January 1, 2027. Invoice INV-2026-0151, for the", "one-time total, $9,138.95.", "Signed",
+			"“Dana Whitlock”, typed from IP address 203.0.113.48."}}, nil},
+		{"on a computer that names no browser", func(q *Quote) {
+			q.Quote.OneTimeAs = models.QuoteOnceLater
+			q.Decision = online(models.QuoteThroughLink, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "")
+			q.Started = &QuoteStarted{}
+		}, [][]string{{"What it started", "The one-time total, $9,138.95, invoiced when the", "work is done.", "Signed",
+			"“Dana Whitlock”, typed in a browser on Windows."}}, nil},
+		{"in a browser alone", func(q *Quote) {
+			q.Decision = online(models.QuoteThroughLink, "Mozilla/5.0 Firefox/133.0", "")
+			q.Started = &QuoteStarted{Invoices: []models.Invoice{{Total: 913895, QuotePart: models.QuotePartOneTime}}}
+		}, [][]string{{"What it started", "An invoice for the one-time total, $9,138.95.", "Signed",
+			"“Dana Whitlock”, typed in Firefox."}}, nil},
+		{"named alone", func(q *Quote) {
+			q.Quote.OneTimeAs, q.Quote.DepositPercent = models.QuoteOnceDeposit, 100
+			q.Decision = online(models.QuoteThroughLink, "", "")
+			q.Decision.Terms = ""
+			q.Started = &QuoteStarted{Invoices: []models.Invoice{{Total: 913895, QuotePart: models.QuotePartDeposit}}}
+		}, [][]string{{"What it started", "A deposit invoice for $9,138.95, 100% of the one-time", "total.", "Signed",
+			"“Dana Whitlock”.", "Questions"}}, []string{"The rest,", "Terms agreed to"}},
+		{"by staff", func(q *Quote) {
+			q.Decision = &models.QuoteDecision{
+				Answer: models.QuoteApproved, Through: models.QuoteThroughStaff, ByName: "Dana Whitlock",
+				GivenOn: "2026-12-14", GivenAs: models.QuoteGivenPhone,
+			}
+		}, [][]string{{"Approved", "Dana Whitlock approved it on December 14, 2026.", "Thank you.", "Questions"}},
+			[]string{"What it started", "Signed", "Terms agreed to"}},
+		{"before answers were kept", func(q *Quote) { q.Started = &QuoteStarted{} }, nil,
+			[]string{"Approved", "What it started", "Signed", "Terms agreed to"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q := quote()
+			q.Quote.Status, q.Standing = models.QuoteApproved, models.QuoteApproved
+			tt.edit(&q)
+			pages := quotePages(t, q, stamped)
+			approved, _ := stampFiles.ReadFile("stamps/approved.png")
+			if s := pages[0].stamps; len(s) != 1 || !bytes.Equal(s[0].art, approved) {
+				t.Errorf("stamped %d times, not with the brand kit's Approved", len(s))
+			}
+			got := saidOn(pages)
+			for _, want := range tt.want {
+				if !follows(got, want...) {
+					t.Errorf("the quote does not say %q in\n%q", want, got)
+				}
+			}
+			for _, not := range tt.not {
+				if slices.Contains(got, not) {
+					t.Errorf("the quote says %q: %q", not, got)
+				}
 			}
 		})
 	}

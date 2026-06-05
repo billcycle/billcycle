@@ -192,6 +192,10 @@ type Invoicing struct {
 	// each quote then asks for its own. A deposit of all of it would be the
 	// whole invoice, which approving sends in its own right.
 	QuoteDeposit int `setting:"quote_deposit"`
+	// QuoteTerms are what a customer agrees to as they approve a quote,
+	// shown above Approve and kept, word for word, with the name they type.
+	// Empty, they are BillCycle's own words, in the customer's language.
+	QuoteTerms string `setting:"quote_terms"`
 
 	// InvoiceNote is printed at the foot of every invoice; empty, nothing is.
 	InvoiceNote string `setting:"invoice_note"`
@@ -748,6 +752,7 @@ func tidy(v Values) Values {
 	in.CreditNoteFormat = strings.TrimSpace(in.CreditNoteFormat)
 	in.QuoteFormat = strings.TrimSpace(in.QuoteFormat)
 	in.InvoiceNote = tidyText(in.InvoiceNote)
+	in.QuoteTerms = tidyText(in.QuoteTerms)
 	in.PaperSize = strings.ToLower(strings.TrimSpace(in.PaperSize))
 	in.PDFName = strings.TrimSpace(in.PDFName)
 
@@ -1033,6 +1038,10 @@ func checkMail(m Mail) error {
 // payment terms anybody gives.
 const maxQuoteDays = 365
 
+// maxQuoteTerms is the most the terms on quotes say: enough for a few
+// paragraphs, which a box that scrolls shows above Approve.
+const maxQuoteTerms = 4000
+
 // MaxDeposit is the largest deposit a quote asks for, as a percent of what it
 // comes to once: anything more is all of it, which approving invoices in its
 // own right.
@@ -1073,6 +1082,9 @@ func checkInvoicing(in Invoicing) error {
 	}
 	if utf8.RuneCountInString(in.InvoiceNote) > maxNote {
 		return invalid(SectionInvoicing, "invoice_note", "%s is at most %d characters.", maxNote)
+	}
+	if utf8.RuneCountInString(in.QuoteTerms) > maxQuoteTerms {
+		return invalid(SectionInvoicing, "quote_terms", "%s are at most %d characters.", maxQuoteTerms)
 	}
 	if err := oneOf(SectionInvoicing, "paper_size", in.PaperSize); err != nil {
 		return err
@@ -1381,6 +1393,7 @@ var labels = map[string]string{
 	"invoicing.quote_digits":            "The quote number's digits",
 	"invoicing.quote_days":              "The days a quote is good for",
 	"invoicing.quote_deposit":           "The deposit on a new quote",
+	"invoicing.quote_terms":             "The terms on quotes",
 	"invoicing.restart_each_year":       "Whether numbers start again each year",
 	"invoicing.payment_terms":           "The payment terms",
 	"invoicing.invoice_note":            "The note on invoices",
