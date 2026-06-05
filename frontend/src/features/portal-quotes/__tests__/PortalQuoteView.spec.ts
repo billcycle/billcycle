@@ -62,6 +62,7 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     billed_in: "USD",
     decision: null,
     started: [],
+    billed_from: { monthly: "", once: "" },
     ...more,
   };
 }

@@ -215,13 +215,23 @@ export interface Invite {
 }
 
 // Started is what a quote's approval started beside the subscription (startedResponse): whether it made the
-// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first; and
-// for a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise.
+// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first; for
+// a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise; and
+// the days its parts are billed from, which notes beside its lines say.
 export interface Started {
   made: boolean;
   invoices: StartedInvoice[];
   invites: Invite[];
   waiting: Part | null;
+  billed_from: BilledFrom;
+}
+
+// BilledFrom are the days an approved quote's parts are billed from by the subscription it made or grew
+// (sheet.BilledFrom): the first run billing its monthly lines, and the run billing its one-time part with them, for a
+// quote billing it so; each "" when it has no such part, or the day is not known.
+export interface BilledFrom {
+  monthly: string;
+  once: string;
 }
 
 // Part is a quote's one-time part that its subscription bills with a run, while it waits for it (partResponse): the

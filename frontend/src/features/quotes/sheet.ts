@@ -4,12 +4,19 @@
 
 import type { Tax } from "@/features/invoices/api";
 import type { SheetLine } from "@/features/invoices/sheet";
-import type { Decision, OneTimeAs, Standing } from "@/features/quotes/api";
+import type { BilledFrom, Decision, OneTimeAs, Standing } from "@/features/quotes/api";
 
 // SheetQuoteLine is a line as the sheet prints it, with what it comes to in minor units, for a month when it is billed
 // every month: a discount's below zero.
 export interface SheetQuoteLine extends SheetLine {
   monthly: boolean;
+}
+
+// SheetBilled is when an approved quote's parts are billed from, which notes beside its lines say: the days, and
+// whether its one-time part is billed with the first invoice of the subscription it made (first), or the next of the
+// one it grew.
+export interface SheetBilled extends BilledFrom {
+  first: boolean;
 }
 
 // SheetQuote is what the sheet prints of a quote. number is the one it has, or for a new quote the one it will take

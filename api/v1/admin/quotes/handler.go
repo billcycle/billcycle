@@ -265,12 +265,14 @@ func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
 // (made), the invoices it made, and the portal invites sent to the customer
 // since, each the first first. Waiting is what it bills once, for a quote
 // billing that with the subscription, until the run that bills it, which
-// then lists among the invoices; null for any other.
+// then lists among the invoices; null for any other. BilledFrom are the
+// days its parts are billed from, which notes beside its lines say.
 type startedResponse struct {
-	Made     bool                     `json:"made"`
-	Invoices []startedInvoiceResponse `json:"invoices"`
-	Invites  []inviteResponse         `json:"invites"`
-	Waiting  *partResponse            `json:"waiting"`
+	Made       bool                     `json:"made"`
+	Invoices   []startedInvoiceResponse `json:"invoices"`
+	Invites    []inviteResponse         `json:"invites"`
+	Waiting    *partResponse            `json:"waiting"`
+	BilledFrom sheet.BilledFrom         `json:"billed_from"`
 }
 
 // partResponse is a quote's one-time part that its subscription bills with
@@ -407,6 +409,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 		if w := subsvc.PartOf(j.Subscription, j.Lines, p.Quote.ID); w != nil {
 			out.Waiting = &partResponse{On: w.On, Amount: w.Amount, With: w.With}
 		}
+		out.BilledFrom = sheet.NewBilledFrom(qsvc.StartsOf(p.Quote, &j.Subscription, j.Lines, p.Invoices))
 	}
 	for _, inv := range p.Invoices {
 		number := ""

@@ -461,6 +461,7 @@ describe("a quote approved for its customer", () => {
       started: {
         made: false,
         waiting: null,
+        billed_from: { monthly: "", once: "" },
         invoices: [
           {
             id: 41,
@@ -595,6 +596,7 @@ describe("a quote approved for its customer", () => {
         started: {
           made: true,
           waiting: null,
+          billed_from: { monthly: "", once: "" },
           invoices: [
             {
               id: 41,
@@ -694,7 +696,13 @@ describe("a quote approved for its customer", () => {
         one_time_as: "subscription",
         lines: [setup!, { ...setup!, description: "Cabling" }, { ...setup!, description: "Phones" }, it!],
         subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
-        started: { made: true, waiting: part, invoices: [], invites: [] },
+        started: {
+          made: true,
+          waiting: part,
+          invoices: [],
+          invites: [],
+          billed_from: { monthly: "2027-01-01", once: "2027-01-01" },
+        },
       }),
     });
     expect(started()).toEqual([
@@ -711,13 +719,24 @@ describe("a quote approved for its customer", () => {
         badge: undefined,
       },
     ]);
+    // The sheet says under each line when the subscription bills it.
+    expect(wrapper!.findAll(".bc-lines td .desc").map((d) => d.text())).toEqual([
+      ...Array(3).fill("Billed with the first invoice, Jan 1"),
+      "Monthly, from Jan 1, 2027",
+    ]);
 
     // Added to a subscription, at a run that bills nothing besides; a line alone is named by itself.
     wrapper!.unmount();
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         one_time_as: "subscription",
-        started: { made: false, waiting: { ...part, amount: 680_000, with: 0 }, invoices: [], invites: [] },
+        started: {
+          made: false,
+          waiting: { ...part, amount: 680_000, with: 0 },
+          invoices: [],
+          invites: [],
+          billed_from: { monthly: "", once: "" },
+        },
       }),
     });
     expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
@@ -727,7 +746,7 @@ describe("a quote approved for its customer", () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: { ...managed, status: "" },
-        started: { made: false, invoices: [], invites: [], waiting: null },
+        started: { made: false, invoices: [], invites: [], waiting: null, billed_from: { monthly: "", once: "" } },
       }),
     });
     // A subscription whose standing is not known is listed without a badge.
@@ -745,7 +764,7 @@ describe("a quote approved for its customer", () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: null,
-        started: { made: false, invoices: [], invites: [], waiting: null },
+        started: { made: false, invoices: [], invites: [], waiting: null, billed_from: { monthly: "", once: "" } },
       }),
     });
     expect(wrapper!.get(".alert-success").text()).toBe(

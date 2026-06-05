@@ -51,6 +51,10 @@ func FullDay(day string) string { return dayAs("January 2, 2006", day) }
 // and without its year: "Nov 14".
 func MonthDay(day string) string { return dayAs("Jan 2", day) }
 
+// ShortDay is a day kept as 2027-01-01 short and with its year, as a note
+// beside a document's line writes it: "Jan 1, 2027".
+func ShortDay(day string) string { return dayAs("Jan 2, 2006", day) }
+
 // BusinessDaysAfter is the day n business days after day, both kept as
 // 2026-12-07: a business day is a Monday to a Friday, holidays included, as
 // the days a bank payment takes to clear are counted when the pages say when

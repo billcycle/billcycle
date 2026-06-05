@@ -223,6 +223,7 @@ const renewing = useAction(async () => {
             :business="opened.sent_as.business"
             :customer="opened.sent_as.customer"
             :show-rates="opened.sent_as.show_rates"
+            :billed="{ ...opened.billed_from, first: opened.subscription?.made ?? false }"
           />
         </div>
         <div class="col-lg-4 order-1 order-lg-2">

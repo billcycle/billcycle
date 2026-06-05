@@ -3,7 +3,14 @@
 
 import { apiURL, call } from "@/api/http";
 import type { LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
-import type { Given, MonthlyAs, OneTimeAs, QuoteLine, Standing as QuoteStanding } from "@/features/quotes/api";
+import type {
+  BilledFrom,
+  Given,
+  MonthlyAs,
+  OneTimeAs,
+  QuoteLine,
+  Standing as QuoteStanding,
+} from "@/features/quotes/api";
 import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
@@ -190,7 +197,7 @@ export interface QuoteInvoice {
 // does with what it bills once and every month, and the subscription that joins, or once approved the one it joined
 // or made; while it waits, the terms approving it agrees to, the name the box to sign it starts with, and the currency
 // the customer is billed in now, which must be the quote's. Once answered, the answer, and for an approval the invoices
-// it started.
+// it started and the days its parts are billed from.
 export interface OpenedQuote {
   number: string;
   status: Exclude<QuoteStanding, "draft">;
@@ -219,6 +226,7 @@ export interface OpenedQuote {
   billed_in: string;
   decision: QuoteAnswer | null;
   started: QuoteInvoice[];
+  billed_from: BilledFrom;
 }
 
 // Answer is the customer's answer to a quote, as the page sends it (answerRequest): the version it showed; for an

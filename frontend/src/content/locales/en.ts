@@ -2805,6 +2805,11 @@ export const en = {
       once: "One-time",
       monthly: "Every month",
       perMonth: "{amount}/mo",
+      // Under a line of a quote approved, when the subscription bills it: "Monthly, from Jan 1, 2027"; under one billed
+      // once with the subscription, "Billed with the first invoice, Jan 1", or the next of one the quote grew.
+      monthlyFrom: "Monthly, from {date}",
+      billedFirst: "Billed with the first invoice, {date}",
+      billedNext: "Billed with the next invoice, {date}",
       total: "One-time total",
       thenMonthly: "Then every month",
       // The deposit approving it invoices, under the totals: "Deposit on approval, 25%".

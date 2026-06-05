@@ -7,18 +7,18 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
-import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
+import type { SheetBilled, SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useBusinessStore } from "@/stores/business";
-import { longDay } from "@/utils/dates";
+import { dayAndYear, longDay, monthDay } from "@/utils/dates";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
 // the quote's number, the day it is dated and the last day it is valid; who it is prepared for, by their contact, town
 // and email, and what it is for; its lines, those billed once first and those billed every month after them, each
-// under a heading when there are both; the totals of what is billed once, with a line for each tax on what it is charged
-// on, and under them what is billed every month, before tax, and the deposit approving it invoices, set as an invoice's
-// balance due is, as it is what is asked for first; the quote's note, under the totals as the PDF prints it;
-// whom to ask, after the day a quote that ran out was valid until, or one was declined, with where to ask for a new
+// under a heading when there are both, and once the quote is approved, under each, when the subscription bills it
+// (billed); the totals of what is billed once, with a line for each tax on what it is charged on, and under them what
+// is billed every month, before tax, and the deposit approving it invoices, set as an invoice's balance due is, as it
+// is what is asked for first; the quote's note, under the totals as the PDF prints it; whom to ask, after the day a quote that ran out was valid until, or one was declined, with where to ask for a new
 // one, as the drawing's expired and declined quotes and the PDF have it, or who approved one and on what day, as the
 // drawing's approved quote has it; and at the foot, the business, the number and the page. One waiting on its
 // customer, and one being written, which the preview shows as it will be sent, says how to answer it, by the link in
@@ -36,6 +36,7 @@ const props = defineProps<{
   customer: Billed;
   showRates: boolean;
   unstamped?: boolean;
+  billed?: SheetBilled | null;
 }>();
 const { t } = useI18n();
 const words = useInvoiceWords();
@@ -44,6 +45,22 @@ const customerWords = useCustomerWords();
 const tax = useTaxWords();
 
 const q = computed(() => props.quote);
+
+// The note under a line of a quote approved (billed), on when the subscription bills it, as the drawing has it:
+// "Monthly, from Jan 1, 2027" under a line billed every month, and under one billed once with the subscription,
+// "Billed with the first invoice, Jan 1", or the next; none while the day is not known.
+function billedNote(l: SheetQuoteLine): string {
+  const b = props.billed;
+  if (!b) {
+    return "";
+  }
+  if (l.monthly) {
+    return b.monthly ? t("quotes.sheet.monthlyFrom", { date: dayAndYear(b.monthly) }) : "";
+  }
+  return b.once && q.value.one_time_as === "subscription"
+    ? t(b.first ? "quotes.sheet.billedFirst" : "quotes.sheet.billedNext", { date: monthDay(b.once) })
+    : "";
+}
 const amount = (minor: number): string => words.amount(minor, q.value.currency);
 const day = (d: string): string => words.day(d, props.business.date_format);
 
@@ -186,7 +203,8 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
             </tr>
             <tr v-for="(l, i) in group.lines" :key="`${group.head}${i}`">
               <td>
-                {{ l.description }}<span v-if="l.details" class="desc">{{ l.details }}</span>
+                {{ l.description }}<span v-if="l.details" class="desc">{{ l.details }}</span
+                ><span v-if="billedNote(l)" class="desc">{{ billedNote(l) }}</span>
               </td>
               <td class="r">{{ l.kind === "item" ? words.quantity(l.quantity) : "" }}</td>
               <td class="r rate">{{ rateCell(l) }}</td>

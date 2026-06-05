@@ -57,6 +57,10 @@ type approvedBody struct {
 			Amount int64  `json:"amount"`
 			With   int64  `json:"with"`
 		} `json:"waiting"`
+		BilledFrom struct {
+			Monthly string `json:"monthly"`
+			Once    string `json:"once"`
+		} `json:"billed_from"`
 	} `json:"started"`
 	Subscription *struct {
 		ID       uint64 `json:"id"`
@@ -161,7 +165,7 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 // A quote billing what it bills once with the subscription it starts
 // invoices nothing as it is approved: its page says what waits for the
 // subscription's first run, and on what day, with what that run bills
-// every month.
+// every month, and the days each part is billed from.
 func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -182,7 +186,8 @@ func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
 	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 	st := decode[approvedBody](t, rec).Started
 	if st == nil || !st.Made || len(st.Invoices) != 0 || st.Waiting == nil || st.Waiting.On != first ||
-		st.Waiting.Amount != 219600 || st.Waiting.With != 15000 {
+		st.Waiting.Amount != 219600 || st.Waiting.With != 15000 || st.BilledFrom.Monthly != first ||
+		st.BilledFrom.Once != first {
 		t.Fatalf("started %+v, want 2,196.00 waiting for the first run, on %s", st, first)
 	}
 }

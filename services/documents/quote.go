@@ -60,11 +60,17 @@ type Quote struct {
 // for it (Made) from the day it starts (From, as 2006-01-02) or else grown
 // by them, "" when it bills nothing monthly; and the invoices it made, the
 // deposit's and the one for all it bills once, each as it is kept now.
+// MonthlyFrom is the day the subscription bills the quote's monthly lines
+// from, and OnceOn the day of the run billing what it bills once with
+// them, for a quote billing that so, which notes beside the lines say;
+// each "" when it is not known.
 type QuoteStarted struct {
 	Subscription string
 	Made         bool
 	From         string
 	Invoices     []models.Invoice
+	MonthlyFrom  string
+	OnceOn       string
 }
 
 // Quote draws q as a PDF, in the customer's language (English when there is
@@ -406,6 +412,9 @@ func (s *quoteSheet) lines() lineTable {
 		if l.Details != "" {
 			description = append(description, line(l.Details, details))
 		}
+		if n := s.billedFrom(l); n != "" {
+			description = append(description, line(n, details))
+		}
 		qty := ""
 		if l.Kind == models.LineItem {
 			qty = quantity(l.Quantity)
@@ -428,6 +437,29 @@ func (s *quoteSheet) lines() lineTable {
 		out.rows[len(once)] = s.headed(s.w.t("quote.monthly"), out.rows[len(once)])
 	}
 	return out
+}
+
+// billedFrom is the note under l, a line of a quote approved, on when the
+// subscription bills it, as the drawing's signed copy has it: "Monthly,
+// from Jan 1, 2027" under a line billed every month, and under one billed
+// once with the subscription, "Billed with the first invoice, Jan 1", or
+// the next, for a subscription the quote grew; "" while the day is not
+// known.
+func (s *quoteSheet) billedFrom(l models.QuoteLine) string {
+	st := s.q.Started
+	switch {
+	case st == nil:
+		return ""
+	case l.Monthly && st.MonthlyFrom != "":
+		return s.w.t("quote.monthlyFrom", "day", utils.ShortDay(st.MonthlyFrom))
+	case !l.Monthly && st.OnceOn != "" && s.q.Quote.OneTimeAs == models.QuoteOnceSubscription:
+		key := "quote.billedNext"
+		if st.Made {
+			key = "quote.billedFirst"
+		}
+		return s.w.t(key, "day", utils.MonthDay(st.OnceOn))
+	}
+	return ""
 }
 
 // split is the quote's lines billed once and those billed every month, each

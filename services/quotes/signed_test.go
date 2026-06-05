@@ -175,6 +175,8 @@ func TestTheSignedCopyWhenTheDatabaseFails(t *testing.T) {
 			"read the invoices the quote started"},
 		{"the subscription", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
 			"read the subscription the quote started"},
+		{"its lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
+			"read the lines the quote added to the subscription"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

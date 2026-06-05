@@ -118,7 +118,8 @@ func NewQuote(o *qsvc.One, today, sentOn string) Quote {
 //
 // Once it is answered, Decision is the answer, null for a quote approved
 // before answers were kept; and once it is approved, Started the invoices
-// its approval made, the first first.
+// its approval made, the first first, and BilledFrom the days its parts
+// are billed from, which notes beside its lines say.
 type TheirQuote struct {
 	Quote
 	Version      int                `json:"version"`
@@ -130,6 +131,21 @@ type TheirQuote struct {
 	BilledIn     string             `json:"billed_in"`
 	Decision     *TheirDecision     `json:"decision"`
 	Started      []TheirInvoice     `json:"started"`
+	BilledFrom   BilledFrom         `json:"billed_from"`
+}
+
+// BilledFrom are the days an approved quote's parts are billed from by the
+// subscription it made or grew: the first run billing its monthly lines,
+// and the run billing its one-time part with them, for a quote billing it
+// so; each "" when it has no such part, or the day is not known.
+type BilledFrom struct {
+	Monthly string `json:"monthly"`
+	Once    string `json:"once"`
+}
+
+// NewBilledFrom is st as the pages read it.
+func NewBilledFrom(st qsvc.Starts) BilledFrom {
+	return BilledFrom{Monthly: st.Monthly, Once: st.Once}
 }
 
 // TheirSubscription is the subscription a quote's monthly lines join, as its
@@ -195,6 +211,7 @@ func NewTheirQuote(s *qsvc.Shown, today, sentOn string) TheirQuote {
 	}
 	if j := s.Joins; j != nil {
 		sub := j.Subscription
+		out.BilledFrom = NewBilledFrom(qsvc.StartsOf(q, &sub, j.Lines, s.Invoices))
 		out.Subscription = &TheirSubscription{
 			Name: sub.Name, Status: sub.Status, Monthly: sub.Monthly, StartsOn: sub.StartsOn,
 			Made: sub.QuoteID != nil && *sub.QuoteID == q.ID,

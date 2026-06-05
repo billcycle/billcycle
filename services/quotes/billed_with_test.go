@@ -190,3 +190,69 @@ func TestARunBillingAPartInvoicedAlready(t *testing.T) {
 		t.Fatalf("invoices = %+v, want January's with the part, not kept as the quote's", runs)
 	}
 }
+
+// The days an approved quote's parts are billed from, which notes beside
+// its lines say: a subscription of its own's first run, or the start of the
+// lines added to one, and the run billing the one-time part with them, as
+// its subscription has it to come and then as the run's invoice keeps it.
+func TestWhenAQuotesPartsAreBilledFrom(t *testing.T) {
+	quote := uint64(7)
+	other := uint64(8)
+	jan, feb := "2027-01-01", "2027-02-01"
+	own := models.Subscription{ID: 1, Status: models.SubscriptionScheduled, StartsOn: jan, NextRunOn: &jan,
+		EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, QuoteID: &quote}
+	grown := own
+	grown.QuoteID, grown.Status, grown.StartsOn = &other, models.SubscriptionActive, "2026-06-01"
+	monthly := models.SubscriptionLine{QuoteID: &quote, Amount: 7900}
+	setup := models.SubscriptionLine{QuoteID: &quote, Amount: 60000, Once: true}
+	from := func(l models.SubscriptionLine, on string) models.SubscriptionLine { l.StartsOn = &on; return l }
+	billed := models.Invoice{QuoteID: &quote, QuotePart: models.QuotePartOneTime, RunOn: &jan}
+	approved := func(as string) models.Quote {
+		return models.Quote{ID: quote, Status: models.QuoteApproved, OneTimeAs: as}
+	}
+	tests := []struct {
+		name     string
+		q        models.Quote
+		sub      *models.Subscription
+		lines    []models.SubscriptionLine
+		invoices []models.Invoice
+		want     quotes.Starts
+	}{
+		{"its own, with the setup to come", approved(models.QuoteOnceSubscription), &own,
+			[]models.SubscriptionLine{monthly, setup}, nil, quotes.Starts{Monthly: jan, Once: jan}},
+		{"its own, the setup billed", approved(models.QuoteOnceSubscription), &own,
+			[]models.SubscriptionLine{monthly}, []models.Invoice{billed}, quotes.Starts{Monthly: jan, Once: jan}},
+		{"its own, the setup invoiced apart", approved(models.QuoteOnceInvoice), &own,
+			[]models.SubscriptionLine{monthly}, nil, quotes.Starts{Monthly: jan}},
+		{"one grown, from a later run", approved(models.QuoteOnceSubscription), &grown,
+			[]models.SubscriptionLine{from(monthly, feb), from(setup, feb)}, nil, quotes.Starts{Monthly: feb, Once: feb}},
+		{"one grown, its lines taken off", approved(models.QuoteOnceSubscription), &grown, nil, nil, quotes.Starts{}},
+		{"one grown before starts were kept", approved(models.QuoteOnceLater), &grown,
+			[]models.SubscriptionLine{monthly}, nil, quotes.Starts{}},
+		{"none", approved(models.QuoteOnceInvoice), nil, nil, nil, quotes.Starts{}},
+		{"not approved", models.Quote{ID: quote, Status: models.QuotePending}, &own,
+			[]models.SubscriptionLine{monthly}, nil, quotes.Starts{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := quotes.StartsOf(tt.q, tt.sub, tt.lines, tt.invoices); got != tt.want {
+				t.Errorf("StartsOf = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The PDF of a quote approved is drawn with the days its parts are billed
+// from.
+func TestTheSignedCopyKnowsWhenThePartsAreBilled(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs = models.QuoteOnceSubscription })
+	w.approve(t, q.Number, yes)
+	if _, err := w.svc.PDF(t.Context(), q.Number); err != nil {
+		t.Fatal(err)
+	}
+	if st := w.lastDrawn(t).Started; st == nil || st.MonthlyFrom != "2027-01-01" || st.OnceOn != "2027-01-01" {
+		t.Fatalf("started = %+v, want both from January 1", st)
+	}
+}

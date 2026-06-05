@@ -266,6 +266,13 @@ func startedBy(ctx context.Context, tx *gorm.DB, q models.Quote) (*documents.Quo
 		}
 		out.Subscription, out.From = sub.Name, sub.StartsOn
 		out.Made = sub.QuoteID != nil && *sub.QuoteID == q.ID
+		var lines []models.SubscriptionLine
+		if err := tx.WithContext(ctx).Where("subscription_id = ? AND quote_id = ?", sub.ID, q.ID).
+			Order("line_no").Find(&lines).Error; err != nil {
+			return nil, fmt.Errorf("read the lines the quote added to the subscription: %w", err)
+		}
+		st := StartsOf(q, &sub, lines, out.Invoices)
+		out.MonthlyFrom, out.OnceOn = st.Monthly, st.Once
 	}
 	return out, nil
 }

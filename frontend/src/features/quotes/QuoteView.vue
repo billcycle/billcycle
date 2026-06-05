@@ -519,6 +519,7 @@ const startedItems = computed(() => {
           :business="q.sent_as.business"
           :customer="q.sent_as.customer"
           :show-rates="q.sent_as.show_rates"
+          :billed="q.started ? { ...q.started.billed_from, first: q.started.made } : null"
           unstamped
         />
       </div>
