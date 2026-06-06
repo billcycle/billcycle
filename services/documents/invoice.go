@@ -176,7 +176,9 @@ func (s *sheet) taxCell(l models.InvoiceLine) string {
 }
 
 // totals are the invoice's sums: the subtotal; a line for each tax, on what
-// it was charged on; the total, over a hairline and 8 pixels; what payments
+// it was charged on; the deposit it takes off, when it bills the rest of a
+// quote, by the deposit invoice's number; the late fees standing on it; the
+// total, over a hairline and 8 pixels; what payments
 // have paid of it as they came in, when they have, and what the customer's
 // account credit paid, when it has, each on a line of its own; and the
 // balance due, or on a void or paid invoice the balance, which is nothing.
@@ -187,6 +189,13 @@ func (s *sheet) totals() block {
 			continue
 		}
 		rows = append(rows, s.mutedRow(s.w.t("sheet.taxOn", "tax", s.w.tax(x), "base", s.amount(x.Base)), s.amount(x.Amount)))
+	}
+	if d := s.inv.Invoice.Deposit; d > 0 {
+		label := s.w.t("sheet.deposit")
+		if n := s.inv.DepositNumber; n != "" {
+			label = s.w.t("sheet.depositOn", "number", n)
+		}
+		rows = append(rows, s.mutedRow(label, s.amount(-d)))
 	}
 	rows = append(rows, s.feeRows()...)
 	rows = append(rows, totalRow{

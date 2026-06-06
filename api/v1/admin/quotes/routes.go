@@ -18,7 +18,8 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the quotes. see may read the list, the count of quotes
 // waiting on customers, the editor's choices, and each quote and its PDF;
 // write may work a quote out as it is typed, save a new one, change a draft
-// and throw one away; send may send one, which is how a quote sent is
+// and throw one away, and draft the invoice for the rest of an approved one,
+// as staff who write invoices draft any; send may send one, which is how a quote sent is
 // changed or given a new last day, as the email it is sent with offers, and
 // remind its customer of it. approve may record a yes its customer gave them,
 // which sends invoices, as approving it does, and move the start of what an
@@ -36,6 +37,7 @@ func RegisterRoutes(see, write, send, approve *gin.RouterGroup, h *Handler) {
 	write.POST("/quotes/work-out", h.postWorkOut)
 	write.PUT("/quotes/:number", h.putQuote)
 	write.DELETE("/quotes/:number", h.deleteQuote)
+	write.POST("/quotes/:number/rest", h.postRest)
 	send.GET("/quotes/:number/outgoing", h.getOutgoing)
 	send.POST("/quotes/:number/send", h.postSend)
 	send.POST("/quotes/:number/reminders", h.postReminder)

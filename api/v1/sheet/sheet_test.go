@@ -62,3 +62,15 @@ func TestNewSentAs(t *testing.T) {
 		t.Errorf("of nothing: %+v", got)
 	}
 }
+
+// The deposit an invoice for the rest of a quote takes off is sent with the
+// deposit invoice's number; an invoice that takes none sends none.
+func TestNewDeposit(t *testing.T) {
+	if got := sheet.NewDeposit(models.Invoice{Total: 50000}, ""); got != nil {
+		t.Errorf("NewDeposit = %+v, want none", got)
+	}
+	got := sheet.NewDeposit(models.Invoice{Total: 40000, Deposit: 10000}, "INV-2026-0042")
+	if got == nil || *got != (sheet.Deposit{Amount: 10000, Number: "INV-2026-0042"}) {
+		t.Errorf("NewDeposit = %+v, want $100.00 from INV-2026-0042", got)
+	}
+}

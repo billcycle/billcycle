@@ -153,6 +153,9 @@ type draftResponse struct {
 	LateFees     bool    `json:"late_fees"`
 	// HeldBy is "" for a draft no quote holds.
 	HeldBy string `json:"held_by"`
+	// Deposit is the deposit it takes off, as it bills the rest of a quote,
+	// which Total is less; null when it takes none.
+	Deposit *sheet.Deposit `json:"deposit"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -192,6 +195,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
 		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
+		Deposit: sheet.NewDeposit(inv, d.DepositNumber),
 	}
 }
 
@@ -436,6 +440,9 @@ type sentResponse struct {
 	// LateFees are the late fees standing on it, which Total includes, the
 	// first added first.
 	LateFees []sheet.LateFee `json:"late_fees"`
+	// Deposit is the deposit it takes off, as it bills the rest of a quote,
+	// which Total is less; null when it takes none.
+	Deposit *sheet.Deposit `json:"deposit"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -505,6 +512,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
+		Deposit: sheet.NewDeposit(inv, s.Deposit),
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{

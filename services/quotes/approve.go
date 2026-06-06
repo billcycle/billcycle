@@ -234,25 +234,31 @@ func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q m
 		}
 		ds["deposit"] = q.Deposit
 	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
-		var once []models.InvoiceLine
-		for _, l := range lines {
-			if !l.Monthly {
-				once = append(once, models.InvoiceLine{
-					LineNo: len(once) + 1, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
-					Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
-					DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount,
-				})
-			}
-		}
 		if _, err := s.bills.MakeRun(ctx, tx, c, invoices.Run{
-			Name: q.Title, TermsDays: c.TermsDays, Lines: once, Send: true, Quote: q.ID, QuoteNumber: q.Number,
-			Part: models.QuotePartOneTime,
+			Name: q.Title, TermsDays: c.TermsDays, Lines: onceLines(lines), Send: true, Quote: q.ID,
+			QuoteNumber: q.Number, Part: models.QuotePartOneTime,
 		}); err != nil {
 			return err
 		}
 		ds["invoiced"] = q.Total
 	}
 	return nil
+}
+
+// onceLines are the lines of lines, a quote's, that it bills once, as an
+// invoice bills them, in their order.
+func onceLines(lines []models.QuoteLine) []models.InvoiceLine {
+	var out []models.InvoiceLine
+	for _, l := range lines {
+		if !l.Monthly {
+			out = append(out, models.InvoiceLine{
+				LineNo: len(out) + 1, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
+				Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
+				DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount,
+			})
+		}
+	}
+	return out
 }
 
 // billMonthly adds what q bills every month to the subscription it names, or

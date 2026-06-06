@@ -16,6 +16,8 @@
     "nothing": "—",
     "subtotal": "Subtotal",
     "taxOn": "{tax} on {base}",
+    "deposit": "Deposit",
+    "depositOn": "Deposit, {number}",
     "total": "Total",
     "balanceDue": "Balance due",
     "balance": "Balance",

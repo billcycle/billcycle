@@ -43,6 +43,10 @@ type Draft struct {
 	// asks for, which is changed and sent with the quote (KeepDeposit); ""
 	// for a draft no quote holds.
 	HeldBy string
+	// DepositNumber is the number of the deposit invoice whose deposit it
+	// takes off, as it bills the rest of a quote (depositTaken); "" when it
+	// takes none, or the deposit has no number yet.
+	DepositNumber string
 }
 
 // WorkOut works out a draft's totals as it is typed, without saving it. A
@@ -122,7 +126,14 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		inv := d.invoice
 		inv.ID, inv.CustomerID, inv.Status, inv.Currency = before.ID, c.ID, before.Status, c.Currency
 		inv.CreatedBy, inv.CreatedAt, inv.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
-		inv.Number, inv.QuoteID, inv.QuotePart = before.Number, before.QuoteID, before.QuotePart
+		inv.Number, inv.QuoteID, inv.QuotePart, inv.Deposit = before.Number, before.QuoteID, before.QuotePart,
+			before.Deposit
+		// The deposit taken off was billed to the quote's customer, so the
+		// rest stays theirs, and bills no less than it takes off.
+		if inv.Deposit > 0 && inv.CustomerID != before.CustomerID {
+			return invalid("customer", "This invoice takes off a deposit billed to its customer, so it stays "+
+				"theirs.")
+		}
 		if in.Reminders == nil {
 			inv.RemindersOff = before.RemindersOff
 		}
@@ -133,6 +144,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			inv.LateFeesOff = before.LateFeesOff
 		}
 		totals(&inv, worked)
+		if err := covered(inv); err != nil {
+			return err
+		}
 		if same(*before, beforeLines, beforeTaxes, inv, d.lines, worked.Taxes) {
 			out, err = s.read(ctx, tx, before)
 			return err
@@ -239,9 +253,10 @@ func (s *Service) ready(ctx context.Context, in Input) (draft, Worked, *models.C
 	return d, worked, c, nil
 }
 
-// totals sets inv's totals from worked.
+// totals sets inv's totals from worked, its total less the deposit it takes
+// off, when it bills the rest of a quote (models.Invoice.Deposit).
 func totals(inv *models.Invoice, worked Worked) {
-	inv.Subtotal, inv.TaxTotal, inv.Total = worked.Subtotal, worked.TaxTotal, worked.Total
+	inv.Subtotal, inv.TaxTotal, inv.Total = worked.Subtotal, worked.TaxTotal, worked.Total-inv.Deposit
 }
 
 // details are what the trail keeps of a draft: what it is for and what it
@@ -404,6 +419,9 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	}
 	if err := tx.WithContext(ctx).Take(&out.Customer, inv.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the invoice's customer: %w", err)
+	}
+	if out.DepositNumber, err = depositTaken(ctx, tx, *inv); err != nil {
+		return nil, err
 	}
 	if inv.IsDraft() {
 		if out.Schedule, err = scheduleOf(ctx, tx, inv.ID); err != nil {

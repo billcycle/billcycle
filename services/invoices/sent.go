@@ -39,8 +39,10 @@ const maxVoidReason = 1000
 // signing in, from their newest link, which is "" when there is none that
 // still opens it; the payments that paid it, the first first; what has
 // happened to it, the latest first, the payments recorded among it; the
-// ways Settings › Payments offers to record a payment towards it by hand; and
-// the late fees standing on it, the first added first.
+// ways Settings › Payments offers to record a payment towards it by hand;
+// the late fees standing on it, the first added first; and the number of the
+// deposit invoice whose deposit it takes off, as it bills the rest of a
+// quote, "" when it takes none.
 type Sent struct {
 	Invoice     models.Invoice
 	Lines       []models.InvoiceLine
@@ -51,6 +53,7 @@ type Sent struct {
 	History     []models.Activity
 	HandMethods []string
 	Fees        []models.LateFee
+	Deposit     string
 }
 
 // PaidBy is a payment towards an invoice, and how much of it went there: as
@@ -123,7 +126,7 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	}
 	out := &Sent{
 		Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Customer: d.Customer,
-		HandMethods: s.settings.Current().Payments.Hand(),
+		HandMethods: s.settings.Current().Payments.Hand(), Deposit: d.DepositNumber,
 	}
 	ls, err := s.sending.Links.Of(ctx, tx, models.LinkInvoice, inv.ID)
 	if err != nil {

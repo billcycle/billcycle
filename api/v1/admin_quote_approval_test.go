@@ -39,6 +39,7 @@ type approvedBody struct {
 	Started *struct {
 		Made     bool `json:"made"`
 		Invoices []struct {
+			ID      uint64 `json:"id"`
 			Number  string `json:"number"`
 			Part    string `json:"part"`
 			Status  string `json:"status"`
@@ -243,4 +244,59 @@ func TestMovingAQuotesStartThroughTheAPI(t *testing.T) {
 		got.Started.BilledFrom.Monthly != third || len(got.Started.Moves) != 11 || got.Started.Moves[0] <= third {
 		t.Fatalf("page %+v, %+v, want it starting %s", got.Subscription, got.Started, third)
 	}
+}
+
+// Invoice the rest, for those who write invoices, drafts the rest of what an
+// approved quote bills once, less its deposit: the draft says what it takes
+// off, by the deposit invoice's number, and is among what the quote
+// started. It is refused before the quote is approved, and once drafted;
+// who only views may not.
+func TestInvoicingTheRestThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	body := planBody("kestrel-law", today)
+	body["one_time_as"], body["deposit_percent"] = "deposit", 25
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam}), http.StatusConflict,
+		"conflict")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}}), http.StatusOK, "")
+
+	a.member("vic", "Vic Moss", models.RoleViewer, patPassword)
+	vic := a.signIn("vic", patPassword, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: vic}), http.StatusForbidden,
+		"forbidden")
+	rec = a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	st := decode[approvedBody](t, rec).Started
+	if st == nil || len(st.Invoices) != 2 || st.Invoices[0].Part != "deposit" || st.Invoices[0].Number == "" ||
+		st.Invoices[1].Part != "one_time" || st.Invoices[1].Status != "draft" {
+		t.Fatalf("started %+v, want the deposit sent and the rest drafted", st)
+	}
+	deposit, rest := st.Invoices[0], st.Invoices[1]
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", rest.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[struct {
+		Subtotal int64 `json:"subtotal"`
+		TaxTotal int64 `json:"tax_total"`
+		Total    int64 `json:"total"`
+		Deposit  *struct {
+			Amount int64  `json:"amount"`
+			Number string `json:"number"`
+		} `json:"deposit"`
+	}](t, rec)
+	if got.Deposit == nil || got.Deposit.Amount != deposit.Total || got.Deposit.Number != deposit.Number ||
+		got.Total != got.Subtotal+got.TaxTotal-deposit.Total || got.Total != rest.Total {
+		t.Fatalf("draft %+v, want it less the deposit %s", got, deposit.Number)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam}), http.StatusConflict,
+		"conflict")
 }

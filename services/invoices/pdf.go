@@ -89,20 +89,27 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (*
 	if err != nil {
 		return nil, err
 	}
-	return s.draw(inv, lines, taxes, fees)
+	return s.draw(ctx, tx, inv, lines, taxes, fees)
 }
 
 // draw is inv drawn as its PDF with lines, taxes and the late fees standing
 // on it, as drawn draws a sent invoice: stamped with where it stands today, on
 // the paper, with the stamps and under the file name that Settings ›
-// Invoices & quotes gives documents now. Coming up draws a scheduled draft
-// so, as it would be sent now, with no fees.
-func (s *Service) draw(inv models.Invoice, lines []models.InvoiceLine, taxes []models.InvoiceTax, fees []models.LateFee,
+// Invoices & quotes gives documents now, the deposit it takes off named by
+// its number, read through tx. Coming up draws a scheduled draft so, as it
+// would be sent now, with no fees.
+func (s *Service) draw(ctx context.Context, tx *gorm.DB, inv models.Invoice, lines []models.InvoiceLine,
+	taxes []models.InvoiceTax, fees []models.LateFee,
 ) (*documents.File, error) {
+	deposit, err := depositTaken(ctx, tx, inv)
+	if err != nil {
+		return nil, err
+	}
 	st := s.settings.Current().Invoicing
 	return s.sending.Documents.Invoice(
 		documents.Invoice{
 			Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today()), PaidOn: inv.PaidOn, Fees: fees,
+			DepositNumber: deposit,
 		},
 		documents.Options{Paper: st.PaperSize, Stamps: st.Stamps, Name: st.PDFName},
 	)

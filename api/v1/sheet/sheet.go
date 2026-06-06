@@ -225,6 +225,26 @@ type Invoice struct {
 	// LateFees are the late fees standing on it, which Total includes, the
 	// first added first.
 	LateFees []LateFee `json:"late_fees"`
+	// Deposit is the deposit it takes off, which Total is less, as it bills
+	// the rest of a quote; null when it takes none.
+	Deposit *Deposit `json:"deposit"`
+}
+
+// Deposit is the deposit an invoice for the rest of a quote takes off: what
+// the quote's deposit invoice billed, in minor units of the invoice's
+// currency, and that invoice's number, "" until it has one.
+type Deposit struct {
+	Amount int64  `json:"amount"`
+	Number string `json:"number"`
+}
+
+// NewDeposit is the deposit inv takes off, the deposit invoice numbered
+// number; nil for an invoice that takes none.
+func NewDeposit(inv models.Invoice, number string) *Deposit {
+	if inv.Deposit == 0 {
+		return nil
+	}
+	return &Deposit{Amount: inv.Deposit, Number: number}
 }
 
 // NewInvoice is o, a sent invoice, as its customer is shown it on today, the
@@ -237,5 +257,6 @@ func NewInvoice(o *invsvc.Opened, today string) Invoice {
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
 		Total: inv.Total, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs), LateFees: LateFees(o.Fees),
+		Deposit: NewDeposit(inv, o.DepositNumber),
 	}
 }

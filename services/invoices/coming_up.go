@@ -337,7 +337,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		for i, l := range ls {
 			drawn[i] = l.InvoiceLine
 		}
-		f, err := s.draw(inv, drawn, taxRows(id, worked), nil)
+		f, err := s.draw(ctx, s.db, inv, drawn, taxRows(id, worked), nil)
 		if err != nil {
 			return ComingEmail{}, err
 		}
@@ -384,7 +384,7 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 		for i, l := range d.lines {
 			drawn[i] = l.InvoiceLine
 		}
-		f, err := s.draw(inv, drawn, taxRows(0, worked), nil)
+		f, err := s.draw(ctx, s.db, inv, drawn, taxRows(0, worked), nil)
 		if err != nil {
 			return ComingEmail{}, err
 		}

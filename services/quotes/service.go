@@ -110,15 +110,17 @@ type Subscriptions interface {
 
 // Invoices are what a quote's one-time part is billed by (services/invoices):
 // the draft of the deposit it asks for, kept in step with it through the
-// transaction it is saved or sent in, and thrown away with it; and, in the
+// transaction it is saved or sent in, and thrown away with it; in the
 // transaction approving the quote, the deposit or the invoice for all of it,
-// made and sent.
+// made and sent; and later, the draft of the rest.
 type Invoices interface {
 	KeepDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer) error
 	DropDeposit(ctx context.Context, tx *gorm.DB, quote uint64) error
 	SendDeposit(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer,
 	) (*models.Invoice, error)
 	MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, run invoices.Run) (*models.Invoice, error)
+	DraftRest(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, rest invoices.Rest,
+	) (*models.Invoice, error)
 	SendDue(ctx context.Context) (int, error)
 }
 
