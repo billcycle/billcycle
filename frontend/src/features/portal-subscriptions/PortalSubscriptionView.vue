@@ -25,6 +25,7 @@ import {
 import CancelModal from "@/features/portal-subscriptions/components/CancelModal.vue";
 import ChangeModal from "@/features/portal-subscriptions/components/ChangeModal.vue";
 import WaitingQuote from "@/features/portal-subscriptions/components/WaitingQuote.vue";
+import WhatsInIt from "@/features/portal-subscriptions/components/WhatsInIt.vue";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import {
   standing as standingOf,
@@ -55,7 +56,9 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // keyboard. Before its first invoice the card says when that comes, and how often after.
 //
 // One that has ended has no more invoices, and names the last it sent. One whose runs wait (its customer paying in
-// another currency now) has none for now.
+// another currency now) has none for now. A line a quote bills once with the run, its setup, says it is from the quote,
+// and a subscription a quote's approval made says what is in it (WhatsInIt) above its invoices. An address asking for
+// autopay to be turned on (?autopay=on, from the overview's steps and the invoices page) opens Turning autopay on.
 //
 // Beside the next invoice is the customer's autopay (AutopayCard), and under the next invoice what autopay will charge
 // for it, to which method and when, with the card fee a card adds.
@@ -374,7 +377,9 @@ const standing = (inv: SubscriptionInvoice): string =>
                 <div class="bc-figure-plain">{{ amount(sub.next.total) }}</div>
                 <div class="mt-3">
                   <div v-for="(l, i) in sub.next.lines" :key="`line-${i}`" class="bc-row-line">
-                    <span class="text-body-secondary">{{ l.description }}</span><span class="text-end"
+                    <span class="text-body-secondary">{{
+                      l.once ? t("portalSubscriptions.fromQuote", { line: l.description }) : l.description
+                    }}</span><span class="text-end"
                       ><span class="bc-money">{{ amount(l.amount) }}</span></span
                     >
                   </div>
@@ -407,12 +412,14 @@ const standing = (inv: SubscriptionInvoice): string =>
             :autopay="autopay"
             :sub="sub"
             :viewing="viewing"
+            :turn-on="route.query.autopay === 'on'"
             :business="business.facts?.name ?? ''"
             @changed="change"
           />
         </div>
       </div>
       <WaitingQuote v-for="q in sub.waiting" :key="q.number" :quote="q" :amount="sub.amount" :currency="sub.currency" />
+      <WhatsInIt v-if="sub.quote" :quote="sub.quote" />
       <div class="card" data-test="invoices">
         <div class="card-header">
           <div class="min-w-0">

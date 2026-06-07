@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
@@ -11,6 +11,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { useLoad } from "@/composables/useLoad";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { getAccount } from "@/features/portal-account/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPayments, receiptPDF, type TheirPayment } from "@/features/portal-payments/api";
 import WaitingQuotes from "@/features/portal-home/components/WaitingQuotes.vue";
@@ -47,8 +48,13 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // it. It is left out while none waits, or when they could not be read, as Quotes says why; a customer not yet invoiced
 // has it over the welcome (not drawn), as a quote is often what comes first.
 //
-// What waits on later work is left out: the getting-started card of a new customer (its four steps are about payments,
-// subscriptions and people).
+// A customer not yet invoiced whose subscription's first invoice is coming has the drawing's portal-home:new: when it
+// comes, and what it bills, with the setup from the quote they approved; the steps that make it easy, each with the way
+// to it, or Done: a payment method saved; autopay on for the subscription, whose Turn on opens Turning autopay on; and
+// their company details' name and address filled in, as Company details keeps them. Beside the invoices, the Quotes
+// card names the quotes that made their subscriptions, who approved each and when, each opening its page.
+//
+// What waits on later work is left out: the step that adds people, with the People page.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -96,6 +102,96 @@ function subLine(s: Sub): string {
   }
   return t("portalHome.subAlone", said);
 }
+
+// ---- a new customer's first invoice, and the steps that make it easy
+const coming = computed(() => (account.overview?.invoiced === false ? account.coming : null));
+// Their company details are read for the steps alone, once the card shows.
+const details = useLoad(() => getAccount());
+watch(
+  () => coming.value !== null,
+  (shown) => {
+    if (shown && !details.data.value) {
+      void details.load();
+    }
+  },
+  { immediate: true },
+);
+const thisYear = (): Date => new Date(Number((account.billing?.today ?? "").slice(0, 4)), 0, 1);
+type Coming = NonNullable<typeof coming.value>;
+// each is what each invoice bills before tax, for how long: "$79.00 a month".
+const each = (s: Coming): string => subWords.amountPer(s.amount, s.currency, { ...s, on_day: 0 });
+const firstBills = computed(() => {
+  const s = coming.value!;
+  const once = (s.next!.lines ?? []).filter((l) => l.once);
+  if (once.length === 0) {
+    return t("portalHome.firstBills", { name: s.name, each: each(s) });
+  }
+  const said = {
+    name: s.name,
+    each: each(s),
+    setup: subWords.amount(
+      once.reduce((n, l) => n + l.amount, 0),
+      s.currency,
+    ),
+  };
+  return s.quote?.approved_on
+    ? t("portalHome.firstBillsQuote", { ...said, day: calendarDay(s.quote.approved_on, thisYear()) })
+    : t("portalHome.firstBillsSetup", said);
+});
+interface Step {
+  key: string;
+  icon: string;
+  title: string;
+  sub: string;
+  done: boolean;
+  to: RouteLocationRaw;
+  go: string;
+}
+const steps = computed((): Step[] => {
+  const s = coming.value!;
+  const d = details.data.value;
+  return [
+    {
+      key: "method",
+      icon: "credit-card",
+      title: t("portalHome.methodStep"),
+      sub: t("portalHome.methodStepSub"),
+      done: (account.autopay?.methods ?? []).length > 0,
+      to: { name: "portal-methods" },
+      go: t("portalHome.methodStepGo"),
+    },
+    {
+      key: "autopay",
+      icon: "arrow-repeat",
+      title: t("portalHome.autopayStep"),
+      sub: t("portalHome.autopayStepSub", { name: s.name, each: each(s), day: longDay(s.next!.on) }),
+      done: account.autopay?.status === "on" && s.charge_itself,
+      to: { name: "portal-subscription", params: { id: s.id }, query: { autopay: "on" } },
+      go: t("portalHome.autopayStepGo"),
+    },
+    {
+      key: "details",
+      icon: "building",
+      title: t("portalHome.detailsStep"),
+      sub: t("portalHome.detailsStepSub"),
+      done: !!d && d.address_line1.trim() !== "" && d.city.trim() !== "",
+      to: { name: "portal-account" },
+      go: t("portalHome.detailsStepGo"),
+    },
+  ];
+});
+const done = computed(() => steps.value.filter((s) => s.done).length);
+const progress = computed(() => Math.round((done.value / steps.value.length) * 100));
+// The quotes that made their subscriptions, each once.
+const madeBy = computed(() => {
+  const out = new Map<string, NonNullable<Coming["quote"]>>();
+  for (const s of account.billing?.subscriptions ?? []) {
+    if (s.quote && !out.has(s.quote.number)) {
+      out.set(s.quote.number, s.quote);
+    }
+  }
+  return [...out.values()];
+});
 
 const first = computed(() => session.me?.person.first_name ?? "");
 const customer = computed(() => session.me?.customer.name ?? "");
@@ -253,21 +349,105 @@ const outlook = computed(() => {
     </div>
   </template>
   <template v-else-if="overview">
-    <WaitingQuotes v-if="waiting.length > 0" :quotes="waiting" class="mb-4" />
-    <div class="card">
-      <div class="card-header">
-        <div class="min-w-0">
-          <h2>{{ t("portal.invoices") }}</h2>
+    <div v-if="coming" class="card mb-4" data-test="first-invoice">
+      <div class="card-body">
+        <div class="row g-4">
+          <div class="col-lg-5">
+            <h2 class="h5">{{ t("portalHome.firstComes", { day: longDay(coming.next!.on) }) }}</h2>
+            <p class="text-body-secondary">{{ firstBills }} {{ t("portalHome.steps") }}</p>
+            <div
+              class="progress"
+              role="progressbar"
+              :aria-label="t('portalHome.gettingSet')"
+              :aria-valuenow="progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              style="height: 8px"
+            >
+              <div class="progress-bar" :style="{ width: `${progress}%` }"></div>
+            </div>
+            <p class="small text-body-secondary mt-2 mb-0">
+              {{ t("portalHome.stepsDone", { done, n: steps.length }) }}
+            </p>
+          </div>
+          <div class="col-lg-7">
+            <ul class="list-group">
+              <li
+                v-for="step in steps"
+                :key="step.key"
+                class="list-group-item d-flex align-items-center gap-3"
+                :data-test="`step-${step.key}`"
+              >
+                <i
+                  :class="[
+                    'bi flex-none',
+                    step.done ? 'bi-check-circle-fill text-success' : `bi-${step.icon} text-body-secondary`,
+                  ]"
+                  aria-hidden="true"
+                ></i>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold">{{ step.title }}</div>
+                  <div class="small text-body-secondary">{{ step.sub }}</div>
+                </div>
+                <span v-if="step.done" class="small text-success fw-semibold">{{ t("portalHome.stepDone") }}</span>
+                <RouterLink v-else :to="step.to" class="btn btn-outline-secondary btn-sm">{{ step.go }}</RouterLink>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
-      <div class="card-body">
-        <EmptyState :title="t('portal.noInvoices')" :level="3">
-          {{
-            business.facts?.name
-              ? t("portal.noInvoicesBody", { business: business.facts.name })
-              : t("portal.noInvoicesBodyNoName")
-          }}
-        </EmptyState>
+    </div>
+    <WaitingQuotes v-if="waiting.length > 0" :quotes="waiting" class="mb-4" />
+    <div class="row g-4">
+      <div :class="madeBy.length > 0 ? 'col-lg-6' : 'col-12'">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("portal.invoices") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <EmptyState :title="t('portal.noInvoices')" :level="3">
+              {{
+                business.facts?.name
+                  ? t("portal.noInvoicesBody", { business: business.facts.name })
+                  : t("portal.noInvoicesBodyNoName")
+              }}
+            </EmptyState>
+          </div>
+        </div>
+      </div>
+      <div v-if="madeBy.length > 0" class="col-lg-6">
+        <div class="card" data-test="quotes">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("portalHome.quotes") }}</h2>
+            </div>
+          </div>
+          <div class="card-body vstack gap-3">
+            <div v-for="q in madeBy" :key="q.number" class="d-flex align-items-start gap-3">
+              <span class="bc-org" aria-hidden="true"><i class="bi bi-check2"></i></span>
+              <div class="min-w-0">
+                <RouterLink
+                  :to="{ name: 'portal-quote', params: { number: q.number } }"
+                  class="fw-semibold link-body-emphasis text-decoration-none"
+                  >{{ q.title }}</RouterLink
+                >
+                <div class="small text-body-secondary">
+                  {{
+                    q.approved_on
+                      ? t("portalHome.quoteApproved", {
+                          number: q.number,
+                          day: calendarDay(q.approved_on, thisYear()),
+                          name: q.approved_by,
+                        })
+                      : q.number
+                  }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </template>

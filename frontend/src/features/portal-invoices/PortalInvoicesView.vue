@@ -19,7 +19,9 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // when the next is due, or since when they are late, with the statement of their account a click away; a search, Show
 // and When; the invoices to pay, the soonest due first; and the paid ones, the latest paid first, each with when and how
 // it was paid and its PDF. Each row opens its invoice. A customer who has not been sent an invoice yet is told their
-// invoices will show here, and one who owes nothing that all is paid.
+// invoices will show here, or once a subscription's first invoice is coming, when and what it bills, with the setup
+// from their quote, and Pay it automatically, which opens Turning autopay on, while autopay is off; one who owes
+// nothing is told that all is paid.
 //
 // The invoices to pay are the overview's, which the frame asks for once, so this list and the card beside it always
 // agree; the paid ones are asked for here, every one, as the Payments page asks for every payment, and narrowed to a
@@ -39,6 +41,20 @@ const { t, locale } = useI18n();
 
 const overview = computed(() => account.overview);
 const query = ref("");
+
+// first is the subscription the first invoice comes from, while none was sent: when it comes, what it comes to, and
+// whether it bills the setup from a quote.
+const first = computed(() => (overview.value?.invoiced === false ? account.coming : null));
+const firstSaid = computed(() => {
+  const s = first.value;
+  if (!s) {
+    return "";
+  }
+  const said = { day: longDay(s.next!.on), amount: money(s.next!.total, s.currency, locale.value), name: s.name };
+  return (s.next!.lines ?? []).some((l) => l.once) ? t("portal.firstComesSetup", said) : t("portal.firstComes", said);
+});
+// A subscription charges itself only while autopay is on (charge_itself), so while it is off, any may be paid by it.
+const offersAutopay = computed(() => first.value !== null && account.autopay?.status === "off");
 
 const paid = useLoad(() => getInvoices());
 onMounted(paid.load);
@@ -270,10 +286,19 @@ const paidEmpty = computed(() => {
     <div class="card-body">
       <EmptyState :title="t('portal.noInvoices')" :level="2">
         {{
-          business.facts?.name
+          firstSaid ||
+          (business.facts?.name
             ? t("portal.noInvoicesBody", { business: business.facts.name })
-            : t("portal.noInvoicesBodyNoName")
+            : t("portal.noInvoicesBodyNoName"))
         }}
+        <template v-if="offersAutopay" #actions>
+          <RouterLink
+            :to="{ name: 'portal-subscription', params: { id: first!.id }, query: { autopay: 'on' } }"
+            class="btn btn-primary d-inline-flex align-items-center gap-2"
+            data-test="pay-automatically"
+            ><i class="bi bi-arrow-repeat" aria-hidden="true"></i>{{ t("portal.payItAutomatically") }}</RouterLink
+          >
+        </template>
       </EmptyState>
     </div>
   </div>

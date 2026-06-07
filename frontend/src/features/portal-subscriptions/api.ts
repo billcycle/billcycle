@@ -6,10 +6,21 @@ import type { Line, Standing, Tax } from "@/features/invoices/api";
 import type { Way } from "@/features/payments/composables/usePaymentWords";
 import type { Status, Unit } from "@/features/subscriptions/api";
 
-// NextLine is a line of the invoice a subscription's next run will make (sheet.Line): as an invoice's line is kept,
-// with what it comes to, in minor units; a discount's below zero.
+// NextLine is a line of the invoice a subscription's next run will make (nextLineResponse): as an invoice's line is
+// kept, with what it comes to, in minor units, a discount's below zero; and whether it is billed once, a quote's
+// one-time part billed with the run.
 export interface NextLine extends Line {
   amount: number;
+  once: boolean;
+}
+
+// MadeBy is the quote whose approval made a subscription (madeByResponse): its number, what it is for, who approved
+// it, and the day they did, as YYYY-MM-DD.
+export interface MadeBy {
+  number: string;
+  title: string;
+  approved_by: string;
+  approved_on: string;
 }
 
 // NextInvoice is the invoice a subscription's next run will make, as it would be made today (nextResponse): the day of
@@ -50,8 +61,9 @@ export interface Pending {
 // autopay is off. cancel_ends is the day it would run to if it were cancelled now, null when it cannot be cancelled;
 // cancelled is its cancellation, null unless the customer cancelled it; forgone is the invoice a cancelled one's next
 // run would have made, which keeping it makes after all; pending is the charge autopay is still to make for an
-// invoice it sent, null for none, which a cancelled or ended one still has made; and waiting are the quotes waiting
-// on the customer that approving would add to it, the earliest first.
+// invoice it sent, null for none, which a cancelled or ended one still has made; waiting are the quotes waiting on the
+// customer that approving would add to it, the earliest first; and quote is the quote whose approval made it, null for
+// one made otherwise.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -72,6 +84,7 @@ export interface PortalSubscription {
   forgone: NextInvoice | null;
   pending: Pending | null;
   waiting: Waiting[];
+  quote: MadeBy | null;
 }
 
 // Waiting is a quote waiting on the customer that approving would add to a subscription (waitingResponse): its number,

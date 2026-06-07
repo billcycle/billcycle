@@ -5,7 +5,7 @@ import type { NextLine, PortalSubscription, SubscriptionInvoice } from "@/featur
 
 export const today = "2026-12-13";
 
-export const line = (description: string, amount: number): NextLine => ({
+export const line = (description: string, amount: number, once = false): NextLine => ({
   kind: "item",
   product: "",
   description,
@@ -16,6 +16,7 @@ export const line = (description: string, amount: number): NextLine => ({
   discount_percent: 0,
   discount_amount: 0,
   amount,
+  once,
 });
 
 // care bills every month on the 1st, charging itself while autopay is on, and has paid eleven invoices this year, all
@@ -47,6 +48,7 @@ export const care: PortalSubscription = {
   forgone: null,
   pending: null,
   waiting: [],
+  quote: null,
 };
 
 // hosting starts in January, every quarter on the 15th, with Vermont's sales tax on it.

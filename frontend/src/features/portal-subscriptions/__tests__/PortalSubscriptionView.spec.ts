@@ -7,8 +7,9 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
+import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
 import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
-import { care, hosting, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
+import { care, hosting, line, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionView from "@/features/portal-subscriptions/PortalSubscriptionView.vue";
 import { useBusinessStore } from "@/stores/business";
@@ -174,6 +175,109 @@ describe("a subscription in the portal", () => {
       [["INV-2026-0344"], ["September 2026"], ["Sep 14", "Check 2901"], ["$950.00"]],
     ]);
     expect(list.get("tbody a").attributes("href")).toBe("/invoices/INV-2026-0412");
+  });
+
+  it("names the setup from the quote that made it, and says what is in it, with the quote", async () => {
+    const quoteLine = (description: string, amount: number, monthly: boolean) => ({
+      ...line(description, amount),
+      monthly,
+    });
+    const made = {
+      number: "QUO-2026-0091",
+      title: "Website care and setup",
+      approved_by: "Hannah Lee",
+      approved_on: "2026-12-03",
+    };
+    const maple: SubscriptionPage = {
+      ...carePage,
+      id: 8,
+      status: "scheduled",
+      amount: 7900,
+      invoices: [],
+      this_year: 0,
+      next: {
+        ...care.next!,
+        lines: [line("Website care, January 2027", 7900), line("Website setup", 60000, true)],
+        subtotal: 67900,
+        total: 67900,
+      },
+      quote: made,
+    };
+    const quote = {
+      number: made.number,
+      currency: "USD",
+      lines: [quoteLine("Website setup", 60000, false), quoteLine("Website care", 7900, true)],
+      one_time_as: "subscription",
+      subscription: { made: true },
+      billed_from: { monthly: "2027-01-01", once: "2027-01-01" },
+    };
+    await open({ "GET /portal/subscriptions/8": maple, "GET /portal/quotes/QUO-2026-0091": quote }, "/subscriptions/8");
+    const w = wrapper!;
+    expect(lines(w.get('[data-test="next"]'))).toEqual([
+      ["Website care, January 2027", "$79.00"],
+      ["Website setup, from the quote", "$600.00"],
+    ]);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "First invoice",
+      "Autopay",
+      "What's in it",
+      "Invoices",
+    ]);
+    const card = w.get('[data-test="whats-in"]');
+    const pdf = card.get(".bc-acts a");
+    expect([pdf.text(), pdf.attributes("href"), pdf.attributes("target")]).toEqual([
+      "Quote QUO-2026-0091",
+      "/api/v1/portal/quotes/QUO-2026-0091/pdf",
+      "_blank",
+    ]);
+    expect(lines(card)).toEqual([
+      ["Website setupBilled with the first invoice, Jan 1", "$600.00"],
+      ["Website careMonthly, from Jan 1, 2027", "$79.00 a month"],
+    ]);
+    expect(card.get("p.small").text()).toBe("From quote QUO-2026-0091, approved by Hannah Lee on December 3, 2026.");
+
+    // One approved before approvals were kept says only which quote; one grown says nothing of the one-time lines; a
+    // quote that cannot be read leaves the card out.
+    wrapper!.unmount();
+    await open(
+      {
+        "GET /portal/subscriptions/8": { ...maple, quote: { ...made, approved_by: "", approved_on: "" } },
+        "GET /portal/quotes/QUO-2026-0091": { ...quote, one_time_as: "later", billed_from: { monthly: "", once: "" } },
+      },
+      "/subscriptions/8",
+    );
+    const unkept = wrapper!.get('[data-test="whats-in"]');
+    expect(lines(unkept)).toEqual([
+      ["Website setup", "$600.00"],
+      ["Website care", "$79.00 a month"],
+    ]);
+    expect(unkept.get("p.small").text()).toBe("From quote QUO-2026-0091.");
+    wrapper!.unmount();
+    await open(
+      {
+        "GET /portal/subscriptions/8": maple,
+        "GET /portal/quotes/QUO-2026-0091": () => json({ error: { code: "not_found", message: "No." } }, 404),
+      },
+      "/subscriptions/8",
+    );
+    expect(wrapper!.find('[data-test="whats-in"]').exists()).toBe(false);
+    expect(wrapper!.find('[data-test="next"]').exists()).toBe(true);
+  });
+
+  it("opens Turning autopay on for an address asking for it, while autopay is off", async () => {
+    await open({ "GET /portal/subscriptions/7": carePage }, "/subscriptions/7?autopay=on");
+    expect(wrapper!.getComponent(TurnOnModal).props("open")).toBe(true);
+    wrapper!.unmount();
+    await open(
+      { "GET /portal/subscriptions/7": carePage, "GET /portal/autopay": autopayOn },
+      "/subscriptions/7?autopay=on",
+    );
+    expect(wrapper!.findComponent(TurnOnModal).exists() && wrapper!.getComponent(TurnOnModal).props("open")).toBe(
+      false,
+    );
+    wrapper!.unmount();
+    await open({ "GET /portal/subscriptions/7": carePage }, "/subscriptions/7");
+    expect(wrapper!.getComponent(TurnOnModal).props("open")).toBe(false);
   });
 
   it("says over its invoices what each quote waiting on them would add to it, and opens the quote", async () => {

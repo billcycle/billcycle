@@ -493,6 +493,13 @@ export const en = {
     noInvoices: "No invoices yet",
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
     noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
+    // On the invoices page, once a subscription's first invoice is coming: "Your first invoice comes on January 1, 2027:
+    // $679.00, for Website care and the setup from your quote. It arrives by email too.", with Pay it automatically,
+    // which opens Turning autopay on, while autopay is off.
+    firstComes: "Your first invoice comes on {day}: {amount}, for {name}. It arrives by email too.",
+    firstComesSetup:
+      "Your first invoice comes on {day}: {amount}, for {name} and the setup from your quote. It arrives by email too.",
+    payItAutomatically: "Pay it automatically",
     tryAgain: "Try again",
     // Paying online: the account card's button, and each invoice's at the end of its row, heard with the invoice's
     // number ("Pay INV-2026-0406"), under a column heard as Pay.
@@ -555,6 +562,31 @@ export const en = {
     subFirst: "{amount} {every} · first {day}",
     subEnds: "{amount} {every} · ends {day}",
     subAlone: "{amount} {every}",
+    // A new customer whose first invoice is coming: when, what it bills, and the steps that make it easy, each with
+    // the way to it or Done: "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3.
+    // Three things make it easy:". People join the steps with the People page.
+    firstComes: "Your first invoice comes on {day}",
+    firstBills: "{name}, {each}.",
+    firstBillsSetup: "{name}, {each}, and the {setup} setup from your quote.",
+    firstBillsQuote: "{name}, {each}, and the {setup} setup from the quote you approved on {day}.",
+    steps: "Three things make it easy:",
+    // The progress bar, heard as its name, and under it: "1 of 3 done".
+    gettingSet: "Getting set up",
+    stepsDone: "{done} of {n} done",
+    stepDone: "Done",
+    methodStep: "Add a payment method",
+    methodStepSub: "A card or bank account, kept by Stripe. Nothing is charged now.",
+    methodStepGo: "Add",
+    autopayStep: "Pay your subscription automatically",
+    // "Website care, $79.00 a month from January 1, 2027."
+    autopayStepSub: "{name}, {each} from {day}.",
+    autopayStepGo: "Turn on",
+    detailsStep: "Check your company details",
+    detailsStepSub: "The name and address on your invoices.",
+    detailsStepGo: "Check",
+    // Beside the invoices, the quotes that made their subscriptions: "QUO-2026-0091 · approved Dec 3 by Hannah Lee".
+    quotes: "Quotes",
+    quoteApproved: "{number} · approved {day} by {name}",
   },
   // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
   portalInvoices: {
@@ -1021,6 +1053,16 @@ export const en = {
     manage: "Manage",
     nextInvoice: "Next invoice",
     firstInvoice: "First invoice",
+    // A line of the next invoice billed once with it, a quote's one-time part: "Website setup, from the quote".
+    fromQuote: "{line}, from the quote",
+    // What a subscription a quote made is made of, the quote's lines, with the quote's PDF: under them, "From quote
+    // QUO-2026-0091, approved by Hannah Lee on December 3, 2026.", and under a line billed every month, what it comes
+    // to a month: "$79.00 a month".
+    whatsIn: "What's in it",
+    quotePDF: "Quote",
+    fromQuoteBy: "From quote {number}, approved by {name} on {day}.",
+    fromQuoteNumber: "From quote {number}.",
+    aMonth: "{amount} a month",
     // Under the next invoice's day on the list: "$950.00, in 3 weeks"; over its figure on the page: "January 1, 2027,
     // in 3 weeks".
     nextAmount: "{amount}, {when}",
@@ -1246,6 +1288,12 @@ export const en = {
     turnOnTitle: "Pay {name} automatically",
     paysFirst: "Each invoice of this subscription is paid by itself, starting with the first: {amount}.",
     paysNext: "Each invoice of this subscription is paid by itself, starting with the next: {amount}.",
+    // With a quote's setup billed with it: "…starting with the first: $679.00, with the setup from the quote. After
+    // that, $79.00 a month."
+    paysFirstSetup:
+      "Each invoice of this subscription is paid by itself, starting with the first: {amount}, with the setup from the quote. After that, {each}.",
+    paysNextSetup:
+      "Each invoice of this subscription is paid by itself, starting with the next: {amount}, with the setup from the quote. After that, {each}.",
     pays: "Each invoice of this subscription is paid by itself.",
     payWith: "Pay with",
     // The way to pay with one not saved yet, typed into Stripe's field: "Card or bank account", or beside one saved
