@@ -236,9 +236,10 @@ func writeQuoted(ctx context.Context, tx *gorm.DB, sub models.Subscription, afte
 }
 
 // Approval is the yes that made a subscription: the number of the quote it
-// approved, who said yes, and the day they said it.
+// approved and what the quote is for, who said yes, and the day they said
+// it.
 type Approval struct {
-	Number, By, On string
+	Number, Title, By, On string
 }
 
 // MadeBy is the approval that made sub, as its page says it; nil for one
@@ -249,11 +250,12 @@ func (s *Service) MadeBy(ctx context.Context, sub models.Subscription) (*Approva
 	}
 	var row struct {
 		Number  string
+		Title   string
 		ByName  string
 		GivenOn string
 	}
 	res := s.db.WithContext(ctx).Table("quotes").
-		Select("quotes.number, quote_decisions.by_name, quote_decisions.given_on").
+		Select("quotes.number, quotes.title, quote_decisions.by_name, quote_decisions.given_on").
 		Joins("JOIN quote_decisions ON quote_decisions.quote_id = quotes.id").
 		Where("quotes.id = ?", *sub.QuoteID).Limit(1).Scan(&row)
 	if res.Error != nil {
@@ -262,5 +264,5 @@ func (s *Service) MadeBy(ctx context.Context, sub models.Subscription) (*Approva
 	if res.RowsAffected == 0 {
 		return nil, nil
 	}
-	return &Approval{Number: row.Number, By: row.ByName, On: row.GivenOn}, nil
+	return &Approval{Number: row.Number, Title: row.Title, By: row.ByName, On: row.GivenOn}, nil
 }

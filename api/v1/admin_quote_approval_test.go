@@ -194,6 +194,30 @@ func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
 		st.BilledFrom.Once != first {
 		t.Fatalf("started %+v, want 2,196.00 waiting for the first run, on %s", st, first)
 	}
+
+	// The customer's portal names the quote that made the subscription, and
+	// tells the lines its first invoice bills once from those every month.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/subscriptions", cookie: a.kestrelSignedIn()})
+	expect(t, rec, http.StatusOK, "")
+	subs := decode[struct {
+		Subscriptions []portalSubscriptionBody `json:"subscriptions"`
+	}](t, rec).Subscriptions
+	if len(subs) != 1 || subs[0].Quote == nil || subs[0].Quote.Number != number ||
+		subs[0].Quote.Title != body["title"] || subs[0].Quote.ApprovedBy != "Maya Brooks" ||
+		subs[0].Quote.ApprovedOn != today || subs[0].Next == nil {
+		t.Fatalf("the portal's subscriptions %+v", subs)
+	}
+	once, monthly := int64(0), int64(0)
+	for _, l := range subs[0].Next.Lines {
+		if l.Once {
+			once += l.Amount
+		} else {
+			monthly += l.Amount
+		}
+	}
+	if once != 219600 || monthly != 15000 {
+		t.Errorf("the first invoice bills %d once and %d every month, want 219600 and 15000", once, monthly)
+	}
 }
 
 // Move the start, for those who approve quotes, moves what an approved

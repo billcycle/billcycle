@@ -85,6 +85,19 @@ type subscriptionResponse struct {
 	// Waiting are the quotes waiting on the customer that approving would
 	// add to it, the earliest first.
 	Waiting []waitingResponse `json:"waiting"`
+	// Quote is the quote whose approval made it, null for one made
+	// otherwise.
+	Quote *madeByResponse `json:"quote"`
+}
+
+// madeByResponse is the quote whose approval made a subscription: its
+// number, what it is for, who approved it and the day they did, as
+// 2006-01-02.
+type madeByResponse struct {
+	Number     string `json:"number"`
+	Title      string `json:"title"`
+	ApprovedBy string `json:"approved_by"`
+	ApprovedOn string `json:"approved_on"`
 }
 
 // waitingResponse is a quote waiting on the customer that approving would add
@@ -131,12 +144,20 @@ type changeRequest struct {
 // would be made today: the day of the run, the day the invoice will be due,
 // its lines with what each comes to, the tax on them, and its total.
 type nextResponse struct {
-	On       string       `json:"on"`
-	DueOn    string       `json:"due_on"`
-	Lines    []sheet.Line `json:"lines"`
-	Subtotal int64        `json:"subtotal"`
-	Taxes    []sheet.Tax  `json:"taxes"`
-	Total    int64        `json:"total"`
+	On       string             `json:"on"`
+	DueOn    string             `json:"due_on"`
+	Lines    []nextLineResponse `json:"lines"`
+	Subtotal int64              `json:"subtotal"`
+	Taxes    []sheet.Tax        `json:"taxes"`
+	Total    int64              `json:"total"`
+}
+
+// nextLineResponse is a line of a next invoice, with whether it is billed
+// once: a quote's one-time part, billed with the run, which the page says
+// came from the quote.
+type nextLineResponse struct {
+	sheet.Line
+	Once bool `json:"once"`
 }
 
 // paidResponse is how many of a subscription's invoices issued this year
@@ -204,6 +225,9 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)
 	}
+	if m := p.MadeBy; m != nil {
+		out.Quote = &madeByResponse{Number: m.Number, Title: m.Title, ApprovedBy: m.By, ApprovedOn: m.On}
+	}
 	if ends, ok := subsvc.CancelEnds(sub); ok {
 		out.CancelEnds = &ends
 	}
@@ -221,10 +245,15 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 
 func newNextResponse(n *subsvc.NextInvoice) *nextResponse {
 	inv := n.Sheet.Invoice
-	return &nextResponse{
-		On: n.Run.On, DueOn: inv.DueOn, Lines: sheet.Lines(n.Sheet.Lines, nil), Subtotal: inv.Subtotal,
+	lines := sheet.Lines(n.Sheet.Lines, nil)
+	out := &nextResponse{
+		On: n.Run.On, DueOn: inv.DueOn, Lines: make([]nextLineResponse, len(lines)), Subtotal: inv.Subtotal,
 		Taxes: sheet.Worked(n.Sheet.Worked.Taxes), Total: inv.Total,
 	}
+	for i, l := range lines {
+		out.Lines[i] = nextLineResponse{Line: l, Once: i < len(n.Once) && n.Once[i]}
+	}
+	return out
 }
 
 // newInvoiceResponse is inv as its subscription's page lists it, on today,

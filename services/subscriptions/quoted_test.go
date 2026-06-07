@@ -81,7 +81,7 @@ func TestTheApprovalThatMadeASubscription(t *testing.T) {
 		want *subscriptions.Approval
 	}{
 		{"made by an approval", of(&made.ID), &subscriptions.Approval{
-			Number: "QUO-2026-0090", By: "Dana Whitlock", On: "2026-12-07",
+			Number: "QUO-2026-0090", Title: "Second office", By: "Dana Whitlock", On: "2026-12-07",
 		}},
 		{"made otherwise", of(nil), nil},
 		{"made before approvals were kept", of(&unkept.ID), nil},
@@ -247,6 +247,49 @@ func TestSavingASubscriptionKeepsTheQuotesLines(t *testing.T) {
 		if n := w.entries(t); n != before || got.Lines[1].ID != one.Lines[1].ID {
 			t.Errorf("%d entries and line %d, want %d and line %d as kept", n, got.Lines[1].ID, before,
 				one.Lines[1].ID)
+		}
+	})
+}
+
+// The portal says which quote's approval made a subscription, and which
+// lines of its next invoice the quote bills once with it; one made otherwise
+// says neither.
+func TestTheQuoteThatMadeASubscriptionInThePortal(t *testing.T) {
+	w := newWorld(t)
+	one := w.due(t)
+	harbor := w.customerOf(t, one.Subscription)
+	q := w.quote(t, &harbor, "QUO-2026-0091", func(q *models.Quote) { q.Title = "Website care and setup" })
+	w.approved(t, q, "Hannah Lee", "2026-12-03")
+	w.set(t, one.Subscription, "quote_id", q.ID)
+	w.added(t, one.Subscription.ID, line("Website setup", 60000, "", true))
+	other := w.subscribeFor(t, &harbor, from(today), named("Backups"))
+
+	subs, err := w.svc.Portal(t.Context(), harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uint64]subscriptions.Portal{}
+	for _, p := range subs {
+		byID[p.Subscription.ID] = p
+	}
+	made := byID[one.Subscription.ID]
+	if want := (subscriptions.Approval{
+		Number: "QUO-2026-0091", Title: "Website care and setup", By: "Hannah Lee", On: "2026-12-03",
+	}); made.MadeBy == nil || *made.MadeBy != want {
+		t.Errorf("made by %+v, want %+v", made.MadeBy, want)
+	}
+	if made.Next == nil || !slices.Equal(made.Next.Once, []bool{false, false, false, true}) ||
+		len(made.Next.Sheet.Lines) != 4 || made.Next.Sheet.Lines[3].Description != "Website setup" {
+		t.Errorf("the next invoice %+v", made.Next)
+	}
+	if p := byID[other.ID]; p.MadeBy != nil || p.Next == nil || slices.Contains(p.Next.Once, true) {
+		t.Errorf("one made otherwise: made by %+v, next %+v", p.MadeBy, p.Next)
+	}
+
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
+		if _, err := w.svc.Portal(t.Context(), harbor); !errors.Is(err, testsupport.ErrInjected) {
+			t.Errorf("err %v, want the database's", err)
 		}
 	})
 }

@@ -48,6 +48,7 @@ type portalSubscriptionBody struct {
 			Product     string `json:"product"`
 			Description string `json:"description"`
 			Amount      int64  `json:"amount"`
+			Once        bool   `json:"once"`
 		} `json:"lines"`
 		Subtotal int64 `json:"subtotal"`
 		Taxes    []struct {
@@ -65,6 +66,12 @@ type portalSubscriptionBody struct {
 		Amount  int64  `json:"amount"`
 		On      string `json:"on"`
 	} `json:"pending"`
+	Quote *struct {
+		Number     string `json:"number"`
+		Title      string `json:"title"`
+		ApprovedBy string `json:"approved_by"`
+		ApprovedOn string `json:"approved_on"`
+	} `json:"quote"`
 }
 
 // portalSubscriptionPageBody is a subscription as its page in the portal
