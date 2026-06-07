@@ -2,7 +2,7 @@
 // The calls an invoice's link makes, with what they answer (api/v1/links). The link is the credential: nobody signs in.
 
 import { apiURL, call } from "@/api/http";
-import type { LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
+import type { Deposit, LateFee, Line, SentAs, Standing, Tax } from "@/features/invoices/api";
 import type {
   BilledFrom,
   Given,
@@ -43,6 +43,8 @@ export interface Opened {
   sent_as: SentAs;
   // The late fees standing on it, which total includes, the first added first.
   late_fees: LateFee[];
+  // The deposit it takes off, as it bills the rest of a quote, which total is less; null when it takes none.
+  deposit: Deposit | null;
 }
 
 // Stopped is what a link that has run out says of itself, in its refusal's details (link_expired): which invoice it

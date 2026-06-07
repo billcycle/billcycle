@@ -258,7 +258,9 @@ function fill(d: Draft): void {
     subtotal: d.subtotal,
     taxes: d.taxes,
     tax_total: d.tax_total,
-    total: d.total,
+    // What the lines come to with their tax, as the server works it out: before the deposit a draft for the rest of a
+    // quote takes off, which its total kept is less.
+    total: d.total + (d.deposit?.amount ?? 0),
     none: worked.value?.none ?? "",
     by: worked.value?.by ?? "",
     including_tax: worked.value?.including_tax ?? false,
@@ -490,7 +492,21 @@ const taxRows = computed(() => {
   }));
 });
 const subtotal = computed(() => money(worked.value?.subtotal ?? 0, currency.value, locale.value));
-const total = computed(() => money(worked.value?.total ?? 0, currency.value, locale.value));
+// The deposit a draft for the rest of a quote takes off, a row of its own after the taxes, and what that leaves: the
+// draft's total, which its email and Preview say.
+const deposit = computed(() => draft.value?.deposit ?? null);
+const net = computed(() => (worked.value?.total ?? 0) - (deposit.value?.amount ?? 0));
+const depositRow = computed(() => {
+  const d = deposit.value;
+  if (!d) {
+    return null;
+  }
+  return {
+    label: d.number ? t("invoices.sheet.depositOn", { number: d.number }) : t("invoices.sheet.deposit"),
+    value: money(-d.amount, currency.value, locale.value),
+  };
+});
+const total = computed(() => money(net.value, currency.value, locale.value));
 
 const linesSub = computed(() => {
   if (choices.data.value?.tax_by === "one_rate") {
@@ -775,9 +791,9 @@ const paragraphs = computed(() =>
 // says under the message: what that leaves to pay, with what the credit paid under when it is due; or, when the credit
 // pays all of it, what it comes to, with that it was paid so in place of when it is due.
 const credit = computed(() => email.value?.credit ?? 0);
-const creditPays = computed(() => credit.value > 0 && credit.value >= (worked.value?.total ?? 0));
+const creditPays = computed(() => credit.value > 0 && credit.value >= net.value);
 const mailAmount = computed(() =>
-  creditPays.value ? total.value : money((worked.value?.total ?? 0) - credit.value, currency.value, locale.value),
+  creditPays.value ? total.value : money(net.value - credit.value, currency.value, locale.value),
 );
 const mailCredit = computed(() =>
   credit.value > 0 && !creditPays.value
@@ -894,12 +910,13 @@ const sheet = computed<SheetInvoice | null>(() => {
     lines,
     taxes: w.taxes,
     subtotal: w.subtotal,
-    total: w.total,
+    total: net.value,
     amount_paid: 0,
     amount_credit: 0,
-    balance: w.total,
+    balance: net.value,
     paid_on: "",
     late_fees: [],
+    deposit: deposit.value,
   };
 });
 
@@ -1219,6 +1236,12 @@ watch(
                   <span v-if="x.value" class="bc-money">{{ x.value }}</span>
                   <span v-else class="text-body-secondary">{{ x.quiet }}</span>
                 </span>
+              </div>
+              <div v-if="depositRow" class="bc-row-line" data-test="deposit">
+                <span class="text-body-secondary">{{ depositRow.label }}</span>
+                <span class="text-end"
+                  ><span class="bc-money">{{ depositRow.value }}</span></span
+                >
               </div>
               <div class="bc-row-line">
                 <span class="text-body-secondary"

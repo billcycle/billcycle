@@ -14,7 +14,15 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import { getOutgoing, getQuote, quotePDF, remindQuote, sendQuote, type Quote } from "@/features/quotes/api";
+import {
+  getOutgoing,
+  getQuote,
+  invoiceRest,
+  quotePDF,
+  remindQuote,
+  sendQuote,
+  type Quote,
+} from "@/features/quotes/api";
 import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vue";
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
@@ -227,6 +235,32 @@ function approved(read: Quote): void {
   toasts.success(t("quotes.view.approvedToast", { number: read.number }));
 }
 
+// Invoice the rest: once a quote asking a deposit, or leaving its one-time part to staff, is approved, the draft of
+// what it bills once, less the deposit, for those who write invoices, until it is drafted. With no deposit to take
+// off, it is the one-time part. The draft opens once it is made, to be checked and sent when the work is done.
+const canRest = computed(() => {
+  const x = q.value;
+  return (
+    canWrite.value &&
+    x?.status === "approved" &&
+    x.total > 0 &&
+    x.one_time_as !== "subscription" &&
+    !(x.started?.invoices ?? []).some((i) => i.part === "one_time")
+  );
+});
+const deposited = computed(() =>
+  (q.value?.started?.invoices ?? []).some((i) => i.part === "deposit" && i.status !== "void"),
+);
+const resting = useAction(async () => {
+  const read = await invoiceRest(number.value);
+  quote.data.value = read;
+  const rest = read.started?.invoices.find((i) => i.part === "one_time");
+  toasts.success(t(deposited.value ? "quotes.view.restDrafted" : "quotes.view.oneTimeDrafted"));
+  if (rest) {
+    await router.push({ name: "admin-invoice-draft", params: { id: rest.id } });
+  }
+});
+
 // Move the start: the window that moves what an approved quote started to a later run of its subscription, in More,
 // for those who approve quotes, while no run has billed it.
 const movingOpen = ref(false);
@@ -358,26 +392,33 @@ const startedItems = computed(() => {
     const deposit = inv.part === "deposit";
     const total = amount(inv.total);
     const draft = inv.status === "draft";
+    // A draft a send waits for is being sent; one staff drafted waits for them, the rest to send when the work is done.
+    const sending = draft && inv.scheduled;
+    const rest = inv.part === "one_time" && (x.one_time_as === "deposit" || x.one_time_as === "later");
     out.push({
       key: `invoice-${inv.id}`,
       icon: "receipt",
       title: inv.number
         ? t(deposit ? "quotes.view.startedDeposit" : "quotes.view.startedInvoice", { number: inv.number })
         : t(deposit ? "quotes.view.depositInvoice" : "quotes.view.oneTimeInvoice"),
-      sub: draft
+      sub: sending
         ? t("quotes.view.startedSending", { amount: total })
-        : inv.due_on === inv.issued_on
-          ? t("quotes.view.startedOnReceipt", { amount: total })
-          : t("quotes.view.startedDue", { amount: total, date: calendarDay(inv.due_on) }),
+        : draft
+          ? t(rest ? "quotes.view.startedRest" : "quotes.view.startedDraft", { amount: total })
+          : inv.due_on === inv.issued_on
+            ? t("quotes.view.startedOnReceipt", { amount: total })
+            : t("quotes.view.startedDue", { amount: total, date: calendarDay(inv.due_on) }),
       to: inv.number
         ? { name: "admin-invoice", params: { number: inv.number } }
         : { name: "admin-invoice-draft", params: { id: inv.id } },
-      badge: draft
+      badge: sending
         ? { label: invoiceWords.status("scheduled"), tone: "accent" }
-        : {
-            label: partPaid(inv) ? invoiceWords.status("partial") : invoiceWords.status(inv.status),
-            status: stamped(inv.status),
-          },
+        : draft
+          ? { label: invoiceWords.status("draft") }
+          : {
+              label: partPaid(inv) ? invoiceWords.status("partial") : invoiceWords.status(inv.status),
+              status: stamped(inv.status),
+            },
     });
   }
   x.started.invites.forEach((inv, i) => {
@@ -478,6 +519,7 @@ const startedItems = computed(() => {
     </PageHead>
 
     <div v-if="reminding.error.value" class="alert alert-danger" role="alert">{{ reminding.error.value }}</div>
+    <div v-if="resting.error.value" class="alert alert-danger" role="alert">{{ resting.error.value }}</div>
     <div
       v-if="expired"
       class="alert alert-warning d-flex gap-2 align-items-start mb-3"
@@ -624,8 +666,20 @@ const startedItems = computed(() => {
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
             </div>
-            <div v-else-if="signedCopy" class="d-grid gap-2">
+            <div v-else-if="signedCopy || canRest" class="d-grid gap-2">
+              <button
+                v-if="canRest"
+                type="button"
+                class="btn btn-primary d-inline-flex align-items-center gap-2"
+                :disabled="resting.busy.value"
+                data-test="invoice-rest"
+                @click="resting.run()"
+              >
+                <i class="bi bi-receipt" aria-hidden="true"></i
+                >{{ t(deposited ? "quotes.view.invoiceRest" : "quotes.view.invoiceOneTime") }}
+              </button>
               <a
+                v-if="signedCopy"
                 :href="quotePDF(q.number)"
                 target="_blank"
                 rel="noopener"

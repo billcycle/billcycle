@@ -202,6 +202,8 @@ export interface StartedInvoice {
   balance: number;
   issued_on: string;
   due_on: string;
+  // For a draft, whether a send waits for it: one staff drafted, as the rest is, waits for them until they schedule it.
+  scheduled: boolean;
 }
 
 // Invite is a portal invite sent to a quote's customer since it was approved (inviteResponse): "invited" as the
@@ -417,6 +419,12 @@ export function remindQuote(number: string): Promise<Quote> {
 // approveQuote records a yes its customer gave staff, which starts what approving it does, and answers with its page.
 export function approveQuote(number: string, approval: Approval): Promise<Quote> {
   return call<Quote>("POST", `${quotePath(number)}/approve`, approval);
+}
+
+// invoiceRest drafts the invoice for the rest of what an approved quote bills once, less its deposit, or all of it when
+// it asked none, and answers with its page as it stands then, the draft among what it started.
+export function invoiceRest(number: string): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/rest`);
 }
 
 // moveStart moves the start of what an approved quote started to the later run of its subscription on the day on, one

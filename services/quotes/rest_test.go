@@ -63,8 +63,8 @@ func TestInvoicingTheRestOfAQuote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Invoices) != 2 || p.Invoices[1].QuotePart != models.QuotePartOneTime {
-		t.Fatalf("started %+v, want the deposit and the rest", p.Invoices)
+	if len(p.Invoices) != 2 || p.Invoices[1].QuotePart != models.QuotePartOneTime || len(p.Scheduled) != 0 {
+		t.Fatalf("started %+v, scheduled %v, want the deposit and the rest, left to send", p.Invoices, p.Scheduled)
 	}
 	rest := w.part(t, q.ID, models.QuotePartOneTime)
 	if !rest.IsDraft() || rest.Subtotal != 364500 || rest.TaxTotal != 25515 || rest.Deposit != 97504 ||
@@ -91,6 +91,18 @@ func TestInvoicingTheRestOfAQuote(t *testing.T) {
 	if e, ok := apierr.As(err); !ok || e.Status != http.StatusConflict ||
 		e.Message != q.Number+"'s one-time part is invoiced already." {
 		t.Fatalf("again: %v, want it refused", err)
+	}
+
+	// Scheduled, it is among the drafts a send waits for.
+	if err := w.db.Create(&models.ScheduledSend{
+		InvoiceID: rest.ID, SendAt: w.clock.AddDate(0, 0, 7), SendTo: []string{"owner@northwind-cycles.example"},
+		Subject: "Your invoice", Message: "Thanks.", WrittenFor: "INV-2026-0002", ScheduledBy: "Sam Ortiz",
+		CreatedAt: w.clock,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if p, err := w.svc.Page(t.Context(), q.Number); err != nil || len(p.Scheduled) != 1 || p.Scheduled[0] != rest.ID {
+		t.Fatalf("Page = %+v, %v, want the rest scheduled", p, err)
 	}
 
 	// Sent, it is still the rest, and so are its PDF and the portal's page.
@@ -293,6 +305,13 @@ func TestWhenTheDatabaseFailsInvoicingTheRest(t *testing.T) {
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "quote_decisions"})
 		if _, err := w.svc.InvoiceRest(t.Context(), w.as("sam"), q.Number); !errors.Is(err, testsupport.ErrInjected) {
 			t.Fatalf("got %v, want the failure to read the page", err)
+		}
+	})
+	t.Run("reading the sends its drafts wait for", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"})
+		_, err := w.svc.Page(t.Context(), q.Number)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the sends the quote's drafts") {
+			t.Fatalf("got %v, want the failure to read the sends", err)
 		}
 	})
 	rest := w.part(t, q.ID, models.QuotePartOneTime)

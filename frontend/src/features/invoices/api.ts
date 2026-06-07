@@ -211,6 +211,8 @@ export interface Draft {
   // The number of the quote holding the draft, the deposit it asks for, which is changed with the quote and opened in
   // its place; "" for a draft no quote holds.
   held_by: string;
+  // The deposit it takes off, as it bills the rest of a quote, which total is less; null when it takes none.
+  deposit: Deposit | null;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
@@ -272,6 +274,14 @@ export interface LateFee {
   amount: number;
   tax: number;
   total: number;
+}
+
+// Deposit is the deposit an invoice for the rest of a quote takes off, as its sheet prints it after the taxes (sheet.
+// Deposit): what the quote's deposit invoice billed, in minor units of the invoice's currency, which its total is less;
+// and that invoice's number, "" until it has one.
+export interface Deposit {
+  amount: number;
+  number: string;
 }
 
 // Email is an invoice's email as the send window offers it, and Preview shows it (emailResponse): the addresses it goes
@@ -403,6 +413,8 @@ export interface Sent {
   autopay: AutopayState;
   // The late fees standing on it, which total includes, the first added first.
   late_fees: LateFee[];
+  // The deposit it takes off, as it bills the rest of a quote, which total is less; null when it takes none.
+  deposit: Deposit | null;
 }
 
 // PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number

@@ -659,6 +659,9 @@ var standsActions = []string{
 // subscription: the invoices it made, each as it stands now, and the portal
 // invites and sign-in links sent to its customer's contact since, the first
 // first. A quote approved before approvals were kept has none of them.
+// Scheduled are the drafts among Invoices that a send waits for, by ID: the
+// deposit, and what the approval or a run sends, until it goes; a draft
+// staff made, as the rest is, waits for them unless they schedule it.
 type Page struct {
 	One
 	StaffLink string
@@ -667,6 +670,7 @@ type Page struct {
 	Decision  *models.QuoteDecision
 	Invoices  []models.Invoice
 	Invites   []models.Activity
+	Scheduled []uint64
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -724,9 +728,21 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 	if p.Quote.Status != models.QuoteApproved {
 		return nil
 	}
-	p.Invoices, p.Invites = []models.Invoice{}, []models.Activity{}
+	p.Invoices, p.Invites, p.Scheduled = []models.Invoice{}, []models.Activity{}, []uint64{}
 	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
 		return fmt.Errorf("read the invoices the quote started: %w", err)
+	}
+	var drafts []uint64
+	for _, inv := range p.Invoices {
+		if inv.IsDraft() {
+			drafts = append(drafts, inv.ID)
+		}
+	}
+	if len(drafts) > 0 {
+		if err := s.db.WithContext(ctx).Model(&models.ScheduledSend{}).Where("invoice_id IN ?", drafts).
+			Pluck("invoice_id", &p.Scheduled).Error; err != nil {
+			return fmt.Errorf("read the sends the quote's drafts wait for: %w", err)
+		}
 	}
 	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ? AND occurred_at >= ?",
 		models.SubjectCustomer, p.Quote.CustomerID, []string{portal.ActionInvited, portal.ActionLinkSent},

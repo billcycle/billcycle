@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -498,8 +499,10 @@ func TestWhenTheDatabaseFailsOnAnApproval(t *testing.T) {
 				testsupport.Fail(t, w.db, tt.fault)
 				if readsBack {
 					// The deposit is left to the scheduled sends, so that
-					// the approval can be made again once it is reopened.
-					testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"})
+					// the approval can be made again once it is reopened:
+					// its send fails clearing what it was scheduled by,
+					// while the page can still read which drafts wait.
+					testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Delete, Table: "scheduled_sends"})
 				}
 				_, err := w.svc.Approve(t.Context(), w.as("sam"), tt.quote.Number, yes)
 				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.want) {
@@ -554,12 +557,17 @@ func TestAnInvoiceTheApprovalCannotSendAtOnce(t *testing.T) {
 	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs, in.DepositPercent = models.QuoteOnceDeposit, 25 })
 	var dep models.Invoice
 	t.Run("sending fails", func(t *testing.T) {
-		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"})
+		// The send fails clearing the deposit's scheduled send, and is
+		// undone; the page the approval returns still reads the sends.
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Delete, Table: "scheduled_sends"})
 		p := w.approve(t, q.Number, yes)
 		if p.Quote.Status != models.QuoteApproved || len(p.Invoices) != 1 || !p.Invoices[0].IsDraft() {
 			t.Fatalf("approved %s with %+v, want the deposit waiting to be sent", p.Quote.Status, p.Invoices)
 		}
 		dep = p.Invoices[0]
+		if !slices.Equal(p.Scheduled, []uint64{dep.ID}) {
+			t.Fatalf("scheduled = %v, want the deposit waiting for its send", p.Scheduled)
+		}
 	})
 	if sends := w.scheduled(t, dep.ID); len(sends) != 1 || !sends[0].SendAt.Equal(now) {
 		t.Fatalf("scheduled = %+v, want it due now", sends)

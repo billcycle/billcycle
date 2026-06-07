@@ -46,6 +46,8 @@ type approvedBody struct {
 			Total   int64  `json:"total"`
 			Balance int64  `json:"balance"`
 			DueOn   string `json:"due_on"`
+			// Scheduled is whether a send waits for a draft.
+			Scheduled bool `json:"scheduled"`
 		} `json:"invoices"`
 		Invites []struct {
 			Kind  string `json:"kind"`
@@ -277,7 +279,7 @@ func TestInvoicingTheRestThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	st := decode[approvedBody](t, rec).Started
 	if st == nil || len(st.Invoices) != 2 || st.Invoices[0].Part != "deposit" || st.Invoices[0].Number == "" ||
-		st.Invoices[1].Part != "one_time" || st.Invoices[1].Status != "draft" {
+		st.Invoices[1].Part != "one_time" || st.Invoices[1].Status != "draft" || st.Invoices[1].Scheduled {
 		t.Fatalf("started %+v, want the deposit sent and the rest drafted", st)
 	}
 	deposit, rest := st.Invoices[0], st.Invoices[1]

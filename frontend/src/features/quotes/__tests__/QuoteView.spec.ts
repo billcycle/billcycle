@@ -7,7 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import { visaKept } from "@/features/payments/__tests__/payments";
-import type { Joins, Quote, QuoteEmail } from "@/features/quotes/api";
+import type { Joins, Quote, QuoteEmail, StartedInvoice } from "@/features/quotes/api";
 import QuoteView from "@/features/quotes/QuoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -473,6 +473,7 @@ describe("a quote approved for its customer", () => {
             balance: 228_474,
             issued_on: "2026-12-08",
             due_on: "2026-12-08",
+            scheduled: false,
           },
         ],
         invites: [],
@@ -559,7 +560,8 @@ describe("a quote approved for its customer", () => {
     expect(wrapper!.get(".bc-sheet-notes").text()).toContain(
       "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
     );
-    expect(summary().find(".d-grid").exists()).toBe(false);
+    // What is left of the one-time part, less the deposit, is invoiced from the summary once the work is done.
+    expect(summaryButtons()).toEqual(["Invoice the rest"]);
     expect(summary().find('[data-test="signed-copy"]').exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
     expect(headings()).toEqual(["The approval", "What it started"]);
@@ -609,6 +611,7 @@ describe("a quote approved for its customer", () => {
               balance: 0,
               issued_on: "2026-12-08",
               due_on: "2026-12-08",
+              scheduled: true,
             },
             {
               id: 42,
@@ -619,6 +622,7 @@ describe("a quote approved for its customer", () => {
               balance: 413_895,
               issued_on: "2026-12-08",
               due_on: "2027-01-07",
+              scheduled: false,
             },
             {
               id: 43,
@@ -629,6 +633,7 @@ describe("a quote approved for its customer", () => {
               balance: 0,
               issued_on: "2026-12-08",
               due_on: "2026-12-08",
+              scheduled: true,
             },
           ],
           invites: [
@@ -744,6 +749,102 @@ describe("a quote approved for its customer", () => {
       }),
     });
     expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
+  });
+
+  it("invoices the rest from the summary, less the deposit, and opens the draft, for a role that writes", async () => {
+    const deposit: StartedInvoice = {
+      id: 12,
+      number: "INV-2026-0042",
+      part: "deposit",
+      status: "paid",
+      total: 228_474,
+      balance: 0,
+      issued_on: "2026-12-07",
+      due_on: "2026-12-07",
+      scheduled: false,
+    };
+    const rest: StartedInvoice = {
+      id: 13,
+      number: "",
+      part: "one_time",
+      status: "draft",
+      total: 685_421,
+      balance: 685_421,
+      issued_on: "2026-12-08",
+      due_on: "2027-01-07",
+      scheduled: false,
+    };
+    const begun = {
+      made: false,
+      waiting: null,
+      invoices: [deposit],
+      invites: [],
+      billed_from: { monthly: "", once: "" },
+      moves: [],
+    };
+    const router = await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({ started: begun }),
+      [`POST ${QUOTE}/rest`]: decided({ started: { ...begun, invoices: [deposit, rest] } }),
+    });
+    expect(summaryButtons()).toEqual(["Invoice the rest"]);
+    expect(summary().get(".d-grid > button").classes()).toContain("btn-primary");
+    await wrapper!.get('[data-test="invoice-rest"]').trigger("click");
+    await flushPromises();
+    expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith(`${QUOTE}/rest`) && i?.method === "POST")).toBe(
+      true,
+    );
+    expect(toasts()).toEqual(["The rest is drafted, less the deposit. Send it when the work is done."]);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/13");
+
+    // Drafted, What it started lists it as a draft to send; there is no more to invoice.
+    answer(fetchMock, { [`GET ${QUOTE}`]: decided({ started: { ...begun, invoices: [deposit, rest] } }) });
+    await router.push("/quotes/QUO-2026-0090");
+    await flushPromises();
+    expect(started()[2]).toEqual({
+      icon: "bi-receipt",
+      text: "Invoice | $6,854.21, a draft to send when the work is done | Draft",
+      href: "/invoices/drafts/13",
+      badge: undefined,
+    });
+    expect(wrapper!.find('[data-test="invoice-rest"]').exists()).toBe(false);
+  });
+
+  it("invoices the one-time part when there is no deposit to take off, and says why it was not", async () => {
+    const begun = {
+      made: false,
+      waiting: null,
+      invoices: [],
+      invites: [],
+      billed_from: { monthly: "", once: "" },
+      moves: [],
+    };
+    const later = decided({ one_time_as: "later", deposit_percent: 0, deposit: 0, started: begun });
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: later,
+      [`POST ${QUOTE}/rest`]: () =>
+        json(
+          { error: "Harbor & Pine Dental is archived: bring them back to invoice the rest.", code: "conflict" },
+          409,
+        ),
+    });
+    expect(summaryButtons()).toEqual(["Invoice the one-time part"]);
+    await wrapper!.get('[data-test="invoice-rest"]').trigger("click");
+    await flushPromises();
+    expect(wrapper!.get(".alert-danger").text()).toBe(
+      "Harbor & Pine Dental is archived: bring them back to invoice the rest.",
+    );
+
+    // A role that writes no invoices has nothing to invoice it with; nor has a quote that bills it otherwise.
+    for (const [quote, me] of [
+      [later, viewer],
+      [decided({ one_time_as: "subscription", started: begun }), biller],
+      [decided({ one_time_as: "later", total: 0, started: begun }), biller],
+    ] as const) {
+      wrapper!.unmount();
+      document.body.innerHTML = "";
+      await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: quote }, me);
+      expect(wrapper!.find('[data-test="invoice-rest"]').exists()).toBe(false);
+    }
   });
 
   it("moves its start from More, for a role that approves quotes, while no run has billed it, and says so", async () => {

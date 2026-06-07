@@ -22,6 +22,7 @@ package quotes
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -296,16 +297,19 @@ type partResponse struct {
 // startedInvoiceResponse is an invoice a quote's approval made, as it stands
 // now: its ID, and its number once sent, "" before; the part of the quote it
 // bills, "deposit" or "one_time"; where it stands today, its total and what
-// is left to pay; and the days it was issued and is due.
+// is left to pay; the days it was issued and is due; and for a draft,
+// whether a send waits for it, which one staff drafted lacks until they
+// schedule it.
 type startedInvoiceResponse struct {
-	ID       uint64 `json:"id"`
-	Number   string `json:"number"`
-	Part     string `json:"part"`
-	Status   string `json:"status"`
-	Total    int64  `json:"total"`
-	Balance  int64  `json:"balance"`
-	IssuedOn string `json:"issued_on"`
-	DueOn    string `json:"due_on"`
+	ID        uint64 `json:"id"`
+	Number    string `json:"number"`
+	Part      string `json:"part"`
+	Status    string `json:"status"`
+	Total     int64  `json:"total"`
+	Balance   int64  `json:"balance"`
+	IssuedOn  string `json:"issued_on"`
+	DueOn     string `json:"due_on"`
+	Scheduled bool   `json:"scheduled"`
 }
 
 // inviteResponse is a portal invite, "invited" as the customer was added, or
@@ -431,6 +435,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 		out.Invoices = append(out.Invoices, startedInvoiceResponse{
 			ID: inv.ID, Number: number, Part: inv.QuotePart, Status: inv.Standing(today), Total: inv.Total,
 			Balance: inv.Balance(), IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+			Scheduled: slices.Contains(p.Scheduled, inv.ID),
 		})
 	}
 	for _, a := range p.Invites {

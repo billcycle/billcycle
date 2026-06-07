@@ -2940,6 +2940,10 @@ export const en = {
       startedOnReceipt: "{amount}, due on receipt",
       startedDue: "{amount}, due {date}",
       startedSending: "{amount}, being sent",
+      // The rest of the one-time part, drafted by staff: "$6,854.21, a draft to send when the work is done"; any other
+      // draft no send waits for: "$600.00, a draft".
+      startedRest: "{amount}, a draft to send when the work is done",
+      startedDraft: "{amount}, a draft",
       // "Portal invite to Hannah Lee", "Sent by Sam Ortiz on Dec 4".
       startedInvite: "Portal invite to {to}",
       startedLink: "Sign-in link to {to}",
@@ -2951,6 +2955,12 @@ export const en = {
       // In More, while no run has billed what an approved quote started; and once it has moved: "QUO-2026-0091 now
       // starts with the run on Mar 1, 2027."
       moveStart: "Move the start",
+      // In the summary of an approved quote, until it is drafted: the rest of the one-time part, less the deposit, or
+      // with no deposit, all of it; and once drafted, as its draft opens.
+      invoiceRest: "Invoice the rest",
+      invoiceOneTime: "Invoice the one-time part",
+      restDrafted: "The rest is drafted, less the deposit. Send it when the work is done.",
+      oneTimeDrafted: "The one-time part is drafted. Send it when the work is done.",
       startMovedToast: "{number} now starts with the run on {day}.",
     },
     // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
@@ -3585,6 +3595,10 @@ export const en = {
       subtotal: "Subtotal",
       // A tax on what it is charged on: "Vermont sales tax 6% on $1,116.00".
       taxOn: "{tax} on {base}",
+      // The deposit the rest of a quote takes off, after the taxes, by the deposit invoice's number, as the PDF prints
+      // it: "Deposit, INV-2026-0042"; one not sent yet has no number.
+      deposit: "Deposit",
+      depositOn: "Deposit, {number}",
       // A late fee standing on it, between the taxes and the total, as the PDF prints it: "Late fee, added Nov 28"; and
       // under one that was taxed, the tax on it.
       lateFee: "Late fee, added {day}",

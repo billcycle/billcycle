@@ -201,6 +201,16 @@ const payingNote = computed(() => {
         <dt>{{ t("invoices.sheet.taxOn", { tax: words.taxName(x), base: amount(x.base) }) }}</dt>
         <dd>{{ amount(x.amount) }}</dd>
       </template>
+      <template v-if="inv.deposit">
+        <dt>
+          {{
+            inv.deposit.number
+              ? t("invoices.sheet.depositOn", { number: inv.deposit.number })
+              : t("invoices.sheet.deposit")
+          }}
+        </dt>
+        <dd>{{ amount(-inv.deposit.amount) }}</dd>
+      </template>
       <template v-for="f in inv.late_fees" :key="f.fee_no">
         <dt>{{ t("invoices.sheet.lateFee", { day: monthDay(f.added_on) }) }}</dt>
         <dd>{{ amount(f.amount) }}</dd>
