@@ -39,12 +39,15 @@ type approvedBody struct {
 	Started *struct {
 		Made     bool `json:"made"`
 		Invoices []struct {
+			ID      uint64 `json:"id"`
 			Number  string `json:"number"`
 			Part    string `json:"part"`
 			Status  string `json:"status"`
 			Total   int64  `json:"total"`
 			Balance int64  `json:"balance"`
 			DueOn   string `json:"due_on"`
+			// Scheduled is whether a send waits for a draft.
+			Scheduled bool `json:"scheduled"`
 		} `json:"invoices"`
 		Invites []struct {
 			Kind  string `json:"kind"`
@@ -52,6 +55,16 @@ type approvedBody struct {
 			Email string `json:"email"`
 			By    string `json:"by"`
 		} `json:"invites"`
+		Waiting *struct {
+			On     string `json:"on"`
+			Amount int64  `json:"amount"`
+			With   int64  `json:"with"`
+		} `json:"waiting"`
+		BilledFrom struct {
+			Monthly string `json:"monthly"`
+			Once    string `json:"once"`
+		} `json:"billed_from"`
+		Moves []string `json:"moves"`
 	} `json:"started"`
 	Subscription *struct {
 		ID       uint64 `json:"id"`
@@ -151,4 +164,165 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
 		failed(t, a.do(request{method: http.MethodGet, path: page, cookie: sam}))
 	})
+}
+
+// A quote billing what it bills once with the subscription it starts
+// invoices nothing as it is approved: its page says what waits for the
+// subscription's first run, and on what day, with what that run bills
+// every month, and the days each part is billed from.
+func TestApprovingAQuoteBilledWithItsSubscriptionThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	body := planBody("kestrel-law", today)
+	body["one_time_as"] = "subscription"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}})
+	expect(t, rec, http.StatusOK, "")
+	day, _ := time.Parse(time.DateOnly, today)
+	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	st := decode[approvedBody](t, rec).Started
+	if st == nil || !st.Made || len(st.Invoices) != 0 || st.Waiting == nil || st.Waiting.On != first ||
+		st.Waiting.Amount != 219600 || st.Waiting.With != 15000 || st.BilledFrom.Monthly != first ||
+		st.BilledFrom.Once != first {
+		t.Fatalf("started %+v, want 2,196.00 waiting for the first run, on %s", st, first)
+	}
+
+	// The customer's portal names the quote that made the subscription, and
+	// tells the lines its first invoice bills once from those every month.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/subscriptions", cookie: a.kestrelSignedIn()})
+	expect(t, rec, http.StatusOK, "")
+	subs := decode[struct {
+		Subscriptions []portalSubscriptionBody `json:"subscriptions"`
+	}](t, rec).Subscriptions
+	if len(subs) != 1 || subs[0].Quote == nil || subs[0].Quote.Number != number ||
+		subs[0].Quote.Title != body["title"] || subs[0].Quote.ApprovedBy != "Maya Brooks" ||
+		subs[0].Quote.ApprovedOn != today || subs[0].Next == nil {
+		t.Fatalf("the portal's subscriptions %+v", subs)
+	}
+	once, monthly := int64(0), int64(0)
+	for _, l := range subs[0].Next.Lines {
+		if l.Once {
+			once += l.Amount
+		} else {
+			monthly += l.Amount
+		}
+	}
+	if once != 219600 || monthly != 15000 {
+		t.Errorf("the first invoice bills %d once and %d every month, want 219600 and 15000", once, monthly)
+	}
+}
+
+// Move the start, for those who approve quotes, moves what an approved
+// quote started to a later run of its subscription, one of those its page
+// offers, and answers with the page as it stands then. A day it does not
+// run on is refused, naming the field, and so is a quote not approved.
+// Staff, who send quotes but not invoices, may not move it.
+func TestMovingAQuotesStartThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam,
+		body: planBody("kestrel-law", today)})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	day, _ := time.Parse(time.DateOnly, today)
+	first := time.Date(day.Year(), day.Month()+1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	third := time.Date(day.Year(), day.Month()+3, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	later := map[string]any{"on": third}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, body: later}),
+		http.StatusConflict, "conflict")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}})
+	expect(t, rec, http.StatusOK, "")
+	if st := decode[approvedBody](t, rec).Started; st == nil || len(st.Moves) != 11 || st.Moves[1] != third {
+		t.Fatalf("started %+v, want the eleven runs after %s to move to", st, first)
+	}
+
+	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
+	pat := a.signIn("pat", patPassword, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: pat, body: later}),
+		http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, raw: []byte("{")}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	rec = a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam,
+		body: map[string]any{"on": first[:8] + "15"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if f := decode[errorBody](t, rec).Details["field"]; f != "on" {
+		t.Errorf("field %v, want on", f)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: path + "/start", cookie: sam, body: later})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[approvedBody](t, rec)
+	if got.Subscription == nil || got.Subscription.StartsOn != third || got.Started == nil ||
+		got.Started.BilledFrom.Monthly != third || len(got.Started.Moves) != 11 || got.Started.Moves[0] <= third {
+		t.Fatalf("page %+v, %+v, want it starting %s", got.Subscription, got.Started, third)
+	}
+}
+
+// Invoice the rest, for those who write invoices, drafts the rest of what an
+// approved quote bills once, less its deposit: the draft says what it takes
+// off, by the deposit invoice's number, and is among what the quote
+// started. It is refused before the quote is approved, and once drafted;
+// who only views may not.
+func TestInvoicingTheRestThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	today := a.quoteToday(sam)
+	body := planBody("kestrel-law", today)
+	body["one_time_as"], body["deposit_percent"] = "deposit", 25
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[quoteBody](t, rec).Number
+	path := "/api/v1/admin/quotes/" + number
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam}), http.StatusConflict,
+		"conflict")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+		"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya,\n\nHere it is.",
+	}}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/approve", cookie: sam,
+		body: map[string]any{"by": "Maya Brooks", "how": "email", "on": today, "version": 1}}), http.StatusOK, "")
+
+	a.member("vic", "Vic Moss", models.RoleViewer, patPassword)
+	vic := a.signIn("vic", patPassword, "")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: vic}), http.StatusForbidden,
+		"forbidden")
+	rec = a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	st := decode[approvedBody](t, rec).Started
+	if st == nil || len(st.Invoices) != 2 || st.Invoices[0].Part != "deposit" || st.Invoices[0].Number == "" ||
+		st.Invoices[1].Part != "one_time" || st.Invoices[1].Status != "draft" || st.Invoices[1].Scheduled {
+		t.Fatalf("started %+v, want the deposit sent and the rest drafted", st)
+	}
+	deposit, rest := st.Invoices[0], st.Invoices[1]
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", rest.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[struct {
+		Subtotal int64 `json:"subtotal"`
+		TaxTotal int64 `json:"tax_total"`
+		Total    int64 `json:"total"`
+		Deposit  *struct {
+			Amount int64  `json:"amount"`
+			Number string `json:"number"`
+		} `json:"deposit"`
+	}](t, rec)
+	if got.Deposit == nil || got.Deposit.Amount != deposit.Total || got.Deposit.Number != deposit.Number ||
+		got.Total != got.Subtotal+got.TaxTotal-deposit.Total || got.Total != rest.Total {
+		t.Fatalf("draft %+v, want it less the deposit %s", got, deposit.Number)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/rest", cookie: sam}), http.StatusConflict,
+		"conflict")
 }

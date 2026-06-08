@@ -60,11 +60,17 @@ type Quote struct {
 // for it (Made) from the day it starts (From, as 2006-01-02) or else grown
 // by them, "" when it bills nothing monthly; and the invoices it made, the
 // deposit's and the one for all it bills once, each as it is kept now.
+// MonthlyFrom is the day the subscription bills the quote's monthly lines
+// from, and OnceOn the day of the run billing what it bills once with
+// them, for a quote billing that so, which notes beside the lines say;
+// each "" when it is not known.
 type QuoteStarted struct {
 	Subscription string
 	Made         bool
 	From         string
 	Invoices     []models.Invoice
+	MonthlyFrom  string
+	OnceOn       string
 }
 
 // Quote draws q as a PDF, in the customer's language (English when there is
@@ -240,18 +246,25 @@ func (s *quoteSheet) started() (note, bool) {
 	}
 	q := s.q.Quote
 	var says []string
+	// What it bills once, billed with the subscription, is said with it,
+	// and not again as the invoice that bills it with a month of the rest.
+	part, with := s.billedWith()
 	if st.Subscription != "" && q.MonthlyTotal > 0 {
 		monthly := s.amount(q.MonthlyTotal)
 		if st.Made {
-			says = append(says, s.w.t("quote.startedOwn", "name", st.Subscription, "monthly", monthly,
-				"day", utils.FullDay(st.From)))
+			says = append(says, s.w.t("quote.startedOwn"+with, "name", st.Subscription, "monthly", monthly,
+				"day", utils.FullDay(st.From), "part", part, "amount", s.amount(q.Subtotal)))
 		} else {
-			says = append(says, s.w.t("quote.startedAdds", "name", st.Subscription, "monthly", monthly))
+			says = append(says, s.w.t("quote.startedAdds"+with, "name", st.Subscription, "monthly", monthly,
+				"part", part, "amount", s.amount(q.Subtotal)))
 		}
 	}
 	// An invoice is named by its number, which one still being sent may
 	// not have taken yet.
 	for _, inv := range st.Invoices {
+		if with != "" && inv.QuotePart == models.QuotePartOneTime {
+			continue
+		}
 		number, soon := "", ""
 		if inv.Number != nil {
 			number = *inv.Number
@@ -276,6 +289,30 @@ func (s *quoteSheet) started() (note, bool) {
 		return note{}, false
 	}
 	return note{s.w.t("quote.started"), strings.Join(says, " ")}, true
+}
+
+// billedWith is what the quote bills once, as the subscription's invoice
+// bills it with the rest, when the quote bills it that way: its first line,
+// and how many more there are, with "With", the ending of the words that
+// say so; "" and "" for a quote that bills it any other way.
+func (s *quoteSheet) billedWith() (string, string) {
+	q := s.q.Quote
+	if q.OneTimeAs != models.QuoteOnceSubscription {
+		return "", ""
+	}
+	var items []string
+	for _, l := range s.q.Lines {
+		if !l.Monthly && l.Kind == models.LineItem {
+			items = append(items, l.Description)
+		}
+	}
+	switch len(items) {
+	case 0:
+		return "", ""
+	case 1:
+		return items[0], "With"
+	}
+	return s.w.t("quote.partMore", "first", items[0], "n", strconv.Itoa(len(items)-1)), "With"
 }
 
 // signature is how the customer signed d, an approval given online: the
@@ -375,6 +412,9 @@ func (s *quoteSheet) lines() lineTable {
 		if l.Details != "" {
 			description = append(description, line(l.Details, details))
 		}
+		if n := s.billedFrom(l); n != "" {
+			description = append(description, line(n, details))
+		}
 		qty := ""
 		if l.Kind == models.LineItem {
 			qty = quantity(l.Quantity)
@@ -397,6 +437,29 @@ func (s *quoteSheet) lines() lineTable {
 		out.rows[len(once)] = s.headed(s.w.t("quote.monthly"), out.rows[len(once)])
 	}
 	return out
+}
+
+// billedFrom is the note under l, a line of a quote approved, on when the
+// subscription bills it, as the drawing's signed copy has it: "Monthly,
+// from Jan 1, 2027" under a line billed every month, and under one billed
+// once with the subscription, "Billed with the first invoice, Jan 1", or
+// the next, for a subscription the quote grew; "" while the day is not
+// known.
+func (s *quoteSheet) billedFrom(l models.QuoteLine) string {
+	st := s.q.Started
+	switch {
+	case st == nil:
+		return ""
+	case l.Monthly && st.MonthlyFrom != "":
+		return s.w.t("quote.monthlyFrom", "day", utils.ShortDay(st.MonthlyFrom))
+	case !l.Monthly && st.OnceOn != "" && s.q.Quote.OneTimeAs == models.QuoteOnceSubscription:
+		key := "quote.billedNext"
+		if st.Made {
+			key = "quote.billedFirst"
+		}
+		return s.w.t(key, "day", utils.MonthDay(st.OnceOn))
+	}
+	return ""
 }
 
 // split is the quote's lines billed once and those billed every month, each

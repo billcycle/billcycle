@@ -216,6 +216,7 @@ export const draft: Draft = {
   subscription: null,
   late_fees: true,
   held_by: "",
+  deposit: null,
 };
 
 // schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,
@@ -357,6 +358,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     ],
     autopay: "",
     late_fees: [],
+    deposit: null,
     ...more,
   };
 }
@@ -411,6 +413,7 @@ export function openedInvoice(more: Partial<Opened> = {}): Opened {
     paid_on: s.paid_on,
     sent_as: s.sent_as,
     late_fees: s.late_fees,
+    deposit: s.deposit,
     ...more,
   };
 }

@@ -146,14 +146,22 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 		if c.ArchivedAt != nil || c.Currency != sub.Currency {
 			continue
 		}
+		before := ""
 		for _, d := range runsThrough(sub, lastDay) {
 			at := runHour(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, zone))
 			if at.Before(today) {
 				at = today
 			}
+			on := d.Format(time.DateOnly)
+			due := BilledAt(lines[sub.ID], on, before)
+			before = on
+			// A run before every line starts makes no invoice.
+			if len(due) == 0 {
+				continue
+			}
 			run := invoices.Run{
-				Subscription: sub.ID, Name: sub.Name, On: d.Format(time.DateOnly), Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Note: sub.Note, Send: true,
+				Subscription: sub.ID, Name: sub.Name, On: on, Month: monthIn(d, c.Language),
+				TermsDays: sub.TermsDays, Lines: filled(due, d, c.Language), Note: sub.Note, Send: true,
 			}
 			sheet, err := s.invoices.WorkRun(ctx, c, run)
 			if err != nil {

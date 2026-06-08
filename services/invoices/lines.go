@@ -28,6 +28,9 @@ type Checked struct {
 	Lines    []models.InvoiceLine
 	Products []string
 	Monthly  []bool
+	// From is the place of each line among the lines as they were typed,
+	// which those with nothing typed on them, left out, no longer match.
+	From     []int
 	Subtotal int64
 	Worked   Worked
 }
@@ -67,11 +70,13 @@ func (s *Service) WorkLines(ctx context.Context, c *models.Customer, on string, 
 	}
 	out := Checked{
 		Subtotal: worked.Subtotal, Worked: worked, Lines: []models.InvoiceLine{}, Products: []string{}, Monthly: []bool{},
+		From: []int{},
 	}
 	for _, l := range lines {
 		out.Lines = append(out.Lines, l.InvoiceLine)
 		out.Products = append(out.Products, l.product)
 		out.Monthly = append(out.Monthly, l.monthly)
+		out.From = append(out.From, l.typed)
 	}
 	return out, nil
 }

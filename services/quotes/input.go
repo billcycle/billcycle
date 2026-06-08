@@ -118,20 +118,23 @@ func tidy(in Input) (draft, error) {
 // approving puts in's choices of what approving q does into q, or says which
 // is wrong: a deposit asked is 1% to 99% of what it comes to once, and lines
 // added to a subscription need the subscription. A deposit is kept only with
-// its invoice, and a subscription only for lines added to it.
+// its invoice, and a subscription only for lines added to it. Billing what
+// it bills once with the subscription is kept as chosen, and left for the
+// lines to settle (worked), as they may bill nothing every month yet.
 func approving(q *models.Quote, in Input) error {
 	switch in.OneTimeAs {
 	case "", models.QuoteOnceInvoice:
 		q.OneTimeAs = models.QuoteOnceInvoice
-	case models.QuoteOnceLater:
-		q.OneTimeAs = models.QuoteOnceLater
+	case models.QuoteOnceLater, models.QuoteOnceSubscription:
+		q.OneTimeAs = in.OneTimeAs
 	case models.QuoteOnceDeposit:
 		if in.DepositPercent < 1 || in.DepositPercent > settings.MaxDeposit {
 			return invalid("deposit_percent", "A deposit is 1%% to %d%% of the one-time total.", settings.MaxDeposit)
 		}
 		q.OneTimeAs, q.DepositPercent = models.QuoteOnceDeposit, in.DepositPercent
 	default:
-		return invalid("one_time_as", "Approving sends a deposit invoice, invoices all of it, or leaves it to you.")
+		return invalid("one_time_as",
+			"Approving sends a deposit invoice, invoices all of it, bills it with the subscription, or leaves it to you.")
 	}
 	switch in.MonthlyAs {
 	case "", models.QuoteMonthlyOwn:

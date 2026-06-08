@@ -59,9 +59,9 @@ const issuedShown = 6
 // editor to say what is wrong under the field.
 type subscriptionRequest struct {
 	// Customer is the slug of who it bills.
-	Customer string              `json:"customer"`
-	Name     string              `json:"name"`
-	Lines    []sheet.LineRequest `json:"lines"`
+	Customer string        `json:"customer"`
+	Name     string        `json:"name"`
+	Lines    []lineRequest `json:"lines"`
 	// EveryCount and EveryUnit are how often it runs: every so many days,
 	// weeks, months or years. OnDay is the day of the month it runs on, for
 	// months and years.
@@ -89,9 +89,22 @@ type subscriptionRequest struct {
 	Made int `json:"made"`
 }
 
+// lineRequest is a line as the editor sends it: as an invoice's, with the
+// ID of the subscription's line it was as the editor opened it, 0 or left
+// out for a line added, so that a line kept keeps what the editor does not
+// show of it.
+type lineRequest struct {
+	sheet.LineRequest
+	ID uint64 `json:"id"`
+}
+
 func (r subscriptionRequest) input() subsvc.Input {
+	lines, kept := make([]sheet.LineRequest, 0, len(r.Lines)), make([]uint64, 0, len(r.Lines))
+	for _, l := range r.Lines {
+		lines, kept = append(lines, l.LineRequest), append(kept, l.ID)
+	}
 	return subsvc.Input{
-		Customer: r.Customer, Name: r.Name, Lines: sheet.Inputs(r.Lines),
+		Customer: r.Customer, Name: r.Name, Lines: sheet.Inputs(lines), Kept: kept,
 		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
 		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
 		ChargeItself: r.ChargeItself, Note: r.Note, Made: r.Made,
@@ -110,6 +123,25 @@ type customerResponse struct {
 type runResponse struct {
 	On    string `json:"on"`
 	DueOn string `json:"due_on"`
+}
+
+// billingResponse is a run to come as a subscription's page shows it: as
+// runResponse, with what its invoice bills before tax, and of that what
+// lines billed once bring, a quote's setup billed with it.
+type billingResponse struct {
+	runResponse
+	Amount int64 `json:"amount"`
+	Once   int64 `json:"once"`
+}
+
+func billingsOf(runs []subsvc.Billing) []billingResponse {
+	out := make([]billingResponse, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, billingResponse{
+			runResponse: runResponse{On: r.On, DueOn: r.DueOn}, Amount: r.Amount, Once: r.Once,
+		})
+	}
+	return out
 }
 
 func runsOf(runs []subsvc.Run) []runResponse {
@@ -192,10 +224,10 @@ type subscriptionResponse struct {
 	Note         string             `json:"note"`
 	Charges      *chargesResponse   `json:"charges"`
 	Autopay      string             `json:"autopay"`
-	Lines        []sheet.Line       `json:"lines"`
+	Lines        []lineResponse     `json:"lines"`
 	Amount       int64              `json:"amount"`
 	Monthly      int64              `json:"monthly"`
-	Next         []runResponse      `json:"next"`
+	Next         []billingResponse  `json:"next"`
 	Runs         int                `json:"runs"`
 	PausedUntil  *string            `json:"paused_until"`
 	PausedBy     string             `json:"paused_by"`
@@ -257,26 +289,36 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
 		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself, Note: sub.Note,
 		Charges: chargesOf(one.Charges), Autopay: autopayOf(one.Customer), Lines: linesOf(one), Amount: sub.Amount,
-		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs,
+		Monthly: sub.Monthly, Next: billingsOf(subsvc.Bills(subsvc.Next(sub, shownRuns), one.Lines)), Runs: sub.Runs,
 		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Cancelled: cancelledOf(sub), Today: today,
 		CreatedBy: sub.CreatedBy, CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
 	}
 }
 
-// linesOf are one's lines as the editor's are, each naming the product it
-// was filled in from by its slug.
-func linesOf(one *subsvc.One) []sheet.Line {
-	out := make([]sheet.Line, 0, len(one.Lines))
-	for _, l := range one.Lines {
+// lineResponse is a line of a subscription as the editor's are, with its ID,
+// which the editor sends back with it when it is saved, and the day of the
+// first run that bills it, null for one billed from the next.
+type lineResponse struct {
+	sheet.Line
+	ID       uint64  `json:"id"`
+	StartsOn *string `json:"starts_on"`
+}
+
+// linesOf are one's lines billed at each run, as the editor's are, each
+// naming the product it was filled in from by its slug. Those billed once
+// are the runs' to bill, not the editor's to change.
+func linesOf(one *subsvc.One) []lineResponse {
+	out := make([]lineResponse, 0, len(one.Lines))
+	for _, l := range subsvc.Recurring(one.Lines) {
 		product := ""
 		if l.ProductID != nil {
 			product = one.Products[*l.ProductID]
 		}
-		out = append(out, sheet.Line{
+		out = append(out, lineResponse{ID: l.ID, StartsOn: l.StartsOn, Line: sheet.Line{
 			Kind: l.Kind, Product: product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
 			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
 			DiscountAmount: l.DiscountAmount, Amount: l.Amount,
-		})
+		}})
 	}
 	return out
 }

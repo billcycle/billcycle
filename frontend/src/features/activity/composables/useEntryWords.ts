@@ -149,6 +149,7 @@ const SUBSCRIPTION_DAYS: Record<string, string> = {
   "subscriptions.skipped": "skipped",
   "subscriptions.end_set": "ends_on",
   "subscriptions.cancelled": "ends_on",
+  "subscriptions.start_moved": "starts_on",
 };
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
@@ -295,8 +296,8 @@ export function useEntryWords() {
     });
   }
 
-  // subscriptionDay is the day an action on a subscription names: the day a pause lasts until, the run skipped, or
-  // the last day an end set for later lets it run on; "" for any other action.
+  // subscriptionDay is the day an action on a subscription names: the day a pause lasts until, the run skipped, the
+  // last day an end set for later lets it run on, or the run a quote's start was moved to; "" for any other action.
   function subscriptionDay(e: Entry): string {
     const field = SUBSCRIPTION_DAYS[e.action];
     const kept = field ? text(e.details[field]) : "";
@@ -731,6 +732,12 @@ export function useEntryWords() {
         }
         if (d.told === true) {
           parts.push(t("activity.detail.customerTold"));
+        }
+        break;
+      // A quote's start moved: the run it was to start with.
+      case "subscriptions.start_moved":
+        if (isDay(text(d.from))) {
+          parts.push(t("activity.detail.startWas", { day: calendarDay(text(d.from)) }));
         }
         break;
       // A customer's cancellation: the reason they gave. Keeping it going: the run it makes next, and how the customer

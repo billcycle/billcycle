@@ -111,8 +111,9 @@ export interface QuoteLine extends Line {
 }
 
 // What approving a quote does with what it bills once: sends a deposit invoice for a share of it, invoices all of it,
-// or leaves it to staff to invoice.
-export type OneTimeAs = "deposit" | "invoice" | "later";
+// leaves it to staff to invoice, or bills it with the first invoice of the subscription its monthly lines start, or the
+// next of the one they join.
+export type OneTimeAs = "deposit" | "invoice" | "later" | "subscription";
 // What approving a quote does with what it bills every month: adds it to a subscription of the customer's, or starts
 // one of its own.
 export type MonthlyAs = "add" | "own";
@@ -201,6 +202,8 @@ export interface StartedInvoice {
   balance: number;
   issued_on: string;
   due_on: string;
+  // For a draft, whether a send waits for it: one staff drafted, as the rest is, waits for them until they schedule it.
+  scheduled: boolean;
 }
 
 // Invite is a portal invite sent to a quote's customer since it was approved (inviteResponse): "invited" as the
@@ -214,11 +217,34 @@ export interface Invite {
 }
 
 // Started is what a quote's approval started beside the subscription (startedResponse): whether it made the
-// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first.
+// subscription rather than adding to one, the invoices it made, and the invites sent since, each the first first; for
+// a quote billing its one-time part with the subscription, that part until the run that bills it, null otherwise;
+// the days its parts are billed from, which notes beside its lines say; and the later runs its start can move to, the
+// next first, while no run has billed what it started (none after that).
 export interface Started {
   made: boolean;
   invoices: StartedInvoice[];
   invites: Invite[];
+  waiting: Part | null;
+  billed_from: BilledFrom;
+  moves: string[];
+}
+
+// BilledFrom are the days an approved quote's parts are billed from by the subscription it made or grew
+// (sheet.BilledFrom): the first run billing its monthly lines, and the run billing its one-time part with them, for a
+// quote billing it so; each "" when it has no such part, or the day is not known.
+export interface BilledFrom {
+  monthly: string;
+  once: string;
+}
+
+// Part is a quote's one-time part that its subscription bills with a run, while it waits for it (partResponse): the
+// day of that run, what the part comes to, and what the run bills besides of the lines billed every month, in minor
+// units.
+export interface Part {
+  on: string;
+  amount: number;
+  with: number;
 }
 
 // Approval is staff's record of a yes a quote's customer gave them (approveRequest): who said it, how, the day, and the
@@ -393,4 +419,16 @@ export function remindQuote(number: string): Promise<Quote> {
 // approveQuote records a yes its customer gave staff, which starts what approving it does, and answers with its page.
 export function approveQuote(number: string, approval: Approval): Promise<Quote> {
   return call<Quote>("POST", `${quotePath(number)}/approve`, approval);
+}
+
+// invoiceRest drafts the invoice for the rest of what an approved quote bills once, less its deposit, or all of it when
+// it asked none, and answers with its page as it stands then, the draft among what it started.
+export function invoiceRest(number: string): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/rest`);
+}
+
+// moveStart moves the start of what an approved quote started to the later run of its subscription on the day on, one
+// of its moves, and answers with its page as it stands then.
+export function moveStart(number: string, on: string): Promise<Quote> {
+  return call<Quote>("POST", `${quotePath(number)}/start`, { on });
 }

@@ -891,6 +891,23 @@ describe("a draft", () => {
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
   });
 
+  it("takes the deposit off a draft for the rest of a quote, in its totals and its preview", async () => {
+    const rest = { ...draft, total: 78_869, deposit: { amount: 25_000, number: "INV-2026-0042" } };
+    const router = await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: rest, [WORK]: draftWorked });
+    expect(totals()).toEqual([
+      ["Subtotal", "$1,008.00"],
+      ["Maine sales tax 5.5%", "$30.69"],
+      ["Deposit, INV-2026-0042", "-$250.00"],
+      ["Total", "$788.69"],
+    ]);
+    await router.push(wrapper!.findAll(".bc-tabs a")[1]!.attributes("href")!);
+    await settle();
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-totals dt").map((d) => d.text())).toContain("Deposit, INV-2026-0042");
+    expect(sheet.get(".bc-totals dd.total").text()).toBe("$788.69");
+    expect(sheet.get(".bc-totals dd.due").text()).toBe("$788.69");
+  });
+
   it("previews how the invoice will say it can be paid online, as one sent now would", async () => {
     const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
     await open("/invoices/drafts/4?view=preview", {

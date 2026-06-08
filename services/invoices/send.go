@@ -461,6 +461,9 @@ func (s *Service) workAgain(ctx context.Context, tx *gorm.DB, inv *models.Invoic
 	}
 	after := *inv
 	totals(&after, worked)
+	if err := covered(after); err != nil {
+		return err
+	}
 	if same(*inv, rows, kept, after, ls, worked.Taxes) {
 		return nil
 	}

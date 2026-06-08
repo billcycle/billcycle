@@ -28,6 +28,7 @@ const invoice: SheetInvoice = {
   balance: draft.total,
   paid_on: "",
   late_fees: [],
+  deposit: null,
 };
 
 function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) {
@@ -93,6 +94,23 @@ describe("an invoice as the customer reads it", () => {
     const w = sheet();
     expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Maine sales tax 5.5% on $558.00", "Total", "Balance due"]);
     expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "$1,038.69"]);
+  });
+
+  it("takes the deposit off the rest of a quote after its taxes, by the deposit invoice's number", () => {
+    const rest = { ...invoice, total: 78869, balance: 78869 };
+    let w = sheet({ invoice: { ...rest, deposit: { amount: 25000, number: "INV-2026-0042" } } });
+    expect(texts(w, ".bc-totals dt")).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $558.00",
+      "Deposit, INV-2026-0042",
+      "Total",
+      "Balance due",
+    ]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "-$250.00", "$788.69", "$788.69"]);
+    w.unmount();
+    // A deposit still being sent has no number yet.
+    w = sheet({ invoice: { ...rest, deposit: { amount: 25000, number: "" } } });
+    expect(texts(w, ".bc-totals dt")[2]).toBe("Deposit");
   });
 
   it("prints its note, how to pay, whom to ask, its terms and the note on every invoice, and its foot", () => {

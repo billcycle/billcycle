@@ -25,8 +25,8 @@ export function nextFirst(day: string): string {
 // useQuoteStarts says what approving a quote starts, a line for each part, as the drawing's lists have them: what is
 // invoiced at once, the deposit or all of it, and due on receipt, as a deposit is; what the monthly lines do, added to
 // a subscription, which then comes to more, and paid by autopay when it is on, or a subscription of its own from the
-// next 1st; and what is left to invoice when the work is done. Once approved, the invoices it made are said to be on
-// their way, to whom; the subscription, as it now stands.
+// next 1st, with what is billed once when the subscription bills it; and what is left to invoice when the work is
+// done. Once approved, the invoices it made are said to be on their way, to whom; the subscription, as it now stands.
 export function useQuoteStarts() {
   const { t } = useI18n();
   const words = useQuoteWords();
@@ -77,6 +77,10 @@ export function useQuoteStarts() {
         text = t("quoteAnswer.startsOwn", { monthly, date: longDay(nextFirst(q.today)) });
       }
       out.push({ icon: "arrow-repeat", text });
+      if (q.one_time_as === "subscription" && q.total > 0) {
+        const key = sub && !sub.made ? "quoteAnswer.withNext" : "quoteAnswer.withFirst";
+        out.push({ icon: "receipt", text: t(key, { amount: amount(q.total) }) });
+      }
     }
     if (deposit) {
       out.push({ icon: "check2-square", text: t("quoteAnswer.rest", { amount: amount(q.total - q.deposit) }) });

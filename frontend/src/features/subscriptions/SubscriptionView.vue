@@ -186,17 +186,28 @@ const nextHow = computed(() => {
     ? t("subscriptions.view.howEmailed", { when, to: to.value })
     : t("subscriptions.view.howDraft", { when });
 });
-// The runs after the next, with what each bills.
+// The runs after the next, with what each bills: the same for each, said once, or each its own, as a line that
+// starts at a later run makes them.
 const then = computed(() => {
   const s = sub.value;
   const rest = s?.next.slice(1) ?? [];
   if (!s || rest.length === 0) {
     return "";
   }
-  const amount = words.amount(s.amount, s.currency);
-  return rest.length === 1
-    ? t("subscriptions.view.thenOne", { day: calendarDay(rest[0]!.on), amount })
-    : t("subscriptions.view.then", { days: and(rest.map((r) => calendarDay(r.on))), amount });
+  const amount = words.amount(rest[0]!.amount, s.currency);
+  if (rest.length === 1) {
+    return t("subscriptions.view.thenOne", { day: calendarDay(rest[0]!.on), amount });
+  }
+  if (rest.some((r) => r.amount !== rest[0]!.amount)) {
+    return t("subscriptions.view.thenApart", {
+      runs: and(
+        rest.map((r) =>
+          t("subscriptions.view.thenRun", { day: calendarDay(r.on), amount: words.amount(r.amount, s.currency) }),
+        ),
+      ),
+    });
+  }
+  return t("subscriptions.view.then", { days: and(rest.map((r) => calendarDay(r.on))), amount });
 });
 
 // ---- what staff do to it
@@ -513,6 +524,13 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historySkipped", day: dayOf(d.skipped), tone: "warn" };
     case "subscriptions.end_set":
       return { ...base, keypath: "subscriptions.view.historyEndSet", day: dayOf(d.ends_on), tone: "warn" };
+    case "subscriptions.start_moved":
+      return {
+        ...base,
+        keypath: "subscriptions.view.historyStartMoved",
+        number: text(d.number),
+        day: dayOf(d.starts_on),
+      };
     // Autopay's try at an invoice it issued, by its number there, in the bank's words, and who tried it now when staff
     // did; and autopay giving up after the last try, unless it paused the subscription too, which that entry says.
     case "payments.autopay_declined": {
@@ -826,7 +844,10 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                 </div>
                 <div class="text-sm-end">
                   <div class="bc-label">{{ t("subscriptions.view.amount") }}</div>
-                  <div class="fs-5 fw-bold bc-money">{{ words.amount(sub.amount, sub.currency) }}</div>
+                  <div class="fs-5 fw-bold bc-money">{{ words.amount(next.amount, sub.currency) }}</div>
+                  <div v-if="next.once > 0" class="small text-body-secondary">
+                    {{ t("subscriptions.view.amountSetup", { setup: words.amount(next.once, sub.currency) }) }}
+                  </div>
                 </div>
               </div>
               <template v-if="then">

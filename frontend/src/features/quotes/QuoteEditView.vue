@@ -417,6 +417,13 @@ const preparers = computed(() => {
 const worked = ref<Worked | null>(null);
 // The rows the totals were worked out for, by their keys, in the order they were sent.
 const workedKeys = ref<number[]>([]);
+// Billing the one-time part with the subscription is offered while there is one: once the lines bill nothing every
+// month, it is invoiced at once, as the server keeps it then.
+watch(monthlyShown, (shown) => {
+  if (!shown && worked.value && form.oneTimeAs === "subscription") {
+    form.oneTimeAs = "invoice";
+  }
+});
 // What each line comes to, as last worked out, for a month when it is billed every month. A line with nothing typed on
 // it comes to nothing; one that cannot be worked out yet is a dash until it can.
 const amounts = computed(() =>
@@ -1191,6 +1198,19 @@ watch(
                           value="later"
                         />
                         <label class="form-check-label" :for="`${ids.once}-later`">{{ t("quotes.onceLater") }}</label>
+                      </div>
+                      <div v-if="monthlyShown" class="form-check">
+                        <input
+                          :id="`${ids.once}-subscription`"
+                          v-model="form.oneTimeAs"
+                          class="form-check-input"
+                          type="radio"
+                          :name="ids.once"
+                          value="subscription"
+                        />
+                        <label class="form-check-label" :for="`${ids.once}-subscription`">{{
+                          form.monthlyAs === "add" ? t("quotes.onceNext") : t("quotes.onceFirst")
+                        }}</label>
                       </div>
                     </div>
                     <p v-if="fieldError('one_time_as')" class="small text-danger mb-0 mt-1" role="alert">

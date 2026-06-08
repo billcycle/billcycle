@@ -196,6 +196,7 @@ var actions = map[string]string{
 	subscriptions.ActionPaused:     AreaSubscriptions,
 	subscriptions.ActionResumed:    AreaSubscriptions,
 	subscriptions.ActionSkipped:    AreaSubscriptions,
+	subscriptions.ActionStartMoved: AreaSubscriptions,
 	subscriptions.ActionEndSet:     AreaSubscriptions,
 	// A cancellation in the portal, its undoing by the customer or by staff
 	// as the customer asked, and a change the customer asked staff for.

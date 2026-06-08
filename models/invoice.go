@@ -78,7 +78,8 @@ type Invoice struct {
 	Note      string `gorm:"column:note;size:1000;not null"`
 	TermsText string `gorm:"column:terms_text;size:1000;not null"`
 	// Subtotal is what the lines come to, discounts taken off, TaxTotal the
-	// tax on them, and Total the two together, in minor units of Currency.
+	// tax on them, and Total the two together, less any Deposit taken off,
+	// in minor units of Currency.
 	Subtotal int64 `gorm:"column:subtotal;not null"`
 	TaxTotal int64 `gorm:"column:tax_total;not null"`
 	Total    int64 `gorm:"column:total;not null"`
@@ -179,6 +180,12 @@ type Invoice struct {
 	// which the index they share keeps true, two servers at once included.
 	QuoteID   *uint64 `gorm:"column:quote_id;uniqueIndex:idx_invoices_quote_part"`
 	QuotePart string  `gorm:"column:quote_part;size:16;not null;default:'';uniqueIndex:idx_invoices_quote_part"`
+	// Deposit is what the deposit invoice of the quote it bills the rest of
+	// billed, taken off: Total is its lines with their tax, less Deposit, as
+	// the deposit was billed with no tax, the tax on all of the work coming
+	// with the rest. It is 0 on any other invoice, and on the rest of a quote
+	// whose deposit was voided.
+	Deposit int64 `gorm:"column:deposit;not null;default:0"`
 }
 
 // QuotePartDeposit is the part of a quote an invoice bills that is the

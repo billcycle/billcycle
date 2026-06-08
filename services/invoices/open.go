@@ -47,6 +47,9 @@ type Opened struct {
 	Payments []PaidBy
 	// Fees are the late fees standing on it, the first added first.
 	Fees []models.LateFee
+	// DepositNumber is the number of the deposit invoice whose deposit it
+	// takes off, as it bills the rest of a quote; "" when it takes none.
+	DepositNumber string
 }
 
 // Open is the invoice token opens, recording that it was opened, the first
@@ -91,7 +94,10 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 		if err != nil {
 			return err
 		}
-		out = &Opened{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid, Fees: fees}
+		out = &Opened{
+			Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid, Fees: fees,
+			DepositNumber: d.DepositNumber,
+		}
 		return nil
 	})
 	if err != nil {

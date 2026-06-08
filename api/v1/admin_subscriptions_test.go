@@ -53,6 +53,7 @@ type subscriptionBody struct {
 	PausedUntil *string `json:"paused_until"`
 	PausedBy    string  `json:"paused_by"`
 	Lines       []struct {
+		ID          uint64 `json:"id"`
 		Kind        string `json:"kind"`
 		Product     string `json:"product"`
 		Description string `json:"description"`
@@ -178,7 +179,8 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 		!slices.Equal(made.Next, runsFrom(t, start)) || made.History != nil {
 		t.Fatalf("made %+v", made)
 	}
-	if len(made.Lines) != 3 || made.Lines[1].Product != "hw-7020" || made.Lines[2].Amount != -24400 {
+	if len(made.Lines) != 3 || made.Lines[1].Product != "hw-7020" || made.Lines[2].Amount != -24400 ||
+		made.Lines[0].ID == 0 || made.Lines[1].ID == made.Lines[0].ID {
 		t.Errorf("lines %+v", made.Lines)
 	}
 
@@ -202,8 +204,21 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 	changed := careBody("kestrel-law", start)
 	changed["name"], changed["ends"], changed["ends_after"] = "Managed IT & care", "after", 12
 	changed["note"] = " Thank you for being with us. "
+	// The editor sends each line back with its ID, so that the workstations
+	// a quote added stay the quote's.
+	for i, l := range changed["lines"].([]map[string]any) {
+		l["id"] = made.Lines[i].ID
+	}
+	if err := a.db.Model(&models.SubscriptionLine{}).Where("id = ?", made.Lines[1].ID).
+		Update("quote_id", 91).Error; err != nil {
+		t.Fatal(err)
+	}
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
+	if n := a.rows(&models.SubscriptionLine{}, "subscription_id = ? AND quote_id = ? AND description = ?", made.ID,
+		91, "Desktop workstation"); n != 1 {
+		t.Errorf("%d of the quote's lines kept, want 1", n)
+	}
 	if got := decode[subscriptionBody](t, rec); got.Name != "Managed IT & care" || got.Ends != "after" ||
 		got.EndsAfter == nil || *got.EndsAfter != 12 || got.Note != "Thank you for being with us." {
 		t.Fatalf("changed to %+v", got)
@@ -477,5 +492,50 @@ func TestSubscriptionsWhenTheDatabaseFails(t *testing.T) {
 	}
 	if got := decode[subscriptionBody](t, a.do(request{method: http.MethodGet, path: path, cookie: sam})); got.Name != "Managed IT" {
 		t.Errorf("the failed save left it named %q", got.Name)
+	}
+}
+
+// A subscription's page has the lines its editor changes, each with its
+// start, and not those billed once, which are the runs' to bill; and what
+// each run to come bills, a setup billed once with the first.
+func TestASubscriptionsLinesFromTheirStart(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	start, second := firstOfMonths(2), firstOfMonths(3)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", start)})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	added := []models.SubscriptionLine{
+		{SubscriptionID: made.ID, LineNo: 4, Kind: "item", Description: "Setup", Quantity: 1000, UnitPrice: 60000,
+			Amount: 60000, Once: true},
+		{SubscriptionID: made.ID, LineNo: 5, Kind: "item", Description: "Seats", Quantity: 1000, UnitPrice: 39000,
+			Amount: 39000, StartsOn: &second},
+	}
+	if err := a.db.Create(&added).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[struct {
+		Lines []struct {
+			Description string  `json:"description"`
+			StartsOn    *string `json:"starts_on"`
+		} `json:"lines"`
+		Next []struct {
+			On     string `json:"on"`
+			Amount int64  `json:"amount"`
+			Once   int64  `json:"once"`
+		} `json:"next"`
+	}](t, rec)
+	if len(got.Lines) != 4 || got.Lines[3].Description != "Seats" || got.Lines[3].StartsOn == nil ||
+		*got.Lines[3].StartsOn != second || got.Lines[0].StartsOn != nil {
+		t.Errorf("lines %+v", got.Lines)
+	}
+	if len(got.Next) != 3 || got.Next[0].Amount != 279600 || got.Next[0].Once != 60000 ||
+		got.Next[1].On != second || got.Next[1].Amount != 258600 || got.Next[1].Once != 0 {
+		t.Errorf("next %+v", got.Next)
 	}
 }

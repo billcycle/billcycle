@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,7 +67,8 @@ func (w *world) scheduled(t *testing.T, id uint64) []models.ScheduledSend {
 }
 
 // subscriptionLines are the lines of the subscription with id, in order, as
-// "description amount quote", the quote's ID or 0.
+// "description amount quote", the quote's ID or 0, then the run it starts
+// from, if it has one, and whether it is billed once.
 func (w *world) subscriptionLines(t *testing.T, id uint64) []string {
 	t.Helper()
 	var rows []models.SubscriptionLine
@@ -79,7 +81,14 @@ func (w *world) subscriptionLines(t *testing.T, id uint64) []string {
 		if l.QuoteID != nil {
 			quote = *l.QuoteID
 		}
-		out = append(out, fmt.Sprintf("%d %s %d %d", l.LineNo, l.Description, l.Amount, quote))
+		line := fmt.Sprintf("%d %s %d %d", l.LineNo, l.Description, l.Amount, quote)
+		if l.StartsOn != nil {
+			line += " from " + *l.StartsOn
+		}
+		if l.Once {
+			line += " once"
+		}
+		out = append(out, line)
 	}
 	return out
 }
@@ -138,7 +147,9 @@ func TestApprovingAQuoteSendsItsDepositAndGrowsTheSubscription(t *testing.T) {
 	if p.Joins == nil || p.Joins.Subscription.Amount != 110000 || p.Joins.Subscription.Monthly != 110000 {
 		t.Fatalf("joins = %+v, want 1,100.00 a month", p.Joins)
 	}
-	want := []string{"1 Website care 95000 0", fmt.Sprintf("2 Hosting 15000 %d", q.ID)}
+	// The quote's line starts from the subscription's next run, the first
+	// after the approval.
+	want := []string{"1 Website care 95000 0", fmt.Sprintf("2 Hosting 15000 %d from 2027-01-01", q.ID)}
 	if got := w.subscriptionLines(t, care.ID); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("lines = %q, want %q", got, want)
 	}
@@ -488,8 +499,10 @@ func TestWhenTheDatabaseFailsOnAnApproval(t *testing.T) {
 				testsupport.Fail(t, w.db, tt.fault)
 				if readsBack {
 					// The deposit is left to the scheduled sends, so that
-					// the approval can be made again once it is reopened.
-					testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"})
+					// the approval can be made again once it is reopened:
+					// its send fails clearing what it was scheduled by,
+					// while the page can still read which drafts wait.
+					testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Delete, Table: "scheduled_sends"})
 				}
 				_, err := w.svc.Approve(t.Context(), w.as("sam"), tt.quote.Number, yes)
 				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.want) {
@@ -544,12 +557,17 @@ func TestAnInvoiceTheApprovalCannotSendAtOnce(t *testing.T) {
 	q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs, in.DepositPercent = models.QuoteOnceDeposit, 25 })
 	var dep models.Invoice
 	t.Run("sending fails", func(t *testing.T) {
-		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"})
+		// The send fails clearing the deposit's scheduled send, and is
+		// undone; the page the approval returns still reads the sends.
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Delete, Table: "scheduled_sends"})
 		p := w.approve(t, q.Number, yes)
 		if p.Quote.Status != models.QuoteApproved || len(p.Invoices) != 1 || !p.Invoices[0].IsDraft() {
 			t.Fatalf("approved %s with %+v, want the deposit waiting to be sent", p.Quote.Status, p.Invoices)
 		}
 		dep = p.Invoices[0]
+		if !slices.Equal(p.Scheduled, []uint64{dep.ID}) {
+			t.Fatalf("scheduled = %v, want the deposit waiting for its send", p.Scheduled)
+		}
 	})
 	if sends := w.scheduled(t, dep.ID); len(sends) != 1 || !sends[0].SendAt.Equal(now) {
 		t.Fatalf("scheduled = %+v, want it due now", sends)

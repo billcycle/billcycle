@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import { autopayOff, autopayOn, said as agreeTo, visa } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
-import { care, hosting, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
+import { care, hosting, line, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -190,6 +190,31 @@ describe("turning autopay on", () => {
     document.body.innerHTML = "";
     await open(autopayOn, {}, { ...carePage, next: null });
     expect(said(dialog().get(".modal-body > p"))).toBe("Each invoice of this subscription is paid by itself.");
+  });
+
+  it("says the setup a quote bills with the first invoice, or the next, and what each after it comes to", async () => {
+    const next = {
+      ...care.next!,
+      lines: [line("Website care, January 2027", 7900), line("Website setup", 60000, true)],
+      subtotal: 67900,
+      total: 67900,
+    };
+    const cases: [SubscriptionPage, string][] = [
+      [
+        { ...carePage, status: "scheduled", amount: 7900, next },
+        "Each invoice of this subscription is paid by itself, starting with the first: $679.00, with the setup from the quote. After that, $79.00 a month.",
+      ],
+      [
+        { ...carePage, amount: 7900, every_count: 3, next },
+        "Each invoice of this subscription is paid by itself, starting with the next: $679.00, with the setup from the quote. After that, $79.00 a quarter.",
+      ],
+    ];
+    for (const [page, words] of cases) {
+      await open(autopayOn, {}, page);
+      expect(said(dialog().get(".modal-body > p"))).toBe(words);
+      wrapper!.unmount();
+      document.body.innerHTML = "";
+    }
   });
 
   it("leaves out a saved card that has run out, as Pay does", async () => {

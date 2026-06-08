@@ -99,6 +99,7 @@ async function open(overview: PortalOverview | null, at = "/invoices", name = bu
       { path: "/invoices", name: "portal-invoices", component: PortalInvoicesView },
       { path: "/invoices/:number", name: "portal-invoice", component: Page },
       { path: "/pay", name: "portal-pay", component: Page },
+      { path: "/subscriptions/:id", name: "portal-subscription", component: Page },
     ],
   });
   await router.push(at);
@@ -219,6 +220,52 @@ describe("the customer's invoices", () => {
     expect(w.getComponent(EmptyState).text()).toContain(
       "They show here as Fjord Works sends them, and arrive by email too.",
     );
+  });
+
+  it("says when the first invoice comes and what it bills, with Pay it automatically while autopay is off", async () => {
+    const account = usePortalAccountStore();
+    const maple = {
+      id: 8,
+      name: "Website care",
+      status: "scheduled" as const,
+      // Off, as it is for every subscription while autopay is.
+      charge_itself: false,
+      currency: "USD",
+      amount: 7900,
+      every_count: 1,
+      every_unit: "months" as const,
+      next: {
+        on: "2027-01-01",
+        due_on: "2027-01-01",
+        total: 67900,
+        lines: [
+          { amount: 7900, once: false },
+          { amount: 60000, once: true },
+        ],
+      },
+    };
+    const later = { ...maple, id: 9, name: "Backups", next: { ...maple.next, on: "2027-02-01" } };
+    account.billing = { subscriptions: [later, maple], today: "2026-12-06" };
+    account.autopay = { status: "off", method: null, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+    await open(fresh);
+    const empty = wrapper!.getComponent(EmptyState);
+    expect(empty.text()).toContain(
+      "Your first invoice comes on January 1, 2027: $679.00, for Website care and the setup from your quote. It arrives by email too.",
+    );
+    const pay = empty.get('[data-test="pay-automatically"]');
+    expect([pay.text(), pay.attributes("href"), pay.classes()]).toEqual([
+      "Pay it automatically",
+      "/subscriptions/8?autopay=on",
+      expect.arrayContaining(["btn-primary"]),
+    ]);
+
+    account.billing = { subscriptions: [{ ...maple, next: { ...maple.next, lines: [] } }], today: "2026-12-06" };
+    account.autopay = { ...account.autopay, status: "on" };
+    await open(fresh);
+    expect(wrapper!.getComponent(EmptyState).text()).toContain(
+      "Your first invoice comes on January 1, 2027: $679.00, for Website care. It arrives by email too.",
+    );
+    expect(wrapper!.find('[data-test="pay-automatically"]').exists()).toBe(false);
   });
 
   it("says the same without the business's name before it has one", async () => {

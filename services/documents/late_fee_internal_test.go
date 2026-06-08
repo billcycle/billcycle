@@ -80,3 +80,30 @@ func TestTheLateFeesOnTheSheet(t *testing.T) {
 		t.Errorf("the totals say %q", got[i:])
 	}
 }
+
+// The deposit an invoice for the rest of a quote takes off is a line of its
+// totals after its taxes, naming the deposit invoice once it has a number,
+// and the total is what is left.
+func TestTheDepositTakenOffOnTheSheet(t *testing.T) {
+	for _, tt := range []struct {
+		name, number, says string
+	}{
+		{"numbered", "INV-2026-0042", "Deposit, INV-2026-0042"},
+		{"still being sent", "", "Deposit"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := sample(models.InvoiceDue)
+			inv.Invoice.Deposit, inv.DepositNumber = 50000, tt.number
+			inv.Invoice.Total -= 50000
+			got := said(laidOut(t, inv, stamped)[0])
+			i := slices.Index(got, "Subtotal")
+			want := []string{
+				"Subtotal", "$2,235.00", "Maine sales tax 5.5% on", "$1,860.00", "$102.30", tt.says, "-$500.00",
+				"Total", "$1,837.30", "Balance due", "$1,837.30",
+			}
+			if i < 0 || len(got) < i+len(want) || !slices.Equal(got[i:i+len(want)], want) {
+				t.Errorf("the totals say %q", got[i:])
+			}
+		})
+	}
+}

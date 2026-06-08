@@ -39,6 +39,11 @@ type Input struct {
 	Customer string
 	Name     string
 	Lines    []invoices.LineInput
+	// Kept is, for each of Lines, the ID of the subscription's line it was
+	// as the editor opened it, 0 for a line added: a line kept keeps what
+	// the editor does not show of it, the quote that added it. It may be
+	// shorter than Lines, or empty, for none kept.
+	Kept []uint64
 	// EveryCount and EveryUnit are how often it runs, and OnDay the day of
 	// the month it runs on, for a schedule in months or years.
 	EveryCount int
@@ -90,6 +95,7 @@ type plan struct {
 	customer string
 	sub      models.Subscription
 	lines    []invoices.LineInput
+	kept     []uint64
 }
 
 // tidy checks in and returns it as it will be kept, or says which part is
@@ -97,7 +103,7 @@ type plan struct {
 // leaves to ready: the editor works a subscription out as it is typed, before
 // it has them.
 func tidy(in Input) (plan, error) {
-	p := plan{customer: strings.TrimSpace(in.Customer), lines: in.Lines}
+	p := plan{customer: strings.TrimSpace(in.Customer), lines: in.Lines, kept: in.Kept}
 	sub := &p.sub
 	sub.Name = strings.Join(strings.Fields(in.Name), " ")
 	switch {

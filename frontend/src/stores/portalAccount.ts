@@ -84,9 +84,11 @@ export interface PayOffer {
 
 // AutopayGlance is as much of autopay (autopayResponse) as the account card says: whether it is on, off or waiting for a
 // method ("paused"); the card or bank account it charges; the day it charges each invoice, "issued" or "due"; and what
-// a card costs more, a percent and a fixed amount in minor units.
+// a card costs more, a percent and a fixed amount in minor units. The overview's steps for a new customer ask whether
+// any method is saved.
 export interface AutopayGlance {
   status: string;
+  methods?: { id: number }[];
   method: { method: string; brand: string; bank: string; last4: string } | null;
   charge_on: string;
   card_fee: { percent: number; fixed: number };
@@ -94,8 +96,9 @@ export interface AutopayGlance {
 
 // Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card and the overview say:
 // each one, what it is called, where it stands, whether autopay pays it, what each invoice bills before tax and how
-// often, and its next invoice, null when none is coming, with the day it runs to once the customer cancelled it, and the
-// charge autopay is still to make for an invoice it sent; and the business's day.
+// often, and its next invoice, null when none is coming, with what each line of it comes to and whether it is billed
+// once, with the day it runs to once the customer cancelled it, the charge autopay is still to make for an invoice it
+// sent, and the quote whose approval made it; and the business's day.
 export interface Billing {
   subscriptions: {
     id: number;
@@ -106,9 +109,10 @@ export interface Billing {
     amount: number;
     every_count: number;
     every_unit: "days" | "weeks" | "months" | "years";
-    next: { on: string; due_on: string; total: number } | null;
+    next: { on: string; due_on: string; total: number; lines?: { amount: number; once: boolean }[] } | null;
     cancelled?: { ends_on: string } | null;
     pending?: { amount: number; on: string } | null;
+    quote?: { number: string; title: string; approved_by: string; approved_on: string } | null;
   }[];
   today: string;
 }
@@ -173,6 +177,13 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
     return payable.value && offer.value!.invoices.some((i) => i.number === number);
   }
 
+  // coming is the subscription whose next invoice comes first, of those not cancelled, and null for none: for a customer
+  // not invoiced yet, the one their first invoice comes from, which the overview and the invoices page say.
+  const coming = computed(() => {
+    const subs = (billing.value?.subscriptions ?? []).filter((s) => s.next && !s.cancelled);
+    return subs.reduce<(typeof subs)[number] | null>((a, s) => (!a || s.next!.on < a.next!.on ? s : a), null);
+  });
+
   // forget drops what was said, when whoever it was said to signs out, so that nobody signing in after them in this
   // browser sees it, even for a moment.
   function forget(): void {
@@ -185,7 +196,7 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
     billing.value = null;
   }
 
-  return { overview, problem, offer, autopay, billing, payable, payableInvoice, load, loadAutopay, forget };
+  return { overview, problem, offer, autopay, billing, payable, payableInvoice, coming, load, loadAutopay, forget };
 });
 
 if (import.meta.hot) {

@@ -27,7 +27,16 @@ import { useToastsStore } from "@/stores/toasts";
 // emailed to pay, while autopay pays the others.
 //
 // Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
-const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; viewing: boolean; business: string }>();
+//
+// turnOn opens Turning autopay on as the card is shown, for an address that asks for it, while autopay is off and Turn
+// on autopay could open it.
+const props = defineProps<{
+  autopay: Autopay;
+  sub: SubscriptionPage;
+  viewing: boolean;
+  business: string;
+  turnOn?: boolean;
+}>();
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t } = useI18n();
 const words = useAutopayWords();
@@ -71,7 +80,8 @@ async function choose(): Promise<void> {
 }
 
 // ---- turning it on, or choosing a method while it waits for one
-const turning = ref(false);
+const canTurnOn = computed(() => !props.viewing && (a.value.ready || a.value.methods.some((m) => !expired(m))));
+const turning = ref(props.turnOn === true && a.value.status === "off" && !ended.value && canTurnOn.value);
 
 // ---- turning it off, which asks first
 const offOpen = ref(false);
@@ -220,12 +230,7 @@ async function turnOff(): Promise<void> {
             <div class="small text-body-secondary">{{ t("portalAutopay.offSub") }}</div>
           </div>
         </div>
-        <button
-          type="button"
-          class="btn btn-primary w-100"
-          :disabled="viewing || (!a.ready && !a.methods.some((m) => !expired(m)))"
-          @click="turning = true"
-        >
+        <button type="button" class="btn btn-primary w-100" :disabled="!canTurnOn" @click="turning = true">
           {{ t("portalAutopay.turnOn") }}
         </button>
       </template>

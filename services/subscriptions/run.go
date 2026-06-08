@@ -235,10 +235,10 @@ func (s *Service) run(ctx context.Context, id uint64, through string) (sent, mad
 		if c.ArchivedAt != nil || c.Currency != sub.Currency {
 			return nil
 		}
-		if err := s.makeRun(ctx, tx, sub, c); err != nil {
+		if made, err = s.makeRun(ctx, tx, sub, c); err != nil {
 			return err
 		}
-		sent, made = sub.SendItself, true
+		sent = made && sub.SendItself
 		return nil
 	})
 	return sent, made, err
@@ -254,32 +254,100 @@ func billed(ctx context.Context, tx *gorm.DB, sub *models.Subscription) (models.
 }
 
 // makeRun makes sub's next run through tx, for c, whom it bills: its invoice,
-// billing the run's month, and its schedule moved on to the run after, or
-// ended after its last, which its trail records as BillCycle's doing.
-func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscription, c models.Customer) error {
+// billing the run's month with the lines that run bills (BilledAt), each line
+// billed once then taken off; and its schedule moved on to the run after, or
+// ended after its last, which its trail records as BillCycle's doing. It
+// reports whether it made an invoice: a run on a day before every line
+// starts has nothing to bill, and is moved on past as a skipped run is.
+func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscription, c models.Customer,
+) (bool, error) {
 	lines, err := linesOf(ctx, tx, sub.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	on := day(*sub.NextRunOn)
-	if _, err := s.invoices.MakeRun(ctx, tx, c, invoices.Run{
-		Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
-		TermsDays: sub.TermsDays, Lines: filled(lines, on, c.Language), Note: sub.Note, Send: sub.SendItself,
-	}); err != nil {
-		return err
+	due := BilledAt(lines, *sub.NextRunOn, "")
+	if len(due) > 0 {
+		on := day(*sub.NextRunOn)
+		run := invoices.Run{
+			Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
+			TermsDays: sub.TermsDays, Lines: filled(due, on, c.Language), Note: sub.Note, Send: sub.SendItself,
+		}
+		if run.Quote, run.QuoteNumber, err = onceFor(ctx, tx, due); err != nil {
+			return false, err
+		}
+		if run.Quote != 0 {
+			run.Part = models.QuotePartOneTime
+		}
+		if _, err := s.invoices.MakeRun(ctx, tx, c, run); err != nil {
+			return false, err
+		}
+		sub.Runs++
+		if err := takeOff(ctx, tx, due); err != nil {
+			return false, err
+		}
 	}
-	sub.Runs++
+	scheduled := sub.Status == models.SubscriptionScheduled
 	ended := moveOn(sub)
+	// One yet to bill anything is still to start, from its next run.
+	if scheduled && len(due) == 0 && !ended {
+		sub.Status, sub.StartsOn = models.SubscriptionScheduled, *sub.NextRunOn
+	}
 	if err := tx.WithContext(ctx).Select("status", "starts_on", "next_run_on", "runs").Updates(sub).Error; err != nil {
-		return fmt.Errorf("move the subscription on: %w", err)
+		return false, fmt.Errorf("move the subscription on: %w", err)
 	}
 	if !ended {
-		return nil
+		return len(due) > 0, nil
 	}
-	return audit.Record(ctx, tx, s.now(), audit.Event{
+	return len(due) > 0, audit.Record(ctx, tx, s.now(), audit.Event{
 		Actor: audit.System, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
 		About: audit.Subscription(sub.ID, c.ID),
 	})
+}
+
+// onceFor is the quote whose one-time part, billed with the subscription,
+// a run billing due bills, by its id and number: the run's invoice is kept
+// as that part's invoice, which the quote's page lists. It is 0 for a run
+// billing none, and for a quote whose part has an invoice already, which
+// only one made by hand could be. A run billing the parts of two quotes,
+// both added while it waited, is kept as the first's.
+func onceFor(ctx context.Context, tx *gorm.DB, due []models.SubscriptionLine) (uint64, string, error) {
+	for _, l := range due {
+		if !l.Once || l.QuoteID == nil {
+			continue
+		}
+		var q models.Quote
+		if err := tx.WithContext(ctx).Select("id", "number").Take(&q, *l.QuoteID).Error; err != nil {
+			return 0, "", fmt.Errorf("find the quote the run bills: %w", err)
+		}
+		var n int64
+		if err := tx.WithContext(ctx).Model(&models.Invoice{}).
+			Where("quote_id = ? AND quote_part = ?", q.ID, models.QuotePartOneTime).Count(&n).Error; err != nil {
+			return 0, "", fmt.Errorf("find the quote's invoice: %w", err)
+		}
+		if n > 0 {
+			return 0, "", nil
+		}
+		return q.ID, q.Number, nil
+	}
+	return 0, "", nil
+}
+
+// takeOff takes off, through tx, the lines of billed, those a run has just
+// billed, that are billed once: the invoice keeps them from now on.
+func takeOff(ctx context.Context, tx *gorm.DB, billed []models.SubscriptionLine) error {
+	var ids []uint64
+	for _, l := range billed {
+		if l.Once {
+			ids = append(ids, l.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := tx.WithContext(ctx).Where("id IN ?", ids).Delete(&models.SubscriptionLine{}).Error; err != nil {
+		return fmt.Errorf("take off the lines the run billed once: %w", err)
+	}
+	return nil
 }
 
 // runs reports whether a subscription with status runs when its day comes.
@@ -306,9 +374,11 @@ func moveOn(sub *models.Subscription) bool {
 func filled(lines []models.SubscriptionLine, on time.Time, language string) []models.InvoiceLine {
 	words := strings.NewReplacer("{month}", monthIn(on, language), "{year}", strconv.Itoa(on.Year()))
 	out := make([]models.InvoiceLine, 0, len(lines))
-	for _, l := range lines {
+	for i, l := range lines {
+		// Numbered afresh, as a line that starts later, left out, leaves a
+		// gap in the subscription's numbers.
 		out = append(out, models.InvoiceLine{
-			LineNo: l.LineNo, Kind: l.Kind, ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
+			LineNo: i + 1, Kind: l.Kind, ProductID: l.ProductID, Quantity: l.Quantity, UnitPrice: l.UnitPrice,
 			Description: within(words.Replace(l.Description), maxDescription),
 			Details:     within(words.Replace(l.Details), maxDetails),
 			Taxable:     l.Taxable, DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount, Amount: l.Amount,

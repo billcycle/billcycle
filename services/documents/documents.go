@@ -82,6 +82,10 @@ type Invoice struct {
 	// Fees are the late fees standing on it, the first added first, which
 	// its totals print under its taxes.
 	Fees []models.LateFee
+	// DepositNumber is the number of the deposit invoice whose deposit it
+	// takes off (models.Invoice.Deposit), which its totals name; "" when it
+	// takes none, or the deposit has no number yet.
+	DepositNumber string
 }
 
 // File is a drawn document: its file's name, the PDF, and how many pages it

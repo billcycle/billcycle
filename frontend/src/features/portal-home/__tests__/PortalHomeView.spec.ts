@@ -54,6 +54,8 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/subscriptions", name: "portal-subscriptions", component: Blank },
       { path: "/subscriptions/:id", name: "portal-subscription", component: Blank },
       { path: "/quotes/:number", name: "portal-quote", component: Blank },
+      { path: "/payment-methods", name: "portal-methods", component: Blank },
+      { path: "/account", name: "portal-account", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -491,5 +493,162 @@ describe("the overview's Waiting for you", () => {
     await flushPromises();
     expect(w.find('[data-test="waiting"]').exists()).toBe(false);
     expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+});
+
+// Maple Street Yoga, new: Website care, $79.00 a month from January 1, with the $600.00 setup from QUO-2026-0091,
+// which Hannah Lee approved on December 3.
+const maple: Sub = {
+  ...care,
+  id: 8,
+  name: "Website care",
+  status: "scheduled",
+  amount: 7900,
+  next: {
+    on: "2027-01-01",
+    due_on: "2027-01-01",
+    total: 67900,
+    lines: [
+      { amount: 7900, once: false },
+      { amount: 60000, once: true },
+    ],
+  },
+  quote: {
+    number: "QUO-2026-0091",
+    title: "Website care and setup",
+    approved_by: "Hannah Lee",
+    approved_on: "2026-12-03",
+  },
+};
+const glance = (status: string, methods: { id: number }[] = []) => ({
+  status,
+  methods,
+  method: null,
+  charge_on: "issued",
+  card_fee: { percent: 3, fixed: 0 },
+});
+const details = (address_line1: string) => ({ name: "Maple Street Yoga", address_line1, city: "Burlington" });
+const firstCard = (w: ReturnType<typeof open>) => w.get('[data-test="first-invoice"]');
+// steps are each step's title, what it says, and its way to it, or Done.
+const steps = (w: ReturnType<typeof open>): string[][] =>
+  firstCard(w)
+    .findAll(".list-group-item")
+    .map((li) => {
+      const go = li.find("a");
+      return [
+        li.get(".fw-semibold").text(),
+        li.get(".small").text(),
+        go.exists() ? `${go.text()} ${go.attributes("href")}` : li.get("span.text-success").text(),
+      ];
+    });
+
+describe("a new customer's first invoice", () => {
+  it("says when it comes and what it bills, with the setup from the quote, and the steps that make it easy", async () => {
+    answer(fetchMock, {
+      "GET /portal/payments": { ...paying, payments: [] },
+      "GET /portal/quotes": quotes(),
+      "GET /portal/account": details("12 Maple Street"),
+    });
+    const account = usePortalAccountStore();
+    account.billing = billing(maple);
+    account.autopay = glance("off");
+    const w = open(fresh);
+    await flushPromises();
+    const card = firstCard(w);
+    expect(card.get("h2").text()).toBe("Your first invoice comes on January 1, 2027");
+    expect(card.get("p.text-body-secondary").text()).toBe(
+      "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3. Three things make it easy:",
+    );
+    const bar = card.get('[role="progressbar"]');
+    expect([bar.attributes("aria-label"), bar.attributes("aria-valuenow")]).toEqual(["Getting set up", "33"]);
+    expect(card.get("p.small").text()).toBe("1 of 3 done");
+    expect(steps(w)).toEqual([
+      [
+        "Add a payment method",
+        "A card or bank account, kept by Stripe. Nothing is charged now.",
+        "Add /payment-methods",
+      ],
+      [
+        "Pay your subscription automatically",
+        "Website care, $79.00 a month from January 1, 2027.",
+        "Turn on /subscriptions/8?autopay=on",
+      ],
+      ["Check your company details", "The name and address on your invoices.", "Done"],
+    ]);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Invoices", "Quotes"]);
+    const quotesCard = w.get('[data-test="quotes"]');
+    expect(quotesCard.element.parentElement!.className).toBe("col-lg-6");
+    const named = quotesCard.get("a");
+    expect([named.text(), named.attributes("href")]).toEqual(["Website care and setup", "/quotes/QUO-2026-0091"]);
+    expect(quotesCard.get(".small").text()).toBe("QUO-2026-0091 · approved Dec 3 by Hannah Lee");
+  });
+
+  it("marks each step done as it is, and says what it bills without a setup, or the quote's day", async () => {
+    answer(fetchMock, {
+      "GET /portal/payments": { ...paying, payments: [] },
+      "GET /portal/quotes": quotes(),
+      "GET /portal/account": details("12 Maple Street"),
+    });
+    const account = usePortalAccountStore();
+    account.autopay = glance("on", [{ id: 4 }]);
+    const cases: [Sub, string][] = [
+      [
+        { ...maple, next: { ...maple.next!, lines: [{ amount: 7900, once: false }] }, quote: null },
+        "Website care, $79.00 a month.",
+      ],
+      [{ ...maple, quote: null }, "Website care, $79.00 a month, and the $600.00 setup from your quote."],
+    ];
+    for (const [sub, said] of cases) {
+      account.billing = billing(sub);
+      const w = open(fresh);
+      await flushPromises();
+      expect(firstCard(w).get("p.text-body-secondary").text()).toBe(`${said} Three things make it easy:`);
+      expect(firstCard(w).get("p.small").text()).toBe("3 of 3 done");
+      expect(steps(w).map((s) => s[2])).toEqual(["Done", "Done", "Done"]);
+      expect(w.find('[data-test="quotes"]').exists()).toBe(false);
+      const invoices = w.findAll(".card-header h2").find((h) => h.text() === "Invoices")!;
+      expect(invoices.element.closest(".card")!.parentElement!.className).toBe("col-12");
+      w.unmount();
+    }
+  });
+
+  it("leaves the company details to check without an address, or when they cannot be read", async () => {
+    const account = usePortalAccountStore();
+    account.billing = billing({ ...maple, charge_itself: false });
+    account.autopay = glance("on");
+    for (const read of [details(""), () => json({ error: { code: "internal", message: "No." } }, 500)]) {
+      answer(fetchMock, {
+        "GET /portal/payments": { ...paying, payments: [] },
+        "GET /portal/quotes": quotes(),
+        "GET /portal/account": read,
+      });
+      const w = open(fresh);
+      await flushPromises();
+      expect(steps(w).map((s) => s[2])).toEqual([
+        "Add /payment-methods",
+        "Turn on /subscriptions/8?autopay=on",
+        "Check /account",
+      ]);
+      w.unmount();
+    }
+  });
+
+  it("is left out once an invoice was sent, and for a customer with nothing coming", async () => {
+    answer(fetchMock, { "GET /portal/payments": { ...paying, payments: [] }, "GET /portal/quotes": quotes() });
+    const account = usePortalAccountStore();
+    account.autopay = glance("off");
+    for (const [overview, b] of [
+      [owing, billing(maple)],
+      [fresh, billing({ ...maple, next: null })],
+      [fresh, billing({ ...maple, cancelled: { ends_on: "2026-12-31" } })],
+      [fresh, null],
+    ] as const) {
+      account.billing = b;
+      const w = open(overview);
+      await flushPromises();
+      expect(w.find('[data-test="first-invoice"]').exists()).toBe(false);
+      w.unmount();
+    }
+    expect(asked(fetchMock)).not.toContain("GET /portal/account");
   });
 });

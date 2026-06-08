@@ -22,6 +22,7 @@ package quotes
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -219,6 +220,12 @@ type approveRequest struct {
 	Version int    `json:"version"`
 }
 
+// startRequest is the run of its subscription an approved quote's start is
+// moved to, by its day, as 2027-02-01.
+type startRequest struct {
+	On string `json:"on"`
+}
+
 // decisionResponse is a customer's answer to a quote: "approved" or
 // "declined"; the version answered; who answered, and how it came, "link"
 // or "portal" for an answer given online and "staff" for a yes given to
@@ -263,26 +270,46 @@ func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
 // startedResponse is what a quote's approval started beside the
 // subscription: whether it made the subscription rather than adding to one
 // (made), the invoices it made, and the portal invites sent to the customer
-// since, each the first first.
+// since, each the first first. Waiting is what it bills once, for a quote
+// billing that with the subscription, until the run that bills it, which
+// then lists among the invoices; null for any other. BilledFrom are the
+// days its parts are billed from, which notes beside its lines say, and
+// Moves the later runs its start can be moved to, the next first, none
+// once a run has billed what it started.
 type startedResponse struct {
-	Made     bool                     `json:"made"`
-	Invoices []startedInvoiceResponse `json:"invoices"`
-	Invites  []inviteResponse         `json:"invites"`
+	Made       bool                     `json:"made"`
+	Invoices   []startedInvoiceResponse `json:"invoices"`
+	Invites    []inviteResponse         `json:"invites"`
+	Waiting    *partResponse            `json:"waiting"`
+	BilledFrom sheet.BilledFrom         `json:"billed_from"`
+	Moves      []string                 `json:"moves"`
+}
+
+// partResponse is a quote's one-time part that its subscription bills with
+// a run: the day of that run, what the part comes to, and what the run bills
+// besides of the lines billed every month, each in minor units.
+type partResponse struct {
+	On     string `json:"on"`
+	Amount int64  `json:"amount"`
+	With   int64  `json:"with"`
 }
 
 // startedInvoiceResponse is an invoice a quote's approval made, as it stands
 // now: its ID, and its number once sent, "" before; the part of the quote it
 // bills, "deposit" or "one_time"; where it stands today, its total and what
-// is left to pay; and the days it was issued and is due.
+// is left to pay; the days it was issued and is due; and for a draft,
+// whether a send waits for it, which one staff drafted lacks until they
+// schedule it.
 type startedInvoiceResponse struct {
-	ID       uint64 `json:"id"`
-	Number   string `json:"number"`
-	Part     string `json:"part"`
-	Status   string `json:"status"`
-	Total    int64  `json:"total"`
-	Balance  int64  `json:"balance"`
-	IssuedOn string `json:"issued_on"`
-	DueOn    string `json:"due_on"`
+	ID        uint64 `json:"id"`
+	Number    string `json:"number"`
+	Part      string `json:"part"`
+	Status    string `json:"status"`
+	Total     int64  `json:"total"`
+	Balance   int64  `json:"balance"`
+	IssuedOn  string `json:"issued_on"`
+	DueOn     string `json:"due_on"`
+	Scheduled bool   `json:"scheduled"`
 }
 
 // inviteResponse is a portal invite, "invited" as the customer was added, or
@@ -388,10 +415,17 @@ func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
 // newStartedResponse is what the approval of p's quote started beside the
 // subscription, as it stands on today.
 func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
-	out := &startedResponse{Invoices: []startedInvoiceResponse{}, Invites: []inviteResponse{}}
-	if p.Joins != nil {
-		made := p.Joins.Subscription.QuoteID
+	out := &startedResponse{Invoices: []startedInvoiceResponse{}, Invites: []inviteResponse{}, Moves: []string{}}
+	if j := p.Joins; j != nil {
+		made := j.Subscription.QuoteID
 		out.Made = made != nil && *made == p.Quote.ID
+		if w := subsvc.PartOf(j.Subscription, j.Lines, p.Quote.ID); w != nil {
+			out.Waiting = &partResponse{On: w.On, Amount: w.Amount, With: w.With}
+		}
+		out.BilledFrom = sheet.NewBilledFrom(qsvc.StartsOf(p.Quote, &j.Subscription, j.Lines, p.Invoices))
+		if moves := subsvc.Moves(j.Subscription, j.Lines, p.Quote.ID); moves != nil {
+			out.Moves = moves
+		}
 	}
 	for _, inv := range p.Invoices {
 		number := ""
@@ -401,6 +435,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 		out.Invoices = append(out.Invoices, startedInvoiceResponse{
 			ID: inv.ID, Number: number, Part: inv.QuotePart, Status: inv.Standing(today), Total: inv.Total,
 			Balance: inv.Balance(), IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+			Scheduled: slices.Contains(p.Scheduled, inv.ID),
 		})
 	}
 	for _, a := range p.Invites {

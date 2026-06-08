@@ -493,6 +493,13 @@ export const en = {
     noInvoices: "No invoices yet",
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
     noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
+    // On the invoices page, once a subscription's first invoice is coming: "Your first invoice comes on January 1, 2027:
+    // $679.00, for Website care and the setup from your quote. It arrives by email too.", with Pay it automatically,
+    // which opens Turning autopay on, while autopay is off.
+    firstComes: "Your first invoice comes on {day}: {amount}, for {name}. It arrives by email too.",
+    firstComesSetup:
+      "Your first invoice comes on {day}: {amount}, for {name} and the setup from your quote. It arrives by email too.",
+    payItAutomatically: "Pay it automatically",
     tryAgain: "Try again",
     // Paying online: the account card's button, and each invoice's at the end of its row, heard with the invoice's
     // number ("Pay INV-2026-0406"), under a column heard as Pay.
@@ -555,6 +562,31 @@ export const en = {
     subFirst: "{amount} {every} · first {day}",
     subEnds: "{amount} {every} · ends {day}",
     subAlone: "{amount} {every}",
+    // A new customer whose first invoice is coming: when, what it bills, and the steps that make it easy, each with
+    // the way to it or Done: "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3.
+    // Three things make it easy:". People join the steps with the People page.
+    firstComes: "Your first invoice comes on {day}",
+    firstBills: "{name}, {each}.",
+    firstBillsSetup: "{name}, {each}, and the {setup} setup from your quote.",
+    firstBillsQuote: "{name}, {each}, and the {setup} setup from the quote you approved on {day}.",
+    steps: "Three things make it easy:",
+    // The progress bar, heard as its name, and under it: "1 of 3 done".
+    gettingSet: "Getting set up",
+    stepsDone: "{done} of {n} done",
+    stepDone: "Done",
+    methodStep: "Add a payment method",
+    methodStepSub: "A card or bank account, kept by Stripe. Nothing is charged now.",
+    methodStepGo: "Add",
+    autopayStep: "Pay your subscription automatically",
+    // "Website care, $79.00 a month from January 1, 2027."
+    autopayStepSub: "{name}, {each} from {day}.",
+    autopayStepGo: "Turn on",
+    detailsStep: "Check your company details",
+    detailsStepSub: "The name and address on your invoices.",
+    detailsStepGo: "Check",
+    // Beside the invoices, the quotes that made their subscriptions: "QUO-2026-0091 · approved Dec 3 by Hannah Lee".
+    quotes: "Quotes",
+    quoteApproved: "{number} · approved {day} by {name}",
   },
   // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
   portalInvoices: {
@@ -1021,6 +1053,16 @@ export const en = {
     manage: "Manage",
     nextInvoice: "Next invoice",
     firstInvoice: "First invoice",
+    // A line of the next invoice billed once with it, a quote's one-time part: "Website setup, from the quote".
+    fromQuote: "{line}, from the quote",
+    // What a subscription a quote made is made of, the quote's lines, with the quote's PDF: under them, "From quote
+    // QUO-2026-0091, approved by Hannah Lee on December 3, 2026.", and under a line billed every month, what it comes
+    // to a month: "$79.00 a month".
+    whatsIn: "What's in it",
+    quotePDF: "Quote",
+    fromQuoteBy: "From quote {number}, approved by {name} on {day}.",
+    fromQuoteNumber: "From quote {number}.",
+    aMonth: "{amount} a month",
     // Under the next invoice's day on the list: "$950.00, in 3 weeks"; over its figure on the page: "January 1, 2027,
     // in 3 weeks".
     nextAmount: "{amount}, {when}",
@@ -1246,6 +1288,12 @@ export const en = {
     turnOnTitle: "Pay {name} automatically",
     paysFirst: "Each invoice of this subscription is paid by itself, starting with the first: {amount}.",
     paysNext: "Each invoice of this subscription is paid by itself, starting with the next: {amount}.",
+    // With a quote's setup billed with it: "…starting with the first: $679.00, with the setup from the quote. After
+    // that, $79.00 a month."
+    paysFirstSetup:
+      "Each invoice of this subscription is paid by itself, starting with the first: {amount}, with the setup from the quote. After that, {each}.",
+    paysNextSetup:
+      "Each invoice of this subscription is paid by itself, starting with the next: {amount}, with the setup from the quote. After that, {each}.",
     pays: "Each invoice of this subscription is paid by itself.",
     payWith: "Pay with",
     // The way to pay with one not saved yet, typed into Stripe's field: "Card or bank account", or beside one saved
@@ -1420,6 +1468,9 @@ export const en = {
     startedOwn: "{monthly} a month as your new {name} subscription, from {date}.",
     rest: "The rest, {amount}, invoiced when the work is done.",
     later: "The one-time total, {amount}, invoiced when the work is done.",
+    // A one-time part billed with the subscription, after the line on it.
+    withFirst: "The one-time total, {amount}, billed with its first invoice.",
+    withNext: "The one-time total, {amount}, billed with its next invoice.",
     toOthers: "{to} and {n} others | {to} and {n} other | {to} and {n} others",
     // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
     otherCurrency:
@@ -2742,6 +2793,10 @@ export const en = {
       "It is drafted now and goes out the moment they approve. The other {rest} is invoiced when the work is done.",
     onceAll: "Invoice all {amount} at once",
     onceLater: "Nothing yet; I will invoice it",
+    // Offered while it bills something every month: with the first invoice of the subscription it starts, or the next
+    // of the one it is added to.
+    onceFirst: "Bill it with the subscription's first invoice",
+    onceNext: "Bill it with the subscription's next invoice",
     // The monthly part: each of the customer's subscriptions it can join, by what it becomes ("Add it to Website &
     // online store, which becomes $470.00 a month"), and how its invoices are paid, which stays as it is.
     monthlyGroup: "The monthly part, {amount} a month",
@@ -2798,6 +2853,11 @@ export const en = {
       once: "One-time",
       monthly: "Every month",
       perMonth: "{amount}/mo",
+      // Under a line of a quote approved, when the subscription bills it: "Monthly, from Jan 1, 2027"; under one billed
+      // once with the subscription, "Billed with the first invoice, Jan 1", or the next of one the quote grew.
+      monthlyFrom: "Monthly, from {date}",
+      billedFirst: "Billed with the first invoice, {date}",
+      billedNext: "Billed with the next invoice, {date}",
       total: "One-time total",
       thenMonthly: "Then every month",
       // The deposit approving it invoices, under the totals: "Deposit on approval, 25%".
@@ -2859,6 +2919,10 @@ export const en = {
       whenAdd: "{monthly} a month is added to {name}, which becomes {amount} a month, charged to {method} by autopay.",
       whenAddEmailed: "{monthly} a month is added to {name}, which becomes {amount} a month.",
       whenOwn: "{monthly} a month starts a subscription of its own, on the 1st after approval.",
+      // A one-time part billed with the subscription, after the line on it: "The one-time part, $600.00, is billed with
+      // its first invoice."
+      whenFirst: "The one-time part, {amount}, is billed with its first invoice.",
+      whenNext: "The one-time part, {amount}, is billed with its next invoice.",
       // Approve for them, for a yes the customer gave staff.
       approve: "Approve for them",
       // Over a quote approved: "Approved by Dana Whitlock on December 14, 2026, by phone, recorded by Sam Ortiz. It
@@ -2907,6 +2971,14 @@ export const en = {
       startedSubscription: "Subscription: {name}",
       startedMade: "{amount} a month from {date}",
       startedAdded: "{amount} a month added to it",
+      // A one-time part billed with the subscription, until the run that bills it: "Website setup, $600.00", "On the
+      // first invoice, Jan 1, 2027, with January's $79.00"; with more lines: "Website setup and 2 more, $1,450.00".
+      startedPart: "{part}, {amount}",
+      partMore: "{first} and {n} more",
+      startedFirst: "On the first invoice, {date}",
+      startedFirstWith: "On the first invoice, {date}, with {month}'s {amount}",
+      startedNext: "On the next invoice, {date}",
+      startedNextWith: "On the next invoice, {date}, with {month}'s {amount}",
       // "Deposit invoice INV-2026-0042", "$2,284.74, due on receipt"; one not sent yet has no number: "$2,284.74, being
       // sent".
       startedDeposit: "Deposit invoice {number}",
@@ -2916,6 +2988,10 @@ export const en = {
       startedOnReceipt: "{amount}, due on receipt",
       startedDue: "{amount}, due {date}",
       startedSending: "{amount}, being sent",
+      // The rest of the one-time part, drafted by staff: "$6,854.21, a draft to send when the work is done"; any other
+      // draft no send waits for: "$600.00, a draft".
+      startedRest: "{amount}, a draft to send when the work is done",
+      startedDraft: "{amount}, a draft",
       // "Portal invite to Hannah Lee", "Sent by Sam Ortiz on Dec 4".
       startedInvite: "Portal invite to {to}",
       startedLink: "Sign-in link to {to}",
@@ -2924,6 +3000,16 @@ export const en = {
       linkSent: "Sent",
       // After Mark approved: "QUO-2026-0090 is approved."
       approvedToast: "{number} is approved.",
+      // In More, while no run has billed what an approved quote started; and once it has moved: "QUO-2026-0091 now
+      // starts with the run on Mar 1, 2027."
+      moveStart: "Move the start",
+      // In the summary of an approved quote, until it is drafted: the rest of the one-time part, less the deposit, or
+      // with no deposit, all of it; and once drafted, as its draft opens.
+      invoiceRest: "Invoice the rest",
+      invoiceOneTime: "Invoice the one-time part",
+      restDrafted: "The rest is drafted, less the deposit. Send it when the work is done.",
+      oneTimeDrafted: "The one-time part is drafted. Send it when the work is done.",
+      startMovedToast: "{number} now starts with the run on {day}.",
     },
     // Where it stands: what was done with a quote, the latest first. A send names the first address and how many more:
     // "Sent to office@harborpine.example and 2 others by Alex Rivera".
@@ -2978,10 +3064,25 @@ export const en = {
       invoice: "Invoice, sent now",
       added: "Added to {name}",
       own: "A subscription of its own",
+      // A one-time part billed with the subscription: "With its first invoice … $600.00".
+      withFirst: "With its first invoice",
+      withNext: "With its next invoice",
       aMonth: "{amount} a month",
       record: "The record says it was approved by staff, by whom and how, and Activity logs it.",
       cancel: "Cancel",
       mark: "Mark approved",
+    },
+    // Move the start, a window the drawing does not have, over an approved quote: "Website care bills what QUO-2026-0091
+    // started from its run on January 1, 2027." The runs are offered by day: "Mar 1, 2027".
+    moving: {
+      title: "Move the start of {number}",
+      about:
+        "{name} bills what {number} started from its run on {day}. When the new work starts later, choose the run it starts with.",
+      once: "What it bills once moves with it, to that run's invoice.",
+      on: "Start with the run on",
+      told: "Nobody is emailed, and Activity logs it.",
+      cancel: "Cancel",
+      move: "Move the start",
     },
   },
 
@@ -3542,6 +3643,10 @@ export const en = {
       subtotal: "Subtotal",
       // A tax on what it is charged on: "Vermont sales tax 6% on $1,116.00".
       taxOn: "{tax} on {base}",
+      // The deposit the rest of a quote takes off, after the taxes, by the deposit invoice's number, as the PDF prints
+      // it: "Deposit, INV-2026-0042"; one not sent yet has no number.
+      deposit: "Deposit",
+      depositOn: "Deposit, {number}",
       // A late fee standing on it, between the taxes and the total, as the PDF prints it: "Late fee, added Nov 28"; and
       // under one that was taxed, the tax on it.
       lateFee: "Late fee, added {day}",
@@ -3941,8 +4046,14 @@ export const en = {
       howChargedDraft: "{when} · an invoice made as a draft, for you to send, then charged to {method} {day}",
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
       amount: "Amount",
+      // Under the amount of a run that bills a quote's one-time part too: "with the $600.00 setup".
+      amountSetup: "with the {setup} setup",
       then: "Then {days}, {amount} each.",
       thenOne: "Then {day}, {amount}.",
+      // Runs that bill apart, as a line that starts at a later run makes them: "Then Feb 1, 2027, $950.00 and Mar 1,
+      // 2027, $1,340.00."
+      thenApart: "Then {runs}.",
+      thenRun: "{day}, {amount}",
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
       // One autopay paused after its last try, which has no day it runs again from.
@@ -3965,6 +4076,9 @@ export const en = {
       seeAll: "See them all",
       noInvoices: "No invoices yet",
       firstInvoice: "The first invoice is made on {date}: {name}, {amount}.",
+      // One that bills a quote's one-time part with it: "…: Website care, $79.00, with the $600.00 setup from the quote."
+      firstInvoiceSetup:
+        "The first invoice is made on {date}: {name}, {amount}, with the {setup} setup from the quote.",
       // Over the page, when its next run waits rather than running on its day.
       waitsHead: "It is not running.",
       waitsArchived: "{customer} is archived, and nobody archived is billed. Bring them back to start it again.",
@@ -4025,6 +4139,8 @@ export const en = {
       historyResumedItself: "Resumed on its own",
       historySkipped: "{who} skipped the {day} run",
       historyEndSet: "{who} set it to end on {day}",
+      // The start of what a quote started moved to a later run: "Sam Ortiz moved the start of QUO-2027-0004 to Mar 1".
+      historyStartMoved: "{who} moved the start of {number} to {day}",
       // The head's actions, by where it stands: Run now and Pause while it runs, Resume while paused, Start now while
       // scheduled; End until it has ended. Skip it is on What happens next.
       runNow: "Run now",
@@ -6401,6 +6517,9 @@ export const en = {
         skipped: "skipped the {day} run of {subscription} for {customer}",
         // An end set for later, after the next run or on a day, by the last day it may run on.
         end_set: "set the subscription {subscription} for {customer} to end on {day}",
+        // The start of what an approved quote started, moved to a later run before any run billed it: "moved the
+        // start of quote QUO-2027-0004 on Managed IT for Harbor & Pine Dental to Mar 1".
+        start_moved: "moved the start of quote {number} on {subscription} for {customer} to {day}",
         // A cancellation in the portal by the customer, to the last day it runs to; its undoing, by the customer or by
         // staff as the customer asked; and a change the customer asked staff for. "cancelled the subscription Online
         // store hosting for Wildflower Florist, which runs to Dec 31".
@@ -6476,6 +6595,8 @@ export const en = {
       customerTold: "The customer was emailed",
       // The day a change a customer asked for would start from.
       changeFrom: "From {day}",
+      // Under a quote's start moved, the run it was to start with.
+      startWas: "It was to start {day}",
       temporary: "With a temporary password",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",

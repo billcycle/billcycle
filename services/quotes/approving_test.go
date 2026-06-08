@@ -28,10 +28,12 @@ import (
 
 // A quote keeps what approving it does: with what it bills once, a deposit
 // invoice for a share of its one-time total, worked out on the total as it
-// is saved; an invoice for all of it, which is where a quote starts; or
-// nothing yet. And with what it bills every month, a subscription of the
-// customer's it is added to, or one of its own; a quote billing nothing
-// every month is kept as starting one of its own, which it never does.
+// is saved; an invoice for all of it, which is where a quote starts; nothing
+// yet; or the subscription's first invoice, for a quote that has one. And
+// with what it bills every month, a subscription of the customer's it is
+// added to, or one of its own; a quote billing nothing every month is kept
+// as starting one of its own, which it never does, and invoices what it
+// bills once all at once.
 func TestWhatApprovingAQuoteDoes(t *testing.T) {
 	w := newWorld(t)
 	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
@@ -51,6 +53,17 @@ func TestWhatApprovingAQuoteDoes(t *testing.T) {
 		{"nothing billed every month", func(in *quotes.Input) {
 			in.Lines = in.Lines[:2]
 			in.MonthlyAs, in.Subscription = "add", shop.ID
+		}, "invoice 0% = 0, own <nil>"},
+		{"billed with the subscription", func(in *quotes.Input) { in.OneTimeAs = "subscription" },
+			"subscription 0% = 0, own <nil>"},
+		{"billed with the next invoice of theirs", func(in *quotes.Input) {
+			in.OneTimeAs, in.MonthlyAs, in.Subscription = "subscription", "add", shop.ID
+		}, "subscription 0% = 0, add " + shop.Name},
+		// With nothing billed every month there is no subscription to bill
+		// it with, and it is invoiced at once.
+		{"billed with no subscription", func(in *quotes.Input) {
+			in.Lines = in.Lines[:2]
+			in.OneTimeAs = "subscription"
 		}, "invoice 0% = 0, own <nil>"},
 	}
 	for _, tt := range tests {
@@ -121,7 +134,7 @@ func TestWhatApprovingDoesRefused(t *testing.T) {
 		{"a deposit of all of it", func(in *quotes.Input) { in.OneTimeAs, in.DepositPercent = "deposit", 100 },
 			"deposit_percent", "1% to 99%"},
 		{"another way with what is billed once", func(in *quotes.Input) { in.OneTimeAs = "half" }, "one_time_as",
-			"Approving sends a deposit invoice, invoices all of it, or leaves it to you."},
+			"Approving sends a deposit invoice, invoices all of it, bills it with the subscription, or leaves it to you."},
 		{"another way with what is billed every month", func(in *quotes.Input) { in.MonthlyAs = "replace" },
 			"monthly_as", "Approving adds it to a subscription, or starts one of its own."},
 		{"added to no subscription", func(in *quotes.Input) { in.MonthlyAs = "add" }, "subscription",

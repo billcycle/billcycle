@@ -7,7 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import { visaKept } from "@/features/payments/__tests__/payments";
-import type { Joins, Quote, QuoteEmail } from "@/features/quotes/api";
+import type { Joins, Quote, QuoteEmail, StartedInvoice } from "@/features/quotes/api";
 import QuoteView from "@/features/quotes/QuoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -206,6 +206,23 @@ describe("a quote waiting on its customer", () => {
       "bi-receipt The deposit invoice, $2,284.74 (25%), is sent at once, due on receipt.",
       "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Visa ••4242 by autopay.",
       "bi-hourglass-split The other $6,854.21 is invoiced when the work is done.",
+    ]);
+  });
+
+  it("says the one-time part is billed with the next invoice of the subscription it joins, or its own's first", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({ one_time_as: "subscription", monthly_as: "add", subscription: managed }),
+    });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Visa ••4242 by autopay.",
+      "bi-receipt The one-time part, $9,138.95, is billed with its next invoice.",
+    ]);
+
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: sentQuote({ one_time_as: "subscription" }) });
+    expect(approves()).toEqual([
+      "bi-arrow-repeat $390.00 a month starts a subscription of its own, on the 1st after approval.",
+      "bi-receipt The one-time part, $9,138.95, is billed with its first invoice.",
     ]);
   });
 
@@ -443,6 +460,9 @@ describe("a quote approved for its customer", () => {
       },
       started: {
         made: false,
+        waiting: null,
+        billed_from: { monthly: "", once: "" },
+        moves: [],
         invoices: [
           {
             id: 41,
@@ -453,6 +473,7 @@ describe("a quote approved for its customer", () => {
             balance: 228_474,
             issued_on: "2026-12-08",
             due_on: "2026-12-08",
+            scheduled: false,
           },
         ],
         invites: [],
@@ -539,7 +560,8 @@ describe("a quote approved for its customer", () => {
     expect(wrapper!.get(".bc-sheet-notes").text()).toContain(
       "ApprovedDana Whitfield approved it on December 7, 2026. Thank you.",
     );
-    expect(summary().find(".d-grid").exists()).toBe(false);
+    // What is left of the one-time part, less the deposit, is invoiced from the summary once the work is done.
+    expect(summaryButtons()).toEqual(["Invoice the rest"]);
     expect(summary().find('[data-test="signed-copy"]').exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
     expect(headings()).toEqual(["The approval", "What it started"]);
@@ -576,6 +598,9 @@ describe("a quote approved for its customer", () => {
         subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
         started: {
           made: true,
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
           invoices: [
             {
               id: 41,
@@ -586,6 +611,7 @@ describe("a quote approved for its customer", () => {
               balance: 0,
               issued_on: "2026-12-08",
               due_on: "2026-12-08",
+              scheduled: true,
             },
             {
               id: 42,
@@ -596,6 +622,7 @@ describe("a quote approved for its customer", () => {
               balance: 413_895,
               issued_on: "2026-12-08",
               due_on: "2027-01-07",
+              scheduled: false,
             },
             {
               id: 43,
@@ -606,6 +633,7 @@ describe("a quote approved for its customer", () => {
               balance: 0,
               issued_on: "2026-12-08",
               due_on: "2026-12-08",
+              scheduled: true,
             },
           ],
           invites: [
@@ -667,11 +695,231 @@ describe("a quote approved for its customer", () => {
     ]);
   });
 
+  it("lists the one-time part its subscription bills with a run, by its lines, until that run", async () => {
+    const part = { on: "2027-01-01", amount: 909_000, with: 39_000 };
+    const [setup, it] = sentQuote().lines;
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        one_time_as: "subscription",
+        lines: [setup!, { ...setup!, description: "Cabling" }, { ...setup!, description: "Phones" }, it!],
+        subscription: { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" },
+        started: {
+          made: true,
+          waiting: part,
+          invoices: [],
+          invites: [],
+          billed_from: { monthly: "2027-01-01", once: "2027-01-01" },
+          moves: [],
+        },
+      }),
+    });
+    expect(started()).toEqual([
+      {
+        icon: "bi-arrow-repeat",
+        text: "Subscription: Managed IT | $390.00 a month from January 1, 2027 | Scheduled",
+        href: "/subscriptions/9",
+        badge: "accent",
+      },
+      {
+        icon: "bi-receipt",
+        text: "Network setup and 2 more, $9,090.00 | On the first invoice, Jan 1, 2027, with January's $390.00",
+        href: "/subscriptions/9",
+        badge: undefined,
+      },
+    ]);
+    // The sheet says under each line when the subscription bills it.
+    expect(wrapper!.findAll(".bc-lines td .desc").map((d) => d.text())).toEqual([
+      ...Array(3).fill("Billed with the first invoice, Jan 1"),
+      "Monthly, from Jan 1, 2027",
+    ]);
+
+    // Added to a subscription, at a run that bills nothing besides; a line alone is named by itself.
+    wrapper!.unmount();
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        one_time_as: "subscription",
+        started: {
+          made: false,
+          waiting: { ...part, amount: 680_000, with: 0 },
+          invoices: [],
+          invites: [],
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
+      }),
+    });
+    expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
+  });
+
+  it("invoices the rest from the summary, less the deposit, and opens the draft, for a role that writes", async () => {
+    const deposit: StartedInvoice = {
+      id: 12,
+      number: "INV-2026-0042",
+      part: "deposit",
+      status: "paid",
+      total: 228_474,
+      balance: 0,
+      issued_on: "2026-12-07",
+      due_on: "2026-12-07",
+      scheduled: false,
+    };
+    const rest: StartedInvoice = {
+      id: 13,
+      number: "",
+      part: "one_time",
+      status: "draft",
+      total: 685_421,
+      balance: 685_421,
+      issued_on: "2026-12-08",
+      due_on: "2027-01-07",
+      scheduled: false,
+    };
+    const begun = {
+      made: false,
+      waiting: null,
+      invoices: [deposit],
+      invites: [],
+      billed_from: { monthly: "", once: "" },
+      moves: [],
+    };
+    const router = await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({ started: begun }),
+      [`POST ${QUOTE}/rest`]: decided({ started: { ...begun, invoices: [deposit, rest] } }),
+    });
+    expect(summaryButtons()).toEqual(["Invoice the rest"]);
+    expect(summary().get(".d-grid > button").classes()).toContain("btn-primary");
+    await wrapper!.get('[data-test="invoice-rest"]').trigger("click");
+    await flushPromises();
+    expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith(`${QUOTE}/rest`) && i?.method === "POST")).toBe(
+      true,
+    );
+    expect(toasts()).toEqual(["The rest is drafted, less the deposit. Send it when the work is done."]);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/13");
+
+    // Drafted, What it started lists it as a draft to send; there is no more to invoice.
+    answer(fetchMock, { [`GET ${QUOTE}`]: decided({ started: { ...begun, invoices: [deposit, rest] } }) });
+    await router.push("/quotes/QUO-2026-0090");
+    await flushPromises();
+    expect(started()[2]).toEqual({
+      icon: "bi-receipt",
+      text: "Invoice | $6,854.21, a draft to send when the work is done | Draft",
+      href: "/invoices/drafts/13",
+      badge: undefined,
+    });
+    expect(wrapper!.find('[data-test="invoice-rest"]').exists()).toBe(false);
+  });
+
+  it("invoices the one-time part when there is no deposit to take off, and says why it was not", async () => {
+    const begun = {
+      made: false,
+      waiting: null,
+      invoices: [],
+      invites: [],
+      billed_from: { monthly: "", once: "" },
+      moves: [],
+    };
+    const later = decided({ one_time_as: "later", deposit_percent: 0, deposit: 0, started: begun });
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: later,
+      [`POST ${QUOTE}/rest`]: () =>
+        json(
+          { error: "Harbor & Pine Dental is archived: bring them back to invoice the rest.", code: "conflict" },
+          409,
+        ),
+    });
+    expect(summaryButtons()).toEqual(["Invoice the one-time part"]);
+    await wrapper!.get('[data-test="invoice-rest"]').trigger("click");
+    await flushPromises();
+    expect(wrapper!.get(".alert-danger").text()).toBe(
+      "Harbor & Pine Dental is archived: bring them back to invoice the rest.",
+    );
+
+    // A role that writes no invoices has nothing to invoice it with; nor has a quote that bills it otherwise.
+    for (const [quote, me] of [
+      [later, viewer],
+      [decided({ one_time_as: "subscription", started: begun }), biller],
+      [decided({ one_time_as: "later", total: 0, started: begun }), biller],
+    ] as const) {
+      wrapper!.unmount();
+      document.body.innerHTML = "";
+      await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: quote }, me);
+      expect(wrapper!.find('[data-test="invoice-rest"]').exists()).toBe(false);
+    }
+  });
+
+  it("moves its start from More, for a role that approves quotes, while no run has billed it, and says so", async () => {
+    const sub: Joins = { ...managed, id: 9, name: "Managed IT", status: "scheduled", starts_on: "2027-01-01" };
+    const begun = {
+      made: true,
+      waiting: null,
+      invoices: [],
+      invites: [],
+      billed_from: { monthly: "2027-01-01", once: "" },
+      moves: ["2027-02-01", "2027-03-01"],
+    };
+    const movedTo = decided({
+      subscription: { ...sub, starts_on: "2027-03-01" },
+      started: { ...begun, billed_from: { monthly: "2027-03-01", once: "" }, moves: ["2027-04-01"] },
+    });
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: decided({ subscription: sub, started: begun }), [`POST ${QUOTE}/start`]: movedTo },
+      approver,
+    );
+    expect(wrapper!.findAll(".bc-head .dropdown-item").map((i) => i.text())).toEqual([
+      "Copy into a new quote",
+      "Move the start",
+    ]);
+    const shown = once("shown.bs.modal");
+    await wrapper!.get('[data-test="move-start"]').trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Move the start of QUO-2026-0090");
+    await win().get("select").setValue("2027-03-01");
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(toasts()).toEqual(["QUO-2026-0090 now starts with the run on Mar 1, 2027."]);
+    expect(started()[0]!.text).toBe("Subscription: Managed IT | $390.00 a month from March 1, 2027 | Scheduled");
+
+    // A role that approves but writes no quotes has More for the move alone; one that does not approve, none.
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    const quote = { [`GET ${QUOTE}`]: decided({ subscription: sub, started: begun }) };
+    await open("/quotes/QUO-2026-0090", quote, {
+      ...sam,
+      role: "billing",
+      permissions: ["customers.read", "invoices.send"],
+    });
+    expect(wrapper!.findAll(".bc-head .dropdown-item").map((i) => i.text())).toEqual(["Move the start"]);
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    await open("/quotes/QUO-2026-0090", quote, biller);
+    expect(wrapper!.find('[data-test="move-start"]').exists()).toBe(false);
+
+    // Once a run has billed it, there is nothing to move.
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: decided({ subscription: sub, started: { ...begun, moves: [] } }) },
+      approver,
+    );
+    expect(wrapper!.find('[data-test="move-start"]').exists()).toBe(false);
+  });
+
   it("says nothing of what it started when it started nothing, and keeps where it stands without a record", async () => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
         subscription: { ...managed, status: "" },
-        started: { made: false, invoices: [], invites: [] },
+        started: {
+          made: false,
+          invoices: [],
+          invites: [],
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
       }),
     });
     // A subscription whose standing is not known is listed without a badge.
@@ -687,7 +935,17 @@ describe("a quote approved for its customer", () => {
     wrapper = null;
 
     await open("/quotes/QUO-2026-0090", {
-      [`GET ${QUOTE}`]: decided({ subscription: null, started: { made: false, invoices: [], invites: [] } }),
+      [`GET ${QUOTE}`]: decided({
+        subscription: null,
+        started: {
+          made: false,
+          invoices: [],
+          invites: [],
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
+      }),
     });
     expect(wrapper!.get(".alert-success").text()).toBe(
       "Approved by Dana Whitfield on December 7, 2026, by phone, recorded by Sam Ortiz.",

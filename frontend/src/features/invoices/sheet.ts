@@ -2,7 +2,7 @@
 // An invoice as the sheet draws it (components/InvoiceSheet.vue): whatever it is drawn from, a draft being written or
 // one kept, it gives the sheet these.
 
-import type { LateFee, LineKind, Standing, Tax } from "@/features/invoices/api";
+import type { Deposit, LateFee, LineKind, Standing, Tax } from "@/features/invoices/api";
 
 // SheetLine is a line as the sheet prints it, with what it comes to in minor units: a discount's below zero.
 export interface SheetLine {
@@ -22,7 +22,8 @@ export interface SheetLine {
 // amount_paid is what payments have paid of the total, amount_credit what of that the customer's account credit paid,
 // and balance what is left to pay, nothing on a paid or void invoice; paid_on is the day it was paid in full, "" until
 // it is. A draft has paid nothing and owes its total. late_fees are the late fees standing on a sent invoice, which the
-// total includes; a draft has none.
+// total includes; a draft has none. deposit is the deposit it takes off, as it bills the rest of a quote, which the
+// total is less; null when it takes none.
 export interface SheetInvoice {
   number: string;
   status: Standing;
@@ -42,4 +43,5 @@ export interface SheetInvoice {
   balance: number;
   paid_on: string;
   late_fees: LateFee[];
+  deposit: Deposit | null;
 }

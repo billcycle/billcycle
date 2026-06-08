@@ -58,17 +58,22 @@ func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.Comi
 			continue
 		}
 		day, _ := c.AutopayDay(fixed)
+		before := ""
 		for _, d := range runsThrough(sub, on) {
 			charged := d
 			if day == models.ChargeOnDue {
 				charged = d.AddDate(0, 0, sub.TermsDays)
 			}
-			if charged.Format(time.DateOnly) != on {
+			runOn := d.Format(time.DateOnly)
+			due := BilledAt(lines[sub.ID], runOn, before)
+			before = runOn
+			// A run before every line starts makes no invoice to charge.
+			if charged.Format(time.DateOnly) != on || len(due) == 0 {
 				continue
 			}
 			run := invoices.Run{
-				Subscription: sub.ID, Name: sub.Name, On: d.Format(time.DateOnly), Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Send: true,
+				Subscription: sub.ID, Name: sub.Name, On: runOn, Month: monthIn(d, c.Language),
+				TermsDays: sub.TermsDays, Lines: filled(due, d, c.Language), Send: true,
 			}
 			sheet, err := s.invoices.WorkRun(ctx, c, run)
 			if err != nil {

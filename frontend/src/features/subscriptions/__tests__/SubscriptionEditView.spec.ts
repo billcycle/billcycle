@@ -628,6 +628,8 @@ describe("changing a subscription", () => {
     expect(sent(fetchMock, `PUT ${ONE}`)).toMatchObject({
       customer: "harbor-pine-dental",
       name: "Website care and hosting",
+      // The line goes back with its ID, so that a line a quote added stays the quote's.
+      lines: [{ id: 41, description: "Website care, {month} {year}", unit_price: 95000 }],
       every_count: 1,
       every_unit: "months",
       on_day: 1,

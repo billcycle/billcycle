@@ -11,9 +11,11 @@ import { startWithAdmin, type Started } from "./start";
 // staff see as Viewed; read in the portal; and changed and sent again. Then two approved by staff for their customer: one
 // whose deposit invoice is emailed at once and whose monthly part grows a subscription the customer has, and one whose
 // monthly part starts a subscription of its own. Then one approved by its customer from its link, with their name typed,
-// whose signed copy reaches them and whose approval reaches staff, and one declined in the portal with a reason. Quotes
-// are numbered by a count of their own, from the first, so each test has a server to itself, with its first Admin, on a
-// port no other test running at once has.
+// whose signed copy reaches them and whose approval reaches staff, and one declined in the portal with a reason. Then,
+// after approval: the rest of one asking a deposit invoiced less the deposit; and one whose setup is billed with the
+// first invoice of the subscription it starts, whose start is moved, which the customer's portal says is coming, and
+// which the subscription's first run bills. Quotes are numbered by a count of their own, from the first, so each test
+// has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -582,5 +584,219 @@ test("a quote approved from its link emails the signed copy and tells staff; ano
   await page.goto(at(`/admin/quotes/${declining}`));
   await expect(page.locator('[data-test="decline"]')).toContainText("The timing is wrong this year.");
   await visitor.close();
+  await api.dispose();
+});
+
+// The pages' ways of writing a day: Jan 1, 2027 in short, January 1, 2027 in full, and its month alone, as January.
+const shortDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+const fullDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+const monthOf = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+
+test("the rest of an approved quote is invoiced less its deposit; another's setup waits for its subscription's first run", async ({
+  page,
+  browser,
+}) => {
+  const api = await staff();
+  const { today, days } = (await (await api.get("/api/v1/admin/quotes/choices")).json()) as {
+    today: string;
+    days: number;
+  };
+  // customer adds one, with the address their email goes to.
+  async function customer(name: string, contact: string, email: string): Promise<string> {
+    const added = await api.post("/api/v1/admin/customers", { data: { name, contact, email } });
+    expect(added.status()).toBe(201);
+    return ((await added.json()) as { slug: string }).slug;
+  }
+  // sent saves and sends a quote of the lines given, [description, price, monthly], with what approving it does with
+  // each part; approve approves it for its customer, by phone, today.
+  const line = { kind: "item", product: "", details: "", quantity: 1000, taxable: false };
+  async function sent(
+    slug: string,
+    email: string,
+    title: string,
+    lines: [string, number, boolean][],
+    approving: Record<string, unknown>,
+  ): Promise<string> {
+    const made = await api.post("/api/v1/admin/quotes", {
+      data: {
+        customer: slug,
+        send_to: [email],
+        title,
+        issued_on: today,
+        valid_until: addDays(today, days),
+        note: "",
+        prepared_by: 0,
+        lines: lines.map(([description, unit_price, monthly]) => ({
+          ...line,
+          description,
+          unit_price,
+          monthly,
+          discount_percent: 0,
+          discount_amount: 0,
+        })),
+        ...approving,
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { number } = (await made.json()) as { number: string };
+    const mailed = await api.post(`/api/v1/admin/quotes/${number}/send`, {
+      data: { to: [email], subject: `Quote: ${title}`, message: "Here is our quote.", attach_pdf: false },
+    });
+    expect(mailed.status()).toBe(200);
+    return number;
+  }
+  async function approve(number: string, by: string): Promise<void> {
+    const yes = await api.post(`/api/v1/admin/quotes/${number}/approve`, {
+      data: { by, how: "phone", on: today, version: 1 },
+    });
+    expect(yes.status()).toBe(200);
+  }
+  await signIn(page);
+  const started = page.locator('[data-test="started"]');
+
+  // Harbor's quote asks a quarter as a deposit, sent as it is approved. Invoice the rest, on its page, drafts what is
+  // left and opens the draft, whose totals take the deposit off, naming its invoice.
+  const harbor = `dana-${test.info().project.name}@quotes.example`;
+  const network = await sent(
+    await customer("Harbor & Pine Dental", "Dana Whitlock", harbor),
+    harbor,
+    "Second office",
+    [["Network setup", 680_000, false]],
+    { one_time_as: "deposit", deposit_percent: 25, monthly_as: "own" },
+  );
+  await approve(network, "Dana Whitlock");
+  const read = (await (await api.get(`/api/v1/admin/quotes/${network}`)).json()) as {
+    started: { invoices: { number: string; part: string }[] };
+  };
+  const deposit = read.started.invoices.find((i) => i.part === "deposit")!.number;
+  await page.goto(at(`/admin/quotes/${network}`));
+  await page.getByRole("button", { name: "Invoice the rest" }).click();
+  await expect(toast(page, "The rest is drafted, less the deposit. Send it when the work is done.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${literally(at("/admin/invoices/drafts/"))}\\d+$`));
+  const taken = page.locator('[data-test="deposit"]');
+  await expect(taken).toContainText(`Deposit, ${deposit}`);
+  await expect(taken).toContainText("$1,700.00");
+  await expect(page.locator("main")).toContainText("$5,100.00");
+  await page.goto(at(`/admin/quotes/${network}`));
+  const rest = started.getByRole("link", { name: /^Invoice\b/ });
+  await expect(rest).toContainText("$5,100.00, a draft to send when the work is done");
+  await expect(rest.locator(".bc-badge")).toHaveText("Draft");
+  await expect(page.getByRole("button", { name: "Invoice the rest" })).toHaveCount(0);
+
+  // Maple's quote bills its setup with the first invoice of the subscription it starts, on the first 1st after
+  // approval. Its page says so; Move the start, under More, puts it off a month, setup and all.
+  const maple = `hannah-${test.info().project.name}@quotes.example`;
+  const mapleSlug = await customer("Maple Street Yoga", "Hannah Lee", maple);
+  const care = await sent(
+    mapleSlug,
+    maple,
+    "Website care and setup",
+    [
+      ["Website setup", 60_000, false],
+      ["Website care", 7_900, true],
+    ],
+    { one_time_as: "subscription", monthly_as: "own" },
+  );
+  // The editor offers the fourth choice for what it bills once, chosen.
+  await page.goto(at(`/admin/quotes/${care}/edit`));
+  await expect(page.getByRole("radio", { name: "Bill it with the subscription's first invoice" })).toBeChecked();
+  await approve(care, "Hannah Lee");
+  const first = firstOfNextMonth(today);
+  const second = firstOfNextMonth(first);
+  await page.goto(at(`/admin/quotes/${care}`));
+  const setup = started.getByRole("link", { name: /^Website setup/ });
+  await expect(setup).toContainText(`On the first invoice, ${shortDay(first)}, with ${monthOf(first)}'s $79.00`);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("button", { name: "Move the start" }).click();
+  const moving = page.getByRole("dialog", { name: `Move the start of ${care}` });
+  await expect(moving.getByRole("combobox", { name: "Start with the run on" })).toHaveValue(second);
+  await moving.getByRole("button", { name: "Move the start" }).click();
+  await expect(toast(page, `${care} now starts with the run on ${shortDay(second)}.`)).toBeVisible();
+  await expect(setup).toContainText(`On the first invoice, ${shortDay(second)}, with ${monthOf(second)}'s $79.00`);
+  const subscription = Number(
+    /\/(\d+)$/.exec((await started.getByRole("link", { name: /^Subscription: / }).getAttribute("href"))!)![1],
+  );
+
+  // Hannah, signed in to the portal with a link emailed to her, is told when the first invoice comes and what it
+  // bills, with the setup from her quote, and is offered autopay for it.
+  const signIns = () => inbox(maple, server!.log).filter((m) => m.subject === "Sign-in link");
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email: maple } })).status()).toBe(200);
+  await expect.poll(() => signIns().length, { message: `a sign-in link to ${maple}`, timeout: 15_000 }).toBe(1);
+  const signInLink = new RegExp(`${literally(server!.address)}/sign-in/link#[A-Za-z0-9_-]+`).exec(
+    signIns()[0]!.text,
+  )?.[0];
+  expect(signInLink, "a sign-in link").toBeTruthy();
+  const visitor = await browser.newContext({ locale: "en-US" });
+  const theirs = await visitor.newPage();
+  await theirs.goto(signInLink!);
+  await expect(theirs).toHaveURL(at("/"));
+  const coming = theirs.locator('[data-test="first-invoice"]');
+  await expect(coming.getByRole("heading", { name: `Your first invoice comes on ${fullDay(second)}` })).toBeVisible();
+  await expect(coming).toContainText(
+    `Website care, $79.00 a month, and the $600.00 setup from the quote you approved on ${shortDay(today).replace(/, \d{4}$/, "")}.`,
+  );
+  await expect(coming.locator('[data-test="step-autopay"]')).toContainText(
+    `Website care, $79.00 a month from ${fullDay(second)}.`,
+  );
+  await expect(theirs.locator('[data-test="quotes"]')).toContainText("Website care and setup");
+  await theirs.goto(at("/invoices"));
+  await expect(theirs.locator("main")).toContainText(
+    `Your first invoice comes on ${fullDay(second)}: $679.00, for Website care and the setup from your quote.`,
+  );
+  await theirs.getByRole("link", { name: "Pay it automatically" }).click();
+  await expect(theirs).toHaveURL(at(`/subscriptions/${subscription}?autopay=on`));
+  const turning = theirs.getByRole("dialog", { name: "Pay Website care automatically" });
+  await expect(turning).toContainText(
+    "starting with the first: $679.00, with the setup from the quote. After that, $79.00 a month.",
+  );
+  await turning.getByRole("button", { name: "Cancel" }).click();
+  await expect(turning).toBeHidden();
+  await expect(theirs.locator('[data-test="next"]')).toContainText("Website setup, from the quote");
+  await expect(theirs.locator('[data-test="whats-in"]')).toContainText(
+    `From quote ${care}, approved by Hannah Lee on ${fullDay(today)}.`,
+  );
+  await visitor.close();
+
+  // The work starts early after all: the subscription's editor starts it today, keeping the setup, and the morning's
+  // run, made now through the development route, bills both on the first invoice, which the quote lists.
+  await page.goto(at(`/admin/subscriptions/${subscription}/edit`));
+  await page.getByLabel("Starts", { exact: true }).fill(today);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(at(`/admin/subscriptions/${subscription}`));
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  let number = "";
+  await expect
+    .poll(async () => {
+      const sub = (await (await api.get(`/api/v1/admin/subscriptions/${subscription}`)).json()) as {
+        invoices: { number: string | null }[];
+      };
+      number = sub.invoices[0]?.number ?? "";
+      return number;
+    })
+    .toBeTruthy();
+  const billed = (await (await api.get(`/api/v1/admin/invoices/${number}`)).json()) as {
+    total: number;
+    lines: { description: string }[];
+  };
+  expect(billed.lines.map((l) => l.description)).toEqual(["Website care", "Website setup"]);
+  expect(billed.total).toBe(67_900);
+  await page.goto(at(`/admin/quotes/${care}`));
+  await expect(started.getByRole("link", { name: new RegExp(`^Invoice ${literally(number)}`) })).toContainText(
+    "$679.00",
+  );
+  await expect(started.getByRole("link", { name: /^Website setup/ })).toHaveCount(0);
   await api.dispose();
 });

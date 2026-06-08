@@ -118,6 +118,46 @@ describe("a quote as the customer reads it", () => {
     ]);
   });
 
+  it("says under each line of a quote approved when the subscription bills it, as drawn", () => {
+    const billed = (one_time_as: SheetQuote["one_time_as"], first: boolean, once = "2027-01-01") =>
+      mount(QuoteSheet, {
+        props: {
+          quote: { ...quote, status: "approved", one_time_as, lines: [network, care] },
+          business: choices.business,
+          customer: harbor,
+          showRates: false,
+          billed: { monthly: "2027-01-01", once, first },
+        },
+      });
+    expect(cells(billed("subscription", true)).map((c) => c[0])).toEqual([
+      "One-time",
+      "Network setupCabling, switch and Wi-FiBilled with the first invoice, Jan 1",
+      "Every month",
+      "Website careMonthly, from Jan 1, 2027",
+    ]);
+    expect(texts(billed("subscription", false), "td .desc")).toEqual([
+      "Cabling, switch and Wi-Fi",
+      "Billed with the next invoice, Jan 1",
+      "Monthly, from Jan 1, 2027",
+    ]);
+    // Invoiced apart, or on a day not known, the one-time part has no note.
+    expect(texts(billed("invoice", true), "td .desc")).toEqual([
+      "Cabling, switch and Wi-Fi",
+      "Monthly, from Jan 1, 2027",
+    ]);
+    expect(texts(billed("subscription", true, ""), "td .desc")).toHaveLength(2);
+    const unknown = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, status: "approved", lines: [care] },
+        business: choices.business,
+        customer: harbor,
+        showRates: false,
+        billed: { monthly: "", once: "", first: true },
+      },
+    });
+    expect(unknown.find("td .desc").exists()).toBe(false);
+  });
+
   it("heads neither group when all of it is billed once, and only the monthly one when none of it is", () => {
     const once = sheet({ lines: [network, workstations], monthly_total: 0 });
     expect(once.find("tr.group").exists()).toBe(false);

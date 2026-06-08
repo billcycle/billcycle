@@ -20,7 +20,8 @@ import { money } from "@/utils/money";
 // was paid, with the next try, and is badged Retrying. A row opens the invoice, and its number is the link to it, for
 // the keyboard; a draft it made for staff to send opens in the editor, for the roles that may change one, and is a row
 // of words for the rest. When it issued more this year than are listed, the line under them leads to the customer's
-// invoices, where every one is. Before its first run, the card says when that is and what it bills.
+// invoices, where every one is. Before its first run, the card says when that is and what it bills, with the setup a
+// quote bills with it.
 const props = defineProps<{ sub: SubscriptionPage }>();
 const { t, locale } = useI18n();
 const router = useRouter();
@@ -153,10 +154,11 @@ function open(inv: Issued, event: MouseEvent): void {
       <EmptyState :title="t('subscriptions.view.noInvoices')" :level="3">
         <template v-if="first">
           {{
-            t("subscriptions.view.firstInvoice", {
+            t(first.once > 0 ? "subscriptions.view.firstInvoiceSetup" : "subscriptions.view.firstInvoice", {
               date: longDay(first.on),
               name: sub.name,
-              amount: amount(sub.amount),
+              amount: amount(first.amount - first.once),
+              setup: amount(first.once),
             })
           }}
         </template>

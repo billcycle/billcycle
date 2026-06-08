@@ -17,6 +17,7 @@ import PayElement from "@/features/portal-pay/components/PayElement.vue";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
+import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useToastsStore } from "@/stores/toasts";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
@@ -58,10 +59,20 @@ const said = computed(
 );
 
 const amount = (minor: number): string => money(minor, props.sub.currency, locale.value);
+const subWords = useSubscriptionWords();
+// pays is what autopay pays, from the next invoice; one billing a quote's setup with it says so, and what each after it
+// comes to: "…starting with the first: $679.00, with the setup from the quote. After that, $79.00 a month."
 const pays = computed(() => {
   const next = props.sub.next;
   if (!next) {
     return t("portalAutopay.pays");
+  }
+  if (next.lines.some((l) => l.once)) {
+    const said = {
+      amount: amount(next.total),
+      each: subWords.amountPer(props.sub.amount, props.sub.currency, props.sub),
+    };
+    return first.value ? t("portalAutopay.paysFirstSetup", said) : t("portalAutopay.paysNextSetup", said);
   }
   return first.value
     ? t("portalAutopay.paysFirst", { amount: amount(next.total) })

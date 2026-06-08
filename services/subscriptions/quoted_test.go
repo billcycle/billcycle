@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -80,7 +81,7 @@ func TestTheApprovalThatMadeASubscription(t *testing.T) {
 		want *subscriptions.Approval
 	}{
 		{"made by an approval", of(&made.ID), &subscriptions.Approval{
-			Number: "QUO-2026-0090", By: "Dana Whitlock", On: "2026-12-07",
+			Number: "QUO-2026-0090", Title: "Second office", By: "Dana Whitlock", On: "2026-12-07",
 		}},
 		{"made otherwise", of(nil), nil},
 		{"made before approvals were kept", of(&unkept.ID), nil},
@@ -151,6 +152,143 @@ func TestTheQuotesWaitingToJoinASubscriptionInThePortal(t *testing.T) {
 	t.Run("when the database fails", func(t *testing.T) {
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "quotes"})
 		if _, err := w.svc.Portal(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) {
+			t.Errorf("err %v, want the database's", err)
+		}
+	})
+}
+
+// A line a quote added keeps the quote when the subscription is saved in its
+// editor, which sends back the ID of each line it opened: changed or not,
+// in its place or moved, so long as the line is still there. A line the
+// editor sends twice, as a line copied is, keeps it once; a line added, or
+// one naming a line the subscription does not have, has none.
+func TestSavingASubscriptionKeepsTheQuotesLines(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	q := w.quote(t, harbor, "QUO-2026-0090")
+	other := w.make(t, care(harbor))
+	// quoted makes a subscription whose second line the quote added, and the
+	// editor's lines for it, which ask, as it opened them, with their IDs.
+	quoted := func(t *testing.T) (*subscriptions.One, subscriptions.Input) {
+		t.Helper()
+		one := w.make(t, care(harbor))
+		if err := w.db.Model(&one.Lines[1]).Update("quote_id", q.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		in := care(harbor)
+		in.Kept = []uint64{one.Lines[0].ID, one.Lines[1].ID, one.Lines[2].ID}
+		return one, in
+	}
+	marks := func(t *testing.T, id uint64) []bool {
+		t.Helper()
+		var lines []models.SubscriptionLine
+		if err := w.db.Where("subscription_id = ?", id).Order("line_no").Find(&lines).Error; err != nil {
+			t.Fatal(err)
+		}
+		out := make([]bool, 0, len(lines))
+		for _, l := range lines {
+			out = append(out, l.QuoteID != nil && *l.QuoteID == q.ID)
+		}
+		return out
+	}
+
+	tests := []struct {
+		name string
+		edit func(one *subscriptions.One, in *subscriptions.Input)
+		want []bool
+	}{
+		{"saved as it was", func(*subscriptions.One, *subscriptions.Input) {}, []bool{false, true, false}},
+		{"its line changed", func(_ *subscriptions.One, in *subscriptions.Input) {
+			in.Lines[1].UnitPrice = 12000
+		}, []bool{false, true, false}},
+		{"its line moved to the top", func(one *subscriptions.One, in *subscriptions.Input) {
+			in.Lines[0], in.Lines[1] = in.Lines[1], in.Lines[0]
+			in.Kept = []uint64{one.Lines[1].ID, one.Lines[0].ID, one.Lines[2].ID}
+		}, []bool{true, false, false}},
+		{"a line emptied above it", func(_ *subscriptions.One, in *subscriptions.Input) {
+			in.Lines[0] = invoices.LineInput{}
+		}, []bool{true, false}},
+		{"its line copied", func(one *subscriptions.One, in *subscriptions.Input) {
+			in.Lines = slices.Insert(in.Lines, 2, in.Lines[1])
+			in.Kept = []uint64{one.Lines[0].ID, one.Lines[1].ID, one.Lines[1].ID, one.Lines[2].ID}
+		}, []bool{false, true, false, false}},
+		{"its line removed", func(one *subscriptions.One, in *subscriptions.Input) {
+			in.Lines = slices.Delete(in.Lines, 1, 2)
+			in.Kept = []uint64{one.Lines[0].ID, one.Lines[2].ID}
+		}, []bool{false, false}},
+		{"sent without the IDs", func(_ *subscriptions.One, in *subscriptions.Input) {
+			in.Kept = nil
+		}, []bool{false, false, false}},
+		{"naming another subscription's line", func(_ *subscriptions.One, in *subscriptions.Input) {
+			in.Kept = []uint64{0, other.Lines[1].ID, 0}
+		}, []bool{false, false, false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			one, in := quoted(t)
+			tt.edit(one, &in)
+			if _, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, in); err != nil {
+				t.Fatal(err)
+			}
+			if got := marks(t, one.Subscription.ID); !slices.Equal(got, tt.want) {
+				t.Errorf("the quote's lines %v, want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("nothing is written when nothing changed", func(t *testing.T) {
+		one, in := quoted(t)
+		before := w.entries(t)
+		got, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := w.entries(t); n != before || got.Lines[1].ID != one.Lines[1].ID {
+			t.Errorf("%d entries and line %d, want %d and line %d as kept", n, got.Lines[1].ID, before,
+				one.Lines[1].ID)
+		}
+	})
+}
+
+// The portal says which quote's approval made a subscription, and which
+// lines of its next invoice the quote bills once with it; one made otherwise
+// says neither.
+func TestTheQuoteThatMadeASubscriptionInThePortal(t *testing.T) {
+	w := newWorld(t)
+	one := w.due(t)
+	harbor := w.customerOf(t, one.Subscription)
+	q := w.quote(t, &harbor, "QUO-2026-0091", func(q *models.Quote) { q.Title = "Website care and setup" })
+	w.approved(t, q, "Hannah Lee", "2026-12-03")
+	w.set(t, one.Subscription, "quote_id", q.ID)
+	w.added(t, one.Subscription.ID, line("Website setup", 60000, "", true))
+	other := w.subscribeFor(t, &harbor, from(today), named("Backups"))
+
+	subs, err := w.svc.Portal(t.Context(), harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[uint64]subscriptions.Portal{}
+	for _, p := range subs {
+		byID[p.Subscription.ID] = p
+	}
+	made := byID[one.Subscription.ID]
+	if want := (subscriptions.Approval{
+		Number: "QUO-2026-0091", Title: "Website care and setup", By: "Hannah Lee", On: "2026-12-03",
+	}); made.MadeBy == nil || *made.MadeBy != want {
+		t.Errorf("made by %+v, want %+v", made.MadeBy, want)
+	}
+	if made.Next == nil || !slices.Equal(made.Next.Once, []bool{false, false, false, true}) ||
+		len(made.Next.Sheet.Lines) != 4 || made.Next.Sheet.Lines[3].Description != "Website setup" {
+		t.Errorf("the next invoice %+v", made.Next)
+	}
+	if p := byID[other.ID]; p.MadeBy != nil || p.Next == nil || slices.Contains(p.Next.Once, true) {
+		t.Errorf("one made otherwise: made by %+v, next %+v", p.MadeBy, p.Next)
+	}
+
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "quotes"})
+		if _, err := w.svc.Portal(t.Context(), harbor); !errors.Is(err, testsupport.ErrInjected) {
 			t.Errorf("err %v, want the database's", err)
 		}
 	})

@@ -34,7 +34,8 @@ import (
 // It is also the invoice a quote's approval makes, for a part of what the
 // quote bills: Quote, QuoteNumber and Part name the quote and the part
 // (models.QuotePart…) in place of the subscription and the day, and with no
-// month the email's subject is an invoice's own.
+// month the email's subject is an invoice's own. A run that bills a quote's
+// one-time part with the subscription's names both.
 type Run struct {
 	Subscription uint64
 	Name         string
@@ -75,7 +76,8 @@ func (s *Service) MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, r
 	ds := details(inv)
 	if run.Quote != 0 {
 		ds["quote"] = run.QuoteNumber
-	} else {
+	}
+	if run.Subscription != 0 {
 		ds["subscription"], ds["run_on"] = run.Name, run.On
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
@@ -142,8 +144,10 @@ func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issu
 		CreatedAt: now, UpdatedAt: now, SubscriptionID: &run.Subscription, RunOn: &run.On,
 	}}
 	if run.Quote != 0 {
-		d.invoice.SubscriptionID, d.invoice.RunOn = nil, nil
 		d.invoice.QuoteID, d.invoice.QuotePart = &run.Quote, run.Part
+	}
+	if run.Subscription == 0 {
+		d.invoice.SubscriptionID, d.invoice.RunOn = nil, nil
 	}
 	for _, l := range run.Lines {
 		l.ID, l.InvoiceID = 0, 0

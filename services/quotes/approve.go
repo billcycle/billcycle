@@ -221,8 +221,9 @@ func approver(ctx context.Context, tx *gorm.DB, q models.Quote) (*models.Custome
 }
 
 // billOnce invoices what q bills once as it asks, through tx: the deposit,
-// or all of it, each sent now; or nothing yet. ds, the approval's entry,
-// says which.
+// or all of it, each sent now; or nothing yet, which is also what it does
+// for a quote billing it with the subscription (billMonthly). ds, the
+// approval's entry, says which.
 func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q models.Quote, c models.Customer,
 	lines []models.QuoteLine, ds map[string]any,
 ) error {
@@ -233,19 +234,9 @@ func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q m
 		}
 		ds["deposit"] = q.Deposit
 	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
-		var once []models.InvoiceLine
-		for _, l := range lines {
-			if !l.Monthly {
-				once = append(once, models.InvoiceLine{
-					LineNo: len(once) + 1, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
-					Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
-					DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount,
-				})
-			}
-		}
 		if _, err := s.bills.MakeRun(ctx, tx, c, invoices.Run{
-			Name: q.Title, TermsDays: c.TermsDays, Lines: once, Send: true, Quote: q.ID, QuoteNumber: q.Number,
-			Part: models.QuotePartOneTime,
+			Name: q.Title, TermsDays: c.TermsDays, Lines: onceLines(lines), Send: true, Quote: q.ID,
+			QuoteNumber: q.Number, Part: models.QuotePartOneTime,
 		}); err != nil {
 			return err
 		}
@@ -254,16 +245,36 @@ func (s *Service) billOnce(ctx context.Context, tx *gorm.DB, by audit.Actor, q m
 	return nil
 }
 
+// onceLines are the lines of lines, a quote's, that it bills once, as an
+// invoice bills them, in their order.
+func onceLines(lines []models.QuoteLine) []models.InvoiceLine {
+	var out []models.InvoiceLine
+	for _, l := range lines {
+		if !l.Monthly {
+			out = append(out, models.InvoiceLine{
+				LineNo: len(out) + 1, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
+				Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
+				DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount,
+			})
+		}
+	}
+	return out
+}
+
 // billMonthly adds what q bills every month to the subscription it names, or
-// to one of its own, through tx, and names it on q. ds, the approval's
-// entry, says which.
+// to one of its own, through tx, and names it on q, with what it bills once
+// when q bills that with the subscription. ds, the approval's entry, says
+// which.
 func (s *Service) billMonthly(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote,
 	c models.Customer, lines []models.QuoteLine, ds map[string]any,
 ) error {
-	var monthly []models.QuoteLine
+	var monthly, once []models.QuoteLine
 	for _, l := range lines {
-		if l.Monthly {
+		switch {
+		case l.Monthly:
 			monthly = append(monthly, l)
+		case q.OneTimeAs == models.QuoteOnceSubscription:
+			once = append(once, l)
 		}
 	}
 	if len(monthly) == 0 {
@@ -272,13 +283,13 @@ func (s *Service) billMonthly(ctx context.Context, tx *gorm.DB, by audit.Actor, 
 	var sub *models.Subscription
 	var err error
 	if q.MonthlyAs == models.QuoteMonthlyAdd && q.SubscriptionID != nil {
-		if sub, err = s.subs.Grow(ctx, tx, by, *q.SubscriptionID, c, *q, monthly); err != nil {
+		if sub, err = s.subs.Grow(ctx, tx, by, *q.SubscriptionID, c, *q, monthly, once); err != nil {
 			return err
 		}
 	}
 	ds["subscription_made"] = sub == nil
 	if sub == nil {
-		if sub, err = s.subs.Start(ctx, tx, by, c, *q, monthly); err != nil {
+		if sub, err = s.subs.Start(ctx, tx, by, c, *q, monthly, once); err != nil {
 			return err
 		}
 	}

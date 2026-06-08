@@ -150,6 +150,16 @@ describe("the approve for them window", () => {
     expect(starts()).toEqual(["Invoice, sent now$9,138.95", "A subscription of its own$390.00 a month"]);
   });
 
+  it("says what is billed with the subscription's first invoice, or the next of the one it joins", async () => {
+    await open({}, sentQuote({ one_time_as: "subscription" }));
+    expect(starts()).toEqual(["A subscription of its own$390.00 a month", "With its first invoice$9,138.95"]);
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+
+    await open({}, sentQuote({ one_time_as: "subscription", monthly_as: "add", subscription: managed }));
+    expect(starts()).toEqual(["Added to Managed IT & website care$390.00 a month", "With its next invoice$9,138.95"]);
+  });
+
   it("says nothing starts when nothing would, and asks for a name when the quote has no contact", async () => {
     await open(
       {},

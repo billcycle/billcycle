@@ -88,10 +88,15 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 	if err != nil {
 		return nil, err
 	}
+	deposit, err := depositTaken(ctx, s.db, inv)
+	if err != nil {
+		return nil, err
+	}
 	return &PortalInvoice{
 		Opened: Opened{
 			Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid,
-			Fees: slices.DeleteFunc(fees, func(f models.LateFee) bool { return !f.Standing() }),
+			Fees:          slices.DeleteFunc(fees, func(f models.LateFee) bool { return !f.Standing() }),
+			DepositNumber: deposit,
 		},
 		SentOn: sent, ReceiptTo: to, NextFee: next,
 	}, nil

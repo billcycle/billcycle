@@ -41,7 +41,8 @@ const about = computed(() => {
 });
 const amount = (minor: number): string => words.amount(minor, props.quote.currency);
 
-// What approving it starts at once: a line for what it invoices now, and one for its monthly lines.
+// What approving it starts at once: a line for what it invoices now, and one for its monthly lines, followed by what
+// it bills once when the subscription bills that with its first or next invoice.
 const rows = computed(() => {
   const x = props.quote;
   const out: { label: string; amount: number; monthly: boolean }[] = [];
@@ -52,14 +53,19 @@ const rows = computed(() => {
   }
   if (x.monthly_total > 0) {
     const sub = x.subscription;
+    const joins = x.monthly_as === "add" && sub && sub.status !== "ended";
     out.push({
-      label:
-        x.monthly_as === "add" && sub && sub.status !== "ended"
-          ? t("quotes.approving.added", { name: sub.name })
-          : t("quotes.approving.own"),
+      label: joins ? t("quotes.approving.added", { name: sub.name }) : t("quotes.approving.own"),
       amount: x.monthly_total,
       monthly: true,
     });
+    if (x.one_time_as === "subscription" && x.total > 0) {
+      out.push({
+        label: t(joins ? "quotes.approving.withNext" : "quotes.approving.withFirst"),
+        amount: x.total,
+        monthly: false,
+      });
+    }
   }
   return out;
 });

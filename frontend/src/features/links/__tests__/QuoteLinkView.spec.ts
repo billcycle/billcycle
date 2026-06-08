@@ -59,6 +59,7 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     billed_in: "USD",
     decision: null,
     started: [],
+    billed_from: { monthly: "", once: "" },
     ...more,
   };
 }
@@ -492,6 +493,40 @@ describe("a quote opened from its email", () => {
     await flushPromises();
     expect(dialog().get(".alert-danger").text()).toBe("QUO-2026-0090 was approved already.");
     expect(box().get("h2").text()).toBe("Approved. Thank you.");
+  });
+
+  it("says the one-time part is billed with the first invoice of a new subscription, or the next of theirs", async () => {
+    const starts = async (): Promise<string[]> => {
+      await button("Approve").trigger("click");
+      return box()
+        .get("form[data-test=approving]")
+        .findAll("li")
+        .map((li) => li.text());
+    };
+    await open({ [`GET ${LINK}`]: opened({ one_time_as: "subscription" }) });
+    expect(await starts()).toEqual([
+      "$390.00 a month as a new subscription, from January 1, 2027.",
+      "The one-time total, $9,138.95, billed with its first invoice.",
+    ]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({ [`GET ${LINK}`]: asking({ one_time_as: "subscription", deposit_percent: 0, deposit: 0 }) });
+    expect((await starts()).slice(-1)).toEqual(["The one-time total, $9,138.95, billed with its next invoice."]);
+  });
+
+  it("says under each line of a quote approved when the subscription bills it", async () => {
+    await open({
+      [`GET ${LINK}`]: {
+        ...approvedBy(),
+        one_time_as: "subscription",
+        billed_from: { monthly: "2027-02-01", once: "2027-02-01" },
+      },
+    });
+    expect(wrapper!.findAll(".bc-lines td .desc").map((d) => d.text())).toEqual([
+      "Billed with the next invoice, Feb 1",
+      "Monthly, from Feb 1, 2027",
+    ]);
   });
 
   it("says a quote approved for them by staff, how it was given, and one in another currency cannot be approved", async () => {

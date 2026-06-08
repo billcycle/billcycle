@@ -266,6 +266,13 @@ func startedBy(ctx context.Context, tx *gorm.DB, q models.Quote) (*documents.Quo
 		}
 		out.Subscription, out.From = sub.Name, sub.StartsOn
 		out.Made = sub.QuoteID != nil && *sub.QuoteID == q.ID
+		var lines []models.SubscriptionLine
+		if err := tx.WithContext(ctx).Where("subscription_id = ? AND quote_id = ?", sub.ID, q.ID).
+			Order("line_no").Find(&lines).Error; err != nil {
+			return nil, fmt.Errorf("read the lines the quote added to the subscription: %w", err)
+		}
+		st := StartsOf(q, &sub, lines, out.Invoices)
+		out.MonthlyFrom, out.OnceOn = st.Monthly, st.Once
 	}
 	return out, nil
 }
@@ -359,13 +366,17 @@ func (s *Service) ready(ctx context.Context, by audit.Actor, in Input, prepared 
 // worked puts what checked's lines come to into q: its totals, and the
 // deposit asked, a share of what it comes to once. Without a line billed
 // every month there is nothing to add to a subscription, and q is kept as
-// starting one of its own, which it never does.
+// starting one of its own, which it never does; nor a subscription to bill
+// what it bills once with, which is invoiced all at once in its place.
 func worked(q *models.Quote, checked invoices.Checked) {
 	w := checked.Worked
 	q.Subtotal, q.TaxTotal, q.Total, q.MonthlyTotal = w.Subtotal, w.TaxTotal, w.Total, w.Monthly
 	q.Deposit = models.DepositOf(q.Total, q.DepositPercent)
 	if !slices.Contains(checked.Monthly, true) {
 		q.MonthlyAs, q.SubscriptionID = models.QuoteMonthlyOwn, nil
+		if q.OneTimeAs == models.QuoteOnceSubscription {
+			q.OneTimeAs = models.QuoteOnceInvoice
+		}
 	}
 }
 
@@ -648,6 +659,9 @@ var standsActions = []string{
 // subscription: the invoices it made, each as it stands now, and the portal
 // invites and sign-in links sent to its customer's contact since, the first
 // first. A quote approved before approvals were kept has none of them.
+// Scheduled are the drafts among Invoices that a send waits for, by ID: the
+// deposit, and what the approval or a run sends, until it goes; a draft
+// staff made, as the rest is, waits for them unless they schedule it.
 type Page struct {
 	One
 	StaffLink string
@@ -656,6 +670,7 @@ type Page struct {
 	Decision  *models.QuoteDecision
 	Invoices  []models.Invoice
 	Invites   []models.Activity
+	Scheduled []uint64
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -713,9 +728,21 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 	if p.Quote.Status != models.QuoteApproved {
 		return nil
 	}
-	p.Invoices, p.Invites = []models.Invoice{}, []models.Activity{}
+	p.Invoices, p.Invites, p.Scheduled = []models.Invoice{}, []models.Activity{}, []uint64{}
 	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {
 		return fmt.Errorf("read the invoices the quote started: %w", err)
+	}
+	var drafts []uint64
+	for _, inv := range p.Invoices {
+		if inv.IsDraft() {
+			drafts = append(drafts, inv.ID)
+		}
+	}
+	if len(drafts) > 0 {
+		if err := s.db.WithContext(ctx).Model(&models.ScheduledSend{}).Where("invoice_id IN ?", drafts).
+			Pluck("invoice_id", &p.Scheduled).Error; err != nil {
+			return fmt.Errorf("read the sends the quote's drafts wait for: %w", err)
+		}
 	}
 	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ? AND action IN ? AND occurred_at >= ?",
 		models.SubjectCustomer, p.Quote.CustomerID, []string{portal.ActionInvited, portal.ActionLinkSent},

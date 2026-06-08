@@ -14,17 +14,26 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import { getOutgoing, getQuote, quotePDF, remindQuote, sendQuote, type Quote } from "@/features/quotes/api";
+import {
+  getOutgoing,
+  getQuote,
+  invoiceRest,
+  quotePDF,
+  remindQuote,
+  sendQuote,
+  type Quote,
+} from "@/features/quotes/api";
 import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vue";
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import QuoteStands from "@/features/quotes/components/QuoteStands.vue";
+import QuoteStartModal from "@/features/quotes/components/QuoteStartModal.vue";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, shortDay } from "@/utils/dates";
+import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, monthName, shortDay } from "@/utils/dates";
 import { bankName, cardName } from "@/utils/methodNames";
 
 // A quote sent, at /quotes/{number}, as the drawing's page: the quote as its customer reads it, beside what it comes
@@ -124,7 +133,7 @@ const monthlyLine = computed(() => {
 });
 
 // When it is approved, a line for each part, with the drawing's icon for each: what is invoiced at once, what the
-// monthly lines do, and what is left to invoice later.
+// monthly lines do, with what is billed once when the subscription bills it, and what is left to invoice later.
 const whenApproved = computed(() => {
   const x = q.value;
   if (!x) {
@@ -156,6 +165,10 @@ const whenApproved = computed(() => {
       });
     } else {
       out.push({ icon: "arrow-repeat", text: t("quotes.view.whenOwn", { monthly: amount(x.monthly_total) }) });
+    }
+    if (x.one_time_as === "subscription" && x.total > 0) {
+      const key = x.monthly_as === "add" && sub ? "quotes.view.whenNext" : "quotes.view.whenFirst";
+      out.push({ icon: "receipt", text: t(key, { amount: amount(x.total) }) });
     }
   }
   if (deposit) {
@@ -222,6 +235,42 @@ function approved(read: Quote): void {
   toasts.success(t("quotes.view.approvedToast", { number: read.number }));
 }
 
+// Invoice the rest: once a quote asking a deposit, or leaving its one-time part to staff, is approved, the draft of
+// what it bills once, less the deposit, for those who write invoices, until it is drafted. With no deposit to take
+// off, it is the one-time part. The draft opens once it is made, to be checked and sent when the work is done.
+const canRest = computed(() => {
+  const x = q.value;
+  return (
+    canWrite.value &&
+    x?.status === "approved" &&
+    x.total > 0 &&
+    x.one_time_as !== "subscription" &&
+    !(x.started?.invoices ?? []).some((i) => i.part === "one_time")
+  );
+});
+const deposited = computed(() =>
+  (q.value?.started?.invoices ?? []).some((i) => i.part === "deposit" && i.status !== "void"),
+);
+const resting = useAction(async () => {
+  const read = await invoiceRest(number.value);
+  quote.data.value = read;
+  const rest = read.started?.invoices.find((i) => i.part === "one_time");
+  toasts.success(t(deposited.value ? "quotes.view.restDrafted" : "quotes.view.oneTimeDrafted"));
+  if (rest) {
+    await router.push({ name: "admin-invoice-draft", params: { id: rest.id } });
+  }
+});
+
+// Move the start: the window that moves what an approved quote started to a later run of its subscription, in More,
+// for those who approve quotes, while no run has billed it.
+const movingOpen = ref(false);
+const canMove = computed(() => canApprove.value && (q.value?.started?.moves.length ?? 0) > 0);
+function moved(read: Quote): void {
+  quote.data.value = read;
+  const day = read.started?.billed_from.monthly ?? "";
+  toasts.success(t("quotes.view.startMovedToast", { number: read.number, day: day ? dayAndYear(day) : "" }));
+}
+
 // The answer kept: an approval, or a decline. A yes given to staff is kept as who said it, the day and how, and who
 // recorded it, when; one given online, as who gave it, the name they signed with, when, from where, the address and
 // device it came from, and the terms agreed to. A decline is who declined it, when, from where, and their reason.
@@ -281,8 +330,10 @@ const declineRows = computed(() => {
 });
 
 // What it started, each with the drawing's icon, what it is, a line under it and its badge, and the page it opens: the
-// subscription, what it bills from the quote a month and from when, for one it made; the invoices, by number once
-// sent, with what each is for and when it is due, and one waiting to go being sent; and the invites.
+// subscription, what it bills from the quote a month and from when, for one it made; what it bills once, when the
+// subscription bills it, until the run that does, by its lines, with the day and what the run bills besides; the
+// invoices, by number once sent, with what each is for and when it is due, and one waiting to go being sent; and the
+// invites.
 interface StartedItem {
   key: string;
   icon: string;
@@ -290,6 +341,13 @@ interface StartedItem {
   sub: string;
   to: RouteLocationRaw;
   badge: { label: string; status?: "due" | "overdue" | "paid"; tone?: "ok" | "warn" | "accent" } | null;
+}
+// The one-time part by its lines: the first, and how many more ("Website setup and 2 more").
+function onceName(x: Quote): string {
+  const items = x.lines.filter((l) => !l.monthly && l.kind === "item");
+  return items.length > 1
+    ? t("quotes.view.partMore", { first: items[0]!.description, n: items.length - 1 })
+    : (items[0]?.description ?? "");
 }
 const startedItems = computed(() => {
   const x = q.value;
@@ -313,31 +371,54 @@ const startedItems = computed(() => {
         ? { label: subscriptionWords.status(sub.status), tone: subscriptionWords.tone(sub.status) }
         : null,
     });
+    const part = x.started.waiting;
+    if (part) {
+      const first = x.started.made;
+      const said = { date: dayAndYear(part.on), month: monthName(part.on), amount: amount(part.with) };
+      out.push({
+        key: "waiting",
+        icon: "receipt",
+        title: t("quotes.view.startedPart", { part: onceName(x), amount: amount(part.amount) }),
+        sub:
+          part.with > 0
+            ? t(first ? "quotes.view.startedFirstWith" : "quotes.view.startedNextWith", said)
+            : t(first ? "quotes.view.startedFirst" : "quotes.view.startedNext", said),
+        to: { name: "admin-subscription", params: { id: sub.id } },
+        badge: null,
+      });
+    }
   }
   for (const inv of x.started.invoices) {
     const deposit = inv.part === "deposit";
     const total = amount(inv.total);
     const draft = inv.status === "draft";
+    // A draft a send waits for is being sent; one staff drafted waits for them, the rest to send when the work is done.
+    const sending = draft && inv.scheduled;
+    const rest = inv.part === "one_time" && (x.one_time_as === "deposit" || x.one_time_as === "later");
     out.push({
       key: `invoice-${inv.id}`,
       icon: "receipt",
       title: inv.number
         ? t(deposit ? "quotes.view.startedDeposit" : "quotes.view.startedInvoice", { number: inv.number })
         : t(deposit ? "quotes.view.depositInvoice" : "quotes.view.oneTimeInvoice"),
-      sub: draft
+      sub: sending
         ? t("quotes.view.startedSending", { amount: total })
-        : inv.due_on === inv.issued_on
-          ? t("quotes.view.startedOnReceipt", { amount: total })
-          : t("quotes.view.startedDue", { amount: total, date: calendarDay(inv.due_on) }),
+        : draft
+          ? t(rest ? "quotes.view.startedRest" : "quotes.view.startedDraft", { amount: total })
+          : inv.due_on === inv.issued_on
+            ? t("quotes.view.startedOnReceipt", { amount: total })
+            : t("quotes.view.startedDue", { amount: total, date: calendarDay(inv.due_on) }),
       to: inv.number
         ? { name: "admin-invoice", params: { number: inv.number } }
         : { name: "admin-invoice-draft", params: { id: inv.id } },
-      badge: draft
+      badge: sending
         ? { label: invoiceWords.status("scheduled"), tone: "accent" }
-        : {
-            label: partPaid(inv) ? invoiceWords.status("partial") : invoiceWords.status(inv.status),
-            status: stamped(inv.status),
-          },
+        : draft
+          ? { label: invoiceWords.status("draft") }
+          : {
+              label: partPaid(inv) ? invoiceWords.status("partial") : invoiceWords.status(inv.status),
+              status: stamped(inv.status),
+            },
     });
   }
   x.started.invites.forEach((inv, i) => {
@@ -402,7 +483,7 @@ const startedItems = computed(() => {
         >
           <i class="bi bi-eye" aria-hidden="true"></i>{{ t("quotes.view.viewAs") }}
         </button>
-        <div v-if="canWrite" class="dropdown">
+        <div v-if="canWrite || canMove" class="dropdown">
           <button
             type="button"
             class="btn btn-outline-secondary"
@@ -414,7 +495,7 @@ const startedItems = computed(() => {
             <i class="bi bi-three-dots" aria-hidden="true"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end">
-            <li>
+            <li v-if="canWrite">
               <RouterLink
                 :to="{ name: 'admin-quote-new', query: { from: q.number } }"
                 class="dropdown-item d-flex align-items-center gap-2"
@@ -422,12 +503,23 @@ const startedItems = computed(() => {
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
             </li>
+            <li v-if="canMove">
+              <button
+                type="button"
+                class="dropdown-item d-flex align-items-center gap-2"
+                data-test="move-start"
+                @click="movingOpen = true"
+              >
+                <i class="bi bi-calendar-event" aria-hidden="true"></i>{{ t("quotes.view.moveStart") }}
+              </button>
+            </li>
           </ul>
         </div>
       </template>
     </PageHead>
 
     <div v-if="reminding.error.value" class="alert alert-danger" role="alert">{{ reminding.error.value }}</div>
+    <div v-if="resting.error.value" class="alert alert-danger" role="alert">{{ resting.error.value }}</div>
     <div
       v-if="expired"
       class="alert alert-warning d-flex gap-2 align-items-start mb-3"
@@ -490,6 +582,7 @@ const startedItems = computed(() => {
           :business="q.sent_as.business"
           :customer="q.sent_as.customer"
           :show-rates="q.sent_as.show_rates"
+          :billed="q.started ? { ...q.started.billed_from, first: q.started.made } : null"
           unstamped
         />
       </div>
@@ -573,8 +666,20 @@ const startedItems = computed(() => {
                 <i class="bi bi-copy" aria-hidden="true"></i>{{ t("quotes.copy") }}
               </RouterLink>
             </div>
-            <div v-else-if="signedCopy" class="d-grid gap-2">
+            <div v-else-if="signedCopy || canRest" class="d-grid gap-2">
+              <button
+                v-if="canRest"
+                type="button"
+                class="btn btn-primary d-inline-flex align-items-center gap-2"
+                :disabled="resting.busy.value"
+                data-test="invoice-rest"
+                @click="resting.run()"
+              >
+                <i class="bi bi-receipt" aria-hidden="true"></i
+                >{{ t(deposited ? "quotes.view.invoiceRest" : "quotes.view.invoiceOneTime") }}
+              </button>
               <a
+                v-if="signedCopy"
                 :href="quotePDF(q.number)"
                 target="_blank"
                 rel="noopener"
@@ -684,6 +789,7 @@ const startedItems = computed(() => {
     </div>
 
     <QuoteApproveModal v-if="canApprove && pending" v-model:open="approvingOpen" :quote="q" @approved="approved" />
+    <QuoteStartModal v-if="canMove" v-model:open="movingOpen" :quote="q" @moved="moved" />
     <QuoteSendModal
       v-if="canSend"
       v-model:open="extending"

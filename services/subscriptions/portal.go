@@ -37,8 +37,9 @@ const portalLatest = 6
 // cancelled, in Forgone, the invoice the run after the day it runs to would
 // have made, which is not; how many of the invoices it issued this year are
 // paid, with what they came to and how many of them autopay paid; the
-// charge autopay is still to make for an invoice it sent, nil for none; and
-// the quotes waiting on the customer that approving would add to it.
+// charge autopay is still to make for an invoice it sent, nil for none; the
+// quotes waiting on the customer that approving would add to it; and the
+// approval that made it (MadeBy), nil for one made otherwise.
 type Portal struct {
 	Subscription  models.Subscription
 	Next          *NextInvoice
@@ -48,6 +49,7 @@ type Portal struct {
 	PaidByAutopay int64
 	Pending       *Pending
 	Waiting       []Waiting
+	MadeBy        *Approval
 }
 
 // Waiting is a quote waiting on its customer whose lines billed every month
@@ -71,10 +73,13 @@ type Pending struct {
 }
 
 // NextInvoice is a subscription's next run, and the invoice it will make
-// (invoices.WorkRun).
+// (invoices.WorkRun). Once says of each of the invoice's lines, in their
+// order, whether it is billed once: a quote's one-time part, billed with the
+// run, which the portal says came from the quote.
 type NextInvoice struct {
 	Run   Run
 	Sheet invoices.RunSheet
+	Once  []bool
 }
 
 // PortalOne is a subscription as its page in the portal shows it: as Portal
@@ -212,6 +217,11 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 			Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID], PaidByAutopay: auto[sub.ID],
 			Pending: pending[sub.ID], Waiting: waiting[sub.ID],
 		}
+		// A customer has few subscriptions, and few of those were made by a
+		// quote: each is looked up on its own, as its page in admin does.
+		if p.MadeBy, err = s.MadeBy(ctx, sub); err != nil {
+			return nil, err
+		}
 		// A cancelled one has no next run: the run it forwent is the one
 		// keeping it would put back.
 		runs := sub
@@ -222,20 +232,31 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 		// Its runs wait while its customer pays in another currency now
 		// than it bills in, and an archived customer is billed nothing:
 		// neither has a next invoice to show.
-		if next := Next(runs, 1); len(next) == 1 && c.ArchivedAt == nil && c.Currency == sub.Currency {
+		next := Next(runs, 1)
+		var due []models.SubscriptionLine
+		if len(next) == 1 {
+			due = BilledAt(lines[sub.ID], next[0].On, "")
+		}
+		if len(due) > 0 && c.ArchivedAt == nil && c.Currency == sub.Currency {
 			d := day(next[0].On)
 			sheet, err := s.invoices.WorkRun(ctx, c, invoices.Run{
 				Subscription: sub.ID, Name: sub.Name, On: next[0].On, Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Note: sub.Note,
+				TermsDays: sub.TermsDays, Lines: filled(due, d, c.Language), Note: sub.Note,
 				Send: sub.SendItself,
 			})
 			if err != nil {
 				return nil, err
 			}
+			// The run's invoice has a line for each line it bills, in their
+			// order (invoices.WorkRun).
+			once := make([]bool, len(due))
+			for i, l := range due {
+				once[i] = l.Once
+			}
 			if sub.Cancelled() {
-				p.Forgone = &NextInvoice{Run: next[0], Sheet: sheet}
+				p.Forgone = &NextInvoice{Run: next[0], Sheet: sheet, Once: once}
 			} else {
-				p.Next = &NextInvoice{Run: next[0], Sheet: sheet}
+				p.Next = &NextInvoice{Run: next[0], Sheet: sheet, Once: once}
 			}
 		}
 		out = append(out, p)

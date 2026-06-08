@@ -26,7 +26,7 @@ import (
 // A quote as its customer reads it says the card or bank account autopay
 // pays the subscription it joins with only while autopay is on, and, once
 // approved, each invoice it started by its number, the first address it
-// went to and how many more.
+// went to and how many more, and the day its monthly part is billed from.
 func TestNewTheirQuote(t *testing.T) {
 	quoteID := uint64(7)
 	number := "INV-2026-0042"
@@ -49,16 +49,22 @@ func TestNewTheirQuote(t *testing.T) {
 		shown   *quotes.Shown
 		sub     *sheet.TheirSubscription
 		started []sheet.TheirInvoice
+		from    sheet.BilledFrom
 	}{
 		{"joining one autopay pays", shown(func(s *quotes.Shown) { s.Joins = joins(models.AutopayOn) }),
 			&sheet.TheirSubscription{Name: "Website care", Status: models.SubscriptionActive, Monthly: 95000,
 				StartsOn: "2026-06-01", Made: true, Method: &sheet.ChargedMethod{Method: models.MethodCard,
-					Brand: "visa", Last4: "4242"}}, []sheet.TheirInvoice{}},
+					Brand: "visa", Last4: "4242"}}, []sheet.TheirInvoice{}, sheet.BilledFrom{}},
 		{"joining one whose autopay is paused", shown(func(s *quotes.Shown) {
 			s.Joins = joins(models.AutopayPaused)
 			s.Joins.Subscription.QuoteID = nil
 		}), &sheet.TheirSubscription{Name: "Website care", Status: models.SubscriptionActive, Monthly: 95000,
-			StartsOn: "2026-06-01"}, []sheet.TheirInvoice{}},
+			StartsOn: "2026-06-01"}, []sheet.TheirInvoice{}, sheet.BilledFrom{}},
+		{"approved, making one", shown(func(s *quotes.Shown) {
+			s.Quote.Status = models.QuoteApproved
+			s.Joins = joins(models.AutopayOff)
+		}), &sheet.TheirSubscription{Name: "Website care", Status: models.SubscriptionActive, Monthly: 95000,
+			StartsOn: "2026-06-01", Made: true}, []sheet.TheirInvoice{}, sheet.BilledFrom{Monthly: "2026-06-01"}},
 		{"approved", shown(func(s *quotes.Shown) {
 			s.Quote.Status = models.QuoteApproved
 			s.Invoices = []models.Invoice{
@@ -69,14 +75,15 @@ func TestNewTheirQuote(t *testing.T) {
 		}), nil, []sheet.TheirInvoice{
 			{Part: models.QuotePartDeposit, Number: number, Total: 228474, To: "office@harborpine.example", Others: 2},
 			{Part: models.QuotePartOneTime, Total: 100},
-		}},
+		}, sheet.BilledFrom{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := sheet.NewTheirQuote(tt.shown, "2026-12-08", "2026-12-01")
 			if !reflect.DeepEqual(got.Subscription, tt.sub) || !reflect.DeepEqual(got.Started, tt.started) ||
-				got.Version != 2 {
-				t.Errorf("got %+v and %+v, want %+v and %+v", got.Subscription, got.Started, tt.sub, tt.started)
+				got.Version != 2 || got.BilledFrom != tt.from {
+				t.Errorf("got %+v, %+v and %+v, want %+v, %+v and %+v", got.Subscription, got.Started, got.BilledFrom,
+					tt.sub, tt.started, tt.from)
 			}
 		})
 	}
