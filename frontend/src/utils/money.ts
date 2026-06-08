@@ -5,10 +5,17 @@
 // digits is how many minor units' places a currency has: 2 for the dollar, 0 for the yen.
 const digits = (format: Intl.NumberFormat): number => format.resolvedOptions().maximumFractionDigits ?? 2;
 
-// money is an amount in minor units, written in its currency for the reader's language: $1,234.50, €0.00, ¥500.
+// minusSign is an amount's parts written out, with the minus sign (U+2212) where the format put its sign for an amount
+// below zero: "−$221.00", as the drawings write an amount taken off, where most languages' formats put a hyphen. It is
+// for what people read; a typed amount (moneyTyped) is never below zero, and what is kept or exported is the number.
+const minusSign = (parts: Intl.NumberFormatPart[]): string =>
+  parts.map((p) => (p.type === "minusSign" ? "\u2212" : p.value)).join("");
+
+// money is an amount in minor units, written in its currency for the reader's language: $1,234.50, €0.00, ¥500, and
+// −$221.00 for one taken off.
 export function money(minor: number, currency: string, locale: string): string {
   const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  return format.format(minor / 10 ** digits(format));
+  return minusSign(format.formatToParts(minor / 10 ** digits(format)));
 }
 
 // moneyShort is an amount in minor units written short, as a chart's axis writes it: $950, $1.3k, $20k, $1.2M. A
@@ -16,9 +23,11 @@ export function money(minor: number, currency: string, locale: string): string {
 // The places come from the currency written in full, as written short it rounds to none.
 export function moneyShort(minor: number, currency: string, locale: string): string {
   const places = digits(new Intl.NumberFormat(locale, { style: "currency", currency }));
-  return new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact" })
-    .format(minor / 10 ** places)
-    .replace(/(\d)K/, "$1k");
+  return minusSign(
+    new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact" }).formatToParts(
+      minor / 10 ** places,
+    ),
+  ).replace(/(\d)K/, "$1k");
 }
 
 // currencySymbol is the sign an amount in the currency is written with for the reader's language, as a price field

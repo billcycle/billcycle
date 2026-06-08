@@ -428,7 +428,7 @@ describe("a subscription in the portal", () => {
     expect(next.get(".bc-figure-plain").text()).toBe("$318.00");
     expect(lines(next)).toEqual([
       ["Hosting, January to March", "$320.00"],
-      ["Loyalty discount", "-$20.00"],
+      ["Loyalty discount", "−$20.00"],
       ["Vermont sales tax 6%", "$18.00"],
     ]);
     const list = w.get('[data-test="invoices"]');

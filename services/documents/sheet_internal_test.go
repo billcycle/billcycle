@@ -261,8 +261,8 @@ func TestLineTable(t *testing.T) {
 	// tax column says every tax a taxable line pays, together.
 	for _, want := range [][]string{
 		{"Workstation, 16 GB", "Front desk and two operatories", "3", "$620.00", "6.5%", "$1,860.00"},
-		{"Loyalty discount", "10%", "—", "-$223.50"},
-		{"Credit for October", "—", "-$50.00"},
+		{"Loyalty discount", "10%", "—", "\u2212$223.50"},
+		{"Credit for October", "—", "\u2212$50.00"},
 	} {
 		i := slices.Index(got, want[0])
 		if i < 0 || !slices.Equal(got[i:i+len(want)], want) {
@@ -346,10 +346,10 @@ func TestTotals(t *testing.T) {
 		want         []string
 	}{
 		{"paid in part, and by credit", 100000, 30000,
-			[]string{"Total", "$2,337.30", "Paid", "-$700.00", "Credit applied", "-$300.00", "Balance due", "$1,337.30"}},
+			[]string{"Total", "$2,337.30", "Paid", "\u2212$700.00", "Credit applied", "\u2212$300.00", "Balance due", "$1,337.30"}},
 		{"by credit alone", 30000, 30000,
-			[]string{"Total", "$2,337.30", "Credit applied", "-$300.00", "Balance due", "$2,037.30"}},
-		{"by payments alone", 30000, 0, []string{"Total", "$2,337.30", "Paid", "-$300.00", "Balance due", "$2,037.30"}},
+			[]string{"Total", "$2,337.30", "Credit applied", "\u2212$300.00", "Balance due", "$2,037.30"}},
+		{"by payments alone", 30000, 0, []string{"Total", "$2,337.30", "Paid", "\u2212$300.00", "Balance due", "$2,037.30"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

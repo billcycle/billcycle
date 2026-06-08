@@ -13,6 +13,9 @@ describe("money as the pages write it", () => {
     ["euros, to an American reader", 0, "EUR", "en-US", "€0.00"],
     ["yen, which have no minor units", 500, "JPY", "en-US", "¥500"],
     ["dollars, to a French reader", 123450, "USD", "fr-FR", "1 234,50 $US"],
+    ["an amount taken off, with the minus sign", -22100, "USD", "en-US", "\u2212$221.00"],
+    ["yen taken off", -500, "JPY", "en-US", "\u2212¥500"],
+    ["euros taken off, to a French reader", -123450, "EUR", "fr-FR", "\u22121 234,50 €"],
   ])("writes %s", (_, minor, currency, locale, want) => {
     expect(plain(money(minor, currency, locale))).toBe(want);
   });
@@ -35,6 +38,7 @@ describe("money written short, on a chart's axis", () => {
     ["millions", 120000000, "USD", "en-US", "$1.2M"],
     ["yen, which have no minor units", 50000, "JPY", "en-US", "¥50k"],
     ["Canadian dollars, to an American reader", 1950000, "CAD", "en-US", "CA$20k"],
+    ["thousands taken off, with the minus sign", -200000, "USD", "en-US", "\u2212$2k"],
   ])("writes %s", (_, minor, currency, locale, want) => {
     expect(moneyShort(minor, currency, locale)).toBe(want);
   });

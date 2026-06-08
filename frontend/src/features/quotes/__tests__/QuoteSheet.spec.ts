@@ -112,7 +112,7 @@ describe("a quote as the customer reads it", () => {
       ["One-time"],
       ["Network setupCabling, switch and Wi-Fi", "1", "$2,400.00", "$2,400.00"],
       ["Desktop workstation", "2", "$620.00", "$1,240.00"],
-      ["Discount", "", "10%", "-$364.00"],
+      ["Discount", "", "10%", "−$364.00"],
       ["Every month"],
       ["Website care", "1", "$150.00/mo", "$150.00/mo"],
     ]);
@@ -215,7 +215,7 @@ describe("a quote as the customer reads it", () => {
         showRates: false,
       },
     });
-    expect(cells(bare)).toEqual([["Discount", "", "", "-$50.00"]]);
+    expect(cells(bare)).toEqual([["Discount", "", "", "−$50.00"]]);
     expect(bare.find(".bc-sheet-message").exists()).toBe(false);
     expect(bare.find(".bc-sheet-notes").exists()).toBe(false);
     expect(texts(bare, ".bc-sheet-from p")).toEqual(["Fjord Works"]);

@@ -658,7 +658,7 @@ describe("a draft", () => {
     expect(value("Terms", "select")).toBe("15");
     expect(value("Due")).toBe("2026-12-22");
     expect(descriptions()).toEqual(["Website care", "Desktop workstation", "Discount"]);
-    expect(amounts()).toEqual(["$500.00", "$620.00", "-$112.00"]);
+    expect(amounts()).toEqual(["$500.00", "$620.00", "−$112.00"]);
     expect(totals()).toEqual([
       ["Subtotal", "$1,008.00"],
       ["Maine sales tax 5.5%", "$30.69"],
@@ -897,7 +897,7 @@ describe("a draft", () => {
     expect(totals()).toEqual([
       ["Subtotal", "$1,008.00"],
       ["Maine sales tax 5.5%", "$30.69"],
-      ["Deposit, INV-2026-0042", "-$250.00"],
+      ["Deposit, INV-2026-0042", "−$250.00"],
       ["Total", "$788.69"],
     ]);
     await router.push(wrapper!.findAll(".bc-tabs a")[1]!.attributes("href")!);

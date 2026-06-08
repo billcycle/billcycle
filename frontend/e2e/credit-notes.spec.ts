@@ -148,7 +148,7 @@ test("a credit note applied to an invoice as it is issued pays part of it, and i
 
   // The invoice owes the rest, and lists what the credit note paid with its payments, which leads to it.
   await page.goto(at(`/admin/invoices/${invoice.number}`));
-  await expect(page.getByRole("article")).toContainText("Credit applied-$150.00");
+  await expect(page.getByRole("article")).toContainText("Credit applied−$150.00");
   await expect(page.locator(".card").first().locator(".bc-figure")).toHaveText("$250.00");
   const paid = page.getByRole("link", { name: `$150.00 · ${note}` });
   await expect(paid).toBeVisible();
@@ -205,7 +205,7 @@ test("a credit note kept as account credit comes off the customer's next invoice
   expect(invoice.amount_credit).toBe(3_000);
   expect(invoice.balance).toBe(7_000);
   await page.goto(at(`/admin/invoices/${invoice.number}`));
-  await expect(page.getByRole("article")).toContainText("Credit applied-$30.00");
+  await expect(page.getByRole("article")).toContainText("Credit applied−$30.00");
   await expect(page.getByText(`Account credit from ${note}`)).toBeVisible();
 
   // The credit is used up, so the tab says so, and the credit note says where it went.

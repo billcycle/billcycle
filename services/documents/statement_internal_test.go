@@ -161,7 +161,7 @@ func TestStatementLines(t *testing.T) {
 	for _, want := range [][]string{
 		{"Nov 1", "Opening balance", "$125.00"},
 		{"Dec 5", "Invoice INV-2026-0368", "$950.00", "$5,369.80"},
-		{"Opening balance, Nov 1", "$125.00", "Invoices and fees", "$6,194.80", "Payments", "-$950.00", "Balance due", "$5,369.80"},
+		{"Opening balance, Nov 1", "$125.00", "Invoices and fees", "$6,194.80", "Payments", "\u2212$950.00", "Balance due", "$5,369.80"},
 		{"Open invoices", "1 invoice", "Nothing overdue"},
 	} {
 		if !follows(got, want...) {
@@ -211,7 +211,7 @@ func TestStatementLateFees(t *testing.T) {
 		{"Balance due", "$2,925.00"},
 		{"2 invoices", "$1,475.00 overdue"},
 		{"Nov 28", "Late fee on INV-2026-0358", "1.5% a month, at least $25.00", "$25.00", "$2,925.00"},
-		{"Invoices and fees", "$2,925.00", "Payments", "-$1,450.00", "Balance due", "$2,925.00"},
+		{"Invoices and fees", "$2,925.00", "Payments", "\u2212$1,450.00", "Balance due", "$2,925.00"},
 		{"Overdue", "INV-2026-0358 was due November 14, 2026. A late", "fee of $25.00 was added on November 28, 2026;",
 			"another is added every 30 days while it stays unpaid,", "3 at most.", "Paying"},
 	} {
@@ -297,8 +297,8 @@ func TestStatementRefunds(t *testing.T) {
 	got := saidOn(statementPages(t, st, stamped))
 	for _, want := range [][]string{
 		{"Dec 4", "Payment, thank you", "Check 3134", "$950.00", "$5,244.80"},
-		{"Dec 5", "Refund of PAY-2026-0412", "-$200.00", "$5,444.80"},
-		{"Invoices and fees", "$6,194.80", "Payments", "-$750.00", "Balance due", "$5,444.80"},
+		{"Dec 5", "Refund of PAY-2026-0412", "\u2212$200.00", "$5,444.80"},
+		{"Invoices and fees", "$6,194.80", "Payments", "\u2212$750.00", "Balance due", "$5,444.80"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the statement does not say %q in\n%q", want, got)
@@ -318,8 +318,8 @@ func TestAStatementInCredit(t *testing.T) {
 	got := saidOn(statementPages(t, st, stamped))
 	for _, want := range [][]string{
 		{"Period", "Nov 1 to Dec 6", "Account credit", "$205.20"},
-		{"Dec 5", "Payment, thank you", "Bank transfer", "$6,400.00", "-$205.20"},
-		{"Invoices and fees", "$6,194.80", "Payments", "-$6,400.00", "Account credit", "$205.20"},
+		{"Dec 5", "Payment, thank you", "Bank transfer", "$6,400.00", "\u2212$205.20"},
+		{"Invoices and fees", "$6,194.80", "Payments", "\u2212$6,400.00", "Account credit", "$205.20"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the statement in credit does not say %q in\n%q", want, got)

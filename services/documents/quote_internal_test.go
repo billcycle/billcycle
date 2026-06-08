@@ -127,8 +127,8 @@ func TestQuoteOfOneKind(t *testing.T) {
 		}
 	}
 	for _, want := range [][]string{
-		{"Opening discount", "10%", "-$909.00"},
-		{"Loyalty", "-$50.00"},
+		{"Opening discount", "10%", "\u2212$909.00"},
+		{"Loyalty", "\u2212$50.00"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the quote does not say %q in\n%q", want, got)

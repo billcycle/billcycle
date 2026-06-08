@@ -26,7 +26,7 @@ func TestStatementCreditNotes(t *testing.T) {
 	got := saidOn(statementPages(t, st, stamped))
 	for _, want := range [][]string{
 		{"Dec 5", "Credit note CN-2026-0007", "Community website down Nov 12–14", "$150.00", "$6,044.80"},
-		{"Invoices and fees", "$6,194.80", "Payments", "-$150.00", "Balance due", "$6,044.80"},
+		{"Invoices and fees", "$6,194.80", "Payments", "\u2212$150.00", "Balance due", "$6,044.80"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the statement does not say %q in\n%q", want, got)
@@ -45,8 +45,8 @@ func TestStatementCreditNoteVoided(t *testing.T) {
 	}, StatementLine{Day: "2026-12-14", Number: "CN-2026-0007", Amount: 10000, Voided: true})
 	got := saidOn(statementPages(t, st, stamped))
 	for _, want := range [][]string{
-		{"Dec 14", "Credit note CN-2026-0007 voided", "-$100.00", "$6,144.80"},
-		{"Invoices and fees", "$6,194.80", "Payments", "-$50.00", "Balance due", "$6,144.80"},
+		{"Dec 14", "Credit note CN-2026-0007 voided", "\u2212$100.00", "$6,144.80"},
+		{"Invoices and fees", "$6,194.80", "Payments", "\u2212$50.00", "Balance due", "$6,144.80"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the statement does not say %q in\n%q", want, got)

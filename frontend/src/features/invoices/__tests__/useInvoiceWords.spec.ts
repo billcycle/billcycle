@@ -79,7 +79,7 @@ describe("an invoice's facts in words", () => {
   it("say amounts in the invoice's currency, and quantities to the places they need", () => {
     const w = words();
     expect(w.amount(115_625, "USD")).toBe("$1,156.25");
-    expect(w.amount(-11_200, "USD")).toBe("-$112.00");
+    expect(w.amount(-11_200, "USD")).toBe("−$112.00");
     expect(w.quantity(9250)).toBe("9.25");
     expect(w.quantity(1_250_000)).toBe("1,250");
   });

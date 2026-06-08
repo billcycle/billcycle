@@ -265,7 +265,7 @@ describe("A credit note", () => {
       "Applied in full to INV-2026-0068 on March 1, 2026, the next invoice after it was issued.",
     );
     expect(notice().get("b").text()).toBe("Applied in full");
-    expect(lines()).toEqual(["Credit | $221.00", "Applied to INV-2026-0068, Mar 1 | -$221.00", "Left to use | $0.00"]);
+    expect(lines()).toEqual(["Credit | $221.00", "Applied to INV-2026-0068, Mar 1 | −$221.00", "Left to use | $0.00"]);
     expect(wrapper!.get("[data-test=lines] a").attributes("href")).toBe("/invoices/INV-2026-0068");
     expect(side().get(".bc-label").text()).toBe("Used");
     expect(side().get(".bc-figure").text()).toBe("$221.00");
@@ -432,7 +432,7 @@ describe("A credit note", () => {
     expect(notice().get("b").text()).toBe("Refunded");
     expect(lines()).toEqual([
       "Credit | $210.00",
-      "Refunded to Mastercard ••8812, Nov 27 | -$210.00",
+      "Refunded to Mastercard ••8812, Nov 27 | −$210.00",
       "Left to use | $0.00",
     ]);
     expect(side().get(".bc-label").text()).toBe("Refunded");
@@ -480,8 +480,8 @@ describe("A credit note", () => {
     expect(said()).toBe("Refunded by hand on November 27, 2026. Nothing is left to use.");
     expect(lines()).toEqual([
       "Credit | $210.00",
-      "Refunded to Mastercard ••8812, Nov 27 | -$100.00",
-      "Refunded by hand, Nov 27 | -$110.00",
+      "Refunded to Mastercard ••8812, Nov 27 | −$100.00",
+      "Refunded by hand, Nov 27 | −$110.00",
       "Left to use | $0.00",
     ]);
     expect(history()).toEqual([
@@ -528,7 +528,7 @@ describe("A credit note", () => {
       "Void. Sam Ortiz voided it on December 8, 2026, taking back the $150.00 left of it. The number CN-2026-0007 " +
         "stays used.",
     );
-    expect(lines()).toEqual(["Credit | $150.00", "Voided, Dec 8 | -$150.00", "Left to use | $0.00"]);
+    expect(lines()).toEqual(["Credit | $150.00", "Voided, Dec 8 | −$150.00", "Left to use | $0.00"]);
     expect(side().get(".bc-label").text()).toBe("Taken back");
     expect(side().get(".bc-figure").text()).toBe("$150.00");
     expect(side().get("p").text()).toBe("of $150.00");

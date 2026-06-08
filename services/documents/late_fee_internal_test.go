@@ -98,7 +98,7 @@ func TestTheDepositTakenOffOnTheSheet(t *testing.T) {
 			got := said(laidOut(t, inv, stamped)[0])
 			i := slices.Index(got, "Subtotal")
 			want := []string{
-				"Subtotal", "$2,235.00", "Maine sales tax 5.5% on", "$1,860.00", "$102.30", tt.says, "-$500.00",
+				"Subtotal", "$2,235.00", "Maine sales tax 5.5% on", "$1,860.00", "$102.30", tt.says, "\u2212$500.00",
 				"Total", "$1,837.30", "Balance due", "$1,837.30",
 			}
 			if i < 0 || len(got) < i+len(want) || !slices.Equal(got[i:i+len(want)], want) {
