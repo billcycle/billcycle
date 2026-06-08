@@ -382,13 +382,13 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                 <a
                   v-if="single && !single.credit"
                   :href="receiptPDF(single.number)"
-                  class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
+                  class="btn btn-primary d-inline-flex align-items-center gap-2"
                 >
                   <i class="bi bi-download" aria-hidden="true"></i>{{ t("portalInvoice.downloadReceipt") }}
                 </a>
                 <a
                   :href="invoicePDF(inv.number)"
-                  class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
+                  class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                 >
                   <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("portalInvoice.pdf") }}
                 </a>
