@@ -207,7 +207,7 @@ describe("Settings › Late fees", () => {
         .findAll(".input-group-text")
         .map((u) => u.text()),
     ).toEqual(["days", "days", "days"]);
-    expect(source(w, "After the due date")).toBe("Default: 3, 7, and 14 days after");
+    expect(source(w, "After the due date")).toBe("Default: 3, 7 and 14 days after");
 
     const skip = row(w, "No reminders for");
     expect(skip.findAll("input[type=checkbox]").map((c) => (c.element as HTMLInputElement).checked)).toEqual([
@@ -541,13 +541,13 @@ describe("Settings › Late fees", () => {
     const w = await open({ [SAVE]: () => saved({ remind_after: "3,14" }) });
     await boxes(w)[1]!.setValue("");
     expect(days(w)).toEqual(["3", "", "14"]);
-    expect(source(w, "After the due date")).toBe("Not saved yet · was 3, 7, and 14 days after");
+    expect(source(w, "After the due date")).toBe("Not saved yet · was 3, 7 and 14 days after");
     expect(bar(w)).toBe("1 unsaved change");
 
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ remind_after: "3,14" });
     expect(days(w)).toEqual(["3", "14", ""]);
-    expect(source(w, "After the due date")).toBe("Changed by Sam Ortiz, Dec 9 · default 3, 7, and 14 days after Reset");
+    expect(source(w, "After the due date")).toBe("Changed by Sam Ortiz, Dec 9 · default 3, 7 and 14 days after Reset");
 
     // Discarding a change puts the saved days back in their boxes.
     await boxes(w)[2]!.setValue("30");
@@ -568,7 +568,7 @@ describe("Settings › Late fees", () => {
     expect(source(w, "Before the due date")).toBe("Changed by Alex Rivera, Nov 2 · default 3 days before Reset");
     expect(row(w, "Before the due date").get("select").attributes("disabled")).toBeDefined();
     expect(source(w, "After the due date")).toBe(
-      "Changed by Alex Rivera, Nov 2 · default 3, 7, and 14 days after Reset",
+      "Changed by Alex Rivera, Nov 2 · default 3, 7 and 14 days after Reset",
     );
     expect(days(w)).toEqual(["1", "", ""]);
 

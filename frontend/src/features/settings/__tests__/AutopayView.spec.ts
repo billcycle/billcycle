@@ -303,7 +303,7 @@ describe("Settings › Autopay & retries", () => {
     expect(help(w, "Try again after")).toBe("Days after the first try: 4 tries in all.");
     expect(days(w)).toEqual(["3", "7", "14"]);
     expect(boxes(w).map((b) => b.attributes("aria-label"))).toEqual(["Retry 1", "Retry 2", "Retry 3"]);
-    expect(source(w, "Try again after")).toBe("Default: 3, 7, and 14 days");
+    expect(source(w, "Try again after")).toBe("Default: 3, 7 and 14 days");
     // Worked out from today where the business is: a charge declined today, and each day it is tried again.
     expect(chips(w)).toEqual([
       "1 · Dec 13 text-danger-emphasis bi bi-x-lg",
@@ -454,7 +454,7 @@ describe("Settings › Autopay & retries", () => {
 
     await boxes(w)[3]!.setValue("21");
     expect(help(w, "Try again after")).toBe("Days after the first try: 5 tries in all.");
-    expect(source(w, "Try again after")).toBe("Not saved yet · was 3, 7, and 14 days");
+    expect(source(w, "Try again after")).toBe("Not saved yet · was 3, 7 and 14 days");
     expect(chips(w).map((c) => c.split(" text-")[0])).toEqual([
       "1 · Dec 13",
       "2 · Dec 16",
@@ -470,7 +470,7 @@ describe("Settings › Autopay & retries", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ retry_days: "3,7,14,21" });
     expect(days(w)).toEqual(["3", "7", "14", "21"]);
-    expect(source(w, "Try again after")).toBe("Changed by Sam Ortiz, Dec 13 · default 3, 7, and 14 days Reset");
+    expect(source(w, "Try again after")).toBe("Changed by Sam Ortiz, Dec 13 · default 3, 7 and 14 days Reset");
   });
 
   it("offers six tries again at the most, and drops an emptied box once saved", async () => {
@@ -504,7 +504,7 @@ describe("Settings › Autopay & retries", () => {
     expect(help(w, "Try again after")).toBe("Days after the first try: 1 try in all.");
     expect(chips(w)).toEqual(["1 · Dec 13 text-danger-emphasis bi bi-x-lg"]);
     expect(row(w, "As it plays out").get(".small").text()).toBe("It is not tried again.");
-    expect(source(w, "Try again after")).toBe("Changed by Alex Rivera, Nov 2 · default 3, 7, and 14 days Reset");
+    expect(source(w, "Try again after")).toBe("Changed by Alex Rivera, Nov 2 · default 3, 7 and 14 days Reset");
 
     await boxes(w)[0]!.setValue("1");
     expect(row(w, "As it plays out").get(".small").text()).toBe("Next try December 14, 2026, the last.");

@@ -205,7 +205,7 @@ describe("the form for a new customer", () => {
     expect(card.findAll("input[role=switch]")).toHaveLength(1);
     expect(field("Send payment reminders").element.checked).toBe(true);
     expect(remindersHelp().text()).toBe(
-      "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them.",
+      "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them.",
     );
     expect(remindersHelp().get("a").attributes("href")).toBe("/settings/late-fees");
     await field("Company name").setValue("Harbor & Pine Dental");
@@ -320,7 +320,7 @@ describe("the form for a new customer", () => {
   it("names Settings › Late fees without a link for a role that cannot open it", async () => {
     await open("/customers/new", staff);
     expect(remindersHelp().text()).toBe(
-      "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them.",
+      "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them.",
     );
     expect(remindersHelp().find("a").exists()).toBe(false);
   });

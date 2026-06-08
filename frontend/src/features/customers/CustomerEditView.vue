@@ -8,6 +8,7 @@ import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
+import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -56,7 +57,7 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
 // one now. The drawing's line to the People tab joins with the people a customer can add. The processing fee, autopay
 // and custom fields join the form as each is built, and so does the balance in the side card.
-const { t, te, locale } = useI18n();
+const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -399,10 +400,12 @@ const taxHelp = computed(() => {
   return p.rates.length > 0 ? "customers.taxRatesOf" : "customers.taxWorkedOut";
 });
 // When reminders go, as Settings › Late fees sets them, for the help under the switch: the words, the days after the
-// due date as a list ("3, 7, and 14"), and the number that picks the plural, which is the day itself for one alone.
+// due date as a list ("3, 7 and 14", as drawn), and the number that picks the plural, which is the day itself for one
+// alone.
+const dayList = useDayList();
 const remindersHelp = computed(() => {
   const r = o.value?.reminders ?? { before: false, after: [] };
-  const after = new Intl.ListFormat(locale.value, { type: "conjunction" }).format(r.after.map(String));
+  const after = dayList(r.after.map(String));
   const n = r.after.length === 1 ? r.after[0]! : 2;
   if (r.before && r.after.length > 0) {
     return { key: "customers.remindersBoth", after, n };

@@ -1715,6 +1715,12 @@ export const en = {
   charts: {
     bar: "{at}: {name} {amount}",
   },
+  // Days in a list, as the drawing writes them: "3, 7 and 14", with no comma before the last, where the language's own
+  // list puts one. Every day but the last goes between the commas, then the last.
+  dayList: {
+    many: "{list} and {last}",
+    between: ", ",
+  },
   // Setting BillCycle up on its first start: the first Admin, the business, payments and sending mail, then what was
   // set.
   setup: {
@@ -2509,7 +2515,7 @@ export const en = {
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
     // The form's Reminders card, and when they go as Settings › Late fees sets them, by the days after the due date:
-    // "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them."
+    // "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them."
     remindersCard: "Reminders",
     remindersSub: "They follow the settings, and can be turned off for this customer alone.",
     sendReminders: "Send payment reminders",
@@ -3169,7 +3175,7 @@ export const en = {
       today: "{n} reminded today already",
       notOpen: "{n} no longer open",
     },
-    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days
+    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days
     // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are
     // overdue across 7 invoices."
     overdueNotice: {
@@ -3608,7 +3614,7 @@ export const en = {
       voided: "{number} is void.",
     },
     // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
-    // was added on Nov 28. Reminders went out 3, 7, and 14 days after the due date." Several: "2 late fees, $50.00 in
+    // was added on Nov 28. Reminders went out 3, 7 and 14 days after the due date." Several: "2 late fees, $50.00 in
     // all, were added, the latest on Dec 28." Remove the fee removes the latest, once its window has asked.
     lateFee: {
       late: "{n} days overdue. | 1 day overdue. | {n} days overdue.",
@@ -5773,7 +5779,7 @@ export const en = {
     retryLabel: "Retry {n}",
     days: "days",
     addTry: "Add a try",
-    // The days to try again as a list: "3, 7, and 14 days".
+    // The days to try again as a list: "3, 7 and 14 days".
     retriesSaid: "{list} day | {list} days",
     noRetries: "tried once",
     playsOut: "As it plays out",
@@ -5832,7 +5838,7 @@ export const en = {
     afterHelp: "Then they stop, and the invoice waits for a person.",
     afterLabel: "Reminder after the due date {n}",
     days: "days",
-    // The days after the due date as a list: "3, 7, and 14 days after".
+    // The days after the due date as a list: "3, 7 and 14 days after".
     daysAfter: "{list} day after | {list} days after",
     noneAfter: "none after",
     // No reminders for: the invoices the daily reminders leave alone, each kind a checkbox.

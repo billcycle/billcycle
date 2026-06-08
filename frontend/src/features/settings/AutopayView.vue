@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
@@ -195,7 +196,8 @@ async function addTry(): Promise<void> {
   await nextTick();
   boxList.value?.querySelectorAll("input")[boxes.value.length - 1]?.focus();
 }
-const list = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+// The days are listed as drawn, "3, 7 and 14".
+const list = useDayList();
 function retriesSaid(v: Value | null | undefined): string {
   const items = itemsOf(v);
   if (items.length === 0) {

@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
+import { useDayList } from "@/composables/useDayList";
 import type { Setting, Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -167,10 +168,11 @@ const after = boxOf("fee_after", wholeTyped, wholeRead);
 const every = boxOf("fee_every", wholeTyped, wholeRead);
 const most = boxOf("fee_most", wholeTyped, wholeRead);
 
-// The settings in words, as the source lines say them: "3 days before", "3, 7, and 14 days after", "both kinds of
+// The settings in words, as the source lines say them: "3 days before", "3, 7 and 14 days after", "both kinds of
 // invoice", "1.5%, at least $25.00", "after 14 days, every 30, 3 times at most". Said of only some of a row's settings,
-// the ones changed, they are those parts alone.
+// the ones changed, they are those parts alone. The days are listed as drawn, with no comma before the last.
 const list = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+const dayList = useDayList();
 function beforeSaid(v: Get): string {
   const n = Number(v("remind_before_days"));
   return v("remind_before") === true ? t("lateFees.daysBefore", { n }, n) : t("lateFees.noneBefore");
@@ -181,7 +183,7 @@ function afterSaid(v: Get): string {
     return t("lateFees.noneAfter");
   }
   // One reminder a day after is "1 day after"; any other list is days.
-  return t("lateFees.daysAfter", { list: list(items) }, items.length === 1 ? Number(items[0]) : 2);
+  return t("lateFees.daysAfter", { list: dayList(items) }, items.length === 1 ? Number(items[0]) : 2);
 }
 function skipSaid(v: Get): string {
   const autopay = v("skip_autopay") === true;
