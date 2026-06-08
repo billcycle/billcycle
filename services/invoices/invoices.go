@@ -128,11 +128,21 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		inv.CreatedBy, inv.CreatedAt, inv.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
 		inv.Number, inv.QuoteID, inv.QuotePart, inv.Deposit = before.Number, before.QuoteID, before.QuotePart,
 			before.Deposit
+		// A run's draft stays its subscription's, as the editor knows nothing
+		// of runs: its subscription's pages count it, cancelling the
+		// subscription reaches it, and sent it goes on autopay as the
+		// subscription charges itself.
+		inv.SubscriptionID, inv.RunOn = before.SubscriptionID, before.RunOn
 		// The deposit taken off was billed to the quote's customer, so the
 		// rest stays theirs, and bills no less than it takes off.
 		if inv.Deposit > 0 && inv.CustomerID != before.CustomerID {
 			return invalid("customer", "This invoice takes off a deposit billed to its customer, so it stays "+
 				"theirs.")
+		}
+		// A run bills its subscription's customer, whose autopay it may
+		// charge, so its draft is never moved to another.
+		if inv.SubscriptionID != nil && inv.CustomerID != before.CustomerID {
+			return invalid("customer", "This invoice bills its customer's subscription, so it stays theirs.")
 		}
 		if in.Reminders == nil {
 			inv.RemindersOff = before.RemindersOff
