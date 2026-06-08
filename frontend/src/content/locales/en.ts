@@ -2355,6 +2355,10 @@ export const en = {
         unscheduled: "{who} cancelled sending an invoice for {total}",
         not_sent: "{who} could not send an invoice for {total} as scheduled",
         reminded: "{who} sent a reminder for {number}",
+        // A late fee BillCycle added to an overdue invoice by its rule, and one staff removed: "BillCycle added a late
+        // fee to INV-2026-0388".
+        late_fee_added: "{who} added a late fee to {number}",
+        late_fee_removed: "{who} removed a late fee from {number}",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
@@ -2434,6 +2438,42 @@ export const en = {
         // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 of payment PAY-2026-0415
         // as account credit".
         kept_as_credit: "{who} kept {amount} of payment {number} as account credit",
+        // Autopay's tries at an invoice, by its number: one the bank declined, by BillCycle or by staff who tried it
+        // now; the last declined, after which autopay stops trying, and autopay paused with it; and staff asking the
+        // customer for another card.
+        autopay_declined: "{who} charged {number} by autopay, and the bank declined it",
+        autopay_gave_up: "{who} stopped trying {number} by autopay after the last try was declined",
+        autopay_paused_declined: "{who} paused autopay after the last try at {number} was declined",
+        autopay_asked: "{who} asked the customer for another card for {number}",
+      },
+      // A subscription of theirs, named as the entry recorded it: "Sam Ortiz made the subscription Managed IT". A day
+      // is the one the action names: the day a pause lasts until, the run skipped, the last day it runs on, or the run
+      // a quote's start was moved to.
+      subscriptions: {
+        made: "{who} made the subscription {subscription}",
+        changed: "{who} changed the subscription {subscription}",
+        ended: "{who} ended the subscription {subscription}",
+        ran_now: "{who} ran the subscription {subscription} now",
+        started_now: "{who} started the subscription {subscription} now",
+        paused: "{who} paused the subscription {subscription} until {day}",
+        // Paused after autopay's last try at one of its invoices was declined.
+        pausedByAutopay: "{who} paused the subscription {subscription} after autopay's last try at {number}",
+        resumed: "{who} resumed the subscription {subscription}",
+        skipped: "{who} skipped the {day} run of {subscription}",
+        end_set: "{who} set the subscription {subscription} to end on {day}",
+        start_moved: "{who} moved the start of quote {number} on {subscription} to {day}",
+        cancelled: "{who} cancelled the subscription {subscription}, which runs to {day}",
+        kept: "{who} kept the subscription {subscription} going",
+        change_asked: "{who} asked for a change to the subscription {subscription}",
+      },
+      // A credit note of theirs, by its number: "Sam Ortiz issued credit note CN-2026-0007"; an invoice voided gives a
+      // credit note back its share, said with the invoice's number.
+      credit_notes: {
+        issued: "{who} issued credit note {number}",
+        sent: "{who} emailed credit note {number} again",
+        refunded: "{who} refunded credit note {number}",
+        voided: "{who} voided credit note {number}",
+        given_back: "{who} gave credit note {number} back its share of voided invoice {invoice}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",

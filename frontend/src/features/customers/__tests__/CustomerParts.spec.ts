@@ -1006,6 +1006,144 @@ describe("what happened with a customer", () => {
     expect(li.classes()).toEqual(["ok"]);
   });
 
+  // A day of another year than this one says its year, as everywhere.
+  it("says each thing done with a subscription of theirs by its name, and the day it names, as Activity colours it", () => {
+    const sub = { name: "Managed IT", amount: 95000, currency: "USD", every_count: 1, every_unit: "month" };
+    const portal = { actor_kind: "customer" as const, actor_name: "Dana Whitlock" };
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(15, "subscriptions.made", { details: { ...sub, quote: "QUO-2027-0004" } }),
+          entry(14, "subscriptions.changed", { details: { ...sub, amount_before: 90000 } }),
+          entry(13, "subscriptions.ran_now", { details: { ...sub, run_on: "2027-01-01" } }),
+          entry(12, "subscriptions.started_now", { details: sub }),
+          entry(11, "subscriptions.paused", { details: { ...sub, until: "2027-02-15" } }),
+          entry(10, "subscriptions.paused", { ...system, details: { ...sub, autopay: "INV-2027-0012" } }),
+          entry(9, "subscriptions.resumed", { details: { ...sub, next_run_on: "2027-03-01" } }),
+          entry(8, "subscriptions.skipped", { details: { ...sub, skipped: "2027-01-01" } }),
+          entry(7, "subscriptions.end_set", { details: { ...sub, ends_on: "2027-06-30" } }),
+          entry(6, "subscriptions.start_moved", {
+            details: { ...sub, number: "QUO-2027-0004", starts_on: "2027-03-01", from: "2027-02-01" },
+          }),
+          entry(5, "subscriptions.cancelled", { ...portal, details: { ...sub, ends_on: "2027-12-31" } }),
+          entry(4, "subscriptions.kept", { details: { ...sub, how: "By phone" } }),
+          entry(3, "subscriptions.change_asked", { ...portal, details: { ...sub, what: "fewer" } }),
+          entry(2, "subscriptions.ended", { ...system, details: sub }),
+          entry(1, "subscriptions.mystery", { details: sub }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz made the subscription Managed IT",
+      "Sam Ortiz changed the subscription Managed IT",
+      "Sam Ortiz ran the subscription Managed IT now",
+      "Sam Ortiz started the subscription Managed IT now",
+      "Sam Ortiz paused the subscription Managed IT until Feb 15, 2027",
+      "BillCycle paused the subscription Managed IT after autopay's last try at INV-2027-0012",
+      "Sam Ortiz resumed the subscription Managed IT",
+      "Sam Ortiz skipped the Jan 1, 2027 run of Managed IT",
+      "Sam Ortiz set the subscription Managed IT to end on Jun 30, 2027",
+      "Sam Ortiz moved the start of quote QUO-2027-0004 on Managed IT to Mar 1, 2027",
+      "Dana Whitlock cancelled the subscription Managed IT, which runs to Dec 31, 2027",
+      "Sam Ortiz kept the subscription Managed IT going",
+      "Dana Whitlock asked for a change to the subscription Managed IT",
+      "BillCycle ended the subscription Managed IT",
+      "Sam Ortiz: subscriptions.mystery",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual([
+      "ok",
+      "",
+      "ok",
+      "ok",
+      "warn",
+      "warn",
+      "ok",
+      "warn",
+      "warn",
+      "",
+      "warn",
+      "ok",
+      "accent",
+      "warn",
+      "",
+    ]);
+    expect(items[10]!.find("b").exists()).toBe(false);
+  });
+
+  it("says each thing done with a credit note of theirs by its number, as Activity colours it", () => {
+    const note = { number: "CN-2026-0007", amount: 22100, currency: "USD" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "credit_notes.issued", { details: note }),
+          entry(4, "credit_notes.sent", { details: note }),
+          entry(3, "credit_notes.refunded", { details: note }),
+          entry(2, "credit_notes.given_back", {
+            actor_kind: "system",
+            actor_name: "BillCycle",
+            details: { ...note, invoice: "INV-2026-0068" },
+          }),
+          entry(1, "credit_notes.voided", { details: note }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz issued credit note CN-2026-0007",
+      "Sam Ortiz emailed credit note CN-2026-0007 again",
+      "Sam Ortiz refunded credit note CN-2026-0007",
+      "BillCycle gave credit note CN-2026-0007 back its share of voided invoice INV-2026-0068",
+      "Sam Ortiz voided credit note CN-2026-0007",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "accent", "warn", "warn", "danger"]);
+    expect(items[3]!.findAll(".text-nowrap").map((n) => n.text())).toEqual(["CN-2026-0007", "INV-2026-0068"]);
+  });
+
+  it("says a late fee added and removed, and autopay's tries at an invoice, by the invoice's number", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const tried = {
+      number: "INV-2026-0388",
+      amount: 97850,
+      currency: "USD",
+      method: "card",
+      card: "visa",
+      last4: "4242",
+    };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(6, "invoices.late_fee_added", { ...system, details: { number: "INV-2026-0388", amount: 2500 } }),
+          entry(5, "invoices.late_fee_removed", { details: { number: "INV-2026-0388", amount: 2500 } }),
+          entry(4, "payments.autopay_declined", { ...system, details: tried }),
+          entry(3, "payments.autopay_gave_up", { ...system, details: tried }),
+          entry(2, "payments.autopay_paused", {
+            ...system,
+            details: { method: "card", card: "visa", last4: "4242", declined: true, invoice: "INV-2026-0388" },
+          }),
+          entry(1, "payments.autopay_asked", { details: { ...tried, to: "dana@harborpine.example" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle added a late fee to INV-2026-0388",
+      "Sam Ortiz removed a late fee from INV-2026-0388",
+      "BillCycle charged INV-2026-0388 by autopay, and the bank declined it",
+      "BillCycle stopped trying INV-2026-0388 by autopay after the last try was declined",
+      "BillCycle paused autopay after the last try at INV-2026-0388 was declined",
+      "Sam Ortiz asked the customer for another card for INV-2026-0388",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },
