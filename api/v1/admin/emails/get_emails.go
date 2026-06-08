@@ -30,27 +30,33 @@ import (
 // subject, the address, the name it went to or the customer's; since is the
 // earliest an email was queued, such as 2026-11-07T05:00:00Z, which the page
 // works out in the business's time zone. With the page come each tab's count
-// and whether the outbox is held.
+// and whether the outbox is held; sent_since, a time as since is, is the
+// earliest an email Sent counts was queued, as its When filter chooses,
+// which the page gives on every tab so that Sent's count is the same
+// wherever it is read.
 func (h *Handler) getEmails(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	opts := mail.ListOptions{
 		Status: c.Query("status"), Templates: c.QueryArray("template"), Query: c.Query("q"), Limit: limit, Offset: offset,
 	}
-	if raw := c.Query("since"); raw != "" {
-		since, err := time.Parse(time.RFC3339, raw)
-		if err != nil {
-			response.Fail(c, apierr.BadRequest("since must be a time such as 2026-12-07T05:00:00Z, got %q", raw).Wrap(err))
-			return
-		}
-		opts.Since = since
+	since, err := timeParam(c, "since")
+	if err != nil {
+		response.Fail(c, err)
+		return
 	}
+	sentSince, err := timeParam(c, "sent_since")
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	opts.Since = since
 	ctx := c.Request.Context()
 	list, total, err := h.mail.List(ctx, opts)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	counts, err := h.mail.Counts(ctx)
+	counts, err := h.mail.Counts(ctx, sentSince)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -64,4 +70,18 @@ func (h *Handler) getEmails(c *gin.Context) {
 		Counts: countsResponse{All: counts.All, Queued: counts.Queued, Failed: counts.Failed},
 		Held:   h.mail.Held(),
 	})
+}
+
+// timeParam is the time the query parameter name gives, such as
+// 2026-12-07T05:00:00Z; zero when it is left out.
+func timeParam(c *gin.Context, name string) (time.Time, error) {
+	raw := c.Query(name)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, apierr.BadRequest("%s must be a time such as 2026-12-07T05:00:00Z, got %q", name, raw).Wrap(err)
+	}
+	return t, nil
 }

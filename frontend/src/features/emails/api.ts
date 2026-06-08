@@ -42,7 +42,8 @@ export interface Email {
   resendable: boolean;
 }
 
-// Counts are how many emails each of Emails' tabs holds, whatever the filters.
+// Counts are how many emails each of Emails' tabs holds, whatever the filters but Sent's period: all counts the emails
+// queued since sent_since, or every one without it.
 export interface Counts {
   all: number;
   queued: number;
@@ -94,12 +95,13 @@ export interface EmailRecord extends Email {
 
 // Filter is which emails to list: a status (left out for every one), the kinds (templates; none for every kind), words
 // found in the subject, the address or the name, and the earliest an email was queued (an ISO time). limit and offset
-// are the page.
+// are the page. sent_since is the earliest an email Sent's count counts was queued (an ISO time), whichever tab is read.
 export interface Filter {
   status?: EmailStatus;
   templates?: string[];
   q?: string;
   since?: string;
+  sent_since?: string;
   limit?: number;
   offset?: number;
 }

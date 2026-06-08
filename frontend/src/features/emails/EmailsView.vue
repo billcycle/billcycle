@@ -121,14 +121,18 @@ function since(w: When, now = new Date()): string | undefined {
   }
 }
 
+// Sent's count is of the period When chooses, on every tab, as the list under it is: the period is sent for the count
+// whichever tab is read, and bounds the list on Sent alone.
 const offset = ref(0);
 function filter(): Filter {
   const sent = status.value === undefined;
+  const period = since(when.value);
   return {
     status: status.value,
     q: sent ? searched.value : undefined,
     templates: sent ? KINDS[kind.value] : undefined,
-    since: sent ? since(when.value) : undefined,
+    since: sent ? period : undefined,
+    sent_since: period,
     limit: LIMIT,
     offset: offset.value,
   };

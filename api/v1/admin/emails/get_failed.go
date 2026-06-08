@@ -14,6 +14,8 @@
 package emails
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -23,7 +25,7 @@ import (
 // admin's rail counts beside Emails. It is asked of every page, so it is a
 // count alone rather than a page of the list.
 func (h *Handler) getFailed(c *gin.Context) {
-	counts, err := h.mail.Counts(c.Request.Context())
+	counts, err := h.mail.Counts(c.Request.Context(), time.Time{})
 	if err != nil {
 		response.Fail(c, err)
 		return

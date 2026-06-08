@@ -325,12 +325,28 @@ func TestEmailsAreListed(t *testing.T) {
 		t.Fatalf("a status there is none of: %v", err)
 	}
 
-	c, err := s.Counts(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c != (Counts{All: 4, Queued: 2, Failed: 1}) {
-		t.Fatalf("counts %+v", c)
+	// Sent counts the emails of the period its When filter lists, or every
+	// one; the Outbox and the failures are counted whenever they were
+	// queued.
+	day := 24 * time.Hour
+	for _, tt := range []struct {
+		name  string
+		since time.Time
+		want  Counts
+	}{
+		{"any time", time.Time{}, Counts{All: 4, Queued: 2, Failed: 1}},
+		{"the last 30 days", start.Add(-30 * day), Counts{All: 3, Queued: 2, Failed: 1}},
+		{"the last day", start.Add(-day), Counts{All: 1, Queued: 2, Failed: 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := s.Counts(t.Context(), tt.since)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c != tt.want {
+				t.Fatalf("counts %+v, want %+v", c, tt.want)
+			}
+		})
 	}
 }
 
@@ -500,7 +516,10 @@ func TestTheEmailsCannotBeRead(t *testing.T) {
 		_, _, err := s.List(ctx, ListOptions{Limit: 50})
 		return err
 	}
-	counts := func(ctx context.Context, s *Service, _ uint64) error { _, err := s.Counts(ctx); return err }
+	counts := func(ctx context.Context, s *Service, _ uint64) error {
+		_, err := s.Counts(ctx, time.Time{})
+		return err
+	}
 	get := func(ctx context.Context, s *Service, id uint64) error { _, err := s.Get(ctx, id); return err }
 	message := func(ctx context.Context, s *Service, id uint64) error { _, err := s.Message(ctx, id); return err }
 	tests := []struct {

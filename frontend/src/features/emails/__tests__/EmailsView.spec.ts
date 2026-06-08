@@ -274,7 +274,8 @@ describe("Emails", () => {
   it("lists every email with where it stands, and counts each tab", async () => {
     serve(everything);
     const w = await open();
-    expect(lists()).toEqual([{ since: ago(30), limit: "50", offset: "0" }]);
+    // Sent's count is of the period its list shows.
+    expect(lists()).toEqual([{ since: ago(30), sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Emails");
     expect(settingsLinks(w)).toEqual(["Sending mail"]);
     expect(tabs(w)).toEqual([
@@ -333,7 +334,8 @@ describe("Emails", () => {
   it("shows what waits in the outbox", async () => {
     serve(page([waiting]));
     const w = await open("/emails?status=queued");
-    expect(lists()).toEqual([{ status: "queued", limit: "50", offset: "0" }]);
+    // Sent's count is of its period on every tab, though Sent's filters do not bound the Outbox.
+    expect(lists()).toEqual([{ status: "queued", sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(tabs(w).map((tab) => tab.current)).toEqual([false, true, false]);
     expect(w.find(".bc-filters").exists()).toBe(false);
     expect(w.get(".card-header h2").text()).toBe("Waiting to send");
@@ -520,7 +522,7 @@ describe("Emails", () => {
     const refused = email(5, { status: "failed", last_error: "550 5.1.1 No such user", sent_at: null });
     serve(page([given, refused], { counts: { all: 3, queued: 0, failed: 2 } }));
     const w = await open("/emails?status=failed");
-    expect(lists()).toEqual([{ status: "failed", limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ status: "failed", sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(w.get(".alert-danger").text()).toBe(
       "2 emails could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
     );
@@ -565,8 +567,8 @@ describe("Emails", () => {
     // The clock has moved on while the words were typed.
     const typed = new Date();
     expect(lists()).toEqual([
-      { since: ago(30), limit: "50", offset: "0" },
-      { q: "lee", since: ago(30, typed), limit: "50", offset: "0" },
+      { since: ago(30), sent_since: ago(30), limit: "50", offset: "0" },
+      { q: "lee", since: ago(30, typed), sent_since: ago(30, typed), limit: "50", offset: "0" },
     ]);
 
     await w.get('select[aria-label="Kind"]').setValue("password_reset");
@@ -575,6 +577,7 @@ describe("Emails", () => {
       q: "lee",
       template: "password_reset",
       since: ago(30, typed),
+      sent_since: ago(30, typed),
       limit: "50",
       offset: "0",
     });
@@ -584,12 +587,14 @@ describe("Emails", () => {
       q: "lee",
       template: "password_reset",
       since: ago(7, typed),
+      sent_since: ago(7, typed),
       limit: "50",
       offset: "0",
     });
     await w.get('select[aria-label="When"]').setValue("thisYear");
     await flushPromises();
     expect(lists().at(-1)!.since).toBe(new Date(2026, 0, 1).toISOString());
+    expect(lists().at(-1)!.sent_since).toBe(new Date(2026, 0, 1).toISOString());
     await w.get('select[aria-label="When"]').setValue("anyTime");
     await flushPromises();
     expect(lists().at(-1)).toEqual({ q: "lee", template: "password_reset", limit: "50", offset: "0" });

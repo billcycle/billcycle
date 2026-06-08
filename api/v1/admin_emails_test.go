@@ -110,31 +110,39 @@ func TestReadingEmails(t *testing.T) {
 		t.Fatalf("what an email carries was sent: %s", rec.Body)
 	}
 
+	day := now.Add(-24 * time.Hour).Format(time.RFC3339)
 	for _, tt := range []struct {
 		query string
 		want  string
 		total int64
+		sent  int64
 	}{
-		{"status=failed", "lee@ironbridge.example", 1},
-		{"status=queued", "ana@harborpine.example", 1},
-		{"template=test", "sam@fjord.example", 1},
-		{"template=test&template=password_reset", "ana@harborpine.example,lee@ironbridge.example,sam@fjord.example", 3},
-		{"q=HARBOR", "ana@harborpine.example", 1},
-		{"q=reset&limit=1&offset=1", "lee@ironbridge.example", 2},
-		{"since=" + now.Add(-2*time.Hour).Format(time.RFC3339), "ana@harborpine.example,lee@ironbridge.example", 2},
+		{"status=failed", "lee@ironbridge.example", 1, 3},
+		{"status=queued", "ana@harborpine.example", 1, 3},
+		{"template=test", "sam@fjord.example", 1, 3},
+		{"template=test&template=password_reset", "ana@harborpine.example,lee@ironbridge.example,sam@fjord.example", 3, 3},
+		{"q=HARBOR", "ana@harborpine.example", 1, 3},
+		{"q=reset&limit=1&offset=1", "lee@ironbridge.example", 2, 3},
+		{"since=" + now.Add(-2*time.Hour).Format(time.RFC3339), "ana@harborpine.example,lee@ironbridge.example", 2, 3},
+		// Sent counts the period its When filter lists, on every tab.
+		{"sent_since=" + day, "ana@harborpine.example,lee@ironbridge.example,sam@fjord.example", 3, 2},
+		{"status=failed&sent_since=" + day, "lee@ironbridge.example", 1, 2},
 	} {
 		t.Run(tt.query, func(t *testing.T) {
 			rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails?" + tt.query, cookie: sam})
 			expect(t, rec, http.StatusOK, "")
 			got := decode[emailsBody](t, rec)
-			// The counts are the tabs', whatever the filter.
-			if got.addresses() != tt.want || got.Total != tt.total || got.Counts.All != 3 {
+			// The counts are the tabs', whatever the list's filter.
+			if got.addresses() != tt.want || got.Total != tt.total || got.Counts.All != tt.sent ||
+				got.Counts.Queued != 1 || got.Counts.Failed != 1 {
 				t.Fatalf("listed: %s", rec.Body)
 			}
 		})
 	}
-	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails?since=yesterday", cookie: sam}),
-		http.StatusBadRequest, "bad_request")
+	for _, query := range []string{"since=yesterday", "sent_since=yesterday"} {
+		expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails?" + query, cookie: sam}),
+			http.StatusBadRequest, "bad_request")
+	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails?status=bounced", cookie: sam}),
 		http.StatusUnprocessableEntity, "validation_failed")
 
