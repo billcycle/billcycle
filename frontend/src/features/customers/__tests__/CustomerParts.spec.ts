@@ -1144,6 +1144,18 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
   });
 
+  it("names each switch a change turned, late fees among them", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [entry(1, "customers.changed", { details: { fields: ["reminders", "late_fees", "quotes"] } })],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "Sam Ortiz changed the reminders, late fees, and quote emails",
+    );
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

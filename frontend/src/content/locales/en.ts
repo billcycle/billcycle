@@ -2493,6 +2493,7 @@ export const en = {
       tax_exempt: "sales tax",
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
+      late_fees: "late fees",
       quotes: "quote emails",
     },
     // The form.
