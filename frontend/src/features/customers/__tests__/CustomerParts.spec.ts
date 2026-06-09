@@ -1144,15 +1144,17 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
   });
 
-  it("names each switch a change turned, late fees among them", () => {
+  it("names each switch a change turned, late fees and receipts among them", () => {
     const wrapper = mount(CustomerActivity, {
       props: {
-        entries: [entry(1, "customers.changed", { details: { fields: ["reminders", "late_fees", "quotes"] } })],
+        entries: [
+          entry(1, "customers.changed", { details: { fields: ["reminders", "late_fees", "quotes", "receipts"] } }),
+        ],
       },
     });
     const li = wrapper.get("li");
     expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
-      "Sam Ortiz changed the reminders, late fees, and quote emails",
+      "Sam Ortiz changed the reminders, late fees, quote emails, and receipt emails",
     );
   });
 

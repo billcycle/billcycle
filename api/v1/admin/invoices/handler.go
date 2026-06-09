@@ -427,9 +427,9 @@ type sentResponse struct {
 	Clearing     int64  `json:"clearing"`
 	PaidOn       string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
-	// much of it went here; ReceiptTo is every address the customer's
-	// invoices go to now, where a payment's receipt is emailed; and
-	// HandMethods are the ways recording a payment towards it offers.
+	// much of it went here; ReceiptTo is every address a payment's receipt
+	// is emailed to now (models.Customer.ReceiptsTo); and HandMethods are
+	// the ways recording a payment towards it offers.
 	Payments    []paidByResponse  `json:"payments"`
 	ReceiptTo   []string          `json:"receipt_to"`
 	HandMethods []string          `json:"hand_methods"`
@@ -510,7 +510,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
 		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
-		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
+		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.ReceiptsTo(), HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
 		Deposit: sheet.NewDeposit(inv, s.Deposit),
 	}

@@ -14,6 +14,7 @@
 package customers_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -307,27 +308,46 @@ func TestChooseReminders(t *testing.T) {
 }
 
 // The contact's Quotes switch leaves their own address out of where new
-// quotes go, or puts it back, recorded as theirs.
-func TestChooseQuotes(t *testing.T) {
-	w := newWorld(t, oneCurrency())
-	c := w.dana(t)
-	who := audit.Contact(*c)
+// quotes go, or puts it back, recorded as theirs; their Receipts switch does
+// so for receipts, each leaving the other's as it was.
+func TestChooseQuotesAndReceipts(t *testing.T) {
+	tests := []struct {
+		field  string
+		choose func(*customers.Service, context.Context, audit.Actor, string, bool) (*models.Customer, error)
+		off    func(*models.Customer) bool
+		to     func(*models.Customer) []string
+		other  func(*models.Customer) bool
+	}{
+		{"quotes", (*customers.Service).ChooseQuotes, func(c *models.Customer) bool { return c.QuotesOff },
+			(*models.Customer).QuotesTo, func(c *models.Customer) bool { return c.ReceiptsOff }},
+		{"receipts", (*customers.Service).ChooseReceipts, func(c *models.Customer) bool { return c.ReceiptsOff },
+			(*models.Customer).ReceiptsTo, func(c *models.Customer) bool { return c.QuotesOff }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			w := newWorld(t, oneCurrency())
+			c := w.dana(t)
+			who := audit.Contact(*c)
 
-	got, err := w.svc.ChooseQuotes(t.Context(), who, c.Slug, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.QuotesOff || !w.stored(t, c.ID).QuotesOff || slices.Contains(got.QuotesTo(), c.Email) {
-		t.Fatalf("quotes still go to %v", got.QuotesTo())
-	}
-	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["quotes"],"name":"Harbor & Pine Dental"}` {
-		t.Errorf("the trail says %s", said)
-	}
-	if got, err := w.svc.ChooseQuotes(t.Context(), who, c.Slug, true); err != nil || got.QuotesOff {
-		t.Fatalf("on again: %v, %v", got, err)
-	}
-	if _, err := w.svc.ChooseQuotes(t.Context(), who, "nobody", true); err == nil {
-		t.Error("chose for a customer there is none of")
+			got, err := tt.choose(w.svc, t.Context(), who, c.Slug, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := w.stored(t, c.ID)
+			if !tt.off(got) || !tt.off(&stored) || slices.Contains(tt.to(got), c.Email) || tt.other(got) {
+				t.Fatalf("%s still go to %v", tt.field, tt.to(got))
+			}
+			want := `customer Dana Whitlock customers.changed {"fields":["` + tt.field + `"],"name":"Harbor & Pine Dental"}`
+			if said := w.lastSaid(t); said != want {
+				t.Errorf("the trail says %s", said)
+			}
+			if got, err := tt.choose(w.svc, t.Context(), who, c.Slug, true); err != nil || tt.off(got) {
+				t.Fatalf("on again: %v, %v", got, err)
+			}
+			if _, err := tt.choose(w.svc, t.Context(), who, "nobody", true); err == nil {
+				t.Error("chose for a customer there is none of")
+			}
+		})
 	}
 }
 

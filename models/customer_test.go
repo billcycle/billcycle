@@ -70,7 +70,8 @@ func TestNameAt(t *testing.T) {
 
 // A new quote goes where the customer's invoices go, with the contact's own
 // address first when the invoices do not go to it; the contact's Quotes
-// switch leaves their own address out, wherever it is.
+// switch leaves their own address out, wherever it is. A receipt goes so by
+// the Receipts switch.
 func TestQuotesTo(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -94,6 +95,12 @@ func TestQuotesTo(t *testing.T) {
 			c := Customer{SendTo: tt.sendTo, QuotesOff: tt.off, Email: tt.email}
 			if got := fmt.Sprint(c.QuotesTo()); got != tt.want {
 				t.Errorf("QuotesTo() = %s, want %s", got, tt.want)
+			}
+			// A receipt goes as a quote does, by the Receipts switch, which
+			// leaves the Quotes switch's addresses as they are.
+			r := Customer{SendTo: tt.sendTo, ReceiptsOff: tt.off, QuotesOff: !tt.off, Email: tt.email}
+			if got := fmt.Sprint(r.ReceiptsTo()); got != tt.want {
+				t.Errorf("ReceiptsTo() = %s, want %s", got, tt.want)
 			}
 		})
 	}

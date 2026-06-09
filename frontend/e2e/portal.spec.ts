@@ -1079,13 +1079,24 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(here).toHaveAttribute("aria-current", "page");
   await expect(page.getByText(`Sent to ${email}.`)).toBeVisible();
 
-  // Invoices keep coming to the only address they go to, and sign-in links always go; reminders turn off, which staff
-  // then see, and on again.
+  // Invoices keep coming to the only address they go to, and autopay's emails, support codes and sign-in links always
+  // go; receipts turn off and on again, and reminders turn off, which staff then see, and on again.
   const invoices = page.getByRole("switch", { name: "Invoices" });
   await expect(invoices).toBeChecked();
   await expect(invoices).toBeDisabled();
   await expect(page.getByText("Always sent while no other address gets them.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Autopay" })).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "Support codes" })).toBeDisabled();
   await expect(page.getByRole("switch", { name: "Sign-in links" })).toBeDisabled();
+  const receipts = page.getByRole("switch", { name: "Receipts" });
+  await expect(receipts).toBeChecked();
+  await receipts.uncheck();
+  await expect(receipts).not.toBeChecked();
+  await expect(receipts).toBeEnabled();
+  await page.reload();
+  await expect(receipts).not.toBeChecked();
+  await receipts.check();
+  await expect(receipts).toBeChecked();
   const reminders = page.getByRole("switch", { name: "Reminders" });
   await expect(reminders).toBeChecked();
   await reminders.uncheck();

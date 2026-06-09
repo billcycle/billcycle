@@ -18,9 +18,12 @@
 // Invoices go to the addresses on Company details, and the contact's own is
 // one of them or not by their switch here. A new quote goes there too, and to
 // the contact's own address while their Quotes switch is on, whatever their
-// Invoices switch says. Reminders are the customer's own, the switch staff
-// have on the customer's form. Sign-in links always go, so they have no
-// switch to turn.
+// Invoices switch says; a receipt goes so by their Receipts switch. Reminders
+// are the customer's own, the switch staff have on the customer's form.
+// Autopay's emails and support codes always go to the account owner, and
+// sign-in links always go, so they have no switch to turn: the page says when
+// autopay emails, as Settings › Autopay & retries has it, and how long a
+// support code works.
 package emails
 
 import (
@@ -35,17 +38,26 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/settings"
 )
+
+// Settings are the settings as they stand, of which the page reads how
+// autopay emails a customer.
+type Settings interface {
+	Current() settings.Values
+}
 
 // Handler serves the Emails page.
 type Handler struct {
 	customers *customers.Service
 	mail      *mail.Service
+	settings  Settings
 }
 
 // NewHandler returns the handler.
-func NewHandler(c *customers.Service, m *mail.Service) *Handler {
-	return &Handler{customers: c, mail: m}
+func NewHandler(c *customers.Service, m *mail.Service, s Settings) *Handler {
+	return &Handler{customers: c, mail: m, settings: s}
 }
 
 // sentShown is how many sendings the page lists: the last 10, as drawn.
@@ -73,15 +85,22 @@ func choice(c *gin.Context) (on, ok bool) {
 
 // emailsResponse is the page: the address the contact gets email at; whether
 // invoices go to it, and whether it is the only address they go to, which
-// keeps them coming; whether new quotes go to it; whether the customer is in
-// reminders; and the last sendings to the company, the newest first.
+// keeps them coming; whether new quotes and receipts go to it; whether the
+// customer is in reminders; how many days before each charge autopay emails
+// the account owner, 0 while it does not, and whether it emails them when a
+// charge fails; how many minutes a support code works; and the last
+// sendings to the company, the newest first.
 type emailsResponse struct {
-	Email     string            `json:"email"`
-	Invoices  bool              `json:"invoices"`
-	Only      bool              `json:"only"`
-	Quotes    bool              `json:"quotes"`
-	Reminders bool              `json:"reminders"`
-	Sent      []sendingResponse `json:"sent"`
+	Email         string            `json:"email"`
+	Invoices      bool              `json:"invoices"`
+	Only          bool              `json:"only"`
+	Quotes        bool              `json:"quotes"`
+	Receipts      bool              `json:"receipts"`
+	Reminders     bool              `json:"reminders"`
+	AutopayBefore int               `json:"autopay_before"`
+	AutopayFailed bool              `json:"autopay_failed"`
+	CodeMinutes   int               `json:"code_minutes"`
+	Sent          []sendingResponse `json:"sent"`
 }
 
 // sendingResponse is one row of the list: an email sent to every address in
@@ -152,10 +171,14 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 		return
 	}
 	mine := slices.ContainsFunc(c.SendTo, func(a string) bool { return strings.EqualFold(a, c.Email) })
+	auto := h.settings.Current().Autopay
 	out := emailsResponse{
 		Email: c.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Quotes: !c.QuotesOff,
-		Reminders: !c.RemindersOff,
-		Sent:      make([]sendingResponse, 0, len(sent)),
+		Receipts: !c.ReceiptsOff, Reminders: !c.RemindersOff, AutopayFailed: auto.EmailFailed,
+		CodeMinutes: int(payments.CodeLasts / time.Minute), Sent: make([]sendingResponse, 0, len(sent)),
+	}
+	if auto.EmailBefore {
+		out.AutopayBefore = auto.EmailBeforeDays
 	}
 	for _, s := range sent {
 		out.Sent = append(out.Sent, sendingResponse{

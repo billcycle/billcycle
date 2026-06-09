@@ -8,6 +8,7 @@ import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalEmails, Sending } from "@/features/portal-emails/api";
 import PortalEmailsView from "@/features/portal-emails/PortalEmailsView.vue";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -58,13 +59,18 @@ const reminder: Sending = {
   status: "queued",
 };
 
-// onlyOffice is Dana's address the only one invoices go to, so their switch stays on.
+// onlyOffice is Dana's address the only one invoices go to, so their switch stays on, with autopay emailing her three
+// days before each charge and when one fails, as the drawing's Settings has it.
 const onlyOffice: PortalEmails = {
   email: "office@harborpine.example",
   invoices: true,
   only: true,
   quotes: true,
+  receipts: true,
   reminders: true,
+  autopay_before: 3,
+  autopay_failed: true,
+  code_minutes: 30,
   sent: [signIn, invoice],
 };
 const withOthers: PortalEmails = { ...onlyOffice, only: false };
@@ -77,6 +83,13 @@ async function open(
   answers: Answers = {},
 ): Promise<{ w: VueWrapper; router: Router }> {
   usePortalSessionStore().me = dana;
+  useBusinessStore().facts = {
+    name: "Fjord Works",
+    email: "billing@fjord.example",
+    phone: "",
+    version: "1.0.0",
+    site: "billing.fjord.example",
+  };
   answer(fetchMock, { "GET /portal/emails": page, ...answers });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -119,14 +132,31 @@ describe("Emails", () => {
         true,
         false,
       ],
+      ["Receipts", "When a payment goes through, or a bank payment clears.", true, true],
       ["Quotes", "Each new quote, with a link to review it.", true, true],
       ["Reminders", "A few days before an invoice is due, and when it is overdue.", true, true],
+      [
+        "Autopay",
+        "Three days before each charge, and if a charge fails. Always sent to the account owner.",
+        true,
+        false,
+      ],
+      [
+        "Support codes",
+        "When you ask Fjord Works to turn on autopay for you: a 6-digit code to read back, good for 30 minutes. " +
+          "Always sent to the account owner.",
+        true,
+        false,
+      ],
       ["Sign-in links", "When you ask for one. Always sent.", true, false],
     ]);
     expect(w.findAll("input[role=switch]").map((i) => i.attributes("aria-label"))).toEqual([
       "Invoices",
+      "Receipts",
       "Quotes",
       "Reminders",
+      "Autopay",
+      "Support codes",
       "Sign-in links",
     ]);
 
@@ -208,6 +238,46 @@ describe("Emails", () => {
     expect(box(w, "quotes").element.checked).toBe(true);
   });
 
+  it("stops receipts coming to Dana, and starts them again", async () => {
+    const { w } = await open(onlyOffice, {
+      "PUT /portal/emails/receipts": { ...onlyOffice, receipts: false },
+    });
+    await box(w, "receipts").setValue(false);
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/emails/receipts")).toEqual({ on: false });
+    expect(box(w, "receipts").element.checked).toBe(false);
+
+    answer(fetchMock, { "PUT /portal/emails/receipts": onlyOffice });
+    await box(w, "receipts").setValue(true);
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/emails/receipts")).toEqual({ on: true });
+    expect(box(w, "receipts").element.checked).toBe(true);
+  });
+
+  it.each([
+    [1, true, "A day before each charge, and if a charge fails."],
+    [7, false, "A week before each charge."],
+    [5, false, "5 days before each charge."],
+    [0, true, "If a charge fails."],
+    [0, false, "When it is turned on or changed."],
+  ])(
+    "says autopay emails %i days before a charge, and when one fails %s, as Settings has it",
+    async (n, failed, said) => {
+      const { w } = await open({ ...onlyOffice, autopay_before: n, autopay_failed: failed });
+      expect(w.get("[data-testid=autopay] .small").text()).toBe(`${said} Always sent to the account owner.`);
+    },
+  );
+
+  it("says who a support code is asked of before the business has a name", async () => {
+    const { w } = await open({ ...onlyOffice, code_minutes: 15 });
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(w.get("[data-testid=codes] .small").text()).toBe(
+      "When you ask for autopay to be turned on for you: a 6-digit code to read back, good for 15 minutes. " +
+        "Always sent to the account owner.",
+    );
+  });
+
   it("stops invoices coming to Dana once another address gets them, and starts them again", async () => {
     const { w } = await open(withOthers, {
       "PUT /portal/emails/invoices": { ...withOthers, invoices: false },
@@ -230,6 +300,9 @@ describe("Emails", () => {
       true,
       true,
       true,
+      true,
+      true,
+      true,
     ]);
     finish(json({ ...withOthers, reminders: false }));
     await flushPromises();
@@ -237,6 +310,9 @@ describe("Emails", () => {
       false,
       false,
       false,
+      false,
+      true,
+      true,
       true,
     ]);
   });
@@ -264,7 +340,7 @@ describe("Emails", () => {
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
-    expect(kinds(w)).toHaveLength(4);
+    expect(kinds(w)).toHaveLength(7);
   });
 
   it("keeps the switches off for staff viewing the portal as the contact sees it, and the emails to open", async () => {

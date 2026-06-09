@@ -9,30 +9,33 @@ import { useLoad } from "@/composables/useLoad";
 import {
   chooseInvoices,
   chooseQuotes,
+  chooseReceipts,
   chooseReminders,
   getEmails,
   type PortalEmails,
 } from "@/features/portal-emails/api";
 import PortalSentTable from "@/features/portal-emails/components/PortalSentTable.vue";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
-// get: a switch for each kind of email there is so far. Invoices come to the contact's address while it is among those
-// Company details sends them to, which this switch adds it to or takes it off; while it is the only one, the switch
-// stays on, as invoices must go somewhere. A new quote comes to it while the Quotes switch is on, whatever the Invoices
-// switch says. Reminders are the customer's own, the switch staff have on the customer's form. Sign-in links always go
-// out, so their switch cannot be turned. Under it, the last 10 emails sent to the
-// company, each opening as it landed.
+// get: a switch for each kind of email, in the drawing's order. Invoices come to the contact's address while it is
+// among those Company details sends them to, which this switch adds it to or takes it off; while it is the only one,
+// the switch stays on, as invoices must go somewhere. A new quote, and a receipt, come to it while their switch is on,
+// whatever the Invoices switch says. Reminders are the customer's own, the switch staff have on the customer's form.
+// Autopay's emails and support codes go to the account owner whatever anyone chooses, as the charge and the code are
+// theirs, and sign-in links always go out, so those switches cannot be turned; Autopay's says which emails Settings
+// sends. Under it, the last 10 emails sent to the company, each opening as it landed.
 //
-// The drawing's other kinds (receipts, autopay notices and support codes) join with what sends them, and its
-// Everyone else card with the People page; the card it stands beside keeps its width, as drawn.
+// The drawing's Everyone else card joins with the People page; the card it stands beside keeps its width, as drawn.
 //
 // Each switch answers with the page as it then stands. One that fails is said in a notice, the switch is put back,
 // and the page is read again, as what it showed may be out of date. Staff viewing the portal as the contact sees it
 // find the switches off, as the server would refuse the change, and every sent email still to open.
-const { t } = useI18n();
+const { t, te } = useI18n();
 const session = usePortalSessionStore();
+const business = useBusinessStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
 
@@ -56,6 +59,12 @@ const kinds = computed((): Kind[] => {
     return [];
   }
   const invoices = t("portalEmails.invoicesSub");
+  const owner = t("portalEmails.toOwner");
+  const name = business.facts?.name ?? "";
+  const minutes = p.code_minutes;
+  const codes = name
+    ? t("portalEmails.supportCodesSub", { business: name, minutes })
+    : t("portalEmails.supportCodesSubNoName", { minutes });
   return [
     {
       key: "invoices",
@@ -63,6 +72,13 @@ const kinds = computed((): Kind[] => {
       sub: p.only ? `${invoices} ${t("portalEmails.invoicesOnly")}` : invoices,
       on: p.invoices,
       turn: p.only ? undefined : chooseInvoices,
+    },
+    {
+      key: "receipts",
+      title: t("portalEmails.receipts"),
+      sub: t("portalEmails.receiptsSub"),
+      on: p.receipts,
+      turn: chooseReceipts,
     },
     {
       key: "quotes",
@@ -78,6 +94,8 @@ const kinds = computed((): Kind[] => {
       on: p.reminders,
       turn: chooseReminders,
     },
+    { key: "autopay", title: t("portalEmails.autopay"), sub: `${autopayWhen(p)} ${owner}`, on: true },
+    { key: "codes", title: t("portalEmails.supportCodes"), sub: `${codes} ${owner}`, on: true },
     {
       key: "signin",
       title: t("portalEmails.signIn"),
@@ -86,6 +104,19 @@ const kinds = computed((): Kind[] => {
     },
   ];
 });
+
+// autopayWhen is when autopay emails the account owner, as Settings › Autopay & retries has it: some days before each
+// charge, if a charge fails, both or, with neither, only when autopay is turned on or changed.
+function autopayWhen(p: PortalEmails): string {
+  const key = `portalEmails.autopayBefore.d${p.autopay_before}`;
+  const before = te(key) ? t(key) : t("portalEmails.autopayBeforeDays", { n: p.autopay_before });
+  if (p.autopay_before > 0) {
+    return p.autopay_failed
+      ? t("portalEmails.autopayBoth", { before })
+      : t("portalEmails.autopayBeforeOnly", { before });
+  }
+  return p.autopay_failed ? t("portalEmails.autopayFailedOnly") : t("portalEmails.autopayNeither");
+}
 
 async function turned(kind: Kind, event: Event): Promise<void> {
   const box = event.target as HTMLInputElement;

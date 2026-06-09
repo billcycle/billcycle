@@ -1643,8 +1643,32 @@ export const en = {
     invoicesOnly: "Always sent while no other address gets them.",
     quotes: "Quotes",
     quotesSub: "Each new quote, with a link to review it.",
+    receipts: "Receipts",
+    receiptsSub: "When a payment goes through, or a bank payment clears.",
     reminders: "Reminders",
     remindersSub: "A few days before an invoice is due, and when it is overdue.",
+    autopay: "Autopay",
+    // How long before each charge the account owner is emailed, as Settings › Autopay & retries offers it, then any
+    // other number of days.
+    autopayBefore: {
+      d1: "A day before each charge",
+      d3: "Three days before each charge",
+      d7: "A week before each charge",
+    },
+    autopayBeforeDays: "{n} days before each charge",
+    autopayBoth: "{before}, and if a charge fails.",
+    autopayBeforeOnly: "{before}.",
+    autopayFailedOnly: "If a charge fails.",
+    // With neither email on, the owner still gets their copy of the agreement when autopay starts or changes.
+    autopayNeither: "When it is turned on or changed.",
+    supportCodes: "Support codes",
+    supportCodesSub:
+      "When you ask {business} to turn on autopay for you: a 6-digit code to read back, good for {minutes} minutes.",
+    // The same, before the business has a name.
+    supportCodesSubNoName:
+      "When you ask for autopay to be turned on for you: a 6-digit code to read back, good for {minutes} minutes.",
+    // After what Autopay and Support codes send: neither is the contact's to turn off.
+    toOwner: "Always sent to the account owner.",
     signIn: "Sign-in links",
     signInSub: "When you ask for one.",
     always: "Always sent.",
@@ -2495,6 +2519,7 @@ export const en = {
       reminders: "reminders",
       late_fees: "late fees",
       quotes: "quote emails",
+      receipts: "receipt emails",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",
