@@ -113,16 +113,17 @@ const charged = computed(() => {
     : null;
 });
 // What the notice over one yet to start says after the day it starts: the approval that made it, when a quote's did,
-// as drawn, then how its first invoice goes.
+// as drawn, then how its first invoice goes, and why it is emailed to pay while the customer's autopay is off.
 const startsLine = computed(() => {
   const s = sub.value;
   if (!s) {
     return "";
   }
+  const emailed = s.autopay === "off" ? "subscriptions.view.startsAutopayOff" : "subscriptions.view.startsEmailed";
   const first = charged.value
     ? t("subscriptions.view.startsCharged", charged.value)
     : s.send_itself
-      ? t("subscriptions.view.startsEmailed")
+      ? t(emailed)
       : t("subscriptions.view.startsDraft");
   return s.made
     ? `${t("subscriptions.view.madeWhen", { by: s.made.by, number: s.made.number, day: calendarDay(s.made.on) })} ${first}`

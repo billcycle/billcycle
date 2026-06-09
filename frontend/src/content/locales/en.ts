@@ -4077,6 +4077,9 @@ export const en = {
       startsHead: "Starts {date}.",
       // One a quote's approval made: "Made when Hannah Lee approved QUO-2026-0091 on Dec 3."
       madeWhen: "Made when {by} approved {number} on {day}.",
+      // Emailed while the customer's autopay is off, as drawn; while it is on, this subscription does not charge
+      // itself, or autopay waits for another method.
+      startsAutopayOff: "Autopay is off, so the first invoice is emailed to pay.",
       startsEmailed: "Its first invoice is emailed to pay.",
       startsDraft: "Its first invoice is made as a draft, for you to check and send.",
       startsCharged: "Its first invoice is charged to {method} {day}.",
