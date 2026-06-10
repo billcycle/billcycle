@@ -1429,10 +1429,21 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
   await expect(turning).toBeHidden();
   await expect(autopay).toContainText("Autopay is on");
 
-  // The day's runs issue its invoice, which autopay charges the day it is issued, and the bank declines it.
+  // The day's runs issue its invoice, which autopay charges the day it is issued, and the bank declines it. The other
+  // browser's pass, run at the same time, may be the one that charges it, leaving this one nothing to do while the
+  // decline lands, so Home is read once the decline is kept.
   expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
   const number = await firstInvoiceOf(api, id);
   expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
+  await expect
+    .poll(async () => {
+      const tries = (await (await api.get(`/api/v1/admin/payments/tries/${number}`)).json()) as {
+        state: string;
+        tries: unknown[];
+      };
+      return [tries.state, tries.tries.length];
+    })
+    .toEqual(["retrying", 1]);
   await api.dispose();
 
   // Staff, in another browser, find it first among what needs them on Home, which opens the invoice.
