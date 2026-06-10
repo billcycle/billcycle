@@ -1023,6 +1023,15 @@ describe("a quote approved for its customer", () => {
       "From: The portal",
       "Agreed to: Fjord Works's terms, as shown with the quote",
     ]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    // One sent before the business had a name agreed to the terms all the same.
+    const q = decided({ decision: { ...online, through: "portal", recorded_by: "", typed_name: "Dana Whitfield" } });
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: { ...q, sent_as: { ...q.sent_as!, business: { ...q.sent_as!.business, name: "" } } },
+    });
+    expect(approval().at(-1)).toBe("Agreed to: The terms, as shown with the quote");
   });
 });
 

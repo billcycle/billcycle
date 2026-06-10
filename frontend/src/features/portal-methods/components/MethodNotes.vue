@@ -21,7 +21,9 @@ const { t } = useI18n();
       <ul class="list-unstyled d-grid gap-3 mb-0 small">
         <li class="d-flex gap-2">
           <i class="bi bi-lock-fill flex-none mt-1 text-primary" aria-hidden="true"></i>
-          <span>{{ t("portalMethods.notes.secure", { business }) }}</span>
+          <span>{{
+            business ? t("portalMethods.notes.secure", { business }) : t("portalMethods.notes.secureNoName")
+          }}</span>
         </li>
         <li class="d-flex gap-2">
           <i class="bi bi-plus-circle flex-none mt-1 text-primary" aria-hidden="true"></i>

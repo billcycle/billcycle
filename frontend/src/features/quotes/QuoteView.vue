@@ -308,7 +308,9 @@ const approvalRows = computed(() => {
       : []),
     {
       label: t("quotes.view.approvalAgreed"),
-      value: t("quotes.view.agreedTerms", { business: q.value?.sent_as?.business.name ?? "" }),
+      value: q.value?.sent_as?.business.name
+        ? t("quotes.view.agreedTerms", { business: q.value.sent_as.business.name })
+        : t("quotes.view.agreedTermsNoName"),
     },
   ];
 });

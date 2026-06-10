@@ -118,7 +118,9 @@ defineExpose({ ready, token, refuse });
     </p>
     <div class="bc-secure">
       <i class="bi bi-lock-fill" aria-hidden="true"></i>
-      {{ t("portalPay.secure", { business: business.facts?.name ?? "" }) }}
+      {{
+        business.facts?.name ? t("portalPay.secure", { business: business.facts.name }) : t("portalPay.secureNoName")
+      }}
     </div>
   </div>
 </template>

@@ -560,6 +560,52 @@ describe("a quote opened from its email", () => {
     ).toEqual(["Decline", "Download PDF"]);
   });
 
+  it("says staff are told, and asks for a new quote plainly, when it was sent before the business had a name", async () => {
+    const unnamed = (q: OpenedQuote): OpenedQuote => ({
+      ...q,
+      sent_as: { ...q.sent_as, business: { ...q.sent_as.business, name: "" } },
+    });
+    const again = async (q: OpenedQuote): Promise<void> => {
+      wrapper?.unmount();
+      wrapper = null;
+      await open({ [`GET ${LINK}`]: unnamed(q) });
+    };
+
+    await again(approvedBy());
+    expect(box().get(".text-center p").text()).toBe(
+      "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Staff have been told.",
+    );
+    await again({
+      ...approvedBy(),
+      status: "declined",
+      decision: {
+        ...approvedBy().decision!,
+        answer: "declined",
+        decided_at: new Date(2026, 11, 8, 9, 30).toISOString(),
+      },
+      started: [],
+    });
+    expect(box().get(".text-center p").text()).toBe(
+      "Dana Whitlock declined it on December 8, 2026, and staff were told.",
+    );
+    await again(opened({ status: "expired", valid_until: "2026-12-03" }));
+    expect(box().findAll("p")[1]!.text()).toBe(
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
+    );
+    await again(opened({ billed_in: "CAD" }));
+    expect(box().get("[data-test=other-currency]").text()).toBe(
+      "This quote is in USD, and you are billed in CAD now. Ask for it to be sent again in CAD.",
+    );
+
+    await again(asking());
+    const shown = once("shown.bs.modal");
+    await button("Decline").trigger("click");
+    await shown;
+    expect(dialog().get(".modal-body p").text()).toBe("Staff are told, and the quote stays here, marked declined.");
+    expect(dialog().find(".form-text").exists()).toBe(false);
+    expect(dialog().get("textarea").attributes("aria-describedby")).toBeUndefined();
+  });
+
   it("reads the quote again when the address names another link, and leaves a late answer alone", async () => {
     let late: (r: Response) => void = () => {};
     const router = await open({

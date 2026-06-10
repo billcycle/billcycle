@@ -249,7 +249,13 @@ const sub = computed(() => {
   <template v-if="pay">
     <div v-if="!pay.ready || pay.methods.length === 0" class="alert alert-info d-flex gap-2 align-items-start">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="min-w-0">{{ t("portalPay.notOnline", { business: business.facts?.name ?? "" }) }}</div>
+      <div class="min-w-0">
+        {{
+          business.facts?.name
+            ? t("portalPay.notOnline", { business: business.facts.name })
+            : t("portalPay.notOnlineNoName")
+        }}
+      </div>
     </div>
     <div v-else-if="pay.invoices.length === 0" class="card">
       <div class="card-body">
@@ -467,7 +473,11 @@ const sub = computed(() => {
             <p v-if="payNote" class="small text-body-secondary mt-3 mb-0">{{ payNote }}</p>
             <div v-if="savedChosen" class="bc-secure">
               <i class="bi bi-lock-fill" aria-hidden="true"></i>
-              {{ t(`portalPay.paidThrough.${savedChosen.method}`, { business: business.facts?.name ?? "" }) }}
+              {{
+                business.facts?.name
+                  ? t(`portalPay.paidThrough.${savedChosen.method}`, { business: business.facts.name })
+                  : t(`portalPay.paidThroughNoName.${savedChosen.method}`)
+              }}
             </div>
           </div>
         </div>

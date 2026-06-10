@@ -145,6 +145,9 @@ export const en = {
       ranOut: "It was valid until {date}, {when}.",
       ranOutWhy:
         "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+      // The same, from a business with no name.
+      ranOutWhyNoName:
+        "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
       ask: "Ask for a new quote",
       askSubject: "A new quote in place of {number}",
       // A link that has run out, as an invoice's says it.
@@ -636,6 +639,7 @@ export const en = {
     title: "Quotes",
     // Under the head: "Approve or decline the quotes Fjord Works sends you."
     sub: "Approve or decline the quotes {business} sends you.",
+    subNoName: "Approve or decline the quotes sent to you.",
     waiting: "Waiting for you",
     noneWaiting: "No quotes waiting for you.",
     // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
@@ -734,6 +738,8 @@ export const en = {
     bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
+    // Each NoName is the same before the business has a name.
+    secureNoName: "Card and bank details go straight to Stripe. Staff never see them.",
     // Under the field, with Payment methods a link: "Paying doesn't save this card. To keep one for next time, add it in
     // Payment methods, or when you turn on autopay."
     notSavedCard:
@@ -759,6 +765,10 @@ export const en = {
       card: "Paid through Stripe. {business} never sees your card number.",
       bank_account: "Paid through Stripe. {business} never sees your account number.",
     },
+    paidThroughNoName: {
+      card: "Paid through Stripe. Staff never see your card number.",
+      bank_account: "Paid through Stripe. Staff never see your account number.",
+    },
     summary: "Summary",
     youPay: "You pay",
     // "Card processing fee, 3%"
@@ -771,6 +781,7 @@ export const en = {
     bankClearsInvoices:
       "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
     notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
+    notOnlineNoName: "Payments aren't taken online yet. Your invoices say how else to pay.",
     nothing: "Nothing to pay",
     nothingSub: "Every invoice is paid. Thank you.",
     // Pay, while the payment is made.
@@ -817,12 +828,15 @@ export const en = {
     title: "Approve this payment",
     // "Fjord Works asks for $4,423.64."
     asks: "{business} asks for {amount}.",
+    // Each NoName is the same before the business has a name.
+    asksNoName: "You are asked for {amount}.",
     note: "This stands in for your bank's own window on a development server. No real money moves.",
     approve: "Approve",
     refuse: "Refuse",
     // The same window over Payment methods, for a card being saved: "Fjord Works asks to keep your card on file. …"
     titleSaving: "Approve this card",
     asksSaving: "{business} asks to keep your card on file. Nothing is charged now.",
+    asksSavingNoName: "You are asked to keep your card on file. Nothing is charged now.",
   },
   // The cards and bank accounts the customer saved, to pay with again: kept by the payment provider, and shown by their
   // brand or bank and last four digits.
@@ -831,6 +845,8 @@ export const en = {
     lead: "The cards and bank accounts you pay with.",
     saved: "Saved",
     savedSub: "Cards and bank accounts are kept by Stripe. {business} sees only the brand and last four digits.",
+    // Each NoName is the same before the business has a name.
+    savedSubNoName: "Cards and bank accounts are kept by Stripe. Staff see only the brand and last four digits.",
     // Under a saved card's name, "Expires 04/28 · saved Dec 12"; an expired card's, and a bank account's.
     cardLine: "Expires {expiry} · saved {day}",
     expiredLine: "Expired {expiry} · saved {day}",
@@ -869,6 +885,7 @@ export const en = {
     nothingSub:
       "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
     notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
+    notOnlineNoName: "Cards and bank accounts aren't taken online yet, so none can be saved.",
     // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
     // card fees this year, 3% of each card payment. A bank account has no fee."
     skipFee: "Skip the card fee with a bank account",
@@ -878,6 +895,8 @@ export const en = {
     notes: {
       secure:
         "Card and bank details go straight to Stripe, which keeps what you save. {business} never sees a full card number.",
+      secureNoName:
+        "Card and bank details go straight to Stripe, which keeps what you save. Staff never see a full card number.",
       where:
         "A card or bank account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
       autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
@@ -1239,6 +1258,10 @@ export const en = {
     excludedSub:
       "{business} emails each invoice of this subscription for you to pay. Autopay pays your other subscriptions with {method}.",
     excludedSubNone: "{business} emails each invoice of this subscription for you to pay.",
+    // Each NoName is the same before the business has a name.
+    excludedSubNoName:
+      "Each invoice of this subscription is emailed for you to pay. Autopay pays your other subscriptions with {method}.",
+    excludedSubNoneNoName: "Each invoice of this subscription is emailed for you to pay.",
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
     doneSub: "{method} is not charged for this subscription again. It stays saved in {methods}.",
@@ -1263,6 +1286,10 @@ export const en = {
     fixed: {
       issued: "{business} charges every invoice on the day it is issued.",
       due: "{business} charges every invoice on its due date.",
+    },
+    fixedNoName: {
+      issued: "Every invoice is charged on the day it is issued.",
+      due: "Every invoice is charged on its due date.",
     },
     agreed: "What you agreed to",
     agree: "What you agree to",
@@ -1428,6 +1455,9 @@ export const en = {
     ranOut: "It was valid until {date}, {when}.",
     ranOutWhy:
       "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+    // The same, from a business with no name.
+    ranOutWhyNoName:
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
     ask: "Ask for a new quote",
     askSubject: "A new quote in place of {number}",
   },
@@ -1475,9 +1505,13 @@ export const en = {
     // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
     otherCurrency:
       "This quote is in {quote}, and you are billed in {billed} now. Ask {business} to send it again in {billed}.",
+    // Each NoName is the same from a business with no name.
+    otherCurrencyNoName:
+      "This quote is in {quote}, and you are billed in {billed} now. Ask for it to be sent again in {billed}.",
     // Declining, in its window: "Decline QUO-2026-0090?"
     declineTitle: "Decline {number}?",
     declineTold: "{business} is told, and the quote stays here, marked declined.",
+    declineToldNoName: "Staff are told, and the quote stays here, marked declined.",
     why: "Why are you declining it?",
     optional: "(optional)",
     whyPlaceholder: "The price, the timing, or something else",
@@ -1488,11 +1522,13 @@ export const en = {
     // phone."
     approvedThanks: "Approved. Thank you.",
     approvedBy: "{by} approved it on {date} at {time}. {business} has been told.",
+    approvedByNoName: "{by} approved it on {date} at {time}. Staff have been told.",
     approvedGiven: "{by} approved it on {date}, {how}.",
     downloadApproved: "Download the approved quote",
     // A quote declined: "Dr. Ian Murray declined it on November 19, 2026, and Fjord Works was told."
     declinedTitle: "This quote was declined",
     declinedBy: "{by} declined it on {date}, and {business} was told.",
+    declinedByNoName: "{by} declined it on {date}, and staff were told.",
     reasonGiven: "The reason given",
     reason: "“{reason}”",
     changedMind: "Changed your mind, or need something different? Ask for a new quote.",
@@ -1513,6 +1549,10 @@ export const en = {
     approvedToastDeposit: "Approved. {business} has been told, and the deposit invoice is on its way.",
     approvedToastInvoice: "Approved. {business} has been told, and the invoice is on its way.",
     declinedToast: "{number} is declined. {business} has been told.",
+    approvedToastNoName: "Approved. Staff have been told.",
+    approvedToastDepositNoName: "Approved. Staff have been told, and the deposit invoice is on its way.",
+    approvedToastInvoiceNoName: "Approved. Staff have been told, and the invoice is on its way.",
+    declinedToastNoName: "{number} is declined. Staff have been told.",
   },
   portalAccount: {
     title: "Company details",
@@ -3031,6 +3071,8 @@ export const en = {
       approvalDevice: "Device",
       approvalAgreed: "Agreed to",
       agreedTerms: "{business}'s terms, as shown with the quote",
+      // The same, sent before the business had a name.
+      agreedTermsNoName: "The terms, as shown with the quote",
       through: { link: "The emailed link", portal: "The portal" },
       quoted: "“{words}”",
       // The decline, in place of Where it stands: who declined it, when, from where, and their reason, if they gave one.

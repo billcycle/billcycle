@@ -250,7 +250,13 @@ async function submit(): Promise<void> {
     <p v-else class="small text-body-secondary mb-0">{{ t("portalAutopay.nothingCharged") }}</p>
     <fieldset class="mt-3">
       <legend class="form-label fs-6">{{ t("portalAutopay.when") }}</legend>
-      <p v-if="a.fixed" class="small mb-0">{{ t(`portalAutopay.fixed.${a.charge_on}`, { business }) }}</p>
+      <p v-if="a.fixed" class="small mb-0">
+        {{
+          business
+            ? t(`portalAutopay.fixed.${a.charge_on}`, { business })
+            : t(`portalAutopay.fixedNoName.${a.charge_on}`)
+        }}
+      </p>
       <div v-else class="small">
         <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
           <input :id="`${ids.when}-${d}`" v-model="day" class="form-check-input" type="radio" :value="d" />

@@ -273,6 +273,79 @@ describe("a quote in the portal", () => {
     expect(box(wrapper!)[2]).toBe("Download PDF");
   });
 
+  // named is q as sent by a business of that name, or of none yet.
+  const named = (q: OpenedQuote, name: string): OpenedQuote => ({
+    ...q,
+    sent_as: { ...q.sent_as, business: { ...q.sent_as.business, name } },
+  });
+  const parts = { deposit: ["deposit"], invoice: ["one_time"], none: [] } as const;
+
+  it.each([
+    ["Fjord Works", "invoice", "Approved. Fjord Works has been told, and the invoice is on its way."],
+    ["Fjord Works", "none", "Approved. Fjord Works has been told."],
+    ["", "deposit", "Approved. Staff have been told, and the deposit invoice is on its way."],
+    ["", "invoice", "Approved. Staff have been told, and the invoice is on its way."],
+    ["", "none", "Approved. Staff have been told."],
+  ] as const)("says who was told of an approval by %j that sent %s", async (name, sentWhat, said) => {
+    const started = parts[sentWhat].map((part) => ({
+      part,
+      number: "INV-2026-0042",
+      total: 228_474,
+      to: "office@harborpine.example",
+      others: 0,
+    }));
+    await open({
+      [`GET ${QUOTE}`]: named(asking(), name),
+      [`POST ${QUOTE}/approve`]: named({ ...approvedBy(), started }, name),
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Approve QUO-2026-0090";
+    const shown = once("shown.bs.modal", title);
+    await button("Approve").trigger("click");
+    await shown;
+    await dialog(title).get("input[type=checkbox]").setValue(true);
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(toasts()).toEqual([said]);
+  });
+
+  it("says staff are told, and asks for a new quote plainly, when it was sent before the business had a name", async () => {
+    await open({ [`GET ${QUOTE}`]: named(opened({ status: "expired", today: "2027-01-20" }), "") });
+    expect(box(wrapper!)[1]).toBe(
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({ [`GET ${QUOTE}`]: named(opened({ billed_in: "CAD" }), "") });
+    expect(wrapper!.get("[data-test=other-currency]").text()).toBe(
+      "This quote is in USD, and you are billed in CAD now. Ask for it to be sent again in CAD.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open({
+      [`GET ${QUOTE}`]: named(asking(), ""),
+      [`POST ${QUOTE}/decline`]: named({ ...approvedBy(), status: "declined" }, ""),
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Decline QUO-2026-0090?";
+    const shown = once("shown.bs.modal", title);
+    await button("Decline").trigger("click");
+    await shown;
+    expect(dialog(title).get(".modal-body p").text()).toBe(
+      "Staff are told, and the quote stays here, marked declined.",
+    );
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["QUO-2026-0090 is declined. Staff have been told."]);
+  });
+
   it("declines it in its window, saying why, and goes back to Quotes", async () => {
     const declined = asking({
       status: "declined",

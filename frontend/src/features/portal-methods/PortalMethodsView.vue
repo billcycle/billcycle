@@ -360,7 +360,9 @@ onMounted(async () => {
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("portalMethods.saved") }}</h2>
-          <p class="bc-sub">{{ t("portalMethods.savedSub", { business: bizName }) }}</p>
+          <p class="bc-sub">
+            {{ bizName ? t("portalMethods.savedSub", { business: bizName }) : t("portalMethods.savedSubNoName") }}
+          </p>
         </div>
       </div>
       <div class="card-body">
@@ -402,7 +404,7 @@ onMounted(async () => {
           </button>
         </div>
         <p v-else class="small text-body-secondary mt-3 mb-0">
-          {{ t("portalMethods.notOnline", { business: bizName }) }}
+          {{ bizName ? t("portalMethods.notOnline", { business: bizName }) : t("portalMethods.notOnlineNoName") }}
         </p>
       </div>
     </div>
@@ -468,7 +470,11 @@ onMounted(async () => {
           <fieldset v-if="auto.status !== 'on'" class="mt-3">
             <legend class="form-label fs-6">{{ t("portalAutopay.when") }}</legend>
             <p v-if="auto.fixed" class="small mb-0">
-              {{ t(`portalAutopay.fixed.${auto.charge_on}`, { business: bizName }) }}
+              {{
+                bizName
+                  ? t(`portalAutopay.fixed.${auto.charge_on}`, { business: bizName })
+                  : t(`portalAutopay.fixedNoName.${auto.charge_on}`)
+              }}
             </p>
             <div v-else class="small">
               <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
