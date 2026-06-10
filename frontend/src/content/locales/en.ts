@@ -6155,6 +6155,8 @@ export const en = {
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
       card_expiring: "An email saying a saved card is about to expire could not be delivered.",
+      quote: "A quote could not be delivered.",
+      quote_reminder: "A reminder about a quote could not be delivered.",
       quote_approved: "A signed copy of an approved quote could not be delivered.",
       quote_decided: "An email telling staff of a quote's answer could not be delivered.",
     },

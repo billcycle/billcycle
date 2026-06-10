@@ -1150,12 +1150,19 @@ describe("Failures", () => {
     serve(page([statement], { counts: { all: 1, queued: 0, failed: 1 } }));
     w = await open();
     expect(w.get(".alert-warning b").text()).toBe("An email could not be delivered.");
-    wrapper!.unmount();
 
-    const note = email(9, { template: "credit_note", status: "failed", sent_at: null });
-    serve(page([note], { counts: { all: 1, queued: 0, failed: 1 } }));
-    w = await open();
-    expect(w.get(".alert-warning b").text()).toBe("A credit note could not be delivered.");
+    for (const [template, said] of [
+      ["credit_note", "A credit note could not be delivered."],
+      ["quote", "A quote could not be delivered."],
+      ["quote_reminder", "A reminder about a quote could not be delivered."],
+    ]) {
+      wrapper!.unmount();
+      serve(
+        page([email(9, { template, status: "failed", sent_at: null })], { counts: { all: 1, queued: 0, failed: 1 } }),
+      );
+      w = await open();
+      expect(w.get(".alert-warning b").text()).toBe(said);
+    }
   });
 
   it("warns of nothing when nothing has failed, nor on the other tabs", async () => {
