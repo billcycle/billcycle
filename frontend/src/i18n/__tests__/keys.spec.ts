@@ -82,18 +82,45 @@ const written = /\bt\(\s*["']([^"']+)["']|(?<!:)\bkeypath="([^"]+)"/g;
 const titled = /\btitle:\s*["']([^"']+)["']/g;
 const patterns = (file: string): RegExp[] => (file.startsWith("/src/router/") ? [written, titled] : [written]);
 
+// The words of an entry worked out in code, in a composable or a page's script, hand <I18nT> their keypath as a
+// property: a key alone (keypath: "…"), or a choice between whole keys (keypath: done ? "…" : "…"), which may start on
+// the next line. Every quoted key in what follows keypath: on its line is read; one built with ${} is not a key, and
+// its family is listed below.
+const handed = /\bkeypath:\s*([^\n]*)/g;
+const quoted = /["']([A-Za-z]\w*(?:\.\w+)+)["']/g;
+
 describe("the words", () => {
   const keys = new Map<string, string>();
+  const fromCode = new Set<string>();
   for (const [file, text] of Object.entries(sources)) {
     for (const pattern of patterns(file)) {
       for (const match of text.matchAll(pattern)) {
         keys.set((match[1] ?? match[2])!, file);
       }
     }
+    for (const property of text.matchAll(handed)) {
+      for (const match of property[1]!.matchAll(quoted)) {
+        keys.set(match[1]!, file);
+        fromCode.add(match[1]!);
+      }
+    }
   }
 
   it("are found in the source, so this test is reading it", () => {
     expect(keys.size).toBeGreaterThan(5);
+  });
+
+  // The keypaths credit notes' words hand their entries, alone and as a choice, are among those read: so is every
+  // other one handed as a property.
+  it("are found in the keypaths code hands <I18nT>", () => {
+    expect([...fromCode]).toEqual(
+      expect.arrayContaining([
+        "creditNotes.view.sentAgain",
+        "creditNotes.view.givenBackVoid",
+        "creditNotes.view.givenBack",
+        "creditNotes.view.appliedItselfPart",
+      ]),
+    );
   });
 
   it.each([...keys])("%s, used in %s, has words in English", (key) => {
@@ -165,6 +192,9 @@ describe("the words", () => {
     "tax_exempt",
     "exemption_certificate",
     "reminders",
+    "late_fees",
+    "quotes",
+    "receipts",
   ])("customers.fields.%s, which a change on a customer's activity names, has words in English", (field) => {
     expect(typeof words(`customers.fields.${field}`)).toBe("string");
   });
