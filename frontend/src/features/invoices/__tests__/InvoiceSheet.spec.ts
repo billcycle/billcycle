@@ -173,6 +173,17 @@ describe("an invoice as the customer reads it", () => {
     expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Invoice · Page 1 of 1");
   });
 
+  // Before the business has a name, nothing leaves a gap where it would be: checks go to the address, and the foot
+  // starts with the invoice, numbered or not.
+  it("sends checks to the address alone and starts its foot with the invoice before the business has a name", () => {
+    const unnamed = { ...choices.business, name: "", legal_name: "" };
+    const w = sheet({ business: unnamed });
+    expect(w.get(".bc-sheet-notes > div").text()).toBe("PayingChecks to the address above.");
+    expect(w.get(".bc-sheet-foot").text()).toBe("Invoice INV-2026-0002 · Page 1 of 1");
+    const draft = sheet({ business: unnamed, invoice: { ...invoice, number: "" } });
+    expect(draft.get(".bc-sheet-foot").text()).toBe("Invoice · Page 1 of 1");
+  });
+
   it("puts no rate beside a taxable line on an invoice that charges no tax, and checks go to the business's name", () => {
     const w = sheet({
       invoice: { ...invoice, taxes: [] },

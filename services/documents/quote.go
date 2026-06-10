@@ -221,6 +221,12 @@ func (s *quoteSheet) approved() []note {
 			if d.Through == models.QuoteThroughPortal {
 				key = "quote.approvedPortal"
 			}
+			// Approved before the business had a name, it was the
+			// terms shown with the quote that were agreed to, said
+			// without a name's gap.
+			if s.business.Name == "" {
+				key += "NoName"
+			}
 			says = s.w.t(key, "by", d.ByName, "customer", s.q.Customer.Name, "day", utils.FullDay(d.GivenOn),
 				"time", d.DecidedAt.Format("3:04 PM"), "business", s.business.Name)
 		}

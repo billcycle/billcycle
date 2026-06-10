@@ -108,7 +108,8 @@ const checksTo = computed(() => props.business.legal_name || props.business.name
 
 // payingNote is how to pay, word for word as the PDF says it: online at the portal's address, by the ways it can be,
 // a card naming the fee it costs while it costs one, and a bank account then saying it costs nothing; then by check,
-// to the address above, while the business has one. Empty, the note is left out.
+// to the address above, while the business has one (to the address alone while it has no name). Empty, the note is
+// left out.
 const payingNote = computed(() => {
   const said: string[] = [];
   const p = props.paying;
@@ -129,9 +130,24 @@ const payingNote = computed(() => {
     said.push(t("invoices.sheet.payOnline", { site: p.site, ways: either(ways) }));
   }
   if (props.business.address) {
-    said.push(t("invoices.sheet.byCheck", { name: checksTo.value }));
+    said.push(
+      checksTo.value ? t("invoices.sheet.byCheck", { name: checksTo.value }) : t("invoices.sheet.byCheckNoName"),
+    );
   }
   return said.join(" ");
+});
+
+// The foot names the business, the invoice and the page, as the PDF's does. A draft has no number yet, and before the
+// business has a name the foot starts with the invoice, not with the separator that would follow the name.
+const foot = computed(() => {
+  const n = inv.value.number;
+  const at = { page: 1, pages: 1 };
+  if (seller.value) {
+    return n
+      ? t("invoices.sheet.foot", { seller: seller.value, number: n, ...at })
+      : t("invoices.sheet.footNoNumber", { seller: seller.value, ...at });
+  }
+  return n ? t("invoices.sheet.footNoName", { number: n, ...at }) : t("invoices.sheet.footNoNumberNoName", at);
 });
 </script>
 
@@ -256,11 +272,7 @@ const payingNote = computed(() => {
     </div>
     <p v-if="footNote" class="bc-sheet-message">{{ footNote }}</p>
     <div class="bc-sheet-foot">
-      <span>{{
-        inv.number
-          ? t("invoices.sheet.foot", { seller, number: inv.number, page: 1, pages: 1 })
-          : t("invoices.sheet.footNoNumber", { seller, page: 1, pages: 1 })
-      }}</span>
+      <span>{{ foot }}</span>
     </div>
   </article>
 </template>

@@ -2976,6 +2976,8 @@ export const en = {
       deposit: "Deposit on approval, {percent}%",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
+      // The same before the business has a name: "Quote QUO-2026-0093 · Page 1 of 1".
+      footNoName: "Quote {number} · Page {page} of {pages}",
       // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
       expired: "Expired",
       expiredAsk: "On {day}. Ask at {email} for a new quote.",
@@ -3790,10 +3792,15 @@ export const en = {
       // The last of several ways to pay: "card or bank account".
       or: "{first} or {last}",
       byCheck: "Checks to {name}, at the address above.",
+      // Before the business has a name, checks go to the address alone.
+      byCheckNoName: "Checks to the address above.",
       questions: "Questions",
       // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
       foot: "{seller} · Invoice {number} · Page {page} of {pages}",
       footNoNumber: "{seller} · Invoice · Page {page} of {pages}",
+      // The same two before the business has a name: "Invoice INV-2026-0142 · Page 1 of 1".
+      footNoName: "Invoice {number} · Page {page} of {pages}",
+      footNoNumberNoName: "Invoice · Page {page} of {pages}",
     },
   },
 

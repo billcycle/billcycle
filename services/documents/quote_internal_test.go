@@ -372,6 +372,26 @@ func TestQuoteApproved(t *testing.T) {
 			q.Started = &QuoteStarted{Invoices: []models.Invoice{{Total: 913895, QuotePart: models.QuotePartDeposit}}}
 		}, [][]string{{"What it started", "A deposit invoice for $9,138.95, 100% of the one-time", "total.", "Signed",
 			"“Dana Whitlock”.", "Questions"}}, []string{"The rest,", "Terms agreed to"}},
+		// Approved before the business had a name, it is the terms that
+		// were agreed to, with no gap where the name would be; and the
+		// foot starts with the quote.
+		{"from the link, the business unnamed", func(q *Quote) {
+			q.Business.Name = ""
+			q.Decision = online(models.QuoteThroughLink, "", "")
+			q.Started = &QuoteStarted{}
+		}, [][]string{
+			{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it",
+				"from the emailed link on December 6, 2026 at 10:14",
+				"AM, by typing their name and agreeing to the terms.", "Signed"},
+			{"Quote QUO-2026-0090 · Page 2 of 2"},
+		}, nil},
+		{"in the portal, the business unnamed", func(q *Quote) {
+			q.Business.Name = ""
+			q.Decision = online(models.QuoteThroughPortal, "", "")
+			q.Started = &QuoteStarted{}
+		}, [][]string{{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it in",
+			"the portal on December 6, 2026 at 10:14 AM, by", "typing their name and agreeing to the terms.",
+			"Signed"}}, nil},
 		{"by staff", func(q *Quote) {
 			q.Decision = &models.QuoteDecision{
 				Answer: models.QuoteApproved, Through: models.QuoteThroughStaff, ByName: "Dana Whitlock",

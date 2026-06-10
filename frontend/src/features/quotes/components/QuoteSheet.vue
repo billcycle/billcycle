@@ -252,7 +252,11 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
       </div>
     </div>
     <div class="bc-sheet-foot">
-      <span>{{ t("quotes.sheet.foot", { seller, number: q.number, page: 1, pages: 1 }) }}</span>
+      <span>{{
+        seller
+          ? t("quotes.sheet.foot", { seller, number: q.number, page: 1, pages: 1 })
+          : t("quotes.sheet.footNoName", { number: q.number, page: 1, pages: 1 })
+      }}</span>
     </div>
   </article>
 </template>

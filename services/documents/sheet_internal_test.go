@@ -180,6 +180,13 @@ func TestTop(t *testing.T) {
 	if got[0] != "12 Church Street" || got[2] != "Tax ID 12-3456789" {
 		t.Errorf("the head says %q", got[:4])
 	}
+	// Nor a name to send checks to, or to start the foot with: neither
+	// leaves a gap where it would be.
+	for _, want := range []string{"Checks to the address above.", "Invoice INV-2026-0142 · Page 1 of 1"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("the sheet does not say %q in\n%q", want, got)
+		}
+	}
 	inv = sample(models.InvoiceDue)
 	inv.Invoice.SentAs.Business.LegalName = "Larkspur Studio"
 	if got := said(laidOut(t, inv, stamped)[0]); got[1] != "12 Church Street" {

@@ -222,6 +222,13 @@ describe("a quote as the customer reads it", () => {
     expect(texts(bare, ".bc-sheet-party")[0]).toBe("Harbor & Pine Dental\nPortland, ME");
   });
 
+  it("starts its foot with the quote before the business has a name", () => {
+    const w = mount(QuoteSheet, {
+      props: { quote, business: { ...choices.business, name: "" }, customer: harbor, showRates: false },
+    });
+    expect(w.get(".bc-sheet-foot").text()).toBe("Quote QUO-2026-0093 · Page 1 of 1");
+  });
+
   it("says when a quote that ran out was valid until, and where to ask for a new one, before whom to ask", () => {
     const w = sheet({ status: "expired", valid_until: "2026-12-03" });
     expect(texts(w, ".bc-sheet-notes > div")).toEqual([
