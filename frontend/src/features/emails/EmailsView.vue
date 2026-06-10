@@ -52,41 +52,32 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 
 const LIMIT = 50;
-// The kinds of email BillCycle sends so far, as the Kind filter offers them, each with the templates it lists: the
-// invoices include the email carrying a credit note, and the reminders are those before the due date and after it,
-// with the email saying a late fee was added, neither of which the drawn filter has a kind of its own for, the
-// receipts include the emails saying a bank payment started,
-// whose receipt follows once it clears, or that the bank returned it, the subscriptions are a run skipped, an end, a
-// cancellation, with the emails that tell staff of one and of a change a customer asked for, and a new amount,
-// autopay's are those saying it is on, carrying a support code or a link to turn it on, or asking for the new card
-// before a saved one runs out, with those of its charges: before one, after a try the bank declined, asking for another
-// card, and telling staff it stopped, the quotes include their reminders, and the sign-in links include the portal's
-// invitations, which are one too.
+// The kinds of email BillCycle sends, as the Kind filter offers them, in the drawing's order, each with the templates it
+// lists: the invoices include the email carrying a credit note, and the reminders are those before the due date and
+// after it, with the email saying a late fee was added, neither of which the drawn filter has a kind of its own for;
+// the receipts include the emails saying a bank payment started, whose receipt follows once it clears, or that the bank
+// returned it; autopay's are those saying it is on, carrying a link to turn it on, or asking for the new card before a
+// saved one runs out, with those of its charges: before one, after a try the bank declined, and asking for another
+// card; the subscriptions are a run skipped, an end, a cancellation and a new amount; the quotes include their reminders
+// and signed copies; support codes are a kind of their own, as drawn; the sign-in links include the portal's
+// invitations, which are one too; and the staff notices are every email to staff: a cancellation, a change a customer
+// asked for, autopay stopped, a quote's answer, and a password reset, which the drawn filter has no kind of its own for.
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice", "credit_note"],
   reminders: ["reminder", "overdue", "late_fee"],
   receipts: ["receipt", "bank_started", "bank_returned"],
-  subscriptions: [
-    "subscription_skipped",
-    "subscription_ended",
-    "subscription_cancelled",
+  autopay: ["autopay_on", "autopay_link", "card_expiring", "autopay_before", "autopay_failed", "autopay_new_card"],
+  subscriptions: ["subscription_skipped", "subscription_ended", "subscription_cancelled", "subscription_amount"],
+  quotes: ["quote", "quote_reminder", "quote_approved"],
+  support_codes: ["support_code"],
+  signin_links: ["signin_link", "portal_invite"],
+  staff_notices: [
     "subscription_cancelled_staff",
     "subscription_change",
-    "subscription_amount",
-  ],
-  autopay: [
-    "autopay_on",
-    "support_code",
-    "autopay_link",
-    "card_expiring",
-    "autopay_before",
-    "autopay_failed",
-    "autopay_new_card",
     "autopay_stopped",
+    "quote_decided",
+    "password_reset",
   ],
-  quotes: ["quote", "quote_reminder", "quote_approved", "quote_decided"],
-  signin_links: ["signin_link", "portal_invite"],
-  password_reset: ["password_reset"],
 };
 
 const status = computed<Status | undefined>(() =>

@@ -288,11 +288,12 @@ describe("Emails", () => {
       "Invoices",
       "Reminders",
       "Receipts",
-      "Subscriptions",
       "Autopay",
+      "Subscriptions",
       "Quotes",
+      "Support codes",
       "Sign-in links",
-      "Password resets",
+      "Staff notices",
     ]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year", "Any time"]);
     expect(rows(w)).toEqual([
@@ -398,7 +399,7 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
   });
 
-  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and its new amount, and lists them as subscriptions", async () => {
+  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and its new amount, and lists those to staff as staff notices", async () => {
     serve(
       page([
         email(15, { template: "subscription_amount", subject: "Website care changes to $85.00 a month" }),
@@ -427,13 +428,21 @@ describe("Emails", () => {
       "subscription_skipped",
       "subscription_ended",
       "subscription_cancelled",
+      "subscription_amount",
+    ]);
+    // Every email to staff is a staff notice, as the drawing's filter has it, a password reset among them.
+    await w.get('select[aria-label="Kind"]').setValue("staff_notices");
+    await flushPromises();
+    expect(kindsAsked()).toEqual([
       "subscription_cancelled_staff",
       "subscription_change",
-      "subscription_amount",
+      "autopay_stopped",
+      "quote_decided",
+      "password_reset",
     ]);
   });
 
-  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists them as autopay's", async () => {
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists support codes by themselves", async () => {
     serve(
       page([
         email(15, { template: "autopay_stopped", subject: "Autopay stopped for Harbor Pine Dental" }),
@@ -461,17 +470,18 @@ describe("Emails", () => {
     await flushPromises();
     expect(kindsAsked()).toEqual([
       "autopay_on",
-      "support_code",
       "autopay_link",
       "card_expiring",
       "autopay_before",
       "autopay_failed",
       "autopay_new_card",
-      "autopay_stopped",
     ]);
+    await w.get('select[aria-label="Kind"]').setValue("support_codes");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["support_code"]);
   });
 
-  it("names a quote's emails, and lists its reminders, signed copies and the notices of its answer with it under Quotes", async () => {
+  it("names a quote's emails, and lists its reminders and signed copies with it under Quotes", async () => {
     serve(
       page([
         email(11, { template: "quote_approved", subject: "Quote approved: Second office" }),
@@ -489,7 +499,7 @@ describe("Emails", () => {
     ]);
     await w.get('select[aria-label="Kind"]').setValue("quotes");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved", "quote_decided"]);
+    expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {
@@ -571,11 +581,11 @@ describe("Emails", () => {
       { q: "lee", since: ago(30, typed), sent_since: ago(30, typed), limit: "50", offset: "0" },
     ]);
 
-    await w.get('select[aria-label="Kind"]').setValue("password_reset");
+    await w.get('select[aria-label="Kind"]').setValue("support_codes");
     await flushPromises();
     expect(lists().at(-1)).toEqual({
       q: "lee",
-      template: "password_reset",
+      template: "support_code",
       since: ago(30, typed),
       sent_since: ago(30, typed),
       limit: "50",
@@ -585,7 +595,7 @@ describe("Emails", () => {
     await flushPromises();
     expect(lists().at(-1)).toEqual({
       q: "lee",
-      template: "password_reset",
+      template: "support_code",
       since: ago(7, typed),
       sent_since: ago(7, typed),
       limit: "50",
@@ -597,7 +607,7 @@ describe("Emails", () => {
     expect(lists().at(-1)!.sent_since).toBe(new Date(2026, 0, 1).toISOString());
     await w.get('select[aria-label="When"]').setValue("anyTime");
     await flushPromises();
-    expect(lists().at(-1)).toEqual({ q: "lee", template: "password_reset", limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ q: "lee", template: "support_code", limit: "50", offset: "0" });
     expect(lists()).toHaveLength(6);
   });
 
