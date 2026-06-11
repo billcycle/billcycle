@@ -180,6 +180,28 @@ func FeeTerms(p settings.Payments) (rate int, fixed int64) {
 	return int(math.Round(p.CardFeePercent * 1000)), int64(p.CardFeeFixed)
 }
 
+// FeeFor is what a payment of amount made with method costs the customer more,
+// as Settings › Payments sets it: a card's fee (CardFee), and nothing for any
+// other way to pay. Every try at paying online, the customer's and autopay's,
+// is given its fee here, so that a way with a fee of its own adds it in one
+// place.
+func FeeFor(p settings.Payments, method string, amount int64) int64 {
+	if method != models.MethodCard {
+		return 0
+	}
+	return CardFee(p, amount)
+}
+
+// FeeTermsFor are the terms of the fee a payment made with method costs, as a
+// try at paying online and the payment it becomes keep them (FeeTerms): a
+// card's, and none for any other way to pay.
+func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
+	if method != models.MethodCard {
+		return 0, 0
+	}
+	return FeeTerms(p)
+}
+
 // ToPay is what customer c can pay online (ToPay), and the saved cards and
 // bank accounts they can pay it with. It is read whether or not a provider
 // takes payments now, for the page to say which.

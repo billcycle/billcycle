@@ -82,6 +82,37 @@ func TestFeeTerms(t *testing.T) {
 	}
 }
 
+// A way to pay costs the fee Settings › Payments sets for it, on its terms: a
+// card the card fee, and a bank account, or any way without a fee of its own,
+// nothing, whatever the card's fee is.
+func TestFeeFor(t *testing.T) {
+	on := settings.Payments{CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30}
+	tests := []struct {
+		name   string
+		p      settings.Payments
+		method string
+		fee    int64
+		rate   int
+		fixed  int64
+	}{
+		{"a card", on, models.MethodCard, 320, 2900, 30},
+		{"a card, the fee off", settings.Payments{CardFeePercent: 2.9, CardFeeFixed: 30}, models.MethodCard, 0, 0, 0},
+		{"a bank account", on, models.MethodBankAccount, 0, 0, 0},
+		{"a PayPal account", on, models.MethodPayPal, 0, 0, 0},
+		{"a way paid by hand", on, models.MethodCheck, 0, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := payments.FeeFor(tt.p, tt.method, 10000); got != tt.fee {
+				t.Errorf("FeeFor = %d, want %d", got, tt.fee)
+			}
+			if rate, fixed := payments.FeeTermsFor(tt.p, tt.method); rate != tt.rate || fixed != tt.fixed {
+				t.Errorf("FeeTermsFor = %d, %d, want %d, %d", rate, fixed, tt.rate, tt.fixed)
+			}
+		})
+	}
+}
+
 // online is a payment provider as paying online sees it: the development
 // stand-in, which takes and declines cards as Stripe's test cards are taken
 // and declined, under the name and readiness a test gives it, and failing

@@ -113,12 +113,8 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 		if err != nil {
 			return err
 		}
-		var fee, fixed int64
-		var rate int
-		if method == models.MethodCard {
-			fee = CardFee(pay, amount)
-			rate, fixed = FeeTerms(pay)
-		}
+		fee := FeeFor(pay, method, amount)
+		rate, fixed := FeeTermsFor(pay, method)
 		now := s.now()
 		try = models.PaymentTry{
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
