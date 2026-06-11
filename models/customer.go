@@ -164,6 +164,11 @@ type Customer struct {
 	// RemindersOff does. The addresses their invoices go to are not theirs
 	// alone, so the switch leaves those as they are (QuotesTo).
 	QuotesOff bool `gorm:"column:quotes_off;not null;default:false"`
+	// ReceiptsOff leaves the contact's own address out of where a receipt
+	// goes, as they chose on the portal's Emails: its Receipts switch, which
+	// is theirs as Quotes is, and leaves the addresses their invoices go to
+	// as they are (ReceiptsTo).
+	ReceiptsOff bool `gorm:"column:receipts_off;not null;default:false"`
 }
 
 // The states a customer's autopay is in (Customer.Autopay). Paused is on, but
@@ -273,19 +278,30 @@ func (c *Customer) NameAt(address string) string {
 // their invoices go, with the contact's own address among them while their
 // Quotes switch is on, and left out while it is off, wherever their invoices
 // go (QuotesOff).
-func (c *Customer) QuotesTo() []string {
+func (c *Customer) QuotesTo() []string { return c.withOwn(c.QuotesOff) }
+
+// ReceiptsTo is where a receipt for the customer's payment goes: where their
+// invoices go, with the contact's own address among them while their
+// Receipts switch is on, and left out while it is off, wherever their
+// invoices go (ReceiptsOff).
+func (c *Customer) ReceiptsTo() []string { return c.withOwn(c.ReceiptsOff) }
+
+// withOwn is where the customer's invoices go, with the contact's own address
+// first when they do not go to it, or, when off, without it wherever it is:
+// what a switch of the contact's on the portal's Emails sends to.
+func (c *Customer) withOwn(off bool) []string {
 	out := make([]string, 0, len(c.SendTo)+1)
 	mine := false
 	for _, a := range c.SendTo {
 		if strings.EqualFold(a, c.Email) {
 			mine = true
-			if c.QuotesOff {
+			if off {
 				continue
 			}
 		}
 		out = append(out, a)
 	}
-	if !mine && !c.QuotesOff && c.Email != "" {
+	if !mine && !off && c.Email != "" {
 		out = append([]string{c.Email}, out...)
 	}
 	return out

@@ -20,14 +20,20 @@ export interface Sending {
 }
 
 // PortalEmails is the page (emailsResponse): the contact's address; whether invoices go to it, and whether it is the
-// only address they go to, which keeps them coming; whether new quotes go to it; whether the customer gets reminders;
-// and the last emails sent, the newest first.
+// only address they go to, which keeps them coming; whether new quotes and receipts go to it; whether the customer
+// gets reminders; how many days before each autopay charge the account owner is emailed, 0 while they are not, and
+// whether they are emailed when a charge fails, as Settings has it; how many minutes a support code works; and the
+// last emails sent, the newest first.
 export interface PortalEmails {
   email: string;
   invoices: boolean;
   only: boolean;
   quotes: boolean;
+  receipts: boolean;
   reminders: boolean;
+  autopay_before: number;
+  autopay_failed: boolean;
+  code_minutes: number;
   sent: Sending[];
 }
 
@@ -60,6 +66,10 @@ export function chooseInvoices(on: boolean): Promise<PortalEmails> {
 
 export function chooseQuotes(on: boolean): Promise<PortalEmails> {
   return call<PortalEmails>("PUT", "/portal/emails/quotes", { on });
+}
+
+export function chooseReceipts(on: boolean): Promise<PortalEmails> {
+  return call<PortalEmails>("PUT", "/portal/emails/receipts", { on });
 }
 
 export function chooseReminders(on: boolean): Promise<PortalEmails> {

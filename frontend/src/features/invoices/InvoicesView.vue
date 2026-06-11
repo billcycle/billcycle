@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import {
   getInvoices,
@@ -162,6 +163,7 @@ const overdueTitle = computed(() => {
 });
 // The days after the due date reminders go, as the source lines of Settings › Late fees say them: a day after is "1
 // day after", and any other list is days; and, while late fees are added, the day after it the first comes, as drawn.
+const dayList = useDayList();
 const remindersLine = computed(() => {
   const days = overdue.remindAfter;
   const fees = overdue.feesAfter;
@@ -173,7 +175,7 @@ const remindersLine = computed(() => {
   }
   const one = days.length === 1 && days[0] === 1;
   const key = fees === null ? "invoices.overdueNotice.reminders" : "invoices.overdueNotice.remindersFees";
-  return t(key, { list: and(days.map(count)), after }, one ? 1 : 2);
+  return t(key, { list: dayList(days.map(count)), after }, one ? 1 : 2);
 });
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
 watch([status, customer, when, searched], () => {

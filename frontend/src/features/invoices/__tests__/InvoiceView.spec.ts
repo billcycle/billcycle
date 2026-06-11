@@ -1145,7 +1145,7 @@ describe("late fees on an invoice", () => {
     expect(notice().find(".bi-exclamation-triangle-fill").exists()).toBe(true);
     expect(notice().get("b").text()).toBe("22 days overdue.");
     expect(notice().get(".flex-grow-1").text()).toBe(
-      "22 days overdue. A late fee of $25.00 was added on Nov 30. Reminders went out 3, 7, and 14 days after the due date.",
+      "22 days overdue. A late fee of $25.00 was added on Nov 30. Reminders went out 3, 7 and 14 days after the due date.",
     );
     expect(notice().get(".bc-alert-act button").text()).toBe("Remove the fee");
     expect(notice().get(".bc-alert-act button").classes()).toEqual(
@@ -1170,7 +1170,7 @@ describe("late fees on an invoice", () => {
       {
         late_fees: [fee, { ...fee, fee_no: 2, added_on: "2026-12-01", amount: 2550, total: 2550 }],
       },
-      "22 days overdue. 2 late fees, $50.50 in all, were added, the latest on Dec 1. Reminders went out 3, 7, and 14 days after the due date.",
+      "22 days overdue. 2 late fees, $50.50 in all, were added, the latest on Dec 1. Reminders went out 3, 7 and 14 days after the due date.",
     ],
     [
       "one reminder after the due date, sent twice",
@@ -1190,7 +1190,7 @@ describe("late fees on an invoice", () => {
     [
       "a fee and its tax, a day overdue",
       { due_on: "2026-12-07", late_fees: [{ ...fee, added_on: "2026-12-08", tax: 206, total: 2706 }] },
-      "1 day overdue. A late fee of $25.00 was added on Dec 8. Reminders went out 3, 7, and 14 days after the due date.",
+      "1 day overdue. A late fee of $25.00 was added on Dec 8. Reminders went out 3, 7 and 14 days after the due date.",
     ],
   ])("says %s", async (_, more, said) => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late(more) }, refunder);

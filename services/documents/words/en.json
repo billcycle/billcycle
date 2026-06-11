@@ -37,8 +37,10 @@
     "or": "{first} or {last}",
     "feeBoth": "{percent} + {fixed}",
     "byCheck": "Checks to {name}, at the address above.",
+    "byCheckNoName": "Checks to the address above.",
     "questions": "Questions",
-    "foot": "{seller} · {document} · Page {page} of {pages}"
+    "foot": "{seller} · {document} · Page {page} of {pages}",
+    "footNoName": "{document} · Page {page} of {pages}"
   },
   "statement": {
     "word": "Statement",
@@ -571,6 +573,8 @@
     "approvedOn": "{by} approved it on {day}. Thank you.",
     "approvedLink": "{by} of {customer} approved it from the emailed link on {day} at {time}, by typing their name and agreeing to {business}'s terms.",
     "approvedPortal": "{by} of {customer} approved it in the portal on {day} at {time}, by typing their name and agreeing to {business}'s terms.",
+    "approvedLinkNoName": "{by} of {customer} approved it from the emailed link on {day} at {time}, by typing their name and agreeing to the terms.",
+    "approvedPortalNoName": "{by} of {customer} approved it in the portal on {day} at {time}, by typing their name and agreeing to the terms.",
     "started": "What it started",
     "startedOwn": "The {name} subscription, at {monthly} a month from {day}.",
     "startedAdds": "{monthly} a month added to the {name} subscription.",

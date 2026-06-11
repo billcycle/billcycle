@@ -302,7 +302,7 @@ func TestFailedIsWhatNobodyHasDealtWith(t *testing.T) {
 	if _, total, err := s.List(t.Context(), ListOptions{Limit: 50}); err != nil || total != 2 {
 		t.Fatalf("every email: %d, %v", total, err)
 	}
-	if c, err := s.Counts(t.Context()); err != nil || c != (Counts{All: 2, Failed: 1}) {
+	if c, err := s.Counts(t.Context(), time.Time{}); err != nil || c != (Counts{All: 2, Failed: 1}) {
 		t.Fatalf("counts %+v, %v", c, err)
 	}
 }

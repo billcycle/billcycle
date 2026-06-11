@@ -383,7 +383,7 @@ describe("the Overdue tab's notice", () => {
     expect(notice().attributes("role")).toBe("status");
     expect(notice().get("b").text()).toBe("$6,112.50 is overdue across 6 invoices.");
     expect(notice().get(".flex-grow-1").text()).toBe(
-      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date. " +
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days after the due date. " +
         "Change the rules.",
     );
     expect(notice().get("a").attributes("href")).toBe("/settings/late-fees");
@@ -443,7 +443,7 @@ describe("the Overdue tab's notice", () => {
       return notice().get(".flex-grow-1").text();
     };
     expect(await said({ fees_after: 14 })).toBe(
-      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date; " +
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days after the due date; " +
         "late fees are added after 14 days. Change the rules.",
     );
     expect(await said({ remind_after: [1], fees_after: 1 })).toBe(
@@ -459,7 +459,7 @@ describe("the Overdue tab's notice", () => {
   it("offers Remind all now only to a role that may send, and Change the rules only to one that may read Settings", async () => {
     await open(OVERDUE, biller, { "GET /admin/invoices": page, "GET /admin/invoices/overdue": sixOwed });
     expect(notice().get(".flex-grow-1").text()).toBe(
-      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date.",
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days after the due date.",
     );
     expect(notice().find("a").exists()).toBe(false);
     expect(notice().find("button").exists()).toBe(false);

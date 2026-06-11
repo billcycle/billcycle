@@ -154,6 +154,8 @@ describe("the Autopay card", () => {
     await open({ ...autopayOn, fixed: true, charge_on: "due" });
     expect(card().findAll("input[type=radio]")).toHaveLength(0);
     expect(said(card().get("fieldset"))).toBe("When it charges Fjord Works charges every invoice on its due date.");
+    await wrapper!.setProps({ business: "" });
+    expect(said(card().get("fieldset"))).toBe("When it charges Every invoice is charged on its due date.");
   });
 
   it("leaves out when the next charge comes while no invoice is", async () => {
@@ -297,6 +299,18 @@ describe("the Autopay card", () => {
     );
     expect(said(card().get(".card-body"))).toBe(
       "Autopay is off for this subscription Fjord Works emails each invoice of this subscription for you to pay.",
+    );
+    // Before the business has a name, the invoices are emailed all the same.
+    await wrapper!.setProps({ business: "" });
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay is off for this subscription Each invoice of this subscription is emailed for you to pay.",
+    );
+    wrapper!.unmount();
+    await open(autopayOn, {}, { ...carePage, charge_itself: false });
+    await wrapper!.setProps({ business: "" });
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay is off for this subscription Each invoice of this subscription is emailed for you to pay. " +
+        "Autopay pays your other subscriptions with Visa ••4242.",
     );
   });
 

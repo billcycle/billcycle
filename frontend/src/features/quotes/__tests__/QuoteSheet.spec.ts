@@ -112,7 +112,7 @@ describe("a quote as the customer reads it", () => {
       ["One-time"],
       ["Network setupCabling, switch and Wi-Fi", "1", "$2,400.00", "$2,400.00"],
       ["Desktop workstation", "2", "$620.00", "$1,240.00"],
-      ["Discount", "", "10%", "-$364.00"],
+      ["Discount", "", "10%", "−$364.00"],
       ["Every month"],
       ["Website care", "1", "$150.00/mo", "$150.00/mo"],
     ]);
@@ -215,11 +215,18 @@ describe("a quote as the customer reads it", () => {
         showRates: false,
       },
     });
-    expect(cells(bare)).toEqual([["Discount", "", "", "-$50.00"]]);
+    expect(cells(bare)).toEqual([["Discount", "", "", "−$50.00"]]);
     expect(bare.find(".bc-sheet-message").exists()).toBe(false);
     expect(bare.find(".bc-sheet-notes").exists()).toBe(false);
     expect(texts(bare, ".bc-sheet-from p")).toEqual(["Fjord Works"]);
     expect(texts(bare, ".bc-sheet-party")[0]).toBe("Harbor & Pine Dental\nPortland, ME");
+  });
+
+  it("starts its foot with the quote before the business has a name", () => {
+    const w = mount(QuoteSheet, {
+      props: { quote, business: { ...choices.business, name: "" }, customer: harbor, showRates: false },
+    });
+    expect(w.get(".bc-sheet-foot").text()).toBe("Quote QUO-2026-0093 · Page 1 of 1");
   });
 
   it("says when a quote that ran out was valid until, and where to ask for a new one, before whom to ask", () => {

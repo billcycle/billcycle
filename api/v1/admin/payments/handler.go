@@ -570,7 +570,7 @@ type choicesResponse struct {
 // order a payment fills them in; the customer's currency, which a payment
 // from them is in; Next, the number the payment would take; Today, the
 // business's day, which says what is late; and SendTo, every address the
-// customer's invoices go to, where the payment's receipt is emailed.
+// payment's receipt is emailed to (models.Customer.ReceiptsTo).
 type openResponse struct {
 	Customer customerResponse `json:"customer"`
 	Currency string           `json:"currency"`

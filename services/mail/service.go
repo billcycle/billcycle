@@ -217,8 +217,9 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Counts are how many emails there are on each of Emails' tabs: every one,
-// those waiting to send, and the failures nobody has dealt with yet.
+// Counts are how many emails there are on each of Emails' tabs: every one
+// of the period Sent lists, those waiting to send, and the failures nobody
+// has dealt with yet.
 type Counts struct {
 	All    int64
 	Queued int64
@@ -262,21 +263,31 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	return out, total, nil
 }
 
-// Counts is how many emails there are on each of Emails' tabs.
-func (s *Service) Counts(ctx context.Context) (Counts, error) {
+// Counts is how many emails there are on each of Emails' tabs, Sent
+// counting those queued since since, as its When filter lists them, or
+// every one when since is zero. The Outbox and the failures are counted
+// whenever they were queued, as their tabs list them.
+func (s *Service) Counts(ctx context.Context, since time.Time) (Counts, error) {
 	var rows []struct {
-		Status  string
-		N       int64
-		Handled int64
+		Status   string
+		N        int64
+		Handled  int64
+		InPeriod int64
+	}
+	// The period's count is taken in the same statement as the others, so
+	// that the tabs agree with each other however emails are being sent.
+	period, args := "COUNT(*)", []any{}
+	if !since.IsZero() {
+		period, args = "COUNT(CASE WHEN created_at >= ? THEN 1 END)", []any{since.UTC()}
 	}
 	if err := s.db.WithContext(ctx).Model(&models.Email{}).
-		Select("status, COUNT(*) AS n, COUNT(handled_at) AS handled").
+		Select("status, COUNT(*) AS n, COUNT(handled_at) AS handled, "+period+" AS in_period", args...).
 		Group("status").Scan(&rows).Error; err != nil {
 		return Counts{}, fmt.Errorf("count the emails: %w", err)
 	}
 	var c Counts
 	for _, r := range rows {
-		c.All += r.N
+		c.All += r.InPeriod
 		switch r.Status {
 		case models.EmailQueued:
 			c.Queued = r.N

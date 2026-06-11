@@ -689,7 +689,14 @@ func (d *doc) paying() (note, bool) {
 		if name == "" {
 			name = b.Name
 		}
-		said = append(said, d.w.t("sheet.byCheck", "name", name))
+		// A business with an address and no name yet (Settings asks for
+		// one) has checks sent to the address alone, with no gap where the
+		// name would be.
+		if name == "" {
+			said = append(said, d.w.t("sheet.byCheckNoName"))
+		} else {
+			said = append(said, d.w.t("sheet.byCheck", "name", name))
+		}
 	}
 	if len(said) == 0 {
 		return note{}, false
@@ -753,12 +760,19 @@ func (d *doc) notes(notes []note) block {
 // foot ends each page (.bc-sheet-foot), 24 pixels under its last block: a
 // hairline, and 16 pixels below it who the document is from, which it is
 // ("Invoice INV-2026-0142"), and which page of how many this is.
+//
+// Drawn before the business has a name, it starts with the document, not
+// with the separator that would follow the name.
 func (d *doc) foot(document string, n, of int) block {
 	const padding = 16.0
 	out := block{margin: 24}
 	out.rule(0, 0, d.width, 1, inkBorder)
-	pa := line(d.w.t("sheet.foot", "seller", d.business.Name, "document", document,
-		"page", strconv.Itoa(n), "pages", strconv.Itoa(of)), d.text(400, sizeLabel, inkMuted))
+	says := d.w.t("sheet.footNoName", "document", document, "page", strconv.Itoa(n), "pages", strconv.Itoa(of))
+	if d.business.Name != "" {
+		says = d.w.t("sheet.foot", "seller", d.business.Name, "document", document,
+			"page", strconv.Itoa(n), "pages", strconv.Itoa(of))
+	}
+	pa := line(says, d.text(400, sizeLabel, inkMuted))
 	out.height = 1 + padding + pa.draw(&out.page, 0, 1+padding, d.width, false)
 	return out
 }

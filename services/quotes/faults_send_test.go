@@ -75,6 +75,7 @@ func TestWhenTheDatabaseFailsSending(t *testing.T) {
 		{"working its lines out", q("products", 1), send, ""},
 		{"reading its lines to keep", q("quote_lines", 1), send, "read the quote's lines"},
 		{"keeping it sent", on(testsupport.Update, "quotes", 0), send, "keep the quote as sent"},
+		{"keeping its deposit in step", q("invoices", 0), send, "find the quote's deposit"},
 		{"the trail of sending it", on(testsupport.Create, "activity", 0), send, "record quotes.sent"},
 		{"making its link", on(testsupport.Create, "document_links", 0), send, "make a link to quote"},
 		{"queuing its email", on(testsupport.Create, "emails", 0), send, "queue the quote email"},

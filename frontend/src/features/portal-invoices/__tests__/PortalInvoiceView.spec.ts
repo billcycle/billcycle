@@ -172,6 +172,9 @@ describe("an invoice in the portal", () => {
     const pdf = box().get("a.btn");
     expect(pdf.text()).toBe("Download PDF");
     expect(pdf.attributes("href")).toBe("/api/v1/portal/invoices/INV-2026-0004/pdf?download=1");
+    // Its icon and words start at its left, as drawn, under a Pay button whose words are centred.
+    expect(pdf.classes()).toEqual(expect.arrayContaining(["d-inline-flex", "align-items-center", "gap-2"]));
+    expect(pdf.classes()).not.toContain("justify-content-center");
     expect(wrapper!.getComponent(InvoiceSheet).props()).toMatchObject({
       invoice: website(),
       business: website().sent_as.business,
@@ -340,6 +343,10 @@ describe("an invoice in the portal", () => {
       ["Download receipt", "/api/v1/portal/payments/PAY-2026-0412/receipt?download=1", true],
       ["Download PDF", "/api/v1/portal/invoices/INV-2026-0004/pdf?download=1", false],
     ]);
+    // Both start at their left, as drawn.
+    for (const a of box().findAll(".d-grid a")) {
+      expect(a.classes()).not.toContain("justify-content-center");
+    }
   });
 
   it("says each way one payment can have paid it, and the day alone for a way it does not name", async () => {

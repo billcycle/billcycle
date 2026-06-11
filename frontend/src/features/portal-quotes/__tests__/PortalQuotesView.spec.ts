@@ -215,6 +215,13 @@ describe("the portal's quotes", () => {
     expect(wrapper!.find(".bc-head .bc-sub").exists()).toBe(false);
   });
 
+  it("says whose quotes they are plainly while the business has no name", async () => {
+    await open({ "GET /portal/quotes": drawn });
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Approve or decline the quotes sent to you.");
+  });
+
   it("says when the quotes cannot be read, and reads them again on asking", async () => {
     await open({ "GET /portal/quotes": () => json({ error: "internal error", code: "internal_error" }, 500) });
     const w = wrapper!;

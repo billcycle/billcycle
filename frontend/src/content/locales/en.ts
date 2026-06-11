@@ -145,6 +145,9 @@ export const en = {
       ranOut: "It was valid until {date}, {when}.",
       ranOutWhy:
         "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+      // The same, from a business with no name.
+      ranOutWhyNoName:
+        "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
       ask: "Ask for a new quote",
       askSubject: "A new quote in place of {number}",
       // A link that has run out, as an invoice's says it.
@@ -636,6 +639,7 @@ export const en = {
     title: "Quotes",
     // Under the head: "Approve or decline the quotes Fjord Works sends you."
     sub: "Approve or decline the quotes {business} sends you.",
+    subNoName: "Approve or decline the quotes sent to you.",
     waiting: "Waiting for you",
     noneWaiting: "No quotes waiting for you.",
     // Under a waiting quote's title: "QUO-2026-0090 · sent Nov 30 · valid until December 30, 2026, in 3 weeks".
@@ -734,6 +738,8 @@ export const en = {
     bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
+    // Each NoName is the same before the business has a name.
+    secureNoName: "Card and bank details go straight to Stripe. Staff never see them.",
     // Under the field, with Payment methods a link: "Paying doesn't save this card. To keep one for next time, add it in
     // Payment methods, or when you turn on autopay."
     notSavedCard:
@@ -759,6 +765,10 @@ export const en = {
       card: "Paid through Stripe. {business} never sees your card number.",
       bank_account: "Paid through Stripe. {business} never sees your account number.",
     },
+    paidThroughNoName: {
+      card: "Paid through Stripe. Staff never see your card number.",
+      bank_account: "Paid through Stripe. Staff never see your account number.",
+    },
     summary: "Summary",
     youPay: "You pay",
     // "Card processing fee, 3%"
@@ -771,6 +781,7 @@ export const en = {
     bankClearsInvoices:
       "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
     notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
+    notOnlineNoName: "Payments aren't taken online yet. Your invoices say how else to pay.",
     nothing: "Nothing to pay",
     nothingSub: "Every invoice is paid. Thank you.",
     // Pay, while the payment is made.
@@ -817,12 +828,15 @@ export const en = {
     title: "Approve this payment",
     // "Fjord Works asks for $4,423.64."
     asks: "{business} asks for {amount}.",
+    // Each NoName is the same before the business has a name.
+    asksNoName: "You are asked for {amount}.",
     note: "This stands in for your bank's own window on a development server. No real money moves.",
     approve: "Approve",
     refuse: "Refuse",
     // The same window over Payment methods, for a card being saved: "Fjord Works asks to keep your card on file. …"
     titleSaving: "Approve this card",
     asksSaving: "{business} asks to keep your card on file. Nothing is charged now.",
+    asksSavingNoName: "You are asked to keep your card on file. Nothing is charged now.",
   },
   // The cards and bank accounts the customer saved, to pay with again: kept by the payment provider, and shown by their
   // brand or bank and last four digits.
@@ -831,6 +845,8 @@ export const en = {
     lead: "The cards and bank accounts you pay with.",
     saved: "Saved",
     savedSub: "Cards and bank accounts are kept by Stripe. {business} sees only the brand and last four digits.",
+    // Each NoName is the same before the business has a name.
+    savedSubNoName: "Cards and bank accounts are kept by Stripe. Staff see only the brand and last four digits.",
     // Under a saved card's name, "Expires 04/28 · saved Dec 12"; an expired card's, and a bank account's.
     cardLine: "Expires {expiry} · saved {day}",
     expiredLine: "Expired {expiry} · saved {day}",
@@ -869,6 +885,7 @@ export const en = {
     nothingSub:
       "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
     notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
+    notOnlineNoName: "Cards and bank accounts aren't taken online yet, so none can be saved.",
     // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
     // card fees this year, 3% of each card payment. A bank account has no fee."
     skipFee: "Skip the card fee with a bank account",
@@ -878,6 +895,8 @@ export const en = {
     notes: {
       secure:
         "Card and bank details go straight to Stripe, which keeps what you save. {business} never sees a full card number.",
+      secureNoName:
+        "Card and bank details go straight to Stripe, which keeps what you save. Staff never see a full card number.",
       where:
         "A card or bank account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
       autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
@@ -1239,6 +1258,10 @@ export const en = {
     excludedSub:
       "{business} emails each invoice of this subscription for you to pay. Autopay pays your other subscriptions with {method}.",
     excludedSubNone: "{business} emails each invoice of this subscription for you to pay.",
+    // Each NoName is the same before the business has a name.
+    excludedSubNoName:
+      "Each invoice of this subscription is emailed for you to pay. Autopay pays your other subscriptions with {method}.",
+    excludedSubNoneNoName: "Each invoice of this subscription is emailed for you to pay.",
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
     doneSub: "{method} is not charged for this subscription again. It stays saved in {methods}.",
@@ -1263,6 +1286,10 @@ export const en = {
     fixed: {
       issued: "{business} charges every invoice on the day it is issued.",
       due: "{business} charges every invoice on its due date.",
+    },
+    fixedNoName: {
+      issued: "Every invoice is charged on the day it is issued.",
+      due: "Every invoice is charged on its due date.",
     },
     agreed: "What you agreed to",
     agree: "What you agree to",
@@ -1428,6 +1455,9 @@ export const en = {
     ranOut: "It was valid until {date}, {when}.",
     ranOutWhy:
       "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one, and {business} will send it.",
+    // The same, from a business with no name.
+    ranOutWhyNoName:
+      "Prices and plans may have changed since it was written, so it can no longer be approved. Ask for a fresh one.",
     ask: "Ask for a new quote",
     askSubject: "A new quote in place of {number}",
   },
@@ -1475,9 +1505,13 @@ export const en = {
     // A quote in another currency than the customer's now cannot be approved until it is sent again in theirs.
     otherCurrency:
       "This quote is in {quote}, and you are billed in {billed} now. Ask {business} to send it again in {billed}.",
+    // Each NoName is the same from a business with no name.
+    otherCurrencyNoName:
+      "This quote is in {quote}, and you are billed in {billed} now. Ask for it to be sent again in {billed}.",
     // Declining, in its window: "Decline QUO-2026-0090?"
     declineTitle: "Decline {number}?",
     declineTold: "{business} is told, and the quote stays here, marked declined.",
+    declineToldNoName: "Staff are told, and the quote stays here, marked declined.",
     why: "Why are you declining it?",
     optional: "(optional)",
     whyPlaceholder: "The price, the timing, or something else",
@@ -1488,11 +1522,13 @@ export const en = {
     // phone."
     approvedThanks: "Approved. Thank you.",
     approvedBy: "{by} approved it on {date} at {time}. {business} has been told.",
+    approvedByNoName: "{by} approved it on {date} at {time}. Staff have been told.",
     approvedGiven: "{by} approved it on {date}, {how}.",
     downloadApproved: "Download the approved quote",
     // A quote declined: "Dr. Ian Murray declined it on November 19, 2026, and Fjord Works was told."
     declinedTitle: "This quote was declined",
     declinedBy: "{by} declined it on {date}, and {business} was told.",
+    declinedByNoName: "{by} declined it on {date}, and staff were told.",
     reasonGiven: "The reason given",
     reason: "“{reason}”",
     changedMind: "Changed your mind, or need something different? Ask for a new quote.",
@@ -1513,6 +1549,10 @@ export const en = {
     approvedToastDeposit: "Approved. {business} has been told, and the deposit invoice is on its way.",
     approvedToastInvoice: "Approved. {business} has been told, and the invoice is on its way.",
     declinedToast: "{number} is declined. {business} has been told.",
+    approvedToastNoName: "Approved. Staff have been told.",
+    approvedToastDepositNoName: "Approved. Staff have been told, and the deposit invoice is on its way.",
+    approvedToastInvoiceNoName: "Approved. Staff have been told, and the invoice is on its way.",
+    declinedToastNoName: "{number} is declined. Staff have been told.",
   },
   portalAccount: {
     title: "Company details",
@@ -1643,8 +1683,32 @@ export const en = {
     invoicesOnly: "Always sent while no other address gets them.",
     quotes: "Quotes",
     quotesSub: "Each new quote, with a link to review it.",
+    receipts: "Receipts",
+    receiptsSub: "When a payment goes through, or a bank payment clears.",
     reminders: "Reminders",
     remindersSub: "A few days before an invoice is due, and when it is overdue.",
+    autopay: "Autopay",
+    // How long before each charge the account owner is emailed, as Settings › Autopay & retries offers it, then any
+    // other number of days.
+    autopayBefore: {
+      d1: "A day before each charge",
+      d3: "Three days before each charge",
+      d7: "A week before each charge",
+    },
+    autopayBeforeDays: "{n} days before each charge",
+    autopayBoth: "{before}, and if a charge fails.",
+    autopayBeforeOnly: "{before}.",
+    autopayFailedOnly: "If a charge fails.",
+    // With neither email on, the owner still gets their copy of the agreement when autopay starts or changes.
+    autopayNeither: "When it is turned on or changed.",
+    supportCodes: "Support codes",
+    supportCodesSub:
+      "When you ask {business} to turn on autopay for you: a 6-digit code to read back, good for {minutes} minutes.",
+    // The same, before the business has a name.
+    supportCodesSubNoName:
+      "When you ask for autopay to be turned on for you: a 6-digit code to read back, good for {minutes} minutes.",
+    // After what Autopay and Support codes send: neither is the contact's to turn off.
+    toOwner: "Always sent to the account owner.",
     signIn: "Sign-in links",
     signInSub: "When you ask for one.",
     always: "Always sent.",
@@ -1714,6 +1778,12 @@ export const en = {
   // Charts: what a bar says when it is pointed at, "Dec: Billed $4,000.00".
   charts: {
     bar: "{at}: {name} {amount}",
+  },
+  // Days in a list, as the drawing writes them: "3, 7 and 14", with no comma before the last, where the language's own
+  // list puts one. Every day but the last goes between the commas, then the last.
+  dayList: {
+    many: "{list} and {last}",
+    between: ", ",
   },
   // Setting BillCycle up on its first start: the first Admin, the business, payments and sending mail, then what was
   // set.
@@ -2349,6 +2419,10 @@ export const en = {
         unscheduled: "{who} cancelled sending an invoice for {total}",
         not_sent: "{who} could not send an invoice for {total} as scheduled",
         reminded: "{who} sent a reminder for {number}",
+        // A late fee BillCycle added to an overdue invoice by its rule, and one staff removed: "BillCycle added a late
+        // fee to INV-2026-0388".
+        late_fee_added: "{who} added a late fee to {number}",
+        late_fee_removed: "{who} removed a late fee from {number}",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
@@ -2428,6 +2502,42 @@ export const en = {
         // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 of payment PAY-2026-0415
         // as account credit".
         kept_as_credit: "{who} kept {amount} of payment {number} as account credit",
+        // Autopay's tries at an invoice, by its number: one the bank declined, by BillCycle or by staff who tried it
+        // now; the last declined, after which autopay stops trying, and autopay paused with it; and staff asking the
+        // customer for another card.
+        autopay_declined: "{who} charged {number} by autopay, and the bank declined it",
+        autopay_gave_up: "{who} stopped trying {number} by autopay after the last try was declined",
+        autopay_paused_declined: "{who} paused autopay after the last try at {number} was declined",
+        autopay_asked: "{who} asked the customer for another card for {number}",
+      },
+      // A subscription of theirs, named as the entry recorded it: "Sam Ortiz made the subscription Managed IT". A day
+      // is the one the action names: the day a pause lasts until, the run skipped, the last day it runs on, or the run
+      // a quote's start was moved to.
+      subscriptions: {
+        made: "{who} made the subscription {subscription}",
+        changed: "{who} changed the subscription {subscription}",
+        ended: "{who} ended the subscription {subscription}",
+        ran_now: "{who} ran the subscription {subscription} now",
+        started_now: "{who} started the subscription {subscription} now",
+        paused: "{who} paused the subscription {subscription} until {day}",
+        // Paused after autopay's last try at one of its invoices was declined.
+        pausedByAutopay: "{who} paused the subscription {subscription} after autopay's last try at {number}",
+        resumed: "{who} resumed the subscription {subscription}",
+        skipped: "{who} skipped the {day} run of {subscription}",
+        end_set: "{who} set the subscription {subscription} to end on {day}",
+        start_moved: "{who} moved the start of quote {number} on {subscription} to {day}",
+        cancelled: "{who} cancelled the subscription {subscription}, which runs to {day}",
+        kept: "{who} kept the subscription {subscription} going",
+        change_asked: "{who} asked for a change to the subscription {subscription}",
+      },
+      // A credit note of theirs, by its number: "Sam Ortiz issued credit note CN-2026-0007"; an invoice voided gives a
+      // credit note back its share, said with the invoice's number.
+      credit_notes: {
+        issued: "{who} issued credit note {number}",
+        sent: "{who} emailed credit note {number} again",
+        refunded: "{who} refunded credit note {number}",
+        voided: "{who} voided credit note {number}",
+        given_back: "{who} gave credit note {number} back its share of voided invoice {invoice}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -2447,7 +2557,9 @@ export const en = {
       tax_exempt: "sales tax",
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
+      late_fees: "late fees",
       quotes: "quote emails",
+      receipts: "receipt emails",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",
@@ -2509,7 +2621,7 @@ export const en = {
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
     // The form's Reminders card, and when they go as Settings › Late fees sets them, by the days after the due date:
-    // "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them."
+    // "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them."
     remindersCard: "Reminders",
     remindersSub: "They follow the settings, and can be turned off for this customer alone.",
     sendReminders: "Send payment reminders",
@@ -2864,6 +2976,8 @@ export const en = {
       deposit: "Deposit on approval, {percent}%",
       // The foot of each page: "Fjord Works · Quote QUO-2026-0093 · Page 1 of 1".
       foot: "{seller} · Quote {number} · Page {page} of {pages}",
+      // The same before the business has a name: "Quote QUO-2026-0093 · Page 1 of 1".
+      footNoName: "Quote {number} · Page {page} of {pages}",
       // A quote that ran out, as the PDF says it: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
       expired: "Expired",
       expiredAsk: "On {day}. Ask at {email} for a new quote.",
@@ -2959,6 +3073,8 @@ export const en = {
       approvalDevice: "Device",
       approvalAgreed: "Agreed to",
       agreedTerms: "{business}'s terms, as shown with the quote",
+      // The same, sent before the business had a name.
+      agreedTermsNoName: "The terms, as shown with the quote",
       through: { link: "The emailed link", portal: "The portal" },
       quoted: "“{words}”",
       // The decline, in place of Where it stands: who declined it, when, from where, and their reason, if they gave one.
@@ -3169,7 +3285,7 @@ export const en = {
       today: "{n} reminded today already",
       notOpen: "{n} no longer open",
     },
-    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days
+    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days
     // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are
     // overdue across 7 invoices."
     overdueNotice: {
@@ -3608,7 +3724,7 @@ export const en = {
       voided: "{number} is void.",
     },
     // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
-    // was added on Nov 28. Reminders went out 3, 7, and 14 days after the due date." Several: "2 late fees, $50.00 in
+    // was added on Nov 28. Reminders went out 3, 7 and 14 days after the due date." Several: "2 late fees, $50.00 in
     // all, were added, the latest on Dec 28." Remove the fee removes the latest, once its window has asked.
     lateFee: {
       late: "{n} days overdue. | 1 day overdue. | {n} days overdue.",
@@ -3676,10 +3792,15 @@ export const en = {
       // The last of several ways to pay: "card or bank account".
       or: "{first} or {last}",
       byCheck: "Checks to {name}, at the address above.",
+      // Before the business has a name, checks go to the address alone.
+      byCheckNoName: "Checks to the address above.",
       questions: "Questions",
       // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
       foot: "{seller} · Invoice {number} · Page {page} of {pages}",
       footNoNumber: "{seller} · Invoice · Page {page} of {pages}",
+      // The same two before the business has a name: "Invoice INV-2026-0142 · Page 1 of 1".
+      footNoName: "Invoice {number} · Page {page} of {pages}",
+      footNoNumberNoName: "Invoice · Page {page} of {pages}",
     },
   },
 
@@ -4031,6 +4152,9 @@ export const en = {
       startsHead: "Starts {date}.",
       // One a quote's approval made: "Made when Hannah Lee approved QUO-2026-0091 on Dec 3."
       madeWhen: "Made when {by} approved {number} on {day}.",
+      // Emailed while the customer's autopay is off, as drawn; while it is on, this subscription does not charge
+      // itself, or autopay waits for another method.
+      startsAutopayOff: "Autopay is off, so the first invoice is emailed to pay.",
       startsEmailed: "Its first invoice is emailed to pay.",
       startsDraft: "Its first invoice is made as a draft, for you to check and send.",
       startsCharged: "Its first invoice is charged to {method} {day}.",
@@ -5773,7 +5897,7 @@ export const en = {
     retryLabel: "Retry {n}",
     days: "days",
     addTry: "Add a try",
-    // The days to try again as a list: "3, 7, and 14 days".
+    // The days to try again as a list: "3, 7 and 14 days".
     retriesSaid: "{list} day | {list} days",
     noRetries: "tried once",
     playsOut: "As it plays out",
@@ -5832,7 +5956,7 @@ export const en = {
     afterHelp: "Then they stop, and the invoice waits for a person.",
     afterLabel: "Reminder after the due date {n}",
     days: "days",
-    // The days after the due date as a list: "3, 7, and 14 days after".
+    // The days after the due date as a list: "3, 7 and 14 days after".
     daysAfter: "{list} day after | {list} days after",
     noneAfter: "none after",
     // No reminders for: the invoices the daily reminders leave alone, each kind a checkbox.
@@ -5978,11 +6102,12 @@ export const en = {
       invoice: "Invoices",
       reminders: "Reminders",
       receipts: "Receipts",
-      subscriptions: "Subscriptions",
       autopay: "Autopay",
+      subscriptions: "Subscriptions",
       quotes: "Quotes",
+      support_codes: "Support codes",
       signin_links: "Sign-in links",
-      password_reset: "Password resets",
+      staff_notices: "Staff notices",
     },
     when: "When",
     last30: "Last 30 days",
@@ -6037,6 +6162,8 @@ export const en = {
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
       card_expiring: "An email saying a saved card is about to expire could not be delivered.",
+      quote: "A quote could not be delivered.",
+      quote_reminder: "A reminder about a quote could not be delivered.",
       quote_approved: "A signed copy of an approved quote could not be delivered.",
       quote_decided: "An email telling staff of a quote's answer could not be delivered.",
     },

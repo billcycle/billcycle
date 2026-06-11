@@ -407,7 +407,7 @@ describe("a payment that came to more than its invoices took", () => {
       "Toward invoices$1,156.25",
       "Account credit$75.00",
       "FeesNone",
-      "Refunded, Dec 7-$50.00",
+      "Refunded, Dec 7−$50.00",
       "Kept$1,181.25",
     ]);
     expect(rowsOf("What it paid").at(-1)).toEqual([
@@ -482,7 +482,7 @@ describe("a payment that came to more than its invoices took", () => {
       "Toward invoices$0.00",
       "To give back$500.00",
       "FeesNone",
-      "Refunded, Dec 7-$500.00",
+      "Refunded, Dec 7−$500.00",
       "Kept$0.00",
     ]);
     expect(rowsOf("What it paid")).toEqual([]);
@@ -835,8 +835,8 @@ describe("money given back from a payment", () => {
     expect(lines()).toEqual([
       "Toward invoices$1,156.25",
       "FeesNone",
-      "Refunded, Dec 7-$50.00",
-      "Refunded, Dec 8-$40.00",
+      "Refunded, Dec 7−$50.00",
+      "Refunded, Dec 8−$40.00",
       "Fjord Works keeps$1,066.25",
     ]);
     // Refunds lists each, how much, the day, who and why, the reason's words when nobody wrote why, and what is left.

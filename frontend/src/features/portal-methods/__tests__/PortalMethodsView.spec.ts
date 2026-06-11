@@ -265,6 +265,25 @@ describe("payment methods", () => {
     expect(w.findAll(".card").at(-1)!.findAll("li")).toHaveLength(4);
   });
 
+  it("says staff see only the brand and last four digits, and take nothing online, while the business has no name", async () => {
+    let w = await open();
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.findAll(".card-header")[0]!)).toBe(
+      "Saved Cards and bank accounts are kept by Stripe. Staff see only the brand and last four digits.",
+    );
+    expect(said(w.findAll(".card").at(-1)!.findAll("li")[0]!)).toBe(
+      "Card and bank details go straight to Stripe, which keeps what you save. Staff never see a full card number.",
+    );
+    w.unmount();
+    w = await open({ ...harbor, ready: false });
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.get(".card-body > p.small"))).toBe(
+      "Cards and bank accounts aren't taken online yet, so none can be saved.",
+    );
+  });
+
   it("says a card whose expiry is not known by when it was saved", async () => {
     const w = await open({ ...harbor, saved: [{ ...visa, exp_month: 0, exp_year: 0 }] });
     expect(rows(w)).toEqual(["VISA Visa ••4242 Saved Dec 3 Replace Remove"]);
@@ -694,6 +713,9 @@ describe("autopay on payment methods", () => {
     });
     await add(w, "Add a card");
     expect(said(dialog().get("fieldset"))).toBe("When it charges Fjord Works charges every invoice on its due date.");
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(dialog().get("fieldset"))).toBe("When it charges Every invoice is charged on its due date.");
     await typeCard("5555 5555 5555 4444");
     await saveNow();
     expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "due", words: words("card", "due") } });

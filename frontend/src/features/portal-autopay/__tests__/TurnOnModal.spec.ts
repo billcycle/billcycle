@@ -186,6 +186,8 @@ describe("turning autopay on", () => {
       /^Each invoice of this subscription is paid by itself, starting with the first: /,
     );
     expect(said(dialog().get("fieldset"))).toBe("When it charges Fjord Works charges every invoice on its due date.");
+    await wrapper!.setProps({ business: "" });
+    expect(said(dialog().get("fieldset"))).toBe("When it charges Every invoice is charged on its due date.");
     wrapper!.unmount();
     document.body.innerHTML = "";
     await open(autopayOn, {}, { ...carePage, next: null });

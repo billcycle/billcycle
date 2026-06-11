@@ -61,7 +61,7 @@ function closed(): void {
 
 <template>
   <BaseModal v-model:open="open" :title="t('quoteAnswer.declineTitle', { number })" @submit="submit" @closed="closed">
-    <p>{{ t("quoteAnswer.declineTold", { business }) }}</p>
+    <p>{{ business ? t("quoteAnswer.declineTold", { business }) : t("quoteAnswer.declineToldNoName") }}</p>
     <div v-if="problem" class="alert alert-danger" role="alert">{{ problem }}</div>
     <div class="mb-0">
       <label class="form-label" :for="ids.why"
@@ -75,9 +75,9 @@ function closed(): void {
         rows="3"
         maxlength="1000"
         :placeholder="t('quoteAnswer.whyPlaceholder')"
-        :aria-describedby="ids.help"
+        :aria-describedby="business ? ids.help : undefined"
       ></textarea>
-      <div :id="ids.help" class="form-text">{{ t("quoteAnswer.whyHelp", { business }) }}</div>
+      <div v-if="business" :id="ids.help" class="form-text">{{ t("quoteAnswer.whyHelp", { business }) }}</div>
     </div>
     <template #footer>
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">

@@ -85,7 +85,7 @@ describe("an invoice as the customer reads it", () => {
     expect(rows).toEqual([
       ["Website careUpdates, backups and monitoring", "1", "$500.00", "—", "$500.00"],
       ["Desktop workstation", "1", "$620.00", "5.5%", "$620.00"],
-      ["Discount", "", "10%", "—", "-$112.00"],
+      ["Discount", "", "10%", "—", "−$112.00"],
     ]);
     expect(w.get(".bc-lines tbody .desc").text()).toBe("Updates, backups and monitoring");
   });
@@ -106,7 +106,7 @@ describe("an invoice as the customer reads it", () => {
       "Total",
       "Balance due",
     ]);
-    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "-$250.00", "$788.69", "$788.69"]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "−$250.00", "$788.69", "$788.69"]);
     w.unmount();
     // A deposit still being sent has no number yet.
     w = sheet({ invoice: { ...rest, deposit: { amount: 25000, number: "" } } });
@@ -165,12 +165,23 @@ describe("an invoice as the customer reads it", () => {
         .findAll(".bc-lines tbody tr")[1]!
         .findAll("td")
         .map((td) => td.text()),
-    ).toEqual(["Discount", "", "", "-$25.00"]);
+    ).toEqual(["Discount", "", "", "−$25.00"]);
     // A tax on nothing is not printed.
     expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Total", "Balance due"]);
     expect(w.find(".bc-sheet-message").exists()).toBe(false);
     expect(w.findAll(".bc-sheet-notes > div")).toHaveLength(0);
     expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Invoice · Page 1 of 1");
+  });
+
+  // Before the business has a name, nothing leaves a gap where it would be: checks go to the address, and the foot
+  // starts with the invoice, numbered or not.
+  it("sends checks to the address alone and starts its foot with the invoice before the business has a name", () => {
+    const unnamed = { ...choices.business, name: "", legal_name: "" };
+    const w = sheet({ business: unnamed });
+    expect(w.get(".bc-sheet-notes > div").text()).toBe("PayingChecks to the address above.");
+    expect(w.get(".bc-sheet-foot").text()).toBe("Invoice INV-2026-0002 · Page 1 of 1");
+    const draft = sheet({ business: unnamed, invoice: { ...invoice, number: "" } });
+    expect(draft.get(".bc-sheet-foot").text()).toBe("Invoice · Page 1 of 1");
   });
 
   it("puts no rate beside a taxable line on an invoice that charges no tax, and checks go to the business's name", () => {
@@ -262,7 +273,7 @@ describe("an invoice as the customer reads it", () => {
       "Paid",
       "Balance due",
     ]);
-    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "-$500.00", "$538.69"]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "−$500.00", "$538.69"]);
     // What is paid is a line of its own, not the total's or the balance's.
     expect(w.findAll(".bc-totals dt")[3]!.classes()).toEqual([]);
     expect(w.findAll(".bc-totals dt")[4]!.classes()).toEqual(["due"]);
@@ -277,7 +288,7 @@ describe("an invoice as the customer reads it", () => {
       invoice: { ...invoice, status: "due", amount_paid: 50000, amount_credit: 12000, balance: 53869 },
     });
     expect(texts(w, ".bc-totals dt").slice(2)).toEqual(["Total", "Paid", "Credit applied", "Balance due"]);
-    expect(texts(w, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "-$380.00", "-$120.00", "$538.69"]);
+    expect(texts(w, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "−$380.00", "−$120.00", "$538.69"]);
     expect(w.findAll(".bc-totals dt")[4]!.classes()).toEqual([]);
 
     // Paid by credit alone, it says nothing was paid otherwise.
@@ -292,7 +303,7 @@ describe("an invoice as the customer reads it", () => {
       },
     });
     expect(texts(credit, ".bc-totals dt").slice(2)).toEqual(["Total", "Credit applied", "Balance"]);
-    expect(texts(credit, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "-$1,038.69", "$0.00"]);
+    expect(texts(credit, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "−$1,038.69", "$0.00"]);
   });
 
   it("puts each late fee standing between the taxes and the total, with the day it was added, and a taxed one's tax", () => {
@@ -348,7 +359,7 @@ describe("an invoice as the customer reads it", () => {
       "Paid",
       "Balance",
     ]);
-    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "-$1,038.69", "$0.00"]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "−$1,038.69", "$0.00"]);
     expect(texts(w, ".bc-sheet-notes > div")).toEqual([
       "PaidPaid in full on December 8, 2026. Thank you.",
       "Questionsbilling@fjordworks.example · (802) 555-0140",

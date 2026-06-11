@@ -55,6 +55,13 @@ func TestLoadTypefaces(t *testing.T) {
 	if !inter.fonts[0].has('a') || inter.fonts[0].has('Ł') || !inter.fonts[1].has('Ł') || !inter.fonts[1].has('₪') {
 		t.Errorf("the subsets draw what they should not, or not what they should")
 	}
+	// Latin draws the minus sign an amount taken off is written with, at
+	// every weight, among figures as among words.
+	for _, w := range weights {
+		if !tf.inter[w].fonts[0].has('\u2212') || !tf.tabular[w].fonts[0].has('\u2212') {
+			t.Errorf("Inter %d has no minus sign", w)
+		}
+	}
 	if len(tf.stamp.fonts) != 1 || tf.stamp.fonts[0].name != "big-shoulders-latin-900" || !tf.stamp.fonts[0].has('V') {
 		t.Errorf("the stamp's face is %v", tf.stamp.fonts)
 	}

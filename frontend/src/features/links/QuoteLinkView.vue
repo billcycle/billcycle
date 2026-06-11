@@ -132,7 +132,11 @@ const deposit = computed(() => !!opened.value && opened.value.deposit > 0);
 const otherCurrency = computed(() => {
   const o = opened.value;
   return o && o.billed_in && o.billed_in !== o.currency
-    ? t("quoteAnswer.otherCurrency", { quote: o.currency, billed: o.billed_in, business: business.value })
+    ? t(business.value ? "quoteAnswer.otherCurrency" : "quoteAnswer.otherCurrencyNoName", {
+        quote: o.currency,
+        billed: o.billed_in,
+        business: business.value,
+      })
     : "";
 });
 
@@ -181,11 +185,10 @@ const answered = computed(() => {
     return "";
   }
   if (d.answer === "declined") {
-    return t("quoteAnswer.declinedBy", {
-      by: d.by,
-      date: longDay(localDay(d.decided_at)),
-      business: business.value,
-    });
+    const said = { by: d.by, date: longDay(localDay(d.decided_at)) };
+    return business.value
+      ? t("quoteAnswer.declinedBy", { ...said, business: business.value })
+      : t("quoteAnswer.declinedByNoName", said);
   }
   if (d.through === "staff") {
     return t("quoteAnswer.approvedGiven", {
@@ -194,12 +197,10 @@ const answered = computed(() => {
       how: d.given_as ? t(`quoteAnswer.given.${d.given_as}`) : "",
     });
   }
-  return t("quoteAnswer.approvedBy", {
-    by: d.by,
-    date: longDay(localDay(d.decided_at)),
-    time: timeOfDay(d.decided_at),
-    business: business.value,
-  });
+  const said = { by: d.by, date: longDay(localDay(d.decided_at)), time: timeOfDay(d.decided_at) };
+  return business.value
+    ? t("quoteAnswer.approvedBy", { ...said, business: business.value })
+    : t("quoteAnswer.approvedByNoName", said);
 });
 const changedMind = computed(() => {
   const phone = opened.value?.sent_as.business.phone ?? "";
@@ -237,7 +238,7 @@ const renewing = useAction(async () => {
                     {{ t("links.quote.ranOut", { date: longDay(opened.valid_until), when }) }}
                   </p>
                   <p class="small text-body-secondary">
-                    {{ t("links.quote.ranOutWhy", { business: opened.sent_as.business.name }) }}
+                    {{ business ? t("links.quote.ranOutWhy", { business }) : t("links.quote.ranOutWhyNoName") }}
                   </p>
                   <div class="d-grid gap-2">
                     <a v-if="ask" :href="ask" class="btn btn-primary">{{ t("links.quote.ask") }}</a>

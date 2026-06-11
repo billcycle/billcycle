@@ -41,7 +41,12 @@ const load = useLoad(async () => {
 onMounted(() => void load.load());
 const page = computed(() => load.data.value);
 
-const sub = computed(() => (business.facts ? t("portalQuotes.sub", { business: business.facts.name }) : ""));
+const sub = computed(() => {
+  if (!business.facts) {
+    return "";
+  }
+  return business.facts.name ? t("portalQuotes.sub", { business: business.facts.name }) : t("portalQuotes.subNoName");
+});
 
 const opening = (q: PortalQuote): RouteLocationRaw => ({ name: "portal-quote", params: { number: q.number } });
 

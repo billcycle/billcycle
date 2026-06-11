@@ -512,7 +512,8 @@ test("a quote approved from its link emails the signed copy and tells staff; ano
   await theirs.getByRole("button", { name: "Approve quote" }).click();
   // The box then says so, in place of a toast.
   await expect(theirs.getByText("Approved. Thank you.")).toBeVisible();
-  await expect(theirs.getByText(new RegExp(`${contact} approved it on .+ has been told\\.`))).toBeVisible();
+  // The server's business has no name, so it is staff who are told.
+  await expect(theirs.getByText(new RegExp(`${contact} approved it on .+\\. Staff have been told\\.`))).toBeVisible();
 
   // The signed copy reaches the contact, the quote's PDF attached, and staff are told who signed it.
   await expect
@@ -565,7 +566,9 @@ test("a quote approved from its link emails the signed copy and tells staff; ano
   const asked = theirs.getByRole("dialog", { name: `Decline ${declining}?` });
   await asked.getByRole("textbox", { name: /Why are you declining it/ }).fill("The timing is wrong this year.");
   await asked.getByRole("button", { name: "Decline quote" }).click();
-  await expect(toast(theirs, new RegExp(`${literally(declining)} is declined\\..* has been told\\.`))).toBeVisible();
+  await expect(
+    toast(theirs, new RegExp(`${literally(declining)} is declined\\. Staff have been told\\.`)),
+  ).toBeVisible();
   // Declining goes back to Quotes, where it is among the earlier quotes; its page keeps the reason given.
   await expect(theirs).toHaveURL(at("/quotes"));
   await expect(theirs.getByText("No quotes waiting for you.")).toBeVisible();

@@ -26,11 +26,16 @@ import (
 
 // portalEmailsBody is the portal's Emails page.
 type portalEmailsBody struct {
-	Email     string `json:"email"`
-	Invoices  bool   `json:"invoices"`
-	Only      bool   `json:"only"`
-	Reminders bool   `json:"reminders"`
-	Sent      []struct {
+	Email         string `json:"email"`
+	Invoices      bool   `json:"invoices"`
+	Only          bool   `json:"only"`
+	Quotes        bool   `json:"quotes"`
+	Receipts      bool   `json:"receipts"`
+	Reminders     bool   `json:"reminders"`
+	AutopayBefore int    `json:"autopay_before"`
+	AutopayFailed bool   `json:"autopay_failed"`
+	CodeMinutes   int    `json:"code_minutes"`
+	Sent          []struct {
 		ID       uint64   `json:"id"`
 		Template string   `json:"template"`
 		Subject  string   `json:"subject"`
@@ -59,10 +64,12 @@ type portalMessageBody struct {
 }
 
 // A signed-in customer sees what they get by email and what was sent to
-// them, the newest first; turns reminders off and on, each change on the
-// trail as their contact's; keeps invoices coming to their address while it
-// is the only one, and stops and starts them once there is another; and
-// opens an email as it landed, with the invoice it carried.
+// them, the newest first, with when autopay emails them, as Settings has it
+// on a first start (when a charge fails, and not before one), and how long a
+// support code works; turns reminders and receipts off and on, each change
+// on the trail as their contact's; keeps invoices coming to their address
+// while it is the only one, and stops and starts them once there is another;
+// and opens an email as it landed, with the invoice it carried.
 func TestThePortalsEmails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -79,7 +86,8 @@ func TestThePortalsEmails(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/emails", cookie: cookie})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[portalEmailsBody](t, rec)
-	if got.Email != "billing@kestrel.example" || !got.Invoices || !got.Only || !got.Reminders || len(got.Sent) != 2 {
+	if got.Email != "billing@kestrel.example" || !got.Invoices || !got.Only || !got.Quotes || !got.Receipts ||
+		!got.Reminders || got.AutopayBefore != 0 || !got.AutopayFailed || got.CodeMinutes != 30 || len(got.Sent) != 2 {
 		t.Fatalf("the page: %s", rec.Body)
 	}
 	invoice, signIn := got.Sent[0], got.Sent[1]
@@ -104,6 +112,20 @@ func TestThePortalsEmails(t *testing.T) {
 	}
 	if on := put("reminders", true); !on.Reminders {
 		t.Fatalf("reminders on: %+v", on)
+	}
+	if off := put("receipts", false); off.Receipts || !off.Quotes || !off.Invoices {
+		t.Fatalf("receipts off: %+v", off)
+	}
+	// A fresh row, as GORM would read the one already taken by its ID.
+	e = models.Activity{}
+	if err := a.db.Order("id DESC").Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if e.Action != "customers.changed" || e.Details != `{"fields":["receipts"],"name":"Kestrel Law"}` {
+		t.Fatalf("the trail: %+v", e)
+	}
+	if on := put("receipts", true); !on.Receipts {
+		t.Fatalf("receipts on: %+v", on)
 	}
 
 	// Their address is the only one invoices go to, so it stays; once there
@@ -179,6 +201,9 @@ func TestThePortalsEmailsRefused(t *testing.T) {
 			body: map[string]string{}}, http.StatusUnprocessableEntity, "validation_failed"},
 		{"a switch that is no object", cookie, request{method: http.MethodPut, path: "/api/v1/portal/emails/invoices",
 			body: "[]"}, http.StatusUnprocessableEntity, "validation_failed"},
+		{"a Receipts switch that says neither", cookie, request{method: http.MethodPut,
+			path: "/api/v1/portal/emails/receipts", body: map[string]string{}}, http.StatusUnprocessableEntity,
+			"validation_failed"},
 		{"another customer's email", cookie, request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/portal/emails/%d", harbor.ID)},
 			http.StatusNotFound, "not_found"},
 		{"staff's email", cookie, request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/portal/emails/%d", staffs.ID)},
@@ -207,6 +232,8 @@ func TestThePortalsEmailsWhenTheDatabaseFails(t *testing.T) {
 			request{method: http.MethodGet, path: "/api/v1/portal/emails"}},
 		{"saving a switch", testsupport.Fault{Op: testsupport.Update, Table: "customers"},
 			request{method: http.MethodPut, path: "/api/v1/portal/emails/reminders", body: map[string]bool{"on": false}}},
+		{"saving the Receipts switch", testsupport.Fault{Op: testsupport.Update, Table: "customers"},
+			request{method: http.MethodPut, path: "/api/v1/portal/emails/receipts", body: map[string]bool{"on": false}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

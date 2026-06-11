@@ -5,7 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { entryTone } from "@/features/activity/composables/useEntryWords";
 import type { Entry } from "@/features/customers/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { dayAndTime, wallTime } from "@/utils/dates";
+import { calendarDay, dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
 
@@ -15,7 +15,7 @@ import { startSentence } from "@/utils/words";
 // what it is for when it says. A quote is said by its number, which it has from its first save. A number is kept
 // whole on its line, as drawn. A send later is said by when it goes, as a day and a time where the business is; an
 // invitation or a sign-in link by the address it went to; a payment by its number, what it came to and how it came, as
-// Activity says it.
+// Activity says it; a subscription by its name, and the day the action names; a credit note by its number.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 const payment = usePaymentWords();
@@ -52,6 +52,26 @@ const how = (e: Entry): string =>
     last4: text(e.details.last4),
   });
 
+// The detail that keeps the day an action on a subscription names, as Activity reads it.
+const SUBSCRIPTION_DAYS: Record<string, string> = {
+  "subscriptions.paused": "until",
+  "subscriptions.skipped": "skipped",
+  "subscriptions.end_set": "ends_on",
+  "subscriptions.cancelled": "ends_on",
+  "subscriptions.start_moved": "starts_on",
+};
+
+// day is the day an action on a subscription names, "Jan 1", as the entry recorded it; "" for any other action.
+function day(e: Entry): string {
+  const field = SUBSCRIPTION_DAYS[e.action];
+  const kept = field ? text(e.details[field]) : "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(kept) ? calendarDay(kept) : "";
+}
+
+// number is the number an entry names: its own, or the invoice autopay paused the customer's autopay or a subscription
+// over.
+const number = (e: Entry): string => text(e.details.number) || text(e.details.invoice) || text(e.details.autopay);
+
 // when is when a send later goes, as the entry recorded it: "Wed, Dec 9, 8:00 AM".
 function when(e: Entry): string {
   const at = text(e.details.at);
@@ -60,10 +80,17 @@ function when(e: Entry): string {
 
 // keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
 // the ones that name what it is for when it has a title and they can; a payment staff charged to the customer's saved
-// card or bank account, with their agreement, has words of its own, however it then went.
+// card or bank account, with their agreement, has words of its own, however it then went; and so do autopay and a
+// subscription paused after autopay's last try at an invoice was declined.
 function keypath(e: Entry): string {
   if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
     return "customers.entries.payments.charged";
+  }
+  if (e.action === "payments.autopay_paused" && e.details.declined === true) {
+    return "customers.entries.payments.autopay_paused_declined";
+  }
+  if (e.action === "subscriptions.paused" && text(e.details.autopay)) {
+    return "customers.entries.subscriptions.pausedByAutopay";
   }
   const [area, verb] = e.action.split(".");
   let key = "";
@@ -76,8 +103,8 @@ function keypath(e: Entry): string {
     key = `customers.entries.quotes.${verb}`;
   } else if (area === "portal") {
     key = `customers.entries.portal.${verb}`;
-  } else if (area === "payments") {
-    key = `customers.entries.payments.${verb}`;
+  } else if (area === "payments" || area === "subscriptions" || area === "credit_notes") {
+    key = `customers.entries.${area}.${verb}`;
   }
   return verb && te(key) ? key : "customers.entries.other";
 }
@@ -96,11 +123,15 @@ function keypath(e: Entry): string {
         <template #title>{{ text(e.details.title) }}</template>
         <template #total>{{ total(e) }}</template>
         <template #number
-          ><span class="text-nowrap">{{ text(e.details.number) }}</span></template
+          ><span class="text-nowrap">{{ number(e) }}</span></template
         >
+        <template #invoice
+          ><span class="text-nowrap">{{ text(e.details.invoice) }}</span></template
+        >
+        <template #day>{{ day(e) }}</template>
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
-        <template #subscription>{{ text(e.details.subscription) }}</template>
+        <template #subscription>{{ text(e.details.subscription) || text(e.details.name) }}</template>
         <template #amount>{{ amount(e) }}</template>
         <template #how>{{ how(e) }}</template>
         <template #action>{{ e.action }}</template>

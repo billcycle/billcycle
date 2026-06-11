@@ -274,7 +274,8 @@ describe("Emails", () => {
   it("lists every email with where it stands, and counts each tab", async () => {
     serve(everything);
     const w = await open();
-    expect(lists()).toEqual([{ since: ago(30), limit: "50", offset: "0" }]);
+    // Sent's count is of the period its list shows.
+    expect(lists()).toEqual([{ since: ago(30), sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Emails");
     expect(settingsLinks(w)).toEqual(["Sending mail"]);
     expect(tabs(w)).toEqual([
@@ -287,11 +288,12 @@ describe("Emails", () => {
       "Invoices",
       "Reminders",
       "Receipts",
-      "Subscriptions",
       "Autopay",
+      "Subscriptions",
       "Quotes",
+      "Support codes",
       "Sign-in links",
-      "Password resets",
+      "Staff notices",
     ]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year", "Any time"]);
     expect(rows(w)).toEqual([
@@ -333,7 +335,8 @@ describe("Emails", () => {
   it("shows what waits in the outbox", async () => {
     serve(page([waiting]));
     const w = await open("/emails?status=queued");
-    expect(lists()).toEqual([{ status: "queued", limit: "50", offset: "0" }]);
+    // Sent's count is of its period on every tab, though Sent's filters do not bound the Outbox.
+    expect(lists()).toEqual([{ status: "queued", sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(tabs(w).map((tab) => tab.current)).toEqual([false, true, false]);
     expect(w.find(".bc-filters").exists()).toBe(false);
     expect(w.get(".card-header h2").text()).toBe("Waiting to send");
@@ -396,7 +399,7 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
   });
 
-  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and its new amount, and lists them as subscriptions", async () => {
+  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and its new amount, and lists those to staff as staff notices", async () => {
     serve(
       page([
         email(15, { template: "subscription_amount", subject: "Website care changes to $85.00 a month" }),
@@ -425,13 +428,21 @@ describe("Emails", () => {
       "subscription_skipped",
       "subscription_ended",
       "subscription_cancelled",
+      "subscription_amount",
+    ]);
+    // Every email to staff is a staff notice, as the drawing's filter has it, a password reset among them.
+    await w.get('select[aria-label="Kind"]').setValue("staff_notices");
+    await flushPromises();
+    expect(kindsAsked()).toEqual([
       "subscription_cancelled_staff",
       "subscription_change",
-      "subscription_amount",
+      "autopay_stopped",
+      "quote_decided",
+      "password_reset",
     ]);
   });
 
-  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists them as autopay's", async () => {
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists support codes by themselves", async () => {
     serve(
       page([
         email(15, { template: "autopay_stopped", subject: "Autopay stopped for Harbor Pine Dental" }),
@@ -459,17 +470,18 @@ describe("Emails", () => {
     await flushPromises();
     expect(kindsAsked()).toEqual([
       "autopay_on",
-      "support_code",
       "autopay_link",
       "card_expiring",
       "autopay_before",
       "autopay_failed",
       "autopay_new_card",
-      "autopay_stopped",
     ]);
+    await w.get('select[aria-label="Kind"]').setValue("support_codes");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["support_code"]);
   });
 
-  it("names a quote's emails, and lists its reminders, signed copies and the notices of its answer with it under Quotes", async () => {
+  it("names a quote's emails, and lists its reminders and signed copies with it under Quotes", async () => {
     serve(
       page([
         email(11, { template: "quote_approved", subject: "Quote approved: Second office" }),
@@ -487,7 +499,7 @@ describe("Emails", () => {
     ]);
     await w.get('select[aria-label="Kind"]').setValue("quotes");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved", "quote_decided"]);
+    expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {
@@ -520,7 +532,7 @@ describe("Emails", () => {
     const refused = email(5, { status: "failed", last_error: "550 5.1.1 No such user", sent_at: null });
     serve(page([given, refused], { counts: { all: 3, queued: 0, failed: 2 } }));
     const w = await open("/emails?status=failed");
-    expect(lists()).toEqual([{ status: "failed", limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ status: "failed", sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(w.get(".alert-danger").text()).toBe(
       "2 emails could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
     );
@@ -565,16 +577,17 @@ describe("Emails", () => {
     // The clock has moved on while the words were typed.
     const typed = new Date();
     expect(lists()).toEqual([
-      { since: ago(30), limit: "50", offset: "0" },
-      { q: "lee", since: ago(30, typed), limit: "50", offset: "0" },
+      { since: ago(30), sent_since: ago(30), limit: "50", offset: "0" },
+      { q: "lee", since: ago(30, typed), sent_since: ago(30, typed), limit: "50", offset: "0" },
     ]);
 
-    await w.get('select[aria-label="Kind"]').setValue("password_reset");
+    await w.get('select[aria-label="Kind"]').setValue("support_codes");
     await flushPromises();
     expect(lists().at(-1)).toEqual({
       q: "lee",
-      template: "password_reset",
+      template: "support_code",
       since: ago(30, typed),
+      sent_since: ago(30, typed),
       limit: "50",
       offset: "0",
     });
@@ -582,17 +595,19 @@ describe("Emails", () => {
     await flushPromises();
     expect(lists().at(-1)).toEqual({
       q: "lee",
-      template: "password_reset",
+      template: "support_code",
       since: ago(7, typed),
+      sent_since: ago(7, typed),
       limit: "50",
       offset: "0",
     });
     await w.get('select[aria-label="When"]').setValue("thisYear");
     await flushPromises();
     expect(lists().at(-1)!.since).toBe(new Date(2026, 0, 1).toISOString());
+    expect(lists().at(-1)!.sent_since).toBe(new Date(2026, 0, 1).toISOString());
     await w.get('select[aria-label="When"]').setValue("anyTime");
     await flushPromises();
-    expect(lists().at(-1)).toEqual({ q: "lee", template: "password_reset", limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ q: "lee", template: "support_code", limit: "50", offset: "0" });
     expect(lists()).toHaveLength(6);
   });
 
@@ -1135,12 +1150,19 @@ describe("Failures", () => {
     serve(page([statement], { counts: { all: 1, queued: 0, failed: 1 } }));
     w = await open();
     expect(w.get(".alert-warning b").text()).toBe("An email could not be delivered.");
-    wrapper!.unmount();
 
-    const note = email(9, { template: "credit_note", status: "failed", sent_at: null });
-    serve(page([note], { counts: { all: 1, queued: 0, failed: 1 } }));
-    w = await open();
-    expect(w.get(".alert-warning b").text()).toBe("A credit note could not be delivered.");
+    for (const [template, said] of [
+      ["credit_note", "A credit note could not be delivered."],
+      ["quote", "A quote could not be delivered."],
+      ["quote_reminder", "A reminder about a quote could not be delivered."],
+    ]) {
+      wrapper!.unmount();
+      serve(
+        page([email(9, { template, status: "failed", sent_at: null })], { counts: { all: 1, queued: 0, failed: 1 } }),
+      );
+      w = await open();
+      expect(w.get(".alert-warning b").text()).toBe(said);
+    }
   });
 
   it("warns of nothing when nothing has failed, nor on the other tabs", async () => {

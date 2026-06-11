@@ -8,6 +8,7 @@ import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
+import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -231,6 +232,8 @@ const sending = ref(false);
 const loadEmail = () => getInvoiceEmail(number.value);
 const send = (o: Outgoing): Promise<Sent> => sendAgain(number.value, o);
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+// Days are listed as drawn, "3, 7 and 14".
+const dayList = useDayList();
 function sentAgain(s: Sent): void {
   invoice.data.value = s;
   toasts.success(t("invoices.sending.sent", { number: s.number, to: and(s.send_to) }));
@@ -477,7 +480,7 @@ const autopayNotice = computed(() => {
 
 // ---- late fees
 // The notice over an overdue invoice with a late fee standing: "22 days overdue. A late fee of $25.00 was added on Nov
-// 28. Reminders went out 3, 7, and 14 days after the due date." Several fees are said together, by how many, what they
+// 28. Reminders went out 3, 7 and 14 days after the due date." Several fees are said together, by how many, what they
 // come to, and when the latest was added. The reminders are those its history says went out after the due date, each
 // day once, whoever sent them; with none, the notice says nothing of reminders. Each fee is said before any tax on it,
 // as the sheet prints it. It comes under autopay's notice when both stand, as when autopay gave up and kept the
@@ -513,7 +516,7 @@ const feeNotice = computed(() => {
       ? ""
       : after.length === 1
         ? t("invoices.lateFee.reminder", { n: after[0] }, after[0]!)
-        : t("invoices.lateFee.reminders", { list: and(after.map(String)) });
+        : t("invoices.lateFee.reminders", { list: dayList(after.map(String)) });
   return {
     lead: t("invoices.lateFee.late", { n: late.value }, late.value),
     rest: [fee, reminders].filter(Boolean).join(" "),

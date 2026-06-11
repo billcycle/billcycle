@@ -239,10 +239,10 @@ describe("an entry in words", () => {
     [
       "a customer changed, named as they are now",
       entry(1, "customers.changed", {
-        details: { name: harbor.name, fields: ["name", "terms_days", "reminders"] },
+        details: { name: harbor.name, fields: ["name", "terms_days", "reminders", "late_fees"] },
         customer: { ...harbor, name: "Harbor & Pine Family Dental" },
       }),
-      "changed Harbor & Pine Family Dental’s name, terms, and reminders",
+      "changed Harbor & Pine Family Dental’s name, terms, reminders, and late fees",
       "",
     ],
     [

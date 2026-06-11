@@ -115,7 +115,11 @@ const deposit = computed(() => !!q.value && q.value.deposit > 0);
 const otherCurrency = computed(() => {
   const v = q.value;
   return v && v.billed_in && v.billed_in !== v.currency
-    ? t("quoteAnswer.otherCurrency", { quote: v.currency, billed: v.billed_in, business: business.value })
+    ? t(business.value ? "quoteAnswer.otherCurrency" : "quoteAnswer.otherCurrencyNoName", {
+        quote: v.currency,
+        billed: v.billed_in,
+        business: business.value,
+      })
     : "";
 });
 
@@ -129,14 +133,7 @@ const approving = useApproving(
   (now) => {
     quote.data.value = now;
     approvingOpen.value = false;
-    const sent = now.started.map((i) => i.part);
-    toasts.success(
-      sent.includes("deposit")
-        ? t("quoteAnswer.approvedToastDeposit", { business: business.value })
-        : sent.includes("one_time")
-          ? t("quoteAnswer.approvedToastInvoice", { business: business.value })
-          : t("quoteAnswer.approvedToast", { business: business.value }),
-    );
+    toasts.success(approvedToast(now.started.map((i) => i.part)));
     void waiting.load();
   },
   async (said) => {
@@ -145,6 +142,22 @@ const approving = useApproving(
     await quote.load();
   },
 );
+// approvedToast says the quote is approved and the business told, and which invoice is on its way when the approval
+// sent one: by name, or, from a business with none yet, as staff.
+function approvedToast(sent: string[]): string {
+  const name = business.value;
+  if (sent.includes("deposit")) {
+    return name
+      ? t("quoteAnswer.approvedToastDeposit", { business: name })
+      : t("quoteAnswer.approvedToastDepositNoName");
+  }
+  if (sent.includes("one_time")) {
+    return name
+      ? t("quoteAnswer.approvedToastInvoice", { business: name })
+      : t("quoteAnswer.approvedToastInvoiceNoName");
+  }
+  return name ? t("quoteAnswer.approvedToast", { business: name }) : t("quoteAnswer.approvedToastNoName");
+}
 function approve(): void {
   notice.value = "";
   approving.start();
@@ -157,7 +170,11 @@ function decline(): void {
 const sendDecline = (reason: string): Promise<OpenedQuote> =>
   declineQuote(number.value, { version: q.value?.version ?? 0, reason });
 async function declined(now: OpenedQuote): Promise<void> {
-  toasts.success(t("quoteAnswer.declinedToast", { number: now.number, business: business.value }));
+  toasts.success(
+    business.value
+      ? t("quoteAnswer.declinedToast", { number: now.number, business: business.value })
+      : t("quoteAnswer.declinedToastNoName", { number: now.number }),
+  );
   void waiting.load();
   await router.push({ name: "portal-quotes" });
 }
@@ -212,7 +229,7 @@ const answeredWhen = computed(() => {
               </div>
               <div class="col-md-5 order-2 order-md-1">
                 <p class="small text-body-secondary mb-0">
-                  {{ t("portalQuote.ranOutWhy", { business: q.sent_as.business.name }) }}
+                  {{ business ? t("portalQuote.ranOutWhy", { business }) : t("portalQuote.ranOutWhyNoName") }}
                 </p>
               </div>
             </template>

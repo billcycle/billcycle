@@ -667,7 +667,7 @@ describe("a draft quote", () => {
     expect(value("Note to the customer")).toBe("Prices hold for 30 days.");
     expect(descriptions()).toEqual(["Network setup", "Website care", "Desktop workstation", "Discount"]);
     expect(billed()).toEqual(["false", "true", "false", ""]);
-    expect(amounts()).toEqual(["$2,400.00", "$150.00/mo", "$1,240.00", "-$364.00"]);
+    expect(amounts()).toEqual(["$2,400.00", "$150.00/mo", "$1,240.00", "−$364.00"]);
     expect(totals()).toEqual([
       ["One-time subtotal", "$3,276.00"],
       ["Maine sales tax 5.5%", "$61.38"],

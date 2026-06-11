@@ -84,7 +84,7 @@ describe("the lines of a draft being written", () => {
         .map((o) => o.text()),
     ).toEqual(["%", "$"]);
     expect(second!.findAll("td")[4]!.text()).toBe("—");
-    expect(second!.get(".bc-money").text()).toBe("-$30.00");
+    expect(second!.get(".bc-money").text()).toBe("−$30.00");
     // Not worked out yet.
     expect(third!.get(".bc-money").text()).toBe("—");
     expect(third!.get(".bc-money").classes()).toContain("text-body-secondary");
@@ -293,7 +293,7 @@ describe("the lines of a quote being written", () => {
     // A discount comes off what is billed once, which its row says in place of the choice.
     expect(third!.find('select[aria-label="Billed"]').exists()).toBe(false);
     expect(third!.findAll("td")[2]!.text()).toBe("One-time");
-    expect(third!.get(".bc-money").text()).toBe("-$30.00");
+    expect(third!.get(".bc-money").text()).toBe("−$30.00");
 
     await billed(first).setValue("true");
     expect(rows()[0]!.monthly).toBe(true);

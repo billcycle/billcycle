@@ -166,7 +166,9 @@ describe("a subscription", () => {
     const edit = wrapper!.get(".bc-head .bc-acts a");
     expect([edit.text(), edit.attributes("href")]).toEqual(["Edit", "/subscriptions/7/edit"]);
 
-    expect(wrapper!.get(".alert-info").text()).toBe("Starts January 1, 2027. Its first invoice is emailed to pay.");
+    expect(wrapper!.get(".alert-info").text()).toBe(
+      "Starts January 1, 2027. Autopay is off, so the first invoice is emailed to pay.",
+    );
 
     expect(next().get(".bc-org").text()).toBe("1");
     expect(
@@ -227,7 +229,7 @@ describe("a subscription", () => {
       }),
     });
     expect(wrapper!.get(".alert-info").text()).toBe(
-      "Starts January 1, 2027. Made when Dana Whitlock approved QUO-2026-0090 on Dec 7. Its first invoice is emailed to pay.",
+      "Starts January 1, 2027. Made when Dana Whitlock approved QUO-2026-0090 on Dec 7. Autopay is off, so the first invoice is emailed to pay.",
     );
     expect(history()).toEqual([[["ok"], "Made by the approval of QUO-2026-0090Today, 10:04 AM"]]);
   });
@@ -1179,19 +1181,29 @@ describe("a subscription autopay charges", () => {
       "Charges itself",
       "Yes, Ledyard Bank ••3307, on the due date, as Settings › Autopay fixes it",
     ]);
-    const cases: [string, Parameters<typeof subscription>[0], string][] = [
+    // The notice over one yet to start says why its first invoice is emailed only while the customer's autopay is
+    // off, as drawn.
+    const emailed = "Starts January 1, 2027. Its first invoice is emailed to pay.";
+    const cases: [string, Parameters<typeof subscription>[0], string, string][] = [
       [
         "autopay paused",
         { charge_itself: true, charges: { ...visa, status: "paused", method: null }, autopay: "paused" },
         "Yes, once autopay has another method; it is paused",
+        emailed,
       ],
-      ["turned off for it", { charge_itself: false, autopay: "on" }, "No; turned off for this subscription"],
-      ["autopay off", {}, "No; autopay is off"],
+      ["turned off for it", { charge_itself: false, autopay: "on" }, "No; turned off for this subscription", emailed],
+      [
+        "autopay off",
+        {},
+        "No; autopay is off",
+        "Starts January 1, 2027. Autopay is off, so the first invoice is emailed to pay.",
+      ],
     ];
-    for (const [name, more, said] of cases) {
+    for (const [name, more, said, notice] of cases) {
       wrapper!.unmount();
       await open("/subscriptions/7", { [ONE]: subscription(more) });
       expect(details().at(-1), name).toEqual(["Charges itself", said]);
+      expect(wrapper!.get(".alert-info").text(), name).toBe(notice);
       expect(wrapper!.get(".bc-head .bc-sub").text(), name).toBe(
         "Harbor & Pine Dental · $950.00 a month · emailed to pay",
       );

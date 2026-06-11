@@ -105,7 +105,7 @@ func TestCreditNoteAsItStands(t *testing.T) {
 			n.Note.Unused, n.Applied = 5000, applied[:1]
 		}, [][]string{
 			{"Kept as credit on your account", "$150.00"},
-			{"Credit", "$150.00", "Applied to INV-2026-0068, Mar 1", "-$100.00", "Credit left", "$50.00"},
+			{"Credit", "$150.00", "Applied to INV-2026-0068, Mar 1", "\u2212$100.00", "Credit left", "$50.00"},
 			{"Using the credit", "The $50.00 left stays on your account and comes off",
 				"your next invoice on its own, on January 1, 2027."},
 		}},
@@ -118,8 +118,8 @@ func TestCreditNoteAsItStands(t *testing.T) {
 			n.Note.Status, n.Note.Unused, n.Applied = models.CreditNoteApplied, 0, applied
 		}, [][]string{
 			{"Applied to INV-2026-0068 and INV-2026-0071", "$150.00"},
-			{"Applied to INV-2026-0068, Mar 1", "-$100.00", "Applied to INV-2026-0071, Apr 1", "-$30.00",
-				"Applied to INV-2026-0068, Apr 2", "-$20.00", "Credit left", "$0.00"},
+			{"Applied to INV-2026-0068, Mar 1", "\u2212$100.00", "Applied to INV-2026-0071, Apr 1", "\u2212$30.00",
+				"Applied to INV-2026-0068, Apr 2", "\u2212$20.00", "Credit left", "$0.00"},
 			{"Using the credit", "It was applied to INV-2026-0068 on March 1, 2026,",
 				"INV-2026-0071 on April 1, 2026 and INV-2026-0068", "on April 2, 2026."},
 		}},
@@ -138,13 +138,13 @@ func TestCreditNoteAsItStands(t *testing.T) {
 				{Number: "INV-2027-0001", On: "2027-01-01", Amount: 5000},
 			}
 		}, [][]string{
-			{"Applied to INV-2026-0068, 20 Dec", "-$50.00", "Applied to INV-2027-0001, 1 Jan 2027", "-$50.00"},
+			{"Applied to INV-2026-0068, 20 Dec", "\u2212$50.00", "Applied to INV-2027-0001, 1 Jan 2027", "\u2212$50.00"},
 		}},
 		{"applied, written in figures", func(n *CreditNote) {
 			n.Business.DateFormat = "iso"
 			n.Note.Unused, n.Applied = 5000, []CreditApplied{{Number: "INV-2026-0068", On: "2026-12-20", Amount: 10000}}
 		}, [][]string{
-			{"Applied to INV-2026-0068, 2026-12-", "20", "-$100.00"},
+			{"Applied to INV-2026-0068, 2026-12-", "20", "\u2212$100.00"},
 		}},
 		{"taxable", func(n *CreditNote) {
 			n.Note.Taxable, n.Note.TaxTotal, n.Note.Total, n.Note.Unused = true, 1050, 16050, 16050
@@ -195,7 +195,7 @@ func TestCreditNoteRefundedOrVoid(t *testing.T) {
 			refunded(n, CreditRefunded{On: "2026-11-27", Amount: 15000, Payment: card})
 		}, [][]string{
 			{"Community website down Nov 12–14", "Refunded to Mastercard ••8812", "$150.00"},
-			{"Credit", "$150.00", "Refunded to Mastercard ••8812,", "Nov\u00a027", "-$150.00", "Credit left", "$0.00"},
+			{"Credit", "$150.00", "Refunded to Mastercard ••8812,", "Nov\u00a027", "\u2212$150.00", "Credit left", "$0.00"},
 			{"Refund", "Refunded to Mastercard ••8812 on November 27,", "2026. It can take 5 to 10 days to show on the card",
 				"statement."},
 		}, "REFUNDED"},
@@ -204,8 +204,8 @@ func TestCreditNoteRefundedOrVoid(t *testing.T) {
 			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 10000, Payment: bank})
 		}, [][]string{
 			{"Applied to INV-2026-0068 and refunded to STRIPE TEST BANK ••6789", "$150.00"},
-			{"Applied to INV-2026-0068, Dec 3", "-$50.00", "Refunded to STRIPE TEST BANK", "••6789, Dec\u00a04",
-				"-$100.00"},
+			{"Applied to INV-2026-0068, Dec 3", "\u2212$50.00", "Refunded to STRIPE TEST BANK", "••6789, Dec\u00a04",
+				"\u2212$100.00"},
 			{"Using the credit", "It was applied to INV-2026-0068 on December 3,", "2026."},
 			{"Refund", "Refunded to STRIPE TEST BANK ••6789 on", "December 4, 2026."},
 		}, "REFUNDED"},
@@ -214,7 +214,7 @@ func TestCreditNoteRefundedOrVoid(t *testing.T) {
 			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 10000, Payment: check})
 		}, [][]string{
 			{"Applied to INV-2026-0068 and refunded", "$150.00"},
-			{"Refunded, Dec\u00a04", "-$100.00"},
+			{"Refunded, Dec\u00a04", "\u2212$100.00"},
 			{"Refund", "Refunded on December 4, 2026."},
 		}, "REFUNDED"},
 		{"by hand alone", func(n *CreditNote) {
@@ -229,8 +229,8 @@ func TestCreditNoteRefundedOrVoid(t *testing.T) {
 				CreditRefunded{On: "2026-12-05", Amount: 10000, Payment: other})
 		}, [][]string{
 			{"Community website down Nov 12–14", "Refunded", "$150.00"},
-			{"Refunded to Mastercard ••8812,", "Dec\u00a04", "-$50.00", "Refunded to Mastercard ••4444,", "Dec\u00a05",
-				"-$100.00"},
+			{"Refunded to Mastercard ••8812,", "Dec\u00a04", "\u2212$50.00", "Refunded to Mastercard ••4444,", "Dec\u00a05",
+				"\u2212$100.00"},
 		}, "REFUNDED"},
 		{"to one card twice", func(n *CreditNote) {
 			refunded(n, CreditRefunded{On: "2026-12-04", Amount: 5000, Payment: card},
@@ -251,7 +251,7 @@ func TestCreditNoteRefundedOrVoid(t *testing.T) {
 			n.Note.Status, n.Note.Unused, n.Note.TakenBack, n.Note.VoidedOn = models.CreditNoteVoid, 0, 10000, "2026-12-14"
 		}, [][]string{
 			{"Community website down Nov 12–14", "Voided", "$150.00"},
-			{"Applied to INV-2026-0068, Dec 3", "-$50.00", "Voided, Dec 14", "-$100.00", "Credit left", "$0.00"},
+			{"Applied to INV-2026-0068, Dec 3", "\u2212$50.00", "Voided, Dec 14", "\u2212$100.00", "Credit left", "$0.00"},
 			{"Using the credit", "It was applied to INV-2026-0068 on December 3,", "2026."},
 			{"Void", "Voided on December 14, 2026, so the $100.00 left of", "it is no longer on your account."},
 		}, "VOID"},

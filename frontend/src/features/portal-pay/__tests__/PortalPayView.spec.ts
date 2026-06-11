@@ -686,6 +686,24 @@ const ways = (w: VueWrapper) => w.findAll(".bc-method").map((r) => said(r));
 const way = (w: VueWrapper, name: string) => w.findAll(".bc-method").find((r) => said(r).startsWith(name))!;
 
 describe("paying with a card or bank account saved", () => {
+  it("says staff never see the details while the business has no name, and that it takes nothing online", async () => {
+    let w = await open({ ...saving, provider: "stripe", publishable_key: "pk_test_51Pharbor" });
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe("Paid through Stripe. Staff never see your card number.");
+    await way(w, "Ledyard").get("input").setValue();
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe("Paid through Stripe. Staff never see your account number.");
+    await way(w, "Another").get("input").setValue();
+    expect(said(w.get(".bc-secure"))).toBe("Card and bank details go straight to Stripe. Staff never see them.");
+    w.unmount();
+
+    w = await open({ ...harbor, ready: false });
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.get(".alert-info"))).toBe("Payments aren't taken online yet. Your invoices say how else to pay.");
+    w.unmount();
+  });
+
   it("offers those saved first, the newest chosen, and then another, typed into the field", async () => {
     const w = await open({ ...saving, provider: "stripe", publishable_key: "pk_test_51Pharbor" });
     // The American Express ran out in October, and is not offered.

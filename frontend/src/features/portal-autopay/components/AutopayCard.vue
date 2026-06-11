@@ -45,6 +45,17 @@ const ids = { when: useId() };
 
 const a = computed(() => props.autopay);
 const named = computed(() => (a.value.method ? words.method(a.value.method) : ""));
+// excludedSub says a subscription off autopay is emailed to pay, and what autopay pays the others with: who emails it by
+// name, once the business has one.
+const excludedSub = computed(() => {
+  const { business } = props;
+  if (named.value) {
+    return business
+      ? t("portalAutopay.excludedSub", { business, method: named.value })
+      : t("portalAutopay.excludedSubNoName", { method: named.value });
+  }
+  return business ? t("portalAutopay.excludedSubNone", { business }) : t("portalAutopay.excludedSubNoneNoName");
+});
 const ended = computed(() => props.sub.status === "ended" || props.sub.cancelled !== null);
 const owed = computed(() => (ended.value ? words.owed(a.value, props.sub, props.sub.today) : null));
 const excluded = computed(() => a.value.status !== "off" && !props.sub.charge_itself);
@@ -144,11 +155,7 @@ async function turnOff(): Promise<void> {
         <div class="min-w-0">
           <div class="fw-semibold">{{ t("portalAutopay.excluded") }}</div>
           <div class="small text-body-secondary">
-            {{
-              named
-                ? t("portalAutopay.excludedSub", { business, method: named })
-                : t("portalAutopay.excludedSubNone", { business })
-            }}
+            {{ excludedSub }}
           </div>
         </div>
       </div>
@@ -163,7 +170,11 @@ async function turnOff(): Promise<void> {
         <fieldset class="mt-3" :aria-describedby="a.fixed ? ids.when : undefined">
           <legend class="fs-6 small fw-semibold mb-2">{{ t("portalAutopay.when") }}</legend>
           <p v-if="a.fixed" :id="ids.when" class="small mb-0">
-            {{ t(`portalAutopay.fixed.${a.charge_on}`, { business }) }}
+            {{
+              business
+                ? t(`portalAutopay.fixed.${a.charge_on}`, { business })
+                : t(`portalAutopay.fixedNoName.${a.charge_on}`)
+            }}
           </p>
           <div v-else class="small">
             <div v-for="d in CHARGE_ONS" :key="d" class="form-check">

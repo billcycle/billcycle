@@ -217,6 +217,19 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] In the portal, an invoice a subscription issued is named by its month too, beside its title on its page and under it on Invoices' paid list, and one made by hand, owed while autopay is on, says that autopay pays subscription invoices only, so it waits for the customer to pay it.
 * [ENHANCEMENT] The portal's Payments says how many of this year's payments autopay made, and the card or bank account it charges, and what this year's card fees came to, pointing to a bank account, which has none; each payment autopay made says Autopay.
 * [ENHANCEMENT] The portal's overview shows the customer's subscription beside their recent payments, with Manage to open it: what it bills and how often, and the day of its next invoice, or of its first, or the day a cancelled one ends; several are listed by name. A recent payment autopay made says so.
+* [BUGFIX] A draft invoice a subscription made stays the subscription's when it is saved in the invoice editor: its subscription's pages count it, cancelling the subscription reaches it, and once sent autopay charges it as the subscription does. It can no longer be moved to another customer.
+* [BUGFIX] Emails' Sent count is of the period When lists, on every tab.
+* [BUGFIX] The portal invoice's Download PDF and Download receipt start at their left, as drawn.
+* [ENHANCEMENT] Lists of days read "3, 7 and 14 days", with no comma before the last, on Invoices, an overdue invoice, the customer form and Settings › Late fees and Autopay & retries.
+* [ENHANCEMENT] An amount taken off is written with a minus sign, "−$221.00", on the pages, in emails and on PDFs.
+* [BUGFIX] A customer's Activity card has words for their subscriptions' and credit notes' entries, and for late fees and autopay's declines, which showed their raw names.
+* [ENHANCEMENT] A scheduled subscription whose autopay is off says "Autopay is off, so the first invoice is emailed to pay."
+* [BUGFIX] A change to a customer's late fees, or to their receipt emails, names them among the fields it changed.
+* [ENHANCEMENT] The portal's Emails has a Receipts switch of the contact's own: while it is on, a receipt goes to their address beside where invoices go. It also says when autopay's emails and support codes come, which always go to the account owner.
+* [ENHANCEMENT] Emails' Kind filter lists the kinds in the drawn order, with Support codes and Staff notices (every email to staff) of their own.
+* [BUGFIX] Emails' warning of a failure names a quote and a quote's reminder that could not be delivered.
+* [BUGFIX] Before the business has a name, the portal, a quote's link and a quote's page say staff are told, and what is asked, without a gap where the name would be.
+* [BUGFIX] Before the business has a name, an invoice's or quote's sheet and PDF start each page's foot with the document, send checks to the address above, and say that a quote approved online agreed to the terms, with no gap where the name would be.
 
 ## 0.1.0 / 2026-12-07
 

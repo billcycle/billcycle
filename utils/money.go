@@ -30,9 +30,12 @@ var signs = map[string]string{
 	"SEK": "SEK ", "SGD": "SGD ", "THB": "THB ", "TWD": "NT$",
 }
 
-// Money is an amount in minor units of currency as English writes it:
-// "$1,038.69", "-€12.50", "¥103,869". A currency BillCycle does not offer is
-// written with its code.
+// Money is an amount in minor units of currency as English writes it for
+// people to read, in an email, a PDF or a message on screen: "$1,038.69",
+// "¥103,869", and "−€12.50" for an amount taken off, with the minus sign
+// (U+2212) the pages and the drawings write rather than a hyphen. A currency
+// BillCycle does not offer is written with its code. What a program reads,
+// such as the API's amounts, is the number, never these words.
 func Money(minor int64, currency string) string {
 	sign, ok := signs[currency]
 	if !ok {
@@ -40,7 +43,7 @@ func Money(minor int64, currency string) string {
 	}
 	minus := ""
 	if minor < 0 {
-		minus, minor = "-", -minor
+		minus, minor = "\u2212", -minor
 	}
 	places := CurrencyPlaces(currency)
 	whole, part := minor, int64(0)

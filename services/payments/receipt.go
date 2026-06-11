@@ -150,13 +150,14 @@ func noLink() error {
 }
 
 // mailReceipt queues p's receipt, through tx, to each address customer c's
-// invoices go to, each with a link of its own that opens it, and carrying
-// its PDF when Settings › Invoices & quotes says documents' emails do; each
-// is queued once for its link. invs are the invoices p paid, as they stood
-// before it, and shares how much went to each; what of p went to none is
-// kept as the customer's account credit, which the email says. A bank
-// payment's says it cleared, and on which day, beside the day it started, as
-// the drawing's does.
+// receipts go to (models.Customer.ReceiptsTo): where their invoices go, with
+// or without the contact's own by their Receipts switch. Each has a link of
+// its own that opens it, and carries its PDF when Settings › Invoices &
+// quotes says documents' emails do; each is queued once for its link. invs
+// are the invoices p paid, as they stood before it, and shares how much went
+// to each; what of p went to none is kept as the customer's account credit,
+// which the email says. A bank payment's says it cleared, and on which day,
+// beside the day it started, as the drawing's does.
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
@@ -172,7 +173,7 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		}
 	}
 	v := s.settings.Current()
-	for _, address := range c.SendTo {
+	for _, address := range c.ReceiptsTo() {
 		who := mail.Address{Name: c.NameAt(address), Address: address}
 		l, err := s.receipts.Links.Make(ctx, tx, models.LinkReceipt, p.ID, address, who.Name)
 		if err != nil {

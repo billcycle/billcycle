@@ -249,7 +249,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalautopay.RegisterRoutes(customer, acting, portalautopay.NewHandler(d.Payments))
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
 	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
-	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail))
+	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail, d.Settings))
 
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 

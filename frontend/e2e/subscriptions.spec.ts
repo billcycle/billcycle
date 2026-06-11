@@ -87,7 +87,8 @@ test("staff set up a subscription from a customer's page, change its price and f
   }
   await expect(page.getByText(`Issued and emailed to ${email} on the day.`)).toBeVisible();
 
-  // Scheduled, its page says when it starts and what the first run makes.
+  // Scheduled, its page says when it starts and what the first run makes: emailed to pay, as the customer's autopay is
+  // off.
   await page.getByRole("button", { name: "Save and schedule" }).click();
   await expect(toast(page, "Subscription scheduled")).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/subscriptions\/\d+$/);
@@ -95,7 +96,7 @@ test("staff set up a subscription from a customer's page, change its price and f
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Boarding software");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Scheduled");
   await expect(page.locator(".alert-info")).toContainText(
-    `Starts ${longDay(runs[0]!)}. Its first invoice is emailed to pay.`,
+    `Starts ${longDay(runs[0]!)}. Autopay is off, so the first invoice is emailed to pay.`,
   );
   await expect(card(page, "What happens next")).toContainText("First run");
   await expect(card(page, "What happens next")).toContainText(longDay(runs[0]!));

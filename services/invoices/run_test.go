@@ -113,6 +113,58 @@ func TestARunsDraft(t *testing.T) {
 	}
 }
 
+// A run's draft saved in the editor stays its subscription's, for the day it
+// ran, whatever the editor changed; moved to another customer, it is
+// refused, as it bills its own customer's subscription.
+func TestARunsDraftChanged(t *testing.T) {
+	tests := []struct {
+		name  string
+		other bool
+		field string
+	}{
+		{"saved", false, ""},
+		{"moved to another customer", true, "customer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.vermont(t)
+			c := w.kestrel(t)
+			w.product(t, "design-day", "Design, one day", 120000, false)
+			run := careRun()
+			run.Send = false
+			made, err := w.makeRun(t, w.svc, c, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := redesign(c)
+			if tt.other {
+				in.Customer = w.customer(t, "Harbor Dental", "Burlington", "VT").Slug
+			}
+			_, err = w.svc.Change(t.Context(), sam, made.ID, in)
+			if tt.field != "" {
+				if _, field := refusal(t, err); field != tt.field {
+					t.Fatalf("refused on %q, want %q", field, tt.field)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			var kept models.Invoice
+			if err := w.db.Take(&kept, made.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+			if kept.SubscriptionID == nil || *kept.SubscriptionID != 4 || kept.RunOn == nil ||
+				*kept.RunOn != "2026-12-01" || kept.CustomerID != c.ID {
+				t.Errorf("the draft kept: subscription %v, run on %v, customer %d", kept.SubscriptionID, kept.RunOn,
+					kept.CustomerID)
+			}
+			if wantTitle := map[bool]string{false: "Website redesign", true: run.Name}[tt.other]; kept.Title != wantTitle {
+				t.Errorf("title %q, want %q", kept.Title, wantTitle)
+			}
+		})
+	}
+}
+
 // Each statement a run's draft sends, and each email word it writes, failed
 // in turn, is an error that says what was being done, and leaves nothing
 // made.
