@@ -54,7 +54,8 @@ type Choice struct {
 // the invoices (models.Invoice.Payable), and an invoice they bring all of is
 // refused. The amount is shared out among the invoices soonest due first,
 // each up to what can be paid of it, as the page's summary showed it. Nothing
-// is written when anything is refused, nor while no provider takes payments.
+// is written when anything is refused, nor while the provider the way to pay
+// goes through takes no payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
 	try, _, err := s.start(ctx, c, in, nil)
 	return try, err
@@ -69,13 +70,14 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 ) (models.PaymentTry, []string, error) {
 	var try models.PaymentTry
 	var numbers []string
-	if s.online == nil || !s.online.Ready() {
-		return try, nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
-	}
 	pay := s.settings.Current().Payments
 	method := strings.TrimSpace(in.Method)
-	if !offers(pay, method) {
+	online := s.through(method)
+	switch {
+	case !offers(pay, method):
 		return try, nil, invalid("method", "Choose a way to pay that is offered.")
+	case !ready(online):
+		return try, nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
 	asked, err := chosen(in.Invoices)
 	if err != nil {
@@ -121,7 +123,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 		try = models.PaymentTry{
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
 			Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: open[0].Currency,
-			Provider: s.online.Name(), CreatedAt: now, UpdatedAt: now,
+			Provider: online.Name(), CreatedAt: now, UpdatedAt: now,
 		}
 		if staff != nil {
 			try.ChargedBy, try.ChargedByID = utils.Truncate(staff.Name, 255), staff.ID

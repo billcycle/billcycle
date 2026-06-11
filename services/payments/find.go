@@ -131,8 +131,8 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 		Where("payment_id = ?", p.ID).Order("received_at DESC, id DESC").Find(&out.Events).Error; err != nil {
 		return nil, fmt.Errorf("read what the payment provider said of the payment: %w", err)
 	}
-	if s.online != nil && p.ProviderPayment != "" && s.online.Name() == p.Provider {
-		out.DashboardURL = s.online.DashboardURL(provider.LinkPayment, p.ProviderPayment)
+	if from := s.named(p.Provider); from != nil && p.ProviderPayment != "" {
+		out.DashboardURL = from.DashboardURL(provider.LinkPayment, p.ProviderPayment)
 	}
 	why, err := failures(ctx, tx, []models.Payment{p})
 	if err != nil {

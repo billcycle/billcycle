@@ -359,7 +359,7 @@ func share(a, b, d int64) int64 {
 }
 
 // giveBack asks the payment provider p came through to give amount of it back
-// to the card it was paid with. The reference names the payment and what had
+// to what it was paid with. The reference names the payment and what had
 // gone back of it before, back, so that the refund asked for again, as when
 // the transaction recording it is tried again, is the same refund at the
 // provider and never a second, while the next refund of the payment is
@@ -371,12 +371,13 @@ func share(a, b, d int64) int64 {
 // difference from what was asked is logged loudly, as it can only be a
 // mistake.
 func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back int64) (provider.Refund, error) {
-	if s.online == nil || s.online.Name() != p.Provider {
+	from := s.named(p.Provider)
+	if from == nil {
 		return provider.Refund{}, apierr.Conflict(
 			"%s was paid through a payment provider this server no longer takes payments through: refund it there.",
 			p.Number)
 	}
-	given, err := s.online.Refund(ctx, provider.RefundRequest{
+	given, err := from.Refund(ctx, provider.RefundRequest{
 		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, Amount: amount,
 	})
 	switch {

@@ -756,7 +756,7 @@ func TestWhatTheProviderIsAsked(t *testing.T) {
 			prov.asked = &asked
 			svc := paying(t, w, prov)
 			if !tt.page {
-				svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{Online: prov},
+				svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{Cards: prov},
 					testsupport.Logger())
 			}
 			in := both(cardPays, 0)

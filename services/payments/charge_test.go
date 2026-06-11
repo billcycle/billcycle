@@ -87,7 +87,7 @@ func (w *world) templatesQueued(t *testing.T) []string {
 // paying would set them again.
 func (w *world) rebuilt(prov online) *payments.Service {
 	return payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-		Online: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
+		Cards: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
 	}, testsupport.Logger())
 }
 

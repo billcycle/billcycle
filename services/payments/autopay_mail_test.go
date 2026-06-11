@@ -171,7 +171,7 @@ func TestAutopayWithoutAnOutbox(t *testing.T) {
 	w.staffed(t)
 	w.rules.v.Autopay.RetryDays = ""
 	quiet := payments.New(w.db, w.rules, w.counts, payments.Receipts{Documents: w.paper, Links: w.links},
-		payments.Options{Online: stand(), MethodsPage: methodsPage, Now: func() time.Time { return w.clock }},
+		payments.Options{Cards: stand(), MethodsPage: methodsPage, Now: func() time.Time { return w.clock }},
 		testsupport.Logger())
 
 	got, err := quiet.ChargeAutopay(t.Context(), "2026-12-05", true)

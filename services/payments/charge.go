@@ -133,7 +133,9 @@ func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in 
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.online.Pay(ctx, provider.Request{
+	// The try went through its way's provider, which start found taking
+	// payments.
+	res, err := s.through(try.Method).Pay(ctx, provider.Request{
 		Reference: try.Reference, Customer: m.ProviderCustomer, PaymentMethod: m.ProviderMethod, OffSession: true,
 		Method: try.Method, Amount: try.Gross(), Currency: try.Currency, Description: describe(numbers),
 	})

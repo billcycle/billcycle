@@ -107,7 +107,7 @@ func TestTheAutopayWorker(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		l := newLooks()
 		worker := payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-			Online: meanwhile{online: stand(), paying: stop}, Now: func() time.Time { return w.clock }, Runs: l,
+			Cards: meanwhile{online: stand(), paying: stop}, Now: func() time.Time { return w.clock }, Runs: l,
 		}, testsupport.Logger())
 		done := make(chan struct{})
 		go func() {

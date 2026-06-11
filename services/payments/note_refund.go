@@ -48,7 +48,7 @@ type NoteBack struct {
 // note is for, and otherwise the customer's latest with room left, by the day
 // it came in; nil when none has room. Only a payment this server can give
 // back counts: one recorded by hand, which is given back outside BillCycle
-// and recorded, or one made through the payment provider it takes payments
+// and recorded, or one made through a payment provider it takes payments
 // through now.
 func (s *Service) NoteBackFor(ctx context.Context, tx *gorm.DB, customerID uint64, currency string,
 	invoiceID *uint64) (*NoteBack, error) {
@@ -58,7 +58,7 @@ func (s *Service) NoteBackFor(ctx context.Context, tx *gorm.DB, customerID uint6
 		return nil, fmt.Errorf("find the payments a refund can go back through: %w", err)
 	}
 	ps = slices.DeleteFunc(ps, func(p models.Payment) bool {
-		return p.Provider != "" && (s.online == nil || s.online.Name() != p.Provider)
+		return p.Provider != "" && s.named(p.Provider) == nil
 	})
 	if len(ps) == 0 {
 		return nil, nil

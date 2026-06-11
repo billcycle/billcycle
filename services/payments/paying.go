@@ -110,7 +110,9 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		// there to approve it if their bank asks.
 		req.ConfirmationToken, req.Customer, req.PaymentMethod = "", saved.ProviderCustomer, saved.ProviderMethod
 	}
-	res, err := s.online.Pay(ctx, req)
+	// The try went through its way's provider, which start found taking
+	// payments.
+	res, err := s.through(try.Method).Pay(ctx, req)
 	if err != nil {
 		if errors.Is(err, provider.ErrCardDetails) {
 			s.countDeclined(in.From, c)
@@ -149,9 +151,10 @@ func (s *Service) returnTo(page, reference string) string {
 
 // Returned is what came of customer c's try with reference, once the
 // customer is back from approving it with their bank, or the page asks again
-// about one the provider was still working on: the provider's payment read
-// back, and landed as PayOnline lands an answer. A try that has had its
-// outcome answers it again, without asking the provider.
+// about one the provider was still working on: the provider the try went
+// through is asked to finish the payment, and what it answers is landed as
+// PayOnline lands an answer. A try that has had its outcome answers it
+// again, without asking the provider.
 func (s *Service) Returned(ctx context.Context, by audit.Actor, c models.Customer, reference string) (*Outcome, error) {
 	var try models.PaymentTry
 	err := s.db.WithContext(ctx).Where("reference = ? AND customer_id = ?", strings.TrimSpace(reference), c.ID).
@@ -170,10 +173,11 @@ func (s *Service) Returned(ctx context.Context, by audit.Actor, c models.Custome
 		// back: the customer pays again.
 		return nil, apierr.Conflict("This payment was not taken. Pay again.")
 	}
-	if s.online == nil {
+	from := s.named(try.Provider)
+	if from == nil {
 		return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
-	res, err := s.online.Payment(ctx, try.ProviderPayment)
+	res, err := from.Complete(ctx, try.ProviderPayment)
 	if err != nil {
 		return nil, fromProvider(err)
 	}

@@ -51,14 +51,15 @@ const (
 // on an address that keeps it waiting.
 //
 // It is refused, and the provider sends it again later, when this server
-// takes no payments through name (404), has no provider in force yet (503,
-// as Stripe's keys are not saved), or its signature does not check out with
-// the secret this server has (400, invalid_signature). One too large to be
+// takes no payments through name (404), has not put that provider in force
+// yet (503, as Stripe's keys are not saved), or its signature does not check
+// out with the secret this server has for it (400, invalid_signature). One too large to be
 // the provider's (413), or that is not an event (400), is refused for good.
 // An event BillCycle does not use is kept all the same, as ignored, so that
 // staff see everything the provider said.
 func (s *Service) Receive(ctx context.Context, name string, header http.Header, body io.Reader) error {
-	if s.online == nil || name != s.online.Name() {
+	from := s.named(name)
+	if from == nil {
 		return apierr.NotFound("This server takes no payments through %q.", name)
 	}
 	raw, err := io.ReadAll(io.LimitReader(body, MaxEvent+1))
@@ -68,7 +69,7 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 	if len(raw) > MaxEvent {
 		return apierr.TooLarge("An event is %d bytes at most.", MaxEvent)
 	}
-	if err := s.online.VerifyWebhook(ctx, header, raw); err != nil {
+	if err := from.VerifyWebhook(ctx, header, raw); err != nil {
 		if errors.Is(err, provider.ErrUnavailable) {
 			return apierr.Unavailable("Payments are not set up on this server yet. Send the event again later.").
 				Wrap(err)
@@ -76,7 +77,7 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 		return apierr.InvalidSignature("The event's signature does not check out with the signing secret this " +
 			"server has.").Wrap(err)
 	}
-	ev, err := s.readEvent(raw)
+	ev, err := readEvent(from, raw)
 	if err != nil {
 		return err
 	}
@@ -91,11 +92,11 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 	return nil
 }
 
-// readEvent reads raw, an event the provider sent or listed, as one
-// BillCycle can keep, and refuses it when it is not one: not an event, or
-// with an ID or a type longer than the provider's are, or not text.
-func (s *Service) readEvent(raw []byte) (provider.Event, error) {
-	ev, err := s.online.ParseEvent(raw)
+// readEvent reads raw, an event provider p sent or listed, as one BillCycle
+// can keep, and refuses it when it is not one: not an event, or with an ID or
+// a type longer than the provider's are, or not text.
+func readEvent(p Online, raw []byte) (provider.Event, error) {
+	ev, err := p.ParseEvent(raw)
 	switch {
 	case err != nil:
 		return ev, apierr.BadRequest("That is not an event BillCycle can read.").Wrap(err)

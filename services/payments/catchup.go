@@ -70,7 +70,7 @@ func (s *Service) RunCatchUp(ctx context.Context) {
 // Settings › Server, which says them on the provider's row: "Could not ask
 // the payment provider for its events since 9:40 AM: …".
 func (s *Service) CatchUp(ctx context.Context) (int, error) {
-	if s.online == nil || !s.online.Ready() {
+	if !ready(s.cards) {
 		return 0, nil
 	}
 	now := s.now()
@@ -78,14 +78,14 @@ func (s *Service) CatchUp(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	bodies, err := s.online.Events(ctx, since, now.Add(-catchUpSettle))
+	bodies, err := s.cards.Events(ctx, since, now.Add(-catchUpSettle))
 	if err != nil {
 		return 0, fmt.Errorf("could not ask the payment provider for its events: %w", err)
 	}
-	name := s.online.Name()
+	name := s.cards.Name()
 	kept := 0
 	for _, raw := range bodies {
-		ev, err := s.readEvent(raw)
+		ev, err := readEvent(s.cards, raw)
 		if err == nil && len(raw) > MaxEvent {
 			err = fmt.Errorf("%d bytes, more than an event is", len(raw))
 		}

@@ -295,7 +295,7 @@ func (s *Service) EnterCode(ctx context.Context, by audit.Actor, slug, typed str
 			Find(&m).Error; err != nil {
 			return fmt.Errorf("read saved payment method %d: %w", code.MethodID, err)
 		}
-		if m.ID == 0 || s.online == nil || m.Provider != s.online.Name() || m.ExpiredBy(s.Today()) ||
+		if m.ID == 0 || s.named(m.Provider) == nil || m.ExpiredBy(s.Today()) ||
 			!s.autopayCharges(locked, m.Kind) {
 			refusal = apierr.SupportCodeExpired("The card or bank account the code was sent for can no longer be " +
 				"charged. Send a new code.")

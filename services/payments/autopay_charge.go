@@ -252,7 +252,8 @@ func (s *Service) chargeInvoice(ctx context.Context, id uint64, through string, 
 	if staff != nil {
 		by = *staff
 	}
-	res, err := s.online.Pay(ctx, provider.Request{
+	// The method's provider is one claimCharge found taking payments.
+	res, err := s.through(ch.m.Kind).Pay(ctx, provider.Request{
 		Reference: ch.try.Reference, Customer: ch.m.ProviderCustomer, PaymentMethod: ch.m.ProviderMethod,
 		OffSession: true, Method: ch.try.Method, Amount: ch.try.Gross(), Currency: ch.try.Currency,
 		Description: describe([]string{ch.number}),
@@ -308,8 +309,8 @@ type charge struct {
 // An invoice whose customer turned autopay off or paused it, or whose
 // subscription staff took off it, is stopped, and left to be paid by hand
 // (autopayMethod); one a bank payment is clearing for all of waits a day for
-// the bank's answer; and while the provider takes no payments, it waits a
-// while, as no try is made. A try the provider never answered, which a server
+// the bank's answer; and while the provider of the method it charges takes no
+// payments, it waits a while, as no try is made. A try the provider never answered, which a server
 // that stopped while asking leaves, is sent again under its reference, which
 // the provider takes as the same payment, while that can be; an older one is
 // given up, as no try, and a new one made in its place.
@@ -383,7 +384,7 @@ func (s *Service) claimCharge(ctx context.Context, id uint64, through string, st
 			return refuse(apierr.Conflict(
 				"A bank payment is clearing for all %s owes: there is nothing to charge until the bank answers.", number))
 		}
-		if s.online == nil || !s.online.Ready() {
+		if !ready(s.through(m.Kind)) {
 			if err := holdInvoice(ctx, tx, inv.ID, now.Add(unreachableWait)); err != nil {
 				return err
 			}
@@ -465,7 +466,7 @@ func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Inv
 	try := models.PaymentTry{
 		Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: m.Kind,
 		Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: inv.Currency,
-		Provider: s.online.Name(), CreatedAt: now, UpdatedAt: now, Autopay: true, Attempt: inv.AutopayTries + 1,
+		Provider: s.through(m.Kind).Name(), CreatedAt: now, UpdatedAt: now, Autopay: true, Attempt: inv.AutopayTries + 1,
 		CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
 	}
 	if staff != nil {
