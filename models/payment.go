@@ -58,11 +58,13 @@ const (
 	MethodOther    = "other"
 )
 
-// The ways a payment comes online, through the payment provider: a card, or
-// a US bank account, which costs the customer no fee and takes days to clear.
+// The ways a payment comes online, through a payment provider: a card, or a
+// US bank account, which costs the customer no fee and takes days to clear,
+// through the provider that keeps cards; or a PayPal account, through PayPal.
 const (
 	MethodCard        = "card"
 	MethodBankAccount = "bank_account"
+	MethodPayPal      = "paypal"
 )
 
 // BankCurrency is the one currency a bank account pays online: the provider

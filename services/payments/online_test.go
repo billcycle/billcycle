@@ -179,11 +179,11 @@ func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provide
 	return o.Provider.Refund(ctx, req)
 }
 
-func (o online) VerifyWebhook(header http.Header, body []byte) error {
+func (o online) VerifyWebhook(ctx context.Context, header http.Header, body []byte) error {
 	if o.verify != nil {
 		return o.verify(header, body)
 	}
-	return o.Provider.VerifyWebhook(header, body)
+	return o.Provider.VerifyWebhook(ctx, header, body)
 }
 
 func (o online) ParseEvent(body []byte) (provider.Event, error) {

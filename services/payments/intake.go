@@ -68,7 +68,7 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 	if len(raw) > MaxEvent {
 		return apierr.TooLarge("An event is %d bytes at most.", MaxEvent)
 	}
-	if err := s.online.VerifyWebhook(header, raw); err != nil {
+	if err := s.online.VerifyWebhook(ctx, header, raw); err != nil {
 		if errors.Is(err, provider.ErrUnavailable) {
 			return apierr.Unavailable("Payments are not set up on this server yet. Send the event again later.").
 				Wrap(err)

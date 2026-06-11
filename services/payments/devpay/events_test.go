@@ -32,19 +32,19 @@ func TestEventsAreSignedAndRead(t *testing.T) {
 	header, body := s.headers[0], s.bodies[0]
 	s.mu.Unlock()
 
-	if err := p.VerifyWebhook(header, body); err != nil {
+	if err := p.VerifyWebhook(context.Background(), header, body); err != nil {
 		t.Fatalf("VerifyWebhook = %v", err)
 	}
 	tampered := append([]byte(nil), body...)
 	tampered[len(tampered)-2] ^= 1
-	if err := p.VerifyWebhook(header, tampered); err == nil {
+	if err := p.VerifyWebhook(context.Background(), header, tampered); err == nil {
 		t.Error("a changed body verified")
 	}
-	if err := p.VerifyWebhook(http.Header{}, body); err == nil {
+	if err := p.VerifyWebhook(context.Background(), http.Header{}, body); err == nil {
 		t.Error("a body with no signature verified")
 	}
 	other, _, _ := newProvider(t)
-	if err := other.VerifyWebhook(header, body); err == nil {
+	if err := other.VerifyWebhook(context.Background(), header, body); err == nil {
 		t.Error("another provider's signature verified: each signs with its own secret")
 	}
 

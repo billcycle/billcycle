@@ -87,7 +87,7 @@ func (s *sink) events(t *testing.T, p *devpay.Provider) []provider.Event {
 	defer s.mu.Unlock()
 	out := make([]provider.Event, 0, len(s.bodies))
 	for i, body := range s.bodies {
-		if err := p.VerifyWebhook(s.headers[i], body); err != nil {
+		if err := p.VerifyWebhook(context.Background(), s.headers[i], body); err != nil {
 			t.Fatalf("event %d does not verify: %v", i, err)
 		}
 		e, err := p.ParseEvent(body)
@@ -270,6 +270,12 @@ func TestPayWithACardTheFormGave(t *testing.T) {
 			if err != nil || read.Status != r.Status || read.ChargeID != r.ChargeID {
 				t.Errorf("Payment = %+v, %v; want %+v", read, err, r)
 			}
+			// Completing it once the customer is back reads it back too: the
+			// money was taken as it was approved, as Stripe takes it.
+			if done, err := p.Complete(context.Background(), r.ID); err != nil || done.Status != r.Status ||
+				done.ChargeID != r.ChargeID {
+				t.Errorf("Complete = %+v, %v; want %+v", done, err, r)
+			}
 			events := s.events(t, p)
 			if len(events) != 1 || events[0].Type != tt.event || events[0].Kind != provider.EventPayment ||
 				events[0].PaymentID != r.ID || events[0].CustomerID != cus {
@@ -450,6 +456,10 @@ func TestSaveMethod(t *testing.T) {
 			read, err := p.Setup(context.Background(), got.ID)
 			if err != nil || read.Status != got.Status || read.PaymentMethod != got.PaymentMethod {
 				t.Errorf("Setup = %+v, %v", read, err)
+			}
+			if done, err := p.CompleteSetup(context.Background(), got.ID); err != nil || done.Status != got.Status ||
+				done.PaymentMethod != got.PaymentMethod {
+				t.Errorf("CompleteSetup = %+v, %v", done, err)
 			}
 			again, err := p.SaveMethod(context.Background(), provider.SetupRequest{
 				Reference: "setup_1", Customer: cus, ConfirmationToken: token(tt.number),
@@ -735,6 +745,10 @@ func TestWhileItIsDownNothingBillCycleAsksIsAnswered(t *testing.T) {
 			_, err := p.Payment(ctx, r.ID)
 			return err
 		}},
+		{"Complete", func() error {
+			_, err := p.Complete(ctx, r.ID)
+			return err
+		}},
 		{"CancelPayment", func() error { return p.CancelPayment(ctx, waiting.ID) }},
 		{"SaveCard", func() error {
 			_, err := p.SaveMethod(ctx, provider.SetupRequest{Reference: "setup_2", Customer: cus, ConfirmationToken: token(visa)})
@@ -742,6 +756,10 @@ func TestWhileItIsDownNothingBillCycleAsksIsAnswered(t *testing.T) {
 		}},
 		{"Setup", func() error {
 			_, err := p.Setup(ctx, "seti_dev_any")
+			return err
+		}},
+		{"CompleteSetup", func() error {
+			_, err := p.CompleteSetup(ctx, "seti_dev_any")
 			return err
 		}},
 		{"Card", func() error {

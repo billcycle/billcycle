@@ -21,9 +21,10 @@ import (
 	"time"
 )
 
-// Switch is the payment provider in force. The settings change it while the
-// server runs: a new Stripe key is a new provider, set here, and the next
-// request goes through it with no restart.
+// Switch is a payment provider in force, one for each the server takes
+// payments through. The settings change it while the server runs: a new
+// Stripe key is a new provider, set here, and the next request goes through
+// it with no restart.
 //
 // Its name never changes, as payments and events are stored and routed by it.
 // Until a provider is set, which for Stripe is until its keys are, every call
@@ -100,6 +101,15 @@ func (s *Switch) Payment(ctx context.Context, id string) (Result, error) {
 	return p.Payment(ctx, id)
 }
 
+// Complete finishes a payment the customer approved.
+func (s *Switch) Complete(ctx context.Context, id string) (Result, error) {
+	p, err := s.get()
+	if err != nil {
+		return Result{}, err
+	}
+	return p.Complete(ctx, id)
+}
+
 // CancelPayment gives up a payment.
 func (s *Switch) CancelPayment(ctx context.Context, id string) error {
 	p, err := s.get()
@@ -125,6 +135,15 @@ func (s *Switch) Setup(ctx context.Context, id string) (Setup, error) {
 		return Setup{}, err
 	}
 	return p.Setup(ctx, id)
+}
+
+// CompleteSetup finishes saving what the customer approved.
+func (s *Switch) CompleteSetup(ctx context.Context, id string) (Setup, error) {
+	p, err := s.get()
+	if err != nil {
+		return Setup{}, err
+	}
+	return p.CompleteSetup(ctx, id)
 }
 
 // Card reads a saved card.
@@ -167,12 +186,12 @@ func (s *Switch) Charge(ctx context.Context, id string) (Charge, error) {
 // answers ErrUnavailable, which the intake turns into a 503: the provider
 // sends the event again later, by when there may be a secret to check it
 // with.
-func (s *Switch) VerifyWebhook(header http.Header, body []byte) error {
+func (s *Switch) VerifyWebhook(ctx context.Context, header http.Header, body []byte) error {
 	p, err := s.get()
 	if err != nil {
 		return err
 	}
-	return p.VerifyWebhook(header, body)
+	return p.VerifyWebhook(ctx, header, body)
 }
 
 // ParseEvent reads a verified payment event.

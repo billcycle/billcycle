@@ -47,7 +47,7 @@ type Online interface {
 	Payment(ctx context.Context, id string) (provider.Result, error)
 	Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error)
 	Charge(ctx context.Context, id string) (provider.Charge, error)
-	VerifyWebhook(header http.Header, body []byte) error
+	VerifyWebhook(ctx context.Context, header http.Header, body []byte) error
 	ParseEvent(body []byte) (provider.Event, error)
 	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
 	DashboardURL(kind, id string) string

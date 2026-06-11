@@ -64,7 +64,7 @@ func TestVerifyWebhook(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := p.VerifyWebhook(tt.header, tt.body); (err == nil) != tt.ok {
+			if err := p.VerifyWebhook(context.Background(), tt.header, tt.body); (err == nil) != tt.ok {
 				t.Fatalf("VerifyWebhook = %v, want ok %v", err, tt.ok)
 			}
 		})

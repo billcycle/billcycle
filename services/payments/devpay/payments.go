@@ -253,6 +253,12 @@ func (p *Provider) Payment(_ context.Context, id string) (provider.Result, error
 	return in.view(), nil
 }
 
+// Complete reads a payment the customer approved back, as Stripe's adapter
+// does: the money is taken as the customer approves it.
+func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, error) {
+	return p.Payment(ctx, id)
+}
+
 // CancelPayment gives up a payment that has not gone through. One given up
 // already is left as it is; one that went through can't be, as Stripe's
 // can't.

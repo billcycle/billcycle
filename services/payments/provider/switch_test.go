@@ -45,6 +45,10 @@ func (c *counting) Payment(context.Context, string) (provider.Result, error) {
 	c.call("Payment")
 	return provider.Result{ID: "pi_1"}, nil
 }
+func (c *counting) Complete(context.Context, string) (provider.Result, error) {
+	c.call("Complete")
+	return provider.Result{ID: "pi_1"}, nil
+}
 func (c *counting) CancelPayment(context.Context, string) error { c.call("CancelPayment"); return nil }
 func (c *counting) SaveMethod(context.Context, provider.SetupRequest) (provider.Setup, error) {
 	c.call("SaveMethod")
@@ -52,6 +56,10 @@ func (c *counting) SaveMethod(context.Context, provider.SetupRequest) (provider.
 }
 func (c *counting) Setup(context.Context, string) (provider.Setup, error) {
 	c.call("Setup")
+	return provider.Setup{ID: "seti_1"}, nil
+}
+func (c *counting) CompleteSetup(context.Context, string) (provider.Setup, error) {
+	c.call("CompleteSetup")
 	return provider.Setup{ID: "seti_1"}, nil
 }
 func (c *counting) Card(context.Context, string) (provider.Card, error) {
@@ -67,7 +75,10 @@ func (c *counting) Charge(context.Context, string) (provider.Charge, error) {
 	c.call("Charge")
 	return provider.Charge{ID: "ch_1"}, nil
 }
-func (c *counting) VerifyWebhook(http.Header, []byte) error { c.call("VerifyWebhook"); return nil }
+func (c *counting) VerifyWebhook(context.Context, http.Header, []byte) error {
+	c.call("VerifyWebhook")
+	return nil
+}
 func (c *counting) ParseEvent([]byte) (provider.Event, error) {
 	c.call("ParseEvent")
 	return provider.Event{ID: "evt_1"}, nil
@@ -100,12 +111,14 @@ func switchCalls(ctx context.Context) []struct {
 			return err
 		}},
 		{"Payment", func(sw *provider.Switch) error { _, err := sw.Payment(ctx, "pi_1"); return err }},
+		{"Complete", func(sw *provider.Switch) error { _, err := sw.Complete(ctx, "pi_1"); return err }},
 		{"CancelPayment", func(sw *provider.Switch) error { return sw.CancelPayment(ctx, "pi_1") }},
 		{"SaveMethod", func(sw *provider.Switch) error {
 			_, err := sw.SaveMethod(ctx, provider.SetupRequest{Customer: "cus_1", ConfirmationToken: "ctok_1"})
 			return err
 		}},
 		{"Setup", func(sw *provider.Switch) error { _, err := sw.Setup(ctx, "seti_1"); return err }},
+		{"CompleteSetup", func(sw *provider.Switch) error { _, err := sw.CompleteSetup(ctx, "seti_1"); return err }},
 		{"Card", func(sw *provider.Switch) error { _, err := sw.Card(ctx, "pm_1"); return err }},
 		{"RemoveMethod", func(sw *provider.Switch) error { return sw.RemoveMethod(ctx, "pm_1") }},
 		{"Refund", func(sw *provider.Switch) error {
@@ -113,7 +126,7 @@ func switchCalls(ctx context.Context) []struct {
 			return err
 		}},
 		{"Charge", func(sw *provider.Switch) error { _, err := sw.Charge(ctx, "ch_1"); return err }},
-		{"VerifyWebhook", func(sw *provider.Switch) error { return sw.VerifyWebhook(http.Header{}, []byte("{}")) }},
+		{"VerifyWebhook", func(sw *provider.Switch) error { return sw.VerifyWebhook(ctx, http.Header{}, []byte("{}")) }},
 		{"ParseEvent", func(sw *provider.Switch) error { _, err := sw.ParseEvent([]byte("{}")); return err }},
 		{"Events", func(sw *provider.Switch) error { _, err := sw.Events(ctx, at, at.Add(time.Hour)); return err }},
 	}

@@ -353,6 +353,12 @@ func (p *Provider) Setup(_ context.Context, id string) (provider.Setup, error) {
 	return s.view(), nil
 }
 
+// CompleteSetup reads a card or a bank account the customer approved saving
+// back, as Stripe's adapter does: it is saved as the customer approves it.
+func (p *Provider) CompleteSetup(ctx context.Context, id string) (provider.Setup, error) {
+	return p.Setup(ctx, id)
+}
+
 // Card reads a saved card, from its ID: one saved before the server started
 // reads as well as one saved since. A card taken off its customer is still
 // read, as Stripe still answers for one.
