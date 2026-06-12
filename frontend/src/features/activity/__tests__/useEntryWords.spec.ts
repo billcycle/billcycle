@@ -2006,6 +2006,13 @@ describe("where an entry leads", () => {
       label: "Settings › Late fees",
       to: { name: "admin-settings-late-fees" },
     });
+    // A payment provider's connection is changed on Payments.
+    for (const provider of ["stripe", "paypal"]) {
+      expect(w.where(entry(1, "settings.changed", { details: { section: provider } }))).toEqual({
+        label: "Settings › Payments",
+        to: { name: "admin-settings-payments" },
+      });
+    }
     expect(w.where(entry(1, "staff.added", { details: { via: "setup" } }))).toBeNull();
     expect(
       w.where(entry(1, "staff.temporary_password_set", { ...bySystem, details: { via: "command_line" } })),
