@@ -1832,10 +1832,10 @@ export const en = {
     currencyNamed: "{name} ({code})",
     businessNameNeeded: "Type the business's name. It is on every invoice, receipt and email.",
     currencyHelp: "Every customer is billed in it. Settings › General can let customers choose theirs later.",
-    // Payments: Stripe's keys, and the fee a card payment carries.
+    // Payments: Stripe's keys and PayPal's, and the fee a payment through each carries.
     payments: "Payments",
     paymentsLead:
-      "Customers pay online through Stripe. Set it up now, or later. Invoices, subscriptions and retries are BillCycle's own.",
+      "Customers pay online through Stripe or PayPal. Set up either, both, or neither for now. Invoices, subscriptions and retries are BillCycle's own.",
     stripeWhat: "Cards and US bank accounts. Stripe keeps them, and moves the money.",
     optionalChip: "Optional",
     // What Stripe answered of the keys, beside Check with Stripe: "Fjord Works LLC, live mode"
@@ -1847,8 +1847,15 @@ export const en = {
     fee: "Card processing fee",
     feeHelp: "Added to each card payment. A bank account has no fee. 0 for none.",
     feeWrong: "Type a percent, such as 3 or 2.9, or 0 for none.",
+    paypalWhat: "PayPal accounts: each payment approved at PayPal, or an account saved for autopay.",
+    // What PayPal answered of the keys, beside Check with PayPal: "Fjord Works LLC, live", or with no name, as PayPal
+    // may not give one, "An unnamed account, live".
+    paypalAnswered: "{name}, {mode}",
+    paypalUnnamed: "An unnamed account, {mode}",
+    paypalFee: "PayPal processing fee",
+    paypalFeeHelp: "Added to each PayPal payment. 0 for none.",
     paymentsLater:
-      "Not yet? Skip this. Customers can still see their invoices, and staff can record checks and transfers. Stripe's payment events are set up later, in Settings › Payments.",
+      "Neither yet? Skip this. Customers can still see their invoices, and staff can record checks and transfers. Each provider's payment events are set up later, in Settings › Payments.",
     // Sending mail.
     mail: "Sending mail",
     mailLead: "Invoices, receipts and sign-in links are sent from here.",
@@ -1881,7 +1888,14 @@ export const en = {
     admin: "Admin",
     // "Alex Rivera, signs in as alex"
     adminWho: "{name}, signs in as {username}",
-    paymentsSkipped: "Not set up yet: customers pay online once Stripe is connected, under Settings › Payments.",
+    paymentsSkipped:
+      "Not set up yet: customers pay online once Stripe or PayPal is connected, under Settings › Payments.",
+    // PayPal's line, beside Stripe's as Home says it: "PayPal connected, live mode".
+    paypalConnected: "PayPal connected, {mode} mode",
+    paypalKeys: "PayPal’s keys are saved: add its payment events to finish",
+    bothKeys: "Stripe’s and PayPal’s keys are saved: add their payment events to finish",
+    // "Stripe connected, live mode; PayPal’s keys are saved: add its payment events to finish"
+    both: "{stripe}; {paypal}",
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
     team: "Add your team",

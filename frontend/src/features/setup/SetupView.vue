@@ -17,9 +17,9 @@ import SetupPayments from "@/features/setup/components/SetupPayments.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Setting BillCycle up on its first start, from the browser, so that nobody has to edit a file: the first Admin, then
-// the business, Stripe and the mail server, then what was set. The page opens only while BillCycle has no account, and only
-// for thirty minutes from the server's start (router/adminGuards.ts): the chip says until when, and once they are up
-// the page says how to open it again.
+// the business, the payment providers and the mail server, then what was set. The page opens only while BillCycle has
+// no account, and only for thirty minutes from the server's start (router/adminGuards.ts): the chip says until when,
+// and once they are up the page says how to open it again.
 //
 // The account is made first, and signs in, so that the steps after it are saved as Settings saves them, with the same
 // rules and the same trail; from then on the thirty minutes no longer matter, and the chip goes. There is no going back

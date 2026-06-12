@@ -42,9 +42,10 @@ test("setup makes the first Admin, names the business and sets up mail, and Bill
   await card.getByLabel("Business name").fill("Larkspur Studio");
   await card.getByRole("button", { name: "Continue" }).click();
 
-  // Payments, left for later: this server takes them with the development stand-in.
+  // Payments, Stripe and PayPal both left for later: this server takes them with the development stand-in.
   await expect(page.getByRole("heading", { level: 2, name: "Payments" })).toBeVisible();
   await expect(card.getByLabel("Card processing fee")).toHaveValue("0");
+  await expect(card.getByLabel("PayPal processing fee")).toHaveValue("0");
   await card.getByRole("button", { name: "Skip for now" }).click();
 
   // Mail, tried before it is saved: this server writes email to its log.
