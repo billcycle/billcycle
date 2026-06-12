@@ -50,7 +50,7 @@ export interface Counts {
   ignored: number;
 }
 
-// Source is how the events of the provider this server takes payments through come: where it sends them, "" for the
+// Source is how the events of a provider this server takes payments through come: where it sends them, "" for the
 // development stand-in, which hands them over inside the server; how many have come; and when the first and the last
 // did, null before the first.
 export interface Source {
@@ -61,15 +61,15 @@ export interface Source {
   last_event_at: string | null;
 }
 
-// EventPage is a page of events (eventsResponse), with each tab's count, and how the provider's events come: null on a
-// server that takes no payments online.
+// EventPage is a page of events (eventsResponse), with each tab's count, and how each provider's events come, the card
+// provider's first: [] on a server that takes no payments online.
 export interface EventPage {
   items: PaymentEvent[];
   total: number;
   limit: number;
   offset: number;
   counts: Counts;
-  source: Source | null;
+  sources: Source[];
 }
 
 // Try is one try at applying an event: when, what came of it, why it failed, and who replayed it, "" for a try of the

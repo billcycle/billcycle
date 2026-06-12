@@ -80,7 +80,7 @@ const page = (items: PaymentEvent[], more: Partial<EventPage> = {}): EventPage =
   limit: 50,
   offset: 0,
   counts: counted,
-  source: STRIPE,
+  sources: [STRIPE],
   ...more,
 });
 const everything = page([succeeded, declined, clearing, disputed, ignored, refunded]);
@@ -317,6 +317,45 @@ describe("Payment events", () => {
     expect(copy.find(".bi-copy").exists()).toBe(true);
   });
 
+  it("says how each provider's events come in the one card, each with a Copy of its own", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const paypal: Source = {
+      provider: "paypal",
+      webhook_url: "https://billing.fjordworks.example/api/v1/webhooks/paypal",
+      events: 0,
+      first_event_at: null,
+      last_event_at: null,
+    };
+    serve(page([succeeded], { sources: [STRIPE, paypal] }));
+    const w = await open();
+    const card = w.get(".card");
+    const items = card.findAll(".list-group-item");
+    expect(items.map((li) => [li.get(".col-lg-7 .small").text(), li.get(".bc-code span").text()])).toEqual([
+      ["Stripe sends events to", "https://billing.fjordworks.example/api/v1/webhooks/stripe"],
+      ["paypal sends events to", "https://billing.fjordworks.example/api/v1/webhooks/paypal"],
+    ]);
+    expect(items[1]!.findAll(".col-lg-5 li").map((li) => li.text())).toEqual(["Last event none yet"]);
+    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "paypal"]);
+    // Copying one address marks its own Copy alone, for two seconds from when it was copied.
+    const marked = () => items.map((li) => li.find(".bc-code .bi-check-lg").exists());
+    await items[1]!.get(".bc-code button").trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("https://billing.fjordworks.example/api/v1/webhooks/paypal");
+    expect(marked()).toEqual([false, true]);
+    vi.advanceTimersByTime(1000);
+    await items[0]!.get(".bc-code button").trigger("click");
+    await flushPromises();
+    expect(marked()).toEqual([true, false]);
+    // PayPal's two seconds end first, and leave Stripe's Copy marked.
+    vi.advanceTimersByTime(1000);
+    await flushPromises();
+    expect(marked()).toEqual([true, false]);
+    vi.advanceTimersByTime(1000);
+    await flushPromises();
+    expect(items.map((li) => li.find(".bc-code .bi-copy").exists())).toEqual([true, true]);
+  });
+
   it("copies nothing when the browser will not, and keeps its Copy as it was", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValue(new Error("not allowed"));
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -332,7 +371,7 @@ describe("Payment events", () => {
     serve(
       page([], {
         counts: { all: 0, failed: 0, ignored: 0 },
-        source: { provider: "dev", webhook_url: "", events: 0, first_event_at: null, last_event_at: null },
+        sources: [{ provider: "dev", webhook_url: "", events: 0, first_event_at: null, last_event_at: null }],
       }),
       records,
       { count: 0, latest: null },
@@ -364,13 +403,15 @@ describe("Payment events", () => {
   it("names a provider it does not know as it is, unchecked, and has no card on a server that takes no payments", async () => {
     serve(
       page([event("evt_9", { provider: "acme" })], {
-        source: {
-          provider: "acme",
-          webhook_url: "",
-          events: 1,
-          first_event_at: at(7, 9, 11),
-          last_event_at: at(7, 9, 11),
-        },
+        sources: [
+          {
+            provider: "acme",
+            webhook_url: "",
+            events: 1,
+            first_event_at: at(7, 9, 11),
+            last_event_at: at(7, 9, 11),
+          },
+        ],
       }),
     );
     const w = await open();
@@ -383,7 +424,7 @@ describe("Payment events", () => {
     expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "acme"]);
 
     wrapper!.unmount();
-    serve(page([succeeded], { source: null }));
+    serve(page([succeeded], { sources: [] }));
     const none = await open();
     expect(none.find(".card h2").exists()).toBe(false);
   });

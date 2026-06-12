@@ -20,6 +20,7 @@ import {
   type EventRecord as Detail,
   type Filter,
   type PaymentEvent,
+  type Source,
   type Tab,
   type When,
 } from "@/features/payment-events/api";
@@ -132,19 +133,17 @@ const tabs = computed(() => {
   ];
 });
 
-// The providers the filter offers: Stripe, and the one this server takes payments through, the development stand-in
-// on a development server.
-const providers = computed(() => [...new Set(["stripe", page.value?.source?.provider ?? ""].filter(Boolean))]);
+// The providers the filter offers: Stripe, and those this server takes payments through, the development stand-in on
+// a development server.
+const providers = computed(() => [...new Set(["stripe", ...(page.value?.sources ?? []).map((s) => s.provider)])]);
 
-// How the provider's events come, over All.
-const source = computed(() => (status.value === undefined ? (page.value?.source ?? null) : null));
-const checked = computed(() => {
-  const name = source.value?.provider ?? "";
-  return name === "stripe" || name === "dev" ? t(`paymentEvents.checked.${name}`) : "";
-});
-const lastEvent = computed(() => {
-  const s = source.value;
-  if (!s?.last_event_at || !s.first_event_at) {
+// How each provider's events come, over All, in one card.
+const sources = computed(() => (status.value === undefined ? (page.value?.sources ?? []) : []));
+function checked(s: Source): string {
+  return s.provider === "stripe" || s.provider === "dev" ? t(`paymentEvents.checked.${s.provider}`) : "";
+}
+function lastEvent(s: Source): string {
+  if (!s.last_event_at || !s.first_event_at) {
     return t("paymentEvents.noEvent");
   }
   return t(
@@ -152,19 +151,24 @@ const lastEvent = computed(() => {
     { when: dayAndTime(s.last_event_at), n: s.events, first: shortDay(s.first_event_at) },
     s.events,
   );
-});
-// The address, copied whole. The clipboard is there only on a page served over HTTPS or from the computer it is opened
-// on, so without it there is no Copy, and the address is there to select.
+}
+// An address, copied whole. The clipboard is there only on a page served over HTTPS or from the computer it is opened
+// on, so without it there is no Copy, and the address is there to select. copied is the provider whose address was
+// copied, whose Copy says so for two seconds.
 const canCopy = !!globalThis.navigator?.clipboard;
-const copied = ref(false);
-async function copy(): Promise<void> {
+const copied = ref("");
+async function copy(s: Source): Promise<void> {
   try {
-    await navigator.clipboard.writeText(source.value?.webhook_url ?? "");
+    await navigator.clipboard.writeText(s.webhook_url);
   } catch {
     return;
   }
-  copied.value = true;
-  window.setTimeout(() => (copied.value = false), 2000);
+  copied.value = s.provider;
+  window.setTimeout(() => {
+    if (copied.value === s.provider) {
+      copied.value = "";
+    }
+  }, 2000);
 }
 
 // The latest event that failed, which All warns of, read again with each page of the list while any wait.
@@ -378,7 +382,7 @@ const exporting = useAction(async () => {
     </div>
   </div>
 
-  <div v-if="source" class="card mb-4">
+  <div v-if="sources.length > 0" class="card mb-4">
     <div class="card-header">
       <div class="min-w-0">
         <h2>{{ t("paymentEvents.where") }}</h2>
@@ -390,36 +394,38 @@ const exporting = useAction(async () => {
       </div>
     </div>
     <ul class="list-group list-group-flush">
-      <li class="list-group-item py-3">
+      <li v-for="src in sources" :key="src.provider" class="list-group-item py-3">
         <div class="row g-3 align-items-center">
           <div class="col-lg-7">
             <div class="small text-body-secondary mb-1 d-flex align-items-center gap-2">
-              <i class="bi" :class="`bi-${words.icon(source.provider)}`" aria-hidden="true"></i
+              <i class="bi" :class="`bi-${words.icon(src.provider)}`" aria-hidden="true"></i
               >{{
-                source.webhook_url
-                  ? t("paymentEvents.sendsTo", { provider: words.provider(source.provider) })
-                  : words.provider(source.provider)
+                src.webhook_url
+                  ? t("paymentEvents.sendsTo", { provider: words.provider(src.provider) })
+                  : words.provider(src.provider)
               }}
             </div>
-            <div v-if="source.webhook_url" class="bc-code">
-              <span class="user-select-all text-break">{{ source.webhook_url }}</span>
+            <div v-if="src.webhook_url" class="bc-code">
+              <span class="user-select-all text-break">{{ src.webhook_url }}</span>
               <button
                 v-if="canCopy"
                 type="button"
                 class="btn btn-outline-secondary btn-sm"
-                :title="t('paymentEvents.copy', { provider: words.provider(source.provider) })"
-                :aria-label="t('paymentEvents.copy', { provider: words.provider(source.provider) })"
-                @click="copy"
+                :title="t('paymentEvents.copy', { provider: words.provider(src.provider) })"
+                :aria-label="t('paymentEvents.copy', { provider: words.provider(src.provider) })"
+                @click="copy(src)"
               >
-                <i class="bi" :class="copied ? 'bi-check-lg' : 'bi-copy'" aria-hidden="true"></i>
+                <i class="bi" :class="copied === src.provider ? 'bi-check-lg' : 'bi-copy'" aria-hidden="true"></i>
               </button>
             </div>
             <div v-else>{{ t("paymentEvents.standIn") }}</div>
           </div>
           <div class="col-lg-5">
             <ul class="list-unstyled small mb-0 d-grid gap-1">
-              <li v-if="checked"><i class="bi bi-shield-check text-success" aria-hidden="true"></i> {{ checked }}</li>
-              <li><i class="bi bi-clock-history text-body-secondary" aria-hidden="true"></i> {{ lastEvent }}</li>
+              <li v-if="checked(src)">
+                <i class="bi bi-shield-check text-success" aria-hidden="true"></i> {{ checked(src) }}
+              </li>
+              <li><i class="bi bi-clock-history text-body-secondary" aria-hidden="true"></i> {{ lastEvent(src) }}</li>
             </ul>
           </div>
         </div>

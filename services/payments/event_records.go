@@ -95,16 +95,6 @@ type EventFound struct {
 	DashboardURL string
 }
 
-// ProviderName is the name of the provider this server takes payments by
-// card through, as BILLING_PROVIDER sets it, whether or not it is connected
-// yet; "" when it takes none.
-func (s *Service) ProviderName() string {
-	if s.cards == nil {
-		return ""
-	}
-	return s.cards.Name()
-}
-
 // ListEvents is a page of payment events, the latest to come first, and how
 // many there are in all with the same options.
 func (s *Service) ListEvents(ctx context.Context, o EventListOptions) ([]ListedEvent, int64, error) {

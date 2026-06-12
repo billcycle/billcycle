@@ -28,7 +28,7 @@ import (
 // holds every event waiting for staff; q is found in the event's ID or type,
 // the provider's ID for the payment it is about, that payment's number or
 // the customer's name. With the page come each tab's count, and how the
-// events of the provider this server takes payments through come.
+// events of each provider this server takes payments through come.
 func (h *Handler) getPaymentEvents(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
@@ -52,13 +52,15 @@ func (h *Handler) getPaymentEvents(c *gin.Context) {
 	for i := range list {
 		out.Items = append(out.Items, newEventResponse(&list[i]))
 	}
-	if name := h.payments.ProviderName(); name != "" {
+	names := h.payments.ProviderNames()
+	out.Sources = make([]sourceResponse, 0, len(names))
+	for _, name := range names {
 		src, err := h.payments.EventsFrom(ctx, name)
 		if err != nil {
 			response.Fail(c, err)
 			return
 		}
-		out.Source = newSourceResponse(src, h.webhooks.WebhookURL())
+		out.Sources = append(out.Sources, newSourceResponse(src, h.webhooks[name]))
 	}
 	response.OK(c, out)
 }
