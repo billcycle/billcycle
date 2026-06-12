@@ -48,10 +48,11 @@ func (s *Service) named(name string) Online {
 	return nil
 }
 
-// providerNames are the names of the payment providers this server takes
+// ProviderNames are the names of the payment providers this server takes
 // payments through, the card provider's first, whether or not each has its
-// keys yet.
-func (s *Service) providerNames() []string {
+// keys yet: the providers Settings › Server has a row of Health for, and
+// whose saved methods customers have.
+func (s *Service) ProviderNames() []string {
 	out := make([]string, 0, len(s.providers))
 	for _, p := range s.providers {
 		out = append(out, p.Name())

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json, sam } from "@/__tests__/staff";
-import type { ServerReport, ServerWorker, Setting, Settings } from "@/features/settings/api";
+import type { ServerEvents, ServerReport, ServerWorker, Setting, Settings } from "@/features/settings/api";
 import ServerView from "@/features/settings/ServerView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -100,6 +100,17 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   ...more,
 });
 
+// Stripe's events, the last this afternoon, all processed.
+const stripe = (more: Partial<ServerEvents> = {}): ServerEvents => ({
+  state: "ok",
+  provider: "stripe",
+  last_at: at(7, 16, 2),
+  failed: 0,
+  catch_up_failing_since: null,
+  catch_up_problem: "",
+  ...more,
+});
+
 // A server where everything runs: MariaDB, mail last sent this morning, Stripe's last event this afternoon, every
 // worker lately.
 function report(more: Partial<ServerReport> = {}): ServerReport {
@@ -125,14 +136,8 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       last_subject: "Choose a new password for BillCycle",
       queued: 0,
     },
-    events: {
-      state: "ok",
-      provider: "stripe",
-      last_at: at(7, 16, 2),
-      failed: 0,
-      catch_up_failing_since: null,
-      catch_up_problem: "",
-    },
+    events: [stripe()],
+    failed_events: 0,
     workers: [
       worker("subscriptions"),
       worker("reminders"),
@@ -326,7 +331,7 @@ describe("Settings › Server", () => {
       admin,
       report({
         mail: { ...r.mail, state: "warn", held: true, last_sent_at: null, last_subject: "" },
-        events: { ...r.events, provider: "dev", last_at: null },
+        events: [stripe({ provider: "dev", last_at: null })],
         workers: [worker("mail", { last_run_at: null }), worker("cleanup")],
         environment: {
           ...r.environment,
@@ -364,14 +369,16 @@ describe("Settings › Server", () => {
     const w = await open(
       admin,
       report({
-        events: {
-          state: "warn",
-          provider: "stripe",
-          last_at: at(6, 15, 12),
-          failed: 2,
-          catch_up_failing_since: at(7, 9, 0),
-          catch_up_problem: "could not ask the payment provider for its events: Stripe did not answer",
-        },
+        events: [
+          stripe({
+            state: "warn",
+            last_at: at(6, 15, 12),
+            failed: 2,
+            catch_up_failing_since: at(7, 9, 0),
+            catch_up_problem: "could not ask the payment provider for its events: Stripe did not answer",
+          }),
+        ],
+        failed_events: 2,
         workers: [worker("payment_events", { state: "warn" })],
         health: { mail: "ok", server: "warn" },
       }),
@@ -390,14 +397,8 @@ describe("Settings › Server", () => {
     const reads = await open(
       { ...admin, permissions: [...admin.permissions, "records.read"] },
       report({
-        events: {
-          state: "warn",
-          provider: "stripe",
-          last_at: at(6, 15, 12),
-          failed: 2,
-          catch_up_failing_since: null,
-          catch_up_problem: "",
-        },
+        events: [stripe({ state: "warn", last_at: at(6, 15, 12), failed: 2 })],
+        failed_events: 2,
         workers: [worker("payment_events", { state: "warn" })],
       }),
     );
@@ -408,19 +409,50 @@ describe("Settings › Server", () => {
     ]);
   });
 
-  it("names a provider it has no name for, and has no row for no provider", async () => {
-    const r = report();
-    const health = async (events: Partial<ServerReport["events"]>) => {
-      const w = await open(admin, report({ events: { ...r.events, ...events } }));
+  it("has a row for each provider, names one it has no name for, and has none for no provider", async () => {
+    const health = async (events: ServerEvents[]) => {
+      const w = await open(admin, report({ events }));
       const said = items(w, "Health").slice(2, -1);
       w.unmount();
       wrapper = null;
       return said;
     };
-    expect(await health({ provider: "paypal", state: "warn", failed: 1 })).toEqual([
+    expect(await health([stripe({ provider: "paypal", state: "warn", failed: 1 })])).toEqual([
       "paypal | Last payment event today, 4:02 PM. 1 event failed to process. | Needs a look",
     ]);
-    expect(await health({ provider: "" })).toEqual([]);
+    // Each provider the server takes payments through says how its own events stand, the card provider's first.
+    expect(
+      await health([
+        stripe(),
+        stripe({
+          provider: "paypal",
+          state: "warn",
+          last_at: null,
+          catch_up_failing_since: at(7, 9, 0),
+          catch_up_problem: "could not ask the payment provider for its events: PayPal did not answer",
+        }),
+      ]),
+    ).toEqual([
+      "Stripe | Last payment event today, 4:02 PM. All processed. | Running",
+      "paypal | Last payment event none yet. All processed. Could not ask the payment provider for its events since 9:00 AM: PayPal did not answer. | Needs a look",
+    ]);
+    expect(await health([])).toEqual([]);
+  });
+
+  it("counts every provider's events waiting on the payment events worker's row", async () => {
+    // A provider the server no longer takes payments through has no row, though its events waiting are counted.
+    const w = await open(
+      admin,
+      report({
+        events: [stripe()],
+        failed_events: 1,
+        workers: [worker("payment_events", { state: "warn" })],
+      }),
+    );
+    expect(items(w, "Health")[2]).toBe("Stripe | Last payment event today, 4:02 PM. All processed. | Running");
+    expect(items(w, "Workers")).toEqual([
+      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 1 event waiting for a replay",
+    ]);
   });
 
   it("says how many invoices the reminders' last run reminded, and when none were due", async () => {

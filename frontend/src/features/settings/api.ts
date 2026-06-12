@@ -213,19 +213,11 @@ export interface ServerReport {
     // The emails waiting in the outbox.
     queued: number;
   };
-  // How the payment provider's events stand, for its row of Health and the payment events worker's (eventsResponse).
-  events: {
-    state: Health;
-    // stripe, or dev for the development stand-in; "" when no provider takes payments, and Health has no row for one.
-    provider: string;
-    // When its last event came; null before the first.
-    last_at: string | null;
-    // The events that ran out of tries, waiting for staff.
-    failed: number;
-    // The trouble the hourly catch-up is in, asking the provider for its events; null and "" for none.
-    catch_up_failing_since: string | null;
-    catch_up_problem: string;
-  };
+  // How each payment provider's events stand, the card provider's first, for a row of Health each; [] when the
+  // server takes no payments online.
+  events: ServerEvents[];
+  // The payment events that ran out of tries and wait for staff, every provider's, for the payment events worker's row.
+  failed_events: number;
   workers: ServerWorker[];
   environment: {
     addr: string;
@@ -244,6 +236,20 @@ export interface ServerReport {
   };
   // The side nav's dots as of this report, as the settings answer has them.
   health: Record<string, Health>;
+}
+
+// ServerEvents is how one payment provider's events stand, for its row of Health (eventsResponse).
+export interface ServerEvents {
+  state: Health;
+  // stripe, or dev for the development stand-in.
+  provider: string;
+  // When its last event came; null before the first.
+  last_at: string | null;
+  // Its events that ran out of tries, waiting for staff.
+  failed: number;
+  // The trouble the hourly catch-up on it is in, asking the provider for its events; null and "" for none.
+  catch_up_failing_since: string | null;
+  catch_up_problem: string;
 }
 
 // ServerWorker is how one worker last fared. Its name is reminders, mail, payment_events, sending or cleanup.

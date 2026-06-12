@@ -87,6 +87,18 @@ func (s *Service) catchUps() []catchUp {
 	return out
 }
 
+// CatchUpJob is the job the catch-up on the provider called name keeps its
+// runs under (catchUps), for Settings › Server to say the trouble it is in on
+// that provider's row of Health; "" for a provider this server has none of.
+func (s *Service) CatchUpJob(name string) string {
+	for _, c := range s.catchUps() {
+		if c.from.Name() == name {
+			return c.job
+		}
+	}
+	return ""
+}
+
 // CatchUp catches up on every provider's events (catchUpOn), and answers how
 // many it kept of them all. One provider failing does not keep the next from
 // its turn; their errors are answered together.

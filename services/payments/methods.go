@@ -69,7 +69,7 @@ type MethodChoice struct {
 // cannot pay through it, and are not listed.
 func (s *Service) Methods(ctx context.Context, customerID uint64) ([]models.PaymentMethod, error) {
 	out := []models.PaymentMethod{}
-	names := s.providerNames()
+	names := s.ProviderNames()
 	if len(names) == 0 {
 		return out, nil
 	}
@@ -84,7 +84,7 @@ func (s *Service) Methods(ctx context.Context, customerID uint64) ([]models.Paym
 // Methods lists it. Anybody else's is not found, as one that does not exist.
 func (s *Service) Method(ctx context.Context, customerID, id uint64) (models.PaymentMethod, error) {
 	var m models.PaymentMethod
-	names := s.providerNames()
+	names := s.ProviderNames()
 	if len(names) == 0 {
 		return m, noSuchMethod()
 	}

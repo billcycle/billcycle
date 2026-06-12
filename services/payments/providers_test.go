@@ -377,3 +377,40 @@ func TestCatchingUpOnEachProvider(t *testing.T) {
 	l.next(t, "catch_up_paypal: failed: could not ask the payment provider for its events: "+
 		provider.ErrUnavailable.Error())
 }
+
+// The providers are named the card provider's first, as Settings › Server
+// lists them, each with the job its catch-up keeps its runs under. A server
+// with one names it alone, and one with none names none.
+func TestTheProvidersNames(t *testing.T) {
+	w := newWorld(t)
+	paypal := stand()
+	paypal.name = paypalName
+	with := func(o payments.Options) *payments.Service {
+		return payments.New(w.db, w.rules, w.counts, w.receipts, o, testsupport.Logger())
+	}
+	for _, tt := range []struct {
+		name  string
+		svc   *payments.Service
+		names []string
+		jobs  map[string]string // the catch-up's job by provider
+	}{
+		{"side by side", with(payments.Options{Cards: stand(), PayPal: paypal}), []string{devpay.Name, paypalName},
+			map[string]string{devpay.Name: jobs.CatchUp, paypalName: jobs.CatchUpPayPal, goneName: ""}},
+		{"cards alone", with(payments.Options{Cards: stand()}), []string{devpay.Name},
+			map[string]string{devpay.Name: jobs.CatchUp, paypalName: ""}},
+		{"PayPal alone", with(payments.Options{PayPal: paypal}), []string{paypalName},
+			map[string]string{devpay.Name: "", paypalName: jobs.CatchUpPayPal}},
+		{"none", with(payments.Options{}), []string{}, map[string]string{devpay.Name: "", paypalName: ""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.svc.ProviderNames(); !reflect.DeepEqual(got, tt.names) {
+				t.Errorf("ProviderNames = %#v, want %#v", got, tt.names)
+			}
+			for name, want := range tt.jobs {
+				if got := tt.svc.CatchUpJob(name); got != want {
+					t.Errorf("CatchUpJob(%q) = %q, want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
