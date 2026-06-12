@@ -384,11 +384,18 @@ func TestPayment(t *testing.T) {
 			}
 			wantForm(t, f.last(http.MethodGet, "/v1/payment_intents/pi_1").form,
 				map[string]string{"expand[0]": "latest_charge", "expand[1]": "payment_method"}, nil)
+			// Completing a payment the customer approved is the same read:
+			// Stripe took the money as they approved it.
+			if got, err := p.Complete(context.Background(), "pi_1"); err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Complete = %+v, %v\nwant       %+v", got, err, tt.want)
+			}
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		p, _ := newProvider(t, "")
 		_, err := p.Payment(context.Background(), "pi_9")
+		wantErr(t, err, provider.ErrNotFound)
+		_, err = p.Complete(context.Background(), "pi_9")
 		wantErr(t, err, provider.ErrNotFound)
 	})
 }

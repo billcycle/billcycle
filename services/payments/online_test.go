@@ -82,6 +82,37 @@ func TestFeeTerms(t *testing.T) {
 	}
 }
 
+// A way to pay costs the fee Settings › Payments sets for it, on its terms: a
+// card the card fee, and a bank account, or any way without a fee of its own,
+// nothing, whatever the card's fee is.
+func TestFeeFor(t *testing.T) {
+	on := settings.Payments{CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30}
+	tests := []struct {
+		name   string
+		p      settings.Payments
+		method string
+		fee    int64
+		rate   int
+		fixed  int64
+	}{
+		{"a card", on, models.MethodCard, 320, 2900, 30},
+		{"a card, the fee off", settings.Payments{CardFeePercent: 2.9, CardFeeFixed: 30}, models.MethodCard, 0, 0, 0},
+		{"a bank account", on, models.MethodBankAccount, 0, 0, 0},
+		{"a PayPal account", on, models.MethodPayPal, 0, 0, 0},
+		{"a way paid by hand", on, models.MethodCheck, 0, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := payments.FeeFor(tt.p, tt.method, 10000); got != tt.fee {
+				t.Errorf("FeeFor = %d, want %d", got, tt.fee)
+			}
+			if rate, fixed := payments.FeeTermsFor(tt.p, tt.method); rate != tt.rate || fixed != tt.fixed {
+				t.Errorf("FeeTermsFor = %d, %d, want %d, %d", rate, fixed, tt.rate, tt.fixed)
+			}
+		})
+	}
+}
+
 // online is a payment provider as paying online sees it: the development
 // stand-in, which takes and declines cards as Stripe's test cards are taken
 // and declined, under the name and readiness a test gives it, and failing
@@ -166,6 +197,12 @@ func (o online) Payment(ctx context.Context, id string) (provider.Result, error)
 	return o.Provider.Payment(ctx, id)
 }
 
+// Complete reads the payment back, as Stripe's adapter does, through what a
+// test says of reading one.
+func (o online) Complete(ctx context.Context, id string) (provider.Result, error) {
+	return o.Payment(ctx, id)
+}
+
 func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
 	if o.backs != nil {
 		*o.backs = append(*o.backs, req)
@@ -179,11 +216,11 @@ func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provide
 	return o.Provider.Refund(ctx, req)
 }
 
-func (o online) VerifyWebhook(header http.Header, body []byte) error {
+func (o online) VerifyWebhook(ctx context.Context, header http.Header, body []byte) error {
 	if o.verify != nil {
 		return o.verify(header, body)
 	}
-	return o.Provider.VerifyWebhook(header, body)
+	return o.Provider.VerifyWebhook(ctx, header, body)
 }
 
 func (o online) ParseEvent(body []byte) (provider.Event, error) {
@@ -234,6 +271,12 @@ func (o online) Setup(ctx context.Context, id string) (provider.Setup, error) {
 		return provider.Setup{}, o.setupErr
 	}
 	return o.Provider.Setup(ctx, id)
+}
+
+// CompleteSetup reads the saving back, as Stripe's adapter does, through what
+// a test says of reading one.
+func (o online) CompleteSetup(ctx context.Context, id string) (provider.Setup, error) {
+	return o.Setup(ctx, id)
 }
 
 func (o online) RemoveMethod(ctx context.Context, id string) error {
@@ -292,7 +335,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		CardFeeWording: "Cards cost 3% + $0.30 more.", PartPayments: true, PartPaymentLeast: 5000,
 	}
 	svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
-		payments.Options{Online: online{name: "stripe", key: "pk_test_51Pharbor", ready: true}}, testsupport.Logger())
+		payments.Options{Cards: online{name: "stripe", key: "pk_test_51Pharbor", ready: true}}, testsupport.Logger())
 	got, err := svc.ToPay(t.Context(), harbor)
 	if err != nil {
 		t.Fatal(err)
@@ -396,7 +439,7 @@ func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			w.rules.v.Payments = c.pay
 			svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
-				payments.Options{Online: c.online, Site: c.site}, testsupport.Logger())
+				payments.Options{Cards: c.online, Site: c.site}, testsupport.Logger())
 			if got := svc.Paying(c.currency); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("Paying = %+v, want %+v", got, c.want)
 			}

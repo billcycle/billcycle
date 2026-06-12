@@ -41,12 +41,18 @@ type serverResponse struct {
 	Version   string    `json:"version"`
 	StartedAt time.Time `json:"started_at"`
 	// CheckedAt is when each part was asked.
-	CheckedAt   time.Time           `json:"checked_at"`
-	Database    databaseResponse    `json:"database"`
-	Mail        mailResponse        `json:"mail"`
-	Events      eventsResponse      `json:"events"`
-	Workers     []workerResponse    `json:"workers"`
-	Environment environmentResponse `json:"environment"`
+	CheckedAt time.Time        `json:"checked_at"`
+	Database  databaseResponse `json:"database"`
+	Mail      mailResponse     `json:"mail"`
+	// Events are how each payment provider's events stand, the card
+	// provider's first, for a row of Health each; [] when the server takes
+	// no payments online.
+	Events []eventsResponse `json:"events"`
+	// FailedEvents are the payment events that ran out of tries and wait for
+	// staff, every provider's, for the payment events worker's row.
+	FailedEvents int64               `json:"failed_events"`
+	Workers      []workerResponse    `json:"workers"`
+	Environment  environmentResponse `json:"environment"`
 	// Health are the dots in the settings' side nav as of this report, by
 	// section, as the settings answer has them.
 	Health map[string]string `json:"health"`
@@ -84,16 +90,15 @@ type mailResponse struct {
 	Queued int64 `json:"queued"`
 }
 
-// eventsResponse is how the payment provider's events stand, for its row of
-// Health and the payment events worker's.
+// eventsResponse is how one payment provider's events stand, for its row of
+// Health.
 type eventsResponse struct {
 	State string `json:"state"`
-	// Provider is stripe, or dev for the development stand-in; "" when no
-	// provider takes payments, and Health has no row for one.
+	// Provider is stripe, or dev for the development stand-in.
 	Provider string `json:"provider"`
 	// LastAt is when its last event came; null before the first.
 	LastAt *time.Time `json:"last_at"`
-	// Failed are the events that ran out of tries, waiting for staff.
+	// Failed are its events that ran out of tries, waiting for staff.
 	Failed int64 `json:"failed"`
 	// CatchUpFailingSince and CatchUpProblem are the trouble the hourly
 	// catch-up is in, asking the provider for its events; null and "" for
@@ -149,7 +154,14 @@ func toResponse(r status.Report) serverResponse {
 			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late, Count: w.Count,
 		})
 	}
-	d, m, e, ev := r.Database, r.Mail, r.Environment, r.Events
+	events := make([]eventsResponse, 0, len(r.Events))
+	for _, ev := range r.Events {
+		events = append(events, eventsResponse{
+			State: ev.State, Provider: ev.Provider, LastAt: ev.LastAt, Failed: ev.Failed,
+			CatchUpFailingSince: ev.CatchUpFailingSince, CatchUpProblem: ev.CatchUpProblem,
+		})
+	}
+	d, m, e := r.Database, r.Mail, r.Environment
 	return serverResponse{
 		Version: r.Version, StartedAt: r.StartedAt, CheckedAt: r.CheckedAt,
 		Database: databaseResponse{
@@ -160,11 +172,7 @@ func toResponse(r status.Report) serverResponse {
 			State: m.State, Held: m.Held, FailingSince: m.FailingSince, Problem: m.Problem,
 			LastSentAt: m.LastSentAt, LastSubject: m.LastSubject, Queued: m.Queued,
 		},
-		Events: eventsResponse{
-			State: ev.State, Provider: ev.Provider, LastAt: ev.LastAt, Failed: ev.Failed,
-			CatchUpFailingSince: ev.CatchUpFailingSince, CatchUpProblem: ev.CatchUpProblem,
-		},
-		Workers: workers,
+		Events: events, FailedEvents: r.FailedEvents, Workers: workers,
 		Environment: environmentResponse{
 			Addr: e.Addr, PublicURL: e.PublicURL, AppEnv: e.AppEnv, LogFormat: e.LogFormat,
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,

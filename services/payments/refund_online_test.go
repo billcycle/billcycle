@@ -309,7 +309,7 @@ func TestRefundingOnlineRefuses(t *testing.T) {
 				taking = nil
 			}
 			svc := payments.New(w.db, w.rules, w.counts, w.receipts,
-				payments.Options{Online: taking, Now: func() time.Time { return w.clock }}, testsupport.Logger())
+				payments.Options{Cards: taking, Now: func() time.Time { return w.clock }}, testsupport.Logger())
 			before := w.snapshot(t)
 			in := tt.in
 			in.Reason = models.RefundCustomerAsked
@@ -409,7 +409,7 @@ func TestTheProviderGivingBackOtherThanAsked(t *testing.T) {
 			answers.refund = &tt.answer
 			var logs bytes.Buffer
 			svc := payments.New(w.db, w.rules, w.counts, w.receipts,
-				payments.Options{Online: answers, Now: func() time.Time { return w.clock }},
+				payments.Options{Cards: answers, Now: func() time.Time { return w.clock }},
 				slog.New(slog.NewTextHandler(&logs, nil)))
 			f, err := svc.Refund(t.Context(), sam, "PAY-2026-0001", payments.RefundInput{
 				Amount: 50000, Reason: models.RefundCustomerAsked,

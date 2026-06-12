@@ -277,18 +277,19 @@ func (s *Service) tryEvent(ctx context.Context, e models.PaymentEvent, by string
 	return out, nil
 }
 
-// fetch reads back from the provider what e names (fetched).
+// fetch reads back from the provider that sent e what e names (fetched).
 func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, error) {
 	var f fetched
+	from := s.named(e.Provider)
 	switch kind := provider.EventKind(e.Kind); {
 	case !usedKinds[kind]:
 		// Nothing BillCycle uses, as an ignored event replayed is: there is
 		// nothing to read, and it is ignored again (applyEvent).
 		return f, nil
-	case s.online == nil || s.online.Name() != e.Provider:
-		return f, fmt.Errorf("%w: this server takes payments through another provider than this event's", errElsewhere)
+	case from == nil:
+		return f, fmt.Errorf("%w: this server takes payments through other providers than this event's", errElsewhere)
 	case kind == provider.EventPayment:
-		res, err := s.online.Payment(ctx, e.ProviderPayment)
+		res, err := from.Payment(ctx, e.ProviderPayment)
 		if err != nil {
 			return f, fmt.Errorf("read payment %s back: %w", e.ProviderPayment, err)
 		}
@@ -301,7 +302,7 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		if listed, err := s.listsCard(ctx, e); err != nil || !listed {
 			return f, err
 		}
-		card, err := s.online.Card(ctx, e.ProviderMethod)
+		card, err := from.Card(ctx, e.ProviderMethod)
 		if err != nil {
 			return f, fmt.Errorf("read card %s back: %w", e.ProviderMethod, err)
 		}
@@ -312,7 +313,7 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		// back, as nothing of it is shown once it is gone.
 		return f, nil
 	}
-	ch, err := s.online.Charge(ctx, e.ProviderCharge)
+	ch, err := from.Charge(ctx, e.ProviderCharge)
 	if err != nil {
 		return f, fmt.Errorf("read charge %s back: %w", e.ProviderCharge, err)
 	}
@@ -326,7 +327,7 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		// A refund or a dispute of a payment BillCycle has not landed yet,
 		// whose page went away before it heard back: the payment is read
 		// too, to land it first.
-		res, err := s.online.Payment(ctx, ch.PaymentID)
+		res, err := from.Payment(ctx, ch.PaymentID)
 		if err != nil {
 			return f, fmt.Errorf("read payment %s back: %w", ch.PaymentID, err)
 		}

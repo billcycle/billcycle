@@ -15,6 +15,7 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,15 +41,18 @@ const (
 	catchUpFurthest = 29 * 24 * time.Hour
 )
 
-// RunCatchUp catches up on the payment events at once, and every
-// CatchUpEvery after, until ctx ends, and records how each run went.
+// RunCatchUp catches up on each provider's payment events at once, and every
+// CatchUpEvery after, until ctx ends, and records how each provider's run
+// went.
 func (s *Service) RunCatchUp(ctx context.Context) {
 	for {
-		n, err := s.CatchUp(ctx)
-		if ctx.Err() != nil {
-			return
+		for _, c := range s.catchUps() {
+			n, err := s.catchUpOn(ctx, c)
+			if ctx.Err() != nil {
+				return
+			}
+			s.recordCatchUp(ctx, c, n, err)
 		}
-		s.recordCatchUp(ctx, n, err)
 		timer := time.NewTimer(CatchUpEvery)
 		select {
 		case <-ctx.Done():
@@ -59,33 +63,83 @@ func (s *Service) RunCatchUp(ctx context.Context) {
 	}
 }
 
-// CatchUp asks the provider for the events of the kinds BillCycle acts on
-// that it made since the last catch-up, and keeps any that never arrived, as
-// Receive would have, marked as caught up, for the worker to apply. It
-// answers how many it kept. While no provider takes payments, it has nothing
-// to ask.
+// catchUp is a provider whose events the catch-up asks for, and the job its
+// runs are kept under (services/jobs).
+type catchUp struct {
+	from Online
+	job  string
+}
+
+// catchUps are the providers whose events the catch-up asks for, the card
+// provider first. Each keeps its runs under a job of its own, so that each
+// looks back from where its own last run ended, and one provider out of
+// reach never hides how the other fares: the card provider's under
+// jobs.CatchUp, as it was while it was the only one, and PayPal's under
+// jobs.CatchUpPayPal.
+func (s *Service) catchUps() []catchUp {
+	var out []catchUp
+	if s.cards != nil {
+		out = append(out, catchUp{from: s.cards, job: jobs.CatchUp})
+	}
+	if s.paypal != nil {
+		out = append(out, catchUp{from: s.paypal, job: jobs.CatchUpPayPal})
+	}
+	return out
+}
+
+// CatchUpJob is the job the catch-up on the provider called name keeps its
+// runs under (catchUps), for Settings › Server to say the trouble it is in on
+// that provider's row of Health; "" for a provider this server has none of.
+func (s *Service) CatchUpJob(name string) string {
+	for _, c := range s.catchUps() {
+		if c.from.Name() == name {
+			return c.job
+		}
+	}
+	return ""
+}
+
+// CatchUp catches up on every provider's events (catchUpOn), and answers how
+// many it kept of them all. One provider failing does not keep the next from
+// its turn; their errors are answered together.
+func (s *Service) CatchUp(ctx context.Context) (int, error) {
+	kept := 0
+	var errs []error
+	for _, c := range s.catchUps() {
+		n, err := s.catchUpOn(ctx, c)
+		kept += n
+		errs = append(errs, err)
+	}
+	return kept, errors.Join(errs...)
+}
+
+// catchUpOn asks the provider of c for the events of the kinds BillCycle acts
+// on that it made since its last catch-up, and keeps any that never arrived,
+// as Receive would have, marked as caught up, for the worker to apply. It
+// answers how many it kept. While the provider takes no payments, it has
+// nothing to ask.
 //
 // An event the provider lists that BillCycle cannot keep is passed by, and
 // logged: the rest are no less the provider's. Its errors are worded for
 // Settings › Server, which says them on the provider's row: "Could not ask
 // the payment provider for its events since 9:40 AM: …".
-func (s *Service) CatchUp(ctx context.Context) (int, error) {
-	if s.online == nil || !s.online.Ready() {
+func (s *Service) catchUpOn(ctx context.Context, c catchUp) (int, error) {
+	if !c.from.Ready() {
 		return 0, nil
 	}
 	now := s.now()
-	since, err := s.catchUpSince(ctx, now)
+	since, err := s.catchUpSince(ctx, c.job, now)
 	if err != nil {
 		return 0, err
 	}
-	bodies, err := s.online.Events(ctx, since, now.Add(-catchUpSettle))
+	bodies, err := c.from.Events(ctx, since, now.Add(-catchUpSettle))
 	if err != nil {
 		return 0, fmt.Errorf("could not ask the payment provider for its events: %w", err)
 	}
-	name := s.online.Name()
+	name := c.from.Name()
 	kept := 0
 	for _, raw := range bodies {
-		ev, err := s.readEvent(raw)
+		ev, err := readEvent(c.from, raw)
 		if err == nil && len(raw) > MaxEvent {
 			err = fmt.Errorf("%d bytes, more than an event is", len(raw))
 		}
@@ -108,15 +162,15 @@ func (s *Service) CatchUp(ctx context.Context) (int, error) {
 	return kept, nil
 }
 
-// catchUpSince is where a catch-up at now begins: a little before where the
-// last that went through ended, and two hours back for the first, but never
-// further back than the provider keeps its events. The last that went through
-// is taken to have run an interval before the run that first met the trouble
-// the catch-up is in.
-func (s *Service) catchUpSince(ctx context.Context, now time.Time) (time.Time, error) {
+// catchUpSince is where a catch-up at now, whose runs are kept under job,
+// begins: a little before where the last that went through ended, and two
+// hours back for the first, but never further back than the provider keeps
+// its events. The last that went through is taken to have run an interval
+// before the run that first met the trouble the catch-up is in.
+func (s *Service) catchUpSince(ctx context.Context, job string, now time.Time) (time.Time, error) {
 	since := now.Add(-catchUpFirst)
 	if s.runs != nil {
-		last, ok, err := s.runs.Last(ctx, jobs.CatchUp)
+		last, ok, err := s.runs.Last(ctx, job)
 		if err != nil {
 			return since, fmt.Errorf("could not find where the last catch-up ended: %w", err)
 		}
@@ -134,17 +188,18 @@ func (s *Service) catchUpSince(ctx context.Context, now time.Time) (time.Time, e
 	return since, nil
 }
 
-// recordCatchUp keeps how a catch-up went, for Settings › Server: how many
-// events it kept, or the trouble it met, which the provider's health says.
-func (s *Service) recordCatchUp(ctx context.Context, n int, err error) {
+// recordCatchUp keeps how the catch-up on c's provider went, for Settings ›
+// Server: how many events it kept, or the trouble it met, which the
+// provider's health says.
+func (s *Service) recordCatchUp(ctx context.Context, c catchUp, n int, err error) {
 	if err != nil {
-		s.log.Error("could not catch up on the payment events", "error", err)
+		s.log.Error("could not catch up on the payment events", "provider", c.from.Name(), "error", err)
 	}
 	switch {
 	case s.runs == nil:
 	case err != nil:
-		s.runs.Failed(ctx, jobs.CatchUp, err)
+		s.runs.Failed(ctx, c.job, err)
 	default:
-		s.runs.Counted(ctx, jobs.CatchUp, n)
+		s.runs.Counted(ctx, c.job, n)
 	}
 }

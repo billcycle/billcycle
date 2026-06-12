@@ -226,7 +226,7 @@ func TestEventsWaitingForStaffHoweverLong(t *testing.T) {
 }
 
 // The page says how each provider's events have come: how many, and when
-// the first and the last came, none before the first. It names the provider
+// the first and the last came, none before the first. It names the providers
 // this server takes payments through, as set, connected or not.
 func TestWhereTheEventsCameFrom(t *testing.T) {
 	w := newWorld(t)
@@ -250,11 +250,11 @@ func TestWhereTheEventsCameFrom(t *testing.T) {
 		}
 	}
 
-	if got := paying(t, w, stand()).ProviderName(); got != devpay.Name {
-		t.Errorf("the provider is %q", got)
+	if got := paying(t, w, stand()).ProviderNames(); !reflect.DeepEqual(got, []string{devpay.Name}) {
+		t.Errorf("the providers are %q", got)
 	}
-	if got := w.svc.ProviderName(); got != "" {
-		t.Errorf("without a provider, the provider is %q", got)
+	if got := w.svc.ProviderNames(); len(got) != 0 {
+		t.Errorf("without a provider, the providers are %q", got)
 	}
 }
 

@@ -185,6 +185,11 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("Setup = %+v\nwant    %+v", got, want)
 	}
 	wantForm(t, f.last(http.MethodGet, "/v1/setup_intents/seti_1").form, map[string]string{"expand[0]": "payment_method"}, nil)
+	// Completing a saving the customer approved is the same read: Stripe
+	// saved it as they approved it.
+	if got, err := p.CompleteSetup(context.Background(), "seti_1"); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("CompleteSetup = %+v, %v\nwant    %+v", got, err, want)
+	}
 
 	_, err = p.Setup(context.Background(), "seti_9")
 	wantErr(t, err, provider.ErrNotFound)

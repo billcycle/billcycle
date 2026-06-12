@@ -66,9 +66,13 @@ type Counters interface {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
-	// Online is the payment provider customers pay through; nil means none,
-	// and nothing can be paid online.
-	Online Online
+	// Cards is the payment provider customers pay through by card and from a
+	// bank account, and save either with: Stripe, or the development
+	// stand-in for it; nil means none, and neither is paid online.
+	Cards Online
+	// PayPal is the payment provider customers pay through with a PayPal
+	// account; nil means none, and nothing is paid with one.
+	PayPal Online
 	// PayPage is the portal's Pay page, PUBLIC_URL's /pay, which a bank's
 	// own approval page sends the customer back to; "" means none, and the
 	// provider opens every approval over the page.
@@ -97,18 +101,23 @@ type Options struct {
 
 // Service keeps the payments.
 type Service struct {
-	db          *gorm.DB
-	settings    Settings
-	counters    Counters
-	receipts    Receipts
-	online      Online
-	payPage     string
-	methodsPage string
-	charging    Charging
-	site        string
-	limits      *ratelimit.Memory
-	now         func() time.Time
-	log         *slog.Logger
+	db       *gorm.DB
+	settings Settings
+	counters Counters
+	receipts Receipts
+	// cards and paypal are the payment providers a payment or a saving goes
+	// through, by its way to pay (through); providers are those there are,
+	// the card provider first, which whatever was paid or saved through one
+	// finds again by its name (named).
+	cards, paypal Online
+	providers     []Online
+	payPage       string
+	methodsPage   string
+	charging      Charging
+	site          string
+	limits        *ratelimit.Memory
+	now           func() time.Time
+	log           *slog.Logger
 	// events nudges the worker that applies payment events (NudgeEvents).
 	events chan struct{}
 	runs   Runs
@@ -129,10 +138,17 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	if codes == nil {
 		codes = newOwnCodes()
 	}
+	var providers []Online
+	for _, p := range []Online{opts.Cards, opts.PayPal} {
+		if p != nil {
+			providers = append(providers, p)
+		}
+	}
 	return &Service{
-		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage,
-		methodsPage: opts.MethodsPage, site: opts.Site, limits: limits, now: now,
-		log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs, codes: codes,
+		db: gdb, settings: st, counters: cs, receipts: rc, cards: opts.Cards, paypal: opts.PayPal,
+		providers: providers, payPage: opts.PayPage, methodsPage: opts.MethodsPage, site: opts.Site, limits: limits,
+		now: now, log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs,
+		codes: codes,
 	}
 }
 

@@ -56,9 +56,12 @@ const (
 	// PaymentEvents applies the events the payment provider sends, as they
 	// arrive (services/payments).
 	PaymentEvents = "payment_events"
-	// CatchUp asks the payment provider every hour for the events it sent,
-	// and keeps any that never arrived (services/payments).
+	// CatchUp asks the card provider every hour for the events it sent, and
+	// keeps any that never arrived (services/payments).
 	CatchUp = "catch_up"
+	// CatchUpPayPal is CatchUp for PayPal's events, whose runs are kept apart
+	// from the card provider's (services/payments).
+	CatchUpPayPal = "catch_up_paypal"
 	// Subscriptions makes the invoices of the subscriptions whose runs fall
 	// due, each morning (services/subscriptions).
 	Subscriptions = "subscriptions"

@@ -201,6 +201,13 @@ func (p *Provider) Payment(ctx context.Context, id string) (provider.Result, err
 	return result(pi), nil
 }
 
+// Complete reads a payment the customer approved back, once the browser is
+// back from approving it: Stripe takes the money as the customer approves it,
+// so there is nothing left to do but read what came of it.
+func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, error) {
+	return p.Payment(ctx, id)
+}
+
 // CancelPayment gives up a payment that has not gone through. One cancelled
 // already is what was asked for; one that went through cannot be, and says
 // so, since what it paid for is owed.

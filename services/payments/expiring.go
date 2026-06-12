@@ -32,15 +32,15 @@ type ExpiringCard struct {
 	EndsOn string
 }
 
-// Expiring are the saved cards, kept by the payment provider in force, that
-// stop working within the next within days where the business is, today
-// included, the soonest first: Settings › Autopay & retries lists them, as
+// Expiring are the saved cards, kept by the card provider this server takes
+// payments through, that stop working within the next within days where the
+// business is, today included, the soonest first: Settings › Autopay & retries lists them, as
 // the cards whose customers are about to be asked for the new one. A card
 // of an archived customer is left out, as nothing charges it, and so is one
 // whose expiry the provider never gave.
 func (s *Service) Expiring(ctx context.Context, within int) ([]ExpiringCard, error) {
 	out := []ExpiringCard{}
-	if s.online == nil {
+	if s.cards == nil {
 		return out, nil
 	}
 	at := s.now().In(s.zone())
@@ -53,7 +53,7 @@ func (s *Service) Expiring(ctx context.Context, within int) ([]ExpiringCard, err
 	// expiry, and would otherwise pass for the December before its year.
 	var methods []models.PaymentMethod
 	if err := s.db.WithContext(ctx).
-		Where("provider = ? AND kind = ? AND exp_month BETWEEN 1 AND 12", s.online.Name(), models.MethodCard).
+		Where("provider = ? AND kind = ? AND exp_month BETWEEN 1 AND 12", s.cards.Name(), models.MethodCard).
 		Where("exp_year * 100 + exp_month BETWEEN ? AND ?", printed(today), printed(last)).
 		Find(&methods).Error; err != nil {
 		return nil, fmt.Errorf("list the saved cards that expire: %w", err)

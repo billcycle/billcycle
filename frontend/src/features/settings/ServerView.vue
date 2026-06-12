@@ -6,7 +6,14 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getServer, type Health, type ServerReport, type ServerWorker, type Value } from "@/features/settings/api";
+import {
+  getServer,
+  type Health,
+  type ServerEvents,
+  type ServerReport,
+  type ServerWorker,
+  type Value,
+} from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -24,7 +31,7 @@ import { startSentence } from "@/utils/words";
 // itself. Debug logging goes back to info on its own after the time chosen, which the page says once it is saved.
 //
 // Health and Workers have what is built: PayPal and the directory, and the other workers, join them with the milestones
-// that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR). The payment provider's
+// that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR). Each payment provider's
 // row says how its events stand, and the trouble the hourly catch-up on them is in, which has no row of its own.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
@@ -132,10 +139,9 @@ function mailSaid(r: ServerReport): string {
   }
   return m.last_sent_at ? t("server.lastSent", { when: dayAndTime(m.last_sent_at) }) : t("server.nothingSent");
 }
-// eventsSaid is the payment provider's row, as the drawing words it ("Last payment event today, 4:02 PM. All
+// eventsSaid is a payment provider's row, as the drawing words it ("Last payment event today, 4:02 PM. All
 // processed."), with what the hourly catch-up could not do, and since when.
-function eventsSaid(r: ServerReport): string {
-  const e = r.events;
+function eventsSaid(e: ServerEvents): string {
   const said = [
     e.last_at ? t("server.lastEvent", { when: dayAndTime(e.last_at) }) : t("server.noEvent"),
     e.failed > 0 ? t("server.eventsFailed", e.failed) : t("server.allProcessed"),
@@ -158,18 +164,12 @@ const parts = computed<Part[]>(() => {
       state: "ok",
     },
     { key: "database", title: t("server.database"), detail: databaseSaid(r), state: r.database.state },
-    ...(r.events.provider
-      ? [
-          {
-            key: "provider",
-            title: PROVIDERS.includes(r.events.provider)
-              ? t(`server.providers.${r.events.provider}`)
-              : r.events.provider,
-            detail: eventsSaid(r),
-            state: r.events.state,
-          },
-        ]
-      : []),
+    ...r.events.map((e) => ({
+      key: `provider-${e.provider}`,
+      title: PROVIDERS.includes(e.provider) ? t(`server.providers.${e.provider}`) : e.provider,
+      detail: eventsSaid(e),
+      state: e.state,
+    })),
     { key: "mail", title: t("server.mail"), detail: mailSaid(r), state: r.mail.state },
   ];
 });
@@ -234,10 +234,10 @@ function job(w: ServerWorker, r: ServerReport): Job {
     out.result = t("server.jobs.card_expiry.result", w.count);
   } else if (w.name === "payment_events") {
     out.result =
-      r.events.failed > 0
-        ? t("server.jobs.payment_events.waiting", r.events.failed)
+      r.failed_events > 0
+        ? t("server.jobs.payment_events.waiting", r.failed_events)
         : t("server.jobs.payment_events.processed");
-    if (r.events.failed > 0 && session.can("records.read")) {
+    if (r.failed_events > 0 && session.can("records.read")) {
       out.to = { name: "admin-payment-events", query: { status: "failed" } };
     }
   } else {

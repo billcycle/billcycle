@@ -26,28 +26,31 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 )
 
-// Online is the payment provider as paying online needs it: which it is,
+// Online is a payment provider as paying online needs it: which it is,
 // whether it takes payments now, and what the customer's browser opens its
-// card field with; asking it for a payment, and reading one back; keeping a
-// customer's cards and bank accounts with a customer of its own, and reading
-// a saved card back; giving the money of one back, and reading what a refund
-// or a dispute names; and checking and reading the events it sends, and
-// listing those it made, for the catch-up; and the address of an event's
-// page in its dashboard, for Payment events (provider.Switch).
+// card field with; asking it for a payment, finishing one the customer
+// approved, and reading one back; keeping a customer's cards and bank
+// accounts with a customer of its own, finishing the saving of one the
+// customer approved, and reading a saved card back; giving the money of one
+// back, and reading what a refund or a dispute names; and checking and
+// reading the events it sends, and listing those it made, for the catch-up;
+// and the address of an event's page in its dashboard, for Payment events
+// (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
 	PublishableKey() string
 	Pay(ctx context.Context, req provider.Request) (provider.Result, error)
+	Complete(ctx context.Context, id string) (provider.Result, error)
 	SaveCustomer(ctx context.Context, c provider.Customer) (string, error)
 	SaveMethod(ctx context.Context, req provider.SetupRequest) (provider.Setup, error)
-	Setup(ctx context.Context, id string) (provider.Setup, error)
+	CompleteSetup(ctx context.Context, id string) (provider.Setup, error)
 	Card(ctx context.Context, paymentMethodID string) (provider.Card, error)
 	RemoveMethod(ctx context.Context, paymentMethodID string) error
 	Payment(ctx context.Context, id string) (provider.Result, error)
 	Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error)
 	Charge(ctx context.Context, id string) (provider.Charge, error)
-	VerifyWebhook(header http.Header, body []byte) error
+	VerifyWebhook(ctx context.Context, header http.Header, body []byte) error
 	ParseEvent(body []byte) (provider.Event, error)
 	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
 	DashboardURL(kind, id string) string
@@ -82,15 +85,20 @@ func offeredMethods(p settings.Payments, currency string) []string {
 
 // Paying is how an invoice in currency sent now can be paid online, as its
 // note on paying says (invoices.Paying): at the portal's address, by the ways
-// offered for it, a card with the fee Settings › Payments sets. It is nil
-// while the provider takes no payments, no way is offered for it, or the
+// offered for it whose provider takes payments now, a card with the fee
+// Settings › Payments sets. It is nil while none of them can be paid, or the
 // portal has no address to name.
 func (s *Service) Paying(currency string) *models.SentPaying {
-	if s.online == nil || !s.online.Ready() || s.site == "" {
+	if s.site == "" {
 		return nil
 	}
 	pay := s.settings.Current().Payments
-	methods := offeredMethods(pay, currency)
+	var methods []string
+	for _, m := range offeredMethods(pay, currency) {
+		if ready(s.through(m)) {
+			methods = append(methods, m)
+		}
+	}
 	if len(methods) == 0 {
 		return nil
 	}
@@ -124,10 +132,11 @@ type ToPay struct {
 	// Least is the smallest part of what is owed the customer may pay, in
 	// minor units; 0 while part payments are off, when they pay all of it.
 	Least int64
-	// Provider names who takes the money, and Ready says whether it takes it
-	// now: until it does, nothing can be paid online. PublishableKey is what
-	// the browser opens the provider's card field with, "" for the
-	// development stand-in, whose card field is BillCycle's own.
+	// Provider names who takes the money by card and bank account, and Ready
+	// says whether it takes it now: until it does, neither can be paid
+	// online. PublishableKey is what the browser opens the provider's card
+	// field with, "" for the development stand-in, whose card field is
+	// BillCycle's own.
 	Provider       string
 	Ready          bool
 	PublishableKey string
@@ -169,6 +178,28 @@ func FeeTerms(p settings.Payments) (rate int, fixed int64) {
 		return 0, 0
 	}
 	return int(math.Round(p.CardFeePercent * 1000)), int64(p.CardFeeFixed)
+}
+
+// FeeFor is what a payment of amount made with method costs the customer more,
+// as Settings › Payments sets it: a card's fee (CardFee), and nothing for any
+// other way to pay. Every try at paying online, the customer's and autopay's,
+// is given its fee here, so that a way with a fee of its own adds it in one
+// place.
+func FeeFor(p settings.Payments, method string, amount int64) int64 {
+	if method != models.MethodCard {
+		return 0
+	}
+	return CardFee(p, amount)
+}
+
+// FeeTermsFor are the terms of the fee a payment made with method costs, as a
+// try at paying online and the payment it becomes keep them (FeeTerms): a
+// card's, and none for any other way to pay.
+func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
+	if method != models.MethodCard {
+		return 0, 0
+	}
+	return FeeTerms(p)
 }
 
 // ToPay is what customer c can pay online (ToPay), and the saved cards and
@@ -226,8 +257,8 @@ func (s *Service) offer(currency string) *ToPay {
 		// the least: 0 says part payments are off.
 		out.Least = max(1, int64(pay.PartPaymentLeast))
 	}
-	if s.online != nil {
-		out.Provider, out.Ready, out.PublishableKey = s.online.Name(), s.online.Ready(), s.online.PublishableKey()
+	if p := s.cards; p != nil {
+		out.Provider, out.Ready, out.PublishableKey = p.Name(), p.Ready(), p.PublishableKey()
 	}
 	return out
 }

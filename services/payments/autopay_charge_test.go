@@ -645,7 +645,7 @@ func TestAutopayWhenTheProviderCannot(t *testing.T) {
 // with what autopay's charges need.
 func (w *world) through(prov payments.Online) *payments.Service {
 	svc := payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-		Online: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
+		Cards: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
 	}, testsupport.Logger())
 	svc.ChargeWith(payments.Charging{AdminPage: site + "/admin"})
 	return svc

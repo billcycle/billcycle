@@ -13,7 +13,10 @@
 
 // Package provider is what BillCycle asks of a payment provider: Stripe in
 // production, the development stand-in locally. The adapters implement
-// Provider, and nothing outside them names one.
+// Provider, and nothing outside them names one. A server can take payments
+// through more than one, each by a way to pay of its own, and every payment,
+// saved method and event keeps the name of the one it came through, which
+// is how it finds that one again.
 //
 // It is a package of its own, with nothing but the standard library under it,
 // so that the adapters and the payments service depend on it and not on each
@@ -36,7 +39,8 @@ import (
 // provider's own card field, which answers with a confirmation token that
 // stands for it, and the server pays or saves the card with that token.
 type Provider interface {
-	// Name is the provider as it is stored and routed: "stripe" or "dev".
+	// Name is the provider as it is stored and routed: "stripe" or "dev". No
+	// two providers a server has share one.
 	Name() string
 	// PublishableKey is what the browser opens the provider's card field
 	// with, or "" for a provider whose card field is BillCycle's own (the
@@ -53,9 +57,15 @@ type Provider interface {
 	// result (Failed), not an error; an error is the provider failing, or
 	// refusing the request itself.
 	Pay(ctx context.Context, req Request) (Result, error)
-	// Payment reads a payment back: when an event names it, and when the
-	// browser comes back from the bank's approval.
+	// Payment reads a payment back, when an event names it.
 	Payment(ctx context.Context, id string) (Result, error)
+	// Complete finishes a payment the customer approved, once the browser is
+	// back from approving it, and answers it as it then stands. A provider
+	// whose payments wait for the merchant once approved, as PayPal's orders
+	// do, takes the money now, with an idempotency key of its own, so that
+	// the customer coming back twice takes it once; one that takes it as the
+	// customer approves it, as Stripe does, reads the payment back.
+	Complete(ctx context.Context, id string) (Result, error)
 	// CancelPayment gives up a payment that has not gone through, so that it
 	// never can: one waiting for an approval nobody will give now.
 	CancelPayment(ctx context.Context, id string) error
@@ -63,9 +73,13 @@ type Provider interface {
 	// SaveMethod saves a card or a bank account the browser gave, for later
 	// payments.
 	SaveMethod(ctx context.Context, req SetupRequest) (Setup, error)
-	// Setup reads a card or a bank account being saved back, after the
-	// bank's approval.
+	// Setup reads a card or a bank account being saved back.
 	Setup(ctx context.Context, id string) (Setup, error)
+	// CompleteSetup finishes saving what the customer approved, once the
+	// browser is back from approving it, as Complete finishes a payment: a
+	// provider that saves it only when asked again, as PayPal does, saves it
+	// now, and one that saved it as it was approved reads it back.
+	CompleteSetup(ctx context.Context, id string) (Setup, error)
 	// Card reads a saved card, for what of it is shown.
 	Card(ctx context.Context, paymentMethodID string) (Card, error)
 	// RemoveMethod takes a saved card or bank account off its customer: one
@@ -80,8 +94,10 @@ type Provider interface {
 	Charge(ctx context.Context, id string) (Charge, error)
 
 	// VerifyWebhook checks that body was sent by the provider. It runs on the
-	// raw body before anything else reads it.
-	VerifyWebhook(header http.Header, body []byte) error
+	// raw body before anything else reads it. Stripe's signature is checked
+	// where it arrives; ctx is for a provider that checks one by asking its
+	// own API, as PayPal does.
+	VerifyWebhook(ctx context.Context, header http.Header, body []byte) error
 	// ParseEvent reads a verified event. It reads only what names the
 	// objects to read back: the event is a nudge, and the provider's API is
 	// the truth.
@@ -135,10 +151,12 @@ type Customer struct {
 
 // The ways a payment is made online, as a Request names them, in the words
 // BillCycle stores them in: a card, or a US bank account, which costs the
-// customer no fee and takes days to clear (Processing).
+// customer no fee and takes days to clear (Processing), through the provider
+// that keeps cards; or a PayPal account, through PayPal.
 const (
 	MethodCard        = "card"
 	MethodBankAccount = "bank_account"
+	MethodPayPal      = "paypal"
 )
 
 // Request is a payment to make.
@@ -156,10 +174,10 @@ type Request struct {
 	// holder's statement where the bank shows it.
 	Description string
 
-	// Method is what the payment is made with, MethodCard or
-	// MethodBankAccount; "" is a card. The provider is asked for a payment of
-	// that kind, which must be the kind the confirmation token, or the saved
-	// method, is.
+	// Method is what the payment is made with, MethodCard,
+	// MethodBankAccount or MethodPayPal; "" is a card. The provider is asked
+	// for a payment of that kind, which must be the kind the confirmation
+	// token, or the saved method, is.
 	Method string
 
 	// ConfirmationToken is a card or a bank account the browser just gave,
@@ -177,8 +195,13 @@ type Request struct {
 	SaveCard bool
 	// ReturnURL is where a bank's own page sends the customer back to, for
 	// the few cards whose approval is a page of the bank's rather than a
-	// window over this one.
+	// window over this one, and where the provider's own page sends them
+	// once they approved, for a provider whose approval is always one.
 	ReturnURL string
+	// CancelURL is where the provider's own page sends the customer back to
+	// when they give up there, for a provider whose page offers that, as
+	// PayPal's does; "" for one whose page does not.
+	CancelURL string
 }
 
 // Status is a payment's or a card setup's state at the provider, in
@@ -188,8 +211,9 @@ type Status string
 // The states.
 const (
 	Succeeded Status = "succeeded"
-	// RequiresAction waits for the customer to approve it with their bank,
-	// on the page that asked for it, with the ClientSecret.
+	// RequiresAction waits for the customer to approve it: with their bank,
+	// on the page that asked for it, with the ClientSecret, or on the
+	// provider's own page, at the ApproveURL.
 	RequiresAction Status = "requires_action"
 	// Processing has been sent and not answered for good: rare for a card.
 	Processing Status = "processing"
@@ -222,6 +246,14 @@ type Result struct {
 	// waits for that (RequiresAction). It goes to the customer's own browser
 	// and nowhere else, and is never logged or stored.
 	ClientSecret string
+	// ApproveURL is the provider's own page the customer approves a payment
+	// on, while it waits for that, for a provider whose approval is a page
+	// of its own rather than a window over BillCycle's, as PayPal's is. It
+	// is as ClientSecret: for the customer's own browser, and nowhere else.
+	ApproveURL string
+	// PayerEmail is the address of the account that paid, for a provider
+	// whose accounts go by one, as PayPal's do; "" for a card.
+	PayerEmail string
 	// PaymentMethod is the card it was paid with, or is being: saved with the
 	// customer when the request asked for that.
 	PaymentMethod string
@@ -244,11 +276,15 @@ type SetupRequest struct {
 	Reference string
 	// Customer is the provider's customer it is saved to.
 	Customer string
-	// Method is what is saved, MethodCard or MethodBankAccount; "" is a
-	// card. It must be the kind the confirmation token carries.
+	// Method is what is saved, MethodCard, MethodBankAccount or
+	// MethodPayPal; "" is a card. It must be the kind the confirmation token
+	// carries.
 	Method            string
 	ConfirmationToken string
-	ReturnURL         string
+	// ReturnURL and CancelURL are as a Request's: where the customer comes
+	// back to from a page of their bank's, or the provider's.
+	ReturnURL string
+	CancelURL string
 	// CustomerReference is BillCycle's customer, by their slug, kept in the
 	// metadata.
 	CustomerReference string
@@ -262,9 +298,13 @@ type Setup struct {
 	Customer string
 	// CustomerReference is BillCycle's customer, from the metadata.
 	CustomerReference string
-	// ClientSecret is as Result's: for the customer's own browser only.
+	// ClientSecret and ApproveURL are as Result's: for the customer's own
+	// browser only.
 	ClientSecret  string
+	ApproveURL    string
 	PaymentMethod string
+	// PayerEmail is the address of the account saved, as Result's.
+	PayerEmail string
 	// Card is what of a card saved is shown, and Bank what of a bank
 	// account is.
 	Card           *Card
@@ -299,8 +339,11 @@ type Bank struct {
 type RefundRequest struct {
 	// Reference makes a request sent again the same refund.
 	Reference string
-	// PaymentID is the provider's payment.
+	// PaymentID is the provider's payment, and ChargeID the charge that
+	// moved its money, for a provider that refunds a charge rather than a
+	// payment, as PayPal refunds a capture; "" where the payment is enough.
 	PaymentID string
+	ChargeID  string
 	// Amount is what to give back, or 0 for all that is left.
 	Amount int64
 }
@@ -346,6 +389,10 @@ const (
 	// customer at the provider: by BillCycle, or by somebody in the
 	// provider's dashboard.
 	EventMethodRemoved EventKind = "method_removed"
+	// EventMethodSaved is a payment method saved with its customer at the
+	// provider, for a provider that says so by an event of its own, as
+	// PayPal does once a customer agreed to have their account saved.
+	EventMethodSaved EventKind = "method_saved"
 )
 
 // Event is a provider's event, reduced to what it names.

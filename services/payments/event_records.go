@@ -95,16 +95,6 @@ type EventFound struct {
 	DashboardURL string
 }
 
-// ProviderName is the name of the provider this server takes payments
-// through online, as BILLING_PROVIDER sets it, whether or not it is connected
-// yet; "" when it takes none.
-func (s *Service) ProviderName() string {
-	if s.online == nil {
-		return ""
-	}
-	return s.online.Name()
-}
-
 // ListEvents is a page of payment events, the latest to come first, and how
 // many there are in all with the same options.
 func (s *Service) ListEvents(ctx context.Context, o EventListOptions) ([]ListedEvent, int64, error) {
@@ -326,8 +316,8 @@ func (s *Service) Event(ctx context.Context, eventID string) (*EventFound, error
 			return nil, fmt.Errorf("read the invoices payment event %s is about: %w", eventID, err)
 		}
 	}
-	if s.online != nil && s.online.Name() == e.Provider {
-		out.DashboardURL = s.online.DashboardURL(provider.LinkEvent, e.EventID)
+	if from := s.named(e.Provider); from != nil {
+		out.DashboardURL = from.DashboardURL(provider.LinkEvent, e.EventID)
 	}
 	return out, nil
 }

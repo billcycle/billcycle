@@ -74,8 +74,9 @@ type Schedule struct {
 // run once a day first, the subscriptions' runs before autopay, which charges
 // what they issue an hour later, mail and the payment events next, card
 // expiry after them, and the clean-up last, as the page is drawn. The
-// catch-up on the payment events has no row of its own: its trouble is the
-// provider's, which Health says (Events).
+// catch-ups on the payment events have no rows of their own: each one's
+// trouble is its provider's, which that provider's row of Health says
+// (Events).
 var Workers = []Schedule{
 	{Name: jobs.Subscriptions, Every: subscriptions.RunDaily},
 	{Name: jobs.Autopay, Every: payments.AutopayDaily},
@@ -93,10 +94,23 @@ type Mailer interface {
 	Held() bool
 }
 
+// Providers are the payment providers the server takes payments through
+// (payments.Service), which Health has a row for each of.
+type Providers interface {
+	// ProviderNames are their names, the card provider's first.
+	ProviderNames() []string
+	// CatchUpJob is the job the catch-up on the provider called name keeps
+	// its runs under (services/jobs).
+	CatchUpJob(name string) string
+}
+
 // Options configure the service.
 type Options struct {
 	// Config is the environment, as main read it.
 	Config config.Config
+	// Providers are the payment providers the server takes payments
+	// through; nil means none, and Health has no row for one.
+	Providers Providers
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -127,12 +141,19 @@ type Report struct {
 	Version   string
 	StartedAt time.Time
 	// CheckedAt is when the report was made.
-	CheckedAt   time.Time
-	Database    Database
-	Mail        Mail
-	Events      Events
-	Workers     []Worker
-	Environment Environment
+	CheckedAt time.Time
+	Database  Database
+	Mail      Mail
+	// Events are how each payment provider's events stand, the card
+	// provider's first; none when the server takes no payments online.
+	Events []Events
+	// FailedEvents are the payment events that ran out of tries and wait
+	// for staff, which the payment events worker needs a look for: every
+	// provider's, and those of one the server no longer takes payments
+	// through too, which no provider's row counts.
+	FailedEvents int64
+	Workers      []Worker
+	Environment  Environment
 	// Health are the side nav's dots as of this report (Dots), for the page
 	// to keep them as current as itself.
 	Health map[string]string
@@ -179,24 +200,23 @@ type Mail struct {
 	Queued int64
 }
 
-// Events is how the payment provider's events stand, for the provider's row
-// of Health and the payment events worker's: when the last came, the events
-// that ran out of tries, and the trouble the catch-up is in.
+// Events is how one payment provider's events stand, for its row of Health:
+// when the last came, its events that ran out of tries, and the trouble the
+// catch-up on it is in.
 type Events struct {
-	// State needs a look while an event waits for staff, or the catch-up
-	// cannot ask the provider for its events.
+	// State needs a look while one of its events waits for staff, or the
+	// catch-up cannot ask the provider for its events.
 	State string
-	// Provider is who takes payments online, as BILLING_PROVIDER names it:
-	// stripe, or dev for the development stand-in; "" for nobody, when Health
-	// has no row for it.
+	// Provider is the provider's name, as its payments and events keep it:
+	// stripe, or dev for the development stand-in.
 	Provider string
 	// LastAt is when its last event came; nil before the first.
 	LastAt *time.Time
-	// Failed are the events that ran out of tries, waiting for staff to
+	// Failed are its events that ran out of tries, waiting for staff to
 	// replay them or mark them handled.
 	Failed int64
-	// CatchUpFailingSince and CatchUpProblem are the trouble the catch-up is
-	// in; nil and "" for none.
+	// CatchUpFailingSince and CatchUpProblem are the trouble the catch-up on
+	// it is in; nil and "" for none.
 	CatchUpFailingSince *time.Time
 	CatchUpProblem      string
 }
@@ -250,66 +270,92 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	events, err := s.eventsReport(ctx, runs[jobs.CatchUp])
+	events, failed, err := s.eventsReport(ctx, runs)
 	if err != nil {
 		return Report{}, err
 	}
-	if events.Provider != "" {
-		if events.LastAt, err = s.LastEvent(ctx, events.Provider); err != nil {
+	for i := range events {
+		if events[i].LastAt, err = s.LastEvent(ctx, events[i].Provider); err != nil {
 			return Report{}, err
 		}
 	}
 	now := s.now()
-	workers := s.workers(runs, now, events.Failed)
+	workers := s.workers(runs, now, failed)
 	return Report{
 		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
-		Database: database, Mail: m, Events: events, Workers: workers, Environment: s.environment(),
-		Health: dots(m.State, events.State, workers),
+		Database: database, Mail: m, Events: events, FailedEvents: failed, Workers: workers,
+		Environment: s.environment(), Health: dots(m.State, events, workers),
 	}, nil
 }
 
 // Dots are how the settings sections that report on something stand, for
 // the dot beside each in the side nav, by section: Sending mail by mail
-// alone, and Server by mail, the payment events and every worker. The
-// database is left to the page, as asking it costs more than a dot is worth.
+// alone, and Server by mail, each provider's payment events and every
+// worker. The database is left to the page, as asking it costs more than a
+// dot is worth.
 func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
 	runs, err := s.runs.All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	events, err := s.eventsReport(ctx, runs[jobs.CatchUp])
+	events, failed, err := s.eventsReport(ctx, runs)
 	if err != nil {
 		return nil, err
 	}
-	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), events.State, s.workers(runs, s.now(), events.Failed)), nil
+	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), events, s.workers(runs, s.now(), failed)), nil
 }
 
-// dots are the side nav's dots, from how mail and the payment events stand
-// and how each worker last fared.
-func dots(mail, events string, workers []Worker) map[string]string {
-	server := worse(mail, events)
+// dots are the side nav's dots, from how mail and each provider's payment
+// events stand and how each worker last fared.
+func dots(mail string, events []Events, workers []Worker) map[string]string {
+	server := mail
+	for _, e := range events {
+		server = worse(server, e.State)
+	}
 	for _, w := range workers {
 		server = worse(server, w.State)
 	}
 	return map[string]string{settings.SectionMail: mail, settings.SectionServer: server}
 }
 
-// eventsReport is how the payment events stand (Events), catchUp being how
-// the catch-up last fared, but for when the last came, which the side nav's
-// dots have no use for.
-func (s *Service) eventsReport(ctx context.Context, catchUp models.JobRun) (Events, error) {
-	e := Events{
-		State: OK, Provider: s.opts.Config.App.BillingProvider,
-		CatchUpFailingSince: catchUp.FailingSince, CatchUpProblem: catchUp.Problem,
+// eventsReport is how each provider's payment events stand (Events), from
+// runs, how each catch-up last fared, but for when each provider's last came,
+// which the side nav's dots have no use for; and how many events wait for
+// staff in all (Report.FailedEvents). The events waiting are counted for
+// every provider in one query, as the page asks every minute, and the side
+// nav's dots on every settings page.
+func (s *Service) eventsReport(ctx context.Context, runs map[string]models.JobRun) ([]Events, int64, error) {
+	var waiting []struct {
+		Provider string
+		N        int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.PaymentEvent{}).
-		Where("status = ? AND handled_at IS NULL", models.EventFailed).Count(&e.Failed).Error; err != nil {
-		return Events{}, fmt.Errorf("count the payment events waiting for staff: %w", err)
+	if err := s.db.WithContext(ctx).Model(&models.PaymentEvent{}).Select("provider, COUNT(*) AS n").
+		Where("status = ? AND handled_at IS NULL", models.EventFailed).Group("provider").
+		Find(&waiting).Error; err != nil {
+		return nil, 0, fmt.Errorf("count the payment events waiting for staff: %w", err)
 	}
-	if e.Failed > 0 || e.CatchUpFailingSince != nil {
-		e.State = Warn
+	failed, all := map[string]int64{}, int64(0)
+	for _, w := range waiting {
+		failed[w.Provider] = w.N
+		all += w.N
 	}
-	return e, nil
+	var names []string
+	if s.opts.Providers != nil {
+		names = s.opts.Providers.ProviderNames()
+	}
+	out := make([]Events, 0, len(names))
+	for _, name := range names {
+		catchUp := runs[s.opts.Providers.CatchUpJob(name)]
+		e := Events{
+			State: OK, Provider: name, Failed: failed[name],
+			CatchUpFailingSince: catchUp.FailingSince, CatchUpProblem: catchUp.Problem,
+		}
+		if e.Failed > 0 || e.CatchUpFailingSince != nil {
+			e.State = Warn
+		}
+		out = append(out, e)
+	}
+	return out, all, nil
 }
 
 // LastEvent is when the last event the payment provider called name sent, or

@@ -43,7 +43,7 @@ func paying(t *testing.T, w *world, prov payments.Online) *payments.Service {
 	}
 	return payments.New(w.db, w.rules, w.counts, w.receipts,
 		payments.Options{
-			Online: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
+			Cards: prov, PayPage: payPage, MethodsPage: methodsPage, Now: func() time.Time { return w.clock },
 		}, testsupport.Logger())
 }
 

@@ -818,7 +818,7 @@ func TestABankPaymentForOneInvoiceReturned(t *testing.T) {
 			svc := paying(t, w, prov)
 			if tt.site != "" {
 				svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-					Online: prov, PayPage: payPage, Site: tt.site, Now: func() time.Time { return w.clock },
+					Cards: prov, PayPage: payPage, Site: tt.site, Now: func() time.Time { return w.clock },
 				}, testsupport.Logger())
 			}
 			_, res := w.started(t, prov, box, svc, harbor, 233730, sooner)

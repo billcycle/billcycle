@@ -240,7 +240,7 @@ func TestRemindingWithoutWhatItUses(t *testing.T) {
 		t.Fatalf("with no provider: %d ending, %v", ending, err)
 	}
 	unlinked := payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-		Online: stand(), Now: func() time.Time { return w.clock },
+		Cards: stand(), Now: func() time.Time { return w.clock },
 	}, testsupport.Logger())
 	if _, err := unlinked.RemindExpiring(t.Context()); err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ func TestRemindingWithoutWhatItUses(t *testing.T) {
 
 	w.saved(t, c, devpay.Name, models.MethodCard, "visa", 12, 2026)
 	silent := payments.New(w.db, w.rules, w.counts, payments.Receipts{Documents: w.paper}, payments.Options{
-		Online: stand(), Now: func() time.Time { return w.clock },
+		Cards: stand(), Now: func() time.Time { return w.clock },
 	}, testsupport.Logger())
 	if _, err := silent.RemindExpiring(t.Context()); err != nil {
 		t.Fatal(err)
@@ -313,7 +313,7 @@ func TestTheCardExpiryWorker(t *testing.T) {
 	w.saved(t, c, devpay.Name, models.MethodCard, "visa", 12, 2026)
 	l := newLooks()
 	svc := payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-		Online: stand(), MethodsPage: methodsPage, Now: func() time.Time { return w.clock }, Runs: l,
+		Cards: stand(), MethodsPage: methodsPage, Now: func() time.Time { return w.clock }, Runs: l,
 	}, testsupport.Logger())
 	quiet := func(t *testing.T) {
 		t.Helper()

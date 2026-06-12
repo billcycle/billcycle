@@ -129,6 +129,12 @@ func (p *Provider) Setup(ctx context.Context, id string) (provider.Setup, error)
 	return setupOf(si), nil
 }
 
+// CompleteSetup reads a card or a bank account the customer approved saving
+// back, as Setup does: Stripe saves it as the customer approves it.
+func (p *Provider) CompleteSetup(ctx context.Context, id string) (provider.Setup, error) {
+	return p.Setup(ctx, id)
+}
+
 // Card reads a saved card, for what of it is shown. A payment method that is
 // not a card, which BillCycle never saves, reads as one named by its type and
 // nothing else.

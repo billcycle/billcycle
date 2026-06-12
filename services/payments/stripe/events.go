@@ -68,7 +68,7 @@ func EventTypes() []string {
 // VerifyWebhook checks Stripe's signature on the raw body, and that it was
 // made in the last five minutes, which is what stops a recorded delivery
 // being sent again later.
-func (p *Provider) VerifyWebhook(header http.Header, body []byte) error {
+func (p *Provider) VerifyWebhook(_ context.Context, header http.Header, body []byte) error {
 	sig := header.Get(SignatureHeader)
 	if sig == "" {
 		return errors.New("no " + SignatureHeader + " header")

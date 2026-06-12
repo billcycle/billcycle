@@ -55,7 +55,7 @@ type paymentEventBody struct {
 }
 
 // paymentEventsBody is a page of payment events, with each tab's count, and
-// how the events of the provider the server takes payments through come.
+// how the events of each provider the server takes payments through come.
 type paymentEventsBody struct {
 	Items  []paymentEventBody `json:"items"`
 	Total  int64              `json:"total"`
@@ -64,13 +64,13 @@ type paymentEventsBody struct {
 		Failed  int64 `json:"failed"`
 		Ignored int64 `json:"ignored"`
 	} `json:"counts"`
-	Source *struct {
+	Sources []struct {
 		Provider     string     `json:"provider"`
 		WebhookURL   string     `json:"webhook_url"`
 		Events       int64      `json:"events"`
 		FirstEventAt *time.Time `json:"first_event_at"`
 		LastEventAt  *time.Time `json:"last_event_at"`
-	} `json:"source"`
+	} `json:"sources"`
 }
 
 // events are the provider's IDs of the events listed, in order.
@@ -208,7 +208,10 @@ func TestPaymentEventsThroughTheAPI(t *testing.T) {
 		row.Handled || !row.Replayable || row.CaughtUp || !row.ReceivedAt.Equal(paid.ReceivedAt) {
 		t.Fatalf("the payment's event: %+v", row)
 	}
-	if src := list.Source; src == nil || src.Provider != devpay.Name || src.WebhookURL != "" || src.Events != 3 ||
+	if len(list.Sources) != 1 {
+		t.Fatalf("sources: %+v", list.Sources)
+	}
+	if src := list.Sources[0]; src.Provider != devpay.Name || src.WebhookURL != "" || src.Events != 3 ||
 		src.FirstEventAt == nil || !src.FirstEventAt.Equal(declined.ReceivedAt) || src.LastEventAt == nil ||
 		!src.LastEventAt.Equal(ignored.ReceivedAt) {
 		t.Fatalf("the stand-in's events: %+v", src)
@@ -423,18 +426,19 @@ func TestWhereStripeSendsPaymentEvents(t *testing.T) {
 		rec := a.do(request{method: http.MethodGet, path: eventsPath, cookie: sam})
 		expect(t, rec, http.StatusOK, "")
 		got := decode[paymentEventsBody](t, rec)
-		if got.Source == nil || got.Source.Provider != stripe.Name ||
-			got.Source.WebhookURL != stripeURL+"/api/v1/webhooks/stripe" || got.Items == nil {
+		if len(got.Sources) != 1 || got.Sources[0].Provider != stripe.Name ||
+			got.Sources[0].WebhookURL != stripeURL+"/api/v1/webhooks/stripe" || got.Items == nil {
 			t.Fatalf("listed: %s", rec.Body)
 		}
+		src := got.Sources[0]
 		var first, last string
-		if got.Source.FirstEventAt != nil {
-			first = got.Source.FirstEventAt.UTC().Format(time.RFC3339Nano)
+		if src.FirstEventAt != nil {
+			first = src.FirstEventAt.UTC().Format(time.RFC3339Nano)
 		}
-		if got.Source.LastEventAt != nil {
-			last = got.Source.LastEventAt.UTC().Format(time.RFC3339Nano)
+		if src.LastEventAt != nil {
+			last = src.LastEventAt.UTC().Format(time.RFC3339Nano)
 		}
-		return fmt.Sprintf("%d %s %s", got.Source.Events, first, last)
+		return fmt.Sprintf("%d %s %s", src.Events, first, last)
 	}
 	if got := source(); got != "0  " {
 		t.Fatalf("before any came: %q", got)

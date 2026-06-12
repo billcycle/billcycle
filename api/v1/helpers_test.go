@@ -141,7 +141,6 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	mailer := mail.NewService(gdb, renderer, worker,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 	runs := jobs.New(gdb, jobs.Options{}, log)
-	report := status.New(gdb, runs, mailer, status.Options{Config: cfg, StartedAt: time.Now()})
 
 	taxEngine := taxes.New(gdb, store, taxes.Options{}, log)
 	counts := counters.New(gdb, store, counters.Options{}, log)
@@ -163,9 +162,12 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	}
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
 		payments.Options{
-			Online: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
+			Cards: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
 			Site: cfg.App.PublicSite(),
 		}, log)
+	// How the server stands, with a row of Health for each payment provider
+	// above.
+	report := status.New(gdb, runs, mailer, status.Options{Config: cfg, Providers: pays, StartedAt: time.Now()})
 
 	// The invoices, which keep how the payments said they could be paid
 	// online when each was sent, and take the customer's account credit,

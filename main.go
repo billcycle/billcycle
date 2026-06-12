@@ -342,10 +342,6 @@ func runContext(ctx context.Context) error {
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 
-	// How the server stands, for Settings › Server: the database, mail, the
-	// workers' runs, and the environment main has read.
-	serverStatus := status.New(gdb, runs, mailService, status.Options{Config: cfg, StartedAt: started})
-
 	reg := metrics.NewRegistry(Version)
 
 	// Wrong passwords are counted by address in memory, shared by whatever
@@ -439,7 +435,7 @@ func runContext(ctx context.Context) error {
 	paymentService = payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
-		Online: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
+		Cards: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
 		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs, Codes: keys,
 	}, log)
 	// The stand-in sends its events to the payments, as Stripe sends its own
@@ -449,6 +445,13 @@ func runContext(ctx context.Context) error {
 			return paymentService.Receive(ctx, devpay.Name, header, bytes.NewReader(body))
 		})
 	}
+
+	// How the server stands, for Settings › Server: the database, mail, the
+	// events of each provider the payments take payments through, the
+	// workers' runs, and the environment main has read.
+	serverStatus := status.New(gdb, runs, mailService, status.Options{
+		Config: cfg, Providers: paymentService, StartedAt: started,
+	})
 
 	// The invoices, whose totals take each customer's rates from the tax
 	// engine above and how tax is worked out from the settings as they

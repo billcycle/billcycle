@@ -314,7 +314,7 @@ const waiting = (items: PaymentEvent[], failed = items.length): (() => Response)
     limit: 5,
     offset: 0,
     counts: { all: 40, failed, ignored: 2 },
-    source: null,
+    sources: [],
   };
   return () => json(page);
 };

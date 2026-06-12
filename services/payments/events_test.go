@@ -1041,7 +1041,7 @@ func working(t *testing.T, w *world, prov payments.Online, l *looks) *payments.S
 	t.Helper()
 	paying(t, w, prov) // for the paying world's settings, which it sets
 	return payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
-		Online: prov, PayPage: payPage, Now: func() time.Time { return w.clock }, Runs: l,
+		Cards: prov, PayPage: payPage, Now: func() time.Time { return w.clock }, Runs: l,
 	}, testsupport.Logger())
 }
 

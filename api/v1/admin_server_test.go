@@ -47,7 +47,7 @@ type serverBody struct {
 		LastSentAt   *time.Time `json:"last_sent_at"`
 		Queued       int64      `json:"queued"`
 	} `json:"mail"`
-	Events struct {
+	Events []struct {
 		State               string     `json:"state"`
 		Provider            string     `json:"provider"`
 		LastAt              *time.Time `json:"last_at"`
@@ -55,7 +55,8 @@ type serverBody struct {
 		CatchUpFailingSince *time.Time `json:"catch_up_failing_since"`
 		CatchUpProblem      string     `json:"catch_up_problem"`
 	} `json:"events"`
-	Workers []struct {
+	FailedEvents int64 `json:"failed_events"`
+	Workers      []struct {
 		Name         string     `json:"name"`
 		EverySeconds int64      `json:"every_seconds"`
 		State        string     `json:"state"`
@@ -116,7 +117,12 @@ func TestTheServerReport(t *testing.T) {
 		m.LastSentAt != nil || m.Queued != 0 {
 		t.Fatalf("mail: %+v", m)
 	}
-	if e := r.Events; e.State != "warn" || e.Provider != "stripe" || e.LastAt != nil || e.Failed != 0 ||
+	// The one provider's events have a row of Health, its catch-up's
+	// trouble on it.
+	if len(r.Events) != 1 || r.FailedEvents != 0 {
+		t.Fatalf("events: %+v, %d waiting for staff", r.Events, r.FailedEvents)
+	}
+	if e := r.Events[0]; e.State != "warn" || e.Provider != "stripe" || e.LastAt != nil || e.Failed != 0 ||
 		e.CatchUpFailingSince == nil || !strings.Contains(e.CatchUpProblem, "did not answer") {
 		t.Fatalf("events: %+v", e)
 	}

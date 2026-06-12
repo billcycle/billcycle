@@ -141,7 +141,7 @@ func (p *Provider) sign(body []byte) []byte {
 }
 
 // VerifyWebhook checks an event's signature.
-func (p *Provider) VerifyWebhook(header http.Header, body []byte) error {
+func (p *Provider) VerifyWebhook(_ context.Context, header http.Header, body []byte) error {
 	got, err := hex.DecodeString(header.Get(SignatureHeader))
 	if err != nil || !hmac.Equal(got, p.sign(body)) {
 		return errors.New("the development signature does not match")

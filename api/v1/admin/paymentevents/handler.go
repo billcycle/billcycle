@@ -23,11 +23,10 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
-	"github.com/billcycle/billcycle/services/payments/stripe"
 )
 
-// Webhooks says where Stripe sends its events, which the page shows for
-// pasting into Stripe (services/payments/connect).
+// Webhooks says where a payment provider sends its events, which the page
+// shows for pasting into the provider: Stripe's are services/payments/connect.
 type Webhooks interface {
 	WebhookURL() string
 }
@@ -35,11 +34,16 @@ type Webhooks interface {
 // Handler serves Payment events.
 type Handler struct {
 	payments *payments.Service
-	webhooks Webhooks
+	webhooks map[string]Webhooks
 }
 
-// NewHandler returns the handler.
-func NewHandler(p *payments.Service, w Webhooks) *Handler { return &Handler{payments: p, webhooks: w} }
+// NewHandler returns the handler. webhooks are where each provider that
+// sends its events to this server sends them, by the provider's name; the
+// development stand-in has none, as it hands its events over inside the
+// server.
+func NewHandler(p *payments.Service, webhooks map[string]Webhooks) *Handler {
+	return &Handler{payments: p, webhooks: webhooks}
+}
 
 // eventResponse is one payment event as Payment events lists it.
 type eventResponse struct {
@@ -116,12 +120,13 @@ type paymentResponse struct {
 
 // eventsResponse is a page of the payment events asked for, with how many
 // there are on each of the page's tabs, whatever the filters, and how the
-// events of the provider this server takes payments through come.
+// events of each provider this server takes payments through come.
 type eventsResponse struct {
 	response.Page[eventResponse]
 	Counts countsResponse `json:"counts"`
-	// Source is null when this server takes no payments online.
-	Source *sourceResponse `json:"source"`
+	// Sources are the card provider's first; [] when this server takes no
+	// payments online.
+	Sources []sourceResponse `json:"sources"`
 }
 
 // countsResponse is how many payment events there are: every one, All's;
@@ -133,10 +138,10 @@ type countsResponse struct {
 	Ignored int64 `json:"ignored"`
 }
 
-// sourceResponse is how the events of the provider this server takes
-// payments through come: where it sends them, "" for the development
-// stand-in, which hands them over inside the server; how many there are; and
-// when the first and the last came, null before the first.
+// sourceResponse is how the events of a provider this server takes payments
+// through come: where it sends them, "" for the development stand-in, which
+// hands them over inside the server; how many there are; and when the first
+// and the last came, null before the first.
 type sourceResponse struct {
 	Provider     string     `json:"provider"`
 	WebhookURL   string     `json:"webhook_url"`
@@ -145,12 +150,12 @@ type sourceResponse struct {
 	LastEventAt  *time.Time `json:"last_event_at"`
 }
 
-// newSourceResponse is how src's events come, which reach this server at
-// webhook when they are Stripe's.
-func newSourceResponse(src payments.EventSource, webhook string) *sourceResponse {
-	out := &sourceResponse{Provider: src.Provider, Events: src.Events, FirstEventAt: src.First, LastEventAt: src.Last}
-	if src.Provider == stripe.Name {
-		out.WebhookURL = webhook
+// newSourceResponse is how src's events come, which reach this server where
+// hooks says; nil for a provider that sends them nowhere.
+func newSourceResponse(src payments.EventSource, hooks Webhooks) sourceResponse {
+	out := sourceResponse{Provider: src.Provider, Events: src.Events, FirstEventAt: src.First, LastEventAt: src.Last}
+	if hooks != nil {
+		out.WebhookURL = hooks.WebhookURL()
 	}
 	return out
 }
