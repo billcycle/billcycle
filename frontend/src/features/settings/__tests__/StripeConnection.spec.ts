@@ -75,6 +75,7 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
       events: EVENTS,
       last_event_at: state === "connected" ? new Date(2026, 11, 10, 11, 40).toISOString() : null,
     },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: state === "connected",
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },

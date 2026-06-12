@@ -169,3 +169,83 @@ test("an Admin sees how the server stands, with the level the environment sets l
   await expect(level.locator(".src")).toContainText("LOG_LEVEL");
   await expect(row(page, "Listen address").getByRole("textbox")).toHaveValue(`127.0.0.1:${PORT}`);
 });
+
+// What each browser changes of how customers pay with PayPal, so that the two never change the same setting: the fee,
+// whose words follow it, or whether PayPal is offered and accounts saved. Each starts from BillCycle's own, which a try
+// that failed halfway may not have left, and is put back afterwards, for the tests that pay.
+const PAYPAL = {
+  chromium: {
+    switches: [{ row: "Processing fee", name: "Fee on PayPal payments", on: true }],
+    boxes: [
+      { name: "Fee on PayPal payments, percent", value: "3.49" },
+      { name: "Fee on PayPal payments, fixed amount", value: "0.25" },
+    ],
+    words: /^A 3\.49% \+ \$0\.25 processing fee is added to PayPal payments\./,
+    changes: "1 unsaved change",
+    restore: { paypal_fee: false, paypal_fee_percent: 3.5, paypal_fee_fixed: 0 },
+  },
+  firefox: {
+    switches: [
+      { row: "PayPal", name: "Offer PayPal", on: false },
+      { row: "Saved PayPal accounts", name: "Let customers save a PayPal account", on: false },
+    ],
+    boxes: [],
+    words: /^A 3\.5% processing fee is added to PayPal payments\./,
+    changes: "2 unsaved changes",
+    restore: { offer_paypal: true, paypal_saving: true },
+  },
+} as const;
+
+test("an Admin changes how customers pay with PayPal, and it stays changed", async ({ page }) => {
+  const mine = PAYPAL[test.info().project.name as keyof typeof PAYPAL];
+  const api = await asAdmin();
+  expect((await api.patch("/api/v1/admin/settings/payments", { data: mine.restore })).status()).toBe(200);
+  await page.goto("/admin/settings/payments");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const paypal = page
+    .locator("section.card")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "PayPal", exact: true }) });
+  await expect(paypal.getByText("PayPal accounts. PayPal moves the money.")).toBeVisible();
+  const turn = (s: (typeof mine.switches)[number]) =>
+    paypal
+      .locator(".bc-set")
+      .filter({ has: page.getByRole("heading", { level: 3, name: s.row, exact: true }) })
+      .getByRole("switch", { name: s.name });
+
+  for (const s of mine.switches) {
+    await turn(s).setChecked(s.on);
+  }
+  for (const b of mine.boxes) {
+    await page.getByRole("textbox", { name: b.name }).fill(b.value);
+  }
+  await expect(page.getByRole("textbox", { name: "PayPal fee wording" })).toHaveValue(mine.words);
+  await expect(page.locator(".bc-savebar")).toContainText(mine.changes);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  // Exactly, as Paying online's own words say "not saved." too.
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+
+  await page.reload();
+  for (const s of mine.switches) {
+    await expect(turn(s)).toBeChecked({ checked: s.on });
+  }
+  for (const b of mine.boxes) {
+    await expect(page.getByRole("textbox", { name: b.name })).toHaveValue(b.value);
+  }
+
+  expect((await api.patch("/api/v1/admin/settings/payments", { data: mine.restore })).status()).toBe(200);
+  await api.dispose();
+});
+
+test("Check with PayPal says what it needs before PayPal is asked anything", async ({ page }) => {
+  await page.goto("/admin/settings/payments");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const paypal = page
+    .locator("section.card")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "PayPal", exact: true }) });
+  const check = paypal.getByRole("button", { name: "Check with PayPal" });
+  await expect(check).toBeDisabled();
+  // A client ID alone is refused by the server, which never asks PayPal without a secret.
+  await paypal.getByRole("textbox", { name: "Client ID" }).fill("AXq7ExampleClientID");
+  await check.click();
+  await expect(paypal.getByRole("alert")).toHaveText("PayPal's secret goes with the client ID.");
+});

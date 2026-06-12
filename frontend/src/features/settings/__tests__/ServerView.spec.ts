@@ -71,6 +71,7 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     debug_ends_at: debugEndsAt,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: false,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },

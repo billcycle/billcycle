@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -53,11 +54,12 @@ type Handler struct {
 	// customers says how many customers each currency and language has,
 	// which General says beside them.
 	customers *customers.Service
-	// connect tries Stripe's keys before they are saved.
+	// connect tries Stripe's keys and PayPal's before they are saved.
 	connect *connect.Service
 	// payments lists the saved cards that expire soon, which Autopay &
-	// retries shows under the reminder sent before they do, and says when
-	// staff last turned autopay on with a support code.
+	// retries shows under the reminder sent before they do, says when staff
+	// last turned autopay on with a support code, and counts the payments
+	// that came through PayPal this year, which Payments says under it.
 	payments *payments.Service
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
@@ -99,8 +101,10 @@ type settingsResponse struct {
 	// so that whoever changes them knows who they reach. After a save it is
 	// null when it could not be read, as Health is.
 	InUse *inUseResponse `json:"in_use"`
-	// Stripe is what Settings › Payments shows for pasting into Stripe.
+	// Stripe is what Settings › Payments shows for pasting into Stripe, and
+	// PayPal what it shows for adding to the app in PayPal.
 	Stripe stripeResponse `json:"stripe"`
+	PayPal paypalResponse `json:"paypal"`
 	// Online is whether payments are taken online now (connect.Ready):
 	// without a provider, autopay charges nobody, which Settings › Autopay
 	// & retries says above its rules.
@@ -193,6 +197,41 @@ type stripeAccountResponse struct {
 	Name string `json:"name"`
 	// Live is whether the keys move real money.
 	Live bool `json:"live"`
+}
+
+type paypalResponse struct {
+	// WebhookURL is where PayPal sends its payment events, and Events the
+	// events the app's webhook must send there.
+	WebhookURL string   `json:"webhook_url"`
+	Events     []string `json:"events"`
+	// LastEventAt is when PayPal's last event came, as Stripe's says; null
+	// before the first, and after a save when it could not be read.
+	LastEventAt *time.Time `json:"last_event_at"`
+	// Payments is how many payments came through PayPal this year, which
+	// the page says under PayPal's name once it is connected; null after a
+	// save when it could not be read.
+	Payments *int64 `json:"payments"`
+}
+
+type paypalCheckResponse struct {
+	Account paypalAccountResponse `json:"account"`
+	// WebhookID is the ID PayPal gave the app's webhook at this server's
+	// address, which a save keeps; "" when the app has none there.
+	WebhookID string `json:"webhook_id"`
+	// Problems are what stands in the way of PayPal's payment events, in
+	// words for staff; empty when nothing does.
+	Problems []string `json:"problems"`
+}
+
+type paypalAccountResponse struct {
+	// Name and Email are the business's, as PayPal names it to the app;
+	// either is empty when PayPal does not say.
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	// Live is whether the keys move real money, and Vault whether PayPal
+	// lets the business save its customers' accounts.
+	Live  bool `json:"live"`
+	Vault bool `json:"vault"`
 }
 
 type inUseResponse struct {
@@ -305,6 +344,14 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	lastPayPal, err := h.status.LastEvent(ctx, paypal.Name)
+	if err != nil {
+		return settingsResponse{}, err
+	}
+	viaPayPal, err := h.payments.ThroughThisYear(ctx, paypal.Name)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	cards, err := h.payments.Expiring(ctx, expiringWithin)
 	if err != nil {
 		return settingsResponse{}, err
@@ -323,6 +370,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
+	out.PayPal.LastEventAt, out.PayPal.Payments = lastPayPal, &viaPayPal
 	out.Expiring = expiring(cards)
 	return out, nil
 }
@@ -350,6 +398,16 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but when Stripe's last event came could not be read", "error", err)
 	}
+	if last, err := h.status.LastEvent(ctx, paypal.Name); err == nil {
+		out.PayPal.LastEventAt = last
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but when PayPal's last event came could not be read", "error", err)
+	}
+	if n, err := h.payments.ThroughThisYear(ctx, paypal.Name); err == nil {
+		out.PayPal.Payments = &n
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but the payments through PayPal could not be counted", "error", err)
+	}
 	if cards, err := h.payments.Expiring(ctx, expiringWithin); err == nil {
 		out.Expiring = expiring(cards)
 	} else {
@@ -376,6 +434,7 @@ func (h *Handler) values() settingsResponse {
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
+		PayPal:   paypalResponse{WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents()},
 		Online:   h.connect.Ready(),
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {

@@ -46,10 +46,15 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
   ...more,
 });
 
+// PayPal is PayPal's connection: none, as first start leaves it; connected, with saving accounts allowed; or connected
+// to a business PayPal doesn't let save accounts.
+type PayPal = "none" | "connected" | "refused";
+
 // settings are Settings › Payments as first start leaves them: cards and bank accounts offered, no card fee (3% when
-// it is turned on), no part payments (a dollar at the least when there are), and checks, transfers and others recorded
-// by hand. The business bills in US dollars.
-function settings(change: Record<string, Partial<Setting>> = {}): Settings {
+// it is turned on); PayPal offered, with saved accounts and no fee (3.5% when it is turned on); no part payments (a
+// dollar at the least when there are), and checks, transfers and others recorded by hand. The business bills in US
+// dollars. Connected, 14 payments came through PayPal this year.
+function settings(change: Record<string, Partial<Setting>> = {}, paypal: PayPal = "none"): Settings {
   const payments = [
     setting("offer_cards", true),
     setting("offer_bank_accounts", true),
@@ -57,19 +62,41 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     setting("card_fee_percent", 3, { kind: "number" }),
     setting("card_fee_fixed", 0),
     setting("card_fee_wording", ""),
+    setting("offer_paypal", true),
+    setting("paypal_saving", true),
+    setting("paypal_fee", false),
+    setting("paypal_fee_percent", 3.5, { kind: "number" }),
+    setting("paypal_fee_fixed", 0),
+    setting("paypal_fee_wording", ""),
     setting("part_payments", false),
     setting("part_payment_least", 100),
     setting("hand_methods", "check,transfer,other"),
   ].map((s) => ({ ...s, ...change[s.name] }));
+  const on = paypal !== "none";
   return {
     sections: [
       { name: "general", settings: [setting("currency", "USD", { required: true })] },
       { name: "payments", settings: payments },
+      {
+        name: "paypal",
+        settings: [
+          setting("paypal_client_id", on ? "AXq7ExampleClientIDOfTheFjordWorksApp0Vd3P" : "", {
+            changed: on ? alex : null,
+          }),
+          setting("paypal_secret", "", { value: null, default: null, secret: true, set: on, recent: true }),
+          setting("paypal_live", on),
+          setting("paypal_webhook_id", on ? "WH-6RJ12345AB678901C-0K3" : ""),
+          setting("paypal_account_name", on ? "Fjord Works LLC" : ""),
+          setting("paypal_account_email", ""),
+          setting("paypal_vault", paypal === "connected"),
+        ],
+      },
     ],
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: on ? 14 : 0 },
     online: false,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
@@ -114,8 +141,16 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
   return wrapper;
 }
 
-// row is the row of a setting, found by its title.
-function row(w: VueWrapper, title: string) {
+// section is a section of the page, found by its title.
+function section(w: VueWrapper, title: string) {
+  const found = w.findAll("section.card").find((s) => s.get("h2").text() === title);
+  if (!found) {
+    throw new Error(`no section ${title}`);
+  }
+  return found;
+}
+// row is the row of a setting, found by its title, in the page or one of its sections: the first of that title.
+function row(w: VueWrapper | ReturnType<typeof section>, title: string) {
   const found = w.findAll(".bc-set").find((r) => r.get("h3").text() === title);
   if (!found) {
     throw new Error(`no row ${title}`);
@@ -123,20 +158,21 @@ function row(w: VueWrapper, title: string) {
   return found;
 }
 // source is a row's source line as it reads.
-const source = (w: VueWrapper, title: string): string =>
+const source = (w: VueWrapper | ReturnType<typeof section>, title: string): string =>
   row(w, title)
     .get(".src")
     .findAll(":scope > *")
     .map((part) => part.text())
     .join(" ");
-const help = (w: VueWrapper, title: string): string => row(w, title).get("p").text();
-const on = (w: VueWrapper, title: string): boolean =>
+const help = (w: VueWrapper | ReturnType<typeof section>, title: string): string => row(w, title).get("p").text();
+const on = (w: VueWrapper | ReturnType<typeof section>, title: string): boolean =>
   row(w, title).get<HTMLInputElement>("input[role=switch]").element.checked;
-const flip = async (w: VueWrapper, title: string, value: boolean): Promise<void> => {
+const flip = async (w: VueWrapper | ReturnType<typeof section>, title: string, value: boolean): Promise<void> => {
   await row(w, title).get("input[role=switch]").setValue(value);
 };
 const box = (w: VueWrapper, label: string) => w.get<HTMLInputElement>(`input[aria-label="${label}"]`);
 const wording = (w: VueWrapper) => w.get<HTMLTextAreaElement>("textarea");
+const paypalWording = (w: VueWrapper) => w.get<HTMLTextAreaElement>("textarea[aria-label='PayPal fee wording']");
 const methods = (w: VueWrapper) =>
   row(w, "Methods")
     .findAll<HTMLInputElement>("input[type=checkbox]")
@@ -152,10 +188,11 @@ describe("Settings › Payments", () => {
   it("shows how customers pay as drawn, saying where each value came from", async () => {
     const w = await open();
     expect(w.get(".bc-sub").text()).toBe(
-      "The payment provider, Stripe: its connection, what customers can pay with, and its processing fee.",
+      "The payment providers, Stripe and PayPal: their connections, what customers can pay with, and each one’s processing fee.",
     );
     expect(w.findAll("section.card h2").map((h) => h.text())).toEqual([
       "Stripe",
+      "PayPal",
       "Paying online",
       "Payments recorded by hand",
     ]);
@@ -164,7 +201,13 @@ describe("Settings › Payments", () => {
       "US bank accounts (ACH)",
       "Processing fee",
       "What the customer reads",
+      "PayPal",
+      "Saved PayPal accounts",
+      "Processing fee",
+      "What the customer reads",
       "Part payments",
+      "Fees on autopay",
+      "Saving a card or PayPal account",
       "Methods",
     ]);
     // The page is listed in the side nav, between Taxes and Autopay & retries.
@@ -213,6 +256,18 @@ describe("Settings › Payments", () => {
     expect(box(w, "Smallest part payment").element.value).toBe("1.00");
     expect(box(w, "Smallest part payment").attributes("disabled")).toBeDefined();
     expect(source(w, "Part payments")).toBe("Default: off");
+    // How BillCycle always works, for every provider.
+    expect(help(w, "Fees on autopay")).toBe(
+      "Autopay pays the fee of the method it charges, as a payment by hand does.",
+    );
+    expect(row(w, "Fees on autopay").find(".bi-check-circle-fill").exists()).toBe(true);
+    expect(row(w, "Fees on autopay").text()).toContain("Included");
+    expect(source(w, "Fees on autopay")).toBe("How BillCycle always works");
+    expect(help(w, "Saving a card or PayPal account")).toBe(
+      "One used for a one-time payment is not saved. One the customer saved can pay any invoice, one-time ones too.",
+    );
+    expect(row(w, "Saving a card or PayPal account").text()).toContain("Only when the customer saves it");
+    expect(source(w, "Saving a card or PayPal account")).toBe("How BillCycle always works");
 
     expect(help(w, "Methods")).toBe("Each shows in Record a payment.");
     expect(methods(w)).toEqual([
@@ -371,6 +426,132 @@ describe("Settings › Payments", () => {
     expect(bar(w)).toBe("Your role can look at these settings, not change them.");
     await save(w);
     expect(sent(fetchMock, SAVE)).toBeUndefined();
+  });
+});
+
+describe("PayPal's section", () => {
+  it("shows PayPal's rows as drawn, before PayPal is connected", async () => {
+    const w = await open();
+    const paypal = section(w, "PayPal");
+    expect(paypal.get(".bc-sec-head p").text()).toBe("PayPal accounts. PayPal moves the money.");
+    expect(paypal.find(".bc-steps").exists()).toBe(true);
+
+    expect(help(paypal, "PayPal")).toBe("Customers pay from their PayPal account, approving each payment at PayPal.");
+    expect(on(paypal, "PayPal")).toBe(true);
+    expect(row(paypal, "PayPal").get("label").text()).toBe("Offer PayPal");
+    expect(source(paypal, "PayPal")).toBe("Default: on");
+
+    expect(help(paypal, "Saved PayPal accounts")).toBe(
+      "Customers can save a PayPal account, in Payment methods or when they turn autopay on, agreeing at PayPal. Autopay charges it, and it can pay any invoice. PayPal keeps the account; BillCycle keeps only PayPal’s token for it.",
+    );
+    expect(on(paypal, "Saved PayPal accounts")).toBe(true);
+    expect(row(paypal, "Saved PayPal accounts").get("input").attributes("disabled")).toBeUndefined();
+    expect(row(paypal, "Saved PayPal accounts").get(".small.mt-2").text()).toBe(
+      "Your PayPal business account must allow saved accounts. Check connection says whether it does.",
+    );
+    expect(source(paypal, "Saved PayPal accounts")).toBe("Default: on");
+
+    expect(help(paypal, "Processing fee")).toBe(
+      "Added to every PayPal payment, to cover what PayPal charges. Shown before the customer pays, and on the receipt.",
+    );
+    expect(on(paypal, "Processing fee")).toBe(false);
+    expect(row(paypal, "Processing fee").get("label").text()).toBe("Fee on PayPal payments");
+    expect(box(w, "Fee on PayPal payments, percent").element.value).toBe("3.5");
+    expect(box(w, "Fee on PayPal payments, fixed amount").element.value).toBe("0.00");
+    expect(box(w, "Fee on PayPal payments, percent").attributes("disabled")).toBeDefined();
+    expect(source(paypal, "Processing fee")).toBe("Default: off");
+    expect(paypalWording(w).element.value).toBe(
+      "A 3.5% processing fee is added to PayPal payments. Pay from a bank account to avoid it.",
+    );
+    expect(paypalWording(w).attributes("disabled")).toBeDefined();
+    expect(source(paypal, "What the customer reads")).toBe("Default: BillCycle’s wording");
+  });
+
+  it("says how many payments came through PayPal this year, once it is connected", async () => {
+    const w = await open({ "GET /admin/settings": settings({}, "connected") });
+    const paypal = section(w, "PayPal");
+    expect(paypal.get(".bc-sec-head p").text()).toBe(
+      "PayPal accounts. PayPal moves the money; 14 payments came this way this year.",
+    );
+    expect(paypal.findAll(".bc-set h3").map((h) => h.text())).toEqual([
+      "Account",
+      "Client ID",
+      "SecretAsks you to sign in again",
+      "Payment events",
+      "PayPal",
+      "Saved PayPal accounts",
+      "Processing fee",
+      "What the customer reads",
+    ]);
+    expect(on(paypal, "Saved PayPal accounts")).toBe(true);
+  });
+
+  it("can't let customers save a PayPal account while PayPal doesn't let the business", async () => {
+    const w = await open({ "GET /admin/settings": settings({}, "refused") });
+    const saving = row(section(w, "PayPal"), "Saved PayPal accounts");
+    expect(saving.get<HTMLInputElement>("input").element.checked).toBe(false);
+    expect(saving.get("input").attributes("disabled")).toBeDefined();
+    expect(saving.get(".small.mt-2").classes()).toContain("text-warning-emphasis");
+    expect(saving.get(".small.mt-2").text()).toBe(
+      "PayPal doesn’t let your business account save accounts yet, so none can be saved. Check connection says once it does.",
+    );
+    // The setting stays as it was, for when PayPal does.
+    expect(source(section(w, "PayPal"), "Saved PayPal accounts")).toBe("Default: on");
+    expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+  });
+
+  it("turns PayPal's fee on as one change, with its words following it", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ paypal_fee: true, paypal_fee_percent: 3.49, paypal_fee_fixed: 49 }),
+    });
+    const paypal = section(w, "PayPal");
+    await flip(paypal, "Processing fee", true);
+    await box(w, "Fee on PayPal payments, percent").setValue("3.49");
+    await box(w, "Fee on PayPal payments, fixed amount").setValue("0.49");
+    expect(paypalWording(w).element.value).toBe(
+      "A 3.49% + $0.49 processing fee is added to PayPal payments. Pay from a bank account to avoid it.",
+    );
+    expect(paypalWording(w).attributes("disabled")).toBeUndefined();
+    expect(source(paypal, "Processing fee")).toBe("Not saved yet · was off");
+    expect(bar(w)).toBe("1 unsaved change · customers see the new fee on their next payment");
+    // The card's fee is a change of its own.
+    await flip(w, "Processing fee", true);
+    expect(bar(w)).toBe("2 unsaved changes · customers see the new fee on their next payment");
+    await flip(w, "Processing fee", false);
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ paypal_fee: true, paypal_fee_percent: 3.49, paypal_fee_fixed: 49 });
+    expect(source(section(w, "PayPal"), "Processing fee")).toBe("Changed by Sam Ortiz, Dec 10 · default off Reset");
+    expect(box(w, "Fee on PayPal payments, fixed amount").element.value).toBe("0.49");
+
+    // Reset puts its three defaults back, as one change.
+    await row(section(w, "PayPal"), "Processing fee").get(".src button").trigger("click");
+    expect(box(w, "Fee on PayPal payments, percent").element.value).toBe("3.5");
+    expect(bar(w)).toBe("1 unsaved change · customers see the new fee on their next payment");
+  });
+
+  it("turns PayPal off and saving accounts off, and keeps the business's own words", async () => {
+    const own = "PayPal costs 3.5% more.";
+    const w = await open({
+      "GET /admin/settings": settings({ paypal_fee: { value: true, changed: alex } }),
+      // The fee stays on, as it was.
+      [SAVE]: () => saved({ offer_paypal: false, paypal_saving: false, paypal_fee_wording: own, paypal_fee: true }),
+    });
+    const paypal = section(w, "PayPal");
+    await flip(paypal, "PayPal", false);
+    await flip(paypal, "Saved PayPal accounts", false);
+    await paypalWording(w).setValue(own);
+    expect(source(paypal, "PayPal")).toBe("Not saved yet · was on");
+    expect(source(paypal, "What the customer reads")).toBe("Not saved yet · was BillCycle’s wording");
+    expect(bar(w)).toBe("3 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ offer_paypal: false, paypal_saving: false, paypal_fee_wording: own });
+    expect(source(section(w, "PayPal"), "PayPal")).toBe("Changed by Sam Ortiz, Dec 10 · default on Reset");
+
+    // With no bank account to pay from, BillCycle's words do not offer one.
+    await paypalWording(w).setValue("");
+    await flip(w, "US bank accounts (ACH)", false);
+    expect(paypalWording(w).element.value).toBe("A 3.5% processing fee is added to PayPal payments.");
   });
 });
 

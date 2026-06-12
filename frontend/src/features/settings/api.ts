@@ -50,6 +50,7 @@ export interface Settings {
   debug_ends_at: string | null;
   in_use: InUse;
   stripe: StripeInfo;
+  paypal: PayPalInfo;
   // Whether payments are taken online now: without a provider, autopay charges nobody.
   online: boolean;
   // The saved cards that stop working in the next two months, the soonest first, which Autopay & retries lists.
@@ -119,6 +120,27 @@ export interface StripeCheck {
   problems: string[];
 }
 
+// PayPalInfo is what Settings › Payments shows for adding to the app in PayPal (paypalResponse): where PayPal sends its
+// payment events, the events the app's webhook must send there, and when the last came, as Stripe's; and how many
+// payments came through PayPal this year, which the page says once PayPal is connected, null when it could not be read
+// after a save.
+export interface PayPalInfo {
+  webhook_url: string;
+  events: string[];
+  last_event_at: string | null;
+  payments: number | null;
+}
+
+// PayPalCheck is what PayPal answered when an app's keys were tried (paypalCheckResponse): the business's account, its
+// name and address "" where PayPal doesn't say them, whether the keys are live, and whether PayPal lets the business save
+// its customers' accounts; the ID PayPal gave the app's webhook at this server, "" for none; and what stands in the way of
+// its payment events, in words.
+export interface PayPalCheck {
+  account: { name: string; email: string; live: boolean; vault: boolean };
+  webhook_id: string;
+  problems: string[];
+}
+
 // InUse is how many customers on the lists are billed in each currency and written to in each language, by its code,
 // and are on each payment terms, by the days given to pay as text ("30"): General and Invoices & quotes say so under
 // each, so that whoever changes them knows who they reach. A code or terms no customer has is not there.
@@ -145,7 +167,7 @@ export interface Saved {
 
 // The sections a page saves, by the names the API gives them.
 export type SectionName =
-  "general" | "invoicing" | "taxes" | "payments" | "stripe" | "autopay" | "late_fees" | "mail" | "server";
+  "general" | "invoicing" | "taxes" | "payments" | "stripe" | "paypal" | "autopay" | "late_fees" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
@@ -281,6 +303,12 @@ export function saveSection(section: SectionName, values: Changes): Promise<Save
 // a save would send them. A key Stripe refuses is refused under the setting it names.
 export function checkStripe(settings: Changes): Promise<StripeCheck> {
   return call<StripeCheck>("POST", "/admin/settings/stripe/checks", settings);
+}
+
+// checkPayPal tries PayPal's keys without saving them: those given, over those saved, as checkStripe does Stripe's. Keys
+// PayPal refuses are refused under the secret.
+export function checkPayPal(settings: Changes): Promise<PayPalCheck> {
+  return call<PayPalCheck>("POST", "/admin/settings/paypal/checks", settings);
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

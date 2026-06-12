@@ -11,12 +11,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package connect connects Stripe from Settings › Payments: it tries keys
-// with Stripe before they are saved, and puts Stripe in force with the keys
-// that are saved, or takes it away when they are removed.
+// Package connect connects the payment providers from Settings › Payments:
+// it tries Stripe's keys and PayPal's with them before they are saved, and
+// puts Stripe in force with the keys that are saved, or takes it away when
+// they are removed.
 //
 // The keys are settings rather than environment, so that whoever runs the
-// business connects Stripe from admin, with the keys checked as they are
+// business connects a provider from admin, with the keys checked as they are
 // typed, and every server picks a change up as it does any setting's.
 package connect
 
@@ -26,6 +27,7 @@ import (
 	"log/slog"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/services/settings"
@@ -39,13 +41,14 @@ const Stripe = "stripe"
 // public address.
 const webhookPath = "/api/v1/webhooks/stripe"
 
-// Options are for tests: Stripe holds the address and the client requests
-// go through, which a test points at a server of its own.
+// Options are for tests: each provider's hold the addresses and the client
+// its requests go through, which a test points at a server of its own.
 type Options struct {
 	Stripe stripe.Options
+	PayPal paypal.Options
 }
 
-// Service tries Stripe's keys and puts them in force.
+// Service tries the providers' keys and puts Stripe's in force.
 type Service struct {
 	online    *provider.Switch
 	publicURL string

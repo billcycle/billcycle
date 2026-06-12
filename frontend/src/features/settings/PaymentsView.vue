@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch, type WritableComputedRef } from "vue";
+import { computed, onMounted, reactive, ref, useId, watch, type WritableComputedRef } from "vue";
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import type { Setting, Value } from "@/features/settings/api";
+import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -19,10 +20,16 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // Stripe's section holds its connection (StripeConnection, which Admins alone change, and saves apart from the rest),
 // what customers may pay with through it, cards and US bank accounts, and the card fee with the words the customer
-// reads beside it; Paying online holds part payments, for every provider; and Payments recorded by
-// hand the ways Record a payment offers. The fee is one row of three settings, as the drawing has it (whether there is
-// one, its percent and its fixed part), and part payments one row of two (whether, and the least): each row is changed
-// when any of its settings is, and the bar counts it once.
+// reads beside it. PayPal's holds its connection (PayPalConnection, the same), whether PayPal is offered, whether
+// customers may save a PayPal account, and PayPal's own fee with its words. Paying online holds part payments, for
+// every provider, and two rows of how BillCycle always works; and Payments recorded by hand the ways Record a payment
+// offers. A fee is one row of three settings, as the drawing has it (whether there is one, its percent and its fixed
+// part), and part payments one row of two (whether, and the least): each row is changed when any of its settings is,
+// and the bar counts it once.
+//
+// Saving PayPal accounts needs PayPal to allow it for the business, which PayPal says when the keys are saved: while
+// it does not, the switch is off and cannot be turned on, and the line under it says why in amber. The setting itself
+// is kept as it was, for when PayPal does.
 //
 // The customer's words are BillCycle's own until somebody writes others, and BillCycle's follow the fee: the box shows
 // them, so that what the customer reads is always in front of whoever changes the fee. Written back exactly as BillCycle
@@ -33,20 +40,41 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // server to say what is wrong with it beside its row. The fixed part and the least part payment are amounts in the
 // business's currency, kept in its smallest unit.
 //
-// The drawing's rows of what waits are left out until what they name is built: PayPal, Fees on autopay, Saving a card,
-// and Tax the fee.
+// The drawing's Tax the fee is left out until a fee has rules to be taxed by, and its Venmo, which BillCycle doesn't
+// offer.
 const FEE = ["card_fee", "card_fee_percent", "card_fee_fixed"];
+const PAYPAL_FEE = ["paypal_fee", "paypal_fee_percent", "paypal_fee_fixed"];
 const PART = ["part_payments", "part_payment_least"];
 const METHODS = ["check", "transfer", "cash", "other"];
 // The settings with a row here; a refusal that names another is said above the bar.
-const ROWS = ["offer_cards", "offer_bank_accounts", ...FEE, "card_fee_wording", ...PART, "hand_methods"];
+const ROWS = [
+  "offer_cards",
+  "offer_bank_accounts",
+  ...FEE,
+  "card_fee_wording",
+  "offer_paypal",
+  "paypal_saving",
+  ...PAYPAL_FEE,
+  "paypal_fee_wording",
+  ...PART,
+  "hand_methods",
+];
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("payments");
 const { values, settings, refused } = form;
-const ids = { cards: useId(), banks: useId(), fee: useId(), part: useId(), methods: useId() };
+const ids = {
+  cards: useId(),
+  banks: useId(),
+  fee: useId(),
+  paypal: useId(),
+  saving: useId(),
+  paypalFee: useId(),
+  part: useId(),
+  methods: useId(),
+};
 onMounted(() => void form.load());
 
 const canChange = computed(() => session.can("settings.payments"));
@@ -63,7 +91,25 @@ function switchOf(name: string): WritableComputedRef<boolean> {
 const cards = switchOf("offer_cards");
 const banks = switchOf("offer_bank_accounts");
 const fee = switchOf("card_fee");
+const offerPayPal = switchOf("offer_paypal");
+const paypalFee = switchOf("paypal_fee");
 const part = switchOf("part_payments");
+
+// PayPal's connection, as PayPalConnection says it: whether its keys are saved, and whether PayPal lets the business
+// save accounts. Until PayPal has said, saving is not refused.
+const paypal = reactive({ connected: false, vault: false });
+const savingRefused = computed(() => paypal.connected && !paypal.vault);
+const saving = computed({
+  get: () => values.paypal_saving === true && !savingRefused.value,
+  set: (on: boolean) => (values.paypal_saving = on),
+});
+// The count of PayPal's payments this year is said once it is connected, as the drawing has it.
+const paypalSub = computed(() => {
+  const n = form.paypal.value?.payments;
+  return paypal.connected && n !== null && n !== undefined
+    ? t("paymentSettings.paypalSubCount", n)
+    : t("paymentSettings.paypalSub");
+});
 
 // A percent as it is typed and read: with the reader's decimal mark, two places at most.
 const decimalMark = computed(
@@ -108,6 +154,8 @@ function boxOf(
 }
 const percent = boxOf("card_fee_percent", percentTyped, percentRead);
 const fixed = boxOf("card_fee_fixed", amountTyped, amountRead);
+const paypalPercent = boxOf("paypal_fee_percent", percentTyped, percentRead);
+const paypalFixed = boxOf("paypal_fee_fixed", amountTyped, amountRead);
 const least = boxOf("part_payment_least", amountTyped, amountRead);
 
 // The fee in words, as the source lines and BillCycle's wording say it: "3%", "2.9% + $0.30", "$0.50".
@@ -129,18 +177,35 @@ const methodsSaid = (v: Value | null | undefined): string =>
     .map((m) => t(`paymentSettings.methodSaid.${m}`))
     .join(", ");
 
-// BillCycle's own words for the fee, which follow it, and offer the bank account where there is one to offer.
-function wordingFor(p: Value | null | undefined, f: Value | null | undefined, bank: Value | null | undefined): string {
-  const said = t("paymentSettings.wordingFee", { fee: feeWords(p, f) });
+// BillCycle's own words for a fee, the card's or PayPal's (key), which follow it, and offer the bank account where there
+// is one to offer.
+function wordingFor(
+  key: string,
+  p: Value | null | undefined,
+  f: Value | null | undefined,
+  bank: Value | null | undefined,
+): string {
+  const said = t(key, { fee: feeWords(p, f) });
   return bank === true ? `${said} ${t("paymentSettings.wordingBank")}` : said;
 }
-const ownWording = computed(() =>
-  wordingFor(values.card_fee_percent, values.card_fee_fixed, values.offer_bank_accounts),
+// wordingOf is the box of a fee's words: BillCycle's own until others are written.
+function wordingOf(name: string, own: () => string): WritableComputedRef<string> {
+  return computed({
+    get: () => String(values[name] ?? "") || own(),
+    set: (s: string) => (values[name] = s.trim() === own() ? "" : s),
+  });
+}
+const wording = wordingOf("card_fee_wording", () =>
+  wordingFor("paymentSettings.wordingFee", values.card_fee_percent, values.card_fee_fixed, values.offer_bank_accounts),
 );
-const wording = computed({
-  get: () => String(values.card_fee_wording ?? "") || ownWording.value,
-  set: (s: string) => (values.card_fee_wording = s.trim() === ownWording.value ? "" : s),
-});
+const paypalWording = wordingOf("paypal_fee_wording", () =>
+  wordingFor(
+    "paymentSettings.paypalWordingFee",
+    values.paypal_fee_percent,
+    values.paypal_fee_fixed,
+    values.offer_bank_accounts,
+  ),
+);
 const wordingSaid = (v: Value | null | undefined): string => String(v ?? "") || t("paymentSettings.ownWording");
 
 // rowOf is what a row shows of its settings: where their values came from, whether one is changed and not saved, and
@@ -168,6 +233,14 @@ const feeRow = computed(() =>
   rowOf(FEE, (v) => (v("card_fee") === true ? feeWords(v("card_fee_percent"), v("card_fee_fixed")) : onOff(false))),
 );
 const wordingRow = computed(() => rowOf(["card_fee_wording"], (v) => wordingSaid(v("card_fee_wording"))));
+const offerPayPalRow = computed(() => rowOf(["offer_paypal"], (v) => onOff(v("offer_paypal"))));
+const savingRow = computed(() => rowOf(["paypal_saving"], (v) => onOff(v("paypal_saving"))));
+const paypalFeeRow = computed(() =>
+  rowOf(PAYPAL_FEE, (v) =>
+    v("paypal_fee") === true ? feeWords(v("paypal_fee_percent"), v("paypal_fee_fixed")) : onOff(false),
+  ),
+);
+const paypalWordingRow = computed(() => rowOf(["paypal_fee_wording"], (v) => wordingSaid(v("paypal_fee_wording"))));
 const partRow = computed(() =>
   rowOf(PART, (v) =>
     v("part_payments") === true
@@ -192,12 +265,12 @@ function offer(method: string, on: boolean): void {
   values.hand_methods = METHODS.filter((m) => now.has(m)).join(",");
 }
 
-// What the bar counts is rows, as the person changed them: the fee's three settings are one change, as are part
+// What the bar counts is rows, as the person changed them: a fee's three settings are one change, as are part
 // payments' two.
-const changes = computed(
-  () => new Set(form.dirty.value.map((n) => (FEE.includes(n) ? "fee" : PART.includes(n) ? "part" : n))).size,
-);
-const why = computed(() => (FEE.some((n) => form.isDirty(n)) ? t("paymentSettings.whyFee") : ""));
+const rowNamed = (n: string): string =>
+  FEE.includes(n) ? "fee" : PAYPAL_FEE.includes(n) ? "paypal_fee" : PART.includes(n) ? "part" : n;
+const changes = computed(() => new Set(form.dirty.value.map(rowNamed)).size);
+const why = computed(() => ([...FEE, ...PAYPAL_FEE].some((n) => form.isDirty(n)) ? t("paymentSettings.whyFee") : ""));
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
 
 async function submit(): Promise<void> {
@@ -334,6 +407,127 @@ async function submit(): Promise<void> {
           </StripeConnection>
         </SettingsSection>
 
+        <SettingsSection :title="t('paymentSettings.paypal')" :sub="paypalSub">
+          <PayPalConnection @state="(s) => Object.assign(paypal, s)">
+            <SettingRow
+              v-slot="c"
+              v-bind="offerPayPalRow"
+              :title="t('paymentSettings.paypal')"
+              :help="t('paymentSettings.offerPayPalHelp')"
+              @reset="form.reset('offer_paypal')"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.paypal"
+                  v-model="offerPayPal"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="c.describedby"
+                />
+                <label class="form-check-label" :for="ids.paypal">{{ t("paymentSettings.offerPayPal") }}</label>
+              </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="savingRow"
+              :title="t('paymentSettings.saving')"
+              :help="t('paymentSettings.savingHelp')"
+              @reset="form.reset('paypal_saving')"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.saving"
+                  v-model="saving"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="`${c.describedby} ${ids.saving}-needs`"
+                  :disabled="savingRefused"
+                />
+                <label class="form-check-label" :for="ids.saving">{{ t("paymentSettings.savingSwitch") }}</label>
+              </div>
+              <div
+                :id="`${ids.saving}-needs`"
+                class="small mt-2"
+                :class="savingRefused ? 'text-warning-emphasis' : 'text-body-secondary'"
+              >
+                <i v-if="savingRefused" class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i
+                >{{ savingRefused ? t("paymentSettings.savingRefused") : t("paymentSettings.savingNeeds") }}
+              </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="paypalFeeRow"
+              :title="t('paymentSettings.fee')"
+              :help="t('paymentSettings.paypalFeeHelp')"
+              @reset="resetAll(PAYPAL_FEE)"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.paypalFee"
+                  v-model="paypalFee"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="c.describedby"
+                />
+                <label class="form-check-label" :for="ids.paypalFee">{{ t("paymentSettings.paypalFeeSwitch") }}</label>
+              </div>
+              <div class="row g-2 mt-1 bc-fee">
+                <div class="col-6">
+                  <div class="input-group">
+                    <input
+                      v-model="paypalPercent"
+                      class="form-control text-end"
+                      :class="{ 'is-invalid': c.invalid }"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      :aria-label="t('paymentSettings.paypalFeePercent')"
+                      :aria-describedby="c.describedby"
+                      :disabled="!paypalFee"
+                    />
+                    <span class="input-group-text">%</span>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="input-group">
+                    <span class="input-group-text">+ {{ symbol }}</span>
+                    <input
+                      v-model="paypalFixed"
+                      class="form-control text-end"
+                      :class="{ 'is-invalid': c.invalid }"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      :aria-label="t('paymentSettings.paypalFeeFixed')"
+                      :aria-describedby="c.describedby"
+                      :disabled="!paypalFee"
+                    />
+                  </div>
+                </div>
+              </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="paypalWordingRow"
+              :title="t('paymentSettings.wording')"
+              :help="t('paymentSettings.wordingHelp')"
+              resettable
+              @reset="form.reset('paypal_fee_wording')"
+            >
+              <textarea
+                v-model="paypalWording"
+                class="form-control"
+                :class="{ 'is-invalid': c.invalid }"
+                rows="2"
+                :aria-label="t('paymentSettings.paypalWordingLabel')"
+                :aria-describedby="c.describedby"
+                :disabled="!paypalFee"
+              ></textarea>
+            </SettingRow>
+          </PayPalConnection>
+        </SettingsSection>
+
         <SettingsSection :title="t('paymentSettings.online')" :sub="t('paymentSettings.onlineSub')">
           <SettingRow
             v-slot="c"
@@ -368,6 +562,23 @@ async function submit(): Promise<void> {
                 />
               </div>
             </div>
+          </SettingRow>
+          <SettingRow :title="t('paymentSettings.autopayFees')" :help="t('paymentSettings.autopayFeesHelp')">
+            <span class="d-inline-flex align-items-center gap-2">
+              <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i>{{ t("paymentSettings.included") }}
+            </span>
+            <template #source>
+              <span>{{ t("paymentSettings.always") }}</span>
+            </template>
+          </SettingRow>
+          <SettingRow :title="t('paymentSettings.savingMethods')" :help="t('paymentSettings.savingMethodsHelp')">
+            <span class="d-inline-flex align-items-center gap-2">
+              <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i
+              >{{ t("paymentSettings.whenSaved") }}
+            </span>
+            <template #source>
+              <span>{{ t("paymentSettings.always") }}</span>
+            </template>
           </SettingRow>
         </SettingsSection>
 

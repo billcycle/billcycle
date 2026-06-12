@@ -49,9 +49,14 @@ func TestTheSettings(t *testing.T) {
 		"taxes.tax_ask_certificate boolean", "taxes.tax_late_fees boolean",
 		"payments.offer_cards boolean", "payments.offer_bank_accounts boolean", "payments.card_fee boolean",
 		"payments.card_fee_percent number", "payments.card_fee_fixed integer", "payments.card_fee_wording text",
+		"payments.offer_paypal boolean", "payments.paypal_saving boolean", "payments.paypal_fee boolean",
+		"payments.paypal_fee_percent number", "payments.paypal_fee_fixed integer", "payments.paypal_fee_wording text",
 		"payments.part_payments boolean", "payments.part_payment_least integer", "payments.hand_methods text",
 		"stripe.stripe_publishable_key text", "stripe.stripe_secret_key text", "stripe.stripe_webhook_secret text",
 		"stripe.stripe_account text", "stripe.stripe_account_name text",
+		"paypal.paypal_client_id text", "paypal.paypal_secret text", "paypal.paypal_live boolean",
+		"paypal.paypal_webhook_id text", "paypal.paypal_account_name text", "paypal.paypal_account_email text",
+		"paypal.paypal_vault boolean",
 		"autopay.support_code boolean", "autopay.agreement text", "autopay.bank_accounts boolean",
 		"autopay.charge_on text", "autopay.email_before boolean", "autopay.email_before_days integer",
 		"autopay.retry_days text", "autopay.email_failed boolean", "autopay.after_last text",
@@ -153,11 +158,14 @@ func TestSecretAndRecentSettings(t *testing.T) {
 			recent = append(recent, f.whole)
 		}
 	}
-	if want := []string{"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "mail.smtp_password"}; !reflect.DeepEqual(secret, want) {
+	if want := []string{
+		"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "paypal.paypal_secret", "mail.smtp_password",
+	}; !reflect.DeepEqual(secret, want) {
 		t.Fatalf("secret = %q, want %q", secret, want)
 	}
 	if want := []string{
 		"stripe.stripe_publishable_key", "stripe.stripe_secret_key", "stripe.stripe_webhook_secret",
+		"paypal.paypal_client_id", "paypal.paypal_secret",
 		"mail.smtp_host", "mail.smtp_password",
 	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)

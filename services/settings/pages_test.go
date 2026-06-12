@@ -31,6 +31,7 @@ var pages = map[string]string{
 	SectionTaxes:     "taxes/TaxesView.vue",
 	SectionPayments:  "settings/PaymentsView.vue",
 	SectionStripe:    "settings/components/StripeConnection.vue",
+	SectionPayPal:    "settings/components/PayPalConnection.vue",
 	SectionAutopay:   "settings/AutopayView.vue",
 	SectionLateFees:  "settings/LateFeesView.vue",
 	SectionMail:      "settings/MailView.vue",

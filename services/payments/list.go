@@ -415,6 +415,20 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 	return out, nil
 }
 
+// ThroughThisYear is how many payments came through the payment provider
+// named this year, counted as Figures counts ThisYear: what Settings ›
+// Payments says under the provider's name once it is connected.
+func (s *Service) ThroughThisYear(ctx context.Context, provider string) (int64, error) {
+	year, _ := s.since(WhenThisYear)
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Where("provider = ? AND status <> ? AND received_on >= ? AND received_on <= ?",
+			provider, models.PaymentFailed, year[0], year[1]).Count(&n).Error; err != nil {
+		return 0, fmt.Errorf("count this year's payments through %s: %w", provider, err)
+	}
+	return n, nil
+}
+
 // Received is a payment's money as figures add it up by the day: the day it
 // came in, which for a bank payment is the day it cleared, and what went to
 // invoices, in its currency.
