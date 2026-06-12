@@ -165,7 +165,10 @@ const unplaced = computed(() =>
 <template>
   <fieldset v-if="form.ready.value" :disabled="!canChange">
     <div v-if="form.loadError.value" class="bc-set-pad pt-3">
-      <div class="alert alert-danger mb-0" role="alert">{{ form.loadError.value }}</div>
+      <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">{{ form.loadError.value }}</div>
+      </div>
     </div>
 
     <!-- Not connected: the steps. -->
@@ -208,7 +211,10 @@ const unplaced = computed(() =>
           <div :id="ids.secretHelp" class="form-text">{{ t("stripeSettings.secretHelp") }}</div>
         </div>
       </div>
-      <div v-if="checkError" class="alert alert-danger mt-3 mb-0" role="alert">{{ checkError }}</div>
+      <div v-if="checkError" class="alert alert-danger d-flex gap-2 align-items-start mt-3 mb-0" role="alert">
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">{{ checkError }}</div>
+      </div>
       <div class="d-flex flex-wrap gap-2 mt-3">
         <button
           type="button"
@@ -225,13 +231,23 @@ const unplaced = computed(() =>
       </div>
 
       <template v-if="checked">
-        <div class="alert alert-success mt-3 mb-0" role="status">
-          <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
+        <div class="alert alert-success d-flex gap-2 align-items-start mt-3 mb-0" role="status">
+          <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">
+            <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
+          </div>
         </div>
-        <div v-if="checked.problems.length" class="alert alert-warning mt-2 mb-0" role="note">
-          <ul class="mb-0 ps-3">
-            <li v-for="p in checked.problems" :key="p">{{ p }}</li>
-          </ul>
+        <div
+          v-if="checked.problems.length"
+          class="alert alert-warning d-flex gap-2 align-items-start mt-2 mb-0"
+          role="note"
+        >
+          <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">
+            <ul class="mb-0 ps-3">
+              <li v-for="p in checked.problems" :key="p">{{ p }}</li>
+            </ul>
+          </div>
         </div>
         <div class="mt-3">
           <div class="fw-semibold mb-1">{{ t("stripeSettings.events") }}</div>
@@ -273,7 +289,10 @@ const unplaced = computed(() =>
           </div>
           <div class="form-text">{{ t("stripeSettings.signingHelp") }}</div>
         </div>
-        <div v-if="unplaced" class="alert alert-danger mt-3 mb-0" role="alert">{{ unplaced }}</div>
+        <div v-if="unplaced" class="alert alert-danger d-flex gap-2 align-items-start mt-3 mb-0" role="alert">
+          <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">{{ unplaced }}</div>
+        </div>
         <button
           type="button"
           class="btn btn-primary mt-3 d-inline-flex align-items-center gap-2"
@@ -289,18 +308,31 @@ const unplaced = computed(() =>
     <!-- Connected: the account, the keys and the payment events. -->
     <template v-else>
       <div v-if="checked" class="bc-set-pad pt-3">
-        <div class="alert alert-success mb-0" role="status">
-          <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
-          {{ checked.problems.length ? "" : t("stripeSettings.allEvents", { count: info?.events.length ?? 0 }) }}
+        <div class="alert alert-success d-flex gap-2 align-items-start mb-0" role="status">
+          <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">
+            <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
+            {{ checked.problems.length ? "" : t("stripeSettings.allEvents", { count: info?.events.length ?? 0 }) }}
+          </div>
         </div>
-        <div v-if="checked.problems.length" class="alert alert-warning mt-2 mb-0" role="note">
-          <ul class="mb-0 ps-3">
-            <li v-for="p in checked.problems" :key="p">{{ p }}</li>
-          </ul>
+        <div
+          v-if="checked.problems.length"
+          class="alert alert-warning d-flex gap-2 align-items-start mt-2 mb-0"
+          role="note"
+        >
+          <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">
+            <ul class="mb-0 ps-3">
+              <li v-for="p in checked.problems" :key="p">{{ p }}</li>
+            </ul>
+          </div>
         </div>
       </div>
       <div v-else-if="checkError && !replacing" class="bc-set-pad pt-3">
-        <div class="alert alert-danger mb-0" role="alert">{{ checkError }}</div>
+        <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
+          <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">{{ checkError }}</div>
+        </div>
       </div>
       <SettingRow :title="t('stripeSettings.account')" :help="t('stripeSettings.accountHelp')">
         <div class="d-flex align-items-center gap-2">
@@ -384,7 +416,10 @@ const unplaced = computed(() =>
           </button>
         </div>
         <template v-else>
-          <div class="alert alert-warning py-2 small mb-2" role="note">{{ t("stripeSettings.noSigning") }}</div>
+          <div class="alert alert-warning d-flex gap-2 align-items-start py-2 small mb-2" role="note">
+            <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">{{ t("stripeSettings.noSigning") }}</div>
+          </div>
           <div class="input-group has-validation">
             <input
               :id="ids.field"
@@ -453,7 +488,10 @@ const unplaced = computed(() =>
     <p>
       {{ replacing === "signing" ? t("stripeSettings.replaceSigningText") : t("stripeSettings.replaceSecretText") }}
     </p>
-    <div class="alert alert-info" role="note">{{ t("stripeSettings.recentNote") }}</div>
+    <div class="alert alert-info d-flex gap-2 align-items-start" role="note">
+      <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ t("stripeSettings.recentNote") }}</div>
+    </div>
     <label :for="`${ids.field}-new`" class="form-label">
       {{ replacing === "signing" ? t("stripeSettings.newSigning") : t("stripeSettings.newSecret") }}
     </label>
@@ -470,8 +508,15 @@ const unplaced = computed(() =>
       {{ replaceRefused || checkError }}
     </div>
     <div v-if="replacing === 'secret'" class="form-text">{{ t("stripeSettings.newSecretHelp") }}</div>
-    <div v-if="replacing === 'secret' && replaceChecked && checked" class="alert alert-success mt-3 mb-0" role="status">
-      <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
+    <div
+      v-if="replacing === 'secret' && replaceChecked && checked"
+      class="alert alert-success d-flex gap-2 align-items-start mt-3 mb-0"
+      role="status"
+    >
+      <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("stripeSettings.answered") }}</b> {{ answered }}
+      </div>
     </div>
     <template #footer>
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
