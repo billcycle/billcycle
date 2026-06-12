@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -323,4 +325,55 @@ func TestEachProvidersSavedMethods(t *testing.T) {
 	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound {
 		t.Errorf("removing a method of a provider the server no longer has: %v, want not found", err)
 	}
+}
+
+// The catch-up asks each provider for the events it made, from where its own
+// last run ended, and keeps each one's under its name, its runs under a job
+// of its own. One provider out of reach does not keep the other from its
+// turn, and its trouble is its own.
+func TestCatchingUpOnEachProvider(t *testing.T) {
+	w := newWorld(t)
+	s := sideBySide(t, w)
+	w.clock = now.Add(10 * time.Minute)
+	asked := map[string]time.Time{}
+	for _, o := range []*online{&s.cards, &s.paypal} {
+		stand, name := o.Provider, o.name
+		o.events = func(since, until time.Time) ([][]byte, error) {
+			asked[name] = since
+			return stand.Events(t.Context(), since, until)
+		}
+	}
+	l := newLooks()
+	l.kept = map[string]models.JobRun{jobs.CatchUpPayPal: {LastRunAt: now.Add(-time.Hour)}}
+	svc := payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
+		Cards: s.cards, PayPal: s.paypal, Now: func() time.Time { return w.clock }, Runs: l,
+	}, testsupport.Logger())
+	if n, err := svc.CatchUp(t.Context()); err != nil || n != 2 {
+		t.Fatalf("CatchUp = %d, %v; want one of each provider's", n, err)
+	}
+	if want := map[string]time.Time{
+		devpay.Name: w.clock.Add(-2 * time.Hour), paypalName: now.Add(-75 * time.Minute),
+	}; !reflect.DeepEqual(asked, want) {
+		t.Errorf("asked from %v, want %v", asked, want)
+	}
+	for _, e := range w.events(t) {
+		of := map[string]string{devpay.Name: s.byCard.ProviderPayment, paypalName: s.byPayPal.ProviderPayment}
+		if !e.CaughtUp || e.ProviderPayment != of[e.Provider] {
+			t.Errorf("caught up %s's event about %s, want one about %s", e.Provider, e.ProviderPayment, of[e.Provider])
+		}
+	}
+
+	s.cards.events = nil
+	s.paypal.events = func(time.Time, time.Time) ([][]byte, error) { return nil, provider.ErrUnavailable }
+	l = newLooks()
+	svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
+		Cards: s.cards, PayPal: s.paypal, Now: func() time.Time { return w.clock }, Runs: l,
+	}, testsupport.Logger())
+	if n, err := svc.CatchUp(t.Context()); n != 0 || !errors.Is(err, provider.ErrUnavailable) {
+		t.Errorf("CatchUp with PayPal's out of reach = %d, %v", n, err)
+	}
+	run(t, svc.RunCatchUp)
+	l.next(t, "catch_up: counted 0")
+	l.next(t, "catch_up_paypal: failed: could not ask the payment provider for its events: "+
+		provider.ErrUnavailable.Error())
 }
