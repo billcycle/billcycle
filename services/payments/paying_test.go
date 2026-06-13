@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,8 +131,10 @@ func TestPayingOnline(t *testing.T) {
 				Method: models.MethodCard, Amount: amount, Fee: fee, Currency: "USD", ReceivedOn: "2026-12-08",
 				Provider: devpay.Name, ProviderPayment: p.ProviderPayment, CardBrand: "visa", Last4: "4242",
 				FeeRate: 3000, FeeFixed: 30, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+				ProviderCharge: p.ProviderCharge,
 			}
-			if !reflect.DeepEqual(p, want) || !strings.HasPrefix(p.ProviderPayment, "pi_dev_") || !p.CreatedAt.Equal(now) {
+			if !reflect.DeepEqual(p, want) || !strings.HasPrefix(p.ProviderPayment, "pi_dev_") ||
+				!strings.HasPrefix(p.ProviderCharge, "ch_dev_") || !p.CreatedAt.Equal(now) {
 				t.Errorf("payment\n%+v, want\n%+v", p, want)
 			}
 			// The provider was asked for the payment and its fee, and took it.
@@ -820,5 +823,56 @@ func TestThePageAfterPaying(t *testing.T) {
 				t.Errorf("got %v, want not found", err)
 			}
 		})
+	}
+}
+
+// Whose account paid, where the provider names one, is kept on the try as
+// soon as the provider says, and on the payment it becomes, with what moved
+// the money; and on the event that told of it, which lists it. A card's
+// payment keeps its charge, and names no account.
+func TestWhoseAccountPaid(t *testing.T) {
+	const payer, charge = "office@harborpine.example", "CAP-7KX40912TB3385519"
+	w := newWorld(t)
+	harbor, _, _ := harborOwes(t, w)
+	prov := stand()
+	sent := catching(prov)
+	by := audit.Contact(harbor)
+	_, err := paying(t, w, prov).PayOnline(t.Context(), by, harbor, both(cardApproves, 0))
+	e, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
+	if err := prov.Provider.Authenticate(t.Context(), e.Details["client_secret"].(string), true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Approved, the provider names the account and the capture.
+	back := prov
+	back.read = &provider.Result{
+		ID: waiting.ProviderPayment, Status: provider.Succeeded, Amount: waiting.Gross(), Currency: "USD",
+		Reference: waiting.Reference, PayerEmail: payer, ChargeID: charge,
+	}
+	svc := paying(t, w, back)
+	out, err := svc.Returned(t.Context(), by, harbor, waiting.Reference)
+	if err != nil || out.Payment == nil {
+		t.Fatalf("Returned = %+v, %v", out, err)
+	}
+	try, _ := w.tryOf(t, waiting.Reference)
+	if p := out.Payment.Payment; p.PayerEmail != payer || p.ProviderCharge != charge || try.PayerEmail != payer {
+		t.Errorf("paid %+v by try %+v, want both from %s, the payment by %s", p, try, payer, charge)
+	}
+	for _, ev := range sent.of(t, prov, "payment_intent.succeeded") {
+		if err := svc.Receive(t.Context(), devpay.Name, ev.header, bytes.NewReader(ev.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.ApplyEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.events(t); len(got) != 1 || got[0].PayerEmail != payer {
+		t.Errorf("events %+v, want the approved payment's, naming %s", got, payer)
+	}
+
+	w.invoice(t, harbor, "INV-2026-0440", 9900, "2027-01-20")
+	card := payByCard(t, paying(t, w, prov), harbor, "INV-2026-0440")
+	if !strings.HasPrefix(card.ProviderCharge, "ch_") || card.PayerEmail != "" {
+		t.Errorf("paid by card %+v, want its charge and no account", card)
 	}
 }

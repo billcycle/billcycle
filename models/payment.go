@@ -162,6 +162,18 @@ type Payment struct {
 	// the card again now: Payments lists it as Autopay, and its page says it
 	// was charged on its own.
 	Autopay bool `gorm:"column:autopay;not null;default:false"`
+	// PayerEmail is the address of the account a payment online was paid
+	// from, for a provider whose accounts go by one, as PayPal's do: what
+	// its page and receipt name it by ("Paid with PayPal, …"), as a card is
+	// named by its brand and last four digits. "" for a card or a bank
+	// account, and for a payment staff recorded.
+	PayerEmail string `gorm:"column:payer_email;size:255;not null;default:''"`
+	// ProviderCharge is the provider's ID for what moved the money, once
+	// something has: PayPal's capture, by which its receipt names the
+	// payment and PayPal's own pages find it, or Stripe's charge. A payment
+	// is found by it as by ProviderPayment. "" for a payment staff recorded,
+	// and for one the provider had moved nothing of when it was made.
+	ProviderCharge string `gorm:"column:provider_charge;size:255;not null;default:'';index:idx_payments_provider_charge"`
 }
 
 // TableName is the payments table.
@@ -301,6 +313,11 @@ type PaymentTry struct {
 	CardBrand string `gorm:"column:card_brand;size:32;not null;default:''"`
 	BankName  string `gorm:"column:bank_name;size:100;not null;default:''"`
 	Last4     string `gorm:"column:last4;size:4;not null;default:''"`
+	// PayerEmail is the address of the account the try was paid from, as
+	// the provider said once the customer approved it, for a provider whose
+	// accounts go by one (Payment.PayerEmail): a try that never becomes a
+	// payment still says whose account it was. "" until the provider says.
+	PayerEmail string `gorm:"column:payer_email;size:255;not null;default:''"`
 }
 
 // TableName is the payment_tries table.

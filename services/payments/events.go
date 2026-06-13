@@ -253,7 +253,7 @@ func (s *Service) tryEvent(ctx context.Context, e models.PaymentEvent, by string
 				"status": outcome, "processed_at": now, "next_attempt_at": nil, "last_error": "", "updated_at": now,
 				"provider_payment": held.ProviderPayment, "customer_id": held.CustomerID, "payment_id": held.PaymentID,
 				"try_id": held.TryID, "amount": held.Amount, "currency": held.Currency, "card_brand": held.CardBrand,
-				"bank_name": held.BankName, "last4": held.Last4,
+				"bank_name": held.BankName, "last4": held.Last4, "payer_email": held.PayerEmail,
 			}).Error; err != nil {
 			return fmt.Errorf("mark payment event %d %s: %w", e.ID, outcome, err)
 		}
@@ -393,6 +393,9 @@ func (s *Service) applyPayment(ctx context.Context, tx *gorm.DB, e *models.Payme
 	}
 	if res.Bank != nil {
 		e.BankName, e.Last4 = utils.Truncate(res.Bank.Name, 100), utils.Truncate(res.Bank.Last4, 4)
+	}
+	if res.PayerEmail != "" {
+		e.PayerEmail = utils.Truncate(res.PayerEmail, 255)
 	}
 	return models.EventProcessed, s.about(ctx, tx, e)
 }
@@ -550,6 +553,7 @@ func (s *Service) failed(ctx context.Context, e models.PaymentEvent, by string, 
 				"status": row.Status, "next_attempt_at": row.NextAttemptAt, "last_error": problem, "updated_at": now,
 				"customer_id": row.CustomerID, "payment_id": row.PaymentID, "try_id": row.TryID, "amount": row.Amount,
 				"currency": row.Currency, "card_brand": row.CardBrand, "bank_name": row.BankName, "last4": row.Last4,
+				"payer_email": row.PayerEmail,
 			})
 		if res.Error != nil {
 			return fmt.Errorf("keep why payment event %d failed: %w", e.ID, res.Error)

@@ -307,6 +307,11 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 	}
 	now := s.now()
 	try.ProviderPayment, try.UpdatedAt = utils.Truncate(res.ID, 255), now
+	if res.PayerEmail != "" {
+		// Whose account it was, once the provider says: the payment the try
+		// becomes keeps it (made), and a try that fails still says it.
+		try.PayerEmail = utils.Truncate(res.PayerEmail, 255)
+	}
 	switch res.Status {
 	case provider.Succeeded:
 		f, err := s.collect(ctx, tx, by, &try, res)
@@ -371,6 +376,7 @@ func keep(ctx context.Context, tx *gorm.DB, try models.PaymentTry) error {
 	if err := tx.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ?", try.ID).Updates(map[string]any{
 		"status": try.Status, "provider_payment": try.ProviderPayment, "failure_code": try.FailureCode,
 		"failure_message": try.FailureMessage, "payment_id": try.PaymentID, "updated_at": try.UpdatedAt,
+		"payer_email": try.PayerEmail,
 	}).Error; err != nil {
 		return fmt.Errorf("keep what came of try %d: %w", try.ID, err)
 	}
@@ -497,6 +503,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
 		Provider: try.Provider, ProviderPayment: try.ProviderPayment, RecordedBy: try.ChargedBy,
 		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now, Autopay: try.Autopay,
+		PayerEmail: try.PayerEmail, ProviderCharge: utils.Truncate(res.ChargeID, 255),
 	}
 	m.charged = try.ChargedBy != ""
 	if res.Card != nil {
