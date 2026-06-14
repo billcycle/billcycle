@@ -173,6 +173,9 @@ type Request struct {
 	// Description says what it was for, at the provider and on the card
 	// holder's statement where the bank shows it.
 	Description string
+	// Business is the business's name, for a provider whose own page names
+	// who is being paid, as PayPal's does; "" leaves it to the provider.
+	Business string
 
 	// Method is what the payment is made with, MethodCard,
 	// MethodBankAccount or MethodPayPal; "" is a card. The provider is asked
