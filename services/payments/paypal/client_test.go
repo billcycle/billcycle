@@ -411,8 +411,8 @@ func TestAmountsAsPayPalWritesThem(t *testing.T) {
 		{260, "JPY", "260"},
 	}
 	for _, tt := range tests {
-		if got := amount(tt.minor, tt.currency); got != tt.want {
-			t.Errorf("amount(%d, %s) = %q, want %q", tt.minor, tt.currency, got, tt.want)
+		if got := Amount(tt.minor, tt.currency); got != tt.want {
+			t.Errorf("Amount(%d, %s) = %q, want %q", tt.minor, tt.currency, got, tt.want)
 		}
 	}
 }

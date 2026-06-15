@@ -120,7 +120,7 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 			// shares the account. Verify: custom_id's limit.
 			"custom_id":   truncate(req.Reference, maxText),
 			"description": truncate(req.Description, maxText),
-			"amount":      money{CurrencyCode: strings.ToUpper(req.Currency), Value: amount(req.Amount, req.Currency)},
+			"amount":      money{CurrencyCode: strings.ToUpper(req.Currency), Value: Amount(req.Amount, req.Currency)},
 		}},
 		"payment_source": map[string]any{"paypal": map[string]any{"experience_context": experience}},
 	}

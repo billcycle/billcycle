@@ -404,11 +404,11 @@ func checkID(kind, id string) error {
 	return nil
 }
 
-// amount is an amount in a currency's minor units as PayPal writes it: a
+// Amount is an amount in a currency's minor units as PayPal writes it: a
 // decimal with as many places as the currency has, "260.00" for $260, and
 // "260" for ¥260, which has none. PayPal refuses an amount written with more
 // places, or fewer, than its currency has.
-func amount(minor int64, currency string) string {
+func Amount(minor int64, currency string) string {
 	places := utils.CurrencyPlaces(currency)
 	sign := ""
 	if minor < 0 {

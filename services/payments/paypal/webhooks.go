@@ -91,11 +91,15 @@ func (p *Provider) VerifyWebhook(ctx context.Context, header http.Header, body [
 	return nil
 }
 
-// ParseEvent reads an event PayPal sent, or listed. A capture completed or
-// denied is a payment that changed, which names the order it took the money
-// of, as BillCycle asked for the payment by it, and the capture; anything
-// else is stored and ignored.
-func (p *Provider) ParseEvent(body []byte) (provider.Event, error) {
+// ParseEvent reads an event PayPal sent, or listed (ReadEvent).
+func (p *Provider) ParseEvent(body []byte) (provider.Event, error) { return ReadEvent(body) }
+
+// ReadEvent reads an event in PayPal's shape, as PayPal sends it and the
+// development stand-in does. A capture completed or denied is a payment that
+// changed, which names the order it took the money of, as BillCycle asked
+// for the payment by it, and the capture; anything else is stored and
+// ignored.
+func ReadEvent(body []byte) (provider.Event, error) {
 	var ev struct {
 		ID         string    `json:"id"`
 		EventType  string    `json:"event_type"`
