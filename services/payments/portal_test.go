@@ -58,9 +58,10 @@ func listed(p *payments.Paying) [][]string {
 // A customer's payments in the portal are theirs alone, the latest received
 // first, each with the invoices it paid in the order it was shared between
 // them; a try that failed and one still clearing are left out. This year's
-// figure is what they paid in all, a card fee included, in how many payments,
-// how many of them autopay made, and what their card fees came to: last
-// year's check is listed, but not counted.
+// figure is what they paid in all, a processing fee included, in how many
+// payments, how many of them autopay made, and what their card fees came to,
+// PayPal's fee not being a card's: last year's check is listed, but not
+// counted.
 func TestPortal(t *testing.T) {
 	w := ledger(t)
 	copper := w.named(t, "copperline-logistics")
@@ -70,9 +71,18 @@ func TestPortal(t *testing.T) {
 		Customer: copper.Slug, Amount: 30000, ReceivedOn: "2026-12-07", Method: models.MethodCheck, Reference: "10490",
 		Invoices: []payments.Apply{{Number: "INV-2026-0501", Amount: 20000}, {Number: "INV-2026-0500", Amount: 10000}},
 	})
-	// The check of Dec 6 is given a fee, as a card payment's would be, and
-	// the one of Dec 7 is made autopay's.
-	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0005").Update("fee", 4425).Error; err != nil {
+	// The check of Dec 6 is made a card payment, with a card fee, and the one
+	// of Dec 7 is made autopay's; a PayPal payment of Dec 8 has PayPal's fee.
+	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0005").
+		Updates(map[string]any{"fee": 4425, "method": models.MethodCard}).Error; err != nil {
+		t.Fatal(err)
+	}
+	pal := models.Payment{
+		Number: "PAY-2026-0007", CustomerID: copper.ID, Status: models.PaymentSucceeded, Method: models.MethodPayPal,
+		Amount: 10000, Fee: 350, Currency: copper.Currency, ReceivedOn: "2026-12-08", Unapplied: 10000,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&pal).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0006").Update("autopay", true).
@@ -93,9 +103,9 @@ func TestPortal(t *testing.T) {
 		fees     []payments.Sum
 	}{
 		{"Copperline", copper, [][]string{
-			{"PAY-2026-0006", "INV-2026-0501", "INV-2026-0500"}, {"PAY-2026-0005", "INV-2026-0400"},
+			{"PAY-2026-0007"}, {"PAY-2026-0006", "INV-2026-0501", "INV-2026-0500"}, {"PAY-2026-0005", "INV-2026-0400"},
 			{"PAY-2026-0003", "INV-2026-0200"}, {"PAY-2026-0001", "INV-2025-0090"},
-		}, []payments.Sum{{Currency: "USD", Amount: 30000 + 147500 + 4425 + 145000}}, 3, 1,
+		}, []payments.Sum{{Currency: "USD", Amount: 10000 + 350 + 30000 + 147500 + 4425 + 145000}}, 4, 1,
 			[]payments.Sum{{Currency: "USD", Amount: 4425}}},
 		{"Kestrel Law", w.named(t, "kestrel-law"), [][]string{{"PAY-2026-0002", "INV-2026-0100"}},
 			[]payments.Sum{{Currency: "USD", Amount: 25000}}, 1, 0, []payments.Sum{{Currency: "USD"}}},

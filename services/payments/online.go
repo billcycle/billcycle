@@ -56,19 +56,43 @@ type Online interface {
 	DashboardURL(kind, id string) string
 }
 
-// onlineMethods are the ways to pay online, a card first, as every page lists
-// them.
-var onlineMethods = []string{models.MethodCard, models.MethodBankAccount}
+// onlineMethods are the ways to pay online, in the order every page lists
+// them: a card, PayPal, a bank account.
+var onlineMethods = []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}
 
 // offers reports whether p, Settings › Payments, offers method online at all.
 func offers(p settings.Payments, method string) bool {
-	return (method == models.MethodCard && p.OfferCards) || (method == models.MethodBankAccount && p.OfferBankAccounts)
+	switch method {
+	case models.MethodCard:
+		return p.OfferCards
+	case models.MethodPayPal:
+		return p.OfferPayPal
+	case models.MethodBankAccount:
+		return p.OfferBankAccounts
+	}
+	return false
 }
 
+// paypalRefuses are the currencies BillCycle bills in that PayPal is not
+// offered for: the forint and the New Taiwan dollar, which PayPal takes only
+// in whole units, where BillCycle keeps cents; and the real, the ringgit and
+// the yuan, which PayPal takes only for a business in that country. Verify:
+// all five, for a US business's account.
+var paypalRefuses = []string{"HUF", "TWD", "BRL", "MYR", "CNY"}
+
 // offered reports whether p offers method online for what is owed in
-// currency: a bank account pays only what is owed in models.BankCurrency.
+// currency: a bank account pays only what is owed in models.BankCurrency,
+// and PayPal none of the currencies it refuses.
 func offered(p settings.Payments, method, currency string) bool {
-	return offers(p, method) && (method != models.MethodBankAccount || currency == models.BankCurrency)
+	switch {
+	case !offers(p, method):
+		return false
+	case method == models.MethodBankAccount:
+		return currency == models.BankCurrency
+	case method == models.MethodPayPal:
+		return !slices.Contains(paypalRefuses, currency)
+	}
+	return true
 }
 
 // offeredMethods are the ways p offers online for what is owed in currency,
@@ -95,7 +119,10 @@ func (s *Service) Paying(currency string) *models.SentPaying {
 	pay := s.settings.Current().Payments
 	var methods []string
 	for _, m := range offeredMethods(pay, currency) {
-		if ready(s.through(m)) {
+		// What an invoice says of PayPal is not written yet: it is sent
+		// naming the card and the bank account, whichever are offered, and
+		// a customer finds PayPal beside them once they come to pay.
+		if m != models.MethodPayPal && ready(s.through(m)) {
 			methods = append(methods, m)
 		}
 	}
@@ -119,16 +146,22 @@ type ToPay struct {
 	Owed     int64
 	Currency string
 	// Methods are the ways Settings › Payments offers online for what is
-	// owed in Currency (offered), models.MethodCard and then
-	// models.MethodBankAccount; none when it offers neither.
+	// owed in Currency (offered), in onlineMethods' order: a card and a
+	// bank account, whether or not their provider takes payments now
+	// (Ready), and PayPal only while PayPal does; none when it offers
+	// nothing.
 	Methods []string
 	// FeePercent and FeeFixed are what a payment by card costs the customer
 	// more (CardFee), both 0 while the fee is off, and FeeWording what they
 	// read beside it, "" for BillCycle's own words. A bank account costs
-	// nothing more.
-	FeePercent float64
-	FeeFixed   int64
-	FeeWording string
+	// nothing more. PayPalFeePercent, PayPalFeeFixed and PayPalFeeWording
+	// are PayPal's, as Settings › Payments sets them (PayPalFee).
+	FeePercent       float64
+	FeeFixed         int64
+	FeeWording       string
+	PayPalFeePercent float64
+	PayPalFeeFixed   int64
+	PayPalFeeWording string
 	// Least is the smallest part of what is owed the customer may pay, in
 	// minor units; 0 while part payments are off, when they pay all of it.
 	Least int64
@@ -162,11 +195,23 @@ type Owing struct {
 // worked out in whole hundredths, and a fee is never a fraction of a cent
 // off from what the customer was told.
 func CardFee(p settings.Payments, amount int64) int64 {
-	if !p.CardFee || amount <= 0 {
+	return feeOf(p.CardFee, p.CardFeePercent, p.CardFeeFixed, amount)
+}
+
+// PayPalFee is what a payment of amount from a PayPal account costs the
+// customer more, as Settings › Payments sets it, worked out as a card's fee
+// is (CardFee).
+func PayPalFee(p settings.Payments, amount int64) int64 {
+	return feeOf(p.PayPalFee, p.PayPalFeePercent, p.PayPalFeeFixed, amount)
+}
+
+// feeOf is a fee of percent and fixed on amount while it is on (CardFee).
+func feeOf(on bool, percent float64, fixed int, amount int64) int64 {
+	if !on || amount <= 0 {
 		return 0
 	}
-	hundredths := int64(math.Round(p.CardFeePercent * 100))
-	return (amount*hundredths+5_000)/10_000 + int64(p.CardFeeFixed)
+	hundredths := int64(math.Round(percent * 100))
+	return (amount*hundredths+5_000)/10_000 + int64(fixed)
 }
 
 // FeeTerms are the terms of the card fee Settings › Payments sets, as a try
@@ -174,39 +219,50 @@ func CardFee(p settings.Payments, amount int64) int64 {
 // thousandths of one, and the fixed part, in minor units; both 0 while the
 // fee is off.
 func FeeTerms(p settings.Payments) (rate int, fixed int64) {
-	if !p.CardFee {
+	return termsOf(p.CardFee, p.CardFeePercent, p.CardFeeFixed)
+}
+
+// termsOf are a fee's terms as FeeTerms keeps them.
+func termsOf(on bool, percent float64, fixed int) (int, int64) {
+	if !on {
 		return 0, 0
 	}
-	return int(math.Round(p.CardFeePercent * 1000)), int64(p.CardFeeFixed)
+	return int(math.Round(percent * 1000)), int64(fixed)
 }
 
 // FeeFor is what a payment of amount made with method costs the customer more,
-// as Settings › Payments sets it: a card's fee (CardFee), and nothing for any
-// other way to pay. Every try at paying online, the customer's and autopay's,
-// is given its fee here, so that a way with a fee of its own adds it in one
-// place.
+// as Settings › Payments sets it: a card's fee (CardFee), PayPal's
+// (PayPalFee), and nothing for any other way to pay. Every try at paying
+// online, the customer's and autopay's, is given its fee here, so that a way
+// with a fee of its own adds it in one place.
 func FeeFor(p settings.Payments, method string, amount int64) int64 {
-	if method != models.MethodCard {
-		return 0
+	switch method {
+	case models.MethodCard:
+		return CardFee(p, amount)
+	case models.MethodPayPal:
+		return PayPalFee(p, amount)
 	}
-	return CardFee(p, amount)
+	return 0
 }
 
 // FeeTermsFor are the terms of the fee a payment made with method costs, as a
 // try at paying online and the payment it becomes keep them (FeeTerms): a
-// card's, and none for any other way to pay.
+// card's, PayPal's, and none for any other way to pay.
 func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
-	if method != models.MethodCard {
-		return 0, 0
+	switch method {
+	case models.MethodCard:
+		return FeeTerms(p)
+	case models.MethodPayPal:
+		return termsOf(p.PayPalFee, p.PayPalFeePercent, p.PayPalFeeFixed)
 	}
-	return FeeTerms(p)
+	return 0, 0
 }
 
 // ToPay is what customer c can pay online (ToPay), and the saved cards and
 // bank accounts they can pay it with. It is read whether or not a provider
 // takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
-	out := s.offer(s.currencyOf(c))
+	out := s.payable(s.currencyOf(c))
 	saved, err := s.Methods(ctx, c.ID)
 	if err != nil {
 		return nil, err
@@ -238,13 +294,16 @@ func (s *Service) currencyOf(c models.Customer) string {
 	return s.settings.Current().General.Currency
 }
 
-// offer is what paying online in currency offers as Settings › Payments and
-// the provider stand now, with nothing yet to pay.
+// offer is what paying online in currency by card and bank account offers as
+// Settings › Payments and the card provider stand now, with nothing yet to
+// pay: what saving a way to pay, autopay and staff charging a saved one
+// start from, none of which a PayPal account is offered for. A customer
+// paying is offered PayPal besides (payable).
 func (s *Service) offer(currency string) *ToPay {
 	pay := s.settings.Current().Payments
 	out := &ToPay{
-		Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay, currency),
-		Saved: []models.PaymentMethod{},
+		Currency: currency, Invoices: []Owing{}, Saved: []models.PaymentMethod{},
+		Methods: slices.DeleteFunc(offeredMethods(pay, currency), func(m string) bool { return m == models.MethodPayPal }),
 	}
 	if out.Methods == nil {
 		out.Methods = []string{}
@@ -259,6 +318,30 @@ func (s *Service) offer(currency string) *ToPay {
 	}
 	if p := s.cards; p != nil {
 		out.Provider, out.Ready, out.PublishableKey = p.Name(), p.Ready(), p.PublishableKey()
+	}
+	return out
+}
+
+// payable is what a customer paying online in currency is offered (offer),
+// with PayPal among the ways, and its fee, while PayPal takes payments now
+// and Settings › Payments offers it for currency: what the Pay page and an
+// invoice's link start from.
+func (s *Service) payable(currency string) *ToPay {
+	out := s.offer(currency)
+	pay := s.settings.Current().Payments
+	if !ready(s.paypal) || !offered(pay, models.MethodPayPal, currency) {
+		return out
+	}
+	methods := make([]string, 0, len(out.Methods)+1)
+	for _, m := range onlineMethods {
+		if m == models.MethodPayPal || slices.Contains(out.Methods, m) {
+			methods = append(methods, m)
+		}
+	}
+	out.Methods = methods
+	if pay.PayPalFee {
+		out.PayPalFeePercent, out.PayPalFeeFixed = pay.PayPalFeePercent, int64(pay.PayPalFeeFixed)
+		out.PayPalFeeWording = pay.PayPalFeeWording
 	}
 	return out
 }

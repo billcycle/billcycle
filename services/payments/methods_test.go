@@ -1003,7 +1003,7 @@ func TestSavedMethodsAndTheirEvents(t *testing.T) {
 		switch {
 		case len(savedOf(t, svc, harbor)) != 0:
 			t.Error("still listed")
-		case len(removed) != 1 || removed[0].ActorKind != models.ActorSystem || removed[0].ActorName != "Stand-in" ||
+		case len(removed) != 1 || removed[0].ActorKind != models.ActorSystem || removed[0].ActorName != "Stripe stand-in" ||
 			removed[0].SubjectID == nil || *removed[0].SubjectID != harbor.ID:
 			t.Errorf("the trail has %+v", removed)
 		}

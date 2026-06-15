@@ -96,6 +96,7 @@
     "started": "Started {date}",
     "cleared": "Cleared {date}",
     "online": "Paid online",
+    "paidOnline": "Paid online on {date}",
     "invoice": "Invoice",
     "total": "Invoice total",
     "paidNow": "Paid now",
@@ -114,6 +115,8 @@
     "noFeeBank": "None on bank payments",
     "cardFee": "Card processing fee, {terms}",
     "cardFeePlain": "Card processing fee",
+    "paypalFee": "PayPal processing fee, {terms}",
+    "paypalFeePlain": "PayPal processing fee",
     "totalPaid": "Total paid",
     "totalCharged": "Total charged",
     "paymentNote": "Payment",
@@ -123,13 +126,17 @@
       "cash": "Paid in cash on {date}.",
       "other": "Paid on {date}.",
       "card": "Paid with {how} on {date}.",
-      "bank_account": "Paid from {how} on {date}."
+      "bank_account": "Paid from {how} on {date}.",
+      "paypal": "Paid with PayPal on {date}."
     },
+    "paidFromAccount": "Paid with PayPal on {date}, from the PayPal account {payer}.",
     "clearedFrom": "Paid from {how} on {date}, and cleared by your bank on {cleared}. Bank payments carry no fee.",
     "reference": "Reference",
     "provider": {
       "stripe": "Stripe payment {id}",
       "dev": "Test payment {id}",
+      "paypal": "PayPal capture {id}",
+      "dev_paypal": "Test PayPal capture {id}",
       "other": "Payment {id}"
     }
   },
@@ -152,7 +159,8 @@
     "cash": "Cash",
     "other": "Other",
     "card": "Card",
-    "bank_account": "Bank account"
+    "bank_account": "Bank account",
+    "paypal": "PayPal"
   },
   "paidWith": {
     "last4": "{name} ••{last4}"

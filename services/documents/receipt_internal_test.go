@@ -251,6 +251,66 @@ func TestCardReceipt(t *testing.T) {
 	}
 }
 
+// A PayPal payment's receipt names PayPal and the account it came from, and
+// the day it was paid online; its fee is PayPal's, on a line of its own, and
+// its reference is PayPal's capture, as the drawing's doc-receipt:paypal has
+// them. One whose account PayPal never named says PayPal alone.
+func TestPayPalReceipt(t *testing.T) {
+	paypal := func(payer, provider string, fee int64) Receipt {
+		r := receipt()
+		r.Payment.Method, r.Payment.Reference, r.Payment.PayerEmail = models.MethodPayPal, "", payer
+		r.Payment.Fee, r.Payment.FeeRate = fee, 3500
+		r.Payment.Provider, r.Payment.ProviderPayment, r.Payment.ProviderCharge = provider, "5O190127TN364715T",
+			"7KX40912TB3385519"
+		return r
+	}
+	tests := []struct {
+		name string
+		r    Receipt
+		want [][]string
+	}{
+		{"PayPal's", paypal("ap@copperline.example", "paypal", 10238), [][]string{
+			{"Paid with", "PayPal", "ap@copperline.example", "Paid online on Dec 6, 2026", "Invoice"},
+			{"Paid to invoices", "$2,925.00", "PayPal processing fee, 3.5%", "$102.38", "Total charged", "$3,027.38"},
+			// The note is long, and wraps.
+			{"Payment", "Paid with PayPal on December 6, 2026, from the", "PayPal account ap@copperline.example.",
+				"Reference", "PayPal capture 7KX40912TB3385519"},
+		}},
+		{"no account named, and no fee", paypal("", "paypal", 0), [][]string{
+			{"Paid with", "PayPal", "Paid online on Dec 6, 2026", "Invoice"},
+			{"Fee", "None", "Total charged", "$2,925.00"},
+			{"Payment", "Paid with PayPal on December 6, 2026.", "Reference", "PayPal capture 7KX40912TB3385519"},
+		}},
+		{"a fee whose terms were not kept", func() Receipt {
+			r := paypal("ap@copperline.example", "paypal", 100)
+			r.Payment.FeeRate = 0
+			return r
+		}(), [][]string{{"PayPal processing fee", "$1.00", "Total charged", "$2,926.00"}}},
+		{"the development stand-in", paypal("ap@copperline.example", "dev_paypal", 0), [][]string{
+			{"Reference", "Test PayPal capture 7KX40912TB3385519"},
+		}},
+		{"no capture kept", func() Receipt {
+			r := paypal("ap@copperline.example", "paypal", 0)
+			r.Payment.ProviderCharge = ""
+			return r
+		}(), [][]string{{"Reference", "PayPal capture 5O190127TN364715T"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.r.Payment.Amount = 292500
+			got := saidOn(receiptPages(t, tt.r, stamped))
+			for _, want := range tt.want {
+				if !follows(got, want...) {
+					t.Errorf("the receipt does not say %q in\n%q", want, got)
+				}
+			}
+			if slices.Contains(got, "Paid online") {
+				t.Errorf("the receipt says it was paid online twice, in\n%q", got)
+			}
+		})
+	}
+}
+
 // A bank account's receipt names the bank, says it was paid online, the day
 // it started and the day it cleared, which is the receipt's date, and that
 // bank payments carry no fee, as the drawing's doc-receipt:bank does. One

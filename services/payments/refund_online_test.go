@@ -132,7 +132,9 @@ func TestRefundingAPaymentMadeOnline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []provider.RefundRequest{{Reference: "PAY-2026-0001:0", PaymentID: p.ProviderPayment, Amount: in.Amount}}
+			want := []provider.RefundRequest{{
+				Reference: "PAY-2026-0001:0", PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge, Amount: in.Amount,
+			}}
 			if !reflect.DeepEqual(backs, want) {
 				t.Errorf("the provider was asked %+v, want %+v", backs, want)
 			}

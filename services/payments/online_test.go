@@ -83,10 +83,13 @@ func TestFeeTerms(t *testing.T) {
 }
 
 // A way to pay costs the fee Settings › Payments sets for it, on its terms: a
-// card the card fee, and a bank account, or any way without a fee of its own,
-// nothing, whatever the card's fee is.
+// card the card fee, a PayPal account PayPal's, and a bank account, or any
+// way without a fee of its own, nothing, whatever the others' fees are.
 func TestFeeFor(t *testing.T) {
 	on := settings.Payments{CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30}
+	both := settings.Payments{
+		CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30, PayPalFee: true, PayPalFeePercent: 3.49, PayPalFeeFixed: 49,
+	}
 	tests := []struct {
 		name   string
 		p      settings.Payments
@@ -98,7 +101,10 @@ func TestFeeFor(t *testing.T) {
 		{"a card", on, models.MethodCard, 320, 2900, 30},
 		{"a card, the fee off", settings.Payments{CardFeePercent: 2.9, CardFeeFixed: 30}, models.MethodCard, 0, 0, 0},
 		{"a bank account", on, models.MethodBankAccount, 0, 0, 0},
-		{"a PayPal account", on, models.MethodPayPal, 0, 0, 0},
+		{"a PayPal account, its fee off", on, models.MethodPayPal, 0, 0, 0},
+		{"a PayPal account", both, models.MethodPayPal, 398, 3490, 49},
+		{"a card, beside PayPal's fee", both, models.MethodCard, 320, 2900, 30},
+		{"a bank account, beside both", both, models.MethodBankAccount, 0, 0, 0},
 		{"a way paid by hand", on, models.MethodCheck, 0, 0, 0},
 	}
 	for _, tt := range tests {

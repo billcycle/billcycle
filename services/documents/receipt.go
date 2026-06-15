@@ -139,6 +139,11 @@ func (s *receiptSheet) card() bool { return s.r.Payment.Method == models.MethodC
 // one day and cleared on another, and carried no fee.
 func (s *receiptSheet) bank() bool { return s.r.Payment.Method == models.MethodBankAccount }
 
+// paypal reports whether the payment came from a PayPal account, which is
+// named by its address, was charged as a card is, and whose fee is its own
+// line too.
+func (s *receiptSheet) paypal() bool { return s.r.Payment.Method == models.MethodPayPal }
+
 // parties are who paid, as the drawing names them (their name, their contact,
 // their town, their email), and what they paid with, whether online, and when
 // it came in: a card's on the day it was charged, a bank account's on the day
@@ -152,10 +157,17 @@ func (s *receiptSheet) parties() block {
 		who = append(who, line(l, body))
 	}
 	with := column{line(s.how(), bold)}
-	if p.Provider != "" {
+	if p.Provider != "" && !s.paypal() {
 		with = append(with, line(s.w.t("receipt.online"), body))
 	}
 	switch {
+	case s.paypal():
+		// The account it came from, by its address, and the day it was paid
+		// online, as the drawing's PayPal receipt has them.
+		if p.PayerEmail != "" {
+			with = append(with, line(p.PayerEmail, body))
+		}
+		with = append(with, line(s.w.t("receipt.paidOnline", "date", s.day(p.ReceivedOn)), body))
 	case s.card():
 		with = append(with, line(s.w.t("receipt.charged", "date", s.day(p.ReceivedOn)), body))
 	case s.bank():
@@ -233,7 +245,7 @@ func (s *receiptSheet) totals() block {
 		none = "receipt.noFeeBank"
 	}
 	fee, total := s.mutedRow(s.w.t("receipt.fee"), s.w.t(none)), "receipt.totalPaid"
-	if s.card() {
+	if s.card() || s.paypal() {
 		total = "receipt.totalCharged"
 		if p.Fee > 0 {
 			fee = s.mutedRow(s.feeName(), s.amount(p.Fee))
@@ -253,15 +265,20 @@ func (s *receiptSheet) totals() block {
 	return s.sums(append(rows, fee, s.dueRow(s.w.t(total), s.amount(p.Gross()))))
 }
 
-// feeName is a card's fee as the receipt names it, by the terms it was
-// charged by, which the payment keeps: "Card processing fee, 3%", "Card
-// processing fee, 2.9% + $0.30", or without them where none were kept.
+// feeName is a card's fee, or PayPal's, as the receipt names it, by the
+// terms it was charged by, which the payment keeps: "Card processing fee,
+// 3%", "PayPal processing fee, 2.9% + $0.30", or without them where none
+// were kept.
 func (s *receiptSheet) feeName() string {
 	p := s.r.Payment
-	if terms := s.feeTerms(p.FeeRate, p.FeeFixed); terms != "" {
-		return s.w.t("receipt.cardFee", "terms", terms)
+	name := "receipt.cardFee"
+	if s.paypal() {
+		name = "receipt.paypalFee"
 	}
-	return s.w.t("receipt.cardFeePlain")
+	if terms := s.feeTerms(p.FeeRate, p.FeeFixed); terms != "" {
+		return s.w.t(name, "terms", terms)
+	}
+	return s.w.t(name + "Plain")
 }
 
 // notes are the receipt's notes: how and when it was paid, and when a bank
@@ -273,7 +290,10 @@ func (s *receiptSheet) feeName() string {
 func (s *receiptSheet) notes() block {
 	p := s.r.Payment
 	paid := s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn), "how", s.how())
-	if s.bank() && p.ClearedOn != "" {
+	switch {
+	case s.paypal() && p.PayerEmail != "":
+		paid = s.w.t("receipt.paidFromAccount", "date", longDay(p.ReceivedOn), "payer", p.PayerEmail)
+	case s.bank() && p.ClearedOn != "":
 		paid = s.w.t("receipt.clearedFrom", "date", longDay(p.ReceivedOn), "how", s.how(),
 			"cleared", longDay(p.ClearedOn))
 	}
@@ -303,12 +323,18 @@ func (s *receiptSheet) notes() block {
 }
 
 // providerReference is the payment provider's own reference for the
-// payment, named for the provider: "Stripe payment pi_3Qd1h7o4cp7304".
+// payment, named for the provider: "Stripe payment pi_3Qd1h7o4cp7304", or
+// for PayPal its capture, which is how PayPal's own pages and the payer's
+// PayPal account find it: "PayPal capture 7KX40912TB3385519".
 func (s *receiptSheet) providerReference() string {
 	p := s.r.Payment
 	key := "receipt.provider." + p.Provider
 	if _, ok := s.w[key]; !ok {
 		key = "receipt.provider.other"
 	}
-	return s.w.t(key, "id", p.ProviderPayment)
+	id := p.ProviderPayment
+	if s.paypal() && p.ProviderCharge != "" {
+		id = p.ProviderCharge
+	}
+	return s.w.t(key, "id", id)
 }

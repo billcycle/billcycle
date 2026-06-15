@@ -314,8 +314,11 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 }
 
 // providerNames are the payment providers as staff read them, by the names
-// they are stored and routed by: Stripe's, and the development stand-in's.
-var providerNames = map[string]string{"stripe": "Stripe", "dev": "Stand-in"}
+// they are stored and routed by: Stripe and PayPal, and the development
+// stand-ins for each, which are named apart as they show side by side.
+var providerNames = map[string]string{
+	"stripe": "Stripe", "dev": "Stripe stand-in", "paypal": "PayPal", "dev_paypal": "PayPal stand-in",
+}
 
 // providerName is the payment provider called name as staff read it, or its
 // name when it has no other.
@@ -378,9 +381,15 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 			p.Number)
 	}
 	given, err := from.Refund(ctx, provider.RefundRequest{
-		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, Amount: amount,
+		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge,
+		Amount: amount,
 	})
 	switch {
+	case errors.Is(err, errors.ErrUnsupported):
+		// A provider that gives nothing back through BillCycle: its own
+		// dashboard does.
+		return given, apierr.Conflict("%s can't be refunded from here: refund it in %s.", p.Number,
+			providerName(p.Provider)).Wrap(err)
 	case errors.Is(err, provider.ErrNothingToRefund):
 		return given, apierr.Conflict(
 			"The payment provider has less of %s left to give back than that: some of it may have been refunded "+

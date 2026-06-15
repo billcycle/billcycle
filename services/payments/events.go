@@ -86,7 +86,10 @@ type EventsPass struct {
 
 // RunEvents applies payment events until ctx ends, looking every EventsPoll
 // and whenever it is nudged (NudgeEvents), and records how each look went.
+// Every sweepEvery it sweeps the PayPal payments left waiting too (Sweep),
+// which no event would ever finish.
 func (s *Service) RunEvents(ctx context.Context) {
+	var swept time.Time
 	for {
 		for {
 			pass, err := s.ApplyEvents(ctx)
@@ -97,6 +100,12 @@ func (s *Service) RunEvents(ctx context.Context) {
 			if err != nil || !pass.More {
 				break
 			}
+		}
+		if time.Since(swept) >= sweepEvery {
+			if _, err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
+				s.log.Error("could not sweep the payments left waiting", "error", err)
+			}
+			swept = time.Now()
 		}
 		timer := time.NewTimer(EventsPoll)
 		select {

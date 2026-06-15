@@ -134,14 +134,15 @@ func TestThePortalsPayments(t *testing.T) {
 }
 
 // The Payments page counts the payments autopay made this year, and says
-// what their card fees came to, and each payment autopay made says so.
+// what their card fees came to, and each payment autopay made says so. The
+// check paid is made a card payment autopay made, with its card fee.
 func TestThePortalsPaymentsByAutopay(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
 	kestrel := a.kestrelSignedIn()
 	_, number := paidByCheck(t, a, sam)
 	if err := a.db.Model(&models.Payment{}).Where("number = ?", number).
-		Updates(map[string]any{"autopay": true, "fee": 2850}).Error; err != nil {
+		Updates(map[string]any{"autopay": true, "fee": 2850, "method": models.MethodCard}).Error; err != nil {
 		t.Fatal(err)
 	}
 

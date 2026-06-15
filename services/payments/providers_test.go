@@ -199,8 +199,14 @@ func TestRefundingThroughEachPaymentsOwnProvider(t *testing.T) {
 			t.Fatalf("refunding %s: %v", p.Number, err)
 		}
 	}
-	wantPayPal := []provider.RefundRequest{{Reference: "PAY-2026-0001:0", PaymentID: s.byPayPal.ProviderPayment, Amount: s.byPayPal.Amount}}
-	wantCards := []provider.RefundRequest{{Reference: "PAY-2026-0002:0", PaymentID: s.byCard.ProviderPayment, Amount: s.byCard.Amount}}
+	wantPayPal := []provider.RefundRequest{{
+		Reference: "PAY-2026-0001:0", PaymentID: s.byPayPal.ProviderPayment, ChargeID: s.byPayPal.ProviderCharge,
+		Amount: s.byPayPal.Amount,
+	}}
+	wantCards := []provider.RefundRequest{{
+		Reference: "PAY-2026-0002:0", PaymentID: s.byCard.ProviderPayment, ChargeID: s.byCard.ProviderCharge,
+		Amount: s.byCard.Amount,
+	}}
 	if !reflect.DeepEqual(s.paypalBacks, wantPayPal) || !reflect.DeepEqual(s.cardsBacks, wantCards) {
 		t.Errorf("PayPal's was asked %+v, the card provider %+v; want %+v and %+v",
 			s.paypalBacks, s.cardsBacks, wantPayPal, wantCards)

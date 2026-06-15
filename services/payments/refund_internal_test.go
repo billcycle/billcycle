@@ -15,10 +15,12 @@ package payments
 
 import "testing"
 
-// A payment provider is named as staff know it, or by its own name when it
-// has no other.
+// A payment provider is named as staff know it, each stand-in for the
+// provider it stands in for, or by its own name when it has no other.
 func TestProviderName(t *testing.T) {
-	for name, want := range map[string]string{"stripe": "Stripe", "dev": "Stand-in", "paypal": "paypal"} {
+	for name, want := range map[string]string{
+		"stripe": "Stripe", "dev": "Stripe stand-in", "paypal": "PayPal", "dev_paypal": "PayPal stand-in", "acme": "acme",
+	} {
 		if got := providerName(name); got != want {
 			t.Errorf("providerName(%q) = %q, want %q", name, got, want)
 		}
