@@ -207,6 +207,15 @@ describe("Payments", () => {
     expect(w.findAll(".bc-kpi .sub").map((s) => s.text())).toEqual(["3 payments", "+ €300.00"]);
   });
 
+  it("names a payment with PayPal, and PayPal's fee on top of it", async () => {
+    const w = await open({
+      ...harbor,
+      payments: [{ ...online, method: "paypal", card: "", last4: "", amount: 233730, fee: 8181 }],
+    });
+    expect(w.find("tbody td:nth-child(3) .bi-paypal").exists()).toBe(true);
+    expect(cells(w)[0]!.slice(2, 4)).toEqual([["PayPal"], ["$2,419.11", "with $81.81 PayPal fee"]]);
+  });
+
   it("counts one payment as one", async () => {
     const w = await open({ ...harbor, this_year: 1 });
     expect(w.get(".bc-kpi .sub").text()).toBe("1 payment");

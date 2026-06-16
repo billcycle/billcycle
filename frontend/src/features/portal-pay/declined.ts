@@ -3,7 +3,7 @@
 // opens alike.
 
 import { i18n } from "@/i18n";
-import type { PayMethod } from "@/features/portal-pay/api";
+import type { PayWay } from "@/features/portal-pay/api";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 
 // Declined is the declined alert's words: its title, said in bold, then what the bank said and what to try instead.
@@ -22,11 +22,22 @@ export interface Declined {
 //
 // A bank account's says details the provider could not use as such, and anything else as a payment not made, as no
 // bank answers at once; then the account again, or another, or a card while one is offered.
-export function declined(code: string, method: PayMethod, offered: PayMethod[], feeOn: boolean): Declined | null {
+//
+// PayPal's says PayPal declined it, whatever PayPal's code, as PayPal says no more of why; then PayPal again, where the
+// payer can choose another way to pay within PayPal, or a card or a bank account while either is offered.
+export function declined(code: string, method: PayWay, offered: PayWay[], feeOn: boolean): Declined | null {
   if (!code) {
     return null;
   }
   const { t, te } = i18n.global;
+  if (method === "paypal") {
+    const [card, bank] = [offered.includes("card"), offered.includes("bank_account")];
+    const others = card && bank ? "both" : card ? "card" : bank ? "bank_account" : "none";
+    return {
+      title: t("portalPay.declined.payPalTitle"),
+      rest: `${t("portalPay.declined.said.card_declined")} ${t(`portalPay.declined.payPalAgain.${others}`)}`,
+    };
+  }
   if (method === "bank_account") {
     const card = offered.includes("card");
     if (code === "card_details") {

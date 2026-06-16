@@ -6,14 +6,17 @@ import { askAfter, payOnline, type PayChoice, type Tried } from "@/features/port
 import { MOST_APPROVALS, NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
 import { stripeFor, type Stripe } from "@/features/portal-pay/stripe";
 import { en } from "@/content/locales/en";
+import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
   fetchMock.mockReset();
   vi.mocked(stripeFor).mockReset();
+  vi.mocked(leaveFor).mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -164,5 +167,81 @@ describe("paying online", () => {
     expect(stripeFor).not.toHaveBeenCalled();
     expect(calls.askAfter).not.toHaveBeenCalled();
     expect(p.waiting.value).toEqual({ secret: "pi_1_secret_2", reference: "PAY-REF-1" });
+  });
+});
+
+describe("paying with PayPal", () => {
+  const byPayPal: PayChoice = { invoices: ["INV-0042"], amount: 95000, method: "paypal", token: "" };
+  const opens = new ApiError(402, "PayPal opens, to approve this payment.", "payment_requires_action", {
+    approve_url: "https://www.paypal.com/checkoutnow?token=5O190127TN364715T",
+    reference: "PAY-REF-1",
+  });
+
+  it.each([
+    ["Stripe", "pk_test_1"],
+    ["the stand-in", ""],
+  ])(
+    "leaves for PayPal's page the server names under %s, and stays busy until the browser has gone",
+    async (_, key) => {
+      const { hooks, calls, p } = paying(
+        () => Promise.reject(opens),
+        () => Promise.resolve(done),
+        key,
+      );
+      await p.pay("paypal", () => Promise.resolve(byPayPal));
+      expect(calls.pay).toHaveBeenCalledWith(byPayPal);
+      expect(leaveFor).toHaveBeenCalledWith("https://www.paypal.com/checkoutnow?token=5O190127TN364715T");
+      expect(stripeFor).not.toHaveBeenCalled();
+      expect(calls.askAfter).not.toHaveBeenCalled();
+      expect(hooks.paid).not.toHaveBeenCalled();
+      expect([p.busy.value, p.method.value, p.waiting.value, p.declined.value, p.problem.value]).toEqual([
+        true,
+        "paypal",
+        null,
+        "",
+        "",
+      ]);
+    },
+  );
+
+  it("asks after a payment back from PayPal's page, which takes it, and says it is made", async () => {
+    const { hooks, calls, p } = paying(
+      () => Promise.reject(new Error("not paid again")),
+      () => Promise.resolve(done),
+    );
+    await p.returned("PAY-REF-1", "paypal");
+    expect(calls.askAfter).toHaveBeenCalledWith("PAY-REF-1");
+    expect(hooks.paid).toHaveBeenCalledWith(done);
+    expect([p.busy.value, p.method.value]).toEqual([false, "paypal"]);
+  });
+
+  it("says PayPal is still at it when PayPal holds the payment back, and what PayPal declined", async () => {
+    const held = paying(
+      () => Promise.reject(new Error("not paid again")),
+      () => Promise.resolve({ reference: "PAY-REF-1", status: "processing", number: "" }),
+    );
+    await held.p.returned("PAY-REF-1", "paypal");
+    expect(held.hooks.paid).not.toHaveBeenCalled();
+    expect([held.p.processing.value, held.p.method.value]).toEqual([true, "paypal"]);
+
+    const declinedNow = new ApiError(402, "PayPal declined the payment. Nothing was charged.", "payment_failed", {
+      code: "instrument_declined",
+      reference: "PAY-REF-1",
+    });
+    const no = paying(
+      () => Promise.reject(new Error("not paid again")),
+      () => Promise.reject(declinedNow),
+    );
+    await no.p.returned("PAY-REF-1", "paypal");
+    expect([no.p.declined.value, no.p.method.value, no.p.busy.value]).toEqual(["instrument_declined", "paypal", false]);
+  });
+
+  it("takes a payment asked after with no way named as a card's", async () => {
+    const { p } = paying(
+      () => Promise.reject(new Error("not paid again")),
+      () => Promise.resolve(done),
+    );
+    await p.returned("PAY-REF-1");
+    expect(p.method.value).toBe("card");
   });
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// The processing fee a payment by card costs the customer, worked out as the server works it out (payments.CardFee),
-// so that what a page says is what is charged, and its terms as the pages name them.
+// The processing fee a payment by card or from a PayPal account costs the customer, worked out as the server works it
+// out (payments.CardFee, payments.PayPalFee), so that what a page says is what is charged, and its terms as the pages
+// name them.
 
 import { i18n } from "@/i18n";
 import { money } from "@/utils/money";
@@ -14,6 +15,10 @@ export function cardFee(percent: number, fixed: number, amount: number): number 
   const hundredths = Math.round(percent * 100);
   return Math.floor((amount * hundredths + 5_000) / 10_000) + fixed;
 }
+
+// payPalFee is what a payment of amount costs more from a PayPal account, worked out as a card's fee is, on PayPal's
+// terms (payments.PayPalFee).
+export const payPalFee = cardFee;
 
 // feeTerms is the fee's terms as a page names them beside it, in the reader's language and the payment's currency:
 // "3%", "2.9% + $0.30", or "$0.50" for a fixed amount alone.

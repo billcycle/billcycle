@@ -125,6 +125,15 @@ export const routes: RouteRecordRaw[] = [
   { path: "/q/:token", name: "quote-link", component: () => import("@/features/links/QuoteLinkView.vue") },
   // A payment's receipt opened from the link in its email, by the token in the link, without signing in.
   { path: "/r/:token", name: "receipt-link", component: () => import("@/features/links/ReceiptLinkView.vue") },
+  // PayPal's approval page on a development server, whose PayPal payments the stand-in takes, by the order's token,
+  // without signing in, as PayPal's own page is. On any other server the stand-in's API is not there, and the page says
+  // the order is not found.
+  {
+    path: "/stand-in/paypal/:token",
+    name: "dev-paypal",
+    component: () => import("@/features/portal-pay/DevPayPalView.vue"),
+    meta: { title: "devPayPal.title" },
+  },
   {
     path: "/:pathMatch(.*)*",
     name: "not-found",

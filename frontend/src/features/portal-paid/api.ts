@@ -14,10 +14,11 @@ export interface PaidInvoice {
 
 // Paid is a payment the customer made online, as the page after paying shows it (paidResponse): its number and its
 // receipt's; its status; when it was made, as an ISO time; how, with the card's brand in the provider's word ("visa")
-// and its last four digits, or the bank of a bank account with its; while a bank payment clears ("pending"), the day it
-// should clear about, as YYYY-MM-DD ("" otherwise); what went to invoices, the fee on top and the terms it was worked
-// out by, a percent and a fixed amount, all in minor units of its currency; each invoice it paid; and the addresses its
-// receipt was emailed to, none when it went to no invoice, nor while a bank payment clears.
+// and its last four digits, or the bank of a bank account with its, or the address of the PayPal account it came from
+// ("" for any other); while a bank payment clears ("pending"), the day it should clear about, as YYYY-MM-DD ("" for
+// none); what went to invoices, the fee on top and the terms it was worked out by, a percent and a fixed amount, all in
+// minor units of its currency; each invoice it paid; and the addresses its receipt was emailed to, none when it went to
+// no invoice, nor while a bank payment clears.
 export interface Paid {
   number: string;
   receipt: string;
@@ -27,6 +28,7 @@ export interface Paid {
   card: string;
   last4: string;
   bank: string;
+  payer_email: string;
   clears_on: string;
   amount: number;
   fee: number;

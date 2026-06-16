@@ -12,8 +12,10 @@ import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -27,6 +29,7 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.mocked(stripeFor).mockReset();
+  vi.mocked(leaveFor).mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -44,6 +47,7 @@ const harbor: ToPay = {
   ],
   methods: ["card", "bank_account"],
   card_fee: { percent: 3, fixed: 0, wording: "" },
+  paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
   least: 5000,
   saved: [],
 };
@@ -785,5 +789,176 @@ describe("paying with a card or bank account saved", () => {
       w.unmount();
     }
     wrapper = null;
+  });
+});
+
+// Harbor & Pine on a development server with PayPal taking payments too, at PayPal's 3.5%, as the drawing's
+// portal-pay:paypal has it: PayPal between the field's card and bank account, as the server lists them.
+const withPayPal: ToPay = { ...onStandIn, methods: ["card", "paypal", "bank_account"] };
+const palButton = (w: VueWrapper) => w.get("button.bc-portal-paypal");
+const PAYPAL_PAGE = "https://www.paypal.com/checkoutnow?token=5O190127TN364715T";
+const opensPayPal = refusal(402, "payment_requires_action", "PayPal opens, to approve this payment.", {
+  approve_url: PAYPAL_PAGE,
+  reference: "ref-harbor-0415",
+});
+const BACK_FROM_PAYPAL = "/pay?paying=ref-harbor-0415&token=5O190127TN364715T";
+
+describe("paying with PayPal", () => {
+  it("offers PayPal with its fee, and shows PayPal's fee, button and words once it is chosen", async () => {
+    const w = await open(withPayPal);
+    expect(ways(w)).toEqual([
+      "PayPal Pay from your PayPal account +3.5% fee",
+      "Card or bank account A card adds the 3% fee; a bank account has none",
+    ]);
+    expect(way(w, "PayPal").find(".bi-paypal").exists()).toBe(true);
+    // The field is chosen to start, as nothing says otherwise.
+    expect(way(w, "Card or bank account").classes()).toContain("on");
+    expect(w.find(".bc-portal-paypal").exists()).toBe(false);
+
+    await way(w, "PayPal").get("input").setValue();
+    expect(way(w, "PayPal").classes()).toContain("on");
+    expect(w.get<HTMLElement>(".bc-payel").element.style.display).toBe("none");
+    expect(said(w.findAll(".col-lg-7 p.small").at(-1)!)).toBe(
+      "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
+    );
+    expect(w.find(".col-lg-7 p.small .bi-box-arrow-up-right").exists()).toBe(true);
+    expect(figure(w)).toBe("$4,445.12");
+    expect(summary(w)).toEqual([
+      "INV-2026-0406 $2,337.30",
+      "INV-2026-0435 $1,957.50",
+      "PayPal processing fee, 3.5% $150.32",
+      "Total $4,445.12",
+    ]);
+    // PayPal's own button stands in place of Pay.
+    expect(w.find("button.btn-primary").exists()).toBe(false);
+    expect(palButton(w).attributes("aria-label")).toBe("Pay with PayPal");
+    expect(palButton(w).attributes("disabled")).toBeUndefined();
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "PayPal charges $4,445.12. A bank account has no fee: it would save you $150.32 here.",
+    );
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe(
+      "Paid through PayPal. Fjord Works never sees your PayPal password.",
+    );
+
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe("Paid through PayPal. Staff never see your PayPal password.");
+  });
+
+  it("pays with PayPal by no token, then leaves for PayPal's page, waiting until the browser has gone", async () => {
+    const w = await open(withPayPal, { [PAY]: opensPayPal });
+    await way(w, "PayPal").get("input").setValue();
+    await palButton(w).trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "paypal",
+      token: "",
+    });
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+    expect(palButton(w).attributes("aria-busy")).toBe("true");
+    expect(palButton(w).find(".spinner-border").exists()).toBe(true);
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("asks after the payment back from PayPal's page, which takes it, and opens the page after paying", async () => {
+    await open(withPayPal, { [RETURNS]: paid }, `${BACK_FROM_PAYPAL}&PayerID=QYR5Z8XDVJNXQ`);
+    expect(asked(fetchMock)).toContain(RETURNS);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it.each([
+    [
+      "and a card or bank account besides",
+      withPayPal,
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, or pay by card or bank account.",
+    ],
+    [
+      "and a card besides",
+      { ...withPayPal, methods: ["card", "paypal"] },
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, or pay by card.",
+    ],
+    [
+      "and a bank account besides",
+      { ...withPayPal, methods: ["paypal", "bank_account"] },
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, or pay from a bank account.",
+    ],
+    [
+      "alone",
+      { ...withPayPal, methods: ["paypal"] },
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal.",
+    ],
+  ] as [string, ToPay, string][])(
+    "says PayPal declined a payment back from its page, with PayPal chosen again, offering PayPal %s",
+    async (_, toPay, words) => {
+      const w = await open(
+        toPay,
+        {
+          [RETURNS]: refusal(402, "payment_failed", "PayPal declined the payment. Nothing was charged.", {
+            code: "instrument_declined",
+            reference: "ref-harbor-0415",
+          }),
+        },
+        BACK_FROM_PAYPAL,
+      );
+      expect(declinedAlert(w)).toBe(words);
+      expect(router.currentRoute.value.fullPath).toBe("/pay");
+      expect(way(w, "PayPal").classes()).toContain("on");
+      expect(w.find(".is-invalid").exists()).toBe(false);
+    },
+  );
+
+  it("says PayPal is still finishing a payment it holds back", async () => {
+    const w = await open(
+      withPayPal,
+      { [RETURNS]: { reference: "ref-harbor-0415", status: "processing", number: "" } },
+      BACK_FROM_PAYPAL,
+    );
+    expect(said(w.get(".col-lg-5 .alert-info"))).toBe(
+      "PayPal is still finishing this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    );
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+  });
+
+  it("says nothing was charged when the customer left PayPal before paying, and offers PayPal again", async () => {
+    const w = await open(withPayPal, { [PAY]: opensPayPal }, `${BACK_FROM_PAYPAL}&cancelled=1`);
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
+    expect(router.currentRoute.value.fullPath).toBe("/pay");
+    expect(said(w.get(".col-lg-7 .alert-info"))).toBe("You left PayPal before paying. Nothing was charged.");
+    expect(way(w, "PayPal").classes()).toContain("on");
+    await palButton(w).trigger("click");
+    await flushPromises();
+    expect(w.find(".col-lg-7 .alert-info").exists()).toBe(false);
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+  });
+
+  it("offers PayPal alone while the card provider takes no payments, chosen to start, and none saved", async () => {
+    const w = await open({ ...withPayPal, ready: false, saved: [visa] });
+    expect(w.find(".alert-info").exists()).toBe(false);
+    expect(ways(w)).toEqual(["PayPal Pay from your PayPal account +3.5% fee"]);
+    expect(way(w, "PayPal").classes()).toContain("on");
+    expect(w.find(".bc-payel").exists()).toBe(false);
+    expect(palButton(w).attributes("disabled")).toBeUndefined();
+    // No bank account can be paid by now, so nothing says what one would save.
+    expect(said(w.get(".col-lg-5 p.small"))).toBe("PayPal charges $4,445.12.");
+  });
+
+  it("says PayPal is free while it costs nothing more", async () => {
+    const w = await open({ ...withPayPal, paypal_fee: { percent: 0, fixed: 0, wording: "" } });
+    expect(ways(w)[0]).toBe("PayPal Pay from your PayPal account");
+    await way(w, "PayPal").get("input").setValue();
+    expect(summary(w)).toContain("PayPal No fee");
+    expect(said(w.get(".col-lg-5 p.small"))).toBe("PayPal charges $4,294.80.");
+  });
+
+  it("keeps PayPal's button off for staff viewing the portal as the customer", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open({ ...withPayPal, methods: ["paypal"] });
+    expect(palButton(w).attributes("disabled")).toBeDefined();
+    await palButton(w).trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
   });
 });

@@ -72,7 +72,9 @@ const amount = (minor: number, currency: string): string => money(minor, currenc
           <td class="bc-money">
             {{ amount(p.amount + p.fee, p.currency) }}
             <span v-if="p.fee > 0" class="bc-cell-sub">{{
-              t("portalPayments.withFee", { fee: amount(p.fee, p.currency) })
+              t(p.method === "paypal" ? "portalPayments.withPayPalFee" : "portalPayments.withFee", {
+                fee: amount(p.fee, p.currency),
+              })
             }}</span>
           </td>
           <td class="d-none d-md-table-cell text-end">

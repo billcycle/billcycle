@@ -25,10 +25,13 @@ import { money } from "@/utils/money";
 // bank, with no fee, and when it should clear, in an alert; no receipt goes until it clears, so Back to your account is
 // all it offers. Once it has cleared, it is received as a card's is, from its bank.
 //
+// One from a PayPal account is received as a card's is, as the drawing's PayPal state has it: paid with PayPal, from
+// the account PayPal named, with PayPal's fee on its line.
+//
 // A part payment, which the drawing does not draw here, says it went towards the invoices rather than that they are
-// paid. A payment that went to no invoice has no receipt to send, and says nothing of one. PayPal's state comes with
-// PayPal. A payment the customer did not make online is the not-found page, at the address asked for, as one of
-// anybody else's is, and so is a bank payment the bank returned, which paid nothing.
+// paid. A payment that went to no invoice has no receipt to send, and says nothing of one. A payment the customer did
+// not make online is the not-found page, at the address asked for, as one of anybody else's is, and so is a bank
+// payment the bank returned, which paid nothing.
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const route = useRoute();
@@ -63,6 +66,7 @@ watch(
   { immediate: true },
 );
 const byBank = computed(() => p.value?.method === "bank_account");
+const payPal = computed(() => p.value?.method === "paypal");
 const clearing = computed(() => byBank.value && p.value?.status === "pending");
 const title = computed(() => (clearing.value ? t("paymentDone.onItsWay") : t("paymentDone.title")));
 usePageTitle(() => (p.value ? title.value : ""));
@@ -78,14 +82,22 @@ const feeLine = computed(() => {
   if (byBank.value) {
     return t("paymentDone.bankLine");
   }
-  return p.value && feeOn.value
-    ? t("portalPay.feeLine", { fee: feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value) })
-    : t("portalPay.methods.card");
+  const terms =
+    p.value && feeOn.value ? feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value) : "";
+  if (payPal.value) {
+    return terms ? t("portalPay.payPalFeeLine", { fee: terms }) : t("portalPay.methods.paypal");
+  }
+  return terms ? t("portalPay.feeLine", { fee: terms }) : t("portalPay.methods.card");
 });
-// How it was paid, and when: from the bank account, or charged to the card.
+// How it was paid, and when: from the bank account, with PayPal from the account PayPal named, or charged to the card.
 const how = computed(() => {
   const x = p.value!;
   const when = longDayAndTime(x.paid_at);
+  if (payPal.value) {
+    return x.payer_email
+      ? t("paymentDone.paidWithPayPal", { payer: x.payer_email, when })
+      : t("paymentDone.paidWithPayPalNoPayer", { when });
+  }
   return byBank.value
     ? t("paymentDone.from", { bank: words.bank(x.bank, x.last4), when })
     : t("paymentDone.charged", { card: words.card(x.card, x.last4), when });
@@ -106,7 +118,7 @@ const how = computed(() => {
         <EntryHead v-else icon="check-lg" tone="success" :title="title" :sub="sub" />
         <div class="text-center mb-3">
           <div class="bc-figure">{{ say(p.amount + p.fee) }}</div>
-          <p class="small text-body-secondary mt-1 mb-0">{{ how }}</p>
+          <p class="small text-body-secondary mt-1 mb-0" :class="{ 'text-break': payPal }">{{ how }}</p>
         </div>
         <div v-for="inv in p.invoices" :key="inv.number" class="bc-row-line">
           <span class="text-body-secondary">
