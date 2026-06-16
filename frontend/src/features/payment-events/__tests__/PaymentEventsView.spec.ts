@@ -221,13 +221,15 @@ describe("Payment events", () => {
     const w = await open();
     expect(lists()).toEqual([{ when: "last-30-days", limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Payment events");
-    expect(w.get(".bc-head .bc-sub").text()).toBe("What Stripe told BillCycle, and what BillCycle did with it");
+    expect(w.get(".bc-head .bc-sub").text()).toBe(
+      "What Stripe and PayPal told BillCycle, and what BillCycle did with it",
+    );
     expect(tabs(w)).toEqual([
       { label: "All", count: "6", href: "/payment-events", current: true },
       { label: "Failed", count: "1", href: "/payment-events?status=failed", current: false },
       { label: "Ignored", count: "1", href: "/payment-events?status=ignored", current: false },
     ]);
-    expect(options(w, "Provider")).toEqual(["All providers", "Stripe"]);
+    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "PayPal"]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year"]);
     expect(rows(w)).toEqual([
       [
@@ -333,10 +335,14 @@ describe("Payment events", () => {
     const items = card.findAll(".list-group-item");
     expect(items.map((li) => [li.get(".col-lg-7 .small").text(), li.get(".bc-code span").text()])).toEqual([
       ["Stripe sends events to", "https://billing.fjordworks.example/api/v1/webhooks/stripe"],
-      ["paypal sends events to", "https://billing.fjordworks.example/api/v1/webhooks/paypal"],
+      ["PayPal sends events to", "https://billing.fjordworks.example/api/v1/webhooks/paypal"],
     ]);
-    expect(items[1]!.findAll(".col-lg-5 li").map((li) => li.text())).toEqual(["Last event none yet"]);
-    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "paypal"]);
+    expect(items[1]!.find(".col-lg-7 .small .bi-paypal").exists()).toBe(true);
+    expect(items[1]!.findAll(".col-lg-5 li").map((li) => li.text())).toEqual([
+      "Each event's signature is checked with PayPal",
+      "Last event none yet",
+    ]);
+    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "PayPal"]);
     // Copying one address marks its own Copy alone, for two seconds from when it was copied.
     const marked = () => items.map((li) => li.find(".bc-code .bi-check-lg").exists());
     await items[1]!.get(".bc-code button").trigger("click");
@@ -367,11 +373,14 @@ describe("Payment events", () => {
     expect(copy.find(".bi-copy").exists()).toBe(true);
   });
 
-  it("says the stand-in hands its events over directly, and that none has come yet, on a development server", async () => {
+  it("says the stand-ins hand their events over directly, and that none has come yet, on a development server", async () => {
     serve(
       page([], {
         counts: { all: 0, failed: 0, ignored: 0 },
-        sources: [{ provider: "dev", webhook_url: "", events: 0, first_event_at: null, last_event_at: null }],
+        sources: [
+          { provider: "dev", webhook_url: "", events: 0, first_event_at: null, last_event_at: null },
+          { provider: "dev_paypal", webhook_url: "", events: 0, first_event_at: null, last_event_at: null },
+        ],
       }),
       records,
       { count: 0, latest: null },
@@ -380,20 +389,22 @@ describe("Payment events", () => {
     const card = w.get(".card");
     // A Viewer may not read the settings, so the card does not lead there.
     expect(card.find(".bc-acts").exists()).toBe(false);
-    expect(card.get(".col-lg-7 .small").text()).toBe("Stand-in");
-    expect(card.find(".col-lg-7 .small .bi-tools").exists()).toBe(true);
+    const items = card.findAll(".list-group-item");
+    // The two are named apart, as they show side by side.
+    expect(items.map((li) => li.get(".col-lg-7 .small").text())).toEqual(["Stripe stand-in", "PayPal stand-in"]);
+    expect(items.every((li) => li.find(".col-lg-7 .small .bi-tools").exists())).toBe(true);
     expect(card.find(".bc-code").exists()).toBe(false);
-    expect(card.get(".col-lg-7").text()).toContain(
+    expect(items[0]!.get(".col-lg-7").text()).toContain(
       "The stand-in hands its events to this server directly: there is no address to give it.",
     );
-    expect(card.findAll(".col-lg-5 li").map((li) => li.text())).toEqual([
-      "Each event is checked against the stand-in's own signature",
-      "Last event none yet",
+    expect(items.map((li) => li.findAll(".col-lg-5 li").map((l) => l.text()))).toEqual([
+      ["Each event is checked against the Stripe stand-in's own signature", "Last event none yet"],
+      ["Each event is checked against the PayPal stand-in's own signature", "Last event none yet"],
     ]);
-    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "Stand-in"]);
+    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "PayPal", "Stripe stand-in", "PayPal stand-in"]);
     expect(w.get(".card + .bc-filters + .card .bc-empty-title").text()).toBe("No payment events yet");
     expect(w.get(".bc-empty p").text()).toBe(
-      "What Stripe tells BillCycle about payments, refunds and disputes is listed here as it arrives.",
+      "What Stripe and PayPal tell BillCycle about payments, refunds and disputes is listed here as it arrives.",
     );
     // Nothing failed, so nothing is warned of, nor read.
     expect(w.find(".alert").exists()).toBe(false);
@@ -421,7 +432,7 @@ describe("Payment events", () => {
       "Last event today, 9:11 AM · 1 event since Dec 7",
     ]);
     expect(rows(w)[0]![1]).toBe("acme");
-    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "acme"]);
+    expect(options(w, "Provider")).toEqual(["All providers", "Stripe", "PayPal", "acme"]);
 
     wrapper!.unmount();
     serve(page([succeeded], { sources: [] }));

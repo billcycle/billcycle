@@ -5,12 +5,14 @@ import type { EventKind, PaymentEvent } from "@/features/payment-events/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 
 // The icon beside each provider's name, and beside a provider these words do not know.
-const ICONS: Record<string, string> = { stripe: "stripe", dev: "tools" };
+const ICONS: Record<string, string> = { stripe: "stripe", dev: "tools", paypal: "paypal", dev_paypal: "tools" };
 const SOME_PROVIDER = "plug";
+// PayPal and its stand-in, whose payments are all from a PayPal account.
+const PAYPAL = new Set(["paypal", "dev_paypal"]);
 
-// An event's name that a key can be made of: the provider's own, such as payment_intent.succeeded. Any other is said
-// as it is, with no plain words beside it.
-const KEYABLE = /^[a-z0-9_.]+$/;
+// An event's name that a key can be made of: the provider's own, such as Stripe's payment_intent.succeeded or PayPal's
+// PAYMENT.CAPTURE.COMPLETED. Any other is said as it is, with no plain words beside it.
+const KEYABLE = /^[A-Za-z0-9_.]+$/;
 
 // useEventWords is how Payment events says an event: its name in plain words, the provider it came from, what it is
 // about, and what waits on one that failed.
@@ -18,8 +20,8 @@ export function useEventWords() {
   const { t, te } = useI18n();
   const pay = usePaymentWords();
 
-  // provider is the provider called name as its chip names it, "Stand-in"; named is as a sentence does, "the
-  // stand-in". A provider these words do not know is named as it is.
+  // provider is the provider called name as its chip names it, "PayPal stand-in"; named is as a sentence does, "the
+  // PayPal stand-in". A provider these words do not know is named as it is.
   const provider = (name: string): string =>
     te(`paymentEvents.providers.${name}`) ? t(`paymentEvents.providers.${name}`) : name;
   const named = (name: string): string => (te(`paymentEvents.named.${name}`) ? t(`paymentEvents.named.${name}`) : name);
@@ -44,11 +46,17 @@ export function useEventWords() {
   const money = (e: PaymentEvent): string => (e.amount ? pay.amount(e.amount, e.currency) : "");
 
   // about is whose an event is and what it is about, as its row says, as the drawing has it: the customer, then for a
-  // refund or a dispute the money, and for a payment how it was paid, or the money when that is not known: "Kestrel
-  // Law · Visa ••4242", "Driftwood Marine Supply · $220.00". An event about nothing BillCycle keeps is about "".
+  // refund or a dispute the money; for a payment from PayPal, PayPal and the money; and for another how it was paid,
+  // or the money when that is not known: "Kestrel Law · Visa ••4242", "Driftwood Marine Supply · $220.00", "Blue Heron
+  // Inn · PayPal · $269.10". An event about nothing BillCycle keeps is about "".
   const about = (e: PaymentEvent): string => {
-    const what = e.kind === "refunded" || e.kind === "disputed" ? money(e) : how(e) || money(e);
-    return [e.customer?.name ?? "", what].filter(Boolean).join(" · ");
+    let what = [how(e) || money(e)];
+    if (e.kind === "refunded" || e.kind === "disputed") {
+      what = [money(e)];
+    } else if (PAYPAL.has(e.provider)) {
+      what = [pay.methodName("paypal"), money(e)];
+    }
+    return [e.customer?.name ?? "", ...what].filter(Boolean).join(" · ");
   };
 
   // waits is what waits on an event of kind that failed, until it is processed; "" for a kind nothing waits on.

@@ -3,7 +3,7 @@ import { computed, type ComputedRef, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { RouteLocationRaw } from "vue-router";
 
-import type { Home } from "@/features/home/api";
+import type { Home, Setup } from "@/features/home/api";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 import { namedZone } from "@/utils/zones";
 
@@ -22,6 +22,9 @@ export interface Step {
 export interface SetupList {
   steps: ComputedRef<Step[]>;
   done: ComputedRef<number>;
+  // stripe is Stripe's own words in the payments step: connected, in its mode, or its keys saved and waiting for its
+  // payment events; "" for neither, and on a development server.
+  stripe: ComputedRef<string>;
   // shown is whether the list is drawn: while a step is left, for somebody who may take every step. Each is taken on a
   // settings page that only an Admin can change all of, so the others see the page without it.
   shown: ComputedRef<boolean>;
@@ -38,12 +41,33 @@ const PERMISSION: Record<Step["key"], Permission> = {
 // useSetup is the first day's list of what is left to set up, from what the home page read (null until it has). Only
 // the steps that can be taken today are on it; bringing in the customers joins it when BillCycle comes to do it.
 //
-// Taking payments online is done once Stripe's keys and signing secret are saved, which says the mode the keys are in,
-// or at once on a development server, whose stand-in takes them. Keys saved without the signing secret, as setup saves
-// them, leave the step to finish in Settings › Payments.
+// Taking payments online is done once either provider takes them: Stripe once its keys and signing secret are saved,
+// PayPal once its keys and webhook are, or at once on a development server, whose stand-ins take them. Done, it names
+// each provider taking them, with the mode its keys are in, the one connected first, and the other as one that can be
+// added too: "Stripe connected, live mode · PayPal can be added too". Stripe's keys saved without the signing secret,
+// as setup saves them, leave the step to finish in Settings › Payments, unless PayPal takes payments.
 export function useSetup(home: Ref<Home | null>): SetupList {
   const { t } = useI18n();
   const session = useAdminSessionStore();
+
+  const stripeIs = (setup: Setup): string => {
+    if (setup.provider === "dev") {
+      return "";
+    }
+    if (setup.cards) {
+      return t("home.setup.paymentsDone", { mode: t(setup.live ? "home.setup.live" : "home.setup.test") });
+    }
+    return setup.keys ? t("home.setup.paymentsKeys") : "";
+  };
+  const stripe = computed(() => (home.value ? stripeIs(home.value.setup) : ""));
+  // connected is the payments step done: each provider as it stands.
+  function connected(setup: Setup): string {
+    const stripeSaid = stripeIs(setup) || t("home.setup.stripeToo");
+    const payPalSaid = setup.paypal
+      ? t("home.setup.payPalDone", { mode: t(setup.paypal_live ? "home.setup.live" : "home.setup.sandbox") })
+      : t("home.setup.payPalToo");
+    return (setup.cards ? [stripeSaid, payPalSaid] : [payPalSaid, stripeSaid]).join(" · ");
+  }
 
   // zoneWords is a time zone as the list says it: "Eastern time" for a zone with an everyday name, else its IANA name.
   function zoneWords(zone: string): string {
@@ -76,7 +100,7 @@ export function useSetup(home: Ref<Home | null>): SetupList {
           ? t(setup.keys ? "home.setup.paymentsKeys" : "home.setup.paymentsTodo")
           : setup.provider === "dev"
             ? t("home.setup.paymentsDev")
-            : t("home.setup.paymentsDone", { mode: t(setup.live ? "home.setup.live" : "home.setup.test") }),
+            : connected(setup),
         go: t(setup.keys ? "home.setup.paymentsFinish" : "home.setup.paymentsGo"),
         to: { name: "admin-settings-payments" },
       },
@@ -104,5 +128,5 @@ export function useSetup(home: Ref<Home | null>): SetupList {
   const shown = computed(
     () => done.value < steps.value.length && steps.value.every((s) => session.can(PERMISSION[s.key])),
   );
-  return { steps, done, shown };
+  return { steps, done, stripe, shown };
 }

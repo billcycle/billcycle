@@ -105,7 +105,8 @@ type Payments interface {
 }
 
 // Online is who takes payments online (provider.Switch): its name, "stripe"
-// or "dev", and whether it can take them now.
+// or "dev" for cards and bank accounts, "paypal" or "dev_paypal" for PayPal
+// accounts, and whether it can take them now.
 type Online interface {
 	Name() string
 	Ready() bool
@@ -128,13 +129,16 @@ type Service struct {
 	team          Team
 	invoices      Invoices
 	payments      Payments
-	online        Online
+	cards, paypal Online
 	subscriptions Subscriptions
 }
 
-// New returns the service.
-func New(s Settings, m Mailer, t Team, i Invoices, p Payments, o Online, subs Subscriptions) *Service {
-	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p, online: o, subscriptions: subs}
+// New returns the service, which cards takes payments by card and bank
+// account through, and paypal from PayPal accounts.
+func New(s Settings, m Mailer, t Team, i Invoices, p Payments, cards, paypal Online, subs Subscriptions) *Service {
+	return &Service{
+		settings: s, mail: m, team: t, invoices: i, payments: p, cards: cards, paypal: paypal, subscriptions: subs,
+	}
 }
 
 // Home is what the home page shows.
@@ -166,16 +170,22 @@ type Setup struct {
 	// Business is done once the business has a name, the first thing setup
 	// asks for: every invoice and email carries it.
 	Business bool
-	// Payments is done once payments can be taken online: through Stripe,
-	// once its keys are saved, or through the development stand-in on a
-	// development server. Provider is who takes them, "stripe" or "dev", and
-	// Live whether Stripe's keys move real money. Keys is whether Stripe's
-	// keys are saved, which they may be before its signing secret is: the
-	// step is then half taken.
-	Payments bool
-	Provider string
-	Live     bool
-	Keys     bool
+	// Payments is done once payments can be taken online through either
+	// provider: Stripe once its keys are saved, PayPal once its keys and its
+	// webhook are, or the development stand-ins on a development server.
+	// Cards is whether cards and bank accounts can be, Provider who takes
+	// them, "stripe" or "dev", and Live whether Stripe's keys move real
+	// money. Keys is whether Stripe's keys are saved, which they may be
+	// before its signing secret is: the step is then half taken, unless
+	// PayPal takes payments. PayPal is whether PayPal accounts can pay, and
+	// PayPalLive whether PayPal's keys are for its live API.
+	Payments   bool
+	Cards      bool
+	Provider   string
+	Live       bool
+	Keys       bool
+	PayPal     bool
+	PayPalLive bool
 	// Mail is done once the outbox is not held: there is a mail server, or
 	// MAIL_SENDER=log, and an address to send from, which is From.
 	Mail bool
@@ -306,12 +316,14 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 			signsIn++
 		}
 	}
+	cards, pal := s.cards.Ready(), s.paypal.Ready()
 	h := Home{
 		BusinessName: v.General.BusinessName, Currency: v.General.Currency, TimeZone: v.General.TimeZone,
 		Setup: Setup{
 			Business: v.General.BusinessName != "",
-			Payments: s.online.Ready(), Provider: s.online.Name(),
+			Payments: cards || pal, Cards: cards, Provider: s.cards.Name(),
 			Live: strings.HasPrefix(v.Stripe.PublishableKey, "pk_live_"), Keys: v.Stripe.SecretKey != "",
+			PayPal: pal, PayPalLive: v.PayPal.Live,
 			Mail: !s.mail.Held(), From: v.From().Address, Tested: tested,
 			Team: signsIn,
 		},

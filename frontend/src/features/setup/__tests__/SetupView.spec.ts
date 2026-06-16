@@ -173,9 +173,12 @@ const home = (setup: Partial<Home["setup"]> = {}): Home => ({
   setup: {
     business: true,
     payments: true,
+    cards: true,
     provider: "dev",
     live: false,
     keys: false,
+    paypal: true,
+    paypal_live: false,
     mail: true,
     from: "billing@harborpine.example",
     tested: true,
@@ -440,7 +443,10 @@ describe("setting BillCycle up", () => {
       /^The mail server took the test at .+\. Look for it at sam@harborpine\.example\.$/,
     );
     answer("PATCH /admin/settings/mail", saved(named(), Object.keys(typed)));
-    answer("GET /admin/home", json(home({ payments: false, provider: "stripe", live: true, keys: true })));
+    answer(
+      "GET /admin/home",
+      json(home({ payments: false, cards: false, paypal: false, provider: "stripe", live: true, keys: true })),
+    );
     answer("GET /admin/settings", json(withPayPal({ paypal_client_id: "AZx7mQharbor", paypal_live: true })));
     await submit(w);
     expect(sent("PATCH /admin/settings/mail")).toEqual([typed]);
@@ -889,14 +895,14 @@ describe("what setup set", () => {
     expect(lines(w)).toEqual([
       ["Admin", "Sam Ortiz, signs in as sortiz"],
       ["Business", "Harbor & Pine · US dollars · Eastern time"],
-      ["Payments", "The development stand-in takes them, and moves no money"],
+      ["Payments", "The development stand-ins take them for Stripe and PayPal, and move no money"],
       ["Mail", "Not set up yet: email waits until it is, under Settings › Sending mail."],
     ]);
     expect(icons(w)).toEqual(["done", "done", "done", "waits"]);
   });
 
   // Stripe as Home says it, PayPal from its settings: keys alone, or connected once PayPal named the app's webhook.
-  const stripeWaits = { payments: false, provider: "stripe" };
+  const stripeWaits = { payments: false, cards: false, paypal: false, provider: "stripe" };
   const keys = { paypal_client_id: "AZx7mQharbor" };
   const hooked = { ...keys, paypal_webhook_id: "WH-6RJ12345AB0K3" };
   it.each([
@@ -931,7 +937,13 @@ describe("what setup set", () => {
       "Stripe’s keys are saved: add its payment events to finish; PayPal connected, live mode",
       "done",
     ],
-    ["the stand-in", {}, hooked, "The development stand-in takes them, and moves no money", "done"],
+    [
+      "the stand-in",
+      {},
+      hooked,
+      "The development stand-ins take them for Stripe and PayPal, and move no money",
+      "done",
+    ],
   ])("says payments as they stand: %s", async (_, setup, paypal, words, icon) => {
     const w = await done(setup, paypal);
     expect(lines(w)[2]).toEqual(["Payments", words]);
@@ -949,7 +961,7 @@ describe("what setup set", () => {
       [
         admin,
         ["Business", "Harbor & Pine · US dollars · Eastern time"],
-        ["Payments", "The development stand-in takes them, and moves no money"],
+        ["Payments", "The development stand-ins take them for Stripe and PayPal, and move no money"],
         ["Mail", "From billing@harborpine.example, test sent"],
       ],
     ],

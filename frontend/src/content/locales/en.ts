@@ -2019,12 +2019,16 @@ export const en = {
       businessGo: "Fill in",
       zoneTime: "{zone} time",
       payments: "Take payments online",
-      // "Stripe connected, live mode"
+      // Each provider as it stands, the one connected first: "Stripe connected, live mode · PayPal can be added too".
       paymentsDone: "Stripe connected, {mode} mode",
+      payPalDone: "PayPal connected, {mode} mode",
       live: "live",
       test: "test",
-      paymentsDev: "The development stand-in takes them, and moves no money",
-      paymentsTodo: "Connect Stripe, for cards and US bank accounts",
+      sandbox: "sandbox",
+      stripeToo: "Stripe can be added too",
+      payPalToo: "PayPal can be added too",
+      paymentsDev: "The development stand-ins take them for Stripe and PayPal, and move no money",
+      paymentsTodo: "Connect Stripe for cards and US bank accounts, or PayPal",
       paymentsGo: "Connect",
       paymentsKeys: "Stripe’s keys are saved: add its payment events to finish",
       paymentsFinish: "Finish",
@@ -2317,6 +2321,8 @@ export const en = {
       providers: {
         stripe: "Stripe",
         dev: "the stand-in",
+        paypal: "PayPal",
+        dev_paypal: "the PayPal stand-in",
       },
     },
     // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
@@ -4750,6 +4756,8 @@ export const en = {
       keepsOwn: {
         stripe: "Stripe keeps its own fee either way.",
         dev: "the stand-in keeps no fee of its own.",
+        paypal: "PayPal keeps its own fee either way.",
+        dev_paypal: "the PayPal stand-in keeps no fee of its own.",
       },
       refund: "Refund",
       // In the money: "Refunded, Jul 18".
@@ -4768,6 +4776,8 @@ export const en = {
       answered: {
         stripe: "The dispute is answered in Stripe, by the date Stripe gives.",
         dev: "The stand-in asks for no answer.",
+        paypal: "The dispute is answered in PayPal, by the date PayPal gives.",
+        dev_paypal: "The PayPal stand-in asks for no answer.",
       },
       openIn: "Open in {provider}",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
@@ -4786,10 +4796,13 @@ export const en = {
       // Where the receipt of a bank payment still clearing will go, and of one the bank returned.
       receiptWhenCleared: "Sent when it clears",
       noReceipt: "No receipt: nothing was paid",
-      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
+      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy. The two
+      // development stand-ins are named apart, as Payment events names them.
       providers: {
         stripe: "Stripe",
-        dev: "Stand-in",
+        dev: "Stripe stand-in",
+        paypal: "PayPal",
+        dev_paypal: "PayPal stand-in",
       },
       copy: "Copy",
       trail: "Its trail",
@@ -4985,6 +4998,8 @@ export const en = {
       keeps: {
         stripe: "Stripe keeps its own fee on a refund either way.",
         dev: "The stand-in keeps no fee of its own.",
+        paypal: "PayPal keeps its own fee on a refund either way.",
+        dev_paypal: "The PayPal stand-in keeps no fee of its own.",
       },
       why: "Why",
       // Why money goes back, by the reason the API gives.
@@ -6472,7 +6487,7 @@ export const en = {
   // ran out of tries (api/v1/admin/paymentevents).
   paymentEvents: {
     title: "Payment events",
-    sub: "What Stripe told BillCycle, and what BillCycle did with it",
+    sub: "What Stripe and PayPal told BillCycle, and what BillCycle did with it",
     download: "Download log",
     tabs: "Payment events",
     all: "All",
@@ -6495,7 +6510,9 @@ export const en = {
     standIn: "The stand-in hands its events to this server directly: there is no address to give it.",
     checked: {
       stripe: "Each event is checked against your Stripe signing secret",
-      dev: "Each event is checked against the stand-in's own signature",
+      dev: "Each event is checked against the Stripe stand-in's own signature",
+      paypal: "Each event's signature is checked with PayPal",
+      dev_paypal: "Each event is checked against the PayPal stand-in's own signature",
     },
     lastEvent: "Last event {when} · {n} event since {first} | Last event {when} · {n} events since {first}",
     noEvent: "Last event none yet",
@@ -6522,7 +6539,8 @@ export const en = {
     handled: "Marked handled",
     replay: "Replay",
     none: "No payment events yet",
-    noneMore: "What Stripe tells BillCycle about payments, refunds and disputes is listed here as it arrives.",
+    noneMore:
+      "What Stripe and PayPal tell BillCycle about payments, refunds and disputes is listed here as it arrives.",
     noMatch: "No events match.",
     nothingFailed: "Nothing failed",
     nothingFailedMore: "Every event BillCycle uses was processed, or was dealt with.",
@@ -6546,15 +6564,23 @@ export const en = {
       charge_refunded: "A refund went through",
       charge_dispute_created: "A customer disputed a payment",
       customer_updated: "Customer details changed at {provider}",
+      // PayPal's, by its own names for them.
+      PAYMENT_CAPTURE_COMPLETED: "A PayPal payment went through",
+      PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
     },
-    // The providers, as a chip names them, and in a sentence.
+    // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
+    // show side by side.
     providers: {
       stripe: "Stripe",
-      dev: "Stand-in",
+      dev: "Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "PayPal stand-in",
     },
     named: {
       stripe: "Stripe",
-      dev: "the stand-in",
+      dev: "the Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "the PayPal stand-in",
     },
     bank: "Bank",
     // One event, opened beside the list.
@@ -7279,7 +7305,9 @@ export const en = {
     // The payment provider's row, by the name the server gives it: "Last payment event Dec 11, 4:02 PM. All processed."
     providers: {
       stripe: "Stripe",
-      dev: "Development stand-in",
+      dev: "Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "PayPal stand-in",
     },
     lastEvent: "Last payment event {when}.",
     noEvent: "Last payment event none yet.",
@@ -7298,7 +7326,7 @@ export const en = {
       },
       payment_events: {
         name: "Payment events",
-        what: "Records what Stripe reports, and retries any that failed. As events arrive.",
+        what: "Records what Stripe and PayPal report, and retries any that failed. As events arrive.",
         // The events that ran out of tries and wait for staff, or that none does.
         waiting: "{n} event waiting for a replay | {n} events waiting for a replay",
         processed: "All processed",
@@ -7396,7 +7424,7 @@ export const en = {
     proxiesHelp: "Only these may say which address a visitor came from, which sign-in limits and the history rely on.",
     standIns: "Development stand-ins",
     standInsHelp:
-      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe. Production refuses both.",
+      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe and PayPal. Production refuses both.",
   },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {

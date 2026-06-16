@@ -55,9 +55,12 @@ function home(setup: Partial<Setup> = {}, business: Partial<Home> = {}): Home {
     setup: {
       business: false,
       payments: false,
+      cards: false,
       provider: "stripe",
       live: false,
       keys: false,
+      paypal: false,
+      paypal_live: false,
       mail: false,
       from: "",
       tested: false,
@@ -140,7 +143,7 @@ describe("admin's home, on the first day", () => {
     expect(w.get(".card h2").text()).toBe("Set up BillCycle");
     expect(steps(w)).toEqual([
       "Your business | Its name, contact details, time zone and currency | Fill in",
-      "Take payments online | Connect Stripe, for cards and US bank accounts | Connect",
+      "Take payments online | Connect Stripe for cards and US bank accounts, or PayPal | Connect",
       "Sending mail | Your mail server, and the address email is from | Set up",
       "Add your team | Each with a temporary password | Add",
     ]);
@@ -165,6 +168,7 @@ describe("admin's home, on the first day", () => {
         {
           business: true,
           payments: true,
+          cards: true,
           live: true,
           keys: true,
           mail: true,
@@ -178,7 +182,7 @@ describe("admin's home, on the first day", () => {
     expect(sub(w).text()).toBe("Harbor & Pine Dental · set up in a few minutes");
     expect(steps(w)).toEqual([
       "Your business | Harbor & Pine Dental · US dollars · Eastern time | Done",
-      "Take payments online | Stripe connected, live mode | Done",
+      "Take payments online | Stripe connected, live mode · PayPal can be added too | Done",
       "Sending mail | From billing@harborpine.example, test sent | Done",
       "Add your team | Each with a temporary password | Add",
     ]);
@@ -200,13 +204,21 @@ describe("admin's home, on the first day", () => {
     wrapper?.unmount();
     const left = await open(
       home(
-        { payments: true, provider: "dev", mail: true, from: "accounts@harborpine.example", team: 3 },
+        {
+          payments: true,
+          cards: true,
+          provider: "dev",
+          paypal: true,
+          mail: true,
+          from: "accounts@harborpine.example",
+          team: 3,
+        },
         { business_name: "", currency: "EUR", time_zone: "Europe/Dublin" },
       ),
     );
     expect(steps(left)).toEqual([
       "Your business | Its name, contact details, time zone and currency | Fill in",
-      "Take payments online | The development stand-in takes them, and moves no money | Done",
+      "Take payments online | The development stand-ins take them for Stripe and PayPal, and move no money | Done",
       "Sending mail | From accounts@harborpine.example | Done",
       "Add your team | 3 people can sign in | Done",
     ]);
@@ -219,6 +231,27 @@ describe("admin's home, on the first day", () => {
     );
     expect(w.text()).toContain("1 of 4 done");
   });
+
+  it.each([
+    [
+      "both connected",
+      { cards: true, live: true, paypal: true, paypal_live: true },
+      "Stripe connected, live mode · PayPal connected, live mode",
+    ],
+    ["PayPal alone, in its sandbox", { paypal: true }, "PayPal connected, sandbox mode · Stripe can be added too"],
+    [
+      "PayPal, while Stripe's keys wait for its payment events",
+      { paypal: true, paypal_live: true, keys: true },
+      "PayPal connected, live mode · Stripe’s keys are saved: add its payment events to finish",
+    ],
+  ] as [string, Partial<Setup>, string][])(
+    "names each provider taking payments, the one connected first: %s",
+    async (_, setup, said) => {
+      const w = await open(home({ business: true, payments: true, ...setup }, harborPine));
+      expect(steps(w)[1]).toBe(`Take payments online | ${said} | Done`);
+      expect(w.text()).toContain("2 of 4 done");
+    },
+  );
 
   it("leaves the list out for somebody who may not take every step", async () => {
     const w = await open(home({}, harborPine), billing);
@@ -984,9 +1017,12 @@ describe("admin's home, on a normal day", () => {
         setup: {
           business: true,
           payments: true,
+          cards: true,
           provider: "stripe",
           live: false,
           keys: false,
+          paypal: false,
+          paypal_live: false,
           mail: false,
           from: "",
           tested: false,

@@ -154,8 +154,8 @@ test("payment events are processed as they come, and one that failed is replayed
   await expect(rows.nth(2)).toContainText("Processed");
   await page.goto(at(`/admin/payments/${disputed}`));
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Disputed");
-  await expect(page.getByText("Stand-in: charge.dispute.created")).toBeVisible();
-  await expect(page.getByText("Stand-in confirmed it: payment_intent.succeeded")).toBeVisible();
+  await expect(page.getByText("Stripe stand-in: charge.dispute.created")).toBeVisible();
+  await expect(page.getByText("Stripe stand-in confirmed it: payment_intent.succeeded")).toBeVisible();
 
   // With the stand-in out of reach, two refunds made in its dashboard fail to process, and once their waits have
   // passed, they wait for staff.
@@ -180,7 +180,7 @@ test("payment events are processed as they come, and one that failed is replayed
   await expect(rail).toContainText("2");
   const attention = page.locator(".card").filter({ hasText: "A payment event failed to process" });
   await expect(attention.getByText("A payment event failed to process")).toHaveCount(2);
-  await expect(attention).toContainText("Stand-in · charge.refunded");
+  await expect(attention).toContainText("Stripe stand-in · charge.refunded");
   // It tells of the dispute too, leading to the payment.
   const dispute = attention.locator(".list-group-item").filter({ hasText: "Harbor Pine Dental disputed a payment" });
   await expect(dispute).toContainText(`${disputed} · $800.00 · disputed today`);

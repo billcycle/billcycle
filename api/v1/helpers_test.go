@@ -205,7 +205,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online, recurs), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
 		Counters:      counts,
