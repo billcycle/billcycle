@@ -21,8 +21,10 @@ import (
 
 // postLinkPaymentReturns asks again what came of the payment with
 // :reference made by the link token: once whoever pays is back from
-// approving it with their bank, or while the provider was still working on
-// it. It answers as paying does.
+// approving it with their bank, or from PayPal's page, or while the provider
+// was still working on it. It answers as paying does. Only a try at paying
+// the link's own invoice is found, so the link finishes nothing the customer
+// started anywhere else.
 func (h *Handler) postLinkPaymentReturns(c *gin.Context) {
 	ctx := c.Request.Context()
 	p, err := h.invoices.Payer(ctx, c.Param("token"))
@@ -30,7 +32,7 @@ func (h *Handler) postLinkPaymentReturns(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	out, err := h.payments.Returned(ctx, p.By, p.Customer, c.Param("reference"))
+	out, err := h.payments.ReturnedFor(ctx, p.By, p.Customer, p.Invoice.ID, c.Param("reference"))
 	if err != nil {
 		response.Fail(c, err)
 		return

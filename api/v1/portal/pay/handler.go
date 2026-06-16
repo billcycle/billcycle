@@ -37,10 +37,13 @@ func NewHandler(s *paysvc.Service) *Handler {
 // ("" for the development stand-in, whose card field is BillCycle's own);
 // what the customer owes, in their currency, and the open invoices it comes
 // from, soonest due first, which is the order a part payment fills them in;
-// the ways they may pay; what a card costs them more, a percent and a fixed
-// amount, both 0 when nothing, and the words the business put beside it, ""
-// for BillCycle's own; the least they may pay, 0 when they pay all of it; and
-// the saved cards and bank accounts they may pay with, the newest first.
+// the ways they may pay, "card", "paypal" and "bank_account", PayPal's only
+// while PayPal takes payments, whatever ready says of the card provider; what
+// a card costs them more, a percent and a fixed amount, both 0 when nothing,
+// and the words the business put beside it, "" for BillCycle's own, and what
+// PayPal costs them more, likewise; the least they may pay, 0 when they pay
+// all of it; and the saved cards and bank accounts they may pay with, the
+// newest first.
 type payResponse struct {
 	Ready          bool              `json:"ready"`
 	Provider       string            `json:"provider"`
@@ -50,6 +53,7 @@ type payResponse struct {
 	Invoices       []invoiceResponse `json:"invoices"`
 	Methods        []string          `json:"methods"`
 	CardFee        feeResponse       `json:"card_fee"`
+	PayPalFee      feeResponse       `json:"paypal_fee"`
 	Least          int64             `json:"least"`
 	Saved          []savedResponse   `json:"saved"`
 }
@@ -63,9 +67,9 @@ type invoiceResponse struct {
 	Owed   int64  `json:"owed"`
 }
 
-// feeResponse is the card fee: a percent of what is paid, to two decimal
-// places, and a fixed amount in minor units, with what the customer reads
-// beside it.
+// feeResponse is the card fee, or PayPal's: a percent of what is paid, to
+// two decimal places, and a fixed amount in minor units, with what the
+// customer reads beside it.
 type feeResponse struct {
 	Percent float64 `json:"percent"`
 	Fixed   int64   `json:"fixed"`
@@ -91,8 +95,10 @@ func newPayResponse(p *paysvc.ToPay) payResponse {
 	out := payResponse{
 		Ready: p.Ready, Provider: p.Provider, PublishableKey: p.PublishableKey, Currency: p.Currency, Owed: p.Owed,
 		Invoices: make([]invoiceResponse, 0, len(p.Invoices)), Methods: p.Methods,
-		CardFee: feeResponse{Percent: p.FeePercent, Fixed: p.FeeFixed, Wording: p.FeeWording}, Least: p.Least,
-		Saved: make([]savedResponse, 0, len(p.Saved)),
+		CardFee:   feeResponse{Percent: p.FeePercent, Fixed: p.FeeFixed, Wording: p.FeeWording},
+		PayPalFee: feeResponse{Percent: p.PayPalFeePercent, Fixed: p.PayPalFeeFixed, Wording: p.PayPalFeeWording},
+		Least:     p.Least,
+		Saved:     make([]savedResponse, 0, len(p.Saved)),
 	}
 	for _, inv := range p.Invoices {
 		out.Invoices = append(out.Invoices, invoiceResponse{

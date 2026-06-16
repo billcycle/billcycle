@@ -242,7 +242,8 @@ func newTriedResponse(o *paysvc.Outcome) triedResponse {
 // to no invoice and so had no receipt to send, nor while it clears. One from
 // a bank account names the bank (Bank, with Last4), and while it clears, the
 // day it should clear about, as YYYY-MM-DD in the business's time ("" for
-// any other).
+// any other). One from a PayPal account names the account, by the address
+// PayPal gave for it (PayerEmail, "" for any other).
 type paidResponse struct {
 	Number     string                `json:"number"`
 	Receipt    string                `json:"receipt"`
@@ -252,6 +253,7 @@ type paidResponse struct {
 	Card       string                `json:"card"`
 	Last4      string                `json:"last4"`
 	Bank       string                `json:"bank"`
+	PayerEmail string                `json:"payer_email"`
 	ClearsOn   string                `json:"clears_on"`
 	Amount     int64                 `json:"amount"`
 	Fee        int64                 `json:"fee"`
@@ -276,7 +278,8 @@ func newPaidResponse(f *paysvc.Found) paidResponse {
 	p := f.Payment
 	out := paidResponse{
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, PaidAt: p.CreatedAt, Method: p.Method,
-		Card: p.CardBrand, Last4: p.Last4, Bank: p.BankName, ClearsOn: paysvc.ClearsOn(p), Amount: p.Amount, Fee: p.Fee,
+		Card: p.CardBrand, Last4: p.Last4, Bank: p.BankName, PayerEmail: p.PayerEmail, ClearsOn: paysvc.ClearsOn(p),
+		Amount: p.Amount, Fee: p.Fee,
 		FeePercent: float64(p.FeeRate) / 1000, FeeFixed: p.FeeFixed, Currency: p.Currency,
 		Invoices: make([]paidInvoiceResponse, 0, len(f.Paid)), ReceiptTo: make([]string, 0, len(f.Emails)),
 	}

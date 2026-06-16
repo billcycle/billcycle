@@ -44,6 +44,8 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
@@ -93,6 +95,11 @@ type api struct {
 	// bank is the development stand-in on a development server, nil on any
 	// other.
 	bank *devpay.Provider
+	// paypal is who takes payments from PayPal accounts, and pal the
+	// development stand-in for PayPal on a development server, nil on any
+	// other.
+	paypal *provider.Switch
+	pal    *devpaypal.Provider
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -155,15 +162,21 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// the stand-in, which answers for the customer's bank too, and on any
 	// other a server with Stripe's keys not saved.
 	online := provider.NewSwitch(config.ProviderStripe, nil)
-	var bank *devpay.Provider
+	payPal := provider.NewSwitch(paypal.Name, nil)
+	var (
+		bank *devpay.Provider
+		pal  *devpaypal.Provider
+	)
 	if cfg.App.BillingProvider == config.ProviderDev {
 		bank = devpay.New(devpay.Options{}, log)
 		online = provider.NewSwitch(config.ProviderDev, bank)
+		pal = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
+		payPal = provider.NewSwitch(devpaypal.Name, pal)
 	}
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
 		payments.Options{
-			Cards: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
-			Site: cfg.App.PublicSite(),
+			Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
+			MethodsPage: cfg.App.PublicURL + "/payment-methods", Site: cfg.App.PublicSite(),
 		}, log)
 	// How the server stands, with a row of Health for each payment provider
 	// above.
@@ -200,13 +213,17 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Payments:      pays,
 		Portal:        customerSignIn,
 		Search:        search.New(people, bills, pays, recurs, quoted),
-		Connect:       connect.New(online, cfg.App.PublicURL, providers, log),
+		Connect:       connect.New(online, payPal, cfg.App.PublicURL, providers, log),
 		DevPay:        bank,
+		DevPayPal:     pal,
 		Subscriptions: recurs,
 		CreditNotes:   notes,
 		Quotes:        quoted,
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
+	return &api{
+		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
+		paypal: payPal, pal: pal,
+	}
 }
 
 // drawer is the documents service, which reads the typefaces built into the

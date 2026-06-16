@@ -42,6 +42,34 @@ func (s *Service) paypalOptions(keys settings.PayPal) paypal.Options {
 	return o
 }
 
+// PayPalHook is where PayPal sends its payment events, as Payment events
+// shows it beside Stripe's (WebhookURL).
+func (s *Service) PayPalHook() interface{ WebhookURL() string } { return paypalHook{s} }
+
+// paypalHook is PayPal's webhook, by the address it is at.
+type paypalHook struct{ s *Service }
+
+func (h paypalHook) WebhookURL() string { return h.s.PayPalWebhookURL() }
+
+// ApplyPayPal puts PayPal in force with the keys v holds, once all three
+// are saved, or takes it away when any is removed, as Apply does Stripe's.
+// A server whose PayPal is the development stand-in keeps it, whatever the
+// settings say.
+func (s *Service) ApplyPayPal(v settings.Values) {
+	if s.paypal == nil || s.paypal.Name() != paypal.Name {
+		return
+	}
+	// The adapter takes the keys only once all three are saved, which is
+	// what PayPal being connected is (settings.PayPal.Connected).
+	p, err := paypal.New(s.paypalOptions(v.PayPal), s.log)
+	if err != nil {
+		s.paypal.Set(nil)
+		return
+	}
+	s.paypal.Set(p)
+	s.log.Info("payments online through PayPal", "account", v.PayPal.AccountName, "live", v.PayPal.Live)
+}
+
 // TryPayPal asks PayPal whose app the keys are, whether they are live, and
 // whether the app sends this server its payment events, without saving or
 // using them. What is wrong with the keys is the client's to put right, and

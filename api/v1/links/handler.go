@@ -56,9 +56,9 @@ type renewedResponse struct {
 
 // linkResponse is the invoice the link opens, as it was sent, on today, the
 // business's day; the payments towards it whose money came in, the first
-// first; and what can be paid of it online, null while nothing can be: the
-// payment provider takes nothing now, Settings › Payments offers no way
-// BillCycle takes online, or the invoice is owed nothing.
+// first; and what can be paid of it online, null while nothing can be: no
+// way Settings › Payments offers has a provider taking payments now, or the
+// invoice is owed nothing.
 type linkResponse struct {
 	sheet.Invoice
 	Payments []paidResponse `json:"payments"`
@@ -69,7 +69,9 @@ type linkResponse struct {
 // paid: its number and its receipt's, the day its money came in, how, with
 // the card's brand in the provider's word ("visa") and its last four digits,
 // and how much of it went to this invoice. A credit note's credit is one by
-// the credit note's number alone.
+// the credit note's number alone. A payment from a PayPal account is "with
+// PayPal", without the account's address: anybody the link was forwarded to
+// reads this.
 type paidResponse struct {
 	Number     string `json:"number"`
 	Receipt    string `json:"receipt"`
@@ -80,11 +82,12 @@ type paidResponse struct {
 	Amount     int64  `json:"amount"`
 }
 
-// payResponse is what the page offers to pay online: who takes the money,
-// and what their card field opens with ("" for the development stand-in's
-// own); what is owed of the invoice, in its currency; the ways it may be
-// paid, "card", then "bank_account"; the card fee; and the least that may be
-// paid of it, 0 when all of it is.
+// payResponse is what the page offers to pay online: who takes the money by
+// card and bank account, and what their card field opens with ("" for the
+// development stand-in's own); what is owed of the invoice, in its currency;
+// the ways it may be paid now, of "card", "paypal" and "bank_account", in
+// that order; the card fee and PayPal's; and the least that may be paid of
+// it, 0 when all of it is.
 type payResponse struct {
 	Provider       string      `json:"provider"`
 	PublishableKey string      `json:"publishable_key"`
@@ -92,12 +95,13 @@ type payResponse struct {
 	Owed           int64       `json:"owed"`
 	Methods        []string    `json:"methods"`
 	CardFee        feeResponse `json:"card_fee"`
+	PayPalFee      feeResponse `json:"paypal_fee"`
 	Least          int64       `json:"least"`
 }
 
-// feeResponse is the card fee: a percent of what is paid, to two decimal
-// places, and a fixed amount in minor units, with what the customer reads
-// beside it, "" for BillCycle's own words.
+// feeResponse is the card fee, or PayPal's: a percent of what is paid, to
+// two decimal places, and a fixed amount in minor units, with what the
+// customer reads beside it, "" for BillCycle's own words.
 type feeResponse struct {
 	Percent float64 `json:"percent"`
 	Fixed   int64   `json:"fixed"`
@@ -116,11 +120,12 @@ func newLinkResponse(o *invsvc.Opened, today string, pay *paysvc.ToPay) linkResp
 			Method: x.Payment.Method, Card: x.Payment.CardBrand, Last4: x.Payment.Last4, Amount: x.Amount,
 		})
 	}
-	if pay.Ready && len(pay.Methods) > 0 && pay.Owed > 0 {
+	if usable := pay.Usable(); len(usable) > 0 && pay.Owed > 0 {
 		out.Pay = &payResponse{
 			Provider: pay.Provider, PublishableKey: pay.PublishableKey, Currency: pay.Currency, Owed: pay.Owed,
-			Methods: pay.Methods, CardFee: feeResponse{Percent: pay.FeePercent, Fixed: pay.FeeFixed, Wording: pay.FeeWording},
-			Least: pay.Least,
+			Methods: usable, CardFee: feeResponse{Percent: pay.FeePercent, Fixed: pay.FeeFixed, Wording: pay.FeeWording},
+			PayPalFee: feeResponse{Percent: pay.PayPalFeePercent, Fixed: pay.PayPalFeeFixed, Wording: pay.PayPalFeeWording},
+			Least:     pay.Least,
 		}
 	}
 	return out
@@ -138,8 +143,9 @@ type payRequest struct {
 }
 
 // choice is what r pays by the link p, sent from the address from: its
-// invoice alone, a bank's own approval page sending whoever pays back to the
-// page the link opens, and a card declined counted against from.
+// invoice alone, a bank's own approval page, or PayPal's, sending whoever
+// pays back to the page the link opens, and a card declined counted against
+// from.
 func (r payRequest) choice(p *invsvc.Payer, from string) paysvc.OnlineChoice {
 	number := ""
 	if p.Invoice.Number != nil {
@@ -162,7 +168,8 @@ func (r payRequest) choice(p *invsvc.Payer, from string) paysvc.OnlineChoice {
 // A card the bank declined is a 402 payment_failed instead, whose details
 // carry the bank's code (code); and a payment the bank wants approved a 402
 // payment_requires_action, whose details carry what the page opens the
-// bank's window with (client_secret). Both carry the reference.
+// bank's window with (client_secret), or, for PayPal, the address of the
+// page the payer approves it on (approve_url). Both carry the reference.
 type triedResponse struct {
 	Reference string   `json:"reference"`
 	Status    string   `json:"status"`

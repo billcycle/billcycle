@@ -76,6 +76,8 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/quotes"
@@ -137,14 +139,18 @@ type Deps struct {
 	// Quotes are the quotes: the drafts staff write, numbered as they are
 	// first saved.
 	Quotes *quotes.Service
-	// Connect tries Stripe's keys before Settings › Payments saves them, and
-	// puts them in force once it has.
+	// Connect tries Stripe's keys and PayPal's before Settings › Payments
+	// saves them, and puts them in force once it has.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, on a
 	// server run with BILLING_PROVIDER=dev, and nil on any other: what
 	// answers for a customer's bank when it wants a payment approved, and
 	// for Stripe's dashboard (api/v1/dev).
 	DevPay *devpay.Provider
+	// DevPayPal is the development stand-in for PayPal, likewise: what
+	// answers for PayPal's approval page, and for PayPal settling a payment
+	// it held back.
+	DevPayPal *devpaypal.Provider
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -212,7 +218,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
 		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes))
 	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
-		paymentevents.NewHandler(d.Payments, map[string]paymentevents.Webhooks{connect.Stripe: d.Connect}))
+		paymentevents.NewHandler(d.Payments, map[string]paymentevents.Webhooks{
+			connect.Stripe: d.Connect, paypal.Name: d.Connect.PayPalHook(),
+		}))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, d.Subscriptions,
 			cookies))
@@ -254,11 +262,12 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
-	// The development stand-in's bank and dashboard, and the morning's
-	// subscription runs and autopay's charges made when asked, only on a
-	// server whose payments it takes, which production refuses.
-	if d.DevPay != nil {
+	// The development stand-ins' bank, approval page and dashboards, and the
+	// morning's subscription runs and autopay's charges made when asked, only
+	// on a server whose payments they take, which production refuses. The
+	// two are made together, under BILLING_PROVIDER=dev.
+	if d.DevPay != nil && d.DevPayPal != nil {
 		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.Payments, d.Subscriptions, d.Invoices))
+			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices))
 	}
 }

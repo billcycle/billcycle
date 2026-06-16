@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -482,7 +483,7 @@ func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
 }
 
 // The log level follows Settings › Server while the server runs, and
-// payments online follow Stripe's keys.
+// payments online follow Stripe's keys, and PayPal's.
 func TestTheServerFollowsTheSettings(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
@@ -500,7 +501,8 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	}
 	level := new(slog.LevelVar)
 	online := provider.NewSwitch(config.ProviderStripe, nil)
-	watchSettings(store, level, func(settings.Values) {}, connect.New(online, "https://billing.example.com",
+	payPal := provider.NewSwitch(paypal.Name, nil)
+	watchSettings(store, level, func(settings.Values) {}, connect.New(online, payPal, "https://billing.example.com",
 		connect.Options{}, testsupport.Logger()))
 
 	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
@@ -528,6 +530,20 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	}
 	if !online.Ready() {
 		t.Fatal("Stripe's keys were saved, and payments online are not ready")
+	}
+
+	if _, err := store.Save(t.Context(), settings.Edit{
+		Section: settings.SectionPayPal, Actor: audit.Staff(7, "Sam Ortiz"), Recent: true,
+		Values: map[string]json.RawMessage{
+			"paypal_client_id":  json.RawMessage(`"AXq7ExampleLiveClient"`),
+			"paypal_secret":     json.RawMessage(`"EKm4ExampleLiveSecret"`),
+			"paypal_webhook_id": json.RawMessage(`"8PT597110X687430LKGECATA"`),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !payPal.Ready() {
+		t.Fatal("PayPal's keys were saved, and PayPal is not ready")
 	}
 }
 

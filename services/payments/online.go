@@ -180,6 +180,19 @@ type ToPay struct {
 	Saved []models.PaymentMethod
 }
 
+// Usable are the ways in t.Methods that can be paid by now: a card and a bank
+// account while their provider takes payments (Ready), and PayPal, which is
+// among them only while PayPal does. None is an empty list, never nil.
+func (t *ToPay) Usable() []string {
+	out := []string{}
+	for _, m := range t.Methods {
+		if t.Ready || m == models.MethodPayPal {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // Owing is an open invoice as paying online lists it: its number, what it is
 // for and when it is due, and what can still be paid of it, which leaves out
 // what a bank payment still clearing brings it.

@@ -23,6 +23,8 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -208,13 +210,20 @@ func TestPaymentEventsThroughTheAPI(t *testing.T) {
 		row.Handled || !row.Replayable || row.CaughtUp || !row.ReceivedAt.Equal(paid.ReceivedAt) {
 		t.Fatalf("the payment's event: %+v", row)
 	}
-	if len(list.Sources) != 1 {
+	// The stand-in for Stripe, and the one for PayPal beside it, which has
+	// sent nothing yet; neither has an address, as both hand their events
+	// over inside the server.
+	if len(list.Sources) != 2 {
 		t.Fatalf("sources: %+v", list.Sources)
 	}
 	if src := list.Sources[0]; src.Provider != devpay.Name || src.WebhookURL != "" || src.Events != 3 ||
 		src.FirstEventAt == nil || !src.FirstEventAt.Equal(declined.ReceivedAt) || src.LastEventAt == nil ||
 		!src.LastEventAt.Equal(ignored.ReceivedAt) {
 		t.Fatalf("the stand-in's events: %+v", src)
+	}
+	if src := list.Sources[1]; src.Provider != devpaypal.Name || src.WebhookURL != "" || src.Events != 0 ||
+		src.FirstEventAt != nil || src.LastEventAt != nil {
+		t.Fatalf("PayPal's stand-in's events: %+v", src)
 	}
 
 	pages := []struct {
@@ -414,9 +423,10 @@ func TestMarkingAPaymentEventHandled(t *testing.T) {
 }
 
 // On a server that takes payments through Stripe, the page says where Stripe
-// sends its events, how many have come and when, counting only Stripe's. An
-// event's panel links to it in Stripe's dashboard once the keys are saved;
-// one from another provider links nowhere.
+// sends its events, how many have come and when, counting only Stripe's, and
+// where PayPal sends its own, none yet. An event's panel links to it in
+// Stripe's dashboard once the keys are saved; one from another provider
+// links nowhere.
 func TestWhereStripeSendsPaymentEvents(t *testing.T) {
 	a := newAPI(t, stripeURL)
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
@@ -426,9 +436,13 @@ func TestWhereStripeSendsPaymentEvents(t *testing.T) {
 		rec := a.do(request{method: http.MethodGet, path: eventsPath, cookie: sam})
 		expect(t, rec, http.StatusOK, "")
 		got := decode[paymentEventsBody](t, rec)
-		if len(got.Sources) != 1 || got.Sources[0].Provider != stripe.Name ||
+		if len(got.Sources) != 2 || got.Sources[0].Provider != stripe.Name ||
 			got.Sources[0].WebhookURL != stripeURL+"/api/v1/webhooks/stripe" || got.Items == nil {
 			t.Fatalf("listed: %s", rec.Body)
+		}
+		if pal := got.Sources[1]; pal.Provider != paypal.Name || pal.WebhookURL != stripeURL+"/api/v1/webhooks/paypal" ||
+			pal.Events != 0 || pal.FirstEventAt != nil || pal.LastEventAt != nil {
+			t.Fatalf("PayPal's: %+v", pal)
 		}
 		src := got.Sources[0]
 		var first, last string

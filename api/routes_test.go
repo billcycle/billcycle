@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -331,20 +332,27 @@ func TestRouteTable(t *testing.T) {
 	}
 }
 
-// The development stand-in's bank and dashboard are routes of their own,
-// there only when the stand-in takes the payments: a server with any other
-// provider has no such addresses, which the route table above shows.
+// The development stand-ins' bank, approval page and dashboards are routes
+// of their own, there only when the stand-ins take the payments: a server
+// with any other provider has no such addresses, which the route table above
+// shows.
 func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 	log := testsupport.Logger()
 	r := gin.New()
-	api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: log, DevPay: devpay.New(devpay.Options{}, log)})
+	api.RegisterAPI(r, api.Deps{
+		Config: config.Load(), Log: log, DevPay: devpay.New(devpay.Options{}, log),
+		DevPayPal: devpaypal.New(devpaypal.Options{}, log),
+	})
 	found := map[string]bool{}
 	for _, route := range r.Routes() {
 		found[route.Method+" "+route.Path] = true
 	}
 	for _, want := range []string{
 		"POST /api/v1/dev/authentications",
+		"GET /api/v1/dev/paypal/:token",
+		"POST /api/v1/dev/paypal/:token/answers",
 		"POST /api/v1/admin/dev/payments/:number/events",
+		"POST /api/v1/admin/dev/paypal/:token/events",
 		"PUT /api/v1/admin/dev/outage",
 		"POST /api/v1/admin/dev/payment-events/tries",
 		"POST /api/v1/admin/dev/subscriptions/runs",
