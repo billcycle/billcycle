@@ -257,7 +257,7 @@ describe("Settings › Server", () => {
       "Subscriptions | Issues the day’s subscription invoices and emails them. Daily at 6:00 AM. | Last run today, 6:00 AM | 12 invoices issued",
       "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
-      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
+      "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
       "Card expiry | Reminds customers whose saved card is about to expire. Daily at 9:00 AM. | Last run today, 9:00 AM | 1 card ending this month",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
       "Clean-up | Removes expired sign-in links, password reset links, support codes and sessions. Every hour. | Last run today, 4:00 PM | Done",
@@ -332,7 +332,7 @@ describe("Settings › Server", () => {
       admin,
       report({
         mail: { ...r.mail, state: "warn", held: true, last_sent_at: null, last_subject: "" },
-        events: [stripe({ provider: "dev", last_at: null })],
+        events: [stripe({ provider: "dev", last_at: null }), stripe({ provider: "dev_paypal", last_at: null })],
         workers: [worker("mail", { last_run_at: null }), worker("cleanup")],
         environment: {
           ...r.environment,
@@ -347,7 +347,8 @@ describe("Settings › Server", () => {
     );
     expect(items(w, "Health").slice(1)).toEqual([
       "Database | SQLite 3.47.2 in billcycle.db answered in under 1 ms. Its tables are up to date. | Running",
-      "Development stand-in | Last payment event none yet. All processed. | Running",
+      "Stripe stand-in | Last payment event none yet. All processed. | Running",
+      "PayPal stand-in | Last payment event none yet. All processed. | Running",
       "Mail | Email waits in the outbox until Sending mail has a server and an address to send from. | Needs a look",
     ]);
     expect(items(w, "Workers")[0]).toContain("Every 10 seconds. | Not run yet");
@@ -358,7 +359,7 @@ describe("Settings › Server", () => {
       "MAIL_SENDER=log, BILLING_PROVIDER=dev",
     );
     expect(row(w, "Development stand-ins").get("p").text()).toBe(
-      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe. Production refuses both.",
+      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe and PayPal. Production refuses both.",
     );
     expect(source(w, "Development stand-ins")).toBe(
       "MAIL_SENDER BILLING_PROVIDER Set in the server's environment, so it is changed there",
@@ -388,7 +389,7 @@ describe("Settings › Server", () => {
       "Stripe | Last payment event yesterday, 3:12 PM. 2 events failed to process. Could not ask the payment provider for its events since 9:00 AM: Stripe did not answer. | Needs a look",
     );
     expect(items(w, "Workers")).toEqual([
-      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 2 events waiting for a replay",
+      "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 2 events waiting for a replay",
     ]);
     expect(dot(w, "Server").classes()).toContain("warn");
     // The events waiting lead to Payment events' Failed, for a role that may read them, as the drawing has it.
@@ -418,8 +419,8 @@ describe("Settings › Server", () => {
       wrapper = null;
       return said;
     };
-    expect(await health([stripe({ provider: "paypal", state: "warn", failed: 1 })])).toEqual([
-      "paypal | Last payment event today, 4:02 PM. 1 event failed to process. | Needs a look",
+    expect(await health([stripe({ provider: "acme", state: "warn", failed: 1 })])).toEqual([
+      "acme | Last payment event today, 4:02 PM. 1 event failed to process. | Needs a look",
     ]);
     // Each provider the server takes payments through says how its own events stand, the card provider's first.
     expect(
@@ -435,7 +436,7 @@ describe("Settings › Server", () => {
       ]),
     ).toEqual([
       "Stripe | Last payment event today, 4:02 PM. All processed. | Running",
-      "paypal | Last payment event none yet. All processed. Could not ask the payment provider for its events since 9:00 AM: PayPal did not answer. | Needs a look",
+      "PayPal | Last payment event none yet. All processed. Could not ask the payment provider for its events since 9:00 AM: PayPal did not answer. | Needs a look",
     ]);
     expect(await health([])).toEqual([]);
   });
@@ -452,7 +453,7 @@ describe("Settings › Server", () => {
     );
     expect(items(w, "Health")[2]).toBe("Stripe | Last payment event today, 4:02 PM. All processed. | Running");
     expect(items(w, "Workers")).toEqual([
-      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 1 event waiting for a replay",
+      "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 1 event waiting for a replay",
     ]);
   });
 

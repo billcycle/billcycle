@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the customer portal's pages and the pages a document's link opens draw that no other page does, as the mockup
+// drew it (its _pages-portal.scss). Each part comes with the first page that uses it.
+
+// ---- PayPal's own button (portal-pay:paypal, doc-link-invoice:paying)
+// PayPal's button keeps PayPal's colours in light and dark alike, as PayPal asks of a site that offers it. These hex
+// values are PayPal's brand colours: the one place in the portal where a colour is not a --bs-* or --bc-* role.
+.bc-portal-paypal {
+  --bs-btn-bg: #ffc439;
+  --bs-btn-color: #003087;
+  --bs-btn-border-width: 0;
+  --bs-btn-hover-bg: #f2ba36;
+  --bs-btn-hover-color: #003087;
+  --bs-btn-active-bg: #e5ae32;
+  --bs-btn-active-color: #003087;
+  --bs-btn-disabled-bg: #ffc439;
+  --bs-btn-disabled-color: #003087;
+  --bs-btn-focus-shadow-rgb: 0, 48, 135;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 999px;
+  font-size: 1.1875rem;
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+.bc-portal-paypal .bi {
+  font-size: 1.125rem;
+}
+.bc-portal-paypal .bc-portal-pal {
+  color: #009cde;
+}

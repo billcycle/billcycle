@@ -62,7 +62,7 @@ test("setup makes the first Admin, names the business and sets up mail, and Bill
   await expect(done).toContainText("SQLite, billcycle.db, from the server's environment");
   await expect(done).toContainText("Robin Hale, signs in as rhale");
   await expect(done).toContainText("Larkspur Studio · US dollars");
-  await expect(done).toContainText("The development stand-in takes them, and moves no money");
+  await expect(done).toContainText("The development stand-ins take them for Stripe and PayPal, and move no money");
   await expect(done).toContainText("From robin@example.com, test sent");
   await card.getByRole("link", { name: "Open BillCycle" }).click();
   await expect(page).toHaveURL(at("/admin/"));

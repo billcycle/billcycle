@@ -21,10 +21,15 @@ import "github.com/gin-gonic/gin"
 // events' tries to replay, for whoever may replay an event; the runs, the
 // card reminders and the morning's late fees and reminders to send, for
 // whoever may set subscriptions up and send reminders; and autopay's charges
-// to charge, for whoever may charge a saved card.
+// to charge, for whoever may charge a saved card. PayPal's stand-in has its
+// approval page's two on site, as PayPal's page has no credential of
+// BillCycle's either, and settling a capture it held back on dashboard.
 func RegisterRoutes(site, dashboard, replay, send, charge *gin.RouterGroup, h *Handler) {
 	site.POST("/dev/authentications", h.postAuthentications)
+	site.GET("/dev/paypal/:token", h.getPayPal)
+	site.POST("/dev/paypal/:token/answers", h.postPayPalAnswers)
 	dashboard.POST("/dev/payments/:number/events", h.postPaymentEvents)
+	dashboard.POST("/dev/paypal/:token/events", h.postPayPalEvents)
 	dashboard.PUT("/dev/outage", h.putOutage)
 	replay.POST("/dev/payment-events/tries", h.postPaymentEventTries)
 	send.POST("/dev/subscriptions/runs", h.postSubscriptionRuns)

@@ -9,14 +9,18 @@ import type { Unit } from "@/features/subscriptions/api";
 export interface Setup {
   // business is done once the business has a name.
   business: boolean;
-  // payments is done once payments can be taken online: through Stripe once its keys and signing secret are saved, or
-  // through the development stand-in on a development server. provider is who takes them, "stripe" or "dev", live
-  // whether Stripe's keys move real money, and keys whether they are saved, which they may be before the signing
-  // secret is.
+  // payments is done once payments can be taken online through either provider: Stripe once its keys and signing
+  // secret are saved, PayPal once its keys and webhook are, or the development stand-ins on a development server.
+  // cards is whether cards and bank accounts can be, provider who takes them, "stripe" or "dev", live whether Stripe's
+  // keys move real money, and keys whether they are saved, which they may be before the signing secret is. paypal is
+  // whether PayPal accounts can pay, and paypal_live whether PayPal's keys are for its live API.
   payments: boolean;
+  cards: boolean;
   provider: string;
   live: boolean;
   keys: boolean;
+  paypal: boolean;
+  paypal_live: boolean;
   // mail is done once the outbox is not held; from is the address it sends from, and tested whether the last test of
   // Sending mail went through.
   mail: boolean;

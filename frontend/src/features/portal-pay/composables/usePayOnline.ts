@@ -2,9 +2,10 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
-import { answerForBank, type PayChoice, type PayMethod, type Tried } from "@/features/portal-pay/api";
+import { answerForBank, type PayChoice, type PayWay, type Tried } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { t } from "@/i18n";
+import { leaveFor } from "@/utils/leave";
 
 // Waiting is a payment the customer's bank wants them to approve: what the bank's window opens with, and the reference
 // the page asks after the payment with once the window has been answered.
@@ -66,16 +67,21 @@ export async function bankWindow(key: string, secret: string): Promise<boolean> 
 //	            otherwise, and always under Stripe, whose Stripe.js opens the bank's own window here
 //	processing  the provider is still working on the payment, which the page says, as nothing more is needed
 //	problem     anything else that went wrong, in the server's words, or that Stripe.js could not be loaded
-//	method      the way the last payment tried was made, a card or a bank account, which what is said of it follows
+//	method      the way the last payment tried was made, a card, a bank account or PayPal, which what is said of it
+//	            follows
 //
-// Each try starts by forgetting what came of the last.
+// Each try starts by forgetting what came of the last. A payment with PayPal is approved on PayPal's own page, which
+// the server's answer gives the address of: the browser goes there, busy until it has left, and PayPal sends it back
+// to the page with ?paying=, which asks after the payment (returned), and so captures it.
 export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
   const processing = ref(false);
   const problem = ref("");
-  const method = ref<PayMethod>("card");
+  const method = ref<PayWay>("card");
+  // leaving is whether the browser is on its way to PayPal's page, which keeps the page busy until it has gone.
+  let leaving = false;
 
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -108,6 +114,11 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     }
   }
 
+  // payPalPage is the address of PayPal's page a payment waits to be approved on, "" for any other answer.
+  function payPalPage(e: unknown): string {
+    return isRefusal(e, "payment_requires_action") ? text(e.details.approve_url) : "";
+  }
+
   // approval is what a payment the bank wants approved waits with, null for any other answer.
   function approval(e: unknown): Waiting | null {
     return isRefusal(e, "payment_requires_action")
@@ -116,7 +127,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
   }
 
   // run asks, and while the answer is a payment the bank wants approved under Stripe, opens the bank's window and asks
-  // after the payment again, up to MOST_APPROVALS windows.
+  // after the payment again, up to MOST_APPROVALS windows. A payment PayPal's page is to approve leaves for it.
   async function run(ask: () => Promise<T>): Promise<void> {
     busy.value = true;
     try {
@@ -125,6 +136,12 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
           await settled(await ask());
           return;
         } catch (e) {
+          const away = payPalPage(e);
+          if (away) {
+            leaving = true;
+            leaveFor(away);
+            return;
+          }
           const w = approval(e);
           const key = calls.stripeKey();
           if (!w || !key) {
@@ -143,14 +160,14 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
         }
       }
     } finally {
-      busy.value = false;
+      busy.value = leaving;
     }
   }
 
   // pay pays by way what choose says is chosen, with the token the field of that way made of the card or the account;
   // choose answers null when the field could not make one, and has said why. Pay waits while the field checks what was
-  // typed, as it does while paying.
-  async function pay(way: PayMethod, choose: () => Promise<PayChoice | null>): Promise<void> {
+  // typed, as it does while paying. PayPal's choice has no token, as PayPal's page takes the account.
+  async function pay(way: PayWay, choose: () => Promise<PayChoice | null>): Promise<void> {
     forget();
     method.value = way;
     busy.value = true;
@@ -168,9 +185,11 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     await run(() => calls.pay(chosen));
   }
 
-  // returned asks after a payment the customer is back from approving on their bank's own page.
-  function returned(reference: string): Promise<void> {
+  // returned asks after a payment the customer is back from approving on their bank's own page, or on PayPal's, made by
+  // way, which what is said of it follows.
+  function returned(reference: string, way: PayWay = "card"): Promise<void> {
     forget();
+    method.value = way;
     return run(() => calls.askAfter(reference));
   }
 

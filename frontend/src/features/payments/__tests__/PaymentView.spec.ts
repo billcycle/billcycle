@@ -648,7 +648,9 @@ describe("a payment paid online", () => {
   });
 
   it.each([
-    ["the development stand-in, by its name", "dev", "Stand-in"],
+    ["the development stand-in, by its name", "dev", "Stripe stand-in"],
+    ["PayPal", "paypal", "PayPal"],
+    ["PayPal's development stand-in, named apart", "dev_paypal", "PayPal stand-in"],
     ["a provider it has no word for, as the server names it", "acme", "acme"],
   ])("names %s", async (_, provider, said) => {
     await opened(paidOnline({ provider }));

@@ -572,7 +572,7 @@ func TestABankPaymentClears(t *testing.T) {
 		t.Errorf("the try is %+v", kept)
 	}
 	trail := w.trailOf(t, payments.ActionCleared)
-	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stand-in" ||
+	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stripe stand-in" ||
 		trail[0].SubjectKind != models.SubjectPayment || trail[0].SubjectID == nil || *trail[0].SubjectID != p.ID ||
 		!trail[0].OccurredAt.Equal(clearedAt) {
 		t.Fatalf("the trail says %+v", trail)
@@ -727,7 +727,7 @@ func TestABankPaymentReturned(t *testing.T) {
 		t.Errorf("the try is %+v", kept)
 	}
 	trail := w.trailOf(t, payments.ActionReturned)
-	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stand-in" ||
+	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stripe stand-in" ||
 		trail[0].SubjectKind != models.SubjectPayment || trail[0].SubjectID == nil || *trail[0].SubjectID != p.ID {
 		t.Fatalf("the trail says %+v", trail)
 	}

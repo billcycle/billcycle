@@ -107,6 +107,9 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 			owed += open[i].Payable()
 		}
 		if !offered(pay, method, open[0].Currency) {
+			if method == models.MethodPayPal {
+				return invalid("method", "PayPal can't pay invoices in %s.", open[0].Currency)
+			}
 			return invalid("method", "A bank account can pay only invoices in US dollars.")
 		}
 		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), pay.PartPayments, open[0].Currency)

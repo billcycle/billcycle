@@ -25,7 +25,7 @@ import (
 // anything can be paid of it, and none of its customer's others, which the
 // link shows nothing of.
 func (s *Service) ToPayInvoice(inv models.Invoice) *ToPay {
-	out := s.offer(inv.Currency)
+	out := s.payable(inv.Currency)
 	if inv.Payable() > 0 {
 		out.add(inv)
 	}

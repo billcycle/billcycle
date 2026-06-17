@@ -30,13 +30,14 @@ import { startSentence } from "@/utils/words";
 // settings are read again too unless a change is being made. The report keeps the side nav's dots as current as
 // itself. Debug logging goes back to info on its own after the time chosen, which the page says once it is saved.
 //
-// Health and Workers have what is built: PayPal and the directory, and the other workers, join them with the milestones
-// that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR). Each payment provider's
-// row says how its events stand, and the trouble the hourly catch-up on them is in, which has no row of its own.
+// Health and Workers have what is built: the directory, and the other workers, join them with the milestones that
+// build them, as admin's own address joins the environment with its listener (ADMIN_ADDR). Each payment provider's
+// row, Stripe's and PayPal's, or the development stand-ins', says how its events stand, and the trouble the hourly
+// catch-up on them is in, which has no row of its own.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
 const JOBS = ["subscriptions", "autopay", "reminders", "mail", "payment_events", "card_expiry", "sending", "cleanup"];
-const PROVIDERS = ["stripe", "dev"];
+const PROVIDERS = ["stripe", "paypal", "dev", "dev_paypal"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
 // The variables that say where the database is, by engine: SQLite needs only its file.

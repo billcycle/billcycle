@@ -338,7 +338,7 @@ func TestARefundMadeAtTheProvider(t *testing.T) {
 			t.Fatalf("%d refunds recorded, want %d", len(refunds), i+1)
 		}
 		r := refunds[i]
-		if r.Amount != tt.amount || r.Fee != tt.fee || r.Reason != models.RefundAtProvider || r.RefundedBy != "Stand-in" ||
+		if r.Amount != tt.amount || r.Fee != tt.fee || r.Reason != models.RefundAtProvider || r.RefundedBy != "Stripe stand-in" ||
 			!strings.HasPrefix(r.ProviderRefund, "re_dev_") || r.PaymentID != p.ID || r.RefundedOn != "2026-12-08" {
 			t.Errorf("refund %d is %+v", i+1, r)
 		}
@@ -346,7 +346,7 @@ func TestARefundMadeAtTheProvider(t *testing.T) {
 			t.Errorf("after refund %d, %s is %s", i+1, p.Number, got.Status)
 		}
 		trail := w.trailOf(t, payments.ActionRefunded)
-		if len(trail) != i+1 || trail[i].ActorKind != models.ActorSystem || trail[i].ActorName != "Stand-in" ||
+		if len(trail) != i+1 || trail[i].ActorKind != models.ActorSystem || trail[i].ActorName != "Stripe stand-in" ||
 			trail[i].ActorID != nil {
 			t.Fatalf("the trail says %+v", trail)
 		}
@@ -409,7 +409,7 @@ func TestADisputedPayment(t *testing.T) {
 		apply(t, svc, 1)
 		trail := w.trailOf(t, payments.ActionDisputed)
 		if got := w.payment(t, p.ID); got.Status != models.PaymentDisputed || len(trail) != 1 ||
-			trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stand-in" || trail[0].CustomerID == nil ||
+			trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stripe stand-in" || trail[0].CustomerID == nil ||
 			*trail[0].CustomerID != harbor.ID {
 			t.Fatalf("told %d times, the payment is %s and the trail says %+v", told, got.Status, trail)
 		}
@@ -496,7 +496,7 @@ func TestARefundOrADisputeOfAPaymentStillClearing(t *testing.T) {
 			}
 			trail := w.trailOf(t, tt.trail)
 			if got := w.payment(t, clearing.ID); got.Status != tt.status || len(trail) != 1 ||
-				trail[0].ActorName != "Stand-in" {
+				trail[0].ActorName != "Stripe stand-in" {
 				t.Errorf("once cleared, the payment is %s and the trail says %+v", got.Status, trail)
 			}
 		})

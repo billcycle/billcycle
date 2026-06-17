@@ -34,6 +34,7 @@ const offer: LinkPay = {
   owed: 103869,
   methods: ["card"],
   card_fee: { percent: 3, fixed: 0, wording: "" },
+  paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
   least: 0,
 };
 // byVisa is the payment by Visa ••4242 that paid amount of it, on December 11.
@@ -218,6 +219,28 @@ describe("an invoice opened from its email", () => {
     ["a card or a bank account, neither costing more", ["card", "bank_account"], 0, "Card or US bank account."],
   ])("names the ways it can be paid: %s", async (_, methods, percent, want) => {
     const pay = { ...offer, methods: methods as LinkPay["methods"], card_fee: { percent, fixed: 0, wording: "" } };
+    await open({ [`GET ${LINK}`]: linked({ pay }) });
+    expect(box().get("p.mt-3").text()).toBe(want);
+  });
+
+  it.each([
+    [
+      "a card, PayPal or a bank account, a card and PayPal each costing more",
+      ["card", "paypal", "bank_account"],
+      3,
+      3.5,
+      "Card (+3% fee), PayPal (+3.5% fee) or US bank account (no fee).",
+    ],
+    ["PayPal alone, costing more", ["paypal"], 3, 3.5, "PayPal (+3.5% fee)."],
+    ["a card or PayPal, neither costing more", ["card", "paypal"], 0, 0, "Card or PayPal."],
+    ["a card at no more, or PayPal costing more", ["card", "paypal"], 0, 3.5, "Card or PayPal (+3.5% fee)."],
+  ])("names the ways it can be paid with PayPal among them: %s", async (_, methods, card, paypal, want) => {
+    const pay = {
+      ...offer,
+      methods: methods as LinkPay["methods"],
+      card_fee: { percent: card, fixed: 0, wording: "" },
+      paypal_fee: { percent: paypal, fixed: 0, wording: "" },
+    };
     await open({ [`GET ${LINK}`]: linked({ pay }) });
     expect(box().get("p.mt-3").text()).toBe(want);
   });
@@ -433,6 +456,74 @@ describe("an invoice opened from its email", () => {
     expect(asked(fetchMock)).toContain(`POST ${LINK}/payments/ref-harbor-0004/returns`);
     expect(box().get(".bc-label").text()).toBe("Paying INV-2026-0004");
     expect(box().get(".alert-info").text()).toContain("Your bank is still working on this payment.");
+  });
+
+  it("comes back from PayPal's page to the paid box, saying it was paid with PayPal", async () => {
+    let reads = 0;
+    const router = await open(
+      {
+        [`GET ${LINK}`]: () => {
+          reads++;
+          return json(
+            reads === 1
+              ? linked({ pay: { ...offer, methods: ["card", "paypal"] } })
+              : linked({
+                  status: "paid",
+                  amount_paid: 103869,
+                  balance: 0,
+                  paid_on: "2026-12-11",
+                  payments: [{ ...byVisa(103869), method: "paypal", card: "", last4: "" }],
+                }),
+          );
+        },
+        [`POST ${LINK}/payments/ref-harbor-0004/returns`]: {
+          reference: "ref-harbor-0004",
+          status: "succeeded",
+          number: "PAY-2026-0415",
+          receipt_to: ["office@harborpine.example"],
+        },
+      },
+      "/i/4-Hq2Lk7?paying=ref-harbor-0004&token=5O190127TN364715T&PayerID=QYR5Z8XDVJNXQ",
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/i/4-Hq2Lk7");
+    expect(asked(fetchMock)).toEqual([`GET ${LINK}`, `POST ${LINK}/payments/ref-harbor-0004/returns`, `GET ${LINK}`]);
+    expect(box().get("h2").text()).toBe("Paid. Thank you.");
+    expect(box().get("p").text()).toBe(
+      "$1,038.69 with PayPal on December 11, 2026. A receipt is on its way to office@harborpine.example.",
+    );
+  });
+
+  it("says what PayPal declined as PayPal's, back from its page", async () => {
+    await open(
+      {
+        [`GET ${LINK}`]: linked({ pay: { ...offer, methods: ["card", "paypal"] } }),
+        [`POST ${LINK}/payments/ref-harbor-0004/returns`]: () =>
+          json(
+            {
+              error: "PayPal declined the payment. Nothing was charged.",
+              code: "payment_failed",
+              details: { code: "instrument_declined", reference: "ref-harbor-0004" },
+            },
+            402,
+          ),
+      },
+      "/i/4-Hq2Lk7?paying=ref-harbor-0004&token=5O190127TN364715T",
+    );
+    expect(box().get(".alert-danger").text()).toBe(
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, or pay by card.",
+    );
+  });
+
+  it("says nothing was charged when whoever pays left PayPal before paying, and asks after nothing", async () => {
+    const router = await open(
+      { [`GET ${LINK}`]: linked({ pay: { ...offer, methods: ["card", "paypal"] } }) },
+      "/i/4-Hq2Lk7?paying=ref-harbor-0004&token=5O190127TN364715T&cancelled=1",
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/i/4-Hq2Lk7");
+    expect(asked(fetchMock)).toEqual([`GET ${LINK}`]);
+    expect(box().get(".bc-label").text()).toBe("Paying INV-2026-0004");
+    expect(box().get(".alert-info").text()).toBe("You left PayPal before paying. Nothing was charged.");
+    expect(box().find(".bc-portal-paypal").exists()).toBe(true);
   });
 
   it("reads the invoice again when what is owed has changed since, and says when it cannot", async () => {

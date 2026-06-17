@@ -75,7 +75,7 @@ func logger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil
 // Stripe's payment events are sent to the server's public address, and
 // they are the events the adapter goes by.
 func TestWhereStripeSendsEvents(t *testing.T) {
-	s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, connect.Options{}, logger())
+	s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, connect.Options{}, logger())
 	if got := s.WebhookURL(); got != publicURL+"/api/v1/webhooks/stripe" {
 		t.Fatalf("WebhookURL = %q", got)
 	}
@@ -89,7 +89,7 @@ func TestWhereStripeSendsEvents(t *testing.T) {
 // of reach as a moment's trouble.
 func TestTryingKeys(t *testing.T) {
 	t.Run("keys that work", func(t *testing.T) {
-		s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, fakeStripe(t, nil), logger())
+		s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, fakeStripe(t, nil), logger())
 		got, err := s.Try(t.Context(), keys)
 		if err != nil {
 			t.Fatal(err)
@@ -112,7 +112,7 @@ func TestTryingKeys(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, fakeStripe(t, tt.fail), logger())
+			s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, fakeStripe(t, tt.fail), logger())
 			_, err := s.Try(t.Context(), tt.keys)
 			ae, ok := apierr.As(err)
 			if !ok || ae.Status != tt.status {
@@ -126,7 +126,7 @@ func TestTryingKeys(t *testing.T) {
 	t.Run("Stripe out of reach", func(t *testing.T) {
 		opts := fakeStripe(t, nil)
 		opts.Stripe.URL = "http://127.0.0.1:1"
-		s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, opts, logger())
+		s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, opts, logger())
 		if _, err := s.Try(t.Context(), keys); !isStatus(err, http.StatusServiceUnavailable) {
 			t.Fatalf("Try = %v", err)
 		}
@@ -143,7 +143,7 @@ func isStatus(err error, status int) bool {
 func TestApplyingKeys(t *testing.T) {
 	t.Run("on a Stripe server", func(t *testing.T) {
 		online := provider.NewSwitch(connect.Stripe, nil)
-		s := connect.New(online, publicURL, connect.Options{}, logger())
+		s := connect.New(online, nil, publicURL, connect.Options{}, logger())
 		steps := []struct {
 			name  string
 			keys  settings.Stripe
@@ -170,7 +170,7 @@ func TestApplyingKeys(t *testing.T) {
 	t.Run("on a server with the stand-in", func(t *testing.T) {
 		online := provider.NewSwitch("dev", nil)
 		online.Set(devpay.New(devpay.Options{}, logger()))
-		s := connect.New(online, publicURL, connect.Options{}, logger())
+		s := connect.New(online, nil, publicURL, connect.Options{}, logger())
 		s.Apply(settings.Values{})
 		if !online.Ready() {
 			t.Fatal("the stand-in was taken away")

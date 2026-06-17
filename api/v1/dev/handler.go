@@ -14,7 +14,9 @@
 // Package dev is what the development stand-in for the payment provider
 // answers in place of others: the customer's bank, approving or refusing a
 // payment in a window of its own over the Pay page; Stripe's dashboard, where
-// a payment is refunded or disputed; and Stripe itself, out of reach. It is
+// a payment is refunded or disputed; and Stripe itself, out of reach. PayPal's
+// stand-in answers for PayPal's approval page, which the portal draws, and
+// for PayPal settling a capture it held back. It is
 // mounted only on a server run with BILLING_PROVIDER=dev, which production
 // refuses, so that each can be seen, and tested end to end, with no money
 // moving.
@@ -39,21 +41,53 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
-// Handler serves the stand-in's bank and dashboard, and the runs.
+// Handler serves the stand-ins' bank, page and dashboard, and the runs.
 type Handler struct {
 	bank          *devpay.Provider
+	paypal        *devpaypal.Provider
 	payments      *payments.Service
 	subscriptions *subscriptions.Service
 	invoices      *invoices.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(p *devpay.Provider, pays *payments.Service, subs *subscriptions.Service,
+func NewHandler(p *devpay.Provider, pal *devpaypal.Provider, pays *payments.Service, subs *subscriptions.Service,
 	inv *invoices.Service) *Handler {
-	return &Handler{bank: p, payments: pays, subscriptions: subs, invoices: inv}
+	return &Handler{bank: p, paypal: pal, payments: pays, subscriptions: subs, invoices: inv}
+}
+
+// paypalOrderResponse is an order as the stand-in's approval page shows it:
+// what is paid, to whom and for what, and whether it waits for an answer.
+type paypalOrderResponse struct {
+	Token       string `json:"token"`
+	Amount      int64  `json:"amount"`
+	Currency    string `json:"currency"`
+	Description string `json:"description"`
+	Business    string `json:"business"`
+	Open        bool   `json:"open"`
+}
+
+// paypalAnswerRequest is the payer's answer on the stand-in's approval page:
+// "approve", "decline", "pending" or "cancel", as the account typed there.
+type paypalAnswerRequest struct {
+	Answer string `json:"answer"`
+	Payer  string `json:"payer"`
+}
+
+// paypalBackResponse is where the approval page sends the browser: the
+// address BillCycle gave the order, with PayPal's own query.
+type paypalBackResponse struct {
+	To string `json:"to"`
+}
+
+// paypalEventRequest is what PayPal does to a capture it held back: Kind
+// "complete" or "deny".
+type paypalEventRequest struct {
+	Kind string `json:"kind"`
 }
 
 // authenticationRequest is the customer's answer in the stand-in's bank

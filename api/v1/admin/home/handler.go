@@ -61,14 +61,19 @@ type homeResponse struct {
 type setupResponse struct {
 	// Business is done once the business has a name.
 	Business bool `json:"business"`
-	// Payments is done once payments can be taken online; Provider is who
-	// takes them, "stripe" or "dev", Live whether Stripe's keys move real
-	// money, and Keys whether they are saved, which they may be before the
-	// signing secret is.
-	Payments bool   `json:"payments"`
-	Provider string `json:"provider"`
-	Live     bool   `json:"live"`
-	Keys     bool   `json:"keys"`
+	// Payments is done once payments can be taken online, through either
+	// provider. Cards is whether cards and bank accounts can be, Provider
+	// who takes them, "stripe" or "dev", Live whether Stripe's keys move
+	// real money, and Keys whether they are saved, which they may be before
+	// the signing secret is. PayPal is whether PayPal accounts can pay, and
+	// PayPalLive whether PayPal's keys are live.
+	Payments   bool   `json:"payments"`
+	Cards      bool   `json:"cards"`
+	Provider   string `json:"provider"`
+	Live       bool   `json:"live"`
+	Keys       bool   `json:"keys"`
+	PayPal     bool   `json:"paypal"`
+	PayPalLive bool   `json:"paypal_live"`
 	// Mail is done once the outbox is not held; From is the address it
 	// sends from, and Tested whether the last test went through.
 	Mail   bool   `json:"mail"`
@@ -283,7 +288,8 @@ func toResponse(h home.Home) homeResponse {
 	out := homeResponse{
 		BusinessName: h.BusinessName, Currency: h.Currency, TimeZone: h.TimeZone,
 		Setup: setupResponse{
-			Business: s.Business, Payments: s.Payments, Provider: s.Provider, Live: s.Live, Keys: s.Keys,
+			Business: s.Business, Payments: s.Payments, Cards: s.Cards, Provider: s.Provider, Live: s.Live,
+			Keys: s.Keys, PayPal: s.PayPal, PayPalLive: s.PayPalLive,
 			Mail: s.Mail, From: s.From, Tested: s.Tested, Team: s.Team,
 		},
 		Today: h.Today, Billed: h.Billed,

@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/settings"
@@ -85,7 +86,7 @@ func fakePayPal(t *testing.T, fail map[string]int) connect.Options {
 // PayPal's payment events are sent to the server's public address, and they
 // are the events the adapter goes by.
 func TestWherePayPalSendsEvents(t *testing.T) {
-	s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, connect.Options{}, logger())
+	s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, connect.Options{}, logger())
 	if got := s.PayPalWebhookURL(); got != publicURL+"/api/v1/webhooks/paypal" {
 		t.Fatalf("PayPalWebhookURL = %q", got)
 	}
@@ -108,7 +109,7 @@ func TestTryingPayPalsKeys(t *testing.T) {
 	}
 	for _, tt := range works {
 		t.Run(tt.name, func(t *testing.T) {
-			s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, fakePayPal(t, nil), logger())
+			s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, fakePayPal(t, nil), logger())
 			got, err := s.TryPayPal(t.Context(), tt.keys)
 			if err != nil {
 				t.Fatal(err)
@@ -135,7 +136,7 @@ func TestTryingPayPalsKeys(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, fakePayPal(t, tt.fail), logger())
+			s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, fakePayPal(t, tt.fail), logger())
 			_, err := s.TryPayPal(t.Context(), tt.keys)
 			if !isStatus(err, tt.status) || !strings.Contains(err.Error(), tt.says) {
 				t.Fatalf("TryPayPal = %v, want a %d saying %q", err, tt.status, tt.says)
@@ -148,9 +149,52 @@ func TestTryingPayPalsKeys(t *testing.T) {
 	t.Run("PayPal out of reach", func(t *testing.T) {
 		opts := fakePayPal(t, nil)
 		opts.PayPal.URL = "http://127.0.0.1:1"
-		s := connect.New(provider.NewSwitch(connect.Stripe, nil), publicURL, opts, logger())
+		s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, opts, logger())
 		if _, err := s.TryPayPal(t.Context(), liveApp); !isStatus(err, http.StatusServiceUnavailable) {
 			t.Fatalf("TryPayPal = %v", err)
 		}
+	})
+}
+
+// PayPal's keys saved put PayPal in force beside Stripe, and removing any of
+// them takes it away; a server whose PayPal is the stand-in keeps it, and one
+// without PayPal has nothing to put in force. Its events come to an address
+// of its own.
+func TestApplyingPayPalKeys(t *testing.T) {
+	saved := liveApp
+	saved.WebhookID = "6RJ48233NP3374032"
+	t.Run("on a server with PayPal", func(t *testing.T) {
+		cards, pal := provider.NewSwitch(connect.Stripe, nil), provider.NewSwitch(paypal.Name, nil)
+		s := connect.New(cards, pal, publicURL, connect.Options{}, logger())
+		for _, st := range []struct {
+			name  string
+			keys  settings.PayPal
+			ready bool
+		}{
+			{"keys saved", saved, true},
+			{"the webhook removed", liveApp, false},
+			{"keys saved again", saved, true},
+			{"none", settings.PayPal{}, false},
+		} {
+			s.ApplyPayPal(settings.Values{PayPal: st.keys})
+			if pal.Ready() != st.ready || cards.Ready() {
+				t.Fatalf("%s: ready = %v, the cards' %v", st.name, pal.Ready(), cards.Ready())
+			}
+		}
+		if got := s.PayPalHook().WebhookURL(); got != publicURL+"/api/v1/webhooks/paypal" {
+			t.Errorf("PayPal's hook is at %q", got)
+		}
+	})
+	t.Run("on a server with the stand-in", func(t *testing.T) {
+		pal := provider.NewSwitch(devpaypal.Name, devpaypal.New(devpaypal.Options{}, logger()))
+		connect.New(provider.NewSwitch("dev", nil), pal, publicURL, connect.Options{}, logger()).
+			ApplyPayPal(settings.Values{})
+		if !pal.Ready() {
+			t.Fatal("the stand-in was taken away")
+		}
+	})
+	t.Run("on a server without PayPal", func(t *testing.T) {
+		connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, connect.Options{}, logger()).
+			ApplyPayPal(settings.Values{PayPal: saved})
 	})
 }

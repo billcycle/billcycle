@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { receiptPDF, receiptShown, type TheirPayment } from "@/features/portal-payments/api";
@@ -12,7 +12,8 @@ import { money } from "@/utils/money";
 // invoices it paid under it; how it came, with "Autopay" under one autopay made, and "Recorded by" the business under
 // one staff recorded (a check, a transfer, cash); what it came to in all, with the card fee in it under that; and a link
 // that saves its receipt. On a phone the list keeps the receipt and the amount, the day going under the receipt, as the
-// drawing folds it.
+// drawing folds it; the invoices a payment paid wrap there between numbers, each kept whole, so that a payment of
+// several keeps the amount in view.
 //
 // A row opens the receipt as its PDF, in a tab of its own, for the browser to show; the receipt's number is the link to
 // it, for the keyboard. A list with nothing in it says so (empty).
@@ -57,9 +58,19 @@ const amount = (minor: number, currency: string): string => money(minor, currenc
               class="fw-semibold text-nowrap text-reset text-decoration-none"
               >{{ p.receipt }}</a
             >
-            <span v-if="p.invoices.length > 0" class="bc-cell-sub text-nowrap">{{
-              t("portalPayments.forInvoices", { numbers: p.invoices.join(", ") })
-            }}</span>
+            <I18nT
+              v-if="p.invoices.length > 0"
+              keypath="portalPayments.forInvoices"
+              tag="span"
+              class="bc-cell-sub"
+              scope="global"
+            >
+              <template #numbers>
+                <template v-for="(n, i) in p.invoices" :key="n"
+                  >{{ i > 0 ? ", " : "" }}<span class="text-nowrap">{{ n }}</span></template
+                >
+              </template>
+            </I18nT>
             <span class="bc-cell-sub d-md-none">{{ dayAndYear(p.received_on) }}</span>
           </td>
           <td class="d-none d-md-table-cell">
@@ -72,7 +83,9 @@ const amount = (minor: number, currency: string): string => money(minor, currenc
           <td class="bc-money">
             {{ amount(p.amount + p.fee, p.currency) }}
             <span v-if="p.fee > 0" class="bc-cell-sub">{{
-              t("portalPayments.withFee", { fee: amount(p.fee, p.currency) })
+              t(p.method === "paypal" ? "portalPayments.withPayPalFee" : "portalPayments.withFee", {
+                fee: amount(p.fee, p.currency),
+              })
             }}</span>
           </td>
           <td class="d-none d-md-table-cell text-end">

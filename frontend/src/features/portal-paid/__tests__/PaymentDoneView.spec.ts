@@ -44,6 +44,7 @@ const harbor = (more: Partial<Paid> = {}): Paid => ({
     { number: "INV-2026-0435", title: "Patient portal integration, November", amount: 195750, balance: 0 },
   ],
   receipt_to: ["office@harborpine.example"],
+  payer_email: "",
   ...more,
 });
 
@@ -206,6 +207,39 @@ describe("the page after paying", () => {
     expect(wrapper!.find(".alert-info").exists()).toBe(false);
     expect(wrapper!.get("p.d-flex").text()).toBe("Receipt RCT-2026-0415 is on its way to office@harborpine.example.");
     expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Back to your account"]);
+  });
+
+  it("says a payment with PayPal was received from the PayPal account PayPal named, with PayPal's fee", async () => {
+    await open({
+      [`GET ${PAID}`]: harbor({
+        method: "paypal",
+        card: "",
+        last4: "",
+        fee: 15032,
+        fee_percent: 3.5,
+        payer_email: "office@harborpine.example",
+      }),
+    });
+    expect(wrapper!.get("h1").text()).toBe("Payment received");
+    expect(wrapper!.get(".bc-figure").text()).toBe("$4,445.12");
+    const how = wrapper!.get(".bc-figure + p");
+    expect(how.text()).toBe("Paid with PayPal, office@harborpine.example · December 6, 2026, 10:21 AM");
+    expect(how.classes()).toContain("text-break");
+    expect(lines()).toEqual([
+      ["INV-2026-0406 · Workstation replacements", "$2,337.30"],
+      ["INV-2026-0435 · Patient portal integration, November", "$1,957.50"],
+      ["PayPal processing fee, 3.5%", "$150.32"],
+      ["Total", "$4,445.12"],
+    ]);
+    expect(wrapper!.get("p.d-flex").text()).toBe("Receipt RCT-2026-0415 is on its way to office@harborpine.example.");
+  });
+
+  it("says a payment with PayPal at no fee, from an account PayPal did not name, as PayPal's", async () => {
+    await open({
+      [`GET ${PAID}`]: harbor({ method: "paypal", card: "", last4: "", fee: 0, fee_percent: 0, payer_email: "" }),
+    });
+    expect(wrapper!.get(".bc-figure + p").text()).toBe("Paid with PayPal · December 6, 2026, 10:21 AM");
+    expect(lines()).toContainEqual(["PayPal", "No fee"]);
   });
 
   it("names a card of a brand it does not know as the provider gives it", async () => {

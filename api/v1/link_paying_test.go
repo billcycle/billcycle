@@ -52,6 +52,11 @@ type linkBody struct {
 			Fixed   int64   `json:"fixed"`
 			Wording string  `json:"wording"`
 		} `json:"card_fee"`
+		PayPalFee struct {
+			Percent float64 `json:"percent"`
+			Fixed   int64   `json:"fixed"`
+			Wording string  `json:"wording"`
+		} `json:"paypal_fee"`
 		Least int64 `json:"least"`
 	} `json:"pay"`
 }
@@ -93,8 +98,9 @@ func TestPayingAnInvoiceByItsLink(t *testing.T) {
 
 	got := a.opened(token)
 	if p := got.Pay; p == nil || p.Provider != devpay.Name || p.PublishableKey != "" || p.Currency != "USD" ||
-		p.Owed != sent.Balance || !slices.Equal(p.Methods, []string{models.MethodCard, models.MethodBankAccount}) ||
-		p.CardFee.Percent != 3 ||
+		p.Owed != sent.Balance ||
+		!slices.Equal(p.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) ||
+		p.CardFee.Percent != 3 || p.PayPalFee.Percent != 0 ||
 		p.Least != 0 || len(got.Payments) != 0 {
 		t.Fatalf("offered: %+v", got)
 	}

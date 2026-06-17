@@ -47,6 +47,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/quotes"
@@ -86,11 +87,13 @@ type Deps struct {
 	CreditNotes *creditnotes.Service
 	// Quotes are the quotes.
 	Quotes *quotes.Service
-	// Connect tries Stripe's keys, and puts them in force.
+	// Connect tries Stripe's keys and PayPal's, and puts them in force.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, nil but
 	// on a server run with BILLING_PROVIDER=dev.
 	DevPay *devpay.Provider
+	// DevPayPal is the development stand-in for PayPal, likewise.
+	DevPayPal *devpaypal.Provider
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -124,6 +127,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		CreditNotes:   d.CreditNotes,
 		Quotes:        d.Quotes,
 		DevPay:        d.DevPay,
+		DevPayPal:     d.DevPayPal,
 	})
 }
 

@@ -11,7 +11,7 @@ import type {
   QuoteLine,
   Standing as QuoteStanding,
 } from "@/features/quotes/api";
-import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
+import type { CardFee, PayChoice, PayWay, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
 // stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total,
@@ -58,7 +58,8 @@ export interface Stopped {
 
 // LinkPaid is a payment towards the invoice a link opens (paidResponse): its number and its receipt's, the day its money
 // came in, how, with the card's brand in the provider's word ("visa") and its last four digits, and how much of it went
-// to this invoice, in minor units.
+// to this invoice, in minor units. One from a PayPal account does not name the account, as anybody the link was
+// forwarded to reads it.
 export interface LinkPaid {
   number: string;
   receipt: string;
@@ -69,16 +70,18 @@ export interface LinkPaid {
   amount: number;
 }
 
-// LinkPay is what the page a link opens offers to pay online (payResponse): who takes the money, and what their card
-// field opens with ("" for the development stand-in's own); what is owed of the invoice, in its currency; the ways it
-// may be paid; the card fee; and the least a part of it may be, 0 when all of it is paid at once.
+// LinkPay is what the page a link opens offers to pay online (payResponse): who takes the money by card and bank
+// account, and what their card field opens with ("" for the development stand-in's own); what is owed of the invoice,
+// in its currency; the ways it may be paid now, PayPal among them while PayPal takes payments; the card fee and
+// PayPal's; and the least a part of it may be, 0 when all of it is paid at once.
 export interface LinkPay {
   provider: string;
   publishable_key: string;
   currency: string;
   owed: number;
-  methods: PayMethod[];
+  methods: PayWay[];
   card_fee: CardFee;
+  paypal_fee: CardFee;
   least: number;
 }
 

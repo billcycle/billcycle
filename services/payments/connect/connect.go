@@ -13,8 +13,8 @@
 
 // Package connect connects the payment providers from Settings › Payments:
 // it tries Stripe's keys and PayPal's with them before they are saved, and
-// puts Stripe in force with the keys that are saved, or takes it away when
-// they are removed.
+// puts each provider in force with the keys that are saved, or takes it away
+// when they are removed.
 //
 // The keys are settings rather than environment, so that whoever runs the
 // business connects a provider from admin, with the keys checked as they are
@@ -48,19 +48,24 @@ type Options struct {
 	PayPal paypal.Options
 }
 
-// Service tries the providers' keys and puts Stripe's in force.
+// Service tries the providers' keys and puts them in force.
 type Service struct {
-	online    *provider.Switch
+	online *provider.Switch
+	// paypal is PayPal's switch, beside the cards'; nil on a server that
+	// has none.
+	paypal    *provider.Switch
 	publicURL string
 	opts      Options
 	log       *slog.Logger
 }
 
-// New returns the service, which puts Stripe into online. publicURL is the
-// address people reach the server at, which Stripe's payment events are
-// sent to.
-func New(online *provider.Switch, publicURL string, opts Options, log *slog.Logger) *Service {
-	return &Service{online: online, publicURL: publicURL, opts: opts, log: log.With("component", "connect")}
+// New returns the service, which puts Stripe into online and PayPal into
+// paypal. publicURL is the address people reach the server at, which the
+// providers' payment events are sent to.
+func New(online, paypal *provider.Switch, publicURL string, opts Options, log *slog.Logger) *Service {
+	return &Service{
+		online: online, paypal: paypal, publicURL: publicURL, opts: opts, log: log.With("component", "connect"),
+	}
 }
 
 // WebhookURL is the address Stripe must send its payment events to, which

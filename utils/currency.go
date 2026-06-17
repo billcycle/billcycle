@@ -18,10 +18,12 @@ import (
 	"strings"
 )
 
-// currencies are the ones BillCycle bills in: those that Stripe and PayPal
-// both take, so that whichever a customer pays with, what they are billed in
-// can be paid that way. Nothing is ever converted, so a currency neither can
-// take would leave a customer with nothing to pay with but a bank transfer.
+// currencies are the ones BillCycle bills in: those that Stripe takes by
+// card, and that PayPal takes too, but for a few PayPal does not take from a
+// business like this one, or takes only in whole units where BillCycle keeps
+// cents (services/payments offers no PayPal for those). Nothing is ever
+// converted, so a currency no provider takes would leave a customer with
+// nothing to pay with but a bank transfer.
 //
 // They are ISO 4217 codes, the ones Settings › General's drawing offers
 // first, then the rest in alphabetical order, which is the order admin lists

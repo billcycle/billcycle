@@ -34,6 +34,7 @@ const ICONS: Record<string, string> = {
   cash: "cash",
   other: "three-dots",
   card: "credit-card",
+  paypal: "paypal",
   bank_account: "bank",
 };
 

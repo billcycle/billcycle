@@ -51,7 +51,8 @@ type Paying struct {
 	AutopayThisYear int64
 	// FeesThisYear is what the card fees on this year's payments came to,
 	// in the customer's own currency first, as PaidThisYear is, nothing when
-	// none was charged in it, then in each other one was charged in.
+	// none was charged in it, then in each other one was charged in. PayPal's
+	// fee is no card's: each payment says it, and the figure leaves it out.
 	FeesThisYear []Sum
 	Payments     []Theirs
 	// Credit is the customer's account credit, with the payments it is held
@@ -90,9 +91,9 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 			if p.Autopay {
 				out.AutopayThisYear++
 			}
-			// Only a currency a fee was charged in is named, so that one
-			// paid in without a fee is no line of nothing.
-			if p.Fee > 0 {
+			// Only a currency a card fee was charged in is named, so that
+			// one paid in without a fee is no line of nothing.
+			if p.Fee > 0 && p.Method == models.MethodCard {
 				fees[p.Currency] += p.Fee
 			}
 		}

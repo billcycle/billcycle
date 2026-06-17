@@ -117,14 +117,18 @@ func TestTheServerReport(t *testing.T) {
 		m.LastSentAt != nil || m.Queued != 0 {
 		t.Fatalf("mail: %+v", m)
 	}
-	// The one provider's events have a row of Health, its catch-up's
-	// trouble on it.
-	if len(r.Events) != 1 || r.FailedEvents != 0 {
+	// Each provider's events have a row of Health, Stripe's catch-up's
+	// trouble on its own, and PayPal's, with no keys to catch up with, well.
+	if len(r.Events) != 2 || r.FailedEvents != 0 {
 		t.Fatalf("events: %+v, %d waiting for staff", r.Events, r.FailedEvents)
 	}
 	if e := r.Events[0]; e.State != "warn" || e.Provider != "stripe" || e.LastAt != nil || e.Failed != 0 ||
 		e.CatchUpFailingSince == nil || !strings.Contains(e.CatchUpProblem, "did not answer") {
 		t.Fatalf("events: %+v", e)
+	}
+	if e := r.Events[1]; e.State != "ok" || e.Provider != "paypal" || e.LastAt != nil || e.Failed != 0 ||
+		e.CatchUpFailingSince != nil || e.CatchUpProblem != "" {
+		t.Fatalf("PayPal's events: %+v", e)
 	}
 	if len(r.Workers) != 8 {
 		t.Fatalf("workers: %+v", r.Workers)

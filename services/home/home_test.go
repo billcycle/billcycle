@@ -58,8 +58,12 @@ type online struct {
 func (o online) Name() string { return o.name }
 func (o online) Ready() bool  { return o.ready }
 
-// waiting is a Stripe server whose keys are not saved yet.
-var waiting = online{name: "stripe"}
+// waiting is a Stripe server whose keys are not saved yet, and noPayPal a
+// server PayPal is not connected to.
+var (
+	waiting  = online{name: "stripe"}
+	noPayPal = online{name: "paypal"}
+)
 
 // unreadable is a team that cannot be read.
 type unreadable struct{ err error }
@@ -228,38 +232,48 @@ func TestHome(t *testing.T) {
 		settings func() settings.Values
 		mail     mailer
 		team     team
-		online   online
+		cards    online
+		paypal   online
 		want     Setup
 	}{
 		{"the first start: nothing set but the first Admin", func() settings.Values { return settings.Values{} },
-			mailer{held: true}, team{sam}, waiting, Setup{Provider: "stripe", Team: 1}},
+			mailer{held: true}, team{sam}, waiting, noPayPal, Setup{Provider: "stripe", Team: 1}},
 		{"the business named, Stripe's live keys saved, mail ready and tested, and a second person", func() settings.Values {
 			v := business()
 			v.Stripe.PublishableKey, v.Stripe.SecretKey = "pk_live_51Example", "rk_live_51Example"
 			return v
-		}, mailer{tested: true}, team{sam, lee}, online{name: "stripe", ready: true},
-			Setup{Business: true, Payments: true, Provider: "stripe", Live: true, Keys: true, Mail: true,
+		}, mailer{tested: true}, team{sam, lee}, online{name: "stripe", ready: true}, noPayPal,
+			Setup{Business: true, Payments: true, Cards: true, Provider: "stripe", Live: true, Keys: true, Mail: true,
 				From: "billing@fjord.example", Tested: true, Team: 2}},
 		{"mail from an address of its own, not tested yet, on a development server", func() settings.Values {
 			v := business()
 			v.Mail.FromAddress = "accounts@fjord.example"
 			return v
-		}, mailer{}, team{sam}, online{name: "dev", ready: true},
-			Setup{Business: true, Payments: true, Provider: "dev", Mail: true, From: "accounts@fjord.example", Team: 1}},
+		}, mailer{}, team{sam}, online{name: "dev", ready: true}, online{name: "dev_paypal", ready: true},
+			Setup{Business: true, Payments: true, Cards: true, Provider: "dev", PayPal: true, Mail: true,
+				From: "accounts@fjord.example", Team: 1}},
 		{"mail held, though tested before; somebody turned off is not counted; Stripe's keys without the signing secret",
 			func() settings.Values {
 				v := business()
 				v.Stripe.PublishableKey, v.Stripe.SecretKey = "pk_test_51Example", "sk_test_51Example"
 				return v
-			}, mailer{held: true, tested: true}, team{sam, gone}, waiting,
+			}, mailer{held: true, tested: true}, team{sam, gone}, waiting, noPayPal,
 			Setup{Business: true, Provider: "stripe", Keys: true, From: "billing@fjord.example", Tested: true, Team: 1}},
+		{"PayPal's live keys taking payments, whatever Stripe's half-saved keys wait for", func() settings.Values {
+			v := business()
+			v.Stripe.PublishableKey, v.Stripe.SecretKey = "pk_test_51Example", "sk_test_51Example"
+			v.PayPal.Live = true
+			return v
+		}, mailer{}, team{sam}, waiting, online{name: "paypal", ready: true},
+			Setup{Business: true, Payments: true, Provider: "stripe", Keys: true, PayPal: true, PayPalLive: true,
+				Mail: true, From: "billing@fjord.example", Team: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := tt.settings()
 			subs := &recurs{}
-			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}, tt.online, subs).
-				Home(t.Context())
+			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}, tt.cards, tt.paypal,
+				subs).Home(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -361,7 +375,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 			Owed:         &subscriptions.Owed{Number: "INV-2026-0441", Payable: 12500, RunOn: "2026-12-01"},
 		}},
 	}
-	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting, subs).Home(t.Context())
+	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting, noPayPal, subs).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +441,7 @@ func TestHomeInJanuary(t *testing.T) {
 		{ReceivedOn: "2025-12-20", Currency: "USD", Amount: 500},
 		{ReceivedOn: "2026-01-02", Currency: "USD", Amount: 300},
 	}}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c, waiting,
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c, waiting, noPayPal,
 		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -447,7 +461,7 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	for n := range uint64(7) {
 		b.owing = append(b.owing, owed(n+1, "USD", 10000, fmt.Sprintf("2026-10-%02d", n+1)))
 	}
-	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, &recurs{}).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, noPayPal, &recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +481,7 @@ func TestHomeListsFiveLateFees(t *testing.T) {
 			Total: 2500, AddedOn: fmt.Sprintf("2026-12-%02d", 9-n),
 		})
 	}
-	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, &recurs{}).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, noPayPal, &recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,8 +503,8 @@ func TestHomeListsFiveDisputed(t *testing.T) {
 	}
 	v := business()
 	v.General.TimeZone = "Nowhere/Never"
-	got, err := New(current(v), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting, &recurs{}).
-		Home(t.Context())
+	got, err := New(current(v), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting, noPayPal,
+		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +527,7 @@ func TestHomeListsFiveCancelled(t *testing.T) {
 		})
 	}
 	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, &till{}, waiting,
-		subs).Home(t.Context())
+		noPayPal, subs).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +546,7 @@ func TestHomeListsFiveClearing(t *testing.T) {
 			Last4: "3307", StartedOn: fmt.Sprintf("2026-12-%02d", n+1),
 		})
 	}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting,
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting, noPayPal,
 		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -552,7 +566,7 @@ func TestHomeListsFiveAutopayFailing(t *testing.T) {
 			Tries: 4,
 		})
 	}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting,
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting, noPayPal,
 		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -608,7 +622,7 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 			if c == nil {
 				c = &till{}
 			}
-			got, err := New(current(business()), tt.mail, tt.team, tt.books, c, waiting, &recurs{}).Home(t.Context())
+			got, err := New(current(business()), tt.mail, tt.team, tt.books, c, waiting, noPayPal, &recurs{}).Home(t.Context())
 			if err == nil || !reflect.DeepEqual(got, Home{}) {
 				t.Fatalf("Home() = %+v, %v; want an error", got, err)
 			}
@@ -630,7 +644,7 @@ func TestHomeWhenTheSubscriptionsCannotBeRead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, &till{},
-				waiting, &recurs{fail: tt.fail}).Home(t.Context())
+				waiting, noPayPal, &recurs{fail: tt.fail}).Home(t.Context())
 			if !errors.Is(err, errBroken) || !reflect.DeepEqual(got, Home{}) {
 				t.Fatalf("Home() = %+v, %v; want the failure", got, err)
 			}

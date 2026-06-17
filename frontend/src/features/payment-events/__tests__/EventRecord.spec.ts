@@ -189,14 +189,14 @@ describe("A payment event's panel", () => {
       ),
     );
     expect(facts(w)).toEqual([
-      ["From", "Stand-in"],
+      ["From", "Stripe stand-in"],
       ["Received", "Today, 9:11 AM"],
       ["Tries", "1, at 9:11 AM"],
       ["Event", "evt_dev_1"],
     ]);
     expect(w.find("dd .badge .bi-tools").exists()).toBe(true);
-    expect(happened(w)[0]![0]).toBe("Received from the stand-in, signature checked. First try processed it.");
-    expect(w.findAll("h3").map((h) => h.text())).toEqual(["What happened", "As the stand-in sent it"]);
+    expect(happened(w)[0]![0]).toBe("Received from the Stripe stand-in, signature checked. First try processed it.");
+    expect(w.findAll("h3").map((h) => h.text())).toEqual(["What happened", "As the Stripe stand-in sent it"]);
     expect(w.get("pre").text()).toBe("not json {");
   });
 

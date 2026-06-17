@@ -231,6 +231,7 @@ release notes from pull request labels, not here.
 * [BUGFIX] Before the business has a name, the portal, a quote's link and a quote's page say staff are told, and what is asked, without a gap where the name would be.
 * [BUGFIX] Before the business has a name, an invoice's or quote's sheet and PDF start each page's foot with the document, send checks to the address above, and say that a quote approved online agreed to the terms, with no gap where the name would be.
 * [FEATURE] Settings › Payments connects PayPal: its app's keys, its payment events, whether customers may save a PayPal account, and PayPal's own processing fee.
+* [FEATURE] Customers can pay with PayPal, in the portal and from an invoice's link, with PayPal's processing fee shown before PayPal opens.
 
 ## 0.1.0 / 2026-12-07
 

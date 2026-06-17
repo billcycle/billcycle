@@ -79,6 +79,9 @@ export const en = {
     // Paid by one card: "$2,337.30 by Visa ••4242 on December 6, 2026.", with its receipt; and once it was paid on
     // the page, where the receipt went: "A receipt is on its way to office@harborpine.example."
     paidByCard: "{amount} by {card} on {date}.",
+    // Paid from a PayPal account, which is not named: anybody the link was forwarded to reads this. "$2,337.30 with
+    // PayPal on December 6, 2026."
+    paidByPayPal: "{amount} with PayPal on {date}.",
     receiptTo: "A receipt is on its way to {to}.",
     paidReceipt: "Download receipt",
     // A part of it paid on the page, which still owes the rest: "Thank you. $500.00 is paid by Visa ••4242."
@@ -90,11 +93,13 @@ export const en = {
       rest: "Your bank payment has started, and should clear by {day}. The receipt comes when it clears; if the bank turns it down, we email you.",
     },
     // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
-    // card costs more: "Card (+3% fee) or US bank account (no fee)."
+    // card or PayPal costs more: "Card (+3% fee), PayPal (+3.5% fee) or US bank account (no fee)."
     pay: "Pay {amount}",
     ways: "{ways}.",
     wayCard: "Card (+{fee} fee)",
     wayCardPlain: "Card",
+    wayPayPal: "PayPal (+{fee} fee)",
+    wayPayPalPlain: "PayPal",
     wayBank: "US bank account (no fee)",
     wayBankPlain: "US bank account",
     // Paying it, in place of that box, as the portal's Pay page does: "Paying INV-2026-0406", the amount, all of it to
@@ -107,8 +112,18 @@ export const en = {
       more: "That is more than the balance, {amount}.",
       invoice: "Invoice",
       youPay: "You pay",
-      // Under Pay, while a card costs more: "A card adds 3%. A US bank account has no fee."
+      // Under PayPal's button, while PayPal costs more: "PayPal processing fee, 3.5%: $81.81, so $2,419.11 in all".
+      payPalFee: "PayPal processing fee, {fee}: {amount}, so {total} in all",
+      // Between PayPal's button and the card form, by the ways the form offers.
+      or: {
+        both: "or pay by card or bank account",
+        card: "or pay by card",
+        bank_account: "or pay from a bank account",
+      },
+      // Under Pay, while a card or PayPal costs more: "A card adds 3% and PayPal 3.5%. A US bank account has no fee."
       cardAdds: "A card adds {fee}.",
+      cardAndPayPalAdd: "A card adds {fee} and PayPal {paypal}.",
+      payPalAdds: "PayPal adds {fee}.",
       bankNoFee: "A US bank account has no fee.",
     },
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
@@ -725,8 +740,24 @@ export const en = {
     how: "How you pay",
     methods: {
       card: "Card",
+      paypal: "PayPal",
       bank_account: "US bank account",
     },
+    // PayPal as a way to pay, among the saved ones and the field: "PayPal · Pay from your PayPal account ·
+    // +3.5% fee". Its button opens PayPal's own page, and the line under the ways says so.
+    paypal: {
+      sub: "Pay from your PayPal account",
+      opens:
+        "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
+    },
+    // The field's row while nothing is saved, beside PayPal's: a card or a bank account, typed in.
+    field: {
+      both: "Card or bank account",
+      card: "Card",
+      bank_account: "US bank account",
+    },
+    // Back from PayPal's page without having paid there.
+    leftPayPal: "You left PayPal before paying. Nothing was charged.",
     // "+3% fee"
     feeTag: "+{fee} fee",
     // "2.9% + $0.30"
@@ -764,20 +795,25 @@ export const en = {
     paidThrough: {
       card: "Paid through Stripe. {business} never sees your card number.",
       bank_account: "Paid through Stripe. {business} never sees your account number.",
+      paypal: "Paid through PayPal. {business} never sees your PayPal password.",
     },
     paidThroughNoName: {
       card: "Paid through Stripe. Staff never see your card number.",
       bank_account: "Paid through Stripe. Staff never see your account number.",
+      paypal: "Paid through PayPal. Staff never see your PayPal password.",
     },
     summary: "Summary",
     youPay: "You pay",
-    // "Card processing fee, 3%"
+    // "Card processing fee, 3%", and PayPal's: "PayPal processing fee, 3.5%"
     feeLine: "Card processing fee, {fee}",
+    payPalFeeLine: "PayPal processing fee, {fee}",
     bankLine: "Bank account",
     noFeeLine: "No fee",
     total: "Total",
     pay: "Pay {amount}",
     bankSaves: "A bank account has no fee: it would save you {amount} here.",
+    // Under PayPal's button, before what a bank account would save: "PayPal charges $4,445.12."
+    payPalCharges: "PayPal charges {amount}.",
     bankClearsInvoices:
       "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
     notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
@@ -789,6 +825,8 @@ export const en = {
     // A payment the provider is still working on, which needs nothing more of the customer.
     processing:
       "Your bank is still working on this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    processingPayPal:
+      "PayPal is still finishing this payment. Nothing more is needed: the receipt comes by email once it goes through.",
     // A card the bank declined, said plainly, the first sentence in bold: "Your card was declined. Your bank said there
     // isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee." What
     // the bank said is by the payment provider's code, and a code these words do not know is said as a plain decline,
@@ -820,7 +858,48 @@ export const en = {
       bankAgainOrCard: "Try your bank account again, or pay by card.",
       tryAccount: "Try another bank account.",
       tryAccountOrCard: "Try another bank account, or pay by card.",
+      // PayPal declining the payment as it is captured: "PayPal declined the payment. Nothing was charged. Pay with
+      // PayPal again to choose another way to pay in PayPal, or pay by card or bank account.", by the other ways
+      // offered.
+      payPalTitle: "PayPal declined the payment.",
+      payPalAgain: {
+        none: "Pay with PayPal again to choose another way to pay in PayPal.",
+        both: "Pay with PayPal again to choose another way to pay in PayPal, or pay by card or bank account.",
+        card: "Pay with PayPal again to choose another way to pay in PayPal, or pay by card.",
+        bank_account: "Pay with PayPal again to choose another way to pay in PayPal, or pay from a bank account.",
+      },
     },
+  },
+  // PayPal's own button, as PayPal draws it: its wordmark, which is PayPal's and never translated, and what it does,
+  // for a screen reader.
+  payPal: {
+    button: "Pay with PayPal",
+    wordmark: {
+      pay: "Pay",
+      pal: "Pal",
+    },
+  },
+  // PayPal's approval page on a development server, whose payments the stand-in takes: the page PayPal draws to have a
+  // payment approved, drawn by BillCycle as there is no PayPal to draw it. Each answer sends the payer back, as
+  // PayPal's would.
+  devPayPal: {
+    title: "Pay with PayPal",
+    // "Fjord Works asks for $4,445.12, for Invoices INV-2026-0406, INV-2026-0435."
+    asks: "{business} asks for {amount}, for {description}.",
+    // Each NoName is the same before the business has a name.
+    asksNoName: "You are asked for {amount}, for {description}.",
+    // The account it is paid from: the stand-in's own, unless another is typed.
+    payer: "PayPal account",
+    payerPlaceholder: "payer{'@'}paypal.example",
+    payerHelp: "An address that starts with action{'@'} is asked to approve again once back.",
+    approve: "Approve",
+    decline: "Decline",
+    pending: "Leave pending",
+    cancel: "Cancel",
+    note: "This stands in for PayPal's own page on a development server. No real money moves.",
+    // An order answered already, whose payer can only go back.
+    answered: "This payment has been answered already.",
+    back: "Go back",
   },
   // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over
   // the Pay page to have a payment approved, drawn by BillCycle as there is no bank to draw it.
@@ -988,8 +1067,9 @@ export const en = {
     // autopay made.
     recordedBy: "Recorded by {business}",
     autopay: "Autopay",
-    // Under what was paid in all, the card fee in it: "with $28.50 card fee".
+    // Under what was paid in all, the card fee in it: "with $28.50 card fee", or PayPal's: "with $81.81 PayPal fee".
     withFee: "with {fee} card fee",
+    withPayPalFee: "with {fee} PayPal fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
     // The Credit card above the payments: the account credit the customer has, where it came from, and what using it
     // on the invoice it can go on would do, which the button does.
@@ -1028,8 +1108,11 @@ export const en = {
     // Under the title: every invoice it went to paid in full, or still owing after a part payment.
     paid: "Thank you. Your invoice is paid. | Thank you. Your invoice is paid. | Thank you. Your invoices are paid.",
     part: "Thank you. It went towards your invoice. | Thank you. It went towards your invoice. | Thank you. It went towards your invoices.",
-    // Under what was charged: "Charged to Visa ••4242 · December 6, 2026, 10:21 AM".
+    // Under what was charged: "Charged to Visa ••4242 · December 6, 2026, 10:21 AM"; or from a PayPal account:
+    // "Paid with PayPal, office@harborpine.example · December 6, 2026, 10:21 AM".
     charged: "Charged to {card} · {when}",
+    paidWithPayPal: "Paid with PayPal, {payer} · {when}",
+    paidWithPayPalNoPayer: "Paid with PayPal · {when}",
     // A line for each invoice it paid: "INV-2026-0406 · Workstation replacements". The fee's line and the total's are
     // the Pay page's words, as the summary there said them before paying.
     invoice: "{number} · {title}",
@@ -1936,12 +2019,16 @@ export const en = {
       businessGo: "Fill in",
       zoneTime: "{zone} time",
       payments: "Take payments online",
-      // "Stripe connected, live mode"
+      // Each provider as it stands, the one connected first: "Stripe connected, live mode · PayPal can be added too".
       paymentsDone: "Stripe connected, {mode} mode",
+      payPalDone: "PayPal connected, {mode} mode",
       live: "live",
       test: "test",
-      paymentsDev: "The development stand-in takes them, and moves no money",
-      paymentsTodo: "Connect Stripe, for cards and US bank accounts",
+      sandbox: "sandbox",
+      stripeToo: "Stripe can be added too",
+      payPalToo: "PayPal can be added too",
+      paymentsDev: "The development stand-ins take them for Stripe and PayPal, and move no money",
+      paymentsTodo: "Connect Stripe for cards and US bank accounts, or PayPal",
       paymentsGo: "Connect",
       paymentsKeys: "Stripe’s keys are saved: add its payment events to finish",
       paymentsFinish: "Finish",
@@ -2234,6 +2321,8 @@ export const en = {
       providers: {
         stripe: "Stripe",
         dev: "the stand-in",
+        paypal: "PayPal",
+        dev_paypal: "the PayPal stand-in",
       },
     },
     // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
@@ -4560,6 +4649,7 @@ export const en = {
       cash: "Cash",
       other: "Other",
       card: "Card",
+      paypal: "PayPal",
       bank_account: "Bank account",
     },
     // A check by its number, as a list names it: "Check 3134".
@@ -4666,6 +4756,8 @@ export const en = {
       keepsOwn: {
         stripe: "Stripe keeps its own fee either way.",
         dev: "the stand-in keeps no fee of its own.",
+        paypal: "PayPal keeps its own fee either way.",
+        dev_paypal: "the PayPal stand-in keeps no fee of its own.",
       },
       refund: "Refund",
       // In the money: "Refunded, Jul 18".
@@ -4684,6 +4776,8 @@ export const en = {
       answered: {
         stripe: "The dispute is answered in Stripe, by the date Stripe gives.",
         dev: "The stand-in asks for no answer.",
+        paypal: "The dispute is answered in PayPal, by the date PayPal gives.",
+        dev_paypal: "The PayPal stand-in asks for no answer.",
       },
       openIn: "Open in {provider}",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
@@ -4702,10 +4796,13 @@ export const en = {
       // Where the receipt of a bank payment still clearing will go, and of one the bank returned.
       receiptWhenCleared: "Sent when it clears",
       noReceipt: "No receipt: nothing was paid",
-      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
+      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy. The two
+      // development stand-ins are named apart, as Payment events names them.
       providers: {
         stripe: "Stripe",
-        dev: "Stand-in",
+        dev: "Stripe stand-in",
+        paypal: "PayPal",
+        dev_paypal: "PayPal stand-in",
       },
       copy: "Copy",
       trail: "Its trail",
@@ -4901,6 +4998,8 @@ export const en = {
       keeps: {
         stripe: "Stripe keeps its own fee on a refund either way.",
         dev: "The stand-in keeps no fee of its own.",
+        paypal: "PayPal keeps its own fee on a refund either way.",
+        dev_paypal: "The PayPal stand-in keeps no fee of its own.",
       },
       why: "Why",
       // Why money goes back, by the reason the API gives.
@@ -6388,7 +6487,7 @@ export const en = {
   // ran out of tries (api/v1/admin/paymentevents).
   paymentEvents: {
     title: "Payment events",
-    sub: "What Stripe told BillCycle, and what BillCycle did with it",
+    sub: "What Stripe and PayPal told BillCycle, and what BillCycle did with it",
     download: "Download log",
     tabs: "Payment events",
     all: "All",
@@ -6411,7 +6510,9 @@ export const en = {
     standIn: "The stand-in hands its events to this server directly: there is no address to give it.",
     checked: {
       stripe: "Each event is checked against your Stripe signing secret",
-      dev: "Each event is checked against the stand-in's own signature",
+      dev: "Each event is checked against the Stripe stand-in's own signature",
+      paypal: "Each event's signature is checked with PayPal",
+      dev_paypal: "Each event is checked against the PayPal stand-in's own signature",
     },
     lastEvent: "Last event {when} · {n} event since {first} | Last event {when} · {n} events since {first}",
     noEvent: "Last event none yet",
@@ -6438,7 +6539,8 @@ export const en = {
     handled: "Marked handled",
     replay: "Replay",
     none: "No payment events yet",
-    noneMore: "What Stripe tells BillCycle about payments, refunds and disputes is listed here as it arrives.",
+    noneMore:
+      "What Stripe and PayPal tell BillCycle about payments, refunds and disputes is listed here as it arrives.",
     noMatch: "No events match.",
     nothingFailed: "Nothing failed",
     nothingFailedMore: "Every event BillCycle uses was processed, or was dealt with.",
@@ -6462,15 +6564,23 @@ export const en = {
       charge_refunded: "A refund went through",
       charge_dispute_created: "A customer disputed a payment",
       customer_updated: "Customer details changed at {provider}",
+      // PayPal's, by its own names for them.
+      PAYMENT_CAPTURE_COMPLETED: "A PayPal payment went through",
+      PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
     },
-    // The providers, as a chip names them, and in a sentence.
+    // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
+    // show side by side.
     providers: {
       stripe: "Stripe",
-      dev: "Stand-in",
+      dev: "Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "PayPal stand-in",
     },
     named: {
       stripe: "Stripe",
-      dev: "the stand-in",
+      dev: "the Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "the PayPal stand-in",
     },
     bank: "Bank",
     // One event, opened beside the list.
@@ -7195,7 +7305,9 @@ export const en = {
     // The payment provider's row, by the name the server gives it: "Last payment event Dec 11, 4:02 PM. All processed."
     providers: {
       stripe: "Stripe",
-      dev: "Development stand-in",
+      dev: "Stripe stand-in",
+      paypal: "PayPal",
+      dev_paypal: "PayPal stand-in",
     },
     lastEvent: "Last payment event {when}.",
     noEvent: "Last payment event none yet.",
@@ -7214,7 +7326,7 @@ export const en = {
       },
       payment_events: {
         name: "Payment events",
-        what: "Records what Stripe reports, and retries any that failed. As events arrive.",
+        what: "Records what Stripe and PayPal report, and retries any that failed. As events arrive.",
         // The events that ran out of tries and wait for staff, or that none does.
         waiting: "{n} event waiting for a replay | {n} events waiting for a replay",
         processed: "All processed",
@@ -7312,7 +7424,7 @@ export const en = {
     proxiesHelp: "Only these may say which address a visitor came from, which sign-in limits and the history rely on.",
     standIns: "Development stand-ins",
     standInsHelp:
-      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe. Production refuses both.",
+      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe and PayPal. Production refuses both.",
   },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {

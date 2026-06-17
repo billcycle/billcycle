@@ -175,6 +175,9 @@ type call struct {
 	path string
 	// body is sent as JSON; nil sends none.
 	body any
+	// raw is sent as it is, in place of body: JSON that must reach PayPal
+	// byte for byte, which encoding it again would not.
+	raw []byte
 	// key is the request's PayPal-Request-Id, made from BillCycle's own ID
 	// for what is written. It makes a write safe to send again: PayPal
 	// applies it once, and answers it again as it did at first. A write
@@ -192,8 +195,8 @@ func (c *client) do(ctx context.Context, r call, out any) error {
 	if err != nil {
 		return err
 	}
-	var payload []byte
-	if r.body != nil {
+	payload := r.raw
+	if payload == nil && r.body != nil {
 		if payload, err = json.Marshal(r.body); err != nil {
 			return fmt.Errorf("%s: %w", r.op, err)
 		}
@@ -401,11 +404,11 @@ func checkID(kind, id string) error {
 	return nil
 }
 
-// amount is an amount in a currency's minor units as PayPal writes it: a
+// Amount is an amount in a currency's minor units as PayPal writes it: a
 // decimal with as many places as the currency has, "260.00" for $260, and
 // "260" for ¥260, which has none. PayPal refuses an amount written with more
 // places, or fewer, than its currency has.
-func amount(minor int64, currency string) string {
+func Amount(minor int64, currency string) string {
 	places := utils.CurrencyPlaces(currency)
 	sign := ""
 	if minor < 0 {

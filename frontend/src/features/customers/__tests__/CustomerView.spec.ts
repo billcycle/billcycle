@@ -1072,8 +1072,11 @@ describe("a customer's payment methods", () => {
     wrapper!.unmount();
     await open(METHODS, charger, { [KEPT]: kept({ provider: "paypal" }) });
     expect(rows()[0]!.get(".small").text()).toBe(
-      "Expires 08/28 · saved by Dana Whitlock in the portal · kept by paypal",
+      "Expires 08/28 · saved by Dana Whitlock in the portal · kept by PayPal",
     );
+    wrapper!.unmount();
+    await open(METHODS, charger, { [KEPT]: kept({ provider: "acme" }) });
+    expect(rows()[0]!.get(".small").text()).toBe("Expires 08/28 · saved by Dana Whitlock in the portal · kept by acme");
   });
 
   it("removes one for a role that may charge them, says so, and reads them again with their autopay", async () => {

@@ -24,7 +24,7 @@ const session = useAdminSessionStore();
 const { t } = useI18n();
 const home = ref<Home | null>(null);
 const homeError = ref("");
-const { steps } = useSetup(home);
+const { steps, stripe } = useSetup(home);
 const paypal = useSettingsForm("paypal");
 const loadError = computed(() => homeError.value || paypal.loadError.value);
 
@@ -43,16 +43,15 @@ function paymentsSaid(step: Step): string {
   if (setup?.provider === "dev" && step.done) {
     return step.detail;
   }
-  const stripe = step.done || setup?.keys ? step.detail : "";
-  if (stripe && !step.done && paypalIs.value === "keys") {
+  if (stripe.value && !setup?.cards && paypalIs.value === "keys") {
     return t("setup.bothKeys");
   }
   const mode = t(paypal.values.paypal_live === true ? "paypalSettings.live" : "paypalSettings.sandbox");
   const own = { connected: t("setup.paypalConnected", { mode }), keys: t("setup.paypalKeys"), "": "" }[paypalIs.value];
-  if (stripe && own) {
-    return t("setup.both", { stripe, paypal: own });
+  if (stripe.value && own) {
+    return t("setup.both", { stripe: stripe.value, paypal: own });
   }
-  return stripe || own || t("setup.paymentsSkipped");
+  return stripe.value || own || t("setup.paymentsSkipped");
 }
 const { from } = useDatabase(() => props.database);
 const teamTitle = useId();

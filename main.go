@@ -61,6 +61,8 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/services/portal"
@@ -414,15 +416,28 @@ func runContext(ctx context.Context) error {
 	//
 	// The stand-in is kept, as well, for the API to answer for a customer's
 	// bank with it: the approval a real bank asks for in a window of its own.
+	//
+	// PayPal is beside it, in a switch of its own: on a development server a
+	// stand-in for PayPal too, whose approval page is a page of the server's,
+	// and everywhere else PayPal, set into the switch once Settings ›
+	// Payments has its keys.
 	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
-	var standIn *devpay.Provider
+	payPal := provider.NewSwitch(paypal.Name, nil)
+	var (
+		standIn    *devpay.Provider
+		palStandIn *devpaypal.Provider
+	)
 	if cfg.App.BillingProvider == config.ProviderDev {
 		standIn = devpay.New(devpay.Options{}, log)
 		online.Set(standIn)
+		palStandIn = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
+		payPal = provider.NewSwitch(devpaypal.Name, palStandIn)
 	}
-	stripeKeys := connect.New(online, cfg.App.PublicURL, connect.Options{}, log)
-	stripeKeys.Apply(store.Current())
-	log.Info("payments online", "provider", online.Name(), "ready", online.Ready())
+	providerKeys := connect.New(online, payPal, cfg.App.PublicURL, connect.Options{}, log)
+	providerKeys.Apply(store.Current())
+	providerKeys.ApplyPayPal(store.Current())
+	log.Info("payments online", "provider", online.Name(), "ready", online.Ready(),
+		"paypal", payPal.Name(), "paypal_ready", payPal.Ready())
 
 	// The money that comes in, recorded by staff or paid online through the
 	// provider above, numbered from a count of its own and shared between the
@@ -435,14 +450,19 @@ func runContext(ctx context.Context) error {
 	paymentService = payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
-		Cards: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
-		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs, Codes: keys,
+		Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
+		MethodsPage: cfg.App.PublicURL + "/payment-methods", Site: cfg.App.PublicSite(),
+		Limits: limits, Runs: runs, Codes: keys,
 	}, log)
-	// The stand-in sends its events to the payments, as Stripe sends its own
-	// to the webhook address: signed, and taken in as any provider's are.
+	// The stand-ins send their events to the payments, as Stripe and PayPal
+	// send their own to the webhook address: signed, and taken in as any
+	// provider's are.
 	if standIn != nil {
 		standIn.Attach(func(ctx context.Context, header http.Header, body []byte) error {
 			return paymentService.Receive(ctx, devpay.Name, header, bytes.NewReader(body))
+		})
+		palStandIn.Attach(func(ctx context.Context, header http.Header, body []byte) error {
+			return paymentService.Receive(ctx, devpaypal.Name, header, bytes.NewReader(body))
 		})
 	}
 
@@ -525,7 +545,7 @@ func runContext(ctx context.Context) error {
 	// What admin's home page shows: the business, how far setting it up has
 	// come, and the day's figures, added up from the invoices, the payments
 	// and the subscriptions.
-	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online,
+	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online, payPal,
 		subscriptionService)
 
 	deps := api.Deps{
@@ -547,8 +567,9 @@ func runContext(ctx context.Context) error {
 		Payments:      paymentService,
 		Portal:        portalService,
 		Search:        searchService,
-		Connect:       stripeKeys,
+		Connect:       providerKeys,
 		DevPay:        standIn,
+		DevPayPal:     palStandIn,
 		Subscriptions: subscriptionService,
 		CreditNotes:   creditNoteService,
 		Quotes:        quoteService,
@@ -570,7 +591,7 @@ func runContext(ctx context.Context) error {
 
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
-	watchSettings(store, logLevel, configureMail, stripeKeys)
+	watchSettings(store, logLevel, configureMail, providerKeys)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
@@ -589,7 +610,7 @@ func runContext(ctx context.Context) error {
 // section that something is built from has its hook here, beside the others,
 // so what a change to it reaches can be read in one place.
 func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values),
-	stripeKeys *connect.Service) {
+	providerKeys *connect.Service) {
 	store.OnChange(settings.SectionServer, func(v settings.Values) {
 		logLevel.Set(v.Server.Level())
 	})
@@ -597,8 +618,10 @@ func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMa
 	// Sending mail says otherwise, so a change to either reaches it.
 	store.OnChange(settings.SectionMail, configureMail)
 	store.OnChange(settings.SectionGeneral, configureMail)
-	// Stripe's keys are put in force as they are saved, or taken away.
-	store.OnChange(settings.SectionStripe, stripeKeys.Apply)
+	// Stripe's keys, and PayPal's, are put in force as they are saved, or
+	// taken away.
+	store.OnChange(settings.SectionStripe, providerKeys.Apply)
+	store.OnChange(settings.SectionPayPal, providerKeys.ApplyPayPal)
 }
 
 // newEngine builds the Gin engine.

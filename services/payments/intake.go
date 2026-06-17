@@ -185,10 +185,16 @@ func (s *Service) about(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent
 		if !priced {
 			e.Amount, e.Currency = try.Gross(), try.Currency
 		}
+		if try.PayerEmail != "" {
+			e.PayerEmail = try.PayerEmail
+		}
 	}
 	if p.ID != 0 {
 		e.PaymentID, e.CustomerID = &p.ID, &p.CustomerID
 		e.CardBrand, e.BankName, e.Last4 = p.CardBrand, p.BankName, p.Last4
+		if p.PayerEmail != "" {
+			e.PayerEmail = p.PayerEmail
+		}
 		if !priced {
 			e.Amount, e.Currency = p.Gross(), p.Currency
 		}

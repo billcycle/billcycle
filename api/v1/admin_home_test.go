@@ -31,15 +31,18 @@ type homeBody struct {
 	Currency     string `json:"currency"`
 	TimeZone     string `json:"time_zone"`
 	Setup        struct {
-		Business bool   `json:"business"`
-		Payments bool   `json:"payments"`
-		Provider string `json:"provider"`
-		Live     bool   `json:"live"`
-		Keys     bool   `json:"keys"`
-		Mail     bool   `json:"mail"`
-		From     string `json:"from"`
-		Tested   bool   `json:"tested"`
-		Team     int    `json:"team"`
+		Business   bool   `json:"business"`
+		Payments   bool   `json:"payments"`
+		Cards      bool   `json:"cards"`
+		Provider   string `json:"provider"`
+		Live       bool   `json:"live"`
+		Keys       bool   `json:"keys"`
+		PayPal     bool   `json:"paypal"`
+		PayPalLive bool   `json:"paypal_live"`
+		Mail       bool   `json:"mail"`
+		From       string `json:"from"`
+		Tested     bool   `json:"tested"`
+		Team       int    `json:"team"`
 	} `json:"setup"`
 	Today   string `json:"today"`
 	Billed  bool   `json:"billed"`
@@ -169,10 +172,11 @@ func TestHome(t *testing.T) {
 	}
 
 	// The first start: the first Admin, and nothing else. Mail has no
-	// address to send from yet, and Stripe no keys.
+	// address to send from yet, and neither Stripe nor PayPal any keys.
 	h := home()
 	if s := h.Setup; h.BusinessName != "" || h.Currency != "USD" || h.TimeZone != "UTC" ||
-		s.Business || s.Payments || s.Provider != "stripe" || s.Live || s.Keys || s.Mail || s.From != "" || s.Tested || s.Team != 1 {
+		s.Business || s.Payments || s.Cards || s.Provider != "stripe" || s.Live || s.Keys || s.PayPal ||
+		s.PayPalLive || s.Mail || s.From != "" || s.Tested || s.Team != 1 {
 		t.Fatalf("at the first start: %+v", h)
 	}
 
@@ -202,6 +206,19 @@ func TestHome(t *testing.T) {
 	}
 	if s := home().Setup; s.Team != 2 {
 		t.Fatalf("with the team: %+v", s)
+	}
+
+	// On a development server the stand-ins take payments by card and from
+	// PayPal accounts alike, whatever keys are saved.
+	dev := newAPIFor(t, config.Config{App: config.AppConfig{
+		PublicURL: "http://localhost:8080", MailSender: config.MailLog, BillingProvider: config.ProviderDev,
+	}})
+	dev.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	rec := dev.do(request{method: http.MethodGet, path: "/api/v1/admin/home",
+		cookie: dev.signIn("sortiz", samPassword, computerUA)})
+	expect(t, rec, http.StatusOK, "")
+	if s := decode[homeBody](t, rec).Setup; !s.Payments || !s.Cards || s.Provider != "dev" || !s.PayPal {
+		t.Fatalf("on a development server: %+v", s)
 	}
 }
 

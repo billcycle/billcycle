@@ -22,6 +22,7 @@ import {
 } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import type { PayWay } from "@/features/portal-pay/api";
 import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 
@@ -33,10 +34,11 @@ import { feeTerms } from "@/utils/fees";
 //
 // Pay puts the drawing's paying box in place of what is owed (LinkPaying), and a payment made there reads the invoice
 // again. Paid in full, it has the drawing's paid box in place of what is owed: stamped Paid, with thanks, what it came
-// to and how it was paid and when, by one card, or else the day it was paid in full; where the receipt went, once paid
-// on the page; and Download receipt, of what paid it, with Download invoice. Nothing is left to pay, so the box no
-// longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account. A part of it
-// paid on the page thanks whoever paid over what is still owed (not drawn).
+// to and how it was paid and when, by one card or with PayPal, or else the day it was paid in full; where the receipt
+// went, once paid on the page; and Download receipt, of what paid it, with Download invoice. PayPal's page sends
+// whoever paid there back to the link, which then shows that box, as a card's payment does. Nothing is left to pay,
+// so the box no longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account.
+// A part of it paid on the page thanks whoever paid over what is still owed (not drawn).
 //
 // A bank payment takes days to clear, and the invoice keeps where it stands and its whole balance until the bank
 // answers: the box says how much is clearing and that nothing more is due, or what is still due beside it, which is all
@@ -68,10 +70,13 @@ function stoppedOf(e: ApiError): Stopped {
   return { number: text(e.details.number), stopped_at: text(e.details.stopped_at), sent_to: text(e.details.sent_to) };
 }
 
-// paying is whether the paying box is open; returning is the reference of a payment a bank's own approval page sent
-// whoever pays back to ask after, which opens it; paid is what came of the payment made on the page, once one was.
+// paying is whether the paying box is open; returning is the reference of a payment a bank's own approval page, or
+// PayPal's, sent whoever pays back to ask after, which opens it, and from the way it was made; left is whether they
+// came back from PayPal's without having paid there; paid is what came of the payment made on the page, once one was.
 const paying = ref(false);
 const returning = ref("");
+const from = ref<PayWay>("card");
+const left = ref(false);
 const paid = ref<LinkTried | null>(null);
 
 watch(
@@ -87,7 +92,11 @@ watch(
     paid.value = null;
     const back = route.query.paying;
     if (typeof back === "string" && back) {
+      // PayPal adds a query of its own to the address the server gave it (its token), and cancelled=1 is the
+      // server's own, on the address for giving up.
       returning.value = back;
+      from.value = typeof route.query.token === "string" ? "paypal" : "card";
+      left.value = route.query.cancelled === "1";
       paying.value = true;
       await router.replace({ query: {} });
     }
@@ -158,6 +167,7 @@ async function madePayment(tried: LinkTried): Promise<void> {
   paid.value = tried;
   paying.value = false;
   returning.value = "";
+  left.value = false;
   await reread();
 }
 async function reread(): Promise<void> {
@@ -173,27 +183,29 @@ async function reread(): Promise<void> {
   }
 }
 
-// The ways the invoice can be paid online, under Pay, each saying what it costs while a card costs more; said only
-// while it tells more than Pay does: a fee, or a choice of ways.
+// The ways the invoice can be paid online, under Pay, each saying what it costs while a card or PayPal costs more;
+// said only while it tells more than Pay does: a fee, or a choice of ways.
 const ways = computed(() => {
   const p = opened.value?.pay;
   if (!p) {
     return "";
   }
-  const f = p.card_fee;
-  const fee = f.percent > 0 || f.fixed > 0 ? feeTerms(f.percent, f.fixed, p.currency, locale.value) : "";
-  if (!fee && p.methods.length < 2) {
+  const terms = (f: { percent: number; fixed: number }) =>
+    f.percent > 0 || f.fixed > 0 ? feeTerms(f.percent, f.fixed, p.currency, locale.value) : "";
+  const [fee, palFee] = [terms(p.card_fee), p.methods.includes("paypal") ? terms(p.paypal_fee) : ""];
+  if (!fee && !palFee && p.methods.length < 2) {
     return "";
   }
-  const list = p.methods.map((m) =>
-    m === "card"
-      ? fee
-        ? t("links.wayCard", { fee })
-        : t("links.wayCardPlain")
-      : fee
-        ? t("links.wayBank")
-        : t("links.wayBankPlain"),
-  );
+  const list = p.methods.map((m) => {
+    switch (m) {
+      case "card":
+        return fee ? t("links.wayCard", { fee }) : t("links.wayCardPlain");
+      case "paypal":
+        return palFee ? t("links.wayPayPal", { fee: palFee }) : t("links.wayPayPalPlain");
+      default:
+        return fee || palFee ? t("links.wayBank") : t("links.wayBankPlain");
+    }
+  });
   const all =
     list.length < 2
       ? list.join("")
@@ -208,7 +220,7 @@ const paidBy = computed(() => {
   }
   return o.payments.find((p) => p.number === paid.value?.number) ?? (o.payments.length === 1 ? o.payments[0]! : null);
 });
-// How it was paid in full: by one card, with how much and when; or else the day it was paid in full.
+// How it was paid in full: by one card, or with PayPal, with how much and when; or else the day it was paid in full.
 const paidLine = computed(() => {
   const o = opened.value!;
   const p = paidBy.value;
@@ -218,6 +230,9 @@ const paidLine = computed(() => {
       card: payWords.how({ ...p, reference: "" }),
       date: longDay(p.received_on),
     });
+  }
+  if (o.payments.length === 1 && p && p.method === "paypal") {
+    return t("links.paidByPayPal", { amount: amount(p.amount), date: longDay(p.received_on) });
   }
   return t("links.paidLine", { amount: amount(o.total), date: o.paid_on ? longDay(o.paid_on) : "" });
 });
@@ -287,6 +302,8 @@ const renewing = useAction(async () => {
               :number="opened.number"
               :pay="opened.pay"
               :returning="returning"
+              :from="from"
+              :left="left"
               @paid="madePayment"
               @changed="reread"
             />

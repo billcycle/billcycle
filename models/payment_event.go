@@ -102,6 +102,10 @@ type PaymentEvent struct {
 	// UpdatedAt is when it last changed, by the service's clock rather than
 	// GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// PayerEmail is the address of the account the payment it is about was
+	// paid from, for a provider whose accounts go by one, as CardBrand names
+	// a card: whose PayPal account, on the row that lists it.
+	PayerEmail string `gorm:"column:payer_email;size:255;not null;default:''"`
 }
 
 // TableName is the payment_events table.

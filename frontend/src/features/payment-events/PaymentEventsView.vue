@@ -34,12 +34,12 @@ import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { dayAndTime, localDay, localTime, shortDay } from "@/utils/dates";
 
-// Payment events: what the payment provider told BillCycle, and what BillCycle did with it, for whoever looks after
-// billing. The provider's events are what record a payment it took, a decline, a refund given in its dashboard or a
-// dispute; each is applied as it arrives, tried three times, and then waits for staff.
+// Payment events: what the payment providers, Stripe and PayPal, told BillCycle, and what BillCycle did with it, for
+// whoever looks after billing. A provider's events are what record a payment it took, a decline, a refund given in its
+// dashboard or a dispute; each is applied as it arrives, tried three times, and then waits for staff.
 //
-// Over the list, the card says where the provider sends its events, how each is checked, and how they have come: when
-// the last did, and how many since the first. The development stand-in hands its events over inside the server, with
+// Over the list, the card says where each provider sends its events, how each is checked, and how they have come: when
+// the last did, and how many since the first. The development stand-ins hand their events over inside the server, with
 // no address. Under it, the latest event that failed, with what waits on it until it is processed, and Open.
 //
 // All lists every event, Failed those that ran out of tries which nobody has dealt with, and Ignored those of a kind
@@ -54,7 +54,7 @@ import { dayAndTime, localDay, localTime, shortDay } from "@/utils/dates";
 // An event that failed is replayed from its row or its panel, once what made it fail is put right, or marked handled
 // from its panel, by a role that may; a toast says what came of a replay, in the drawing's words for a dispute that is
 // now on its payment, and the list is read again.
-const { t } = useI18n();
+const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -133,14 +133,16 @@ const tabs = computed(() => {
   ];
 });
 
-// The providers the filter offers: Stripe, and those this server takes payments through, the development stand-in on
-// a development server.
-const providers = computed(() => [...new Set(["stripe", ...(page.value?.sources ?? []).map((s) => s.provider)])]);
+// The providers the filter offers: Stripe and PayPal, and those this server takes payments through, the development
+// stand-ins on a development server.
+const providers = computed(() => [
+  ...new Set(["stripe", "paypal", ...(page.value?.sources ?? []).map((s) => s.provider)]),
+]);
 
 // How each provider's events come, over All, in one card.
 const sources = computed(() => (status.value === undefined ? (page.value?.sources ?? []) : []));
 function checked(s: Source): string {
-  return s.provider === "stripe" || s.provider === "dev" ? t(`paymentEvents.checked.${s.provider}`) : "";
+  return te(`paymentEvents.checked.${s.provider}`) ? t(`paymentEvents.checked.${s.provider}`) : "";
 }
 function lastEvent(s: Source): string {
   if (!s.last_event_at || !s.first_event_at) {

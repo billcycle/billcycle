@@ -91,6 +91,13 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 			return nil, err
 		}
 		saved, in.Method = &m, m.Kind
+	case strings.TrimSpace(in.Method) == models.MethodPayPal:
+		// PayPal's own page takes the payer's account, so nothing is typed
+		// here; and it has to send them back to a page of the server's.
+		token = ""
+		if in.ReturnTo == "" && s.payPage == "" {
+			return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
+		}
 	case token == "":
 		return nil, invalid("token", "Type the card's details.")
 	}
@@ -109,6 +116,13 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		// Paid for the provider's customer it is saved to, with the customer
 		// there to approve it if their bank asks.
 		req.ConfirmationToken, req.Customer, req.PaymentMethod = "", saved.ProviderCustomer, saved.ProviderMethod
+	}
+	if try.Method == models.MethodPayPal {
+		// PayPal's page sends the customer back to the page they paid on,
+		// whether they approved the payment there or gave up, which it is
+		// told; and names the business they pay.
+		req.CancelURL = req.ReturnURL + "&cancelled=1"
+		req.Business = s.settings.Current().General.BusinessName
 	}
 	// The try went through its way's provider, which start found taking
 	// payments.
@@ -134,11 +148,12 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 
 // returnTo is where a bank's own approval page sends the customer back to,
 // for the few banks whose approval is a page of theirs rather than a window
-// over the page they paid on: that page, told which payment to ask after;
-// page when it is not the Pay page, the page an invoice's link opens. It is
-// the server's to say, never the browser's, so that no request can have a
-// bank send a customer anywhere else. "" when the service was given no Pay
-// page, and the provider then opens every approval over the page.
+// over the page they paid on, and where PayPal's page always does: that
+// page, told which payment to ask after; page when it is not the Pay page,
+// the page an invoice's link opens. It is the server's to say, never the
+// browser's, so that no request can have a bank or PayPal send a customer
+// anywhere else. "" when the service was given no Pay page, and the provider
+// then opens every approval over the page.
 func (s *Service) returnTo(page, reference string) string {
 	if page == "" {
 		page = s.payPage
@@ -150,15 +165,44 @@ func (s *Service) returnTo(page, reference string) string {
 }
 
 // Returned is what came of customer c's try with reference, once the
-// customer is back from approving it with their bank, or the page asks again
-// about one the provider was still working on: the provider the try went
-// through is asked to finish the payment, and what it answers is landed as
-// PayOnline lands an answer. A try that has had its outcome answers it
-// again, without asking the provider.
+// customer is back from approving it with their bank, or from PayPal's page,
+// or the page asks again about one the provider was still working on: the
+// provider the try went through is asked to finish the payment, which
+// captures a PayPal payment the customer approved, and what it answers is
+// landed as PayOnline lands an answer. A try that has had its outcome answers
+// it again, without asking the provider. Only the customer's own try is
+// found: a reference is never enough to finish anybody else's.
+//
+// PayPal declining the payment as it is captured counts against the
+// customer, as a card declined does (tooManyDeclined).
 func (s *Service) Returned(ctx context.Context, by audit.Actor, c models.Customer, reference string) (*Outcome, error) {
+	return s.returned(ctx, by, c, 0, reference)
+}
+
+// ReturnedFor is Returned for whoever pays the invoice with id from its
+// link, which finds only a try that paid that invoice and nothing else, as
+// the link's own do: whoever holds a link never finishes, nor reads what
+// came of, a try that paid any other of the customer's invoices.
+func (s *Service) ReturnedFor(ctx context.Context, by audit.Actor, c models.Customer, invoice uint64,
+	reference string,
+) (*Outcome, error) {
+	return s.returned(ctx, by, c, invoice, reference)
+}
+
+// returned is Returned, of a try that paid the invoice with id invoice
+// alone, unless it is 0.
+func (s *Service) returned(ctx context.Context, by audit.Actor, c models.Customer, invoice uint64,
+	reference string,
+) (*Outcome, error) {
 	var try models.PaymentTry
-	err := s.db.WithContext(ctx).Where("reference = ? AND customer_id = ?", strings.TrimSpace(reference), c.ID).
-		Take(&try).Error
+	q := s.db.WithContext(ctx).Where("reference = ? AND customer_id = ?", strings.TrimSpace(reference), c.ID)
+	if invoice != 0 {
+		paid := func(op string) *gorm.DB {
+			return s.db.Model(&models.PaymentTryInvoice{}).Select("try_id").Where("invoice_id "+op+" ?", invoice)
+		}
+		q = q.Where("id IN (?)", paid("=")).Where("id NOT IN (?)", paid("<>"))
+	}
+	err := q.Take(&try).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, apierr.NotFound("There is no such payment.")
 	}
@@ -184,7 +228,11 @@ func (s *Service) Returned(ctx context.Context, by audit.Actor, c models.Custome
 	if res.Reference != "" && res.Reference != try.Reference {
 		return nil, fmt.Errorf("try %d: the provider's payment %s is for %q", try.ID, res.ID, res.Reference)
 	}
-	return s.land(ctx, by, try.ID, res)
+	out, err := s.land(ctx, by, try.ID, res)
+	if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed && try.Method == models.MethodPayPal {
+		s.countDeclined("", c)
+	}
+	return out, err
 }
 
 // unanswered is what a customer is told when the provider did not answer the
@@ -307,6 +355,11 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 	}
 	now := s.now()
 	try.ProviderPayment, try.UpdatedAt = utils.Truncate(res.ID, 255), now
+	if res.PayerEmail != "" {
+		// Whose account it was, once the provider says: the payment the try
+		// becomes keeps it (made), and a try that fails still says it.
+		try.PayerEmail = utils.Truncate(res.PayerEmail, 255)
+	}
 	switch res.Status {
 	case provider.Succeeded:
 		f, err := s.collect(ctx, tx, by, &try, res)
@@ -344,6 +397,15 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 			break
 		}
 		try.Status = models.TryRequiresAction
+		if res.ApproveURL != "" {
+			// Approved on the provider's own page, as a PayPal payment is,
+			// which the browser goes to, and comes back from to the address
+			// the try was made with. The page's address goes to the browser
+			// alone: it is neither kept nor logged.
+			refusal = apierr.PaymentRequiresAction("PayPal opens, to approve this payment.").
+				WithDetails(map[string]any{"approve_url": res.ApproveURL, "reference": try.Reference})
+			break
+		}
 		refusal = apierr.PaymentRequiresAction("Your bank wants you to approve this payment.").
 			WithDetails(map[string]any{"client_secret": res.ClientSecret, "reference": try.Reference})
 	case provider.Failed, provider.Canceled:
@@ -371,6 +433,7 @@ func keep(ctx context.Context, tx *gorm.DB, try models.PaymentTry) error {
 	if err := tx.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ?", try.ID).Updates(map[string]any{
 		"status": try.Status, "provider_payment": try.ProviderPayment, "failure_code": try.FailureCode,
 		"failure_message": try.FailureMessage, "payment_id": try.PaymentID, "updated_at": try.UpdatedAt,
+		"payer_email": try.PayerEmail,
 	}).Error; err != nil {
 		return fmt.Errorf("keep what came of try %d: %w", try.ID, err)
 	}
@@ -405,6 +468,8 @@ func declined(try models.PaymentTry) error {
 		said = "The payment was called off."
 	case said == "" && try.Method == models.MethodBankAccount:
 		said = "Your bank returned the payment."
+	case said == "" && try.Method == models.MethodPayPal:
+		said = "PayPal declined the payment."
 	case said == "":
 		said = "Your card was declined."
 	}
@@ -497,6 +562,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
 		Provider: try.Provider, ProviderPayment: try.ProviderPayment, RecordedBy: try.ChargedBy,
 		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now, Autopay: try.Autopay,
+		PayerEmail: try.PayerEmail, ProviderCharge: utils.Truncate(res.ChargeID, 255),
 	}
 	m.charged = try.ChargedBy != ""
 	if res.Card != nil {

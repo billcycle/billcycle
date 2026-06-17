@@ -149,9 +149,12 @@ export function normalDay(more: Partial<Home> = {}): Home {
     setup: {
       business: true,
       payments: true,
+      cards: true,
       provider: "stripe",
       live: true,
       keys: true,
+      paypal: false,
+      paypal_live: false,
       mail: true,
       from: "billing@harborpine.example",
       tested: true,
