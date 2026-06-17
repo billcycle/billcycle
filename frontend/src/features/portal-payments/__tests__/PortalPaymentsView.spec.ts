@@ -162,6 +162,13 @@ describe("Payments", () => {
         ["Receipt RCT-2025-0331"],
       ],
     ]);
+    // On a phone the invoices a payment paid wrap between numbers, each kept whole.
+    expect(
+      w
+        .findAll("tbody tr")[0]!
+        .findAll("td:nth-child(2) .bc-cell-sub .text-nowrap")
+        .map((n) => n.text()),
+    ).toEqual(["INV-2026-0401", "INV-2026-0406"]);
   });
 
   it("opens each receipt to read in a tab of its own, and saves it from the last column", async () => {
