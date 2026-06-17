@@ -592,8 +592,9 @@ func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 
 // An invoice says how it can be paid online as it could be when it was sent:
 // the editor previews a draft as one sent now would say it, PayPal and its
-// fee among the ways, and a sent invoice keeps what it said, on its page and
-// in the portal, once Settings › Payments has changed since.
+// fee among the ways, as Settings › Invoices & quotes shows it, and a sent
+// invoice keeps what it said, on its page and in the portal, once Settings ›
+// Payments has changed since.
 func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -609,6 +610,14 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 		expect(t, rec, http.StatusOK, "")
 		return decode[invoiceChoicesBody](t, rec).Paying
 	}
+	// Settings › Invoices & quotes says it for the business's currency,
+	// which is the one a bank account pays in here.
+	shown := func() *payingBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Paying
+	}
 
 	set(map[string]any{
 		"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0, "paypal_fee": true, "paypal_fee_percent": 3.49,
@@ -620,6 +629,9 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	}
 	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("the editor previews %+v, want %+v", got, want)
+	}
+	if got := shown(); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Errorf("Settings says %+v, want %+v", got, want)
 	}
 	// The send window's email offers to pay it by the ways the editor names,
 	// as its button does, the draft's and the one sent alike.
@@ -662,6 +674,9 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	set(map[string]any{"offer_cards": false, "offer_bank_accounts": false, "offer_paypal": false})
 	if got := previewed(); got != nil {
 		t.Fatalf("with no way offered, the editor previews %+v", got)
+	}
+	if got := shown(); got != nil {
+		t.Errorf("with no way offered, Settings says %+v", got)
 	}
 	if got := offered("/api/v1/admin/invoices/" + sent.Number); got == nil || len(got) != 0 {
 		t.Errorf("with no way offered, its email pays by %#v, want none", got)

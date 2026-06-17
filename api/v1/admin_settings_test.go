@@ -58,6 +58,7 @@ type settingsBody struct {
 	DebugEndsAt *time.Time        `json:"debug_ends_at"`
 	Online      bool              `json:"online"`
 	Expiring    []expiringBody    `json:"expiring"`
+	Paying      *payingBody       `json:"paying"`
 }
 
 // setting is one setting of a view, by whole name.

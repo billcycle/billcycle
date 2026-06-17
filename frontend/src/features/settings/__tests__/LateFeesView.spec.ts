@@ -88,6 +88,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, figures: LateFe
     stripe: { webhook_url: "", events: [], last_event_at: null },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: false,
+    paying: null,
     expiring: [],
     late_fee_figures: figures,
     last_code: null,

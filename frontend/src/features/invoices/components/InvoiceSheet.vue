@@ -7,11 +7,10 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import type { Billed, Business, SentPaying } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid } from "@/features/invoices/paid";
+import { payingNote } from "@/features/invoices/paying";
 import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { longDay, monthDay } from "@/utils/dates";
-import { feeTerms } from "@/utils/fees";
-import { either } from "@/utils/ways";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
 // days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on, and
@@ -106,39 +105,10 @@ const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
 const checksTo = computed(() => props.business.legal_name || props.business.name);
 
-// payingNote is how to pay, word for word as the PDF says it: online at the portal's address, by the ways it can be,
-// a card and PayPal each naming the fee it costs while it costs one, and a bank account then saying it costs nothing;
-// then by check, to the address above, while the business has one (to the address alone while it has no name). Empty,
-// the note is left out. An invoice sent before PayPal was named has neither PayPal nor its fee, and says what it did.
-const payingNote = computed(() => {
-  const said: string[] = [];
-  const p = props.paying;
-  if (p && p.methods.length > 0) {
-    const terms = (percent = 0, fixed = 0) =>
-      percent > 0 || fixed > 0 ? feeTerms(percent, fixed, inv.value.currency, locale.value) : "";
-    const fee = terms(p.fee_percent, p.fee_fixed);
-    const palFee = terms(p.paypal_fee_percent, p.paypal_fee_fixed);
-    const ways = p.methods.map((m) => {
-      if (m === "card" && fee) {
-        return t("invoices.sheet.byCardFee", { fee });
-      }
-      if (m === "paypal" && palFee) {
-        return t("invoices.sheet.byPayPalFee", { fee: palFee });
-      }
-      if (m === "bank_account" && (fee || palFee)) {
-        return t("invoices.sheet.byBankNoFee");
-      }
-      return t(`invoices.sheet.way.${m}`);
-    });
-    said.push(t("invoices.sheet.payOnline", { site: p.site, ways: either(ways) }));
-  }
-  if (props.business.address) {
-    said.push(
-      checksTo.value ? t("invoices.sheet.byCheck", { name: checksTo.value }) : t("invoices.sheet.byCheckNoName"),
-    );
-  }
-  return said.join(" ");
-});
+// How to pay, word for word as the PDF says it (payingNote): empty, the note is left out.
+const payingSaid = computed(() =>
+  payingNote(props.paying, { address: props.business.address, to: checksTo.value }, inv.value.currency, locale.value),
+);
 
 // The foot names the business, the invoice and the page, as the PDF's does. A draft has no number yet, and before the
 // business has a name the foot starts with the invoice, not with the separator that would follow the name.
@@ -263,8 +233,8 @@ const foot = computed(() => {
             : t("invoices.sheet.paidInFullUndated")
         }}
       </div>
-      <div v-else-if="payingNote">
-        <b>{{ t("invoices.sheet.paying") }}</b>{{ payingNote }}
+      <div v-else-if="payingSaid">
+        <b>{{ t("invoices.sheet.paying") }}</b>{{ payingSaid }}
       </div>
       <div v-if="questions">
         <b>{{ t("invoices.sheet.questions") }}</b>{{ questions }}

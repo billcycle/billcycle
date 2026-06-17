@@ -85,6 +85,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     stripe: { webhook_url: "", events: [], last_event_at: null },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: false,
+    paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
@@ -545,6 +546,50 @@ describe("Settings › Invoices & quotes", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ quote_terms: ours });
     expect(source(w, "Terms on quotes")).toBe("Changed by Sam Ortiz, Dec 8 · default BillCycle's wording Reset");
+  });
+
+  // How to pay is what an invoice sent now says, word for word, as the sheet and the PDF say it: changed on Payments and
+  // General, it is shown here only, with where it comes from.
+  it("shows how an invoice sent now says to pay it, as Payments and General have it", async () => {
+    const business = (address: string, legalName: string) => [
+      setting("time_zone", "America/New_York"),
+      setting("business_name", "Fjord Works"),
+      setting("legal_name", legalName),
+      setting("address", address),
+      setting("currency", "USD"),
+    ];
+    const withPaying = (paying: Settings["paying"], general = business("12 Church Street", "Fjord Works LLC")) => {
+      const s = settings();
+      return { ...s, paying, sections: [{ name: "general", settings: general }, s.sections[1]!] };
+    };
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card", "paypal", "bank_account"],
+      fee_percent: 3,
+      fee_fixed: 0,
+      paypal_fee_percent: 3.5,
+      paypal_fee_fixed: 0,
+    };
+    let w = await open({ "GET /admin/settings": withPaying(paying) });
+    expect(help(w, "How to pay")).toBe("Written from Payments and General, so it always matches what is offered.");
+    expect(row(w, "How to pay").get("[data-test=how-to-pay]").text()).toBe(
+      "Pay online at billing.fjordworks.example: card (a 3% processing fee is added), PayPal (a 3.5% fee) or bank " +
+        "account (no fee). Checks to Fjord Works LLC, at the address above.",
+    );
+    expect(source(w, "How to pay")).toBe("Follows Payments");
+    expect(row(w, "How to pay").findAll("input, textarea, select, button")).toHaveLength(0);
+    // Checks go to the business by its own name when it has no legal one.
+    w.unmount();
+    w = await open({ "GET /admin/settings": withPaying(null, business("12 Church Street", "")) });
+    expect(row(w, "How to pay").get("[data-test=how-to-pay]").text()).toBe(
+      "Checks to Fjord Works, at the address above.",
+    );
+    // With nothing to say, it says when it will say something.
+    w.unmount();
+    w = await open({ "GET /admin/settings": withPaying(null, business("", "")) });
+    expect(row(w, "How to pay").get("[data-test=how-to-pay]").text()).toBe(
+      "Nothing, until a way to pay online is offered or the business has an address for checks.",
+    );
   });
 
   it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {

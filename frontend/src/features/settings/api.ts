@@ -2,6 +2,7 @@
 // The calls the settings pages make, with what they answer (api/v1/admin/settings).
 
 import { call } from "@/api/http";
+import type { SentPaying } from "@/features/invoices/api";
 
 // What a setting is, as the API names its type. A duration is written as text, such as "10m".
 export type Kind = "text" | "integer" | "number" | "boolean" | "duration";
@@ -53,6 +54,9 @@ export interface Settings {
   paypal: PayPalInfo;
   // Whether payments are taken online now: without a provider, autopay charges nobody.
   online: boolean;
+  // How an invoice sent now in the business's currency says it can be paid online, which Invoices & quotes shows as How
+  // to pay; null while it could not be.
+  paying: SentPaying | null;
   // The saved cards that stop working in the next two months, the soonest first, which Autopay & retries lists.
   expiring: ExpiringCard[];
   // The last time staff turned a customer's autopay on with a support code, which Autopay & retries says under its

@@ -5587,6 +5587,13 @@ export const en = {
     quoteTermsHelp: "Shown above Approve, and agreed to with the customer's typed name.",
     ownTerms: "BillCycle's wording",
     termsWords: "Approving this quote accepts the work and the prices above. What approving starts is listed with it.",
+    // How an invoice sent now says to pay it, word for word, which is changed on Payments and General, not here; while
+    // it says nothing, neither a way to pay online nor an address for checks: "Nothing, until a way to pay online is
+    // offered or the business has an address for checks."
+    howToPay: "How to pay",
+    howToPayHelp: "Written from Payments and General, so it always matches what is offered.",
+    howToPayNone: "Nothing, until a way to pay online is offered or the business has an address for checks.",
+    followsPayments: "Follows Payments",
     none: "none",
     pdf: "PDF",
     paper: "Paper",

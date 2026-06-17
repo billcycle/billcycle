@@ -95,6 +95,7 @@ function settings(state: State): Settings {
       payments: on ? 14 : 0,
     },
     online: false,
+    paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,

@@ -19,6 +19,7 @@ import {
   type StripeInfo,
   type Value,
 } from "@/features/settings/api";
+import type { SentPaying } from "@/features/invoices/api";
 import { useBusinessStore } from "@/stores/business";
 
 export interface SettingsForm {
@@ -56,6 +57,9 @@ export interface SettingsForm {
   // online is whether payments are taken online now, as the server last said (Settings › Autopay & retries); false
   // until the settings have been read.
   online: ComputedRef<boolean>;
+  // paying is how an invoice sent now in the business's currency says it can be paid online, as the server last said
+  // (Settings › Invoices & quotes); null while it could not be, and until the settings have been read.
+  paying: ComputedRef<SentPaying | null>;
   // expiring are the saved cards that stop working in the next two months, as the server last said (Settings ›
   // Autopay & retries); empty until the settings have been read.
   expiring: ComputedRef<ExpiringCard[]>;
@@ -186,6 +190,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     stripe: computed(() => view.value?.stripe ?? null),
     paypal: computed(() => view.value?.paypal ?? null),
     online: computed(() => view.value?.online ?? false),
+    paying: computed(() => view.value?.paying ?? null),
     expiring: computed(() => view.value?.expiring ?? []),
     lastCode: computed(() => view.value?.last_code ?? null),
     lateFeeFigures: computed(() => view.value?.late_fee_figures ?? null),

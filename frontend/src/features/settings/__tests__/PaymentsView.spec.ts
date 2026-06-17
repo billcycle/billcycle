@@ -98,6 +98,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, paypal: PayPal 
     stripe: { webhook_url: "", events: [], last_event_at: null },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: on ? 14 : 0 },
     online: false,
+    paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
