@@ -51,13 +51,19 @@ const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filt
 
 // payByCard signs the customer whose contact is at email in to the portal, with a link emailed to them, and pays all
 // they owe on Pay with the stand-in's test Visa, as they would. It answers the payment's number.
+//
+// It waits for the sign-in link by its subject rather than for the next email to come: the invoice sent just before
+// is emailed to the same address by the outbox's worker, and may arrive after the link was asked for.
 async function payByCard(page: Page, email: string): Promise<string> {
-  const seen = inbox(email, server!.log).length;
+  const links = () => inbox(email, server!.log).filter((m) => m.subject === "Sign-in link");
+  const seen = links().length;
   const api = await request.newContext({ baseURL: server!.address });
   expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
   await api.dispose();
-  const mail = await newEmail(email, seen, server!.log);
-  expect(mail.subject).toBe("Sign-in link");
+  await expect
+    .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
+    .toBeGreaterThan(seen);
+  const mail = links().at(-1)!;
   const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(mail.text);
   expect(link, "a sign-in link in the email").not.toBeNull();
   await page.goto(link![0]);

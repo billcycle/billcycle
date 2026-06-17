@@ -78,7 +78,7 @@ const setting = (name: string, value: Setting["value"], more: Partial<Setting> =
 });
 
 // Every setting the steps ask for, as the server sends them on a new install, the business as given; the card fee is
-// off unless one is given.
+// off unless one is given, and PayPal's is off.
 function settings(business: { name?: string; email?: string } = {}, fee: number | null = null): Settings {
   return {
     sections: [
@@ -117,10 +117,24 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
         ],
       },
       {
+        name: "paypal",
+        settings: [
+          setting("paypal_client_id", "", { recent: true }),
+          setting("paypal_secret", "", { default: null, value: null, secret: true, recent: true }),
+          setting("paypal_live", false, { kind: "boolean", default: false }),
+          setting("paypal_webhook_id", ""),
+          setting("paypal_account_name", ""),
+          setting("paypal_account_email", ""),
+          setting("paypal_vault", false, { kind: "boolean", default: false }),
+        ],
+      },
+      {
         name: "payments",
         settings: [
           setting("card_fee", fee !== null, { kind: "boolean", default: false }),
           setting("card_fee_percent", fee ?? 3, { kind: "number", default: 3 }),
+          setting("paypal_fee", false, { kind: "boolean", default: false }),
+          setting("paypal_fee_percent", 3.5, { kind: "number", default: 3.5 }),
         ],
       },
     ],
@@ -128,6 +142,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: false,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
@@ -135,6 +150,19 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
   };
 }
 const named = () => settings({ name: "Harbor & Pine", email: "sam@harborpine.example" });
+// withPayPal is the settings with PayPal's as given, its secret saved with its client ID.
+function withPayPal(values: Record<string, Setting["value"]>): Settings {
+  const view = named();
+  for (const s of view.sections.find((section) => section.name === "paypal")!.settings) {
+    if (s.name in values) {
+      s.value = values[s.name]!;
+    }
+    if (s.name === "paypal_secret") {
+      s.set = !!values.paypal_client_id;
+    }
+  }
+  return view;
+}
 const saved = (view: Settings, changed: string[]) => json({ changed, cleared: [], settings: view });
 const tested = (more: Partial<MailTest> = {}) =>
   json({ sent: true, server: "", log: false, reply: "", problem: "", setting: "", took_ms: 0, ...more });
@@ -190,9 +218,11 @@ async function step(component: unknown, props: Record<string, unknown> = {}): Pr
   return wrapper;
 }
 
-// field is the control a label names.
+// field is the control a label names: the label that says just that, else the first that starts with it, as PayPal's
+// Secret and Stripe's Secret key are told apart.
 function field(w: VueWrapper, label: string) {
-  const found = w.findAll("label").find((l) => l.text().startsWith(label));
+  const labels = w.findAll("label");
+  const found = labels.find((l) => l.text() === label) ?? labels.find((l) => l.text().startsWith(label));
   if (!found) {
     throw new Error(`no field ${label}`);
   }
@@ -303,13 +333,14 @@ describe("setting BillCycle up", () => {
     ).toEqual(["Continue"]);
     await field(w, "Business name").setValue("Harbor & Pine");
     answer("PATCH /admin/settings/general", saved(named(), ["business_name", "billing_email", "time_zone"]));
-    answer("GET /admin/settings", json(named()), json(named()));
+    answer("GET /admin/settings", json(named()), json(named()), json(named()));
     await submit(w);
     expect(sent("PATCH /admin/settings/general")).toEqual([
       { business_name: "Harbor & Pine", billing_email: "sam@harborpine.example", time_zone: here },
     ]);
 
-    // Payments: Stripe's keys, checked with Stripe before they are saved, and the fee a card payment carries.
+    // Payments: Stripe's keys and PayPal's, each checked with its provider before they are saved, and the fee a payment
+    // through each carries.
     expect(w.get("h2").text()).toBe("Payments");
     expect(document.activeElement).toBe(w.get("h2").element);
     expect(steps(w)).toEqual([
@@ -319,8 +350,14 @@ describe("setting BillCycle up", () => {
       ["4", "Mail", "", ""],
       ["5", "Done", "", ""],
     ]);
-    expect(said(w.get(".border.rounded-3").get(".badge").text())).toBe("Optional");
+    expect(
+      w.findAll(".border.rounded-3").map((box) => [box.get(".fw-semibold").text(), said(box.get(".badge").text())]),
+    ).toEqual([
+      ["Stripe", "Optional"],
+      ["PayPal", "Optional"],
+    ]);
     expect(field(w, "Card processing fee").element).toHaveProperty("value", "0");
+    expect(field(w, "PayPal processing fee").element).toHaveProperty("value", "0");
     expect(button(w, "Check with Stripe").attributes("disabled")).toBeDefined();
     await field(w, "Publishable key").setValue("pk_live_51Pharbor");
     await field(w, "Secret key").setValue("rk_live_51Ppine");
@@ -334,12 +371,48 @@ describe("setting BillCycle up", () => {
     expect(sent("POST /admin/settings/stripe/checks")).toEqual([keys]);
     expect(said(w.get('[role="status"]').text())).toBe("Harbor & Pine LLC, live mode");
     await field(w, "Card processing fee").setValue("2.9");
+    expect(button(w, "Check with PayPal").attributes("disabled")).toBeDefined();
+    await field(w, "Client ID").setValue("AZx7mQharbor");
+    await field(w, "Secret").setValue("EJk2pine");
+    const hookless =
+      "No webhook of the app sends events to https://billing.harborpine.example/api/v1/webhooks/paypal. Add one in " +
+      "PayPal’s developer dashboard, with these events: PAYMENT.CAPTURE.COMPLETED.";
+    answer(
+      "POST /admin/settings/paypal/checks",
+      json({
+        account: { name: "Harbor & Pine LLC", email: "billing@harborpine.example", live: true, vault: true },
+        webhook_id: "",
+        problems: [hookless],
+      }),
+    );
+    await button(w, "Check with PayPal").trigger("click");
+    await flushPromises();
+    const paypalKeys = { paypal_client_id: "AZx7mQharbor", paypal_secret: "EJk2pine" };
+    expect(sent("POST /admin/settings/paypal/checks")).toEqual([paypalKeys]);
+    expect(w.findAll('[role="status"]').map((status) => said(status.text()))).toEqual([
+      "Harbor & Pine LLC, live mode",
+      "Harbor & Pine LLC, live",
+    ]);
+    expect(
+      w
+        .findAll(".border.rounded-3")[1]!
+        .findAll("ul li")
+        .map((li) => li.text()),
+    ).toEqual([hookless]);
+    await field(w, "PayPal processing fee").setValue("3.49");
     answer("PATCH /admin/settings/stripe", saved(named(), Object.keys(keys)));
-    answer("PATCH /admin/settings/payments", saved(named(), ["card_fee", "card_fee_percent"]));
+    answer("PATCH /admin/settings/paypal", saved(named(), Object.keys(paypalKeys)));
+    answer(
+      "PATCH /admin/settings/payments",
+      saved(named(), ["card_fee", "card_fee_percent", "paypal_fee", "paypal_fee_percent"]),
+    );
     answer("GET /admin/settings", json(named()));
     await submit(w);
     expect(sent("PATCH /admin/settings/stripe")).toEqual([keys]);
-    expect(sent("PATCH /admin/settings/payments")).toEqual([{ card_fee: true, card_fee_percent: 2.9 }]);
+    expect(sent("PATCH /admin/settings/paypal")).toEqual([paypalKeys]);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([
+      { card_fee: true, card_fee_percent: 2.9, paypal_fee: true, paypal_fee_percent: 3.49 },
+    ]);
 
     // Sending mail, tried before it is saved, from somebody other than the business's own.
     expect(w.get("h2").text()).toBe("Sending mail");
@@ -368,6 +441,7 @@ describe("setting BillCycle up", () => {
     );
     answer("PATCH /admin/settings/mail", saved(named(), Object.keys(typed)));
     answer("GET /admin/home", json(home({ payments: false, provider: "stripe", live: true, keys: true })));
+    answer("GET /admin/settings", json(withPayPal({ paypal_client_id: "AZx7mQharbor", paypal_live: true })));
     await submit(w);
     expect(sent("PATCH /admin/settings/mail")).toEqual([typed]);
 
@@ -385,7 +459,7 @@ describe("setting BillCycle up", () => {
       ["Database", "MariaDB, billcycle on db.harborpine.lan, from the server's environment"],
       ["Admin", "Sam Ortiz, signs in as sortiz"],
       ["Business", "Harbor & Pine · US dollars · Eastern time"],
-      ["Payments", "Stripe’s keys are saved: add its payment events to finish"],
+      ["Payments", "Stripe’s and PayPal’s keys are saved: add their payment events to finish"],
       ["Mail", "From billing@harborpine.example, test sent"],
     ]);
     const links = w.findAll("a.btn").map((a) => [a.text(), a.attributes("href")]);
@@ -590,9 +664,9 @@ describe("sending mail, as setup asks for it", () => {
 });
 
 describe("payments, as setup asks for them", () => {
-  // payments mounts the step with both of its forms read: Stripe's keys, and the fee.
+  // payments mounts the step with its three forms read: Stripe's keys, PayPal's, and the fees.
   async function payments(view: Settings = named()): Promise<VueWrapper> {
-    answer("GET /admin/settings", json(view), json(view));
+    answer("GET /admin/settings", json(view), json(view), json(view));
     return step(SetupPayments);
   }
   const refusal = (error: string, setting = "", status = 422, code = "validation_failed") =>
@@ -696,6 +770,97 @@ describe("payments, as setup asks for them", () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
   });
 
+  it("says what PayPal answered of keys from an account it doesn't name, and checks keys again once changed", async () => {
+    const w = await payments();
+    await field(w, "Client ID").setValue("AZx7mQharbor");
+    await field(w, "Secret").setValue("EJk2pine");
+    answer(
+      "POST /admin/settings/paypal/checks",
+      json({
+        account: { name: "", email: "", live: false, vault: false },
+        webhook_id: "WH-6RJ12345AB0K3",
+        problems: [],
+      }),
+    );
+    await button(w, "Check with PayPal").trigger("click");
+    await flushPromises();
+    expect(said(w.get('[role="status"]').text())).toBe("An unnamed account, sandbox");
+    expect(w.find("ul").exists()).toBe(false);
+    await field(w, "Client ID").setValue("AZx7mQpine");
+    expect(w.find('[role="status"]').exists()).toBe(false);
+  });
+
+  it("says why PayPal could not be asked", async () => {
+    const w = await payments();
+    await field(w, "Client ID").setValue("AZx7mQharbor");
+    await field(w, "Secret").setValue("EJk2wrong");
+    const why = "PayPal refused the keys, live and sandbox. Check that both are the same app’s, copied whole.";
+    answer("POST /admin/settings/paypal/checks", refusal(why, "paypal_secret"));
+    await button(w, "Check with PayPal").trigger("click");
+    await flushPromises();
+    expect(said(w.get('[role="alert"]').text())).toBe(why);
+    // A secret changed after a refusal is checked again.
+    await field(w, "Secret").setValue("EJk2pine");
+    expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it.each([
+    ["the client ID", "paypal_client_id", "Client ID", "PayPal's client ID goes with the secret."],
+    ["the secret", "paypal_secret", "Secret", "PayPal refused the keys, live and sandbox."],
+  ])("names %s the server refused, saves Stripe's keys before, and saves no fee", async (_, setting, label, why) => {
+    const w = await payments();
+    await field(w, "Publishable key").setValue("pk_live_51Pharbor");
+    await field(w, "Secret key").setValue("sk_live_51Ppine");
+    await field(w, "Client ID").setValue("AZx7mQharbor");
+    await field(w, "Secret").setValue("EJk2pine");
+    await field(w, "PayPal processing fee").setValue("3.49");
+    answer("PATCH /admin/settings/stripe", saved(named(), ["stripe_publishable_key", "stripe_secret_key"]));
+    answer("PATCH /admin/settings/paypal", refusal(why, setting));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/paypal")).toEqual([
+      { paypal_client_id: "AZx7mQharbor", paypal_secret: "EJk2pine" },
+    ]);
+    expect(field(w, label).classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(why);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([]);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("names PayPal's fee the server refused, and asks for a percent it can read", async () => {
+    const w = await payments();
+    await field(w, "PayPal processing fee").setValue("3,5%");
+    await submit(w);
+    expect(w.get(".invalid-feedback").text()).toBe("Type a percent, such as 3 or 2.9, or 0 for none.");
+    expect(field(w, "PayPal processing fee").classes()).toContain("is-invalid");
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
+    await field(w, "PayPal processing fee").setValue("12");
+    expect(w.find(".invalid-feedback").exists()).toBe(false);
+    const why = "PayPal's fee's percent must be from 0 to 10, to two decimal places at most.";
+    answer("PATCH /admin/settings/payments", refusal(why, "paypal_fee_percent"));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([{ paypal_fee: true, paypal_fee_percent: 12 }]);
+    expect(field(w, "PayPal processing fee").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(why);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("starts PayPal's fee as it stands, turns it off with 0, and keeps a saved secret unless another is typed", async () => {
+    const view = withPayPal({ paypal_client_id: "AZx7mQharbor" });
+    const fees = view.sections.at(-1)!.settings;
+    fees.find((f) => f.name === "paypal_fee")!.value = true;
+    fees.find((f) => f.name === "paypal_fee_percent")!.value = 3.25;
+    const w = await payments(view);
+    expect(field(w, "Client ID").element).toHaveProperty("value", "AZx7mQharbor");
+    expect(field(w, "Secret").attributes("placeholder")).toBe("Saved and sealed. Type another to replace it.");
+    expect(field(w, "PayPal processing fee").element).toHaveProperty("value", "3.25");
+    await field(w, "PayPal processing fee").setValue("0");
+    answer("PATCH /admin/settings/payments", saved(named(), ["paypal_fee"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/paypal")).toEqual([]);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([{ paypal_fee: false }]);
+    expect(w.emitted("done")).toEqual([[]]);
+  });
+
   it("says why the settings could not be read", async () => {
     answer("GET /admin/settings", json({ error: "The database did not answer.", code: "unavailable" }, 503));
     answer("GET /admin/settings", json(named()));
@@ -706,43 +871,93 @@ describe("payments, as setup asks for them", () => {
 });
 
 describe("what setup set", () => {
+  // done mounts Done with how the home page says setup stands, and PayPal's settings as given.
+  async function done(setup: Partial<Home["setup"]>, paypal: Record<string, Setting["value"]> = {}) {
+    answer("GET /admin/home", json(home(setup)));
+    answer("GET /admin/settings", json(withPayPal(paypal)));
+    return step(SetupDone, { database: null });
+  }
+  const icons = (w: VueWrapper) =>
+    w
+      .findAll(".list-group")
+      .at(0)!
+      .findAll("li > i")
+      .map((i) => (i.classes().includes("bi-check-circle-fill") ? "done" : "waits"));
+
   it("says mail waits when it was skipped", async () => {
-    answer("GET /admin/home", json(home({ mail: false, from: "", tested: false })));
-    const w = await step(SetupDone, { database: null });
+    const w = await done({ mail: false, from: "", tested: false });
     expect(lines(w)).toEqual([
       ["Admin", "Sam Ortiz, signs in as sortiz"],
       ["Business", "Harbor & Pine · US dollars · Eastern time"],
       ["Payments", "The development stand-in takes them, and moves no money"],
       ["Mail", "Not set up yet: email waits until it is, under Settings › Sending mail."],
     ]);
-    const icons = w
-      .findAll(".list-group")
-      .at(0)!
-      .findAll("li > i")
-      .map((i) => i.classes().join(" "));
-    expect(icons.at(-1)).toContain("bi-circle");
+    expect(icons(w)).toEqual(["done", "done", "done", "waits"]);
   });
 
-  it("says payments wait when they were skipped, and that Stripe is connected once it is", async () => {
-    answer("GET /admin/home", json(home({ payments: false, provider: "stripe" })));
-    let w = await step(SetupDone, { database: null });
-    expect(lines(w)[2]).toEqual([
-      "Payments",
-      "Not set up yet: customers pay online once Stripe is connected, under Settings › Payments.",
-    ]);
-    expect(w.findAll(".list-group").at(0)!.findAll("li > i").at(2)!.classes()).toContain("bi-circle");
-    w.unmount();
-
-    answer("GET /admin/home", json(home({ provider: "stripe", live: false, keys: true })));
-    w = await step(SetupDone, { database: null });
-    expect(lines(w)[2]).toEqual(["Payments", "Stripe connected, test mode"]);
-    expect(w.findAll(".list-group").at(0)!.findAll("li > i").at(2)!.classes()).toContain("bi-check-circle-fill");
+  // Stripe as Home says it, PayPal from its settings: keys alone, or connected once PayPal named the app's webhook.
+  const stripeWaits = { payments: false, provider: "stripe" };
+  const keys = { paypal_client_id: "AZx7mQharbor" };
+  const hooked = { ...keys, paypal_webhook_id: "WH-6RJ12345AB0K3" };
+  it.each([
+    [
+      "neither",
+      stripeWaits,
+      {},
+      "Not set up yet: customers pay online once Stripe or PayPal is connected, under Settings › Payments.",
+      "waits",
+    ],
+    ["Stripe connected", { provider: "stripe", live: false, keys: true }, {}, "Stripe connected, test mode", "done"],
+    ["PayPal's keys", stripeWaits, keys, "PayPal’s keys are saved: add its payment events to finish", "waits"],
+    ["PayPal connected", stripeWaits, hooked, "PayPal connected, sandbox mode", "done"],
+    [
+      "both keys",
+      { ...stripeWaits, keys: true },
+      keys,
+      "Stripe’s and PayPal’s keys are saved: add their payment events to finish",
+      "waits",
+    ],
+    [
+      "Stripe connected, PayPal's keys",
+      { provider: "stripe", live: true, keys: true },
+      keys,
+      "Stripe connected, live mode; PayPal’s keys are saved: add its payment events to finish",
+      "done",
+    ],
+    [
+      "Stripe's keys, PayPal connected",
+      { ...stripeWaits, keys: true },
+      { ...hooked, paypal_live: true },
+      "Stripe’s keys are saved: add its payment events to finish; PayPal connected, live mode",
+      "done",
+    ],
+    ["the stand-in", {}, hooked, "The development stand-in takes them, and moves no money", "done"],
+  ])("says payments as they stand: %s", async (_, setup, paypal, words, icon) => {
+    const w = await done(setup, paypal);
+    expect(lines(w)[2]).toEqual(["Payments", words]);
+    expect(icons(w)[2]).toBe(icon);
   });
 
-  it("says why when what was set cannot be read", async () => {
-    answer("GET /admin/home", json({ error: "The database did not answer.", code: "unavailable" }, 503));
+  const admin = ["Admin", "Sam Ortiz, signs in as sortiz"];
+  it.each([
+    ["the home page", "GET /admin/home", "GET /admin/settings", json(named()), [admin]],
+    [
+      "PayPal's settings",
+      "GET /admin/settings",
+      "GET /admin/home",
+      json(home()),
+      [
+        admin,
+        ["Business", "Harbor & Pine · US dollars · Eastern time"],
+        ["Payments", "The development stand-in takes them, and moves no money"],
+        ["Mail", "From billing@harborpine.example, test sent"],
+      ],
+    ],
+  ])("says why when %s cannot be read", async (_, fails, reads, read, shown) => {
+    answer(fails, json({ error: "The database did not answer.", code: "unavailable" }, 503));
+    answer(reads, read);
     const w = await step(SetupDone, { database: null });
     expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
-    expect(lines(w)).toEqual([["Admin", "Sam Ortiz, signs in as sortiz"]]);
+    expect(lines(w)).toEqual(shown);
   });
 });

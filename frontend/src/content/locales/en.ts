@@ -1832,10 +1832,10 @@ export const en = {
     currencyNamed: "{name} ({code})",
     businessNameNeeded: "Type the business's name. It is on every invoice, receipt and email.",
     currencyHelp: "Every customer is billed in it. Settings › General can let customers choose theirs later.",
-    // Payments: Stripe's keys, and the fee a card payment carries.
+    // Payments: Stripe's keys and PayPal's, and the fee a payment through each carries.
     payments: "Payments",
     paymentsLead:
-      "Customers pay online through Stripe. Set it up now, or later. Invoices, subscriptions and retries are BillCycle's own.",
+      "Customers pay online through Stripe or PayPal. Set up either, both, or neither for now. Invoices, subscriptions and retries are BillCycle's own.",
     stripeWhat: "Cards and US bank accounts. Stripe keeps them, and moves the money.",
     optionalChip: "Optional",
     // What Stripe answered of the keys, beside Check with Stripe: "Fjord Works LLC, live mode"
@@ -1847,8 +1847,15 @@ export const en = {
     fee: "Card processing fee",
     feeHelp: "Added to each card payment. A bank account has no fee. 0 for none.",
     feeWrong: "Type a percent, such as 3 or 2.9, or 0 for none.",
+    paypalWhat: "PayPal accounts: each payment approved at PayPal, or an account saved for autopay.",
+    // What PayPal answered of the keys, beside Check with PayPal: "Fjord Works LLC, live", or with no name, as PayPal
+    // may not give one, "An unnamed account, live".
+    paypalAnswered: "{name}, {mode}",
+    paypalUnnamed: "An unnamed account, {mode}",
+    paypalFee: "PayPal processing fee",
+    paypalFeeHelp: "Added to each PayPal payment. 0 for none.",
     paymentsLater:
-      "Not yet? Skip this. Customers can still see their invoices, and staff can record checks and transfers. Stripe's payment events are set up later, in Settings › Payments.",
+      "Neither yet? Skip this. Customers can still see their invoices, and staff can record checks and transfers. Each provider's payment events are set up later, in Settings › Payments.",
     // Sending mail.
     mail: "Sending mail",
     mailLead: "Invoices, receipts and sign-in links are sent from here.",
@@ -1881,7 +1888,14 @@ export const en = {
     admin: "Admin",
     // "Alex Rivera, signs in as alex"
     adminWho: "{name}, signs in as {username}",
-    paymentsSkipped: "Not set up yet: customers pay online once Stripe is connected, under Settings › Payments.",
+    paymentsSkipped:
+      "Not set up yet: customers pay online once Stripe or PayPal is connected, under Settings › Payments.",
+    // PayPal's line, beside Stripe's as Home says it: "PayPal connected, live mode".
+    paypalConnected: "PayPal connected, {mode} mode",
+    paypalKeys: "PayPal’s keys are saved: add its payment events to finish",
+    bothKeys: "Stripe’s and PayPal’s keys are saved: add their payment events to finish",
+    // "Stripe connected, live mode; PayPal’s keys are saved: add its payment events to finish"
+    both: "{stripe}; {paypal}",
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
     team: "Add your team",
@@ -5696,7 +5710,7 @@ export const en = {
   // Settings › Late fees: when reminders ask for payment. How to pay, and the late fee itself, join its words with them.
   // Settings › Payments: how customers pay, online and recorded by hand.
   paymentSettings: {
-    sub: "The payment provider, Stripe: its connection, what customers can pay with, and its processing fee.",
+    sub: "The payment providers, Stripe and PayPal: their connections, what customers can pay with, and each one’s processing fee.",
     stripe: "Stripe",
     stripeSub:
       "Cards and US bank accounts. Stripe keeps them and moves the money; invoices, subscriptions and retries are BillCycle’s own.",
@@ -5723,6 +5737,28 @@ export const en = {
     // BillCycle's own words for the fee, which follow it: "A 3% processing fee is added to card payments."
     wordingFee: "A {fee} processing fee is added to card payments.",
     wordingBank: "Pay from a bank account to avoid it.",
+    paypal: "PayPal",
+    // Under PayPal's name, with how many payments came through it this year once it is connected.
+    paypalSub: "PayPal accounts. PayPal moves the money.",
+    paypalSubCount:
+      "PayPal accounts. PayPal moves the money; no payments came this way this year. | PayPal accounts. PayPal moves the money; one payment came this way this year. | PayPal accounts. PayPal moves the money; {n} payments came this way this year.",
+    offerPayPal: "Offer PayPal",
+    offerPayPalHelp: "Customers pay from their PayPal account, approving each payment at PayPal.",
+    saving: "Saved PayPal accounts",
+    savingHelp:
+      "Customers can save a PayPal account, in Payment methods or when they turn autopay on, agreeing at PayPal. Autopay charges it, and it can pay any invoice. PayPal keeps the account; BillCycle keeps only PayPal’s token for it.",
+    savingSwitch: "Let customers save a PayPal account",
+    savingNeeds: "Your PayPal business account must allow saved accounts. Check connection says whether it does.",
+    savingRefused:
+      "PayPal doesn’t let your business account save accounts yet, so none can be saved. Check connection says once it does.",
+    paypalFeeHelp:
+      "Added to every PayPal payment, to cover what PayPal charges. Shown before the customer pays, and on the receipt.",
+    paypalFeeSwitch: "Fee on PayPal payments",
+    paypalFeePercent: "Fee on PayPal payments, percent",
+    paypalFeeFixed: "Fee on PayPal payments, fixed amount",
+    paypalWordingLabel: "PayPal fee wording",
+    // BillCycle's own words for PayPal's fee, which follow it: "A 3.5% processing fee is added to PayPal payments."
+    paypalWordingFee: "A {fee} processing fee is added to PayPal payments.",
     limits:
       "Card networks limit fees like this: no more than 3% on Visa and Mastercard, never on debit or prepaid cards, and some states do not allow them at all. Check the rules where your customers are.",
     online: "Paying online",
@@ -5735,6 +5771,15 @@ export const en = {
     least: "Smallest part payment",
     // Part payments as the source line says them: "on, at least $50.00".
     partOn: "on, at least {least}",
+    // Rows of how BillCycle always works, for every provider.
+    autopayFees: "Fees on autopay",
+    autopayFeesHelp: "Autopay pays the fee of the method it charges, as a payment by hand does.",
+    included: "Included",
+    savingMethods: "Saving a card or PayPal account",
+    savingMethodsHelp:
+      "One used for a one-time payment is not saved. One the customer saved can pay any invoice, one-time ones too.",
+    whenSaved: "Only when the customer saves it",
+    always: "How BillCycle always works",
     byHand: "Payments recorded by hand",
     byHandSub: "The ways a payment can arrive besides the payment providers.",
     methods: "Methods",
@@ -5817,6 +5862,67 @@ export const en = {
     connected: "Stripe is connected.",
     savedKey: "The key is saved.",
     savedSigning: "The signing secret is saved.",
+  },
+  paypalSettings: {
+    steps: {
+      keys: "Paste the app’s keys",
+      check: "Check with PayPal",
+      events: "Add the payment events",
+      save: "Save",
+    },
+    clientId: "Client ID",
+    clientIdHelp: "Identifies the app to PayPal, with its secret.",
+    keyPlaceholder: "From your PayPal app",
+    secret: "Secret",
+    secretHelp: "From a REST app in PayPal’s developer dashboard, live mode.",
+    secretRowHelp: "Never shown again once saved. Replacing it asks you to sign in again.",
+    checkWith: "Check with PayPal",
+    sandboxKeys: "Use sandbox keys first",
+    // PayPal's answer to a check: "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for
+    // autopay.", with, after Check connection, whether the app sends every event here.
+    answered: "PayPal answered.",
+    answeredAccount: "{name}, {mode} mode.",
+    answeredLive: "Live mode.",
+    answeredSandbox: "Sandbox mode.",
+    vault: "PayPal lets the app save accounts for autopay.",
+    noVault: "PayPal doesn’t let the app save accounts for autopay yet.",
+    allEvents: "The app sends its payment events here, all {count} of them.",
+    live: "live",
+    sandbox: "sandbox",
+    liveChip: "Live",
+    sandboxChip: "Sandbox",
+    account: "Account",
+    accountHelp: "The PayPal business account the app belongs to.",
+    unnamed: "PayPal doesn’t name the account to the app",
+    connectedBy: "Connected by {who}, {when}",
+    sealedBy: "Sealed and write-only · saved by {who}, {when}",
+    events: "Payment events",
+    eventsHelp:
+      "PayPal tells BillCycle when a payment is completed, denied, refunded or disputed, and when a customer saves a PayPal account or removes it. Add this address to the app, with these events.",
+    copy: "Copy address",
+    hookId: "The ID PayPal gave it",
+    noHook:
+      "PayPal takes no payments until the app sends its events to this address. Add it to the app with these events, check the connection, and save PayPal’s answer.",
+    // When PayPal's last event came, as Stripe's is said.
+    lastEvent: "Last event {when}",
+    noEvent: "none yet",
+    replace: "Replace",
+    replaceSecret: "Replace PayPal’s secret",
+    replaceSecretText: "The new secret is checked with PayPal, then sealed. The old one stops being used at once.",
+    recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
+    newSecret: "New secret",
+    newSecretHelp: "The same app’s, from PayPal’s developer dashboard.",
+    saveSecret: "Save secret",
+    cancel: "Cancel",
+    check: "Check connection",
+    checkHelp: "Tries PayPal’s keys and its payment events, without saving anything.",
+    // After Check connection, when PayPal's answer is not what was saved with the keys: a webhook added since, say.
+    differs: "That isn’t what was saved with the keys.",
+    saveAnswer: "Save PayPal’s answer",
+    connected: "PayPal is connected.",
+    keysSaved: "PayPal’s keys are saved. It takes payments once the app sends its events here.",
+    savedSecret: "The secret is saved.",
+    savedAnswer: "PayPal’s answer is saved.",
   },
   // Settings › Autopay & retries: how a customer's saved card or bank account pays their subscriptions' invoices.
   autopaySettings: {
@@ -6857,6 +6963,13 @@ export const en = {
       stripe_webhook_secret: "Stripe’s signing secret",
       stripe_account: "Stripe account",
       stripe_account_name: "Stripe account’s name",
+      paypal_client_id: "PayPal’s client ID",
+      paypal_secret: "PayPal’s secret",
+      paypal_live: "PayPal mode",
+      paypal_webhook_id: "PayPal webhook",
+      paypal_account_name: "PayPal account’s name",
+      paypal_account_email: "PayPal account’s email",
+      paypal_vault: "saved accounts PayPal allows",
       smtp_timeout: "mail server’s timeout",
       keep_trying: "time emails are tried for",
       log_level: "log level",
@@ -6885,6 +6998,12 @@ export const en = {
       card_fee_percent: "card fee’s percent",
       card_fee_fixed: "card fee’s fixed amount",
       card_fee_wording: "card fee’s wording",
+      offer_paypal: "PayPal offered",
+      paypal_saving: "saving of PayPal accounts",
+      paypal_fee: "PayPal fee",
+      paypal_fee_percent: "PayPal fee’s percent",
+      paypal_fee_fixed: "PayPal fee’s fixed amount",
+      paypal_fee_wording: "PayPal fee’s wording",
       part_payments: "part payments",
       part_payment_least: "least part payment",
       hand_methods: "methods recorded by hand",

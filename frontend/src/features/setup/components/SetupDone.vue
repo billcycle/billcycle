@@ -6,7 +6,8 @@ import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import { getHome, type Home } from "@/features/home/api";
-import { useSetup } from "@/features/home/composables/useSetup";
+import { useSetup, type Step } from "@/features/home/composables/useSetup";
+import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useDatabase } from "@/features/setup/composables/useDatabase";
 import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 
@@ -14,12 +15,45 @@ import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 // saved rather than what was typed, and what can wait until later. Of the drawing's later steps only adding the team
 // can be taken today; bringing in the customers and directory sign-in join it as BillCycle comes to do them. The
 // account is signed in by now, so Open BillCycle goes straight in.
+//
+// Payments name each provider set up: Stripe as the home page says it, and PayPal from its settings, connected once
+// PayPal named the app's webhook for this server, or with its keys saved and its payment events left to add, as setup
+// leaves them unless the webhook was added first.
 const props = defineProps<{ database: SetupState["database"] }>();
 const session = useAdminSessionStore();
 const { t } = useI18n();
 const home = ref<Home | null>(null);
-const loadError = ref("");
+const homeError = ref("");
 const { steps } = useSetup(home);
+const paypal = useSettingsForm("paypal");
+const loadError = computed(() => homeError.value || paypal.loadError.value);
+
+// paypalIs is how far PayPal was set up: "connected", "keys", or "" for not at all.
+const paypalIs = computed<"connected" | "keys" | "">(() => {
+  const v = paypal.values;
+  if (!v.paypal_client_id || !paypal.settings.value.paypal_secret?.set) {
+    return "";
+  }
+  return v.paypal_webhook_id ? "connected" : "keys";
+});
+// paymentsSaid is the payments line: a development server's stand-in, which takes every payment whatever keys are
+// saved; else each provider set up, the two said as one where both wait for their payment events; else that it waits.
+function paymentsSaid(step: Step): string {
+  const setup = home.value?.setup;
+  if (setup?.provider === "dev" && step.done) {
+    return step.detail;
+  }
+  const stripe = step.done || setup?.keys ? step.detail : "";
+  if (stripe && !step.done && paypalIs.value === "keys") {
+    return t("setup.bothKeys");
+  }
+  const mode = t(paypal.values.paypal_live === true ? "paypalSettings.live" : "paypalSettings.sandbox");
+  const own = { connected: t("setup.paypalConnected", { mode }), keys: t("setup.paypalKeys"), "": "" }[paypalIs.value];
+  if (stripe && own) {
+    return t("setup.both", { stripe, paypal: own });
+  }
+  return stripe || own || t("setup.paymentsSkipped");
+}
 const { from } = useDatabase(() => props.database);
 const teamTitle = useId();
 
@@ -48,13 +82,13 @@ const lines = computed<Line[]>(() => {
     business
       ? { key: "business", title: t("setup.steps.business"), detail: business.detail, done: business.done }
       : null,
-    // Stripe's keys saved without its payment events say what is left; none saved, that it waits.
+    // Keys saved without their payment events say what is left; none saved, that it waits.
     payments
       ? {
           key: "payments",
           title: t("setup.steps.payments"),
-          detail: payments.done || home.value?.setup.keys ? payments.detail : t("setup.paymentsSkipped"),
-          done: payments.done,
+          detail: paymentsSaid(payments),
+          done: payments.done || paypalIs.value === "connected",
         }
       : null,
     mail
@@ -69,16 +103,21 @@ const lines = computed<Line[]>(() => {
 });
 
 onMounted(async () => {
+  const read = paypal.load();
   try {
     home.value = await getHome();
   } catch (e) {
-    loadError.value = errorMessage(e);
+    homeError.value = errorMessage(e);
   }
+  await read;
 });
 </script>
 
 <template>
-  <div v-if="loadError" class="alert alert-danger" role="alert">{{ loadError }}</div>
+  <div v-if="loadError" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+    <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">{{ loadError }}</div>
+  </div>
   <ul class="list-group mb-4">
     <li v-for="line in lines" :key="line.key" class="list-group-item d-flex align-items-start gap-3">
       <i

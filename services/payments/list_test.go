@@ -200,6 +200,43 @@ func TestFigures(t *testing.T) {
 	}
 }
 
+// The payments that came through a provider this year are counted by its
+// name, as Settings › Payments says them, refunded ones among them, as
+// Figures counts this year's: not those recorded by hand or come through
+// another provider, a failed try, or last year's.
+func TestPaymentsThroughAProviderThisYear(t *testing.T) {
+	w := ledger(t)
+	for _, p := range []struct{ number, provider, method, status, on string }{
+		{"PAY-2026-0091", "paypal", "paypal", models.PaymentSucceeded, "2026-12-02"},
+		{"PAY-2026-0092", "paypal", "paypal", models.PaymentRefunded, "2026-03-15"},
+		{"PAY-2026-0093", "paypal", "paypal", models.PaymentFailed, "2026-12-03"},
+		{"PAY-2025-0094", "paypal", "paypal", models.PaymentSucceeded, "2025-12-30"},
+		{"PAY-2026-0095", "stripe", models.MethodCard, models.PaymentSucceeded, "2026-12-04"},
+	} {
+		if err := w.db.Create(&models.Payment{
+			Number: p.number, CustomerID: 1, Status: p.status, Method: p.method, Amount: 1000, Currency: "USD",
+			ReceivedOn: p.on, Provider: p.provider, Unapplied: 1000, CreatedAt: now, UpdatedAt: now,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		provider string
+		want     int64
+	}{
+		{"paypal", 2},
+		{"stripe", 1},
+		{"gone", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.provider, func(t *testing.T) {
+			if got, err := w.svc.ThroughThisYear(t.Context(), tt.provider); err != nil || got != tt.want {
+				t.Fatalf("ThroughThisYear = %d, %v; want %d", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // The money received is every payment that came in between two days, both
 // included, the earliest first, in its own currency, leaving out a failed try
 // and anything outside the days. A disputed payment came in, and counts until

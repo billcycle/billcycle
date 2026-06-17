@@ -43,6 +43,10 @@ const TEAM = new Set([
   "staff.reset_sent",
 ]);
 
+// The settings sections of the payment providers' connections, which have no page of their own: each is changed on
+// Settings › Payments, in its provider's section there.
+const PROVIDERS = new Set(["stripe", "paypal"]);
+
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
 // one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the morning's
 // runs, as drawn; amber for one that
@@ -854,7 +858,7 @@ export function useEntryWords() {
     });
     if (e.action === "settings.changed" && text(e.details.section)) {
       // A section's page is named as its address is written, with hyphens: late_fees is admin-settings-late-fees.
-      const name = text(e.details.section);
+      const name = PROVIDERS.has(text(e.details.section)) ? "payments" : text(e.details.section);
       return page(`admin-settings-${name.replaceAll("_", "-")}`, section(name));
     }
     if (e.action === "mail.tested") {

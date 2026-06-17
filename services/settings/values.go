@@ -41,6 +41,7 @@ const (
 	SectionTaxes     = "taxes"
 	SectionPayments  = "payments"
 	SectionStripe    = "stripe"
+	SectionPayPal    = "paypal"
 	SectionAutopay   = "autopay"
 	SectionLateFees  = "late_fees"
 	SectionMail      = "mail"
@@ -49,8 +50,8 @@ const (
 
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
-	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionAutopay, SectionLateFees,
-	SectionMail, SectionServer,
+	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionPayPal, SectionAutopay,
+	SectionLateFees, SectionMail, SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -82,6 +83,7 @@ type Values struct {
 	Taxes     Taxes     `section:"taxes"`
 	Payments  Payments  `section:"payments"`
 	Stripe    Stripe    `section:"stripe"`
+	PayPal    PayPal    `section:"paypal"`
 	Autopay   Autopay   `section:"autopay"`
 	LateFees  LateFees  `section:"late_fees"`
 	Mail      Mail      `section:"mail"`
@@ -243,9 +245,9 @@ type Taxes struct {
 func (t Taxes) ByLocation() bool { return t.By == "location" }
 
 // Payments is how customers pay, whoever takes the money: what they may pay
-// with online and what a card costs them more, whether they may pay part of
-// an invoice there, and the ways staff record a payment that came some other
-// way.
+// with online and what a card or a PayPal account costs them more, whether
+// they may pay part of an invoice there, and the ways staff record a payment
+// that came some other way.
 type Payments struct {
 	// OfferCards and OfferBankAccounts are what customers may pay with
 	// online: cards, and US bank accounts, which cost less and take days to
@@ -261,6 +263,21 @@ type Payments struct {
 	// CardFeeWording is what the customer reads beside the fee before they
 	// pay. Empty, it is BillCycle's own words, which follow the fee.
 	CardFeeWording string `setting:"card_fee_wording"`
+	// OfferPayPal lets customers pay from a PayPal account once PayPal is
+	// connected. Off, PayPal is offered to nobody, while a payment already
+	// made through it can still be refunded.
+	OfferPayPal bool `setting:"offer_paypal"`
+	// PayPalSaving lets a customer save a PayPal account, for autopay to
+	// charge and to pay any invoice with, where PayPal lets the business
+	// save accounts at all (PayPal.Vault). Off, no account is saved, and
+	// autopay charges none of those saved, which stay listed.
+	PayPalSaving bool `setting:"paypal_saving"`
+	// PayPalFee adds a processing fee to a payment from a PayPal account, as
+	// CardFee does to a card's, with words of its own beside it.
+	PayPalFee        bool    `setting:"paypal_fee"`
+	PayPalFeePercent float64 `setting:"paypal_fee_percent"`
+	PayPalFeeFixed   int     `setting:"paypal_fee_fixed"`
+	PayPalFeeWording string  `setting:"paypal_fee_wording"`
 	// PartPayments lets a customer pay less than an invoice's balance
 	// online, PartPaymentLeast at the least, in the currency's smallest unit.
 	PartPayments     bool `setting:"part_payments"`
@@ -295,6 +312,40 @@ type Stripe struct {
 // Connected reports whether Stripe has what it needs to take payments and
 // their events.
 func (s Stripe) Connected() bool { return s.SecretKey != "" && s.WebhookSecret != "" }
+
+// PayPal is the connection to PayPal, which takes payments from PayPal
+// accounts: the keys of the REST app the money goes through, and what PayPal
+// said of them when they were last saved. The keys move money, so each is
+// changed only with the password typed lately; they are saved once PayPal
+// has taken them. The rest is written from PayPal's answer to the same save,
+// never typed: which of PayPal's APIs the keys are for, the webhook PayPal
+// sends this server its events from, the business's account as far as PayPal
+// names it, and whether PayPal lets the business save its customers'
+// accounts.
+type PayPal struct {
+	// ClientID names the app to PayPal, and Secret proves it is the app's:
+	// together they buy the token every request to PayPal is made with.
+	ClientID string `setting:"paypal_client_id,recent"`
+	Secret   string `setting:"paypal_secret,secret,recent"`
+	// Live is whether the keys are for PayPal's live API rather than its
+	// sandbox.
+	Live bool `setting:"paypal_live"`
+	// WebhookID is the ID PayPal gave the app's webhook at this server's
+	// address, which PayPal checks each event's signature against; empty
+	// until the webhook is added in PayPal and the keys saved again.
+	WebhookID string `setting:"paypal_webhook_id"`
+	// AccountName and AccountEmail are the business's, as PayPal named it to
+	// the app; either is empty when PayPal did not say.
+	AccountName  string `setting:"paypal_account_name"`
+	AccountEmail string `setting:"paypal_account_email"`
+	// Vault is whether PayPal lets the business save its customers'
+	// accounts, which a customer saving a PayPal account needs.
+	Vault bool `setting:"paypal_vault"`
+}
+
+// Connected reports whether PayPal has what it needs to take payments and
+// their events: the keys, and the webhook whose events are PayPal's.
+func (p PayPal) Connected() bool { return p.ClientID != "" && p.Secret != "" && p.WebhookID != "" }
 
 // Hand is the ways Record a payment offers, in the order it offers them,
 // which is the order they are kept in.
@@ -682,6 +733,9 @@ func FromConfig(cfg config.Config) Values {
 			OfferCards:        true,
 			OfferBankAccounts: true,
 			CardFeePercent:    3,
+			OfferPayPal:       true,
+			PayPalSaving:      true,
+			PayPalFeePercent:  3.5,
 			PartPaymentLeast:  100,
 			HandMethods:       strings.Join([]string{models.MethodCheck, models.MethodTransfer, models.MethodOther}, ","),
 		},
@@ -763,6 +817,7 @@ func tidy(v Values) Values {
 
 	pay := &v.Payments
 	pay.CardFeeWording = tidyText(pay.CardFeeWording)
+	pay.PayPalFeeWording = tidyText(pay.PayPalFeeWording)
 	pay.HandMethods = tidyMethods(pay.HandMethods)
 
 	// Stripe's keys have no spaces in them, so those copied with one are
@@ -771,6 +826,12 @@ func tidy(v Values) Values {
 	for _, s := range []*string{&st.PublishableKey, &st.SecretKey, &st.WebhookSecret, &st.Account, &st.AccountName} {
 		*s = strings.TrimSpace(*s)
 	}
+	// So have PayPal's, and an address the same in any case.
+	pp := &v.PayPal
+	for _, s := range []*string{&pp.ClientID, &pp.Secret, &pp.WebhookID, &pp.AccountName, &pp.AccountEmail} {
+		*s = strings.TrimSpace(*s)
+	}
+	pp.AccountEmail = strings.ToLower(pp.AccountEmail)
 
 	ap := &v.Autopay
 	ap.Agreement = tidyText(ap.Agreement)
@@ -909,6 +970,8 @@ func check(section string, v Values) error {
 		return checkPayments(v.Payments)
 	case SectionStripe:
 		return checkStripe(v.Stripe)
+	case SectionPayPal:
+		return checkPayPal(v.PayPal)
 	case SectionAutopay:
 		return checkAutopay(v.Autopay)
 	case SectionLateFees:
@@ -1252,9 +1315,9 @@ func checkAutopay(a Autopay) error {
 	return oneOf(SectionAutopay, "expiry_reminder", strconv.Itoa(a.ExpiryReminder))
 }
 
-// The most a card's processing fee may be, and the least part payment: a
-// fee is a few percent and a few cents, and far more is a mistake, as is a
-// part payment no smaller than an invoice.
+// The most a processing fee may be, and the least part payment: a fee is a
+// few percent and a few cents, and far more is a mistake, as is a part
+// payment no smaller than an invoice.
 const (
 	maxFeePercent = 10
 	maxFeeFixed   = 10_000
@@ -1262,23 +1325,11 @@ const (
 )
 
 func checkPayments(p Payments) error {
-	hundredths := p.CardFeePercent * 100
-	if p.CardFeePercent < 0 || p.CardFeePercent > maxFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
-		return invalid(SectionPayments, "card_fee_percent", "%s must be from 0 to %d, to two decimal places at most.",
-			maxFeePercent)
+	if err := checkFee("card_fee", p.CardFee, p.CardFeePercent, p.CardFeeFixed, p.CardFeeWording); err != nil {
+		return err
 	}
-	if p.CardFeeFixed < 0 || p.CardFeeFixed > maxFeeFixed {
-		return invalid(SectionPayments, "card_fee_fixed", "%s must be from 0 to %d of the currency's smallest unit.",
-			maxFeeFixed)
-	}
-	// A fee of nothing would be said to every customer paying by card, and
-	// add nothing.
-	if p.CardFee && p.CardFeePercent == 0 && p.CardFeeFixed == 0 {
-		return invalid(SectionPayments, "card_fee_percent", "%s or the fixed amount must be more than nothing, "+
-			"or the fee turned off.")
-	}
-	if utf8.RuneCountInString(p.CardFeeWording) > maxNote {
-		return invalid(SectionPayments, "card_fee_wording", "%s is at most %d characters.", maxNote)
+	if err := checkFee("paypal_fee", p.PayPalFee, p.PayPalFeePercent, p.PayPalFeeFixed, p.PayPalFeeWording); err != nil {
+		return err
 	}
 	if p.PartPaymentLeast < 0 || p.PartPaymentLeast > maxPartLeast {
 		return invalid(SectionPayments, "part_payment_least", "%s must be from 0 to %d of the currency's smallest unit.",
@@ -1293,6 +1344,31 @@ func checkPayments(p Payments) error {
 	// A payment that came some other way is still recorded as something.
 	if len(methods) == 0 {
 		return invalid(SectionPayments, "hand_methods", "%s must keep one at least, for a payment that came some other way.")
+	}
+	return nil
+}
+
+// checkFee checks a processing fee, the card's or PayPal's, whose settings
+// are named after name: whether there is one, its percent and fixed part,
+// and the words the customer reads beside it.
+func checkFee(name string, on bool, percent float64, fixed int, wording string) error {
+	hundredths := percent * 100
+	if percent < 0 || percent > maxFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
+		return invalid(SectionPayments, name+"_percent", "%s must be from 0 to %d, to two decimal places at most.",
+			maxFeePercent)
+	}
+	if fixed < 0 || fixed > maxFeeFixed {
+		return invalid(SectionPayments, name+"_fixed", "%s must be from 0 to %d of the currency's smallest unit.",
+			maxFeeFixed)
+	}
+	// A fee of nothing would be said to every customer paying that way, and
+	// add nothing.
+	if on && percent == 0 && fixed == 0 {
+		return invalid(SectionPayments, name+"_percent", "%s or the fixed amount must be more than nothing, "+
+			"or the fee turned off.")
+	}
+	if utf8.RuneCountInString(wording) > maxNote {
+		return invalid(SectionPayments, name+"_wording", "%s is at most %d characters.", maxNote)
 	}
 	return nil
 }
@@ -1339,6 +1415,45 @@ func checkStripe(s Stripe) error {
 	case strings.HasPrefix(s.PublishableKey, "pk_live_") != strings.Contains(s.SecretKey, "_live_"):
 		return invalid(SectionStripe, "stripe_secret_key",
 			"%s must be for the same mode as the publishable key: both live, or both test.")
+	}
+	return nil
+}
+
+// PayPal's keys and IDs as its developer dashboard and its API write them:
+// letters, digits, hyphens and underscores. A REST app's client ID and secret
+// are some eighty of them.
+var (
+	paypalKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	paypalIDPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+)
+
+func checkPayPal(p PayPal) error {
+	if p.ClientID != "" && (len(p.ClientID) > maxLine || !paypalKeyPattern.MatchString(p.ClientID)) {
+		return invalid(SectionPayPal, "paypal_client_id", "%s is letters and digits, as PayPal's developer dashboard "+
+			"shows it for the app.")
+	}
+	if p.Secret != "" && (len(p.Secret) > maxSecret || !paypalKeyPattern.MatchString(p.Secret)) {
+		return invalid(SectionPayPal, "paypal_secret", "%s is letters and digits, as PayPal's developer dashboard "+
+			"shows it for the app.")
+	}
+	if p.WebhookID != "" && (len(p.WebhookID) > maxLine || !paypalIDPattern.MatchString(p.WebhookID)) {
+		return invalid(SectionPayPal, "paypal_webhook_id", "%s is letters and digits, as PayPal names it.")
+	}
+	if strings.ContainsAny(p.AccountName, "\r\n") || utf8.RuneCountInString(p.AccountName) > maxLine {
+		return invalid(SectionPayPal, "paypal_account_name", "%s is one line, of at most %d characters.", maxLine)
+	}
+	if p.AccountEmail != "" && (len(p.AccountEmail) > maxEmail || !isAddress(p.AccountEmail)) {
+		return invalid(SectionPayPal, "paypal_account_email", "%s must be an email address.")
+	}
+	// The keys go together: PayPal takes neither alone. What PayPal said of
+	// them goes with them, as it is of nothing once they are removed.
+	switch {
+	case p.ClientID == "" && p.Secret != "":
+		return invalid(SectionPayPal, "paypal_client_id", "%s goes with the secret.")
+	case p.ClientID != "" && p.Secret == "":
+		return invalid(SectionPayPal, "paypal_secret", "%s goes with the client ID.")
+	case p.ClientID == "" && (p.WebhookID != "" || p.Live || p.Vault || p.AccountName != "" || p.AccountEmail != ""):
+		return invalid(SectionPayPal, "paypal_client_id", "%s goes with what PayPal said of it.")
 	}
 	return nil
 }
@@ -1413,6 +1528,12 @@ var labels = map[string]string{
 	"payments.card_fee_percent":         "The card fee's percent",
 	"payments.card_fee_fixed":           "The card fee's fixed amount",
 	"payments.card_fee_wording":         "What the customer reads about the card fee",
+	"payments.offer_paypal":             "Whether PayPal is offered",
+	"payments.paypal_saving":            "Whether customers may save a PayPal account",
+	"payments.paypal_fee":               "Whether PayPal payments have a fee",
+	"payments.paypal_fee_percent":       "The PayPal fee's percent",
+	"payments.paypal_fee_fixed":         "The PayPal fee's fixed amount",
+	"payments.paypal_fee_wording":       "What the customer reads about the PayPal fee",
 	"payments.part_payments":            "Whether part payments are allowed",
 	"payments.part_payment_least":       "The least part payment",
 	"payments.hand_methods":             "The methods recorded by hand",
@@ -1421,6 +1542,13 @@ var labels = map[string]string{
 	"stripe.stripe_webhook_secret":      "Stripe's signing secret",
 	"stripe.stripe_account":             "The Stripe account",
 	"stripe.stripe_account_name":        "The Stripe account's name",
+	"paypal.paypal_client_id":           "PayPal's client ID",
+	"paypal.paypal_secret":              "PayPal's secret",
+	"paypal.paypal_live":                "Whether PayPal's keys are live",
+	"paypal.paypal_webhook_id":          "The ID PayPal gave the webhook",
+	"paypal.paypal_account_name":        "The PayPal account's name",
+	"paypal.paypal_account_email":       "The PayPal account's email",
+	"paypal.paypal_vault":               "Whether PayPal lets the business save accounts",
 	"autopay.support_code":              "Whether staff turn autopay on with a support code",
 	"autopay.agreement":                 "What the customer agrees to",
 	"autopay.bank_accounts":             "Whether bank accounts are charged",

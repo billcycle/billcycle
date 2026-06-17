@@ -87,7 +87,9 @@ func TestReadingTheSettings(t *testing.T) {
 	for _, s := range view.Sections {
 		names = append(names, s.Name)
 	}
-	if want := []string{"general", "invoicing", "taxes", "payments", "stripe", "autopay", "late_fees", "mail", "server"}; !slices.Equal(names, want) {
+	if want := []string{
+		"general", "invoicing", "taxes", "payments", "stripe", "paypal", "autopay", "late_fees", "mail", "server",
+	}; !slices.Equal(names, want) {
 		t.Fatalf("sections %v, want %v", names, want)
 	}
 	name := view.setting(t, "general", "business_name")
@@ -497,6 +499,10 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
 		{"reading when Stripe's last event came", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 1}},
+		{"reading when PayPal's last event came", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 2}},
+		{"counting the payments through PayPal", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "payments"}},
 		{"reading the saved cards that expire", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}},
 		{"reading when a support code was last used", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
@@ -569,25 +575,33 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			Health   map[string]string `json:"health"`
 			InUse    *json.RawMessage  `json:"in_use"`
 			Expiring *json.RawMessage  `json:"expiring"`
+			PayPal   struct {
+				Payments *int64 `json:"payments"`
+			} `json:"paypal"`
 		} `json:"settings"`
 	}
 	tests := []struct {
 		name, business string
 		fault          testsupport.Fault
-		// health, inUse and expiring are whether the answer has them.
-		health, inUse, expiring bool
+		// health, inUse, expiring and payments are whether the answer has
+		// them, the last being the count of the payments through PayPal.
+		health, inUse, expiring, payments bool
 	}{
 		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true,
-			true},
+			true, true},
 		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true,
-			false, true},
+			false, true, true},
 		// The dots count the payment events waiting for staff first.
 		{"when Stripe's last event came", "Fjord Works Inc", testsupport.Fault{Op: testsupport.Query, Table: "payment_events",
-			After: 1}, true, true, true},
+			After: 1}, true, true, true, true},
+		{"when PayPal's last event came", "Fjord Works Group", testsupport.Fault{Op: testsupport.Query,
+			Table: "payment_events", After: 2}, true, true, true, true},
+		{"the payments through PayPal", "Fjord Works PLC", testsupport.Fault{Op: testsupport.Query, Table: "payments"},
+			true, true, true, false},
 		{"the saved cards that expire", "Fjord Works Co", testsupport.Fault{Op: testsupport.Query,
-			Table: "payment_methods"}, true, true, false},
+			Table: "payment_methods"}, true, true, false, true},
 		{"when a support code was last used", "Fjord Works Ltd", testsupport.Fault{Op: testsupport.Query,
-			Table: "autopay_agreements"}, true, true, true},
+			Table: "autopay_agreements"}, true, true, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -601,7 +615,7 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			got := decode[saved](t, rec)
 			if strings.Join(got.Changed, ",") != "business_name" || len(got.Settings.Sections) == 0 ||
 				(got.Settings.Health != nil) != tt.health || (got.Settings.InUse != nil) != tt.inUse ||
-				(got.Settings.Expiring != nil) != tt.expiring {
+				(got.Settings.Expiring != nil) != tt.expiring || (got.Settings.PayPal.Payments != nil) != tt.payments {
 				t.Fatalf("answered %s", rec.Body)
 			}
 			if now := a.settings.Current().General.BusinessName; now != tt.business {

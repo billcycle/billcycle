@@ -79,6 +79,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Figures(t.Context(), "copperline-logistics")
 		return err
 	}
+	through := func(w *world) error {
+		_, err := w.svc.ThroughThisYear(t.Context(), "paypal")
+		return err
+	}
 	received := func(w *world) error {
 		_, err := w.svc.Received(t.Context(), "2026-01-01", "2026-12-31")
 		return err
@@ -190,6 +194,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: the refunds", q("refunds", 0), theirs, "count the payments' refunds"},
 		{"figures: the money to give back", q("payments", 4), figures, "count the money to give back"},
 		{"figures: autopay's failed tries", q("payment_tries", 0), theirs, "count autopay's failed tries"},
+		{"through a provider this year", q("payments", 0), through, "count this year's payments through paypal"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
 		{"get: the receipt's emails", q("emails", 0), get, "read the emails of the payment's receipt"},

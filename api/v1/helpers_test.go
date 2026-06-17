@@ -106,9 +106,9 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	return newAPIWith(t, cfg, connect.Options{})
 }
 
-// newAPIWith is newAPIFor with Stripe where stripe says, for a test that
-// tries keys with a Stripe of its own.
-func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
+// newAPIWith is newAPIFor with the payment providers where providers says,
+// for a test that tries keys with a Stripe or a PayPal of its own.
+func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
@@ -200,7 +200,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Payments:      pays,
 		Portal:        customerSignIn,
 		Search:        search.New(people, bills, pays, recurs, quoted),
-		Connect:       connect.New(online, cfg.App.PublicURL, stripe, log),
+		Connect:       connect.New(online, cfg.App.PublicURL, providers, log),
 		DevPay:        bank,
 		Subscriptions: recurs,
 		CreditNotes:   notes,

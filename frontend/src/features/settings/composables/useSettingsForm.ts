@@ -12,6 +12,7 @@ import {
   type LateFeeFigures,
   type Health,
   type InUse,
+  type PayPalInfo,
   type SectionName,
   type Setting,
   type Settings,
@@ -49,6 +50,9 @@ export interface SettingsForm {
   // stripe is where Stripe sends its payment events, and which, as the server last said (Settings › Payments); null
   // until the settings have been read.
   stripe: ComputedRef<StripeInfo | null>;
+  // paypal is where PayPal sends its payment events, and which, and how many payments came through it this year, as
+  // the server last said (Settings › Payments); null until the settings have been read.
+  paypal: ComputedRef<PayPalInfo | null>;
   // online is whether payments are taken online now, as the server last said (Settings › Autopay & retries); false
   // until the settings have been read.
   online: ComputedRef<boolean>;
@@ -147,6 +151,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
         late_fee_figures: fees ?? view.value?.late_fee_figures ?? { count: 0, totals: [], example: null },
         // Null after a save is the last code used unread, or none ever: either way, the page keeps what it had.
         last_code: rest.last_code ?? view.value?.last_code ?? null,
+        // A count of PayPal's payments that a save could not read is null too, and the page keeps the one it had.
+        paypal: { ...rest.paypal, payments: rest.paypal.payments ?? view.value?.paypal.payments ?? null },
       };
       cleared.value = saved.cleared;
       fill();
@@ -178,6 +184,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     debugEndsAt: computed(() => view.value?.debug_ends_at ?? null),
     inUse: computed(() => view.value?.in_use ?? null),
     stripe: computed(() => view.value?.stripe ?? null),
+    paypal: computed(() => view.value?.paypal ?? null),
     online: computed(() => view.value?.online ?? false),
     expiring: computed(() => view.value?.expiring ?? []),
     lastCode: computed(() => view.value?.last_code ?? null),

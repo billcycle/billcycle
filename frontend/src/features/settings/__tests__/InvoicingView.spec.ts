@@ -83,6 +83,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: { "15": 25, "30": 15 }, ...inUse },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online: false,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
