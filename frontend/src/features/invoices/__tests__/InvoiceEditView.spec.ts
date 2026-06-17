@@ -909,7 +909,14 @@ describe("a draft", () => {
   });
 
   it("previews how the invoice will say it can be paid online, as one sent now would", async () => {
-    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card"],
+      fee_percent: 3,
+      fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
+    };
     await open("/invoices/drafts/4?view=preview", {
       [WORK]: draftWorked,
       "GET /admin/invoices/choices": { ...choices, paying },
@@ -926,6 +933,8 @@ describe("a draft", () => {
       methods: ["card", "bank_account"],
       fee_percent: 3,
       fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
     };
     const note = () => wrapper!.get(".bc-sheet-notes > div").text();
     await open("/invoices/drafts/4?view=preview", {
@@ -945,6 +954,37 @@ describe("a draft", () => {
       "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "CAD" },
     });
     expect(note()).toBe("PayingChecks to Fjord Works LLC, at the address above.");
+  });
+
+  it("previews PayPal among the ways to pay, with its fee, but for a draft in a currency PayPal refuses", async () => {
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card", "paypal", "bank_account"],
+      fee_percent: 3,
+      fee_fixed: 0,
+      paypal_fee_percent: 3.5,
+      paypal_fee_fixed: 0,
+    };
+    const note = () => wrapper!.get(".bc-sheet-notes > div").text();
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying },
+    });
+    expect(note()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added), PayPal (a 3.5% fee) or " +
+        "bank account (no fee). Checks to Fjord Works LLC, at the address above.",
+    );
+    // In forints, neither a bank account nor PayPal pays it, and the card is left.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying },
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "HUF" },
+    });
+    expect(note()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
   });
 
   it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
@@ -982,17 +1022,17 @@ describe("a draft", () => {
   it("offers in the email to pay the draft, by the ways named, while it can be paid online, and checks them", async () => {
     await open("/invoices/drafts/4?view=preview", {
       [WORK]: draftWorked,
-      [`GET ${DRAFT}/email`]: { ...email, paying: ["card", "bank_account"] },
+      [`GET ${DRAFT}/email`]: { ...email, paying: ["card", "paypal", "bank_account"] },
     });
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
     expect(mail!.get(".btn-primary").text()).toBe("View and pay invoice");
     expect(mail!.get(".btn-primary + p").text()).toBe(
-      "The button opens this invoice only, to pay by card or bank account.",
+      "The button opens this invoice only, to pay by card, PayPal or bank account.",
     );
     expect(ready!.findAll("li").map((li) => li.text())).toEqual([
       "Due December 22, 2026, net 15",
       "In English and US dollars, as set for Harbor & Pine Dental",
-      "Card and bank account payments on",
+      "Card, PayPal and bank account payments on",
       "Not charged by autopay",
       "Takes the number INV-2026-0004",
     ]);

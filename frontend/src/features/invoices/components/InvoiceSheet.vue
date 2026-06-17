@@ -107,22 +107,25 @@ const questions = computed(() => [props.business.email, props.business.phone].fi
 const checksTo = computed(() => props.business.legal_name || props.business.name);
 
 // payingNote is how to pay, word for word as the PDF says it: online at the portal's address, by the ways it can be,
-// a card naming the fee it costs while it costs one, and a bank account then saying it costs nothing; then by check,
-// to the address above, while the business has one (to the address alone while it has no name). Empty, the note is
-// left out.
+// a card and PayPal each naming the fee it costs while it costs one, and a bank account then saying it costs nothing;
+// then by check, to the address above, while the business has one (to the address alone while it has no name). Empty,
+// the note is left out. An invoice sent before PayPal was named has neither PayPal nor its fee, and says what it did.
 const payingNote = computed(() => {
   const said: string[] = [];
   const p = props.paying;
   if (p && p.methods.length > 0) {
-    const fee =
-      p.fee_percent > 0 || p.fee_fixed > 0
-        ? feeTerms(p.fee_percent, p.fee_fixed, inv.value.currency, locale.value)
-        : "";
+    const terms = (percent = 0, fixed = 0) =>
+      percent > 0 || fixed > 0 ? feeTerms(percent, fixed, inv.value.currency, locale.value) : "";
+    const fee = terms(p.fee_percent, p.fee_fixed);
+    const palFee = terms(p.paypal_fee_percent, p.paypal_fee_fixed);
     const ways = p.methods.map((m) => {
       if (m === "card" && fee) {
         return t("invoices.sheet.byCardFee", { fee });
       }
-      if (m === "bank_account" && fee) {
+      if (m === "paypal" && palFee) {
+        return t("invoices.sheet.byPayPalFee", { fee: palFee });
+      }
+      if (m === "bank_account" && (fee || palFee)) {
         return t("invoices.sheet.byBankNoFee");
       }
       return t(`invoices.sheet.way.${m}`);

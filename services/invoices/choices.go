@@ -47,9 +47,11 @@ type Choices struct {
 	// Paying is how an invoice sent now could be paid online, which its
 	// note on paying says, in the currency every way pays in; nil while it
 	// could not be. BankCurrency is the one a bank account pays in, which
-	// the editor leaves a bank account out for any other.
-	Paying       *models.SentPaying
-	BankCurrency string
+	// the editor leaves a bank account out for any other, and PayPalRefuses
+	// those PayPal is not offered for, which it leaves PayPal out for.
+	Paying        *models.SentPaying
+	BankCurrency  string
+	PayPalRefuses []string
 	// LateFee is the late fee's rule a draft is sent under unless it or its
 	// customer is left out, which its terms state; nil while late fees are
 	// off (Settings › Late fees).
@@ -63,7 +65,7 @@ func (s *Service) Choices() Choices {
 		Today: s.Today(), Currency: v.General.Currency, Terms: slices.Clone(settings.PaymentTermsDays),
 		TermsDays: v.Invoicing.PaymentTerms, TaxBy: v.Taxes.By, ShowRates: v.Taxes.ShowRates,
 		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
-		BankCurrency: models.BankCurrency, LateFee: v.LateFees.Rule(),
+		BankCurrency: models.BankCurrency, PayPalRefuses: slices.Clone(models.PayPalRefuses), LateFee: v.LateFees.Rule(),
 	}
 }
 

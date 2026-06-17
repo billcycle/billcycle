@@ -663,20 +663,25 @@ type note struct{ head, text string }
 
 // paying is the note on how to pay: online, at the portal's address, by each
 // way it could be paid when the document was drawn (an invoice's when it was
-// sent), a card's fee said, and a bank account's none beside it ("Pay online
-// at billing.fjord.example: card (a 3% processing fee is added) or bank
-// account (no fee)."); then by check, while the business has an address to
-// send one to.
+// sent), a card's fee said, and PayPal's, and a bank account's none beside
+// either ("Pay online at billing.fjord.example: card (a 3% processing fee is
+// added), PayPal (a 3.5% fee) or bank account (no fee)."); then by check,
+// while the business has an address to send one to. An invoice sent before
+// PayPal was named has no PayPal among its ways, nor PayPal's fee, and says
+// what it said then.
 func (d *doc) paying() (note, bool) {
 	var said []string
 	if p := d.online; p != nil && len(p.Methods) > 0 {
 		fee := d.feeTerms(p.FeeRate, p.FeeFixed)
+		palFee := d.feeTerms(p.PayPalFeeRate, p.PayPalFeeFixed)
 		ways := make([]string, len(p.Methods))
 		for i, m := range p.Methods {
 			switch {
 			case m == models.MethodCard && fee != "":
 				ways[i] = d.w.t("sheet.byCardFee", "fee", fee)
-			case m == models.MethodBankAccount && fee != "":
+			case m == models.MethodPayPal && palFee != "":
+				ways[i] = d.w.t("sheet.byPayPalFee", "fee", palFee)
+			case m == models.MethodBankAccount && (fee != "" || palFee != ""):
 				ways[i] = d.w.t("sheet.byBankNoFee")
 			default:
 				ways[i] = d.w.t("sheet.way." + m)
@@ -704,9 +709,10 @@ func (d *doc) paying() (note, bool) {
 	return note{d.w.t("sheet.paying"), strings.Join(said, " ")}, true
 }
 
-// feeTerms are the terms of a card fee, a percent in thousandths of one and a
-// fixed amount in minor units, as a document names them: "3%", "2.9% +
-// $0.30", or "$0.50" for a fixed amount alone; "" for no fee.
+// feeTerms are the terms of a processing fee, a card's or PayPal's, a percent
+// in thousandths of one and a fixed amount in minor units, as a document names
+// them: "3%", "2.9% + $0.30", or "$0.50" for a fixed amount alone; "" for no
+// fee.
 func (d *doc) feeTerms(rate int, fixed int64) string {
 	switch {
 	case rate > 0 && fixed > 0:

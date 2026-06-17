@@ -192,7 +192,14 @@ describe("an invoice in the portal", () => {
   });
 
   it("says on its sheet how it could be paid online when it was sent", async () => {
-    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card"],
+      fee_percent: 3,
+      fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
+    };
     const sent = website();
     await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.getComponent(InvoiceSheet).props("paying")).toEqual(paying);

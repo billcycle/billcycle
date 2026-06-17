@@ -190,13 +190,18 @@ const currency = computed(
   () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
 );
 // How the sheet says the draft can be paid online, as it would once sent in its currency: a bank account pays only in
-// the one currency bank payments are taken in, and with no way left, the sheet says how to pay by check.
+// the one currency bank payments are taken in, PayPal is not offered in the few it refuses, and with no way left, the
+// sheet says how to pay by check.
 const paying = computed(() => {
   const ch = choices.data.value;
-  if (!ch?.paying || currency.value === ch.bank_currency) {
-    return ch?.paying ?? null;
+  if (!ch?.paying) {
+    return null;
   }
-  const methods = ch.paying.methods.filter((m) => m !== "bank_account");
+  const methods = ch.paying.methods.filter(
+    (m) =>
+      (m !== "bank_account" || currency.value === ch.bank_currency) &&
+      (m !== "paypal" || !ch.paypal_refuses.includes(currency.value)),
+  );
   return methods.length > 0 ? { ...ch.paying, methods } : null;
 });
 const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));

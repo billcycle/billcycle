@@ -337,14 +337,22 @@ type SentAs struct {
 // SentPaying is how an invoice said it could be paid online when it was
 // sent: at Site, the portal's address as a customer types it
 // ("billing.fjord.example"), by Methods, the ways taken online then
-// (MethodCard, then MethodBankAccount), a card with the fee Settings ›
-// Payments set then, a percent in thousandths of one (FeeRate) and a fixed
-// amount in minor units (FeeFixed), both 0 for none.
+// (MethodCard, MethodPayPal, then MethodBankAccount), a card with the fee
+// Settings › Payments set then, a percent in thousandths of one (FeeRate)
+// and a fixed amount in minor units (FeeFixed), both 0 for none, and PayPal
+// with its own fee, likewise (PayPalFeeRate, PayPalFeeFixed), set only
+// while PayPal is among the ways.
+//
+// PayPal's fee is kept in this JSON rather than in columns of its own, so
+// that an invoice sent before PayPal could be named, which has no PayPal
+// among its ways and no PayPal fee, keeps saying what it said.
 type SentPaying struct {
-	Site     string   `json:"site"`
-	Methods  []string `json:"methods"`
-	FeeRate  int      `json:"fee_rate"`
-	FeeFixed int64    `json:"fee_fixed"`
+	Site           string   `json:"site"`
+	Methods        []string `json:"methods"`
+	FeeRate        int      `json:"fee_rate"`
+	FeeFixed       int64    `json:"fee_fixed"`
+	PayPalFeeRate  int      `json:"paypal_fee_rate,omitempty"`
+	PayPalFeeFixed int64    `json:"paypal_fee_fixed,omitempty"`
 }
 
 // SentBusiness is who a sent invoice was from, as Settings › General had it,

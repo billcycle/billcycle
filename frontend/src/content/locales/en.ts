@@ -3883,13 +3883,15 @@ export const en = {
       paying: "Paying",
       void: "Void",
       voidNote: "Nothing is owed on this invoice.",
-      // How to pay, as the PDF says it: "Pay online at billing.fjord.example: card (a 3% processing fee is added) or
-      // bank account (no fee). Checks to Fjord Works LLC, at the address above."
+      // How to pay, as the PDF says it: "Pay online at billing.fjord.example: card (a 3% processing fee is added),
+      // PayPal (a 3.5% fee) or bank account (no fee). Checks to Fjord Works LLC, at the address above."
       payOnline: "Pay online at {site}: {ways}.",
       byCardFee: "card (a {fee} processing fee is added)",
+      byPayPalFee: "PayPal (a {fee} fee)",
       byBankNoFee: "bank account (no fee)",
       way: {
         card: "card",
+        paypal: "PayPal",
         bank_account: "bank account",
       },
       // The last of several ways to pay: "card or bank account".

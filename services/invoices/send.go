@@ -602,22 +602,32 @@ func (s *Service) payingWays(inv models.Invoice) []string {
 }
 
 // payingParams are what an email says of paying online as p offers it:
-// whether by card, whether from a bank account, and the fee a card adds, in
-// currency, as the email writes it ("3%", "2.9% + $0.30", "$0.50"), "" for
-// none. Each is there, whatever it holds, as a template reads every one.
+// whether by card, whether with PayPal, whether from a bank account, and the
+// fee a card adds and the one PayPal adds, in currency, as the email writes
+// them ("3%", "2.9% + $0.30", "$0.50"), "" for none. Each is there, whatever
+// it holds, as a template reads every one; an email queued before PayPal was
+// named has no paypal and no paypal_fee, which the template reads as none.
 func payingParams(p *models.SentPaying, currency string) map[string]any {
-	fee := ""
-	switch {
-	case p.FeeRate > 0 && p.FeeFixed > 0:
-		fee = utils.Percent(p.FeeRate) + " + " + utils.Money(p.FeeFixed, currency)
-	case p.FeeRate > 0:
-		fee = utils.Percent(p.FeeRate)
-	case p.FeeFixed > 0:
-		fee = utils.Money(p.FeeFixed, currency)
-	}
 	return map[string]any{
-		"card": slices.Contains(p.Methods, models.MethodCard),
-		"bank": slices.Contains(p.Methods, models.MethodBankAccount),
-		"fee":  fee,
+		"card":       slices.Contains(p.Methods, models.MethodCard),
+		"paypal":     slices.Contains(p.Methods, models.MethodPayPal),
+		"bank":       slices.Contains(p.Methods, models.MethodBankAccount),
+		"fee":        feeSaid(p.FeeRate, p.FeeFixed, currency),
+		"paypal_fee": feeSaid(p.PayPalFeeRate, p.PayPalFeeFixed, currency),
 	}
+}
+
+// feeSaid is a processing fee of rate, in thousandths of a percent, and fixed,
+// in minor units of currency, as an email writes it: "3%", "2.9% + $0.30",
+// "$0.50"; "" for none.
+func feeSaid(rate int, fixed int64, currency string) string {
+	switch {
+	case rate > 0 && fixed > 0:
+		return utils.Percent(rate) + " + " + utils.Money(fixed, currency)
+	case rate > 0:
+		return utils.Percent(rate)
+	case fixed > 0:
+		return utils.Money(fixed, currency)
+	}
+	return ""
 }

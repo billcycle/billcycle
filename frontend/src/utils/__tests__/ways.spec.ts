@@ -16,6 +16,7 @@ describe("the ways to pay, in a sentence", () => {
 
   it("names each way a method is", () => {
     expect(wayNames(["card", "bank_account"])).toEqual(["card", "bank account"]);
+    expect(wayNames(["card", "paypal", "bank_account"])).toEqual(["card", "PayPal", "bank account"]);
     expect(wayNames([])).toEqual([]);
   });
 });

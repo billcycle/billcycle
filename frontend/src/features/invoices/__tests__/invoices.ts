@@ -147,6 +147,7 @@ export const choices: Choices = {
   },
   paying: null,
   bank_currency: "USD",
+  paypal_refuses: ["HUF", "TWD", "BRL", "MYR", "CNY"],
   customers: [harborRef, kestrelRef],
   late_fee: null,
 };

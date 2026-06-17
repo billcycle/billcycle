@@ -233,8 +233,9 @@ export interface Business {
 // the next invoice sent takes; the currency a draft is in until it has a customer;
 // the terms offered, and those a draft starts with before it has a customer; how tax is charged, and whether the
 // sheet shows each line's rate; the note on every invoice; who invoices are from; how an invoice sent now could be paid
-// online, null while it could not be, in the currency every way pays in, and the one currency a bank account pays in,
-// which the editor leaves a bank account out for any other; and the customers a draft can be to, those on the lists.
+// online, null while it could not be, in the currency every way pays in, the one currency a bank account pays in, which
+// the editor leaves a bank account out for any other, and those PayPal is not offered for, which it leaves PayPal out
+// for; and the customers a draft can be to, those on the lists.
 export interface Choices {
   today: string;
   time_zone: string;
@@ -248,6 +249,7 @@ export interface Choices {
   business: Business;
   paying: SentPaying | null;
   bank_currency: string;
+  paypal_refuses: string[];
   customers: CustomerRef[];
   // The late fee's rule a draft is sent under unless it or its customer is left out, which its terms state; null while
   // late fees are off.
@@ -346,13 +348,15 @@ export interface SentAs {
 }
 
 // SentPaying is how an invoice says it can be paid online, in its note on paying (sheet.Paying): at site, the portal's
-// address as a customer types it, by methods ("card", then "bank_account"), a card with the fee set when it was sent,
-// a percent and a fixed amount in minor units, both 0 for none.
+// address as a customer types it, by methods ("card", "paypal", then "bank_account"), a card with the fee set when it
+// was sent, a percent and a fixed amount in minor units, both 0 for none, and PayPal with its own, likewise.
 export interface SentPaying {
   site: string;
   methods: string[];
   fee_percent: number;
   fee_fixed: number;
+  paypal_fee_percent: number;
+  paypal_fee_fixed: number;
 }
 
 // HistoryEntry is one thing that happened to an invoice (historyResponse): who did it, what, and what the words for

@@ -311,7 +311,14 @@ describe("an invoice sent", () => {
   });
 
   it("says on its sheet how it could be paid online when it was sent, not as it could be now", async () => {
-    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 2.9, fee_fixed: 30 };
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card"],
+      fee_percent: 2.9,
+      fee_fixed: 30,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
+    };
     await open("/invoices/INV-2026-0004", {
       [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying } }),
     });
