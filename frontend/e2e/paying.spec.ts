@@ -16,7 +16,8 @@ import { ADDRESS, ADMIN } from "./server";
 // charge a saved card for an invoice from its page, with the customer's agreement, and remove one from the customer's
 // page. A customer with account credit uses it on an invoice from Payments, whose page then says credit paid it. One
 // server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test
-// uses; every test sets the same 3% card fee, which no other spec reads.
+// uses; every test sets the same 3% card fee, which no other spec reads. PayPal is offered beside a card and a bank
+// account, with no fee, as BillCycle's own settings have it, which no test changes on that server.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -251,7 +252,7 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
 
   await page.goto(link![0]);
   await expect(page.getByText("Opened from your email link")).toBeVisible();
-  await expect(page.getByText("Card (+3% fee) or US bank account (no fee).")).toBeVisible();
+  await expect(page.getByText("Card (+3% fee), PayPal or US bank account (no fee).")).toBeVisible();
   await page.getByRole("button", { name: "Pay $2,337.30" }).click();
   await expect(page.getByText(`Paying ${number}`)).toBeVisible();
   await expect(page.getByText("Card processing fee, 3%")).toBeVisible();
@@ -469,7 +470,7 @@ test("a customer saves a card in Payment methods, pays with it, replaces it thro
   await expect(page.getByText("Nothing saved yet")).toBeVisible();
   await owingMore(harbor, "Managed backups, January", 95_000);
   await page.goto("/pay");
-  await expect(page.locator("label.bc-method")).toHaveCount(0);
+  await expect(page.locator("label.bc-method")).toHaveText([/PayPal/, /Card or bank account/]);
   await expect(page.getByLabel("Card number")).toBeVisible();
 });
 

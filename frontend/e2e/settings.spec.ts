@@ -2,7 +2,8 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { newEmail } from "./mail";
-import { ADDRESS, ADMIN, PORT } from "./server";
+import { ADDRESS, ADMIN, OWN_SERVERS, PORT } from "./server";
+import { startWithAdmin, type Started } from "./start";
 
 // Settings › General, saved and read back through the real server, and a test of Sending mail, which the server writes
 // to its log as a development server writes all email. One server serves every test in both browsers
@@ -40,6 +41,14 @@ async function asAdmin(): Promise<APIRequestContext> {
   ).toBe(201);
   return api;
 }
+
+// ownServer is the server a test has to itself, stopped after it, whatever became of the test.
+let ownServer: Started | undefined;
+
+test.afterEach(async () => {
+  await ownServer?.stop();
+  ownServer = undefined;
+});
 
 test("an Admin changes a detail of the business, and it stays changed", async ({ page }) => {
   const mine = own();
@@ -170,9 +179,10 @@ test("an Admin sees how the server stands, with the level the environment sets l
   await expect(row(page, "Listen address").getByRole("textbox")).toHaveValue(`127.0.0.1:${PORT}`);
 });
 
-// What each browser changes of how customers pay with PayPal, so that the two never change the same setting: the fee,
-// whose words follow it, or whether PayPal is offered and accounts saved. Each starts from BillCycle's own, which a try
-// that failed halfway may not have left, and is put back afterwards, for the tests that pay.
+// What each browser changes of how customers pay with PayPal: the fee, whose words follow it, or whether PayPal is
+// offered and accounts saved. Every test paying on the shared server is offered PayPal, at its fee, so this test has a
+// server to itself (ownServer), with its first Admin, on a port no other test running at once has, which starts from
+// BillCycle's own.
 const PAYPAL = {
   chromium: {
     switches: [{ row: "Processing fee", name: "Fee on PayPal payments", on: true }],
@@ -182,7 +192,6 @@ const PAYPAL = {
     ],
     words: /^A 3\.49% \+ \$0\.25 processing fee is added to PayPal payments\./,
     changes: "1 unsaved change",
-    restore: { paypal_fee: false, paypal_fee_percent: 3.5, paypal_fee_fixed: 0 },
   },
   firefox: {
     switches: [
@@ -192,15 +201,13 @@ const PAYPAL = {
     boxes: [],
     words: /^A 3\.5% processing fee is added to PayPal payments\./,
     changes: "2 unsaved changes",
-    restore: { offer_paypal: true, paypal_saving: true },
   },
 } as const;
 
 test("an Admin changes how customers pay with PayPal, and it stays changed", async ({ page }) => {
   const mine = PAYPAL[test.info().project.name as keyof typeof PAYPAL];
-  const api = await asAdmin();
-  expect((await api.patch("/api/v1/admin/settings/payments", { data: mine.restore })).status()).toBe(200);
-  await page.goto("/admin/settings/payments");
+  ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  await page.goto(`${ownServer.address}/admin/settings/payments`);
   await signIn(page, ADMIN.username, ADMIN.password);
   const paypal = page
     .locator("section.card")
@@ -231,9 +238,6 @@ test("an Admin changes how customers pay with PayPal, and it stays changed", asy
   for (const b of mine.boxes) {
     await expect(page.getByRole("textbox", { name: b.name })).toHaveValue(b.value);
   }
-
-  expect((await api.patch("/api/v1/admin/settings/payments", { data: mine.restore })).status()).toBe(200);
-  await api.dispose();
 });
 
 test("Check with PayPal says what it needs before PayPal is asked anything", async ({ page }) => {

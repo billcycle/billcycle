@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: Apache-2.0
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import { inbox, type Email } from "./mail";
+import { pdfText } from "./pdf";
+import { ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin, type Started } from "./start";
+
+// Paying with PayPal through the real server, with the development stand-in for PayPal and the page it draws in place
+// of PayPal's own, where PayPal's button sends whoever pays, and which sends them back as PayPal does, with PayPal's
+// query on the address the server gave it. A customer signed in to the portal pays two invoices on Pay with PayPal's
+// fee on top, said before PayPal opens, and the page after paying says from which PayPal account; the receipt emailed
+// to them names the account and the fee. One who leaves PayPal's page, or whom PayPal declines, is charged nothing and
+// offered PayPal again; a payment PayPal holds back is paid once PayPal completes it, which the development server
+// says when asked. Whoever has an invoice's emailed link pays it with PayPal without signing in. Staff find PayPal's
+// capture on Payment events, from PayPal's stand-in. PayPal's fee is a setting every test paying on the shared server
+// would be offered, so each test has a server to itself, with its first Admin, on a port no other test running at once
+// has.
+
+let server: Started | undefined;
+
+test.beforeEach(async () => {
+  server = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+});
+
+test.afterEach(async () => {
+  await server?.stop();
+});
+
+// The customer's billing contact, the one each test bills.
+const EMAIL = "office@harborpine.example";
+
+// at is path on the test's own server.
+function at(path: string): string {
+  return `${server!.address}${path}`;
+}
+
+// staff is the admin API of the test's own server, signed in as its first Admin.
+async function staff(): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: server!.address });
+  const signedIn = await api.post("/api/v1/admin/sessions", {
+    data: { username: ADMIN.username, password: ADMIN.password },
+  });
+  expect(signedIn.status()).toBe(201);
+  return api;
+}
+
+// titled is the email to EMAIL with subject so far, oldest first.
+function titled(subject: string): Email[] {
+  return inbox(EMAIL, server!.log).filter((m) => m.subject === subject);
+}
+
+// email waits for an email to EMAIL with subject beyond the seen it had already, and returns the newest: the outbox
+// sends a moment after the page that queued it answers, and other email to EMAIL may come between.
+async function email(subject: string, seen = 0): Promise<Email> {
+  await expect
+    .poll(() => titled(subject).length, { message: `an email to ${EMAIL}: ${subject}`, timeout: 15_000 })
+    .toBeGreaterThan(seen);
+  return titled(subject).at(-1)!;
+}
+
+// owing adds Harbor Pine Dental, whose contact is at EMAIL, sends them an invoice dated today for each of bills, one
+// line of its cents, due in 30 days, and has PayPal payments cost 3.5% more, as Settings › Payments sets it. It answers
+// the invoices' numbers.
+async function owing(...bills: { title: string; cents: number }[]): Promise<string[]> {
+  const api = await staff();
+  const added = await api.post("/api/v1/admin/customers", {
+    data: { name: "Harbor Pine Dental", contact: "Dana Whitlock", email: EMAIL },
+  });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const fee = await api.patch("/api/v1/admin/settings/payments", {
+    data: { paypal_fee: true, paypal_fee_percent: 3.5, paypal_fee_fixed: 0 },
+  });
+  expect(fee.status()).toBe(200);
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const numbers: string[] = [];
+  for (const { title, cents } of bills) {
+    const made = await api.post("/api/v1/admin/invoices", {
+      data: {
+        customer: slug,
+        send_to: [EMAIL],
+        title,
+        issued_on: today,
+        terms_days: 30,
+        due_on: "",
+        note: "",
+        terms_text: "",
+        lines: [
+          {
+            kind: "item",
+            product: "",
+            description: title,
+            details: "",
+            quantity: 1000,
+            unit_price: cents,
+            taxable: false,
+            discount_percent: 0,
+            discount_amount: 0,
+          },
+        ],
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { id } = (await made.json()) as { id: number };
+    const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+      data: { to: [EMAIL], subject: `New invoice: ${title}`, message: "Here is this month's invoice." },
+    });
+    expect(sent.status()).toBe(200);
+    numbers.push(((await sent.json()) as { number: string }).number);
+  }
+  await api.dispose();
+  return numbers;
+}
+
+// signIn signs the customer in to the portal, with a link emailed to them, as they would.
+async function signIn(page: Page): Promise<void> {
+  const seen = titled("Sign-in link").length;
+  const api = await request.newContext({ baseURL: server!.address });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email: EMAIL } })).status()).toBe(200);
+  await api.dispose();
+  const mail = await email("Sign-in link", seen);
+  const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(mail.text);
+  expect(link, "a sign-in link in the email").not.toBeNull();
+  await page.goto(link![0]);
+  await expect(page).toHaveURL(at("/"));
+}
+
+// payPal chooses PayPal on Pay, whose own button stands in place of Pay, and presses it.
+async function payPal(page: Page): Promise<void> {
+  await page.getByRole("radio", { name: "PayPal" }).check();
+  await page.getByRole("button", { name: "Pay with PayPal" }).click();
+}
+
+// fee is the summary's line of PayPal's fee, on Pay and on the page after paying, which says it as Pay did.
+function fee(page: Page) {
+  return page.locator(".bc-row-line", { hasText: "PayPal processing fee" });
+}
+
+// atPayPal waits for the stand-in's page, where PayPal's button leaves for, to say what it asks for (asks, as the
+// sentence starts), and answers the order's token, which PayPal names it by in the page's address.
+async function atPayPal(page: Page, asks: string): Promise<string> {
+  await expect(page).toHaveURL(/\/stand-in\/paypal\/[A-Z0-9]{17}$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Pay with PayPal" })).toBeVisible();
+  await expect(page.getByText(asks)).toBeVisible();
+  return page.url().split("/stand-in/paypal/")[1]!;
+}
+
+test("a customer pays two invoices with PayPal on Pay, with PayPal's fee on top, and the receipt names both", async ({
+  page,
+}) => {
+  const [first, second] = await owing(
+    { title: "Patient portal integration", cents: 95_000 },
+    { title: "Workstation replacements", cents: 120_000 },
+  );
+  await signIn(page);
+
+  // Pay offers PayPal beside a card or bank account, with its fee. Chosen, the summary adds the fee before PayPal
+  // opens, the line under the ways says PayPal's button opens PayPal, and its button stands in place of Pay.
+  await page.goto(at("/pay"));
+  await expect(page.getByRole("heading", { name: "Pay invoices" })).toBeVisible();
+  await expect(page.locator("label.bc-method", { hasText: "PayPal" })).toContainText("Pay from your PayPal account");
+  await expect(page.locator("label.bc-method", { hasText: "PayPal" })).toContainText("+3.5% fee");
+  await page.getByRole("radio", { name: "PayPal" }).check();
+  await expect(page.getByText("PayPal's button opens PayPal, where you sign in and confirm.")).toBeVisible();
+  await expect(fee(page)).toHaveText("PayPal processing fee, 3.5%$75.25");
+  await expect(page.getByText("PayPal charges $2,225.25.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Pay \$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pay with PayPal" }).click();
+
+  // PayPal's page says what it asks for, for both invoices; approved there, it sends the customer back, the payment
+  // is taken, and the page after paying says what was paid, from which PayPal account, and where the receipt went.
+  await atPayPal(page, "You are asked for $2,225.25, for Invoices ");
+  await expect(page.getByText(/^You are asked for/)).toContainText(first!);
+  await expect(page.getByText(/^You are asked for/)).toContainText(second!);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+  await expect(page.getByText("Thank you. Your invoices are paid.")).toBeVisible();
+  await expect(page.getByText(/^Paid with PayPal, payer@paypal\.example · /)).toBeVisible();
+  await expect(fee(page)).toHaveText("PayPal processing fee, 3.5%$75.25");
+  await expect(page.getByText(/^Receipt RCT-\d{4}-\d{4} is on its way to office@harborpine\.example\.$/)).toBeVisible();
+
+  // The receipt emailed says it was paid with PayPal, and the receipt it leads to names the PayPal account and fee.
+  const receipt = await email("Receipt for your payment");
+  expect(receipt.text).toContain("Method: PayPal");
+  expect(receipt.text).toContain("$2,225.25");
+  const token = /\/r\/([A-Za-z0-9_-]+)/.exec(receipt.text)?.[1];
+  expect(token, `a link to the receipt in the email:\n${receipt.text}`).toBeTruthy();
+  const api = await request.newContext({ baseURL: server!.address });
+  const pdf = await api.get(`/api/v1/receipt-links/${token}/pdf`);
+  expect(pdf.status()).toBe(200);
+  const said = pdfText(await pdf.body());
+  expect(said).toContain("PayPal processing fee, 3.5%");
+  expect(said).toContain("from the PayPal account payer@paypal.example.");
+  await api.dispose();
+
+  // Staff find PayPal's word of it on Payment events, from PayPal's stand-in, once it has come.
+  const admin = await staff();
+  await expect
+    .poll(
+      async () =>
+        ((await (await admin.get("/api/v1/admin/payment-events")).json()) as { items: { type: string }[] }).items.map(
+          (e) => e.type,
+        ),
+      { message: "PayPal's event of the capture", timeout: 15_000 },
+    )
+    .toEqual(["PAYMENT.CAPTURE.COMPLETED"]);
+  await admin.dispose();
+  await page.goto(at("/admin/payment-events"));
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Payment events" })).toBeVisible();
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("PayPal stand-in");
+  await expect(rows.first()).toContainText("PAYMENT.CAPTURE.COMPLETED");
+  await expect(rows.first()).toContainText("A PayPal payment went through");
+  await expect(rows.first()).toContainText("Harbor Pine Dental · PayPal · $2,225.25");
+  await expect(rows.first()).toContainText("Processed");
+});
+
+test("leaving PayPal's page, or PayPal declining the payment, charges nothing, and PayPal is offered again", async ({
+  page,
+}) => {
+  const [number] = await owing({ title: "Network refresh", cents: 95_000 });
+  await signIn(page);
+  await page.goto(at("/pay"));
+  await payPal(page);
+
+  // Left at PayPal's page, PayPal sends them back: nothing was charged, and PayPal is chosen to try again.
+  await atPayPal(page, `You are asked for $983.25, for Invoice ${number}.`);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "You left PayPal" })).toHaveText(
+    "You left PayPal before paying. Nothing was charged.",
+  );
+  await expect(page.getByRole("radio", { name: "PayPal" })).toBeChecked();
+
+  // Approved, then declined by PayPal as it is taken: said plainly, with the other ways to pay, and nothing is paid.
+  await page.getByRole("button", { name: "Pay with PayPal" }).click();
+  await atPayPal(page, `You are asked for $983.25, for Invoice ${number}.`);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "PayPal declined" })).toHaveText(
+    "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, " +
+      "or pay by card or bank account.",
+  );
+  await expect(page.getByRole("radio", { name: "PayPal" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Pay with PayPal" })).toBeEnabled();
+  await page.goto(at("/invoices"));
+  await expect(page.getByRole("row").filter({ hasText: number! })).toContainText("$950.00");
+  expect(titled("Receipt for your payment")).toHaveLength(0);
+});
+
+test("a payment PayPal holds back is paid once PayPal completes it, with its receipt", async ({ page }) => {
+  const [number] = await owing({ title: "Managed backups, January", cents: 60_000 });
+  await signIn(page);
+  await page.goto(at("/pay"));
+  await payPal(page);
+
+  // Approved, PayPal holds the payment back as it is taken: the customer is told PayPal is finishing it, and that
+  // nothing more is needed of them.
+  const token = await atPayPal(page, `You are asked for $621.00, for Invoice ${number}.`);
+  await page.getByRole("button", { name: "Leave pending" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "PayPal is still finishing" })).toHaveText(
+    "PayPal is still finishing this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+  );
+  expect(titled("Receipt for your payment")).toHaveLength(0);
+
+  // PayPal completes it later, which the development server has it do: the receipt comes, and the invoice is paid.
+  const api = await staff();
+  const completed = await api.post(`/api/v1/admin/dev/paypal/${token}/events`, { data: { kind: "complete" } });
+  expect(completed.status()).toBe(204);
+  await api.dispose();
+  await email("Receipt for your payment");
+  await page.goto(at("/invoices"));
+  await expect(page.getByText("All paid up: thank you.")).toBeVisible();
+});
+
+test("whoever has an invoice's emailed link pays it with PayPal without signing in, and it says it is paid", async ({
+  page,
+}) => {
+  const [number] = await owing({ title: "Firewall renewal", cents: 60_000 });
+  const sent = await email("New invoice: Firewall renewal");
+  const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/i/[A-Za-z0-9_-]+`).exec(sent.text)?.[0];
+  expect(link, "the invoice's link in the email").toBeTruthy();
+
+  // Under Pay, the ways it can be paid, PayPal's with its fee; paying, PayPal's button comes first, with what its fee
+  // comes to before PayPal opens.
+  await page.goto(link!);
+  await expect(page.getByText("Opened from your email link")).toBeVisible();
+  await expect(page.getByText("Card, PayPal (+3.5% fee) or US bank account (no fee).")).toBeVisible();
+  await page.getByRole("button", { name: "Pay $600.00" }).click();
+  await expect(page.getByText(`Paying ${number}`)).toBeVisible();
+  await expect(page.getByText("PayPal processing fee, 3.5%: $21.00, so $621.00 in all")).toBeVisible();
+  await page.getByRole("button", { name: "Pay with PayPal" }).click();
+
+  // Approved on PayPal's page, PayPal sends them back to the link, which says it is paid, with PayPal, naming no
+  // account, as anybody the link was forwarded to reads it, and where the receipt went.
+  await atPayPal(page, `You are asked for $621.00, for Invoice ${number}.`);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Paid. Thank you.")).toBeVisible();
+  await expect(page.getByText(/^\$600\.00 with PayPal on .+\. A receipt is on its way to /)).toContainText(EMAIL);
+  await expect(page.getByRole("link", { name: "Download receipt" })).toBeVisible();
+  await email("Receipt for your payment");
+});
