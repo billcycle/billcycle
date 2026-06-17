@@ -159,13 +159,18 @@ test("an Admin sees how the server stands, with the level the environment sets l
   await expect(page.getByRole("heading", { level: 2, name: "Server", exact: true })).toBeVisible();
   const card = (title: string) =>
     page.locator("section.card").filter({ has: page.getByRole("heading", { level: 2, name: title, exact: true }) });
-  const item = (title: string, name: string) => card(title).locator(".list-group-item").filter({ hasText: name });
+  // An item is found by its name alone: what a worker last did can name another worker (the mail worker's "Sent:
+  // Autopay is on for your subscription", from a test running beside this one), and any word of an item would find two.
+  const item = (title: string, name: string) =>
+    card(title)
+      .locator(".list-group-item")
+      .filter({ has: page.getByText(name, { exact: true }) });
   await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
   await expect(item("Health", "Mail")).toContainText("Running");
   await expect(card("Workers").locator(".list-group-item")).toHaveCount(8);
   await expect(item("Workers", "Subscriptions")).toContainText("Daily at 6:00 AM.");
   await expect(item("Workers", "Autopay")).toContainText("Daily at 7:00 AM.");
-  await expect(item("Workers", "Reminders")).toContainText("Daily at 7:00 AM.");
+  await expect(item("Workers", "Reminders and late fees")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Card expiry")).toContainText("Daily at 9:00 AM.");
   await expect(item("Workers", "Payment events")).toContainText("As events arrive.");
   await expect(item("Workers", "Scheduled sends")).toContainText("Every minute.");
