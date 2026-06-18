@@ -4924,17 +4924,18 @@ export const en = {
       title: "Record a payment",
       // Under the title: "From Osprey Charter Services", or before a customer is chosen.
       from: "From {customer}",
-      outside: "Money that came in outside a payment provider",
+      outside: "Money that came in outside Stripe and PayPal",
       cancel: "Cancel",
       payment: "The payment",
-      paymentAbout: "For a check, a transfer or cash. Payments made online record themselves.",
+      paymentAbout:
+        "For a check, a transfer or cash. Payments through Stripe (card and bank account) and through PayPal record themselves, when the provider confirms them.",
       customer: "Customer",
       chooseCustomer: "Choose a customer",
       amount: "Amount received",
       receivedOn: "Received on",
       how: "How",
       // Under How: online payments arrive from their provider and record themselves.
-      howHelp: "Card and bank account payments are not recorded here.",
+      howHelp: "Card, bank account and PayPal payments are not recorded here.",
       reference: "Reference",
       optional: "(optional)",
       referencePlaceholder: "Check number or note",
