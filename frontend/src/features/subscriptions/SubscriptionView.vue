@@ -139,7 +139,11 @@ const how = computed(() => {
   }
   return sub.value?.send_itself ? t("subscriptions.view.emailedToPay") : t("subscriptions.view.madeAsDraft");
 });
-// Whether it charges itself, as Details says it.
+// How its newest paid invoice was paid, unless account credit paid it: what the customer pays it with while nothing
+// charges it.
+const lastPaidWith = computed(() => sub.value?.invoices.find((i) => i.paid_with && !i.paid_with.credit)?.paid_with);
+// Whether it charges itself, as Details says it; with autopay off for a customer who pays its invoices with PayPal, that
+// they do, as the drawing says it, since PayPal is then how its invoices are paid.
 const chargesItself = computed(() => {
   const s = sub.value!;
   if (charged.value) {
@@ -148,7 +152,12 @@ const chargesItself = computed(() => {
   if (s.charges) {
     return t("subscriptions.view.chargesPaused");
   }
-  return s.autopay === "off" ? t("subscriptions.view.autopayOff") : t("subscriptions.view.chargesTurnedOff");
+  if (s.autopay !== "off") {
+    return t("subscriptions.view.chargesTurnedOff");
+  }
+  return lastPaidWith.value?.method === "paypal"
+    ? t("subscriptions.view.paysWithPayPal")
+    : t("subscriptions.view.autopayOff");
 });
 // Who each invoice is emailed to: the first address, and how many more.
 const to = computed(() => {
@@ -302,10 +311,7 @@ const endsHow = computed(() => {
 });
 // How the invoice it leaves owed is paid, as it was before: the way its newest paid invoice was paid, unless that was
 // account credit.
-const paidBefore = computed(() => {
-  const w = sub.value?.invoices.find((i) => i.paid_with && !i.paid_with.credit)?.paid_with;
-  return w ? paymentWords.how(w) : "";
-});
+const paidBefore = computed(() => (lastPaidWith.value ? paymentWords.how(lastPaidWith.value) : ""));
 const staysOwed = computed(() => {
   const s = sub.value;
   if (!s) {
@@ -577,8 +583,29 @@ function ran(inv: Issued): Said {
     tone: inv.standing === "paid" ? "ok" : "",
   };
 }
-// RUNS_TOLD is how many runs the history tells of, the newest, as the drawing's has them among what staff did: the
-// invoices card lists them all.
+// paid is the payment that paid a run's invoice, as the drawing's history tells of it, at the moment it paid it:
+// "INV-2026-0382 paid with PayPal". One autopay paid says so in its run's own entry, and account credit is no payment
+// to name.
+function paid(inv: Issued): Said | null {
+  const w = inv.paid_with;
+  if (inv.standing !== "paid" || inv.number === null || !w || w.autopay || w.credit || !w.paid_at) {
+    return null;
+  }
+  return {
+    keypath: "subscriptions.view.historyPaidWith",
+    who: "",
+    amount: "",
+    before: "",
+    number: inv.number,
+    day: "",
+    text: paymentWords.how(w),
+    at: w.paid_at,
+    when: startSentence(dayAndTime(w.paid_at)),
+    tone: "ok",
+  };
+}
+// RUNS_TOLD is how many runs the history tells of, the newest, with the payment that paid each, as the drawing's has
+// them among what staff did: the invoices card lists them all.
 const RUNS_TOLD = 2;
 // The email that told staff of a cancellation, as drawn: one entry, for the first of them.
 function staffEmailed(m: Told): Said {
@@ -599,6 +626,10 @@ const history = computed(() =>
   [
     ...(sub.value?.history ?? []).map(said).filter((s): s is Said => s !== null),
     ...(sub.value?.invoices ?? []).slice(0, RUNS_TOLD).map(ran),
+    ...(sub.value?.invoices ?? [])
+      .slice(0, RUNS_TOLD)
+      .map(paid)
+      .filter((s): s is Said => s !== null),
     ...staffTold.value.slice(0, 1).map(staffEmailed),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
 );

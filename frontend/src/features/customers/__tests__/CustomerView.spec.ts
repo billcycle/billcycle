@@ -715,14 +715,32 @@ describe("a customer's payments", () => {
     expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payments 2");
   });
 
-  it("marks a payment made online by its card, and says it was paid online", async () => {
+  it("marks a payment made online by its card, and says it was paid online, with its fee on top, as drawn", async () => {
     await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${LATEST}`]: paymentPage([listedOnline], { limit: 3 }),
+      [`GET ${LATEST}`]: paymentPage(
+        [
+          listedOnline,
+          { ...listedOnline, number: "PAY-2026-0413", method: "paypal", card: "", last4: "", fee: 3150 },
+          { ...listedOnline, number: "PAY-2026-0395", autopay: true },
+        ],
+        { limit: 3 },
+      ),
       [`GET ${PAYMENTS}`]: theirs,
     });
-    const row = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.get(".list-group-item");
-    expect(row.get(".bc-brand").text()).toBe("VISA");
-    expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · paid online");
+    const rows = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.findAll(".list-group-item");
+    expect(
+      rows.map((row) => [
+        row.get(".bc-brand").text(),
+        row.get(".fw-semibold").text(),
+        row.get(".fw-semibold .small").text(),
+        row.get(".d-block.small").text(),
+      ]),
+    ).toEqual([
+      ["VISA", "$950.00 + $28.50 card fee", "+ $28.50 card fee", "Dec 1, 2026 · PAY-2026-0398 · paid online"],
+      ["", "$950.00 + $31.50 PayPal fee", "+ $31.50 PayPal fee", "Dec 1, 2026 · PAY-2026-0413 · paid online"],
+      ["VISA", "$950.00 + $28.50 card fee", "+ $28.50 card fee", "Dec 1, 2026 · PAY-2026-0395 · autopay"],
+    ]);
+    expect(rows[1]!.find(".bc-brand .bi-paypal").exists()).toBe(true);
   });
 
   it("says who charged a payment to the customer's saved card", async () => {
@@ -731,7 +749,7 @@ describe("a customer's payments", () => {
       [`GET ${PAYMENTS}`]: theirs,
     });
     const row = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.get(".list-group-item");
-    expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · charged by Sam Ortiz");
+    expect(row.get(".d-block.small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · charged by Sam Ortiz");
   });
 
   it("leaves the latest out while there are none, and says when they could not be read", async () => {

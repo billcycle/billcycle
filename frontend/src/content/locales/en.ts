@@ -2270,13 +2270,18 @@ export const en = {
     newQuote: "New quote",
     noQuotes: "No quotes yet",
     noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
-    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online", or
+    // "· autopay"; beside the amount of one paid online, small, the processing fee on top: "+ $28.50 card fee", or
+    // PayPal's: "+ $21.00 PayPal fee".
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paymentLine: "{day} · {number} · {how}",
     recordedBy: "recorded by {who}",
     paidOnline: "paid online",
     chargedBy: "charged by {who}",
+    byAutopay: "autopay",
+    plusFee: "+ {fee} card fee",
+    plusPayPalFee: "+ {fee} PayPal fee",
     // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
@@ -3699,6 +3704,11 @@ export const en = {
       paidByAutopay: "Paid by autopay",
       paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
       paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
+      // Over one the customer paid with PayPal: "Paid online with PayPal on December 3, 2026: $600.00 and a $21.00
+      // PayPal fee."
+      paidOnlineWithPayPal: "Paid online with PayPal",
+      paidAlertPayPal: "{paid} on {date}: {amount}.",
+      paidAlertPayPalFee: "{paid} on {date}: {amount} and a {fee} PayPal fee.",
       // The customer's account credit, on its own card while the invoice is owed: how much, and the payments and credit
       // notes it came from ("From PAY-2026-0012."), a credit note alone with why it was given ("From CN-2026-0007:
       // Community website down Nov 12–14."), with Apply for a role that may record payments.
@@ -3747,8 +3757,10 @@ export const en = {
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
-      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee".
+      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee"; or PayPal's, for one paid with
+      // PayPal: "+ $21.00 PayPal fee".
       plusFee: "+ {fee} card fee",
+      plusPayPalFee: "+ {fee} PayPal fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -4335,6 +4347,8 @@ export const en = {
       chargesPaused: "Yes, once autopay has another method; it is paused",
       chargesTurnedOff: "No; turned off for this subscription",
       autopayOff: "No; autopay is off",
+      // With autopay off for a customer whose newest invoice from it was paid with PayPal.
+      paysWithPayPal: "No; they pay each invoice with PayPal",
       history: "History",
       // What happened to it, the latest first: "Sam Ortiz started it, $950.00 a month", the person in bold.
       historyStarted: "{who} started it, {amount}",
@@ -4350,6 +4364,9 @@ export const en = {
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
       historyRanAutopay: "Ran: {number}, paid by autopay",
+      // The payment that paid a run's invoice, by how it came: "INV-2026-0382 paid with PayPal", "INV-2026-0395 paid
+      // with Visa ••4242".
+      historyPaidWith: "{number} paid with {text}",
       // Autopay's tries at its invoices, by the try's number at its invoice, in the bank's words: "Try 2 declined. Your
       // card has insufficient funds.", with who tried it now when staff did; and autopay giving up after the last try.
       historyTry: "Try {number} declined. {text}",

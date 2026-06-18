@@ -383,6 +383,7 @@ describe("a subscription", () => {
               last4: "",
               credit: false,
               autopay: false,
+              paid_at: new Date(2026, 11, 3, 10, 21).toISOString(),
             },
           }),
           issued(368, "2026-11-01", { standing: "overdue" }),
@@ -399,13 +400,23 @@ describe("a subscription", () => {
               last4: "4242",
               credit: false,
               autopay: false,
+              paid_at: new Date(2026, 8, 2, 9, 5).toISOString(),
             },
           }),
           issued(246, "2026-08-01", {
             standing: "paid",
             amount_paid: 95_000,
             paid_on: "2026-08-05",
-            paid_with: { method: "check", reference: "", card: "", bank: "", last4: "", credit: true, autopay: false },
+            paid_with: {
+              method: "check",
+              reference: "",
+              card: "",
+              bank: "",
+              last4: "",
+              credit: true,
+              autopay: false,
+              paid_at: new Date(2026, 7, 5, 8, 0).toISOString(),
+            },
           }),
           issued(208, "2026-07-01", { number: null, standing: "draft", sent_at: null }),
           issued(170, "2026-06-01", { standing: "void" }),
@@ -452,9 +463,10 @@ describe("a subscription", () => {
     // It issued no more this year than it lists, so nothing leads on.
     expect(card7.find("[data-test=more]").exists()).toBe(false);
 
-    // Its history tells of its two newest runs, green once the invoice is paid, among what staff did, the latest
-    // first: the card lists the rest.
+    // Its history tells of its two newest runs, green once the invoice is paid, and the payment that paid each, among
+    // what staff did, the latest first: the card lists the rest.
     expect(history()).toEqual([
+      [["ok"], "INV-2026-0407 paid with Check 3134Dec 3, 10:21 AM"],
       [["ok"], "Ran: INV-2026-0407, $950.00Dec 1, 6:00 AM"],
       [[], "Ran: INV-2026-0368, $950.00Nov 1, 6:00 AM"],
       [[], "Sam Ortiz started it, $950.00 a monthMay 20, 9:30 AM"],
@@ -464,6 +476,37 @@ describe("a subscription", () => {
     await card7.findAll("tbody tr")[1]!.find("td:nth-child(3)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0368");
+  });
+
+  it("says a customer without autopay who paid with PayPal pays each invoice with it, and tells of the payment", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: subscription({
+        invoices: [
+          issued(382, "2026-11-15", {
+            standing: "paid",
+            amount_paid: 95_000,
+            paid_on: "2026-11-15",
+            paid_with: {
+              method: "paypal",
+              reference: "",
+              card: "",
+              bank: "",
+              last4: "",
+              credit: false,
+              autopay: false,
+              paid_at: new Date(2026, 10, 15, 10, 21).toISOString(),
+            },
+          }),
+        ],
+      }),
+    });
+    expect(details().at(-1)).toEqual(["Charges itself", "No; they pay each invoice with PayPal"]);
+    expect(card("The invoices it issued").findAll("tbody td")[3]!.text()).toBe("Nov 15PayPal");
+    // After who started it, today: the payment, and the run that made the invoice it paid.
+    expect(history().slice(1)).toEqual([
+      [["ok"], "INV-2026-0382 paid with PayPalNov 15, 10:21 AM"],
+      [["ok"], "Ran: INV-2026-0382, $950.00Nov 15, 6:00 AM"],
+    ]);
   });
 
   it("leads to the customer's invoices when it issued more this year than it lists", async () => {
@@ -1059,6 +1102,7 @@ describe("a subscription its customer cancelled", () => {
         last4: "4242",
         credit: false,
         autopay: false,
+        paid_at: new Date(2026, 11, 2, 10, 0).toISOString(),
       },
     });
     await open("/subscriptions/7", {
@@ -1250,6 +1294,7 @@ describe("a subscription autopay paused after its last try", () => {
       last4: "4242",
       credit: false,
       autopay: true,
+      paid_at: new Date(2026, 11, 1, 6, 1).toISOString(),
     };
     await open("/subscriptions/7", {
       [ONE]: pausedForGood({
@@ -1320,6 +1365,7 @@ describe("a subscription autopay is failing for", () => {
     last4: "4242",
     credit: false,
     autopay: true,
+    paid_at: new Date(2026, 10, 1, 6, 1).toISOString(),
   };
   // The December invoice, which the bank declined on its day and again on the 4th, tried next on the 9th and last on
   // the 15th; November's autopay paid.

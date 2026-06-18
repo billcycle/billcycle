@@ -868,6 +868,53 @@ describe("payments towards an invoice", () => {
     expect(paymentsCard().get("li a").text()).toBe("$1,038.69 · PAY-2026-0001");
   });
 
+  it("says a payment made with PayPal paid it, with PayPal's fee, as drawn", async () => {
+    const paypal = { method: "paypal", reference: "", card: "", last4: "" };
+    const online = paidBy({ ...paypal, recorded_by: "", provider: "paypal", fee: 3635 });
+    const paidOnline = {
+      ...recordedEntry([{ number: "INV-2026-0004", amount: 103869 }], paypal),
+      actor_kind: "customer",
+      actor_name: "Dana Whitlock",
+      action: "payments.paid_online",
+    };
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [online], history: [paidOnline, ...due.history] } },
+      recorder,
+    );
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.text()).toBe("Paid online with PayPal on December 8, 2026: $1,038.69 and a $36.35 PayPal fee.");
+    expect(alert.get("b").text()).toBe("Paid online with PayPal");
+    expect(summary().get("p").text()).toBe("Paid Dec 8 by PayPal");
+    // The Payments card adds PayPal's fee, marks it with PayPal's mark, and says it was paid online; History names
+    // PayPal.
+    const item = paymentsCard().get("li");
+    expect(item.get("span.small").text()).toBe("+ $36.35 PayPal fee");
+    expect(item.find(".bc-brand .bi-paypal").exists()).toBe(true);
+    expect(item.get("div.small").text()).toBe("Dec 8, 2026 · PayPal · paid online");
+    expect(history()[0]).toBe("Paid $1,038.69 by PayPal | Today, 12:00 PM");
+
+    // One that paid others with it had its fee for them all.
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [{ ...online, fee: 0 }] } },
+      recorder,
+    );
+    expect(wrapper!.get(".alert-success").text()).toBe("Paid online with PayPal on December 8, 2026: $1,038.69.");
+
+    // One staff charged says who, with PayPal's fee.
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [{ ...online, recorded_by: "Sam Ortiz" }] } },
+      recorder,
+    );
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Charged by Sam Ortiz on December 8, 2026: $1,038.69 and a $36.35 PayPal fee.",
+    );
+  });
+
   it("owes what payments have left of it, badged Part paid until it is late, and is voided no more", async () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: partPaid });
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
