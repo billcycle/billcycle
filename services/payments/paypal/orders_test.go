@@ -360,8 +360,6 @@ func TestUnsupported(t *testing.T) {
 		},
 		"Card":         func() error { _, err := p.Card(ctx, "x"); return err },
 		"RemoveMethod": func() error { return p.RemoveMethod(ctx, "x") },
-		"Refund":       func() error { _, err := p.Refund(ctx, provider.RefundRequest{}); return err },
-		"Charge":       func() error { _, err := p.Charge(ctx, "x"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			wantErr(t, call(), errors.ErrUnsupported)

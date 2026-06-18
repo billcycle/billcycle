@@ -108,13 +108,18 @@ type Provider interface {
 	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
 
 	// DashboardURL is the provider's own page for one of its objects, kind
-	// LinkPayment, LinkCustomer or LinkEvent, for staff; "" when it has none.
+	// LinkPayment, LinkCharge, LinkCustomer or LinkEvent, for staff; "" when
+	// it has none.
 	DashboardURL(kind, id string) string
 }
 
 // The kinds of object DashboardURL links to.
 const (
-	LinkPayment  = "payment"
+	LinkPayment = "payment"
+	// LinkCharge is what moved a payment's money, by the provider's ID for
+	// it, for a provider whose pages go by that rather than by the payment,
+	// as PayPal's go by the capture rather than the order.
+	LinkCharge   = "charge"
 	LinkCustomer = "customer"
 	// LinkEvent is one of the provider's payment events, by its ID there.
 	LinkEvent = "event"
@@ -347,8 +352,11 @@ type RefundRequest struct {
 	// payment, as PayPal refunds a capture; "" where the payment is enough.
 	PaymentID string
 	ChargeID  string
-	// Amount is what to give back, or 0 for all that is left.
-	Amount int64
+	// Amount is what to give back, or 0 for all that is left, and Currency
+	// the payment's, for a provider that names the currency of an amount it
+	// is asked for, as PayPal does.
+	Amount   int64
+	Currency string
 }
 
 // Refund is a refund made.
@@ -356,6 +364,11 @@ type Refund struct {
 	ID       string
 	Amount   int64
 	Currency string
+	// Pending is a refund the provider took and has yet to finish, as
+	// PayPal's is while the payment it gives back has yet to clear the
+	// payer's bank: made all the same, as the provider finishes it on its
+	// own.
+	Pending bool
 }
 
 // Charge is a charge at the provider, as a refund or a dispute names it.
@@ -386,7 +399,7 @@ const (
 	// provider's dashboard.
 	EventRefunded EventKind = "refunded"
 	// EventDisputed is a chargeback: the card holder's bank taking the money
-	// back.
+	// back, or a PayPal payer asking PayPal for it.
 	EventDisputed EventKind = "disputed"
 	// EventMethodRemoved is a saved card or bank account taken off its
 	// customer at the provider: by BillCycle, or by somebody in the
