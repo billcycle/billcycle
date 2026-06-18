@@ -185,6 +185,27 @@ func TestPayingWithPayPalInThePortal(t *testing.T) {
 	if e.Status != models.EventProcessed || e.PaymentID == nil || e.PayerEmail != "maya@kestrel.example" {
 		t.Fatalf("the event: %+v", e)
 	}
+
+	// Staff find it on Payments by the way it was paid, and by PayPal's
+	// order or its capture, there and in the search box, which shows what
+	// it was found by.
+	var p models.Payment
+	if err := a.db.Where("number = ?", payNumber("0001")).Take(&p).Error; err != nil || p.ProviderCharge == "" ||
+		p.ProviderPayment != token {
+		t.Fatalf("the payment: %+v, %v", p, err)
+	}
+	for _, q := range []string{"?method=paypal", "?q=" + p.ProviderCharge, "?q=" + token} {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments" + q, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[paymentsBody](t, rec).Items; len(got) != 1 || got[0].Number != p.Number ||
+			got[0].Method != models.MethodPayPal {
+			t.Errorf("Payments%s lists %+v", q, got)
+		}
+	}
+	if hits := a.searched(sam, p.ProviderCharge).Payments.Items; len(hits) != 1 || hits[0].Number != p.Number ||
+		hits[0].ProviderCharge != p.ProviderCharge || hits[0].ProviderPayment != token {
+		t.Errorf("searched: %+v", hits)
+	}
 }
 
 // PayPal's page sends a payer who gives up back to the Pay page, told so;

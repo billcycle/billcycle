@@ -105,10 +105,20 @@ describe("Payments", () => {
     const opens = wrapper!.get("a.bc-kpi-link");
     expect(opens.attributes("href")).toBe("/payments?show=pending");
     expect(opens.element.parentElement!.className).toBe("col-sm-6 col-lg-3 offset-lg-6");
-    // The filters: a search, the ways a payment comes, and the periods, this year chosen.
+    // The filters: a search, the ways a payment comes, online and then by hand, as drawn, and the periods, this year
+    // chosen.
     expect(find().attributes("placeholder")).toBe("Find a customer or reference");
     expect(find().attributes("aria-label")).toBe("Find a customer or reference");
-    expect(options(0)).toEqual(["Any method", "Check", "Bank transfer", "Cash", "Other"]);
+    expect(options(0)).toEqual([
+      "Any method",
+      "Card",
+      "Bank account",
+      "PayPal",
+      "Check",
+      "Bank transfer",
+      "Cash",
+      "Other",
+    ]);
     expect(chosen(0)).toBe("");
     expect(options(1)).toEqual(["This year", "Last 30 days", "Last quarter", "Any time"]);
     expect(chosen(1)).toBe("this-year");
@@ -183,10 +193,16 @@ describe("Payments", () => {
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
     expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+    // A way online narrows it as one by hand does.
+    await selects()[0]!.setValue("paypal");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ method: "paypal" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?method=paypal&limit=50&offset=0");
+    expect(chosen(0)).toBe("paypal");
   });
 
   it("treats a way it does not offer as any way", async () => {
-    await open("/payments?method=card");
+    await open("/payments?method=venmo");
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(chosen(0)).toBe("");
   });

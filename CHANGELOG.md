@@ -233,6 +233,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Payments connects PayPal: its app's keys, its payment events, whether customers may save a PayPal account, and PayPal's own processing fee.
 * [FEATURE] Customers can pay with PayPal, in the portal and from an invoice's link, with PayPal's processing fee shown before PayPal opens.
 * [ENHANCEMENT] Invoices, statements, reminders and their emails name PayPal and its fee among the ways to pay.
+* [ENHANCEMENT] Payments can be filtered by card, bank account and PayPal, and found by Stripe's or PayPal's reference.
 
 ## 0.1.0 / 2026-12-07
 

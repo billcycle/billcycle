@@ -437,7 +437,7 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			http.StatusNotFound, "not_found", ""},
 		{"a period the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?when=last-week"},
 			http.StatusUnprocessableEntity, "validation_failed", "when"},
-		{"a way the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?method=card"},
+		{"a way the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?method=venmo"},
 			http.StatusUnprocessableEntity, "validation_failed", "method"},
 		{"a tab the list does not have", request{method: http.MethodGet, path: "/api/v1/admin/payments?show=failed"},
 			http.StatusUnprocessableEntity, "validation_failed", "show"},

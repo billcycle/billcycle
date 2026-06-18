@@ -61,6 +61,8 @@ export interface QuoteHit {
 // came to in its currency's minor units, how it came (the method, and a check's number or a bank's reference, or what
 // it was paid online with: a card by its brand, or a bank account by its bank, and the last four digits of either), the
 // day it came in, or started, for a bank payment, and the numbers of the invoices it paid, in the order it paid them.
+// provider_payment and provider_charge are the provider's IDs for one paid online (Stripe's payment and charge,
+// PayPal's order and capture), "" for one recorded by hand.
 export interface PaymentHit {
   number: string;
   status: PaymentStatus;
@@ -74,6 +76,8 @@ export interface PaymentHit {
   last4: string;
   received_on: string;
   invoices: string[];
+  provider_payment: string;
+  provider_charge: string;
 }
 
 // SubscriptionHit is a subscription as the box shows one (subscriptionHit): what it bills for, where it stands, and,

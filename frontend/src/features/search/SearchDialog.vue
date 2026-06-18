@@ -568,14 +568,18 @@ function subscriptionSub(s: SubscriptionHit): string {
 const listed = (numbers: string[]) => new Intl.ListFormat(locale.value, { type: "conjunction" }).formatToParts(numbers);
 
 // How a payment came, as its list says it, and its reference beside that when the words do not name it already (a bank
-// transfer's), since what was typed may be found in it. A bank payment still clearing says only that, and since when,
-// as the drawing's does.
+// transfer's), since what was typed may be found in it; and for a payment online found by the provider's ID for it
+// (Stripe's or PayPal's), the ID, for its marks to say why it was found. A bank payment still clearing says only that,
+// and since when, as the drawing's does.
 function paymentHow(p: PaymentHit): string[] {
   if (p.status === "pending") {
     return [];
   }
   const how = payWords.how(p);
-  return p.reference && !how.includes(p.reference) ? [how, p.reference] : [how];
+  const said = p.reference && !how.includes(p.reference) ? [how, p.reference] : [how];
+  const typed = q.value.trim().toLowerCase();
+  const id = [p.provider_charge, p.provider_payment].find((ref) => typed && ref.toLowerCase().includes(typed));
+  return id ? [...said, id] : said;
 }
 
 // How a try of autopay's was made, when, and what the bank said: "Visa ••5100 · Dec 5 · Declined. Your card has

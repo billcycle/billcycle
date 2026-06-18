@@ -80,6 +80,10 @@ type paymentHitBody struct {
 	Last4      string    `json:"last4"`
 	ReceivedOn string    `json:"received_on"`
 	Invoices   []string  `json:"invoices"`
+	// ProviderPayment and ProviderCharge are the provider's IDs for a
+	// payment online.
+	ProviderPayment string `json:"provider_payment"`
+	ProviderCharge  string `json:"provider_charge"`
 }
 
 // subscriptionHitBody is a subscription as the search box shows one.

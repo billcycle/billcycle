@@ -17,8 +17,13 @@ export interface CustomerRef {
 export const methods = ["check", "transfer", "cash", "other"] as const;
 export type Method = (typeof methods)[number];
 
-// The ways a payment made online comes (models.MethodCard, models.MethodBankAccount).
-export type OnlineMethod = "card" | "bank_account";
+// The ways a payment made online comes (models.MethodCard, models.MethodBankAccount, models.MethodPayPal).
+export type OnlineMethod = "card" | "bank_account" | "paypal";
+
+// The ways the list can be narrowed to, in the order its Method filter offers them, as drawn: those online, then those
+// recorded by hand.
+export const listedMethods = ["card", "bank_account", "paypal", ...methods] as const;
+export type ListedMethod = (typeof listedMethods)[number];
 
 // PaymentStatus is where a payment stands (models.Payment*): one recorded by hand has succeeded; the rest come with
 // payments through a provider and refunds, and disputed with the card holder's bank asking for the money back.
@@ -135,13 +140,13 @@ export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"]
 export type When = (typeof periods)[number];
 
 // Filter is which payments to list: the bank payments still clearing (show "pending"), however long ago each started,
-// or every payment; words found in the number, the reference or the customer's name (or an amount, typed as one), one
-// way they came, the period, and the slug of the customer whose they are, as their page lists them. limit and offset
-// are the page.
+// or every payment; words found in the number, the reference, Stripe's or PayPal's IDs for a payment online or the
+// customer's name (or an amount, typed as one), one way they came, the period, and the slug of the customer whose they
+// are, as their page lists them. limit and offset are the page.
 export interface Filter {
   show?: "pending";
   q?: string;
-  method?: Method;
+  method?: ListedMethod;
   when?: When;
   customer?: string;
   limit?: number;

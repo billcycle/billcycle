@@ -120,6 +120,72 @@ func TestListingPayments(t *testing.T) {
 	}
 }
 
+// Payments online are listed by the way they were paid, as those recorded
+// are, and found by the provider's IDs for them, which staff copy from
+// Stripe's dashboard or PayPal's: Stripe's payment and charge, PayPal's order
+// and capture. The search box finds them by the same.
+func TestFindingPaymentsOnline(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Blue Heron Inn", "USD")
+	online := func(number string, amount int64, set map[string]any) {
+		t.Helper()
+		inv := w.invoice(t, c, number, amount, "2026-12-31")
+		f := w.record(t, check(c, inv, amount))
+		// Recorded by hand, then made what paying online would have made
+		// of it, which is all a list reads.
+		if err := w.db.Model(&models.Payment{}).Where("id = ?", f.Payment.ID).Updates(set).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	online("INV-2026-0410", 26000, map[string]any{
+		"method": models.MethodPayPal, "reference": "", "provider": "paypal", "provider_payment": "5O190127TN364715T",
+		"provider_charge": "7KX40912TB3385519", "payer_email": "stay@blueheroninn.example",
+	})
+	online("INV-2026-0411", 95000, map[string]any{
+		"method": models.MethodCard, "reference": "", "provider": "stripe", "provider_payment": "pi_3QabcStripe0042",
+		"provider_charge": "ch_3QabcStripe0042", "card_brand": "visa", "last4": "4242",
+	})
+	online("INV-2026-0412", 65000, map[string]any{
+		"method": models.MethodBankAccount, "reference": "", "provider": "stripe", "provider_payment": "pi_3QbankStripe0043",
+		"bank_name": "Ledyard Bank", "last4": "3307",
+	})
+	w.record(t, check(c, w.invoice(t, c, "INV-2026-0413", 5000, "2026-12-31"), 5000))
+	for _, tt := range []struct {
+		name string
+		o    payments.ListOptions
+		want []string
+	}{
+		{"with PayPal", payments.ListOptions{Method: models.MethodPayPal}, []string{"PAY-2026-0001"}},
+		{"by card", payments.ListOptions{Method: models.MethodCard}, []string{"PAY-2026-0002"}},
+		{"from a bank account", payments.ListOptions{Method: models.MethodBankAccount}, []string{"PAY-2026-0003"}},
+		{"by check", payments.ListOptions{Method: models.MethodCheck}, []string{"PAY-2026-0004"}},
+		{"PayPal's capture", payments.ListOptions{Query: "7KX40912TB3385519"}, []string{"PAY-2026-0001"}},
+		{"PayPal's order, whatever its case", payments.ListOptions{Query: "5o190127tn364715t"}, []string{"PAY-2026-0001"}},
+		{"Stripe's payment", payments.ListOptions{Query: "pi_3QabcStripe0042"}, []string{"PAY-2026-0002"}},
+		{"Stripe's charge", payments.ListOptions{Query: "ch_3QabcStripe0042"}, []string{"PAY-2026-0002"}},
+		{"part of Stripe's IDs", payments.ListOptions{Query: "Stripe004"}, []string{"PAY-2026-0003", "PAY-2026-0002"}},
+		{"Stripe's payment, with PayPal", payments.ListOptions{Query: "pi_3QabcStripe0042", Method: models.MethodPayPal},
+			[]string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.o.Limit = 50
+			list, total, err := w.svc.List(t.Context(), tt.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := numbers(list); !slices.Equal(got, tt.want) || total != int64(len(tt.want)) {
+				t.Errorf("listed %v of %d, want %v", got, total, tt.want)
+			}
+		})
+	}
+	for text, want := range map[string]string{"7KX40912TB3385519": "PAY-2026-0001", "ch_3QabcStripe0042": "PAY-2026-0002"} {
+		got, err := w.svc.Search(t.Context(), text, 3)
+		if err != nil || !slices.Equal(hitNumbers(got.Payments), []string{want}) || got.Total != 1 {
+			t.Errorf("the search box finds %v of %d for %s, %v; want %s", hitNumbers(got.Payments), got.Total, text, err, want)
+		}
+	}
+}
+
 // A tab, a method or a period there is not is refused, naming the filter.
 func TestListRefuses(t *testing.T) {
 	w := newWorld(t)
@@ -129,7 +195,8 @@ func TestListRefuses(t *testing.T) {
 		says  string
 	}{
 		{payments.ListOptions{Show: "failed"}, "show", `There is no tab "failed": it is pending, or none for every payment.`},
-		{payments.ListOptions{Method: "card"}, "method", `There is no method "card": it is check, transfer, cash, other.`},
+		{payments.ListOptions{Method: "venmo"}, "method",
+			`There is no method "venmo": it is card, bank_account, paypal, check, transfer, cash, other.`},
 		{payments.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, any-time.`},
 	} {
