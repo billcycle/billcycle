@@ -1463,13 +1463,15 @@ export const en = {
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
     // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", "December 1, 2026, by
-    // autopay", or "December 12, 2026, from account credit"; a way not named here leaves the day alone. Beside it, how it
-    // was paid and the receipt, which the button saves; account credit has no receipt of its own.
+    // autopay", "December 3, 2026, with PayPal", or "December 12, 2026, from account credit"; a way not named here
+    // leaves the day alone. Beside it, how it was paid and the receipt, which the button saves; account credit has no
+    // receipt of its own.
     paidBy: {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
       card: "{day}, by card",
+      paypal: "{day}, with PayPal",
       credit: "{day}, from account credit",
       autopay: "{day}, by autopay",
     },
@@ -1492,15 +1494,26 @@ export const en = {
     chargedTo: "Charged to",
     cardFee: "Card fee, {terms}",
     chargedInAll: "Charged in all",
+    // Paid with PayPal, the same of PayPal's fee: "PayPal fee, 3.5% … $21.00", "Paid in all … $621.00".
+    payPalFee: "PayPal fee, {terms}",
+    paidInAll: "Paid in all",
     // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901", or, for what account
     // credit paid, the day it was applied: "Paid Dec 12, from account credit".
     paidOn: "Paid {day}, {how}",
     paidFromCredit: "Paid {day}, from account credit",
     // Pay, saying what is owed of it: "Pay $2,337.30".
     pay: "Pay {amount}",
-    // Owed and not paid yet, what it comes to by each way, while a card costs more: "By card, with the 3% fee".
-    byCard: "By card, with the {fee} fee",
-    byBank: "By bank account, no fee",
+    // Owed and not paid yet, what it comes to by each way, while one costs more than another: "By card, with the 3%
+    // fee", "By PayPal, with the 3.5% fee", "By bank account, no fee".
+    byFee: {
+      card: "By card, with the {fee} fee",
+      paypal: "By PayPal, with the {fee} fee",
+    },
+    byNoFee: {
+      card: "By card, no fee",
+      paypal: "By PayPal, no fee",
+      bank_account: "By bank account, no fee",
+    },
     // Part paid, under the box, while parts may be paid online.
     partLeast: "Pay the rest at once, or in parts of at least {amount}.",
     // Under the box of one made by hand, owed while the customer's autopay is on.
