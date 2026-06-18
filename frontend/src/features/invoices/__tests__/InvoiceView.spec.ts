@@ -149,6 +149,8 @@ const payment: Payment = {
   failure: "",
   autopay: false,
   provider_payment: "",
+  provider_charge: "",
+  payer_email: "",
   fee_percent: 0,
   fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",

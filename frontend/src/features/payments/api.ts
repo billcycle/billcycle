@@ -230,14 +230,18 @@ export interface Refund {
 // paid, what went back of it, the first first, and how much more can (refundable, the card fee counted in, and
 // refundable_fee how much of that is the fee; nothing for a payment none of whose money can go back), its trail, the
 // latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
-// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; what
-// the provider said of it, the latest first, which its trail joins in; and its own page at the provider, where a dispute
-// is answered, while the server takes payments through that provider ("" otherwise). A bank payment that cleared has
+// it, and its ID for what moved the money (provider_charge: PayPal's capture, which the page shows in its place, or
+// Stripe's charge; "" before anything moved), the PayPal account it was paid from ("" for any other way), and the terms
+// of the fee it was charged, as they were then: a percent, and a fixed part in minor units; what the provider said of
+// it, the latest first, which its trail joins in; and its own page at the provider, where a dispute is answered, while
+// the server takes payments through that provider ("" otherwise). A bank payment that cleared has
 // the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
 // customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
 // the emails that told the customer a bank payment started and that the bank returned it, the first first.
 export interface Payment extends Listed {
   provider_payment: string;
+  provider_charge: string;
+  payer_email: string;
   fee_percent: number;
   fee_fixed: number;
   created_at: string;

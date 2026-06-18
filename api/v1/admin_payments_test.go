@@ -70,13 +70,16 @@ type paymentsBody struct {
 // paymentBody is a payment as its page is sent it.
 type paymentBody struct {
 	listedPaymentBody
-	Credit    int64  `json:"credit"`
-	GiveBack  int64  `json:"give_back"`
-	LeftOver  string `json:"left_over"`
-	ClearedOn string `json:"cleared_on"`
-	Contact   string `json:"contact"`
-	CreatedAt string `json:"created_at"`
-	Paid      []struct {
+	ProviderPayment string `json:"provider_payment"`
+	ProviderCharge  string `json:"provider_charge"`
+	PayerEmail      string `json:"payer_email"`
+	Credit          int64  `json:"credit"`
+	GiveBack        int64  `json:"give_back"`
+	LeftOver        string `json:"left_over"`
+	ClearedOn       string `json:"cleared_on"`
+	Contact         string `json:"contact"`
+	CreatedAt       string `json:"created_at"`
+	Paid            []struct {
 		Number     string `json:"number"`
 		Title      string `json:"title"`
 		Amount     int64  `json:"amount"`

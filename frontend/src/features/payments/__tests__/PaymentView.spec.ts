@@ -22,6 +22,7 @@ import {
   clearingBank,
   paidOnline,
   paidOnlineEntry,
+  paidWithPayPal,
   payment,
   recordedEntry,
 } from "./payments";
@@ -575,6 +576,42 @@ describe("a payment paid online", () => {
     expect(trail()).toEqual(["Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["accent"]);
     expect(wrapper!.find(".bc-tl li b").exists()).toBe(false);
+  });
+
+  it("is the money paid with PayPal, PayPal's fee on top, the account it came from and PayPal's capture, as drawn", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    await opened(paidWithPayPal());
+    expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 1, 2026 · Paid online with PayPal");
+    expect(money().get(".bc-label").text()).toBe("Paid with PayPal");
+    expect(money().get(".bc-figure").text()).toBe("$983.25");
+    expect(lines()).toEqual(["Toward invoices$950.00", "PayPal processing fee, 3.5%$33.25", "Kept$983.25"]);
+    // The details: PayPal, and the account it came from, under it; and PayPal's capture in place of its order, with
+    // Copy.
+    expect(details()).toEqual([
+      ["Customer", "Harbor & Pine Dental"],
+      ["Method", "PayPalPaid from dana@harborpine.example"],
+      ["When", "Dec 1, 2026, 6:01 AM"],
+      ["How", "Paid online with PayPal"],
+      ["PayPal capture", "7KX40912TB3385519"],
+      ["Receipt", "RCT-2026-0398"],
+    ]);
+    expect(card("Details").find(".bi-paypal").exists()).toBe(true);
+    await card("Details").get('.bc-code button[aria-label="Copy"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("7KX40912TB3385519");
+    // Its trail: PayPal's word that the capture went through, in green, over who paid with PayPal.
+    expect(trail()).toEqual([
+      "PayPal confirmed it: PAYMENT.CAPTURE.COMPLETED | Dec 1, 6:02 AM",
+      "Dana Whitlock paid INV-2026-0407 with PayPal in the portal | Dec 1, 6:01 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["ok"], ["accent"]]);
+
+    // Before anything has moved, there is no capture to name, and its order is named by its provider.
+    wrapper!.unmount();
+    await opened(paidWithPayPal({ provider: "dev_paypal", provider_charge: "" }));
+    expect(details()[4]).toEqual(["PayPal stand-in", "5O190127TN364715T"]);
   });
 
   it("says in its trail what Stripe said of it, each event leading to it on Payment events for a role that may read them", async () => {

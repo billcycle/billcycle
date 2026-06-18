@@ -206,6 +206,14 @@ func TestPayingWithPayPalInThePortal(t *testing.T) {
 		hits[0].ProviderCharge != p.ProviderCharge || hits[0].ProviderPayment != token {
 		t.Errorf("searched: %+v", hits)
 	}
+	// Its page names the PayPal account it came from, and PayPal's capture
+	// beside its order.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + p.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[paymentBody](t, rec); got.PayerEmail != "maya@kestrel.example" ||
+		got.ProviderCharge != p.ProviderCharge || got.ProviderPayment != token || got.Method != models.MethodPayPal {
+		t.Errorf("its page: %s", rec.Body)
+	}
 }
 
 // PayPal's page sends a payer who gives up back to the Pay page, told so;

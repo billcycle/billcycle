@@ -62,6 +62,11 @@ import { startSentence } from "@/utils/words";
 // Payment events for a role that may read them: in green the event that says the payment went through, and in red one
 // BillCycle could not apply, which waits for staff.
 //
+// One paid with PayPal is the drawing's PayPal: the head and the details say it was paid online with PayPal; the money
+// says it was paid with PayPal, and PayPal's processing fee on top; the method names the PayPal account it came from;
+// and the details give PayPal's capture, by which PayPal's own pages and receipts name it, with Copy, in place of the
+// order it began as. PayPal's word that the capture went through is the event the trail says confirmed it.
+//
 // One autopay charged is the drawing's Card, by autopay: the head says Autopay; the details say it was charged on its
 // own, or tried now by whom; and the trail says autopay charged the card for its invoices, or, tried now, who charged
 // it.
@@ -126,6 +131,7 @@ const amount = (minor: number): string => words.amount(minor, p.value?.currency 
 const online = computed(() => !!p.value?.provider);
 // A bank payment, still clearing or returned by the bank; every failed payment is one the bank returned.
 const bank = computed(() => p.value?.method === "bank_account");
+const paypal = computed(() => p.value?.method === "paypal");
 const clearing = computed(() => p.value?.status === "pending");
 const returned = computed(() => p.value?.status === "failed");
 // What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit, or
@@ -143,9 +149,13 @@ const how = computed(() => {
   if (p.value.autopay) {
     return t("payments.byAutopay");
   }
-  // One staff charged to the customer's saved card or bank account names who charged it.
+  // One staff charged to the customer's saved card or bank account names who charged it, and one paid with PayPal says
+  // so, as the drawing's head does.
   if (online.value) {
-    return p.value.recorded_by ? t("payments.chargedBy", { who: p.value.recorded_by }) : t("payments.view.paidOnline");
+    if (p.value.recorded_by) {
+      return t("payments.chargedBy", { who: p.value.recorded_by });
+    }
+    return paypal.value ? t("payments.view.paidOnlineWithPayPal") : t("payments.view.paidOnline");
   }
   return t("payments.recordedBy", { who: p.value.recorded_by });
 });
@@ -166,13 +176,17 @@ const label = computed(() => {
     const key = clearing.value ? "comingFrom" : returned.value ? "triedOn" : "paidFrom";
     return t(`payments.view.${key}`, { bank: words.how(p.value) });
   }
+  if (paypal.value) {
+    return t("payments.view.paidWithPayPal");
+  }
   return online.value
     ? t("payments.view.chargedTo", { card: words.how(p.value) })
     : words.method(p.value.method, p.value.reference);
 });
+// The fee on top, named for the way it was paid and by its terms as they were then: a card's, or PayPal's.
 const feeLine = computed(() =>
   p.value
-    ? t("payments.view.cardFee", {
+    ? t(paypal.value ? "payments.view.payPalFee" : "payments.view.cardFee", {
         terms: feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value),
       })
     : "",
@@ -184,18 +198,25 @@ const when = computed(() => {
   return online.value ? dayYearAndTime(p.value.created_at) : dayAndYear(p.value.received_on);
 });
 
-// The provider's own ID for a payment paid online, by the provider's name, copied whole. The clipboard is there only on
-// a page served over HTTPS or from the computer it is opened on, so without it there is no Copy, and the ID is there to
-// select.
+// The provider's own ID for a payment paid online, by the provider's name, copied whole: for one paid with PayPal,
+// PayPal's capture, "PayPal capture", by which PayPal's own pages and receipts name it, while there is one. The
+// clipboard is there only on a page served over HTTPS or from the computer it is opened on, so without it there is no
+// Copy, and the ID is there to select.
 const providerName = computed(() => {
   const name = p.value?.provider ?? "";
   return te(`payments.view.providers.${name}`) ? t(`payments.view.providers.${name}`) : name;
+});
+const providerID = computed(() => {
+  if (paypal.value && p.value?.provider_charge) {
+    return { label: t("payments.view.captureOf", { provider: providerName.value }), id: p.value.provider_charge };
+  }
+  return { label: providerName.value, id: p.value?.provider_payment ?? "" };
 });
 const canCopy = !!globalThis.navigator?.clipboard;
 const copied = ref(false);
 async function copy(): Promise<void> {
   try {
-    await navigator.clipboard.writeText(p.value?.provider_payment ?? "");
+    await navigator.clipboard.writeText(providerID.value.id);
   } catch {
     return;
   }
@@ -345,9 +366,9 @@ const items = computed<TrailItem[]>(() => {
   }
   return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 });
-// The events that say a payment went through, which the trail says confirmed it. PayPal's capture joins them with
-// PayPal.
-const CONFIRMING = ["payment_intent.succeeded"];
+// The events that say a payment went through, which the trail says confirmed it: Stripe's payment, and PayPal's
+// capture.
+const CONFIRMING = ["payment_intent.succeeded", "PAYMENT.CAPTURE.COMPLETED"];
 function eventLine(e: ProviderEvent): { keypath: string; tone: string } {
   if (e.status === "failed" && !e.handled) {
     return { keypath: "payments.view.eventFailed", tone: "danger" };
@@ -736,7 +757,13 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 >
               </dd>
               <dt>{{ t("payments.view.method") }}</dt>
-              <dd><MethodLine :way="p" /></dd>
+              <dd>
+                <MethodLine :way="p" /><span
+                  v-if="p.payer_email"
+                  class="d-block small text-body-secondary text-break"
+                  >{{ t("payments.view.paidFromAccount", { email: p.payer_email }) }}</span
+                >
+              </dd>
               <template v-if="reference">
                 <dt>{{ t("payments.view.reference") }}</dt>
                 <dd class="text-break">{{ reference }}</dd>
@@ -749,11 +776,11 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               </template>
               <dt>{{ t("payments.view.how") }}</dt>
               <dd>{{ howInFull }}</dd>
-              <template v-if="p.provider_payment">
-                <dt>{{ providerName }}</dt>
+              <template v-if="providerID.id">
+                <dt>{{ providerID.label }}</dt>
                 <dd>
                   <div class="bc-code">
-                    <span class="text-break user-select-all">{{ p.provider_payment }}</span>
+                    <span class="text-break user-select-all">{{ providerID.id }}</span>
                     <button
                       v-if="canCopy"
                       type="button"

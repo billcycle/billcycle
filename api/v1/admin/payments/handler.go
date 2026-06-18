@@ -292,8 +292,12 @@ type sumResponse struct {
 // failed, and one all of which went back already.
 //
 // One paid online has the provider's own ID for it, which the page shows
-// with Copy, for finding it at the provider, and the terms of the card fee
-// it was charged, as they were when it was paid, which name the fee ("Card
+// with Copy, for finding it at the provider, and its ID for what moved the
+// money, ProviderCharge: PayPal's capture, which the page shows in its place,
+// as PayPal's own pages and receipts name the payment by it, or Stripe's
+// charge; "" before anything has moved. PayerEmail is the PayPal account it
+// was paid from, "" for any other way. It has the terms of the fee it was
+// charged, as they were when it was paid, which name the fee ("Card
 // processing fee, 3%"): FeePercent a percent, FeeFixed in minor units. Its
 // events are what the provider said of it, the latest first, which its trail
 // joins in. DashboardURL is its own page at the provider, where a dispute is
@@ -309,6 +313,8 @@ type sumResponse struct {
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string         `json:"provider_payment"`
+	ProviderCharge  string         `json:"provider_charge"`
+	PayerEmail      string         `json:"payer_email"`
 	FeePercent      float64        `json:"fee_percent"`
 	FeeFixed        int64          `json:"fee_fixed"`
 	CreatedAt       time.Time      `json:"created_at"`
@@ -414,6 +420,7 @@ type trailResponse struct {
 func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
 		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
+		ProviderCharge: f.Payment.ProviderCharge, PayerEmail: f.Payment.PayerEmail,
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),

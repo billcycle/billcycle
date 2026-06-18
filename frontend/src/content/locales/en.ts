@@ -4673,15 +4673,19 @@ export const en = {
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
     view: {
-      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online".
+      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online", or "· Paid
+      // online with PayPal".
       sub: "{customer} · {date} · {how}",
       paidOnline: "Paid online",
+      paidOnlineWithPayPal: "Paid online with PayPal",
       more: "More",
       receipt: "Receipt",
       money: "The money",
-      // Over the figure of a payment paid online: "Charged to Visa ••4242"; of a bank payment, the bank it is coming
-      // from while it clears, the one it was tried on once the bank returned it, or the one it was paid from.
+      // Over the figure of a payment paid online: "Charged to Visa ••4242", or "Paid with PayPal"; of a bank payment,
+      // the bank it is coming from while it clears, the one it was tried on once the bank returned it, or the one it
+      // was paid from.
       chargedTo: "Charged to {card}",
+      paidWithPayPal: "Paid with PayPal",
       comingFrom: "Coming from {bank}",
       triedOn: "Tried on {bank}",
       paidFrom: "Paid from {bank}",
@@ -4691,8 +4695,10 @@ export const en = {
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
-      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%".
+      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%"; or PayPal's:
+      // "PayPal processing fee, 3.5%".
       cardFee: "Card processing fee, {terms}",
+      payPalFee: "PayPal processing fee, {terms}",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -4790,6 +4796,8 @@ export const en = {
       details: "Details",
       customer: "Customer",
       method: "Method",
+      // Under the method of one paid with PayPal, the account it came from: "Paid from stay@blueheroninn.example".
+      paidFromAccount: "Paid from {email}",
       when: "When",
       how: "How",
       reference: "Reference",
@@ -4806,6 +4814,8 @@ export const en = {
         paypal: "PayPal",
         dev_paypal: "PayPal stand-in",
       },
+      // PayPal's capture of one paid with PayPal, shown in place of its order: "PayPal capture".
+      captureOf: "{provider} capture",
       copy: "Copy",
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402", with

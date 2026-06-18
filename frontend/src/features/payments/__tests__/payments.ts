@@ -192,6 +192,8 @@ export function payment(more: Partial<Payment> = {}): Payment {
   return {
     ...listedCheck,
     provider_payment: "",
+    provider_charge: "",
+    payer_email: "",
     fee_percent: 0,
     fee_fixed: 0,
     created_at: at(9, 12),
@@ -260,6 +262,8 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
   return {
     ...listedOnline,
     provider_payment: "pi_3Qd1h7o4cp7304",
+    provider_charge: "",
+    payer_email: "",
     fee_percent: 3,
     fee_fixed: 0,
     created_at: at(6, 1, 1),
@@ -288,6 +292,37 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     bank_emails: [],
     ...more,
   };
+}
+
+// paidWithPayPal is the same payment paid with PayPal instead, as the drawing's PayPal has it: from Dana Whitlock's
+// PayPal account, with PayPal's 3.5% fee on top, named by PayPal's order and its capture, which PayPal confirmed.
+export function paidWithPayPal(more: Partial<Payment> = {}): Payment {
+  const entry = paidOnlineEntry();
+  return paidOnline({
+    method: "paypal",
+    provider: "paypal",
+    card: "",
+    last4: "",
+    fee: 3325,
+    fee_percent: 3.5,
+    provider_payment: "5O190127TN364715T",
+    provider_charge: "7KX40912TB3385519",
+    payer_email: "dana@harborpine.example",
+    refundable: 95000 + 3325,
+    refundable_fee: 3325,
+    trail: [{ ...entry, details: { ...entry.details, fee: 3325, method: "paypal", card: "", last4: "" } }],
+    events: [
+      {
+        event: "WH-2AB45678CD901234E",
+        provider: "paypal",
+        type: "PAYMENT.CAPTURE.COMPLETED",
+        status: "processed",
+        handled: false,
+        received_at: at(6, 2, 1),
+      },
+    ],
+    ...more,
+  });
 }
 
 // bankStartedEntry is the trail's entry for the bank payment below: Rosa Delgado started it in the portal, and the
@@ -323,6 +358,8 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
   return {
     ...listedClearing,
     provider_payment: "pi_3Qe7bk0412",
+    provider_charge: "",
+    payer_email: "",
     fee_percent: 0,
     fee_fixed: 0,
     created_at: at(16, 38, 4),
@@ -556,6 +593,8 @@ export function chargedVisa(more: Partial<Payment> = {}): Payment {
     amount: 233730,
     fee: 7012,
     provider_payment: "pi_3Qf2c8charge0415",
+    provider_charge: "",
+    payer_email: "",
     created_at: at(11, 20, 8),
     paid: [
       {
