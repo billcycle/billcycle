@@ -21,16 +21,17 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
-// Disputed is a payment the card holder's bank disputed, as Home lists it for
-// staff to answer at the provider: its number, whose it is, what was charged,
-// who took it, and when the provider told BillCycle of the dispute.
+// Disputed is a payment the card holder's bank disputed, or whose payer
+// asked PayPal for it back, as Home lists it for staff to answer at the
+// provider: its number, whose it is, what was charged, who took it, and when
+// the provider told BillCycle of the dispute.
 type Disputed struct {
 	Number   string
 	Slug     string
 	Customer string
 	Currency string
-	// Amount is what was charged, the card fee with it: the bank asks for the
-	// whole charge back.
+	// Amount is what was charged, the card or PayPal fee with it: a dispute
+	// asks for the whole charge back.
 	Amount     int64
 	Provider   string
 	DisputedAt time.Time

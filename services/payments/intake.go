@@ -156,7 +156,19 @@ func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event,
 // what paid it. What is not known yet stays as it is, as when the event
 // arrives before the page that paid has heard back from the provider: each
 // try at applying it fills it in again.
+//
+// A refund or a dispute may name the charge alone, as PayPal's name the
+// capture and not the order BillCycle asked for the payment by: its payment
+// is the one that charge paid, once BillCycle has recorded it.
 func (s *Service) about(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) error {
+	if e.ProviderPayment == "" && e.ProviderCharge != "" {
+		var p models.Payment
+		if err := tx.WithContext(ctx).Where("provider = ? AND provider_charge = ?", e.Provider, e.ProviderCharge).
+			Order("id").Limit(1).Find(&p).Error; err != nil {
+			return fmt.Errorf("find the payment event %s is about: %w", e.EventID, err)
+		}
+		e.ProviderPayment = p.ProviderPayment
+	}
 	if e.ProviderPayment == "" {
 		return s.aboutMethod(ctx, tx, e)
 	}

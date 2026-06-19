@@ -382,7 +382,7 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 	}
 	given, err := from.Refund(ctx, provider.RefundRequest{
 		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge,
-		Amount: amount,
+		Amount: amount, Currency: p.Currency,
 	})
 	switch {
 	case errors.Is(err, errors.ErrUnsupported):
@@ -404,6 +404,15 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 		s.log.Error("payment provider gave back another amount than was asked", "payment", p.Number,
 			"asked", amount, "currency", p.Currency, "gave", given.Amount, "gave_currency", given.Currency,
 			"refund", given.ID)
+	}
+	if given.Pending {
+		// The provider took the refund and finishes it on its own, as PayPal
+		// does while the payment it gives back has yet to clear the payer's
+		// bank. It is recorded as made, as it was asked for and cannot be
+		// taken back; the log says it was still to be finished, should the
+		// provider's own record ever say otherwise.
+		s.log.Info("payment provider is finishing a refund", "payment", p.Number, "amount", amount,
+			"currency", p.Currency, "refund", given.ID)
 	}
 	return given, nil
 }

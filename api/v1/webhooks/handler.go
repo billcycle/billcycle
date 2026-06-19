@@ -13,10 +13,11 @@
 
 // Package webhooks takes in the events a payment provider sends: that a
 // payment went through after the page that made it closed, that money went
-// back in the provider's own dashboard, or that a card holder's bank disputed
-// a payment. It needs no sign-in, as the provider has none of BillCycle's: the
-// signature on each event is the proof, which the payments service checks on
-// the body as it came, before anything else reads it.
+// back in the provider's own dashboard, or that a card holder's bank, or a
+// PayPal payer, disputed a payment. It needs no sign-in, as the provider has
+// none of BillCycle's: the signature on each event is the proof, which the
+// payments service checks on the body as it came, before anything else reads
+// it.
 package webhooks
 
 import (

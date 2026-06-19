@@ -494,8 +494,9 @@ func (s *Service) applyRefunds(ctx context.Context, tx *gorm.DB, e *models.Payme
 	return models.EventProcessed, nil
 }
 
-// ActionDisputed is a payment the card holder's bank disputed, which the
-// provider told BillCycle of: about the payment and concerning its customer.
+// ActionDisputed is a payment the card holder's bank, or its PayPal payer,
+// disputed, which the provider told BillCycle of: about the payment and
+// concerning its customer.
 const ActionDisputed = "payments.disputed"
 
 // applyDispute marks the charge's payment disputed, with the trail's entry,

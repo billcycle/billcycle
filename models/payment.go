@@ -22,9 +22,10 @@ import (
 // is recorded. Refunded and part refunded are a payment some or all of which
 // went back. Pending, failed and disputed come with paying online: a bank
 // payment clears in a few days, and a card can be declined or disputed. A
-// disputed payment is one the card holder's bank is asking for back, which
-// the business answers at the payment provider: until the bank decides, the
-// money stays where it went.
+// disputed payment is one the card holder's bank is asking for back, or
+// whose payer asked PayPal for it back, which the business answers at the
+// payment provider: until the bank or PayPal decides, the money stays where
+// it went.
 const (
 	PaymentPending      = "pending"
 	PaymentSucceeded    = "succeeded"
