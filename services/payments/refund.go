@@ -390,6 +390,10 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 		// dashboard does.
 		return given, apierr.Conflict("%s can't be refunded from here: refund it in %s.", p.Number,
 			providerName(p.Provider)).Wrap(err)
+	case errors.Is(err, provider.ErrNothingToRefund) && p.Method == models.MethodPayPal:
+		return given, apierr.Conflict(
+			"PayPal has less of %s left to give back than that: some of it may have been refunded in PayPal, "+
+				"or held for a dispute.", p.Number).Wrap(err)
 	case errors.Is(err, provider.ErrNothingToRefund):
 		return given, apierr.Conflict(
 			"The payment provider has less of %s left to give back than that: some of it may have been refunded "+
@@ -443,7 +447,8 @@ func (s *Service) refund(in RefundInput) (models.Refund, error) {
 // canGoBack refuses a payment none of whose money can go back: one still
 // clearing, one that failed, one all of which went back already, and one the
 // card holder's bank has disputed, which the payment provider refuses to give
-// back while the bank decides: the dispute is answered there.
+// back while the bank decides: the dispute is answered there. PayPal holds a
+// payment its payer disputed with it the same way, while it decides.
 func canGoBack(p models.Payment) error {
 	switch p.Status {
 	case models.PaymentPending:
@@ -453,6 +458,10 @@ func canGoBack(p models.Payment) error {
 	case models.PaymentRefunded:
 		return apierr.Conflict("%s has been refunded in full already.", p.Number)
 	case models.PaymentDisputed:
+		if p.Method == models.MethodPayPal {
+			return apierr.Conflict("%s is disputed: answer the dispute in PayPal, which holds the money until it "+
+				"decides.", p.Number)
+		}
 		return apierr.Conflict("%s is disputed: answer the dispute at the payment provider, which holds the money "+
 			"until the card's bank decides.", p.Number)
 	}
