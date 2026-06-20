@@ -26,8 +26,8 @@ import (
 // paidByPayPal is Kestrel Law paying the invoice Sam sent with PayPal in the
 // portal, with PayPal's fee of 3.5% on it, PayPal's events delivered to the
 // server's own address for them and applied: the payment's number, the
-// invoice's total and PayPal's fee.
-func paidByPayPal(t *testing.T, a *api, sam *http.Cookie) (number string, total, fee int64) {
+// invoice's number and total, and PayPal's fee.
+func paidByPayPal(t *testing.T, a *api, sam *http.Cookie) (number, invoice string, total, fee int64) {
 	t.Helper()
 	a.palIntake()
 	kestrel := a.kestrelSignedIn()
@@ -41,7 +41,7 @@ func paidByPayPal(t *testing.T, a *api, sam *http.Cookie) (number string, total,
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments/" + ref + "/returns", cookie: kestrel})
 	expect(t, rec, http.StatusOK, "")
 	a.palApplied(sam)
-	return decode[triedBody](t, rec).Number, sent.Total, (sent.Total*350 + 5_000) / 10_000
+	return decode[triedBody](t, rec).Number, sent.Number, sent.Total, (sent.Total*350 + 5_000) / 10_000
 }
 
 // palApplied waits for the events PayPal's stand-in sent to be taken in, and
@@ -56,14 +56,26 @@ func (a *api) palApplied(sam *http.Cookie) {
 
 // A PayPal payment goes back through PayPal from its page: part of it with
 // PayPal's fee in the same share, then the rest. PayPal's event of each
-// finds it recorded already.
+// finds it recorded already. The invoice it paid names the PayPal account
+// it came from, which a refund from the invoice's page goes back to.
 func TestRefundingAPayPalPaymentThroughTheAPI(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
-	number, total, fee := paidByPayPal(t, a, sam)
+	number, invoice, total, fee := paidByPayPal(t, a, sam)
 	path := "/api/v1/admin/payments/" + number
 
-	rec := a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + invoice, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Payments []struct {
+			Number     string `json:"number"`
+			PayerEmail string `json:"payer_email"`
+		} `json:"payments"`
+	}](t, rec).Payments; len(got) != 1 || got[0].Number != number || got[0].PayerEmail != "maya@kestrel.example" {
+		t.Fatalf("the invoice's payments: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[refundedBody](t, rec); got.Method != models.MethodPayPal || got.Refundable != total+fee ||
 		got.RefundableFee != fee {
@@ -109,7 +121,7 @@ func TestRefundingAPayPalPaymentThroughTheAPI(t *testing.T) {
 func TestThePayPalStandInsDashboard(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
-	number, _, _ := paidByPayPal(t, a, sam)
+	number, _, _, _ := paidByPayPal(t, a, sam)
 	events := devPayments + number + "/events"
 	page := func() refundedBody {
 		t.Helper()

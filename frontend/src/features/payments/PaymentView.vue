@@ -65,7 +65,11 @@ import { startSentence } from "@/utils/words";
 // One paid with PayPal is the drawing's PayPal: the head and the details say it was paid online with PayPal; the money
 // says it was paid with PayPal, and PayPal's processing fee on top; the method names the PayPal account it came from;
 // and the details give PayPal's capture, by which PayPal's own pages and receipts name it, with Copy, in place of the
-// order it began as. PayPal's word that the capture went through is the event the trail says confirmed it.
+// order it began as. PayPal's word that the capture went through is the event the trail says confirmed it. It goes back
+// through PayPal: the head's Refund through PayPal opens the refund window, worded for PayPal, and until any of it has
+// gone back the Refunds card says a refund, all or part and the PayPal fee too, goes back through PayPal to the
+// account it came from, and what PayPal keeps either way. One its payer disputed with PayPal says so over the page as
+// a card's does, in PayPal's words, with Open in PayPal where PayPal has a page for it.
 //
 // One autopay charged is the drawing's Card, by autopay: the head says Autopay; the details say it was charged on its
 // own, or tried now by whom; and the trail says autopay charged the card for its invoices, or, tried now, who charged
@@ -261,6 +265,18 @@ const keepsOwn = computed(() => {
   return te(key) ? t(key) : "";
 });
 const feeKept = computed(() => online.value && (p.value?.fee ?? 0) > 0 && last.value?.fee === 0);
+const refundedOnKeypath = computed(() => {
+  if (!feeKept.value) {
+    return "payments.view.refundedOn";
+  }
+  return paypal.value ? "payments.view.refundedOnPayPalFeeKept" : "payments.view.refundedOnFeeKept";
+});
+// Where a refund of one paid with PayPal goes: through PayPal to the account it came from, when PayPal said which.
+const throughPayPal = computed(() =>
+  p.value?.payer_email
+    ? t("payments.view.throughPayPalTo", { email: p.value.payer_email })
+    : t("payments.view.throughPayPal"),
+);
 // Where a dispute is answered, by the provider that took the payment, for one the words know.
 const answered = computed(() => {
   const key = `payments.view.answered.${p.value?.provider ?? ""}`;
@@ -471,7 +487,8 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
           @click="refund(0)"
         >
-          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("payments.view.refund") }}
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i
+          >{{ paypal ? t("payments.view.refundThroughPayPal") : t("payments.view.refund") }}
         </button>
       </template>
     </PageHead>
@@ -483,7 +500,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       role="note"
     >
       <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
-      <I18nT keypath="payments.view.disputed" tag="div" class="flex-grow-1 min-w-0" scope="global">
+      <I18nT
+        :keypath="paypal ? 'payments.view.disputedPayPal' : 'payments.view.disputed'"
+        tag="div"
+        class="flex-grow-1 min-w-0"
+        scope="global"
+      >
         <template #disputed
           ><b>{{ t("payments.view.disputedHead") }}</b></template
         >
@@ -556,12 +578,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
     </div>
     <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
-      <I18nT
-        :keypath="feeKept ? 'payments.view.refundedOnFeeKept' : 'payments.view.refundedOn'"
-        tag="div"
-        class="flex-grow-1 min-w-0"
-        scope="global"
-      >
+      <I18nT :keypath="refundedOnKeypath" tag="div" class="flex-grow-1 min-w-0" scope="global">
         <template #refunded
           ><b>{{ t("payments.view.refundedAmount", { amount: amount(last.amount) }) }}</b></template
         >
@@ -716,6 +733,14 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           </p>
           <p v-else-if="clearing" class="small text-body-secondary m-0 p-3">
             {{ t("payments.view.refundableOnceCleared") }}
+          </p>
+          <p v-else-if="paypal && online" class="small text-body-secondary m-0 p-3">
+            {{
+              t(p.fee > 0 ? "payments.view.nothingRefundedPayPal" : "payments.view.nothingRefundedPayPalNoFee", {
+                through: throughPayPal,
+                keeps: startSentence(keepsOwn),
+              })
+            }}
           </p>
           <I18nT
             v-else-if="online"
@@ -955,6 +980,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       :received-on="p.received_on"
       :way="p"
       :provider="p.provider"
+      :payer="p.payer_email"
       :invoices="invoicesPaid"
       :unapplied="p.credit + p.give_back"
       :start="refundStart"

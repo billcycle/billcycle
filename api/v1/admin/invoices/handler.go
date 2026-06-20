@@ -468,7 +468,8 @@ type sentResponse struct {
 //
 // CreditNote says it is a credit note's credit, applied as FromCredit says,
 // whose number is Number; it came in as no payment did, so the rest is
-// empty.
+// empty. PayerEmail is the PayPal account one paid with PayPal came from,
+// which a refund of it goes back to.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	CreditNote bool   `json:"credit_note"`
@@ -486,6 +487,7 @@ type paidByResponse struct {
 	AppliedOn  string `json:"applied_on"`
 	AppliedBy  string `json:"applied_by"`
 	Autopay    bool   `json:"autopay"`
+	PayerEmail string `json:"payer_email"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -523,6 +525,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 			Reference: p.Payment.Reference, ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy,
 			Provider: p.Payment.Provider, Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount,
 			FromCredit: p.Credit, AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy, Autopay: p.Payment.Autopay,
+			PayerEmail: p.Payment.PayerEmail,
 		}
 		if p.Amount == p.Payment.Amount && !p.Credit {
 			paid.Fee = p.Payment.Fee

@@ -1029,6 +1029,7 @@ function wasVoided(s: Sent): void {
       :received-on="refundable.received_on"
       :way="refundable"
       :provider="refundable.provider"
+      :payer="refundable.payer_email"
       :invoices="1"
       :invoice="inv.number"
       @refunded="refunded"

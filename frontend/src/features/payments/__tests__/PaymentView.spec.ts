@@ -1181,6 +1181,66 @@ describe("money given back from a payment paid online", () => {
   });
 });
 
+describe("money given back from a payment paid with PayPal", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  const opened = (more: Partial<Payment> = {}) =>
+    open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: paidWithPayPal(more) });
+  const said = (w: { text(): string }): string => w.text().replace(/\s+/g, " ").trim();
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+  });
+
+  it("offers Refund through PayPal, and says where a refund goes and what PayPal keeps, as the drawing has it", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened();
+    expect(buttons()).toEqual(["Receipt", "Refund through PayPal"]);
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. A refund, all or part and the PayPal fee too, goes back through PayPal to " +
+        "dana@harborpine.example. PayPal keeps its own fee either way.",
+    );
+    expect(card("Refunds").find("p button").exists()).toBe(false);
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-acts > button").trigger("click");
+    await shown;
+    expect(refundWindow().get(".modal-body p").text()).toBe("$950.00 and a $33.25 PayPal fee, paid Dec 1 by PayPal.");
+    expect(refundWindow().get('input[type="checkbox"] + label').text()).toBe("Give back the PayPal fee too");
+    expect(refundWindow().get(".form-text").text()).toBe("PayPal keeps its own fee on a refund either way.");
+    expect(refundWindow().get(".modal-body p.small").text()).toBe(
+      "The money goes back to dana@harborpine.example through PayPal. The invoice becomes due again unless you also " +
+        "void it.",
+    );
+  });
+
+  it("says where a refund goes when PayPal named no account, and what the stand-in keeps, with no fee to name", async () => {
+    await opened({ payer_email: "" });
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. A refund, all or part and the PayPal fee too, goes back through PayPal. PayPal keeps its " +
+        "own fee either way.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    await opened({ provider: "dev_paypal", fee: 0, refundable: 95000, refundable_fee: 0 });
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. A refund, all or part, goes back through PayPal to dana@harborpine.example. The PayPal " +
+        "stand-in keeps no fee of its own.",
+    );
+  });
+
+  it("names PayPal as where each refund went, and says over the page when the PayPal fee was kept", async () => {
+    await opened({
+      status: "part_refunded",
+      refundable: 98325 - 40500,
+      refunds: [gaveBack(40500, 8, { reason: "customer_asked", refunded_by: "Sam Ortiz" })],
+    });
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$405.00 refunded on December 8, 2026: Customer asked. The PayPal fee was kept.",
+    );
+    expect(card("Refunds").get(".bc-refund-line").text()).toBe(
+      "$405.00Dec 8, 2026 · to PayPal · by Sam Ortiz · Customer asked",
+    );
+  });
+});
+
 describe("a payment disputed", () => {
   const ONLINE = "/admin/payments/PAY-2026-0398";
   const opened = (more: Partial<Payment>) =>
@@ -1225,6 +1285,25 @@ describe("a payment disputed", () => {
 
     await opened({ provider: "elsewhere" });
     expect(said(alert().get(".flex-grow-1"))).toMatch(/while the bank decides\.$/);
+  });
+
+  it("says one paid with PayPal is asked back of PayPal, and answered there, with Open in PayPal", async () => {
+    const capture = "https://www.paypal.com/activity/payment/7KX40912TB3385519";
+    await open("/payments/PAY-2026-0398", {
+      [`GET ${ONLINE}`]: paidWithPayPal({
+        status: "disputed",
+        refundable: 0,
+        refundable_fee: 0,
+        dashboard_url: capture,
+      }),
+    });
+    expect(said(alert().get(".flex-grow-1"))).toBe(
+      "Disputed. The payer is asking PayPal for this payment back, and none of it can be refunded while PayPal " +
+        "decides. The dispute is answered in PayPal, by the date PayPal gives.",
+    );
+    const paypal = alert().get("a");
+    expect([paypal.text(), paypal.attributes("href")]).toEqual(["Open in PayPal", capture]);
+    expect(said(card("Refunds").get("p"))).toBe("Nothing refunded, and nothing can be while the payment is disputed.");
   });
 
   it("lists what went back before the dispute, with nothing more to refund", async () => {

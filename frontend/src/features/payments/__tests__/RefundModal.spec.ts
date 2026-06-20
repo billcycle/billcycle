@@ -543,3 +543,63 @@ describe("the refund window over a payment made online", () => {
     expect(win().get(".alert-danger").text()).toBe("Only the card fee of PAY-2026-0398 is left to give back.");
   });
 });
+
+describe("the refund window over a payment paid with PayPal", () => {
+  // Blue Heron Inn's $2,337.30 towards INV-2026-0406 and its $81.81 PayPal fee, paid with PayPal from
+  // stay@blueheroninn.example on December 3, asked for back from the invoice's page, none of it given back yet.
+  const PAYPAL_REFUND = "POST /admin/payments/PAY-2026-0402/refunds";
+  const paypal = {
+    number: "PAY-2026-0402",
+    paid: 233730,
+    fee: 8181,
+    refundable: 241911,
+    refundableFee: 8181,
+    currency: "USD",
+    receivedOn: "2026-12-03",
+    way: { method: "paypal", reference: "" },
+    provider: "paypal",
+    payer: "stay@blueheroninn.example",
+    invoices: 1,
+    invoice: "INV-2026-0406",
+  };
+  async function openPayPal(more: Partial<typeof paypal> = {}) {
+    answer(fetchMock, { [PAYPAL_REFUND]: refunded });
+    wrapper = mount(RefundModal, { props: { open: false, ...paypal, ...more }, attachTo: document.body });
+    const shown = once(win().element, "shown.bs.modal");
+    await wrapper.setProps({ open: true });
+    await shown;
+  }
+  const fee = () => field<HTMLInputElement>("Give back the PayPal fee too");
+  const goes = () => win().get(".modal-body p.small").text();
+
+  it("names PayPal's fee, what PayPal keeps, and the account the money goes back to through PayPal", async () => {
+    await openPayPal();
+    expect(win().get(".modal-body p").text()).toBe("$2,337.30 and a $81.81 PayPal fee, paid Dec 3 by PayPal.");
+    expect(labels()).toEqual([
+      "All of it, $2,419.11",
+      "Part of it",
+      "Give back the PayPal fee too",
+      "Why",
+      "Note (optional)",
+    ]);
+    expect(win().get(".form-text").text()).toBe("PayPal keeps its own fee on a refund either way.");
+    expect(goes()).toBe(
+      "The money goes back to stay@blueheroninn.example through PayPal. The invoice becomes due again unless you " +
+        "also void it.",
+    );
+    await part().setValue(true);
+    await amount().setValue("500");
+    await submit();
+    expect(sent(fetchMock, PAYPAL_REFUND)).toMatchObject({ amount: 50000, fee: true, invoice: "INV-2026-0406" });
+  });
+
+  it("keeps PayPal's fee once it is unticked, and says the money goes back through PayPal when PayPal named no account", async () => {
+    await openPayPal({ payer: "", provider: "dev_paypal" });
+    expect(win().get(".form-text").text()).toBe("The PayPal stand-in keeps no fee of its own.");
+    await fee().setValue(false);
+    expect(labels()[0]).toBe("All of it, $2,337.30");
+    expect(goes()).toBe("The money goes back through PayPal. The invoice becomes due again unless you also void it.");
+    await submit();
+    expect(sent(fetchMock, PAYPAL_REFUND)).toMatchObject({ amount: 233730, fee: false });
+  });
+});

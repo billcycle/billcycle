@@ -1014,6 +1014,28 @@ describe("money given back from an invoice", () => {
     expect(refundAt()).toBe(-1);
   });
 
+  it("words the window for PayPal over an invoice paid with PayPal, naming the account the money goes back to", async () => {
+    const paypal = paidBy({
+      method: "paypal",
+      reference: "",
+      recorded_by: "",
+      provider: "paypal",
+      fee: 3635,
+      payer_email: "billing@kestrel.example",
+    });
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...paidInFull, payments: [paypal] } }, refunder);
+    const at = refundAt();
+    const shown = once("shown.bs.modal", at);
+    await summary().get(".d-grid button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-body p").text()).toBe("$1,038.69 and a $36.35 PayPal fee, paid Dec 8 by PayPal.");
+    expect(dialog.get(".modal-body p.small").text()).toBe(
+      "The money goes back to billing@kestrel.example through PayPal. The invoice becomes due again unless you also " +
+        "void it.",
+    );
+  });
+
   it("gives back what paid it, off this invoice first, says so, and reads it again owed once more", async () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, refunder);
     // What the server answers once $200.00 has gone back: the payment, and the invoice owing that again.
