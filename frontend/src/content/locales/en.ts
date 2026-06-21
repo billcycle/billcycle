@@ -2589,7 +2589,8 @@ export const en = {
       // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
       // $950.00 by Ledyard Bank ••3307", and the provider's word that it cleared, or that the bank returned it; money
       // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
-      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
+      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of, or
+      // one paid with PayPal whose payer disputed it with PayPal, which PayPal told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
@@ -2601,6 +2602,7 @@ export const en = {
         returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
+        disputedPayPal: "{who} said the payer disputed payment {number}, {amount} by {how}",
         // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
         method_saved: "{who} saved {how} to pay with",
         method_removed: "{who} removed the saved {how}",
@@ -6638,6 +6640,8 @@ export const en = {
       // PayPal's, by its own names for them.
       PAYMENT_CAPTURE_COMPLETED: "A PayPal payment went through",
       PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
+      PAYMENT_CAPTURE_REFUNDED: "A PayPal refund went through",
+      CUSTOMER_DISPUTE_CREATED: "A customer disputed a PayPal payment",
     },
     // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
     // show side by side.
