@@ -93,6 +93,7 @@ export const mastercard: Paid = {
   last4: "8812",
   online: true,
   received_on: "2026-10-02",
+  payer_email: "",
 };
 
 // check is Summit Peak HOA's check 3134, recorded by hand, which their credit note can go back through.
@@ -105,6 +106,21 @@ export const check: Paid = {
   last4: "",
   online: false,
   received_on: "2026-11-20",
+  payer_email: "",
+};
+
+// paypal is Blue Heron Inn's payment with PayPal, from stay@blueheroninn.example, which their credit note can go back
+// through.
+export const paypal: Paid = {
+  number: "PAY-2026-0418",
+  method: "paypal",
+  reference: "",
+  card: "",
+  bank: "",
+  last4: "",
+  online: true,
+  received_on: "2026-12-03",
+  payer_email: "stay@blueheroninn.example",
 };
 
 // refunded is CN-2026-0006, all $210.00 of it refunded to Willow Creek Vineyard's Mastercard on November 27, as drawn.

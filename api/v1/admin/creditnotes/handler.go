@@ -78,7 +78,9 @@ type voidRequest struct {
 // would: its number, how it came (method, with the card's brand or the
 // bank's name and the last four digits of one paid online, or what staff
 // wrote with one recorded by hand), whether it was paid online, so that the
-// money goes back the same way, and the day it came in.
+// money goes back the same way, and the day it came in. One paid with
+// PayPal names the account it came from, when PayPal said which, since
+// that is where PayPal sends the money back (payer_email).
 type paymentResponse struct {
 	Number     string `json:"number"`
 	Method     string `json:"method"`
@@ -88,12 +90,13 @@ type paymentResponse struct {
 	Last4      string `json:"last4"`
 	Online     bool   `json:"online"`
 	ReceivedOn string `json:"received_on"`
+	PayerEmail string `json:"payer_email"`
 }
 
 func newPaymentResponse(p models.Payment) paymentResponse {
 	return paymentResponse{
 		Number: p.Number, Method: p.Method, Reference: p.Reference, Card: p.CardBrand, Bank: p.BankName,
-		Last4: p.Last4, Online: p.Provider != "", ReceivedOn: p.ReceivedOn,
+		Last4: p.Last4, Online: p.Provider != "", ReceivedOn: p.ReceivedOn, PayerEmail: p.PayerEmail,
 	}
 }
 

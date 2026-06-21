@@ -113,6 +113,59 @@ func TestRefundingAPayPalPaymentThroughTheAPI(t *testing.T) {
 	}
 }
 
+// A credit note's credit goes back through a payment made with PayPal, to
+// the PayPal account it came from, which its page names; PayPal's event of
+// the refund finds it recorded already.
+func TestRefundingACreditNoteToAPayPalPaymentThroughTheAPI(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	number, _, _, _ := paidByPayPal(t, a, sam)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes", cookie: sam,
+		body: map[string]any{"customer": "kestrel-law", "reason": "Site down a day", "amount": 5000}})
+	expect(t, rec, http.StatusCreated, "")
+	note := decode[refundedNoteBody](t, rec).Number
+
+	type paid struct {
+		Number     string `json:"number"`
+		Method     string `json:"method"`
+		Online     bool   `json:"online"`
+		PayerEmail string `json:"payer_email"`
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/" + note, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	want := paid{Number: number, Method: models.MethodPayPal, Online: true, PayerEmail: "maya@kestrel.example"}
+	if got := decode[struct {
+		Back *struct {
+			Payment paid  `json:"payment"`
+			Amount  int64 `json:"amount"`
+		} `json:"back"`
+	}](t, rec).Back; got == nil || got.Payment != want || got.Amount < 5000 {
+		t.Fatalf("its page: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes/" + note + "/refund", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Status  string `json:"status"`
+		Refunds []struct {
+			Amount  int64 `json:"amount"`
+			Payment paid  `json:"payment"`
+		} `json:"refunds"`
+	}](t, rec); got.Status != models.CreditNoteRefunded || len(got.Refunds) != 1 || got.Refunds[0].Amount != 5000 ||
+		got.Refunds[0].Payment != want {
+		t.Fatalf("refunded: %s", rec.Body)
+	}
+
+	a.palApplied(sam)
+	var e models.PaymentEvent
+	if err := a.db.Where("event_type = ?", paypal.EventCaptureRefunded).Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n := a.rows(&models.Refund{}); e.Status != models.EventProcessed || n != 1 {
+		t.Errorf("PayPal's event %+v; %d refunds", e, n)
+	}
+}
+
 // The development dashboard does to a PayPal payment what PayPal's own
 // pages would: a refund there is recorded as one PayPal made, and a dispute
 // marks the payment disputed, which Home lists, by PayPal's stand-in. A

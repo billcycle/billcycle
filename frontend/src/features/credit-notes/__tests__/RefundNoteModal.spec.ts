@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import type { Back } from "@/features/credit-notes/api";
 import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
 
-import { check, creditNote, mastercard } from "./creditNotes";
+import { check, creditNote, mastercard, paypal } from "./creditNotes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -82,6 +82,19 @@ describe("the credit note's refund window", () => {
       "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
     ]);
     expect(refundButton().text()).toBe("Refund $100.00");
+  });
+
+  it("says one paid with PayPal goes back through PayPal, to the account it came from", async () => {
+    await open({ payment: paypal, amount: 31_000 });
+    expect(says()).toEqual([
+      "$150.00 goes back through PAY-2026-0418, paid Dec 3 by PayPal.",
+      "The money goes back to stay@blueheroninn.example through PayPal.",
+    ]);
+  });
+
+  it("says one paid with PayPal goes back through PayPal when PayPal named no account", async () => {
+    await open({ payment: { ...paypal, payer_email: "" }, amount: 31_000 });
+    expect(says()[1]).toBe("The money goes back through PayPal.");
   });
 
   it("refunds it, and says so once the window has closed", async () => {
