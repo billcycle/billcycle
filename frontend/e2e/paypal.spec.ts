@@ -13,9 +13,11 @@ import { startWithAdmin, type Started } from "./start";
 // to them names the account and the fee. One who leaves PayPal's page, or whom PayPal declines, is charged nothing and
 // offered PayPal again; a payment PayPal holds back is paid once PayPal completes it, which the development server
 // says when asked. Whoever has an invoice's emailed link pays it with PayPal without signing in. Staff find PayPal's
-// capture on Payment events, from PayPal's stand-in. PayPal's fee is a setting every test paying on the shared server
-// would be offered, so each test has a server to itself, with its first Admin, on a port no other test running at once
-// has.
+// capture on Payment events, from PayPal's stand-in. Staff give back part of a PayPal payment through PayPal, PayPal's
+// fee with it, and refund a credit note to one, each to the PayPal account it came from, and PayPal's word of each
+// finds it recorded; a payment its payer disputes with PayPal, which the development server has the stand-in do, is
+// disputed, and Home tells of it. PayPal's fee is a setting every test paying on the shared server would be offered, so
+// each test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -126,6 +128,22 @@ async function signIn(page: Page): Promise<void> {
   await expect(page).toHaveURL(at("/"));
 }
 
+// asStaff opens path in admin, signed in there as the server's first Admin.
+async function asStaff(page: Page, path: string): Promise<void> {
+  await page.goto(at(path));
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+// events are the server's payment events as "type status", the latest first.
+async function events(api: APIRequestContext): Promise<string[]> {
+  const { items } = (await (await api.get("/api/v1/admin/payment-events")).json()) as {
+    items: { type: string; status: string }[];
+  };
+  return items.map((e) => `${e.type} ${e.status}`);
+}
+
 // payPal chooses PayPal on Pay, whose own button stands in place of Pay, and presses it.
 async function payPal(page: Page): Promise<void> {
   await page.getByRole("radio", { name: "PayPal" }).check();
@@ -144,6 +162,23 @@ async function atPayPal(page: Page, asks: string): Promise<string> {
   await expect(page.getByRole("heading", { level: 1, name: "Pay with PayPal" })).toBeVisible();
   await expect(page.getByText(asks)).toBeVisible();
   return page.url().split("/stand-in/paypal/")[1]!;
+}
+
+// paidWithPayPal has the customer sign in and pay what they owe on Pay with PayPal, approved on PayPal's page, which
+// asks for what asks says: the payment's number, from the page after paying.
+async function paidWithPayPal(page: Page, asks: string): Promise<string> {
+  await signIn(page);
+  await page.goto(at("/pay"));
+  await payPal(page);
+  await atPayPal(page, asks);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  return page.url().split("/paid/")[1]!;
+}
+
+// refunds is the Refunds card of a payment's page.
+function refunds(page: Page) {
+  return page.locator(".card").filter({ has: page.getByRole("heading", { name: "Refunds" }) });
 }
 
 test("a customer pays two invoices with PayPal on Pay, with PayPal's fee on top, and the receipt names both", async ({
@@ -207,10 +242,7 @@ test("a customer pays two invoices with PayPal on Pay, with PayPal's fee on top,
     )
     .toEqual(["PAYMENT.CAPTURE.COMPLETED"]);
   await admin.dispose();
-  await page.goto(at("/admin/payment-events"));
-  await page.getByLabel("Username").fill(ADMIN.username);
-  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await asStaff(page, "/admin/payment-events");
   await expect(page.getByRole("heading", { level: 1, name: "Payment events" })).toBeVisible();
   const rows = page.locator("tbody tr");
   await expect(rows).toHaveCount(1);
@@ -306,10 +338,7 @@ test("whoever has an invoice's emailed link pays it with PayPal without signing 
 
   // Staff find it on Payments by the way it was paid. Its page says it was paid with PayPal, from which PayPal account,
   // and names PayPal's capture, by which the list finds it too.
-  await page.goto(at("/admin/payments"));
-  await page.getByLabel("Username").fill(ADMIN.username);
-  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await asStaff(page, "/admin/payments");
   await page.getByRole("combobox", { name: "Method" }).selectOption("PayPal");
   await expect(page).toHaveURL(/[?&]method=paypal\b/);
   const rows = page.locator("tbody tr");
@@ -328,4 +357,133 @@ test("whoever has an invoice's emailed link pays it with PayPal without signing 
   await page.goto(at(`/admin/payments?q=${capture}`));
   await expect(rows).toHaveCount(1);
   await expect(page.getByText(`1 payment matches “${capture}”`)).toBeVisible();
+});
+
+test("staff give back part of a PayPal payment through PayPal, PayPal's fee with it, and PayPal's word of it agrees", async ({
+  page,
+}) => {
+  const [invoice] = await owing({ title: "Network refresh", cents: 95_000 });
+  const number = await paidWithPayPal(page, `You are asked for $983.25, for Invoice ${invoice}.`);
+
+  // Its page says a refund goes back through PayPal, to the account it came from, the PayPal fee too if staff choose,
+  // and its window asks how much, offering the fee.
+  await asStaff(page, `/admin/payments/${number}`);
+  await expect(refunds(page)).toContainText(
+    "Nothing refunded. A refund, all or part and the PayPal fee too, goes back through PayPal to " +
+      "payer@paypal.example. The PayPal stand-in keeps no fee of its own.",
+  );
+  await page.locator(".bc-head").getByRole("button", { name: "Refund through PayPal" }).click();
+  const dialog = page.getByRole("dialog", { name: "Refund a payment" });
+  await expect(dialog).toContainText("$950.00 and a $33.25 PayPal fee, paid ");
+  await expect(dialog).toContainText("The money goes back to payer@paypal.example through PayPal.");
+  await expect(dialog.getByLabel("All of it, $983.25")).toBeChecked();
+  await dialog.getByLabel("Part of it").check();
+  await dialog.getByLabel("Amount").fill("200");
+  await expect(dialog.getByLabel("Give back the PayPal fee too")).toBeChecked();
+  await dialog.getByRole("button", { name: "Refund $200.00" }).click();
+  await expect(dialog).toBeHidden();
+
+  // The page says what went back, its share of the fee with it, to PayPal, and what can still go back.
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(page.locator(".alert-secondary")).toContainText("$200.00 refunded on");
+  await expect(page.locator(".alert-secondary")).not.toContainText("fee was kept");
+  await expect(refunds(page).locator(".list-group-item")).toHaveCount(1);
+  await expect(refunds(page)).toContainText(`to PayPal · by ${ADMIN.name} · Customer asked`);
+  await expect(refunds(page)).toContainText("$783.25 can still be refunded.");
+
+  // PayPal's word of the refund comes, and finds it recorded: it is processed, and the payment still has the one.
+  const api = await staff();
+  await expect
+    .poll(() => events(api), { message: "PayPal's event of the refund", timeout: 15_000 })
+    .toEqual(["PAYMENT.CAPTURE.REFUNDED processed", "PAYMENT.CAPTURE.COMPLETED processed"]);
+  await api.dispose();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(refunds(page).locator(".list-group-item")).toHaveCount(1);
+});
+
+test("a credit note goes back through PayPal to the account that paid, from its page", async ({ page }) => {
+  const [invoice] = await owing({ title: "Patient portal integration", cents: 60_000 });
+  const number = await paidWithPayPal(page, `You are asked for $621.00, for Invoice ${invoice}.`);
+  const api = await staff();
+  const { items } = (await (await api.get("/api/v1/admin/customers")).json()) as { items: { slug: string }[] };
+  const issued = await api.post("/api/v1/admin/credit-notes", {
+    data: {
+      customer: items[0]!.slug,
+      invoice: "",
+      reason: "Portal went live late",
+      amount: 5_000,
+      taxable: false,
+      apply: false,
+      email: false,
+    },
+  });
+  expect(issued.status()).toBe(201);
+  const { number: note } = (await issued.json()) as { number: string };
+
+  // Kept as credit, it goes back from its page, through the PayPal payment its window names, to the account it came
+  // from.
+  await asStaff(page, `/admin/credit-notes/${note}`);
+  await page.locator("[data-test=side]").getByRole("button", { name: "Refund it" }).click();
+  const refunding = page.getByRole("dialog", { name: `Refund ${note}?` });
+  await expect(refunding).toContainText(`$50.00 goes back through ${number}, paid `);
+  await expect(refunding).toContainText(" by PayPal.");
+  await expect(refunding).toContainText("The money goes back to payer@paypal.example through PayPal.");
+  await refunding.getByRole("button", { name: "Refund $50.00" }).click();
+  await expect(page.locator(".toast").filter({ hasText: `$50.00 of ${note} refunded.` })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Refunded");
+  await expect(page.locator("[data-test=refunded]")).toContainText("Refunded to PayPal on ");
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} refunded it to PayPal`);
+
+  // PayPal's word of it finds it recorded: the credit note's history says PayPal confirmed it, and the payment it went
+  // back through has the one refund.
+  await expect
+    .poll(() => events(api), { message: "PayPal's event of the refund", timeout: 15_000 })
+    .toEqual(["PAYMENT.CAPTURE.REFUNDED processed", "PAYMENT.CAPTURE.COMPLETED processed"]);
+  await api.dispose();
+  await page.reload();
+  await expect(page.locator(".bc-tl")).toContainText("PayPal stand-in confirmed the refund: PAYMENT.CAPTURE.REFUNDED");
+  await page.goto(at(`/admin/payments/${number}`));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(refunds(page).locator(".list-group-item")).toHaveCount(1);
+  await expect(refunds(page)).toContainText(`to PayPal · by ${ADMIN.name}`);
+});
+
+test("a payment its payer disputes with PayPal is disputed, Home tells of it, and none of it can be refunded", async ({
+  page,
+}) => {
+  const [invoice] = await owing({ title: "Managed backups, January", cents: 60_000 });
+  const number = await paidWithPayPal(page, `You are asked for $621.00, for Invoice ${invoice}.`);
+
+  // The payer disputes it with PayPal, which the development server has the stand-in do, and PayPal's word of the
+  // dispute is processed.
+  const api = await staff();
+  const disputed = await api.post(`/api/v1/admin/dev/payments/${number}/events`, { data: { kind: "dispute" } });
+  expect(disputed.status()).toBe(204);
+  await expect
+    .poll(() => events(api), { message: "PayPal's event of the dispute", timeout: 15_000 })
+    .toEqual(["CUSTOMER.DISPUTE.CREATED processed", "PAYMENT.CAPTURE.COMPLETED processed"]);
+  await api.dispose();
+
+  // Home tells of it, all the payer paid, leading to the payment, which says the payer asks PayPal for it back and
+  // offers no refund.
+  await asStaff(page, "/admin");
+  const dispute = page.locator(".list-group-item").filter({ hasText: "Harbor Pine Dental disputed a payment" });
+  await expect(dispute).toContainText(`${number} · $621.00 · disputed today`);
+  await dispute.getByRole("link", { name: "Open" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(number);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Disputed");
+  await expect(page.locator(".alert-danger")).toHaveText(
+    "Disputed. The payer is asking PayPal for this payment back, and none of it can be refunded while PayPal " +
+      "decides. The PayPal stand-in asks for no answer.",
+  );
+  await expect(page.locator(".bc-head").getByRole("button", { name: /^Refund/ })).toHaveCount(0);
+
+  // Payment events says it in plain words.
+  await page.goto(at("/admin/payment-events"));
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("A customer disputed a PayPal payment");
+  await expect(rows.first()).toContainText("Harbor Pine Dental · $621.00");
+  await expect(rows.first()).toContainText("Processed");
 });
