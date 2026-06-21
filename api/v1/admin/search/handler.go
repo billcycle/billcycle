@@ -144,19 +144,25 @@ func newQuoteHit(l *quotes.Listed, today string) *quoteHit {
 // online with: a card by its brand, or a bank account by its bank, and the
 // last four digits of either), the day it came in, or started, for a bank
 // payment, and the numbers of the invoices it paid, empty when it paid none.
+// ProviderPayment and ProviderCharge are the provider's IDs for one paid
+// online (Stripe's payment and charge, PayPal's order and capture), which
+// the box finds it by and shows when they are what was typed; both "" for
+// one recorded by hand.
 type paymentHit struct {
-	Number     string      `json:"number"`
-	Status     string      `json:"status"`
-	Customer   customerRef `json:"customer"`
-	Currency   string      `json:"currency"`
-	Amount     int64       `json:"amount"`
-	Method     string      `json:"method"`
-	Reference  string      `json:"reference"`
-	Card       string      `json:"card"`
-	Bank       string      `json:"bank"`
-	Last4      string      `json:"last4"`
-	ReceivedOn string      `json:"received_on"`
-	Invoices   []string    `json:"invoices"`
+	Number          string      `json:"number"`
+	Status          string      `json:"status"`
+	Customer        customerRef `json:"customer"`
+	Currency        string      `json:"currency"`
+	Amount          int64       `json:"amount"`
+	Method          string      `json:"method"`
+	Reference       string      `json:"reference"`
+	Card            string      `json:"card"`
+	Bank            string      `json:"bank"`
+	Last4           string      `json:"last4"`
+	ReceivedOn      string      `json:"received_on"`
+	Invoices        []string    `json:"invoices"`
+	ProviderPayment string      `json:"provider_payment"`
+	ProviderCharge  string      `json:"provider_charge"`
 }
 
 func newPaymentHit(h *payments.Hit) *paymentHit {
@@ -165,6 +171,7 @@ func newPaymentHit(h *payments.Hit) *paymentHit {
 		Number: p.Number, Status: p.Status, Customer: customerRef{Slug: h.Customer.Slug, Name: h.Customer.Name},
 		Currency: p.Currency, Amount: p.Amount, Method: p.Method, Reference: p.Reference, Card: p.CardBrand,
 		Bank: p.BankName, Last4: p.Last4, ReceivedOn: p.ReceivedOn, Invoices: append([]string{}, h.Invoices...),
+		ProviderPayment: p.ProviderPayment, ProviderCharge: p.ProviderCharge,
 	}
 }
 

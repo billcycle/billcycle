@@ -74,6 +74,12 @@ type PaidBy struct {
 	at time.Time
 }
 
+// At is the moment p paid the invoice: when its credit was applied, or when
+// the payment's money came in, a bank payment's when it cleared. A
+// subscription's history tells of the payment that paid a run's invoice at
+// that moment, among what else happened to it.
+func (p PaidBy) At() time.Time { return p.at }
+
 // Number is the number of the payment or the credit note p is.
 func (p PaidBy) Number() string {
 	if p.CreditNote != nil {

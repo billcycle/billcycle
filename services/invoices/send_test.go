@@ -638,8 +638,8 @@ func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
 // While an invoice can be paid online, each email about it says so as things
 // stand when it is written, as the page its link opens offers it then: the
 // send window and the email it sends, sending it again and a reminder name
-// the ways and what a card costs, in the invoice's currency. Once nothing can
-// be paid online, or nothing of it is owed, they only show it.
+// the ways and what a card and PayPal cost, in the invoice's currency. Once
+// nothing can be paid online, or nothing of it is owed, they only show it.
 func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
 	w := newWorld(t)
 	both := []string{models.MethodCard, models.MethodBankAccount}
@@ -661,7 +661,7 @@ func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
 	}
 	sent := w.send(t, d, "billing@kestrel.example")
 	number := *sent.Invoice.Number
-	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%"}`; got != want {
+	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%","paypal":false,"paypal_fee":""}`; got != want {
 		t.Errorf("the email it sent says %s, want %s", got, want)
 	}
 	if o, err := w.svc.OutgoingSent(t.Context(), number); err != nil || !reflect.DeepEqual(o.Paying, both) {
@@ -674,11 +674,17 @@ func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
 		want   string
 	}{
 		{"a percent and an amount", models.SentPaying{Methods: both, FeeRate: 2900, FeeFixed: 30},
-			`{"bank":true,"card":true,"fee":"2.9% + $0.30"}`},
+			`{"bank":true,"card":true,"fee":"2.9% + $0.30","paypal":false,"paypal_fee":""}`},
 		{"an amount alone, by card alone", models.SentPaying{Methods: []string{models.MethodCard}, FeeFixed: 50},
-			`{"bank":false,"card":true,"fee":"$0.50"}`},
+			`{"bank":false,"card":true,"fee":"$0.50","paypal":false,"paypal_fee":""}`},
 		{"no fee, from a bank account alone", models.SentPaying{Methods: []string{models.MethodBankAccount}},
-			`{"bank":true,"card":false,"fee":""}`},
+			`{"bank":true,"card":false,"fee":"","paypal":false,"paypal_fee":""}`},
+		{"with PayPal too, each fee its own", models.SentPaying{
+			Methods: []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}, FeeRate: 3000,
+			PayPalFeeRate: 3490, PayPalFeeFixed: 49,
+		}, `{"bank":true,"card":true,"fee":"3%","paypal":true,"paypal_fee":"3.49% + $0.49"}`},
+		{"with PayPal alone, adding no fee", models.SentPaying{Methods: []string{models.MethodPayPal}},
+			`{"bank":false,"card":false,"fee":"","paypal":true,"paypal_fee":""}`},
 	}
 	for _, tt := range fees {
 		t.Run(tt.name, func(t *testing.T) {
@@ -694,7 +700,7 @@ func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
 
 	online.now = &models.SentPaying{Methods: both, FeeRate: 3000}
 	w.remind(t, number)
-	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%"}`; got != want {
+	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%","paypal":false,"paypal_fee":""}`; got != want {
 		t.Errorf("the reminder says %s, want %s", got, want)
 	}
 	online.now = nil

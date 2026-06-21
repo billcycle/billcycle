@@ -550,7 +550,9 @@ async function refunded(p: Payment): Promise<void> {
 
 // The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or,
 // for one paid online, the card fee on top of it, when it was this invoice's alone, and the card it was charged to,
-// which for one autopay charged says where the receipt went, as the drawing's; or that several did.
+// which for one autopay charged says where the receipt went, as the drawing's; or that several did. One paid with PayPal
+// says so where the card's would say "Paid online", and its fee is PayPal's: PayPal has no card to name, and "to PayPal"
+// would read as if the money went to PayPal. One staff charged says who, as a card's does.
 const paidAlert = computed(() => {
   const x = inv.value;
   if (!x || x.status !== "paid") {
@@ -579,6 +581,20 @@ const paidAlert = computed(() => {
       fee: amount(only.fee),
       who: "",
       card: payWords.how(only),
+      n: 1,
+    };
+  }
+  if (only?.provider && only.method === "paypal") {
+    return {
+      keypath: only.fee > 0 ? "invoices.view.paidAlertPayPalFee" : "invoices.view.paidAlertPayPal",
+      paid: only.recorded_by
+        ? t("invoices.view.chargedBy", { who: only.recorded_by })
+        : t("invoices.view.paidOnlineWithPayPal"),
+      date,
+      amount: amount(only.amount),
+      fee: amount(only.fee),
+      who: "",
+      card: "",
       n: 1,
     };
   }

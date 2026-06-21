@@ -346,8 +346,8 @@ func TestSweepingWithoutPayPal(t *testing.T) {
 
 // PayPal is offered for paying, between a card and a bank account, with its
 // fee, while it takes payments and Settings › Payments offers it for the
-// currency owed; never for saving, nor named on an invoice yet; and cards
-// still pay through their own provider beside it.
+// currency owed, and an invoice sent now names it so; never for saving; and
+// cards still pay through their own provider beside it.
 func TestWhenPayPalIsOffered(t *testing.T) {
 	p := withPayPal(t)
 	to, err := p.svc.ToPay(t.Context(), p.harbor)
@@ -361,7 +361,8 @@ func TestWhenPayPalIsOffered(t *testing.T) {
 	if got := p.svc.ToPayInvoice(p.reread(t, p.invoice(t, p.harbor, "INV-2026-0440", 9900, "2027-01-20"))); !slices.Contains(got.Methods, models.MethodPayPal) {
 		t.Errorf("ToPayInvoice = %+v", got)
 	}
-	if paying := p.svc.Paying("USD"); paying == nil || slices.Contains(paying.Methods, models.MethodPayPal) {
+	if paying := p.svc.Paying("USD"); paying == nil || !slices.Contains(paying.Methods, models.MethodPayPal) ||
+		paying.PayPalFeeRate != 3500 {
 		t.Errorf("Paying = %+v", paying)
 	}
 	if saving, err := p.svc.Saving(t.Context(), p.harbor); err != nil || slices.Contains(saving.Offer.Methods, models.MethodPayPal) {

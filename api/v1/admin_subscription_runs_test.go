@@ -51,9 +51,10 @@ type subscriptionPageBody struct {
 		AmountPaid int64   `json:"amount_paid"`
 		PaidOn     string  `json:"paid_on"`
 		PaidWith   *struct {
-			Method    string `json:"method"`
-			Reference string `json:"reference"`
-			Credit    bool   `json:"credit"`
+			Method    string    `json:"method"`
+			Reference string    `json:"reference"`
+			Credit    bool      `json:"credit"`
+			PaidAt    time.Time `json:"paid_at"`
 		} `json:"paid_with"`
 		SentAt *time.Time `json:"sent_at"`
 	} `json:"invoices"`
@@ -132,6 +133,15 @@ func TestRunningTheSubscriptions(t *testing.T) {
 	if got := page().Invoices[0]; got.Standing != "paid" || got.PaidOn == "" || got.PaidWith == nil ||
 		got.PaidWith.Method != "check" || got.PaidWith.Reference != "3134" || got.PaidWith.Credit {
 		t.Errorf("paid, it is %+v, with %+v", got, got.PaidWith)
+	} else {
+		// The history tells of the check at the moment it was recorded.
+		var check models.Payment
+		if err := a.db.Where("method = ?", models.MethodCheck).First(&check).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !got.PaidWith.PaidAt.Equal(check.CreatedAt) {
+			t.Errorf("paid at %v, the check came in at %v", got.PaidWith.PaidAt, check.CreatedAt)
+		}
 	}
 
 	again := a.do(request{method: http.MethodPost, path: devRuns, cookie: sam})

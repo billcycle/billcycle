@@ -232,6 +232,8 @@ release notes from pull request labels, not here.
 * [BUGFIX] Before the business has a name, an invoice's or quote's sheet and PDF start each page's foot with the document, send checks to the address above, and say that a quote approved online agreed to the terms, with no gap where the name would be.
 * [FEATURE] Settings › Payments connects PayPal: its app's keys, its payment events, whether customers may save a PayPal account, and PayPal's own processing fee.
 * [FEATURE] Customers can pay with PayPal, in the portal and from an invoice's link, with PayPal's processing fee shown before PayPal opens.
+* [ENHANCEMENT] Invoices, statements, reminders and their emails name PayPal and its fee among the ways to pay.
+* [ENHANCEMENT] Payments can be filtered by card, bank account and PayPal, and found by Stripe's or PayPal's reference.
 
 ## 0.1.0 / 2026-12-07
 

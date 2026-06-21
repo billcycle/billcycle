@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { inbox, newEmail } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { pdfText } from "./pdf";
+import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin } from "./start";
 
 // An invoice sent through the real server: a draft previewed with the email sending sends, sent from the editor, which
 // numbers it and moves on to its own page; the email the customer gets, whose link opens the invoice without signing in
@@ -20,14 +22,19 @@ import { ADDRESS, ADMIN } from "./server";
 // A draft sent later: scheduled from the send window, kept as it is until it goes, on the list and in Emails' Coming
 // up, and called off; and one BillCycle sends itself when the time it was scheduled for comes, which takes as long as
 // the worker takes to look, once a minute.
+//
+// What an invoice and its email say of paying online, word for word: by card, with PayPal or from a bank account, each
+// fee said.
 
 // mine is a name no other test uses, in either browser, on a retry included.
 function mine(what: string): string {
   return `${what} ${test.info().project.name} ${test.info().workerIndex} ${test.info().retry}`;
 }
 
-async function asAdmin(): Promise<APIRequestContext> {
-  const api = await request.newContext({ baseURL: ADDRESS });
+// asAdmin is the admin API of the server at address, the shared one unless another is named, signed in as its first
+// Admin.
+async function asAdmin(address = ADDRESS): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: address });
   expect(
     (
       await api.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
@@ -57,15 +64,21 @@ async function sent(page: Page, id: number): Promise<void> {
   }).toPass({ timeout: 20_000 });
 }
 
-// drafted adds a customer, with a contact and an address of their own, and a draft invoice to them; it returns the
-// draft's id.
-async function drafted(customer: string, contact: string, email: string, title: string): Promise<number> {
-  return draftFor(await added(customer, contact, email), email, title);
+// drafted adds a customer, with a contact and an address of their own, and a draft invoice to them, on the server at
+// address, the shared one unless another is named; it returns the draft's id.
+async function drafted(
+  customer: string,
+  contact: string,
+  email: string,
+  title: string,
+  address = ADDRESS,
+): Promise<number> {
+  return draftFor(await added(customer, contact, email, address), email, title, address);
 }
 
 // added adds a customer, with a contact and an address of their own, and returns their slug.
-async function added(customer: string, contact: string, email: string): Promise<string> {
-  const api = await asAdmin();
+async function added(customer: string, contact: string, email: string, address = ADDRESS): Promise<string> {
+  const api = await asAdmin(address);
   const made = await api.post("/api/v1/admin/customers", {
     data: {
       name: customer,
@@ -86,8 +99,8 @@ async function added(customer: string, contact: string, email: string): Promise<
 
 // draftFor makes a draft invoice to the customer with slug, sent to email, of one line that is not taxed, so that no
 // setting another test saves changes what it comes to; it returns the draft's id.
-async function draftFor(slug: string, email: string, title: string): Promise<number> {
-  const api = await asAdmin();
+async function draftFor(slug: string, email: string, title: string, address = ADDRESS): Promise<number> {
+  const api = await asAdmin(address);
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
   const made = await api.post("/api/v1/admin/invoices", {
     data: {
@@ -368,6 +381,49 @@ test("invoices chosen on the list save as their PDFs in one zip, a draft chosen 
   await bar.getByRole("button", { name: "Clear" }).click();
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Select all" })).not.toBeChecked();
+});
+
+// The fees are settings every test paying on the shared server would be offered, so this test has a server to itself,
+// with its first Admin, on a port no other test running at once has.
+test("an invoice and its email name a card, PayPal and a bank account as the ways to pay, each fee said", async () => {
+  const own = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  try {
+    const api = await asAdmin(own.address);
+    const fees = await api.patch("/api/v1/admin/settings/payments", {
+      data: {
+        card_fee: true,
+        card_fee_percent: 3,
+        card_fee_fixed: 0,
+        paypal_fee: true,
+        paypal_fee_percent: 3.5,
+        paypal_fee_fixed: 0,
+      },
+    });
+    expect(fees.status()).toBe(200);
+    const email = "office@harborpine.example";
+    const id = await drafted("Harbor Pine Dental", "Dana Whitlock", email, "Website care, January", own.address);
+    const sending = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+      data: { to: [email], subject: "New invoice: Website care, January", message: "Here is this month's invoice." },
+    });
+    expect(sending.status()).toBe(200);
+    const { number } = (await sending.json()) as { number: string };
+
+    // The email names the ways its button pays by, each fee said, and a bank account's none.
+    const received = await newEmail(email, 0, own.log);
+    expect(received.text).toContain(
+      "Pay by card (a 3% fee is added), with PayPal (a 3.5% fee) or from a bank account (no fee).",
+    );
+    // The PDF says the same in its note on paying, at the portal's address.
+    const pdf = await api.get(`/api/v1/admin/invoices/${encodeURIComponent(number)}/pdf`);
+    expect(pdf.status()).toBe(200);
+    expect(pdfText(await pdf.body())).toContain(
+      `Pay online at ${new URL(own.address).host}: card (a 3% processing fee is added), PayPal (a 3.5% fee) or ` +
+        "bank account (no fee).",
+    );
+    await api.dispose();
+  } finally {
+    await own.stop();
+  }
 });
 
 test("a number another invoice takes while the send window is open is written into the email before it goes", async ({

@@ -591,7 +591,8 @@ func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 }
 
 // An invoice says how it can be paid online as it could be when it was sent:
-// the editor previews a draft as one sent now would say it, and a sent
+// the editor previews a draft as one sent now would say it, PayPal and its
+// fee among the ways, as Settings › Invoices & quotes shows it, and a sent
 // invoice keeps what it said, on its page and in the portal, once Settings ›
 // Payments has changed since.
 func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
@@ -609,13 +610,28 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 		expect(t, rec, http.StatusOK, "")
 		return decode[invoiceChoicesBody](t, rec).Paying
 	}
+	// Settings › Invoices & quotes says it for the business's currency,
+	// which is the one a bank account pays in here.
+	shown := func() *payingBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Paying
+	}
 
-	set(map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0})
+	set(map[string]any{
+		"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0, "paypal_fee": true, "paypal_fee_percent": 3.49,
+		"paypal_fee_fixed": 49,
+	})
 	want := payingBody{
-		Site: "localhost:8080", Methods: []string{models.MethodCard, models.MethodBankAccount}, FeePercent: 3,
+		Site: "localhost:8080", Methods: []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount},
+		FeePercent: 3, PayPalFeePercent: 3.49, PayPalFeeFixed: 49,
 	}
 	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("the editor previews %+v, want %+v", got, want)
+	}
+	if got := shown(); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Errorf("Settings says %+v, want %+v", got, want)
 	}
 	// The send window's email offers to pay it by the ways the editor names,
 	// as its button does, the draft's and the one sent alike.
@@ -634,8 +650,9 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	if got := offered("/api/v1/admin/invoices/" + sent.Number); !slices.Equal(got, want.Methods) {
 		t.Errorf("sent again, its email pays by %v, want %v", got, want.Methods)
 	}
-	set(map[string]any{"card_fee": false})
-	if got := previewed(); got == nil || got.FeePercent != 0 || got.FeeFixed != 0 {
+	set(map[string]any{"card_fee": false, "paypal_fee": false})
+	if got := previewed(); got == nil || got.FeePercent != 0 || got.FeeFixed != 0 || got.PayPalFeePercent != 0 ||
+		got.PayPalFeeFixed != 0 {
 		t.Fatalf("with no fee, the editor previews %+v", got)
 	}
 	for _, at := range []struct {
@@ -654,9 +671,12 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 
 	// Offering no way to pay online, a draft would be sent saying none, and
 	// an email only shows the invoice.
-	set(map[string]any{"offer_cards": false, "offer_bank_accounts": false})
+	set(map[string]any{"offer_cards": false, "offer_bank_accounts": false, "offer_paypal": false})
 	if got := previewed(); got != nil {
 		t.Fatalf("with no way offered, the editor previews %+v", got)
+	}
+	if got := shown(); got != nil {
+		t.Errorf("with no way offered, Settings says %+v", got)
 	}
 	if got := offered("/api/v1/admin/invoices/" + sent.Number); got == nil || len(got) != 0 {
 		t.Errorf("with no way offered, its email pays by %#v, want none", got)

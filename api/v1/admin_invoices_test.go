@@ -130,17 +130,20 @@ type invoiceChoicesBody struct {
 		Email      string `json:"email"`
 		DateFormat string `json:"date_format"`
 	} `json:"business"`
-	Paying       *payingBody `json:"paying"`
-	BankCurrency string      `json:"bank_currency"`
-	Customers    []namedBody `json:"customers"`
+	Paying        *payingBody `json:"paying"`
+	BankCurrency  string      `json:"bank_currency"`
+	PayPalRefuses []string    `json:"paypal_refuses"`
+	Customers     []namedBody `json:"customers"`
 }
 
 // payingBody is how an invoice says it can be paid online.
 type payingBody struct {
-	Site       string   `json:"site"`
-	Methods    []string `json:"methods"`
-	FeePercent float64  `json:"fee_percent"`
-	FeeFixed   int64    `json:"fee_fixed"`
+	Site             string   `json:"site"`
+	Methods          []string `json:"methods"`
+	FeePercent       float64  `json:"fee_percent"`
+	FeeFixed         int64    `json:"fee_fixed"`
+	PayPalFeePercent float64  `json:"paypal_fee_percent"`
+	PayPalFeeFixed   int64    `json:"paypal_fee_fixed"`
 }
 
 // taxed is the tax lines as a test compares them.
@@ -202,7 +205,8 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 		!slices.Equal(choices.Terms, []int{0, 7, 15, 30, 45, 60}) || choices.TermsDays != 30 || choices.TaxBy != "location" ||
 		choices.Business.DateFormat != "month_day_year" || choices.Currency != "USD" ||
 		len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{"kestrel-law", "Kestrel Law"}) ||
-		choices.Paying != nil || choices.BankCurrency != "USD" {
+		choices.Paying != nil || choices.BankCurrency != "USD" ||
+		!slices.Equal(choices.PayPalRefuses, []string{"HUF", "TWD", "BRL", "MYR", "CNY"}) {
 		t.Fatalf("choices: %s", rec.Body)
 	}
 

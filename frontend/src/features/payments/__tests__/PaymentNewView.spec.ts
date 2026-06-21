@@ -137,7 +137,7 @@ describe("recording a payment", () => {
     await open();
     expect(asked(fetchMock)).toEqual([CHOICES]);
     expect(wrapper!.get("h1").text()).toBe("Record a payment");
-    expect(sub().text()).toBe("Money that came in outside a payment provider");
+    expect(sub().text()).toBe("Money that came in outside Stripe and PayPal");
     const cancel = wrapper!.get(".bc-head .bc-acts a");
     expect(cancel.text()).toBe("Cancel");
     expect(cancel.attributes("href")).toBe("/payments");
@@ -169,7 +169,11 @@ describe("recording a payment", () => {
     ).toEqual(["Check", "Bank transfer", "Cash", "Other"]);
     expect(how().element.value).toBe("check");
     expect(wrapper!.get(`[id="${how().attributes("aria-describedby")}"]`).text()).toBe(
-      "Card and bank account payments are not recorded here.",
+      "Card, bank account and PayPal payments are not recorded here.",
+    );
+    expect(card("The payment").get(".bc-sub").text()).toBe(
+      "For a check, a transfer or cash. Payments through Stripe (card and bank account) and through PayPal record " +
+        "themselves, when the provider confirms them.",
     );
     expect(reference().attributes("placeholder")).toBe("Check number or note");
     expect(reference().attributes("maxlength")).toBe("200");
@@ -651,7 +655,7 @@ describe("recording a payment", () => {
     await choose("");
     expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");
-    expect(sub().text()).toBe("Money that came in outside a payment provider");
+    expect(sub().text()).toBe("Money that came in outside Stripe and PayPal");
     expect(card("Summary").get("p").text()).toBe(
       "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
     );

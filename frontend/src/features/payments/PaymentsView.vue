@@ -12,9 +12,9 @@ import {
   getFailedTries,
   getPayments,
   getRefunds,
-  methods,
+  listedMethods,
   periods,
-  type Method,
+  type ListedMethod,
   type Sum,
   type When,
 } from "@/features/payments/api";
@@ -29,9 +29,9 @@ import { longDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // Payments: every payment that came in, the latest received first, a page at a time, as the drawing's All. A search
-// finds words in the number, the reference or the customer's name, or a payment by its amount typed as one; Method
-// narrows the list to one way they came, and When to the payments received in a period, this year until another is
-// chosen. The line under the title counts the year's, whatever the filters, and says what came in over the last 30
+// finds words in the number, the reference, Stripe's or PayPal's IDs for a payment online or the customer's name, or a
+// payment by its amount typed as one; Method narrows the list to one way they came, online or recorded by hand, and
+// When to the payments received in a period, this year until another is chosen. The line under the title counts the year's, whatever the filters, and says what came in over the last 30
 // days, in each currency, the business's first; the figure over the list says the same with how many payments it was.
 // The filters are in the address (?method=check&when=any-time&q=3134), so that coming back from a payment finds the list
 // as it was left. Record a payment is for a role that may record them.
@@ -65,8 +65,8 @@ const LIMIT = 50;
 const TABS = ["failed", "pending", "refunds"] as const;
 type Tab = (typeof TABS)[number];
 const showing = computed<Tab | "all">(() => TABS.find((tab) => tab === route.query.show) ?? "all");
-const method = computed<Method | "">(() =>
-  methods.includes(route.query.method as Method) ? (route.query.method as Method) : "",
+const method = computed<ListedMethod | "">(() =>
+  listedMethods.includes(route.query.method as ListedMethod) ? (route.query.method as ListedMethod) : "",
 );
 const when = computed<When>(() =>
   periods.includes(route.query.when as When) ? (route.query.when as When) : "this-year",
@@ -413,7 +413,7 @@ const matched = computed(() => {
         @change="changeQuery({ method: ($event.target as HTMLSelectElement).value || undefined })"
       >
         <option value="">{{ t("payments.anyMethod") }}</option>
-        <option v-for="m in methods" :key="m" :value="m">{{ words.methodName(m) }}</option>
+        <option v-for="m in listedMethods" :key="m" :value="m">{{ words.methodName(m) }}</option>
       </select>
       <select
         :value="when"

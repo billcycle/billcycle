@@ -192,7 +192,14 @@ describe("an invoice in the portal", () => {
   });
 
   it("says on its sheet how it could be paid online when it was sent", async () => {
-    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card"],
+      fee_percent: 3,
+      fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
+    };
     const sent = website();
     await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.getComponent(InvoiceSheet).props("paying")).toEqual(paying);
@@ -353,6 +360,7 @@ describe("an invoice in the portal", () => {
     for (const [method, reference, line, how] of [
       ["transfer", "", "December 6, 2026, by bank transfer", "Bank transfer"],
       ["cash", "", "December 6, 2026, in cash", "Cash"],
+      ["paypal", "", "December 6, 2026, with PayPal", "PayPal"],
       ["other", "Venmo", "December 6, 2026", "Venmo"],
     ] as const) {
       await open({ [`GET ${INVOICE}`]: paidInFull(paidBy(412, "2026-12-06", method, reference, 103869)) });
@@ -672,6 +680,62 @@ describe("paying an invoice in the portal online", () => {
     expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Download PDF"]);
     expect(also().get(".card-header h2").text()).toBe("Still to pay");
     expect(also().get(".card-header .bc-acts a").text()).toBe("Pay $1,957.50");
+  });
+
+  it("says PayPal's fee one PayPal payment charged for it alone, and what was paid in all", async () => {
+    const paypal = { ...paidBy(412, "2026-12-06", "paypal", "", 103869), fee: 3635, fee_percent: 3.5, fee_fixed: 0 };
+    await open({ [`GET ${INVOICE}`]: paidInFull(paypal) });
+    expect(box().get("p").text()).toBe("December 6, 2026, with PayPal");
+    expect(facts()).toEqual([
+      ["Paid with", "PayPal"],
+      ["PayPal fee, 3.5%", "$36.35"],
+      ["Paid in all", "$1,075.04"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+  });
+
+  it("says what it comes to by card, by PayPal and by bank account, each with its fee, as drawn", async () => {
+    const cases: [string, Partial<PayOffer>, [string, string][]][] = [
+      [
+        "every way",
+        { methods: ["card", "paypal", "bank_account"], paypal_fee: { percent: 3.5, fixed: 0 } },
+        [
+          ["By card, with the 3% fee", "$1,069.85"],
+          ["By PayPal, with the 3.5% fee", "$1,075.04"],
+          ["By bank account, no fee", "$1,038.69"],
+        ],
+      ],
+      [
+        "PayPal alone costs more",
+        { methods: ["card", "paypal"], card_fee: { percent: 0, fixed: 0 }, paypal_fee: { percent: 3.5, fixed: 0 } },
+        [
+          ["By card, no fee", "$1,038.69"],
+          ["By PayPal, with the 3.5% fee", "$1,075.04"],
+        ],
+      ],
+      [
+        "PayPal costs nothing more",
+        { methods: ["card", "paypal", "bank_account"] },
+        [
+          ["By card, with the 3% fee", "$1,069.85"],
+          ["By PayPal, no fee", "$1,038.69"],
+          ["By bank account, no fee", "$1,038.69"],
+        ],
+      ],
+      // While the card provider takes no payments, PayPal is the one way to pay, and Pay still offers it.
+      [
+        "PayPal alone takes payments",
+        { ready: false, methods: ["card", "paypal", "bank_account"], paypal_fee: { percent: 3.5, fixed: 0 } },
+        [["By PayPal, with the 3.5% fee", "$1,075.04"]],
+      ],
+    ];
+    for (const [name, more, lines] of cases) {
+      await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, payable(more));
+      expect(buttons()[0]![0], name).toBe("Pay $1,038.69");
+      expect(facts(), name).toEqual(lines);
+      wrapper!.unmount();
+    }
+    wrapper = null;
   });
 
   it("pays all of them, saying how many, when more than two are open", async () => {

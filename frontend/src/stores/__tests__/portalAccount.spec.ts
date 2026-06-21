@@ -40,9 +40,33 @@ describe("where the signed-in customer stands", () => {
       answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offer });
       await account.load();
       expect(account.offer).toEqual(offer);
+      expect(account.ways).toEqual(offer.ready ? offer.methods : []);
       expect(account.payable).toBe(false);
       expect(account.payableInvoice("INV-2026-0406")).toBe(false);
     }
+  });
+
+  it("offers Pay by PayPal while PayPal takes payments, whatever the card provider does", async () => {
+    const account = usePortalAccountStore();
+    const cases: [string, typeof offered, string[]][] = [
+      ["both ready", { ...offered, methods: ["card", "paypal", "bank_account"] }, ["card", "paypal", "bank_account"]],
+      ["PayPal alone ready", { ...offered, ready: false, methods: ["card", "paypal"] }, ["paypal"]],
+      ["PayPal alone offered", { ...offered, ready: false, methods: ["paypal"] }, ["paypal"]],
+    ];
+    for (const [name, offer, ways] of cases) {
+      answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offer });
+      await account.load();
+      expect(account.ways, name).toEqual(ways);
+      expect(account.payable, name).toBe(true);
+      expect(account.payableInvoice("INV-2026-0406"), name).toBe(true);
+    }
+    // Nothing owed that can be paid online, there is nothing to pay with it.
+    answer(fetchMock, {
+      "GET /portal/overview": owing,
+      "GET /portal/pay": { ...offered, methods: ["paypal"], invoices: [] },
+    });
+    await account.load();
+    expect(account.payable).toBe(false);
   });
 
   it("offers no Pay when the server cannot say what can be paid online, though it says where the customer stands", async () => {

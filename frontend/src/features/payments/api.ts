@@ -17,8 +17,13 @@ export interface CustomerRef {
 export const methods = ["check", "transfer", "cash", "other"] as const;
 export type Method = (typeof methods)[number];
 
-// The ways a payment made online comes (models.MethodCard, models.MethodBankAccount).
-export type OnlineMethod = "card" | "bank_account";
+// The ways a payment made online comes (models.MethodCard, models.MethodBankAccount, models.MethodPayPal).
+export type OnlineMethod = "card" | "bank_account" | "paypal";
+
+// The ways the list can be narrowed to, in the order its Method filter offers them, as drawn: those online, then those
+// recorded by hand.
+export const listedMethods = ["card", "bank_account", "paypal", ...methods] as const;
+export type ListedMethod = (typeof listedMethods)[number];
 
 // PaymentStatus is where a payment stands (models.Payment*): one recorded by hand has succeeded; the rest come with
 // payments through a provider and refunds, and disputed with the card holder's bank asking for the money back.
@@ -135,13 +140,13 @@ export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"]
 export type When = (typeof periods)[number];
 
 // Filter is which payments to list: the bank payments still clearing (show "pending"), however long ago each started,
-// or every payment; words found in the number, the reference or the customer's name (or an amount, typed as one), one
-// way they came, the period, and the slug of the customer whose they are, as their page lists them. limit and offset
-// are the page.
+// or every payment; words found in the number, the reference, Stripe's or PayPal's IDs for a payment online or the
+// customer's name (or an amount, typed as one), one way they came, the period, and the slug of the customer whose they
+// are, as their page lists them. limit and offset are the page.
 export interface Filter {
   show?: "pending";
   q?: string;
-  method?: Method;
+  method?: ListedMethod;
   when?: When;
   customer?: string;
   limit?: number;
@@ -225,14 +230,18 @@ export interface Refund {
 // paid, what went back of it, the first first, and how much more can (refundable, the card fee counted in, and
 // refundable_fee how much of that is the fee; nothing for a payment none of whose money can go back), its trail, the
 // latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
-// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; what
-// the provider said of it, the latest first, which its trail joins in; and its own page at the provider, where a dispute
-// is answered, while the server takes payments through that provider ("" otherwise). A bank payment that cleared has
+// it, and its ID for what moved the money (provider_charge: PayPal's capture, which the page shows in its place, or
+// Stripe's charge; "" before anything moved), the PayPal account it was paid from ("" for any other way), and the terms
+// of the fee it was charged, as they were then: a percent, and a fixed part in minor units; what the provider said of
+// it, the latest first, which its trail joins in; and its own page at the provider, where a dispute is answered, while
+// the server takes payments through that provider ("" otherwise). A bank payment that cleared has
 // the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
 // customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
 // the emails that told the customer a bank payment started and that the bank returned it, the first first.
 export interface Payment extends Listed {
   provider_payment: string;
+  provider_charge: string;
+  payer_email: string;
   fee_percent: number;
   fee_fixed: number;
   created_at: string;

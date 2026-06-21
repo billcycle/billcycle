@@ -296,10 +296,13 @@ type choicesResponse struct {
 	Paying     *sheet.Paying  `json:"paying"`
 	// BankCurrency is the one currency a bank account pays in: the editor's
 	// sheet leaves a bank account out of a draft's note on paying in any
-	// other, as the server does once it is sent.
-	BankCurrency string             `json:"bank_currency"`
-	Customers    []customerResponse `json:"customers"`
-	LateFee      *sheet.LateFeeRule `json:"late_fee"`
+	// other, as the server does once it is sent. PayPalRefuses are the
+	// currencies PayPal is not offered for, which it leaves PayPal out of
+	// likewise.
+	BankCurrency  string             `json:"bank_currency"`
+	PayPalRefuses []string           `json:"paypal_refuses"`
+	Customers     []customerResponse `json:"customers"`
+	LateFee       *sheet.LateFeeRule `json:"late_fee"`
 }
 
 // emailRequest is the send window: the addresses the email goes to, its

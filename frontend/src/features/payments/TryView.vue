@@ -93,9 +93,10 @@ const way = computed<Way>(() => ({
   last4: tr.value?.last4 ?? "",
 }));
 const bank = computed(() => tr.value?.method === "bank_account");
+// The fee on top, named for the way it was tried and by its terms as they were then: a card's, or PayPal's.
 const feeLine = computed(() =>
   tr.value
-    ? t("payments.view.cardFee", {
+    ? t(tr.value.method === "paypal" ? "payments.view.payPalFee" : "payments.view.cardFee", {
         terms: feeTerms(tr.value.fee_percent, tr.value.fee_fixed, tr.value.currency, locale.value),
       })
     : "",

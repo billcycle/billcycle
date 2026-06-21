@@ -26,6 +26,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/customers"
@@ -109,6 +110,11 @@ type settingsResponse struct {
 	// without a provider, autopay charges nobody, which Settings › Autopay
 	// & retries says above its rules.
 	Online bool `json:"online"`
+	// Paying is how an invoice sent now in the business's currency says it
+	// can be paid online (payments.Paying), which Settings › Invoices &
+	// quotes shows as How to pay, as Payments and General have it; null
+	// while it could not be.
+	Paying *sheet.Paying `json:"paying"`
 	// Expiring are the saved cards that stop working in the next two
 	// months, the soonest first, which Autopay & retries lists. After a
 	// save it is null when it could not be read, as Health is.
@@ -436,6 +442,7 @@ func (h *Handler) values() settingsResponse {
 		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
 		PayPal:   paypalResponse{WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents()},
 		Online:   h.connect.Ready(),
+		Paying:   sheet.NewPaying(h.payments.Paying(h.settings.Current().General.Currency)),
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends

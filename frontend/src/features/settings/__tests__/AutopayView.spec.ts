@@ -101,6 +101,7 @@ function settings(
     stripe: { webhook_url: "", events: [], last_event_at: null },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
     online,
+    paying: null,
     expiring,
     late_fee_figures: { count: 0, totals: [], example: null },
     last_code: lastCode,

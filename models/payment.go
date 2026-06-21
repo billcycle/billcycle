@@ -71,6 +71,13 @@ const (
 // takes payments from US bank accounts in US dollars only.
 const BankCurrency = "USD"
 
+// PayPalRefuses are the currencies BillCycle bills in that PayPal is not
+// offered for: the forint and the New Taiwan dollar, which PayPal takes only
+// in whole units, where BillCycle keeps cents; and the real, the ringgit and
+// the yuan, which PayPal takes only for a business in that country. Verify:
+// all five, for a US business's account.
+var PayPalRefuses = []string{"HUF", "TWD", "BRL", "MYR", "CNY"}
+
 // MethodsByHand are the methods staff record, in the order they are offered.
 var MethodsByHand = []string{MethodCheck, MethodTransfer, MethodCash, MethodOther}
 

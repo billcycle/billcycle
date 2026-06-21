@@ -18,7 +18,7 @@ import { receiptPDF } from "@/features/portal-payments/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear, monthDay } from "@/utils/dates";
-import { cardFee, feeTerms } from "@/utils/fees";
+import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
@@ -41,9 +41,10 @@ import { every } from "@/utils/ways";
 // that Pay offers.
 //
 // Once it can be paid online, Pay, saying what is owed of it, opens the Pay page with only this invoice ticked. Owed and
-// not paid yet, the box says what it comes to by each way offered, while a card costs more; part paid, the least part
-// that may be paid, while parts may be. Paid by card, it says the card fee charged and what was charged in all, as the
-// receipt does, when the payment paid this invoice alone: one that paid others too charged its fee for them all. The
+// not paid yet, the box says what it comes to by each way offered, while a card or PayPal costs more; part paid, the
+// least part that may be paid, while parts may be. Paid by card or with PayPal, it says the fee charged and what was
+// paid in all, as the receipt does, when the payment paid this invoice alone: one that paid others too charged its fee
+// for them all. The
 // other invoices open sit under the sheet (Still to pay, once this one is paid), with one button to pay them, this one
 // too while it is owed, as the drawing words it: Pay both for two, Pay all for more.
 //
@@ -137,25 +138,33 @@ const payable = computed(() => !!inv.value && inv.value.balance > 0 && account.p
 const offer = computed(() => account.offer);
 const toPay = computed(() => (inv.value ? Math.max(inv.value.balance - inv.value.clearing, 0) : 0));
 
-// What paying what is owed comes to by each way offered, while a card costs more than a bank account: "By card, with
-// the 3% fee … $2,407.42", "By bank account, no fee … $2,337.30". With no fee, every way comes to what is owed, which
-// the figure already says.
+// What paying what is owed comes to by each way the customer can pay now, in the order the server lists them, as every
+// list of them has it (card, PayPal, bank account), while one costs more than another, as the drawing's due invoice has
+// it: "By card, with the 3% fee … $2,407.42", "By PayPal, with the 3.5% fee … $2,419.11", "By bank account, no fee …
+// $2,337.30". With no fee, every way comes to what is owed, which the figure already says.
 const ways = computed((): [string, string][] => {
   const o = offer.value;
   const i = inv.value!;
-  if (!payable.value || !o || !o.methods.includes("card")) {
+  if (!payable.value || !o) {
     return [];
   }
-  const fee = cardFee(o.card_fee.percent, o.card_fee.fixed, toPay.value);
-  if (fee === 0) {
-    return [];
+  const fees: Record<string, [number, number]> = {
+    card: [o.card_fee.percent, o.card_fee.fixed],
+    paypal: [o.paypal_fee.percent, o.paypal_fee.fixed],
+  };
+  const out: [string, string][] = [];
+  let costlier = false;
+  for (const way of account.ways) {
+    const [percent, fixed] = fees[way] ?? [0, 0];
+    const fee = way === "paypal" ? payPalFee(percent, fixed, toPay.value) : cardFee(percent, fixed, toPay.value);
+    costlier ||= fee > 0;
+    const terms = feeTerms(percent, fixed, i.currency, locale.value);
+    out.push([
+      fee > 0 ? t(`portalInvoice.byFee.${way}`, { fee: terms }) : t(`portalInvoice.byNoFee.${way}`),
+      amount(toPay.value + fee, i.currency),
+    ]);
   }
-  const terms = feeTerms(o.card_fee.percent, o.card_fee.fixed, i.currency, locale.value);
-  const out: [string, string][] = [[t("portalInvoice.byCard", { fee: terms }), amount(toPay.value + fee, i.currency)]];
-  if (o.methods.includes("bank_account")) {
-    out.push([t("portalInvoice.byBank"), amount(toPay.value, i.currency)]);
-  }
-  return out;
+  return costlier ? out : [];
 });
 
 // The box's lines with late fees standing and nothing paid: what the invoice came to as it was sent, each fee by the day
@@ -193,6 +202,17 @@ const facts = computed((): Fact[] => {
       );
     }
     return [...out, [t("portalInvoice.receipt"), one.receipt]];
+  }
+  // Paid with PayPal, the fee is PayPal's, and nothing was charged to a card: "PayPal fee, 3.5% … $21.00", "Paid in
+  // all … $621.00".
+  if (one?.method === "paypal" && one.fee > 0) {
+    const terms = feeTerms(one.fee_percent, one.fee_fixed, i.currency, locale.value);
+    return [
+      [t("portalInvoice.paidWith"), payWords.how(one)],
+      [t("portalInvoice.payPalFee", { terms }), amount(one.fee, i.currency)],
+      [t("portalInvoice.paidInAll"), amount(one.amount + one.fee, i.currency)],
+      [t("portalInvoice.receipt"), one.receipt],
+    ];
   }
   if (one) {
     return [

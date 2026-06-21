@@ -29,9 +29,11 @@
     "voidNote": "Nothing is owed on this invoice.",
     "payOnline": "Pay online at {site}: {ways}.",
     "byCardFee": "card (a {fee} processing fee is added)",
+    "byPayPalFee": "PayPal (a {fee} fee)",
     "byBankNoFee": "bank account (no fee)",
     "way": {
       "card": "card",
+      "paypal": "PayPal",
       "bank_account": "bank account"
     },
     "or": "{first} or {last}",

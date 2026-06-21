@@ -40,9 +40,9 @@ type Hit struct {
 }
 
 // Search finds text among the payments as admin's search box does: in a
-// payment's number or its reference (a check's number, a bank's), in the
-// number of an invoice it paid, or as its amount, the latest received first,
-// limit of them. A customer's name is left to the customers the box finds, so
+// payment's number, its reference (a check's number, a bank's) or the
+// provider's IDs for it (Stripe's or PayPal's), in the number of an invoice
+// it paid, or as its amount, the latest received first, limit of them. A customer's name is left to the customers the box finds, so
 // that typing a name does not list their payments again under them, as the
 // drawing's box does not; typing an invoice's number finds the payments
 // towards it beside it, as the drawing's does.
@@ -53,7 +53,7 @@ func (s *Service) Search(ctx context.Context, text string, limit int) (Hits, err
 		return out, nil
 	}
 	q := s.db.WithContext(ctx).Model(&models.Payment{}).
-		Where(s.matching(text, "payments.number", "payments.reference").Or("payments.id IN (?)", s.towards(text))).
+		Where(s.matching(text, referenced...).Or("payments.id IN (?)", s.towards(text))).
 		Session(&gorm.Session{})
 	if err := q.Count(&out.Total).Error; err != nil {
 		return Hits{}, fmt.Errorf("count the payments found: %w", err)

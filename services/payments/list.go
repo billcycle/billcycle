@@ -54,15 +54,22 @@ var collected = []string{
 	models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded, models.PaymentDisputed,
 }
 
+// listedMethods are the methods a list can be narrowed to, in the order its
+// Method filter offers them, as drawn: the ways a payment comes online, then
+// those staff record.
+var listedMethods = append([]string{models.MethodCard, models.MethodBankAccount, models.MethodPayPal},
+	models.MethodsByHand...)
+
 // ListOptions say which payments a list is of.
 type ListOptions struct {
 	// Show is ShowPending for the payments still clearing, or "" for every
 	// payment.
 	Show string
-	// Query is found in the number, the reference or the customer's name, or
-	// is the amount when it reads as one.
+	// Query is found in the number, the reference, the provider's IDs for a
+	// payment online (Stripe's payment or charge, PayPal's order or capture)
+	// or the customer's name, or is the amount when it reads as one.
 	Query string
-	// Method is one of the methods, or "" for every payment.
+	// Method is one of listedMethods, or "" for every payment.
 	Method string
 	// When is one of the periods; "" is WhenThisYear.
 	When string
@@ -131,9 +138,9 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		q = q.Where("payments.received_on <= ?", from[1])
 	}
 	if o.Method != "" {
-		if !slices.Contains(models.MethodsByHand, o.Method) {
+		if !slices.Contains(listedMethods, o.Method) {
 			return nil, apierr.Validation("There is no method %q: it is %s.", o.Method,
-				strings.Join(models.MethodsByHand, ", ")).WithDetails(map[string]any{"field": "method"})
+				strings.Join(listedMethods, ", ")).WithDetails(map[string]any{"field": "method"})
 		}
 		q = q.Where("payments.method = ?", o.Method)
 	}
@@ -141,10 +148,19 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		q = q.Where("customers.slug = ?", o.Customer)
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
-		q = q.Where(s.matching(text, "payments.number", "payments.reference", "customers.name").
+		q = q.Where(s.matching(text, slices.Concat(referenced, []string{"customers.name"})...).
 			Or("payments.id IN (?)", s.towards(text)))
 	}
 	return q.Session(&gorm.Session{}), nil
+}
+
+// referenced are the columns a payment is found by what names it, as a list
+// and the search box search them: its number, the reference staff wrote with
+// it (a check's number, a bank's), and the provider's IDs for one paid
+// online, which staff copy from Stripe's dashboard or PayPal's, or from an
+// email the provider sent, to find what BillCycle made of it.
+var referenced = []string{
+	"payments.number", "payments.reference", "payments.provider_payment", "payments.provider_charge",
 }
 
 // towards is the payments towards an invoice whose number holds text, as the
@@ -156,9 +172,9 @@ func (s *Service) towards(text string) *gorm.DB {
 		Joins("JOIN invoices ON invoices.id = payment_allocations.invoice_id"), text, "invoices.number")
 }
 
-// matching is the search for text: in the columns given (the list's are the
-// number, the reference and the customer's name), and, when text reads as an
-// amount, an amount that much in the currency's minor units.
+// matching is the search for text: in the columns given (the list's are
+// those a payment is referenced by and the customer's name), and, when text
+// reads as an amount, an amount that much in the currency's minor units.
 func (s *Service) matching(text string, columns ...string) *gorm.DB {
 	// A statement of its own, so the group holds only the search, which
 	// narrows the list rather than widening it.

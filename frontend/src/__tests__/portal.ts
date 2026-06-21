@@ -131,5 +131,6 @@ export const offered: PayOffer = {
   ],
   methods: ["card"],
   card_fee: { percent: 3, fixed: 0 },
+  paypal_fee: { percent: 0, fixed: 0 },
   least: 0,
 };

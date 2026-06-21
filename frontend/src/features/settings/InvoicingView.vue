@@ -6,6 +6,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { payingNote } from "@/features/invoices/paying";
 import { receiptNumber } from "@/features/payments/receipt";
 import { getCounters, type Count, type Setting, type Value } from "@/features/settings/api";
 import RaiseNumberModal from "@/features/settings/components/RaiseNumberModal.vue";
@@ -32,8 +33,9 @@ import { namedZone } from "@/utils/zones";
 // How long a quote is good for is a row of the terms, as drawn, which sets a new quote's Valid until, and a new quote's
 // deposit follows it. The terms on quotes, what a customer agrees to as they approve one, are among what documents say:
 // empty, they are BillCycle's own words, which the box shows until they are changed, and typing those words again keeps
-// BillCycle's. How to pay joins with Payments' settings. The file name's example is written from the latest invoice
-// sent, once invoices are; until then its help says what the names in it stand for.
+// BillCycle's. How to pay is what an invoice sent now in the business's currency says of paying, word for word, as
+// Payments and General have it; it is changed there, not here. The file name's example is written from the latest
+// invoice sent, once invoices are; until then its help says what the names in it stand for.
 const NUMBER = ["invoice_format", "invoice_digits"];
 const PAYMENT = ["payment_format", "payment_digits"];
 const CREDIT_NOTE = ["credit_note_format", "credit_note_digits"];
@@ -111,6 +113,17 @@ const ownTerms = computed(() => t("invoicing.termsWords"));
 const quoteTerms = computed({
   get: () => String(values.quote_terms ?? "") || ownTerms.value,
   set: (s: string) => (values.quote_terms = s.trim() === ownTerms.value ? "" : s),
+});
+// How to pay, as an invoice sent now in the business's currency says it (payingNote): checks go to the business's
+// address, made out to its legal name, else its own.
+const howToPay = computed(() => {
+  const general = (name: string) => String(form.other("general", name)?.value ?? "");
+  return payingNote(
+    form.paying.value,
+    { address: general("address"), to: general("legal_name") || general("business_name") },
+    general("currency") || "USD",
+    locale.value,
+  );
 });
 const paper = text("paper_size");
 const restart = flag("restart_each_year");
@@ -660,6 +673,14 @@ function raised(c: Count): void {
               :aria-labelledby="c.labelledby"
               :aria-describedby="c.describedby"
             ></textarea>
+          </SettingRow>
+          <SettingRow :title="t('invoicing.howToPay')" :help="t('invoicing.howToPayHelp')">
+            <p class="small mb-0 p-2 border rounded bg-body-tertiary" data-test="how-to-pay">
+              {{ howToPay || t("invoicing.howToPayNone") }}
+            </p>
+            <template #source>
+              <span>{{ t("invoicing.followsPayments") }}</span>
+            </template>
           </SettingRow>
         </SettingsSection>
 

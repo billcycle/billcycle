@@ -123,6 +123,8 @@ const check: PaymentHit = {
   last4: "",
   received_on: "2026-12-06",
   invoices: ["INV-2026-0406"],
+  provider_payment: "",
+  provider_charge: "",
 };
 const transfer: PaymentHit = {
   ...check,
@@ -142,6 +144,18 @@ const wise: PaymentHit = {
   reference: "Wise",
   amount: 4500,
   invoices: [],
+};
+// Paid with PayPal, which names it by its order and its capture.
+const paypal: PaymentHit = {
+  ...check,
+  number: "PAY-2026-0413",
+  method: "paypal",
+  reference: "",
+  amount: 26910,
+  received_on: "2026-12-03",
+  invoices: ["INV-2026-0419"],
+  provider_payment: "5O190127TN364715T",
+  provider_charge: "7KX40912TB3385519",
 };
 
 // Harbor & Pine's website care, monthly; Harborview's store hosting, which they cancelled, ending Dec 31; and Harbor &
@@ -805,6 +819,21 @@ describe("searching", () => {
     expect([main(4), row(4).find(".bi-three-dots").exists()]).toEqual(["All 4 payments matching “3134”", true]);
     expect(row(4).attributes("href")).toBe("/payments?q=3134&when=any-time");
     expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  it("says by which of PayPal's IDs a payment with PayPal was found, and names neither when another word found it", async () => {
+    await open(biller, { "GET /admin/search": found({ payments: { total: 1, items: [paypal] } }) });
+    await type("7kx40912");
+    expect([main(0), sub(0)]).toEqual([
+      "PAY-2026-0413 · $269.10 for INV-2026-0419",
+      "Harbor & Pine Dental · PayPal · 7KX40912TB3385519 · Dec 3",
+    ]);
+    expect(marked(0)).toEqual(["7KX40912"]);
+    expect(row(0).find(".bi-paypal").exists()).toBe(true);
+    await type("5O1901");
+    expect(sub(0)).toBe("Harbor & Pine Dental · PayPal · 5O190127TN364715T · Dec 3");
+    await type("0419");
+    expect(sub(0)).toBe("Harbor & Pine Dental · PayPal · Dec 3");
   });
 
   it("lists the quotes found after the invoices, a draft opening in the editor, with a line to the rest", async () => {

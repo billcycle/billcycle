@@ -122,7 +122,8 @@ export interface HistoryEntry {
 export type Waits = "" | "archived" | "currency";
 
 // PaidWith is how a paid invoice was paid (paidWithResponse): the payment's method and what staff wrote with it, the
-// card or bank account it was paid online with, or the customer's account credit; and whether autopay charged it.
+// card or bank account it was paid online with, or the customer's account credit; whether autopay charged it; and the
+// moment it paid the invoice, at which the history tells of it.
 export interface PaidWith {
   method: string;
   reference: string;
@@ -131,6 +132,7 @@ export interface PaidWith {
   last4: string;
   credit: boolean;
   autopay: boolean;
+  paid_at: string;
 }
 
 // Issued is an invoice a run made, as the page lists it (issuedResponse): its number, null for a draft kept for staff

@@ -1463,13 +1463,15 @@ export const en = {
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
     // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", "December 1, 2026, by
-    // autopay", or "December 12, 2026, from account credit"; a way not named here leaves the day alone. Beside it, how it
-    // was paid and the receipt, which the button saves; account credit has no receipt of its own.
+    // autopay", "December 3, 2026, with PayPal", or "December 12, 2026, from account credit"; a way not named here
+    // leaves the day alone. Beside it, how it was paid and the receipt, which the button saves; account credit has no
+    // receipt of its own.
     paidBy: {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
       card: "{day}, by card",
+      paypal: "{day}, with PayPal",
       credit: "{day}, from account credit",
       autopay: "{day}, by autopay",
     },
@@ -1492,15 +1494,26 @@ export const en = {
     chargedTo: "Charged to",
     cardFee: "Card fee, {terms}",
     chargedInAll: "Charged in all",
+    // Paid with PayPal, the same of PayPal's fee: "PayPal fee, 3.5% … $21.00", "Paid in all … $621.00".
+    payPalFee: "PayPal fee, {terms}",
+    paidInAll: "Paid in all",
     // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901", or, for what account
     // credit paid, the day it was applied: "Paid Dec 12, from account credit".
     paidOn: "Paid {day}, {how}",
     paidFromCredit: "Paid {day}, from account credit",
     // Pay, saying what is owed of it: "Pay $2,337.30".
     pay: "Pay {amount}",
-    // Owed and not paid yet, what it comes to by each way, while a card costs more: "By card, with the 3% fee".
-    byCard: "By card, with the {fee} fee",
-    byBank: "By bank account, no fee",
+    // Owed and not paid yet, what it comes to by each way, while one costs more than another: "By card, with the 3%
+    // fee", "By PayPal, with the 3.5% fee", "By bank account, no fee".
+    byFee: {
+      card: "By card, with the {fee} fee",
+      paypal: "By PayPal, with the {fee} fee",
+    },
+    byNoFee: {
+      card: "By card, no fee",
+      paypal: "By PayPal, no fee",
+      bank_account: "By bank account, no fee",
+    },
     // Part paid, under the box, while parts may be paid online.
     partLeast: "Pay the rest at once, or in parts of at least {amount}.",
     // Under the box of one made by hand, owed while the customer's autopay is on.
@@ -2270,13 +2283,18 @@ export const en = {
     newQuote: "New quote",
     noQuotes: "No quotes yet",
     noQuotesMore: "Quotes written to {name} are listed here, drafts and sent alike.",
-    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online", or
+    // "· autopay"; beside the amount of one paid online, small, the processing fee on top: "+ $28.50 card fee", or
+    // PayPal's: "+ $21.00 PayPal fee".
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paymentLine: "{day} · {number} · {how}",
     recordedBy: "recorded by {who}",
     paidOnline: "paid online",
     chargedBy: "charged by {who}",
+    byAutopay: "autopay",
+    plusFee: "+ {fee} card fee",
+    plusPayPalFee: "+ {fee} PayPal fee",
     // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
@@ -3699,6 +3717,11 @@ export const en = {
       paidByAutopay: "Paid by autopay",
       paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
       paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
+      // Over one the customer paid with PayPal: "Paid online with PayPal on December 3, 2026: $600.00 and a $21.00
+      // PayPal fee."
+      paidOnlineWithPayPal: "Paid online with PayPal",
+      paidAlertPayPal: "{paid} on {date}: {amount}.",
+      paidAlertPayPalFee: "{paid} on {date}: {amount} and a {fee} PayPal fee.",
       // The customer's account credit, on its own card while the invoice is owed: how much, and the payments and credit
       // notes it came from ("From PAY-2026-0012."), a credit note alone with why it was given ("From CN-2026-0007:
       // Community website down Nov 12–14."), with Apply for a role that may record payments.
@@ -3747,8 +3770,10 @@ export const en = {
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
-      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee".
+      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee"; or PayPal's, for one paid with
+      // PayPal: "+ $21.00 PayPal fee".
       plusFee: "+ {fee} card fee",
+      plusPayPalFee: "+ {fee} PayPal fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -3883,13 +3908,15 @@ export const en = {
       paying: "Paying",
       void: "Void",
       voidNote: "Nothing is owed on this invoice.",
-      // How to pay, as the PDF says it: "Pay online at billing.fjord.example: card (a 3% processing fee is added) or
-      // bank account (no fee). Checks to Fjord Works LLC, at the address above."
+      // How to pay, as the PDF says it: "Pay online at billing.fjord.example: card (a 3% processing fee is added),
+      // PayPal (a 3.5% fee) or bank account (no fee). Checks to Fjord Works LLC, at the address above."
       payOnline: "Pay online at {site}: {ways}.",
       byCardFee: "card (a {fee} processing fee is added)",
+      byPayPalFee: "PayPal (a {fee} fee)",
       byBankNoFee: "bank account (no fee)",
       way: {
         card: "card",
+        paypal: "PayPal",
         bank_account: "bank account",
       },
       // The last of several ways to pay: "card or bank account".
@@ -4333,6 +4360,8 @@ export const en = {
       chargesPaused: "Yes, once autopay has another method; it is paused",
       chargesTurnedOff: "No; turned off for this subscription",
       autopayOff: "No; autopay is off",
+      // With autopay off for a customer whose newest invoice from it was paid with PayPal.
+      paysWithPayPal: "No; they pay each invoice with PayPal",
       history: "History",
       // What happened to it, the latest first: "Sam Ortiz started it, $950.00 a month", the person in bold.
       historyStarted: "{who} started it, {amount}",
@@ -4348,6 +4377,9 @@ export const en = {
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
       historyRanAutopay: "Ran: {number}, paid by autopay",
+      // The payment that paid a run's invoice, by how it came: "INV-2026-0382 paid with PayPal", "INV-2026-0395 paid
+      // with Visa ••4242".
+      historyPaidWith: "{number} paid with {text}",
       // Autopay's tries at its invoices, by the try's number at its invoice, in the bank's words: "Try 2 declined. Your
       // card has insufficient funds.", with who tried it now when staff did; and autopay giving up after the last try.
       historyTry: "Try {number} declined. {text}",
@@ -4671,15 +4703,19 @@ export const en = {
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
     view: {
-      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online".
+      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online", or "· Paid
+      // online with PayPal".
       sub: "{customer} · {date} · {how}",
       paidOnline: "Paid online",
+      paidOnlineWithPayPal: "Paid online with PayPal",
       more: "More",
       receipt: "Receipt",
       money: "The money",
-      // Over the figure of a payment paid online: "Charged to Visa ••4242"; of a bank payment, the bank it is coming
-      // from while it clears, the one it was tried on once the bank returned it, or the one it was paid from.
+      // Over the figure of a payment paid online: "Charged to Visa ••4242", or "Paid with PayPal"; of a bank payment,
+      // the bank it is coming from while it clears, the one it was tried on once the bank returned it, or the one it
+      // was paid from.
       chargedTo: "Charged to {card}",
+      paidWithPayPal: "Paid with PayPal",
       comingFrom: "Coming from {bank}",
       triedOn: "Tried on {bank}",
       paidFrom: "Paid from {bank}",
@@ -4689,8 +4725,10 @@ export const en = {
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
-      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%".
+      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%"; or PayPal's:
+      // "PayPal processing fee, 3.5%".
       cardFee: "Card processing fee, {terms}",
+      payPalFee: "PayPal processing fee, {terms}",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -4788,6 +4826,8 @@ export const en = {
       details: "Details",
       customer: "Customer",
       method: "Method",
+      // Under the method of one paid with PayPal, the account it came from: "Paid from stay@blueheroninn.example".
+      paidFromAccount: "Paid from {email}",
       when: "When",
       how: "How",
       reference: "Reference",
@@ -4804,6 +4844,8 @@ export const en = {
         paypal: "PayPal",
         dev_paypal: "PayPal stand-in",
       },
+      // PayPal's capture of one paid with PayPal, shown in place of its order: "PayPal capture".
+      captureOf: "{provider} capture",
       copy: "Copy",
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402", with
@@ -4895,17 +4937,18 @@ export const en = {
       title: "Record a payment",
       // Under the title: "From Osprey Charter Services", or before a customer is chosen.
       from: "From {customer}",
-      outside: "Money that came in outside a payment provider",
+      outside: "Money that came in outside Stripe and PayPal",
       cancel: "Cancel",
       payment: "The payment",
-      paymentAbout: "For a check, a transfer or cash. Payments made online record themselves.",
+      paymentAbout:
+        "For a check, a transfer or cash. Payments through Stripe (card and bank account) and through PayPal record themselves, when the provider confirms them.",
       customer: "Customer",
       chooseCustomer: "Choose a customer",
       amount: "Amount received",
       receivedOn: "Received on",
       how: "How",
       // Under How: online payments arrive from their provider and record themselves.
-      howHelp: "Card and bank account payments are not recorded here.",
+      howHelp: "Card, bank account and PayPal payments are not recorded here.",
       reference: "Reference",
       optional: "(optional)",
       referencePlaceholder: "Check number or note",
@@ -5585,6 +5628,13 @@ export const en = {
     quoteTermsHelp: "Shown above Approve, and agreed to with the customer's typed name.",
     ownTerms: "BillCycle's wording",
     termsWords: "Approving this quote accepts the work and the prices above. What approving starts is listed with it.",
+    // How an invoice sent now says to pay it, word for word, which is changed on Payments and General, not here; while
+    // it says nothing, neither a way to pay online nor an address for checks: "Nothing, until a way to pay online is
+    // offered or the business has an address for checks."
+    howToPay: "How to pay",
+    howToPayHelp: "Written from Payments and General, so it always matches what is offered.",
+    howToPayNone: "Nothing, until a way to pay online is offered or the business has an address for checks.",
+    followsPayments: "Follows Payments",
     none: "none",
     pdf: "PDF",
     paper: "Paper",

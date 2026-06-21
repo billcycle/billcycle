@@ -407,45 +407,72 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 
 // How an invoice sent now can be paid online, which it keeps with what it
 // said: at the portal's address, by the ways offered for its currency, a
-// bank account only for US dollars, and a card with its fee's terms; nothing
-// while there is no provider, or it takes no payments, the portal has no
-// address, or no way is offered for it.
+// bank account only for US dollars and PayPal for none it refuses, each
+// while its provider takes payments, in the order every page lists them, a
+// card with its fee's terms and PayPal, while it is among them, with its
+// own; nothing while there is no provider, or none takes payments, the
+// portal has no address, or no way is offered for it.
 func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
 	w := newWorld(t)
 	ready := online{name: "stripe", ready: true}
+	pal := online{name: "paypal", ready: true}
 	offer := settings.Payments{
 		OfferCards: true, OfferBankAccounts: true, CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30,
 	}
+	all := offer
+	all.OfferPayPal, all.PayPalFee, all.PayPalFeePercent, all.PayPalFeeFixed = true, true, 3.49, 49
 	banks := settings.Payments{OfferBankAccounts: true}
 	for _, c := range []struct {
 		name     string
 		online   payments.Online
+		paypal   payments.Online
 		site     string
 		pay      settings.Payments
 		currency string
 		want     *models.SentPaying
 	}{
-		{"by card, with a fee, or from a bank account", ready, "billing.example", offer, "USD", &models.SentPaying{
+		{"by card, with a fee, or from a bank account", ready, nil, "billing.example", offer, "USD", &models.SentPaying{
 			Site:    "billing.example",
 			Methods: []string{models.MethodCard, models.MethodBankAccount}, FeeRate: 2900, FeeFixed: 30,
 		}},
-		{"in euros, by card alone", ready, "billing.example", offer, "EUR", &models.SentPaying{
+		{"in euros, by card alone", ready, nil, "billing.example", offer, "EUR", &models.SentPaying{
 			Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 2900, FeeFixed: 30,
 		}},
-		{"with no fee", ready, "billing.example", settings.Payments{OfferCards: true, CardFeePercent: 3}, "USD",
+		{"with no fee", ready, nil, "billing.example", settings.Payments{OfferCards: true, CardFeePercent: 3}, "USD",
 			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}}},
-		{"from a bank account alone", ready, "billing.example", banks, "USD",
+		{"from a bank account alone", ready, nil, "billing.example", banks, "USD",
 			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodBankAccount}}},
-		{"no provider", nil, "billing.example", offer, "USD", nil},
-		{"a provider taking no payments", online{name: "stripe"}, "billing.example", offer, "USD", nil},
-		{"no address", ready, "", offer, "USD", nil},
-		{"in euros, where bank accounts alone are offered", ready, "billing.example", banks, "EUR", nil},
-		{"nothing offered", ready, "billing.example", settings.Payments{}, "USD", nil},
+		{"by card, with PayPal or from a bank account, each fee its own", ready, pal, "billing.example", all, "USD",
+			&models.SentPaying{
+				Site:    "billing.example",
+				Methods: []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount},
+				FeeRate: 2900, FeeFixed: 30, PayPalFeeRate: 3490, PayPalFeeFixed: 49,
+			}},
+		{"with PayPal alone, the cards' provider taking no payments", online{name: "stripe"}, pal, "billing.example",
+			all, "USD", &models.SentPaying{
+				Site: "billing.example", Methods: []string{models.MethodPayPal}, FeeRate: 2900, FeeFixed: 30,
+				PayPalFeeRate: 3490, PayPalFeeFixed: 49,
+			}},
+		{"in forints, which PayPal refuses, by card alone", ready, pal, "billing.example", all, "HUF",
+			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 2900, FeeFixed: 30}},
+		{"with PayPal taking no payments", ready, online{name: "paypal"}, "billing.example", all, "USD",
+			&models.SentPaying{
+				Site:    "billing.example",
+				Methods: []string{models.MethodCard, models.MethodBankAccount}, FeeRate: 2900, FeeFixed: 30,
+			}},
+		{"with PayPal adding no fee", nil, pal, "billing.example",
+			settings.Payments{OfferPayPal: true, PayPalFeePercent: 3.5}, "EUR",
+			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodPayPal}}},
+		{"no provider", nil, nil, "billing.example", offer, "USD", nil},
+		{"a provider taking no payments", online{name: "stripe"}, nil, "billing.example", offer, "USD", nil},
+		{"no address", ready, pal, "", all, "USD", nil},
+		{"in euros, where bank accounts alone are offered", ready, nil, "billing.example", banks, "EUR", nil},
+		{"nothing offered", ready, pal, "billing.example", settings.Payments{}, "USD", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w.rules.v.Payments = c.pay
 			svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
-				payments.Options{Cards: c.online, Site: c.site}, testsupport.Logger())
+				payments.Options{Cards: c.online, PayPal: c.paypal, Site: c.site}, testsupport.Logger())
 			if got := svc.Paying(c.currency); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("Paying = %+v, want %+v", got, c.want)
 			}

@@ -73,16 +73,9 @@ func offers(p settings.Payments, method string) bool {
 	return false
 }
 
-// paypalRefuses are the currencies BillCycle bills in that PayPal is not
-// offered for: the forint and the New Taiwan dollar, which PayPal takes only
-// in whole units, where BillCycle keeps cents; and the real, the ringgit and
-// the yuan, which PayPal takes only for a business in that country. Verify:
-// all five, for a US business's account.
-var paypalRefuses = []string{"HUF", "TWD", "BRL", "MYR", "CNY"}
-
 // offered reports whether p offers method online for what is owed in
 // currency: a bank account pays only what is owed in models.BankCurrency,
-// and PayPal none of the currencies it refuses.
+// and PayPal none of the currencies it refuses (models.PayPalRefuses).
 func offered(p settings.Payments, method, currency string) bool {
 	switch {
 	case !offers(p, method):
@@ -90,7 +83,7 @@ func offered(p settings.Payments, method, currency string) bool {
 	case method == models.MethodBankAccount:
 		return currency == models.BankCurrency
 	case method == models.MethodPayPal:
-		return !slices.Contains(paypalRefuses, currency)
+		return !slices.Contains(models.PayPalRefuses, currency)
 	}
 	return true
 }
@@ -109,9 +102,10 @@ func offeredMethods(p settings.Payments, currency string) []string {
 
 // Paying is how an invoice in currency sent now can be paid online, as its
 // note on paying says (invoices.Paying): at the portal's address, by the ways
-// offered for it whose provider takes payments now, a card with the fee
-// Settings › Payments sets. It is nil while none of them can be paid, or the
-// portal has no address to name.
+// offered for it whose provider takes payments now, in onlineMethods' order,
+// a card with the fee Settings › Payments sets, and PayPal, while it is among
+// them, with its own. It is nil while none of them can be paid, or the portal
+// has no address to name.
 func (s *Service) Paying(currency string) *models.SentPaying {
 	if s.site == "" {
 		return nil
@@ -119,18 +113,19 @@ func (s *Service) Paying(currency string) *models.SentPaying {
 	pay := s.settings.Current().Payments
 	var methods []string
 	for _, m := range offeredMethods(pay, currency) {
-		// What an invoice says of PayPal is not written yet: it is sent
-		// naming the card and the bank account, whichever are offered, and
-		// a customer finds PayPal beside them once they come to pay.
-		if m != models.MethodPayPal && ready(s.through(m)) {
+		if ready(s.through(m)) {
 			methods = append(methods, m)
 		}
 	}
 	if len(methods) == 0 {
 		return nil
 	}
-	rate, fixed := FeeTerms(pay)
-	return &models.SentPaying{Site: s.site, Methods: methods, FeeRate: rate, FeeFixed: fixed}
+	out := &models.SentPaying{Site: s.site, Methods: methods}
+	out.FeeRate, out.FeeFixed = FeeTerms(pay)
+	if slices.Contains(methods, models.MethodPayPal) {
+		out.PayPalFeeRate, out.PayPalFeeFixed = FeeTermsFor(pay, models.MethodPayPal)
+	}
+	return out
 }
 
 // ToPay is what a customer can pay online, as the portal's Pay page starts:

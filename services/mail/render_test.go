@@ -1172,9 +1172,11 @@ func TestTheOverdueEmail(t *testing.T) {
 }
 
 // While an invoice can be paid online, its emails' button offers to pay it,
-// and the invoice email and the reminder name the ways, a card's fee said and
-// a bank account then said to cost nothing; the overdue email names none. An
-// email queued before then, with no paying, only shows the invoice.
+// and the invoice email and the reminder name the ways, a card's fee and
+// PayPal's said and a bank account then said to cost nothing; the overdue
+// email names none. An email queued before then, with no paying, only shows
+// the invoice, and one queued before PayPal was named, with no paypal and no
+// paypal_fee, names the ways it did.
 func TestTheWaysToPayOnline(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	ways := []struct {
@@ -1193,6 +1195,21 @@ func TestTheWaysToPayOnline(t *testing.T) {
 		{"from a bank account alone", map[string]any{"card": false, "bank": true, "fee": ""}, "Pay from a bank account."},
 		{"from a bank account alone, a card's fee set", map[string]any{"card": false, "bank": true, "fee": "3%"},
 			"Pay from a bank account (no fee)."},
+		{"by card, with PayPal or from a bank account, each fee said", map[string]any{
+			"card": true, "paypal": true, "bank": true, "fee": "3%", "paypal_fee": "3.49% + $0.49",
+		}, "Pay by card (a 3% fee is added), with PayPal (a 3.49% + $0.49 fee) or from a bank account (no fee)."},
+		{"by card, with PayPal or from a bank account, no fee", map[string]any{
+			"card": true, "paypal": true, "bank": true, "fee": "", "paypal_fee": "",
+		}, "Pay by card, with PayPal or from a bank account."},
+		{"by card or with PayPal, PayPal's fee alone", map[string]any{
+			"card": true, "paypal": true, "bank": false, "fee": "", "paypal_fee": "3.5%",
+		}, "Pay by card or with PayPal (a 3.5% fee)."},
+		{"with PayPal or from a bank account, PayPal's fee alone", map[string]any{
+			"card": false, "paypal": true, "bank": true, "fee": "", "paypal_fee": "3.5%",
+		}, "Pay with PayPal (a 3.5% fee) or from a bank account (no fee)."},
+		{"with PayPal alone", map[string]any{
+			"card": false, "paypal": true, "bank": false, "fee": "3%", "paypal_fee": "",
+		}, "Pay with PayPal."},
 	}
 	for _, w := range ways {
 		t.Run("the invoice email "+w.name, func(t *testing.T) {

@@ -448,9 +448,10 @@ func TestMessages(t *testing.T) {
 }
 
 // The note on paying says how the invoice could be paid online when it was
-// sent, at the portal's address, by each way, a card's fee in its terms and a
-// bank account's none beside it, before the check to the address above; an
-// invoice that could not be paid online says the check alone, and one with
+// sent, at the portal's address, by each way, a card's fee and PayPal's in
+// their terms and a bank account's none beside either, before the check to
+// the address above; an invoice sent before PayPal was named says what it did
+// then, one that could not be paid online says the check alone, and one with
 // neither has no note.
 func TestPayingOnline(t *testing.T) {
 	site := "billing.larkspur.example"
@@ -474,6 +475,22 @@ func TestPayingOnline(t *testing.T) {
 			"Pay online at billing.larkspur.example: card (a $0.50 processing fee is added). " + checks},
 		{"no fee", &models.SentPaying{Site: site, Methods: []string{models.MethodCard, models.MethodBankAccount}},
 			"12 Church Street", "Pay online at billing.larkspur.example: card or bank account. " + checks},
+		{"a card, PayPal and a bank account, each fee its own", &models.SentPaying{
+			Site: site, Methods: []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount},
+			FeeRate: 3000, PayPalFeeRate: 3500,
+		}, "12 Church Street",
+			"Pay online at billing.larkspur.example: card (a 3% processing fee is added), PayPal (a 3.5% fee) or " +
+				"bank account (no fee). " + checks},
+		{"PayPal's fee alone", &models.SentPaying{
+			Site: site, Methods: []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount},
+			PayPalFeeRate: 3490, PayPalFeeFixed: 49,
+		}, "12 Church Street",
+			"Pay online at billing.larkspur.example: card, PayPal (a 3.49% + $0.49 fee) or bank account (no fee). " +
+				checks},
+		{"PayPal with no fee", &models.SentPaying{
+			Site: site, Methods: []string{models.MethodCard, models.MethodPayPal}, FeeRate: 3000,
+		}, "12 Church Street",
+			"Pay online at billing.larkspur.example: card (a 3% processing fee is added) or PayPal. " + checks},
 		{"no address", &models.SentPaying{Site: site, Methods: []string{models.MethodCard}, FeeRate: 3000}, "",
 			"Pay online at billing.larkspur.example: card (a 3% processing fee is added)."},
 		{"no way", &models.SentPaying{Site: site}, "", ""},

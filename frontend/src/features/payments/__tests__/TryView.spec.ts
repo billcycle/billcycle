@@ -175,6 +175,23 @@ describe("a try autopay made that the bank declined", () => {
     expect(trail()).toEqual(["Emailed Dana Whitlock: autopay failed, we'll try again Dec 7 | Yesterday, 7:02 AM"]);
   });
 
+  it("names PayPal's fee by its terms on a try made with PayPal", async () => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY]: declinedTryPage({
+        method: "paypal",
+        card: "",
+        last4: "",
+        fee: 3635,
+        amount: 103869 + 3635,
+        fee_percent: 3.5,
+        provider: "paypal",
+        charged: null,
+      }),
+    });
+    expect(card("The try").get(".bc-label").text()).toBe("Tried on PayPal");
+    expect(lines()).toEqual(["Toward invoices$1,038.69", "PayPal processing fee, 3.5%$36.35", "Moved$0.00"]);
+  });
+
   it.each([
     [
       "kept due, autopay paused",

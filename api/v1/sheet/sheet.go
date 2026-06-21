@@ -145,13 +145,16 @@ type SentAs struct {
 
 // Paying is how a sent invoice said it could be paid online, in its note on
 // paying: at Site, the portal's address as a customer types it, by Methods
-// ("card", then "bank_account"), a card with the fee set then, a percent to
-// two places and a fixed amount in minor units, both 0 for none.
+// ("card", "paypal", then "bank_account"), a card with the fee set then, a
+// percent to two places and a fixed amount in minor units, both 0 for none,
+// and PayPal with its own, likewise.
 type Paying struct {
-	Site       string   `json:"site"`
-	Methods    []string `json:"methods"`
-	FeePercent float64  `json:"fee_percent"`
-	FeeFixed   int64    `json:"fee_fixed"`
+	Site             string   `json:"site"`
+	Methods          []string `json:"methods"`
+	FeePercent       float64  `json:"fee_percent"`
+	FeeFixed         int64    `json:"fee_fixed"`
+	PayPalFeePercent float64  `json:"paypal_fee_percent"`
+	PayPalFeeFixed   int64    `json:"paypal_fee_fixed"`
 }
 
 // NewSentAs is what a sent invoice said, a, as the sheet is sent it. Every
@@ -183,7 +186,7 @@ func NewPaying(p *models.SentPaying) *Paying {
 	}
 	return &Paying{
 		Site: p.Site, Methods: append([]string{}, p.Methods...), FeePercent: float64(p.FeeRate) / 1000,
-		FeeFixed: p.FeeFixed,
+		FeeFixed: p.FeeFixed, PayPalFeePercent: float64(p.PayPalFeeRate) / 1000, PayPalFeeFixed: p.PayPalFeeFixed,
 	}
 }
 

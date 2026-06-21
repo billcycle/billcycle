@@ -303,4 +303,29 @@ test("whoever has an invoice's emailed link pays it with PayPal without signing 
   await expect(page.getByText(/^\$600\.00 with PayPal on .+\. A receipt is on its way to /)).toContainText(EMAIL);
   await expect(page.getByRole("link", { name: "Download receipt" })).toBeVisible();
   await email("Receipt for your payment");
+
+  // Staff find it on Payments by the way it was paid. Its page says it was paid with PayPal, from which PayPal account,
+  // and names PayPal's capture, by which the list finds it too.
+  await page.goto(at("/admin/payments"));
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("combobox", { name: "Method" }).selectOption("PayPal");
+  await expect(page).toHaveURL(/[?&]method=paypal\b/);
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("PayPal");
+  await expect(rows.first()).toContainText("$600.00$21.00");
+  await rows.first().getByRole("link").first().click();
+  await expect(page.getByText("Paid online with PayPal").first()).toBeVisible();
+  await expect(page.locator(".bc-label", { hasText: "Paid with PayPal" })).toBeVisible();
+  await expect(page.locator(".bc-row-line", { hasText: "PayPal processing fee, 3.5%" })).toContainText("$21.00");
+  const details = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Details" }) });
+  await expect(details).toContainText("Paid from payer@paypal.example");
+  await expect(details.locator("dt", { hasText: "PayPal stand-in capture" })).toBeVisible();
+  const capture = (await details.locator(".bc-code span").textContent())!.trim();
+  expect(capture).toMatch(/^[A-Z0-9]{17}$/);
+  await page.goto(at(`/admin/payments?q=${capture}`));
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByText(`1 payment matches “${capture}”`)).toBeVisible();
 });

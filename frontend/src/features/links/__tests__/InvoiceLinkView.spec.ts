@@ -157,13 +157,15 @@ describe("an invoice opened from its email", () => {
     const sent = linked();
     const paying = {
       site: "billing.fjordworks.example",
-      methods: ["card", "bank_account"],
+      methods: ["card", "paypal", "bank_account"],
       fee_percent: 0,
       fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
     };
     await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
-      "PayingPay online at billing.fjordworks.example: card or bank account. " +
+      "PayingPay online at billing.fjordworks.example: card, PayPal or bank account. " +
         "Checks to Fjord Works LLC, at the address above.",
     );
   });

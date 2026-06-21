@@ -10,20 +10,25 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { dayAndYear } from "@/utils/dates";
 
 // The Overview's latest payments from a customer, as the drawing's card has them: the latest three, each with the mark
-// of the way it came, what it brought in, the day it came in with its year, its number and who recorded it, and where
-// it stands, each opening its page; All payments leads to the Payments tab. The page leaves the card out while they
-// have none. A processing fee beside the amount joins with paying online, as a payment recorded by hand has none.
+// of the way it came, what it brought in, with the processing fee on top of one paid online beside it, small and grey,
+// in its provider's word ("+ $28.50 card fee", "+ $21.00 PayPal fee"), the day it came in with its year, its number and
+// who recorded it, and where it stands, each opening its page; All payments leads to the Payments tab. The page leaves
+// the card out while they have none.
 defineProps<{ slug: string; payments: Listed[] }>();
 const { t } = useI18n();
 const words = usePaymentWords();
 
-// How one came: paid online, charged by whom to the customer's saved card or bank account, or recorded by whom.
-const came = (p: Listed): string =>
-  p.provider
-    ? p.recorded_by
-      ? t("customers.chargedBy", { who: p.recorded_by })
-      : t("customers.paidOnline")
-    : t("customers.recordedBy", { who: p.recorded_by });
+// How one came: by autopay, paid online, charged by whom to the customer's saved card or bank account, or recorded by
+// whom, as the Payments list says it.
+const came = (p: Listed): string => {
+  if (p.autopay) {
+    return t("customers.byAutopay");
+  }
+  if (!p.provider) {
+    return t("customers.recordedBy", { who: p.recorded_by });
+  }
+  return p.recorded_by ? t("customers.chargedBy", { who: p.recorded_by }) : t("customers.paidOnline");
+};
 </script>
 
 <template>
@@ -50,7 +55,15 @@ const came = (p: Listed): string =>
       >
         <BrandMark :way="p" />
         <span class="flex-grow-1 min-w-0">
-          <span class="d-block fw-semibold bc-money">{{ words.amount(p.amount, p.currency) }}</span>
+          <span class="d-block fw-semibold bc-money"
+            >{{ words.amount(p.amount, p.currency)
+            }}<span v-if="p.fee > 0" class="small text-body-secondary fw-normal">{{
+              " " +
+              t(p.method === "paypal" ? "customers.plusPayPalFee" : "customers.plusFee", {
+                fee: words.amount(p.fee, p.currency),
+              })
+            }}</span></span
+          >
           <span class="d-block small text-body-secondary">{{
             t("customers.paymentLine", {
               day: dayAndYear(p.received_on),

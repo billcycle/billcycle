@@ -10,8 +10,9 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { dayAndYear } from "@/utils/dates";
 
 // The payments towards an invoice, the first first, as the drawing's Payments card lists them: each with its way's
-// mark, how much of it went to this invoice, with the card fee on top of one paid online that paid this invoice alone
-// beside it, small and grey ("$950.00 + $28.50 card fee"), the day it came in, how it came and who recorded it, that it
+// mark, how much of it went to this invoice, with the processing fee on top of one paid online that paid this invoice
+// alone beside it, small and grey ("$950.00 + $28.50 card fee", or "+ $21.00 PayPal fee" for one paid with PayPal, as
+// the drawing words each provider's), the day it came in, how it came and who recorded it, that it
 // was paid online, who charged the customer's saved card or bank account with it, or that autopay did, and where it
 // stands. What of a payment's account credit paid it is listed apart, on the day it was applied, by whom: a payment can
 // pay an invoice both as it came in and, later, from what it left over, so each is keyed by its place. What a credit
@@ -40,7 +41,10 @@ const words = usePaymentWords();
             >{{ words.amount(p.amount, currency) }}<span class="visually-hidden"> · {{ p.number }}</span></RouterLink
           >
           <span v-if="p.fee > 0" class="small text-body-secondary">{{
-            " " + t("invoices.view.plusFee", { fee: words.amount(p.fee, currency) })
+            " " +
+            t(p.method === "paypal" ? "invoices.view.plusPayPalFee" : "invoices.view.plusFee", {
+              fee: words.amount(p.fee, currency),
+            })
           }}</span>
         </div>
         <div class="small text-body-secondary">
