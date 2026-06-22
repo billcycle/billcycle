@@ -87,33 +87,51 @@ type order struct {
 	Links []link `json:"links"`
 }
 
-// Pay asks PayPal for an order of the request's amount, for the customer to
-// approve on PayPal's page: it answers RequiresAction, with that page as the
-// ApproveURL, and nothing moves until the customer is back and the order is
-// captured (Complete). The reference is the order's custom ID, by which an
-// event about it finds the try, and its PayPal-Request-Id, so that the
-// request sent again is the same order.
+// Pay asks PayPal for an order of the request's amount. Paid with a PayPal
+// account the customer gives on PayPal's page, it answers RequiresAction,
+// with that page as the ApproveURL, and nothing moves until the customer is
+// back and the order is captured (Complete). Paid with an account saved in
+// PayPal's vault (PaymentMethod), PayPal takes the money as the order is
+// made, or BillCycle captures it at once, and the customer never leaves the
+// page they paid on, unless PayPal wants them to approve it there all the
+// same. The reference is the order's custom ID, by which an event about it
+// finds the try, and its PayPal-Request-Id, so that the request sent again is
+// the same order.
 //
 // PayPal's page sends the customer back to the request's return address
 // once they approve, and to its cancel address when they give up there; an
-// order without both is refused before PayPal is asked.
+// order of an account given on PayPal's page without both is refused before
+// PayPal is asked. A payment with nobody there, as autopay makes, is not
+// asked of PayPal.
 func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
 	switch {
 	case req.Method != provider.MethodPayPal:
 		return provider.Result{}, unsupported("pay by " + req.Method)
-	case req.PaymentMethod != "" || req.OffSession:
-		return provider.Result{}, unsupported("pay with a saved account")
+	case req.OffSession:
+		return provider.Result{}, unsupported("pay with nobody there")
+	case req.PaymentMethod != "":
+		if err := checkID("payment token", req.PaymentMethod); err != nil {
+			return provider.Result{}, err
+		}
 	case req.ReturnURL == "" || req.CancelURL == "":
 		return provider.Result{}, errors.New("paypal: an order needs the addresses PayPal's page sends the customer back to")
 	}
-	experience := map[string]any{
+	experience := map[string]any{"user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING"}
+	if req.ReturnURL != "" && req.CancelURL != "" {
 		// Verify: experience_context under payment_source.paypal, and each
-		// of these in it.
-		"user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING",
-		"return_url": req.ReturnURL, "cancel_url": req.CancelURL,
+		// of these in it, for an order paid from a saved account too, which
+		// PayPal may yet send to its page.
+		experience["return_url"], experience["cancel_url"] = req.ReturnURL, req.CancelURL
 	}
 	if name := strings.TrimSpace(req.Business); name != "" {
 		experience["brand_name"] = truncate(name, maxText)
+	}
+	source := map[string]any{"experience_context": experience}
+	if req.PaymentMethod != "" {
+		// Verify: vault_id under payment_source.paypal pays from the account
+		// saved, and an order of intent CAPTURE made with it completes as it
+		// is made.
+		source["vault_id"] = req.PaymentMethod
 	}
 	body := map[string]any{
 		"intent": "CAPTURE",
@@ -125,13 +143,26 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 			"description": truncate(req.Description, maxText),
 			"amount":      money{CurrencyCode: strings.ToUpper(req.Currency), Value: Amount(req.Amount, req.Currency)},
 		}},
-		"payment_source": map[string]any{"paypal": map[string]any{"experience_context": experience}},
+		"payment_source": map[string]any{"paypal": source},
 	}
 	var o order
-	if err := p.client.do(ctx, call{
+	err := p.client.do(ctx, call{
 		op: "create the order", method: http.MethodPost, path: ordersPath, body: body, key: req.Reference,
-	}, &o); err != nil {
+	}, &o)
+	var refused *apiError
+	switch {
+	case req.PaymentMethod != "" && errors.As(err, &refused) && refused.has("INSTRUMENT_DECLINED"):
+		// PayPal refused the saved account's funding as the order was made,
+		// which made no order: a payment that failed, as at a capture.
+		return provider.Result{
+			Status: provider.Failed, FailureCode: codeInstrumentDeclined, Reference: req.Reference,
+			Amount: req.Amount, Currency: strings.ToUpper(req.Currency),
+		}, nil
+	case err != nil:
 		return provider.Result{}, err
+	case req.PaymentMethod != "" && o.Status == "APPROVED":
+		// Approved by the account saved, and not yet captured.
+		return p.capture(ctx, o)
 	}
 	return resultOf(o)
 }
@@ -147,12 +178,8 @@ func (p *Provider) Payment(ctx context.Context, id string) (provider.Result, err
 
 // Complete takes the money of an order the customer approved, once they are
 // back from PayPal's page or the sweep finds them gone, and answers the
-// order as it then stands. The capture carries a PayPal-Request-Id of its
-// own, so that the customer's return and the sweep, capturing at once, take
-// the money once. An order not approved yet answers as it stands, waiting.
-//
-// PayPal refusing the funding the payer chose is a payment that failed, not
-// an error; an order captured already is read back.
+// order as it then stands. An order not approved yet answers as it stands,
+// waiting.
 func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, error) {
 	o, err := p.order(ctx, id)
 	if err != nil || o.Status != "APPROVED" {
@@ -161,10 +188,20 @@ func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, er
 		}
 		return resultOf(o)
 	}
+	return p.capture(ctx, o)
+}
+
+// capture takes the money of o, an approved order, and answers the order as
+// it then stands. The capture carries a PayPal-Request-Id of its own, so
+// that the customer's return and the sweep, capturing at once, take the
+// money once. PayPal refusing the funding the payer chose is a payment that
+// failed, not an error; an order captured already is read back, and one
+// PayPal says still wants its payer waits for them.
+func (p *Provider) capture(ctx context.Context, o order) (provider.Result, error) {
 	var captured order
-	err = p.client.do(ctx, call{
-		op: "capture the order", method: http.MethodPost, path: ordersPath + "/" + id + "/capture",
-		body: map[string]any{}, key: id + ":capture",
+	err := p.client.do(ctx, call{
+		op: "capture the order", method: http.MethodPost, path: ordersPath + "/" + o.ID + "/capture",
+		body: map[string]any{}, key: o.ID + ":capture",
 	}, &captured)
 	var refused *apiError
 	switch {
@@ -173,7 +210,7 @@ func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, er
 		res.Status, res.FailureCode, res.ApproveURL = provider.Failed, codeInstrumentDeclined, ""
 		return res, rerr
 	case errors.As(err, &refused) && refused.has("ORDER_ALREADY_CAPTURED"):
-		return p.Payment(ctx, id)
+		return p.Payment(ctx, o.ID)
 	case errors.As(err, &refused) && (refused.has("ORDER_NOT_APPROVED") || refused.has("PAYER_ACTION_REQUIRED")):
 		res, rerr := resultOf(o)
 		res.Status = provider.RequiresAction
@@ -250,9 +287,10 @@ func resultOf(o order) (provider.Result, error) {
 	return out, nil
 }
 
-// approveLink is PayPal's page the customer approves an order on. Verify:
-// "payer-action" for an order made with payment_source.paypal, and
-// "approve" for one made without.
+// approveLink is PayPal's page the customer approves an order on, or agrees
+// on to their account being saved. Verify: "payer-action" for an order made
+// with payment_source.paypal, and "approve" for one made without and for a
+// setup token.
 func approveLink(links []link) string {
 	for _, rel := range []string{"payer-action", "approve"} {
 		for _, l := range links {

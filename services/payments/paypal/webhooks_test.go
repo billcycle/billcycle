@@ -50,6 +50,15 @@ func refundEvent(id, order string) string {
 		id, EventCaptureRefunded, data, captureID)
 }
 
+// tokenEvent is PayPal's event of type typ about the test's payment token,
+// as delivered: its resource the token, of PayPal's customer.
+func tokenEvent(id, typ string) string {
+	return fmt.Sprintf(`{"id":%q,"create_time":"2026-12-03T15:14:07.000Z","resource_type":"payment_token",`+
+		`"event_type":%q,"summary":"A payment token has been created.",`+
+		`"resource":{"id":%q,"customer":{"id":%q},"payment_source":{"paypal":{"email_address":%q}}}}`,
+		id, typ, tokenID, customerID, payerMail)
+}
+
 // disputeEvent is PayPal's event of a dispute of the transactions given, by
 // their seller_transaction_id, as delivered.
 func disputeEvent(id string, transactions ...string) string {
@@ -131,8 +140,9 @@ func TestVerifyWebhook(t *testing.T) {
 }
 
 // A capture completed or denied is a payment that changed, named by its
-// order, with the capture as its charge; any other event, or a capture that
-// names no order, is ignored.
+// order, with the capture as its charge, and a payment token made or
+// deleted an account saved or removed, of PayPal's customer; any other
+// event, or one that names nothing BillCycle could find, is ignored.
 func TestParseEvent(t *testing.T) {
 	at := time.Date(2026, 12, 3, 15, 14, 7, 0, time.UTC)
 	tests := []struct {
@@ -167,6 +177,16 @@ func TestParseEvent(t *testing.T) {
 			provider.Event{ID: "WH-7", Type: EventDisputeCreated, OccurredAt: at}},
 		{"a capture of no order", strings.Replace(captureEvent("WH-4", EventCaptureCompleted), orderID, "", 1),
 			provider.Event{ID: "WH-4", Type: EventCaptureCompleted, OccurredAt: at}},
+		{"an account saved", tokenEvent("WH-8", EventTokenCreated), provider.Event{
+			ID: "WH-8", Type: EventTokenCreated, Kind: provider.EventMethodSaved, OccurredAt: at,
+			PaymentMethodID: tokenID, CustomerID: customerID,
+		}},
+		{"an account removed", tokenEvent("WH-9", EventTokenDeleted), provider.Event{
+			ID: "WH-9", Type: EventTokenDeleted, Kind: provider.EventMethodRemoved, OccurredAt: at,
+			PaymentMethodID: tokenID, CustomerID: customerID,
+		}},
+		{"a token of no ID", strings.Replace(tokenEvent("WH-9", EventTokenDeleted), `"id":"`+tokenID+`"`, `"id":""`, 1),
+			provider.Event{ID: "WH-9", Type: EventTokenDeleted, OccurredAt: at}},
 		{"one BillCycle has no use for", captureEvent("WH-5", "CHECKOUT.ORDER.APPROVED"), provider.Event{
 			ID: "WH-5", Type: "CHECKOUT.ORDER.APPROVED", OccurredAt: at,
 		}},

@@ -68,9 +68,10 @@ type Options struct {
 	Live bool
 
 	// Retries is how many times a request that failed on the network, or
-	// that PayPal failed to answer, is sent again. Only a read, or a write
-	// that carries PayPal-Request-Id, is ever sent again: PayPal applies a
-	// keyed write once, however often it arrives.
+	// that PayPal failed to answer, is sent again. Only a read, a delete, or
+	// a write that carries PayPal-Request-Id, is ever sent again: PayPal
+	// applies a keyed write once, however often it arrives, and a delete
+	// that arrives twice finds nothing to delete the second time.
 	Retries int
 	// URL and SandboxURL replace PayPal's live and sandbox addresses, and
 	// HTTPClient the client requests go through: for tests, which never
