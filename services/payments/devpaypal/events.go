@@ -96,6 +96,17 @@ func (p *Provider) queueDispute(ctx context.Context, o *order) {
 	})
 }
 
+// queueToken makes PayPal's event typ of the payment token id, an account
+// saved or removed, of PayPal's customer when the stand-in still knows it,
+// and queues it for delivery. The caller holds the lock.
+func (p *Provider) queueToken(ctx context.Context, typ, id, customer string) {
+	resource := map[string]any{"id": id, "payment_source": map[string]any{"paypal": map[string]any{}}}
+	if customer != "" {
+		resource["customer"] = map[string]string{"id": customer}
+	}
+	p.queueEvent(ctx, typ, "payment_token", "A development PayPal payment token", resource)
+}
+
 // queueEvent makes the event typ of resource, a kind of object, in PayPal's
 // shape, and queues it for delivery. The caller holds the lock.
 func (p *Provider) queueEvent(ctx context.Context, typ, kind, summary string, resource map[string]any) {
