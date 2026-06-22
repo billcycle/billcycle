@@ -384,6 +384,7 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge,
 		Amount: amount, Currency: p.Currency,
 	})
+	var refused *provider.RefusedError
 	switch {
 	case errors.Is(err, errors.ErrUnsupported):
 		// A provider that gives nothing back through BillCycle: its own
@@ -400,6 +401,10 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 				"there, or taken back by the card's bank.", p.Number).Wrap(err)
 	case errors.Is(err, provider.ErrUnavailable):
 		return given, apierr.Unavailable("The payment provider can't be reached just now. Try again in a minute.").
+			Wrap(err)
+	case errors.As(err, &refused):
+		// A refusal the business can act on, in the provider's words.
+		return given, apierr.Conflict("%s won't refund %s. %s", providerName(p.Provider), p.Number, refused.Why).
 			Wrap(err)
 	case err != nil:
 		return given, fmt.Errorf("give back %s through the payment provider: %w", p.Number, err)

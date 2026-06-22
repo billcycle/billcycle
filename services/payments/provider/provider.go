@@ -142,6 +142,19 @@ var (
 	ErrNothingToRefund = errors.New("there is nothing to refund")
 )
 
+// RefusedError is a refund the provider won't make for a reason of its own
+// that the business can act on, such as a payment older than the provider
+// gives back. Why says so in a sentence that is shown to staff as it is;
+// Err is the provider's answer, for the log.
+type RefusedError struct {
+	Why string
+	Err error
+}
+
+func (e *RefusedError) Error() string { return e.Err.Error() }
+
+func (e *RefusedError) Unwrap() error { return e.Err }
+
 // Customer is one of BillCycle's customers as the provider keeps them.
 type Customer struct {
 	// ID is the provider's ID for them, "" to make one.

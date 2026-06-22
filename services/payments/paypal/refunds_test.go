@@ -148,6 +148,58 @@ func TestRefund(t *testing.T) {
 	}
 }
 
+// A refund PayPal read and won't make says why, for staff: in plain words
+// for the reasons BillCycle knows, and otherwise in PayPal's own, from the
+// issue's description or else its message. A request PayPal can't read is
+// this server's mistake, and no such refusal.
+func TestRefundRefused(t *testing.T) {
+	const unprocessable = "The requested action could not be performed, semantically incorrect, or failed " +
+		"business validation."
+	path := capturesPath + "/" + captureID + "/refund"
+	req := provider.RefundRequest{Reference: "PAY-0042:1", PaymentID: orderID, ChargeID: captureID, Amount: 50000,
+		Currency: "USD"}
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		why    string
+	}{
+		{"older than PayPal gives back", http.StatusUnprocessableEntity,
+			refusal("UNPROCESSABLE_ENTITY", unprocessable, "REFUND_NOT_ALLOWED_AFTER_180_DAYS"),
+			"PayPal refunds payments for 180 days after they are made, and this one is older."},
+		{"a case open about it", http.StatusUnprocessableEntity,
+			refusal("UNPROCESSABLE_ENTITY", unprocessable, "TRANSACTION_DISPUTED"),
+			"The payer has a case open about it at PayPal, and until it is closed PayPal won't refund part of it."},
+		{"a reason PayPal describes", http.StatusUnprocessableEntity,
+			`{"name":"UNPROCESSABLE_ENTITY","message":"x","details":[{"issue":"REFUND_TIME_LIMIT_EXCEEDED",` +
+				`"description":"You are over the time limit to perform a refund on this capture."}]}`,
+			"You are over the time limit to perform a refund on this capture."},
+		{"a reason only in PayPal's message", http.StatusUnprocessableEntity,
+			refusal("UNPROCESSABLE_ENTITY", unprocessable), unprocessable},
+		{"no reason at all", http.StatusUnprocessableEntity, `{}`, "PayPal didn't say why."},
+		{"a request PayPal can't read", http.StatusBadRequest,
+			refusal("INVALID_REQUEST", "Request is not well-formed.", "INVALID_STRING_LENGTH"), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.on(http.MethodPost, path, answer(tt.status, tt.body))
+			_, err := testProvider(t, f).Refund(t.Context(), req)
+			var refused *provider.RefusedError
+			switch {
+			case err == nil:
+				t.Fatal("Refund made a refund PayPal refused")
+			case errors.As(err, &refused) != (tt.why != ""):
+				t.Fatalf("Refund's error = %v, want a refusal saying %q", err, tt.why)
+			case refused != nil && refused.Why != tt.why:
+				t.Errorf("the refusal says %q, want %q", refused.Why, tt.why)
+			case errors.Is(err, provider.ErrNothingToRefund), errors.Is(err, provider.ErrUnavailable):
+				t.Errorf("Refund's error = %v, which is another kind", err)
+			}
+		})
+	}
+}
+
 // A refund that could never be made is not asked for.
 func TestRefundUnasked(t *testing.T) {
 	ok := provider.RefundRequest{Reference: "PAY-0042:1", ChargeID: captureID, Amount: 50000, Currency: "USD"}

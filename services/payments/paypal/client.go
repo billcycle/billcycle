@@ -310,6 +310,9 @@ type apiError struct {
 	issues  []string
 	message string
 	debugID string
+	// detail is PayPal's description of the first issue that has one,
+	// which says in its own words what was wrong.
+	detail string
 }
 
 func (e *apiError) Error() string {
@@ -332,7 +335,8 @@ func (c *client) refused(op string, status int, data []byte) error {
 		Message string `json:"message"`
 		DebugID string `json:"debug_id"`
 		Details []struct {
-			Issue string `json:"issue"`
+			Issue       string `json:"issue"`
+			Description string `json:"description"`
 		} `json:"details"`
 		// OAuth's own error, which the token's address answers with.
 		Error       string `json:"error"`
@@ -347,6 +351,9 @@ func (c *client) refused(op string, status int, data []byte) error {
 	for _, d := range body.Details {
 		if d.Issue != "" {
 			e.issues = append(e.issues, d.Issue)
+		}
+		if e.detail == "" {
+			e.detail = c.redact(d.Description)
 		}
 	}
 	var kind error

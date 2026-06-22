@@ -82,6 +82,8 @@ type captured struct {
 // off at once gave nothing back, and is an error. A capture refunded in full
 // already, or with less left than asked for, is provider.ErrNothingToRefund,
 // as it can be when the business gave some of it back in PayPal's own pages.
+// Any other refund PayPal read and won't make, such as one of a payment too
+// old to give back, is a provider.RefusedError saying why.
 func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
 	switch {
 	case req.Reference == "":
@@ -107,6 +109,10 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 	switch {
 	case errors.As(err, &refused) && (refused.has("CAPTURE_FULLY_REFUNDED") || refused.has("REFUND_AMOUNT_EXCEEDED")):
 		return provider.Refund{}, fmt.Errorf("%w: %w", provider.ErrNothingToRefund, err)
+	case errors.As(err, &refused) && refused.status == http.StatusUnprocessableEntity:
+		// PayPal read the refund and won't make it, for a reason of its own
+		// that the business can act on, which staff are told.
+		return provider.Refund{}, &provider.RefusedError{Why: refundRefusal(refused), Err: err}
 	case err != nil:
 		return provider.Refund{}, err
 	}
@@ -121,6 +127,27 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 		return provider.Refund{}, err
 	}
 	return out, nil
+}
+
+// refundRefusal is why PayPal won't make a refund, as a sentence for staff:
+// in plain words for the reasons BillCycle knows, and otherwise in PayPal's
+// own, which its answer gives for each issue it names.
+//
+// Verify: TRANSACTION_DISPUTED is the issue PayPal's API reference gives
+// for an open case; REFUND_NOT_ALLOWED_AFTER_180_DAYS is named only by its
+// refund guide's negative tests.
+func refundRefusal(e *apiError) string {
+	switch {
+	case e.has("REFUND_NOT_ALLOWED_AFTER_180_DAYS"):
+		return "PayPal refunds payments for 180 days after they are made, and this one is older."
+	case e.has("TRANSACTION_DISPUTED"):
+		return "The payer has a case open about it at PayPal, and until it is closed PayPal won't refund part of it."
+	case e.detail != "":
+		return e.detail
+	case e.message != "":
+		return e.message
+	}
+	return "PayPal didn't say why."
 }
 
 // errNoAmount is a refund PayPal answered without its amount.
