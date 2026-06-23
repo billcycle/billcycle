@@ -60,11 +60,12 @@ var eventWaits = [EventTries - 1]time.Duration{5 * time.Minute, 25 * time.Minute
 var errLost = errors.New("another instance is trying the event")
 
 // usedKinds are the kinds of event BillCycle acts on: a payment that changed,
-// money given back, a dispute, a saved card its network updated, and a saved
-// card or bank account taken off its customer.
+// money given back, a dispute, a saved card its network updated, a saved
+// card, bank account or PayPal account taken off its customer, and a PayPal
+// account saved.
 var usedKinds = map[provider.EventKind]bool{
 	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
-	provider.EventCardChanged: true, provider.EventMethodRemoved: true,
+	provider.EventCardChanged: true, provider.EventMethodRemoved: true, provider.EventMethodSaved: true,
 }
 
 // Runs keeps how the payments' workers fared at each run, for Settings ›
@@ -317,9 +318,10 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		}
 		f.card = &card
 		return f, nil
-	case kind == provider.EventMethodRemoved:
-		// Taken off is all there is to it: nothing of the method is read
-		// back, as nothing of it is shown once it is gone.
+	case kind == provider.EventMethodRemoved || kind == provider.EventMethodSaved:
+		// Taken off, or saved, is all there is to it: nothing of the method
+		// is read back, as nothing of it is shown once it is gone, and what
+		// is shown of one saved was read as it was listed.
 		return f, nil
 	}
 	ch, err := from.Charge(ctx, e.ProviderCharge)
@@ -367,6 +369,8 @@ func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.Payment
 		return s.applyCardChanged(ctx, tx, e, *f.card)
 	case provider.EventMethodRemoved:
 		return s.applyMethodRemoved(ctx, tx, e)
+	case provider.EventMethodSaved:
+		return s.applyMethodSaved(ctx, tx, e)
 	}
 	return models.EventIgnored, nil
 }

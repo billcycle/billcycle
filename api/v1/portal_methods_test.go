@@ -94,7 +94,8 @@ func TestSavingPaymentMethodsInThePortal(t *testing.T) {
 	}
 
 	if got := methods(); len(got.Saved) != 0 || !got.Ready || got.Provider != devpay.Name || got.Currency != "USD" ||
-		!slices.Equal(got.Methods, []string{models.MethodCard, models.MethodBankAccount}) || got.CardFee.Percent != 3 ||
+		!slices.Equal(got.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) ||
+		got.CardFee.Percent != 3 ||
 		got.CardFees != 0 {
 		t.Fatalf("before anything is saved: %+v", got)
 	}

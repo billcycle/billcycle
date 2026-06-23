@@ -27,21 +27,24 @@ import (
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
-// Kept is a customer's saved cards and bank accounts as staff see them, on
-// the customer's page and on an invoice of theirs: the customer; what paying
-// online offers them (ToPay, with nothing to pay), which says whether the
-// provider takes payments now, the ways Settings › Payments offers in their
-// currency, and the card fee; and the methods themselves, the newest first,
-// each still a way offered or not, as one no longer offered is still theirs
-// for staff to remove.
+// Kept is a customer's saved cards, bank accounts and PayPal account as
+// staff see them, on the customer's page and on an invoice of theirs: the
+// customer; what charging a saved one offers them (ToPay, with nothing to
+// pay), which says whether the card provider takes payments now, the ways
+// Settings › Payments offers in their currency, and the card fee; whether
+// they may save a PayPal account now (canSavePayPal), which staff are told
+// as they are told who adds one; and the methods themselves, the newest
+// first, each still a way offered or not, as one no longer offered is still
+// theirs for staff to remove.
 type Kept struct {
 	Customer models.Customer
 	Offer    *ToPay
+	PayPal   bool
 	Saved    []models.PaymentMethod
 }
 
-// Kept is the saved cards and bank accounts of the customer whose slug is
-// slug.
+// Kept is the saved cards, bank accounts and PayPal account of the customer
+// whose slug is slug.
 func (s *Service) Kept(ctx context.Context, slug string) (*Kept, error) {
 	c, err := s.customerBySlug(ctx, slug)
 	if err != nil {
@@ -51,7 +54,8 @@ func (s *Service) Kept(ctx context.Context, slug string) (*Kept, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Kept{Customer: c, Offer: s.offer(s.currencyOf(c)), Saved: saved}, nil
+	currency := s.currencyOf(c)
+	return &Kept{Customer: c, Offer: s.offer(currency), PayPal: s.canSavePayPal(currency), Saved: saved}, nil
 }
 
 // RemoveKept takes the saved card or bank account with id off the customer
@@ -125,6 +129,11 @@ func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in 
 	m, err := s.Method(ctx, c.ID, in.Method)
 	if err != nil {
 		return nil, err
+	}
+	if m.Kind == models.MethodPayPal {
+		// PayPal is not asked for a payment with nobody there, which is what
+		// staff charging makes: its customer pays with it in the portal.
+		return nil, invalid("method", "Only the customer pays with their PayPal account, in the portal.")
 	}
 	if pay := s.settings.Current().Payments; !offers(pay, m.Kind) {
 		return nil, invalid("method", "Settings › Payments no longer offers %s.", offeredWord(m.Kind))

@@ -102,9 +102,11 @@ func baselineTables() []any {
 		// by a worker, and each try at applying one (services/payments).
 		&models.PaymentEvent{},
 		&models.PaymentEventTry{},
-		// The cards and bank accounts customers saved, to pay with again
-		// (services/payments).
+		// The cards, bank accounts and PayPal accounts customers saved, to pay
+		// with again, and the savings under way at a provider that keeps none
+		// of BillCycle's own details with them (services/payments).
 		&models.PaymentMethod{},
+		&models.MethodSetup{},
 		// Invoices made on a schedule, and the lines each bills
 		// (services/subscriptions).
 		&models.Subscription{},

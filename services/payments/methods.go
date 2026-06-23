@@ -32,22 +32,24 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// The actions a saved card or bank account is logged under, each about its
-// customer: saved by the customer in the portal, and removed by them, by
-// staff, or at the payment provider.
+// The actions a saved card, bank account or PayPal account is logged under,
+// each about its customer: saved by the customer in the portal, and removed
+// by them, by staff, or at the payment provider.
 const (
 	ActionMethodSaved   = "payments.method_saved"
 	ActionMethodRemoved = "payments.method_removed"
 )
 
-// MethodChoice is a card or a bank account a customer saves: what the
-// payment provider's field made of it, and the saved one it takes the place
-// of, when it replaces one.
+// MethodChoice is a card, a bank account or a PayPal account a customer
+// saves: what the payment provider's field made of it, and the saved one it
+// takes the place of, when it replaces one.
 type MethodChoice struct {
-	// Method is models.MethodCard or models.MethodBankAccount.
+	// Method is models.MethodCard, models.MethodBankAccount or
+	// models.MethodPayPal.
 	Method string
 	// Token is the confirmation token the provider's field made of it: the
-	// card or the account itself never reaches BillCycle.
+	// card or the account itself never reaches BillCycle. A PayPal account
+	// has none, as PayPal's own page takes it.
 	Token string
 	// Replaces is the ID of the customer's saved method this one takes the
 	// place of, removed once this one is saved; 0 for none.
@@ -63,10 +65,10 @@ type MethodChoice struct {
 	Autopay *AutopayChoice
 }
 
-// Methods are the cards and bank accounts customer customerID saved, kept by
-// the payment providers this server takes payments through, the newest
-// first. Those kept by another, from before the server moved to this one,
-// cannot pay through it, and are not listed.
+// Methods are the cards, bank accounts and PayPal accounts customer
+// customerID saved, kept by the payment providers this server takes
+// payments through, the newest first. Those kept by another, from before
+// the server moved to this one, cannot pay through it, and are not listed.
 func (s *Service) Methods(ctx context.Context, customerID uint64) ([]models.PaymentMethod, error) {
 	out := []models.PaymentMethod{}
 	names := s.ProviderNames()
@@ -101,20 +103,39 @@ func (s *Service) Method(ctx context.Context, customerID, id uint64) (models.Pay
 
 func noSuchMethod() error { return apierr.NotFound("There is no such card or bank account saved.") }
 
+// SavedMethod is the saved card, bank account or PayPal account with id,
+// whoever's it is, as the development dashboard names one to take off at
+// its stand-in; one of a provider this server does not have is not found,
+// as Method finds none.
+func (s *Service) SavedMethod(ctx context.Context, id uint64) (models.PaymentMethod, error) {
+	var m models.PaymentMethod
+	err := s.db.WithContext(ctx).Where("id = ? AND provider IN ?", id, s.ProviderNames()).Limit(1).Find(&m).Error
+	switch {
+	case err != nil:
+		return m, fmt.Errorf("find saved payment method %d: %w", id, err)
+	case m.ID == 0:
+		return m, noSuchMethod()
+	}
+	return m, nil
+}
+
 // Saving is what the portal's Payment methods page shows a customer.
 type Saving struct {
 	// Offer is what saving another takes, as paying online is offered to
 	// them (ToPay), with nothing to pay: the ways Settings › Payments offers
-	// in their currency, the provider and whether it takes them now, and what
-	// a card costs them more.
+	// in their currency, PayPal among them while a PayPal account can be
+	// saved (canSavePayPal), the card provider and whether it takes them
+	// now, and what a card and PayPal cost them more.
 	Offer *ToPay
-	// Saved are their saved cards and bank accounts, the newest first, each
-	// way Settings offers or not: one no longer offered is still theirs to
-	// remove.
+	// Saved are their saved cards, bank accounts and PayPal accounts, the
+	// newest first, each way Settings offers or not: one no longer offered
+	// is still theirs to remove.
 	Saved []models.PaymentMethod
-	// CardFees is what they paid in card fees this year (CardFeesThisYear),
-	// which the page sets beside the way to pay none.
-	CardFees int64
+	// CardFees and PayPalFees are what they paid in card fees and in PayPal
+	// fees this year (FeesThisYear), which the page sets beside the way to
+	// pay none.
+	CardFees   int64
+	PayPalFees int64
 }
 
 // Saving is what customer c's Payment methods page shows.
@@ -123,17 +144,34 @@ func (s *Service) Saving(ctx context.Context, c models.Customer) (*Saving, error
 	if err != nil {
 		return nil, err
 	}
-	fees, err := s.CardFeesThisYear(ctx, c)
-	if err != nil {
+	out := &Saving{Offer: s.savable(s.currencyOf(c)), Saved: saved}
+	// The card's fees first, then PayPal's, always in that order, so that a
+	// statement that fails is always the same one.
+	if out.CardFees, err = s.FeesThisYear(ctx, c, models.MethodCard); err != nil {
 		return nil, err
 	}
-	return &Saving{Offer: s.offer(s.currencyOf(c)), Saved: saved, CardFees: fees}, nil
+	if out.PayPalFees, err = s.FeesThisYear(ctx, c, models.MethodPayPal); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// savable is what saving a way to pay in currency offers (offer), with
+// PayPal among the ways, and its fee, while a PayPal account can be saved
+// (canSavePayPal).
+func (s *Service) savable(currency string) *ToPay {
+	out := s.offer(currency)
+	if !s.canSavePayPal(currency) {
+		return out
+	}
+	return s.withPayPal(out)
 }
 
 // SaveMethod saves the card or bank account customer c gave the payment
 // provider's field, as by, their contact in the portal: kept by the provider
 // with c's customer there, made the first time, and listed with what of it
-// is shown. Nothing is charged.
+// is shown. Nothing is charged. A PayPal account is saved through PayPal's
+// own page instead, which the customer is sent to (savePayPal).
 //
 // Only a way to pay Settings › Payments offers is saved, and a bank account
 // only for a customer billed in US dollars, which is all one pays. A card
@@ -146,6 +184,9 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 ) (*models.PaymentMethod, error) {
 	method := strings.TrimSpace(in.Method)
 	token := strings.TrimSpace(in.Token)
+	if method == models.MethodPayPal {
+		return nil, s.savePayPal(ctx, c, in)
+	}
 	saver := s.through(method)
 	switch {
 	case method != models.MethodCard && method != models.MethodBankAccount:
@@ -200,14 +241,23 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 // was saved as. What the customer agreed to for autopay before the bank's
 // window opened, when they did, is agreed once it is saved, as SaveMethod
 // agrees it.
+//
+// A PayPal account comes back with BillCycle's own reference for its saving
+// in the place of a setup's ID, and is saved as payPalReturned says.
 func (s *Service) SetupReturned(ctx context.Context, by audit.Actor, c models.Customer, setupID string,
 	replaces uint64, autopay *AutopayChoice,
 ) (*models.PaymentMethod, error) {
 	setupID = strings.TrimSpace(setupID)
 	notFound := apierr.NotFound("There is no such card being saved.")
-	switch {
-	case setupID == "" || len(setupID) > 255:
+	if setupID == "" || len(setupID) > 255 {
 		return nil, notFound
+	}
+	row, found, err := s.savingOf(ctx, setupID)
+	switch {
+	case err != nil:
+		return nil, err
+	case found:
+		return s.payPalReturned(ctx, by, c, row, notFound)
 	case !ready(s.cards):
 		return nil, apierr.Unavailable("Cards and bank accounts can't be saved just now. Try again later.")
 	}
@@ -384,8 +434,9 @@ func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m
 	return s.unlist(ctx, tx, by, *replaced, m.CreatedAt, m)
 }
 
-// RemoveMethod takes customer c's saved card or bank account with id off
-// their list, and off their customer at the payment provider that keeps it,
+// RemoveMethod takes customer c's saved card, bank account or PayPal account
+// with id off their list, and off their customer at the payment provider
+// that keeps it,
 // so that it is never charged again, as by removed it: their contact in the
 // portal, or staff. The provider is asked first, as a method it still kept
 // would still be chargeable there; one it no longer knows is removed all the
@@ -455,9 +506,14 @@ func (s *Service) detach(ctx context.Context, m models.PaymentMethod) {
 }
 
 // methodDetails is what Activity says of a saved method: what it is and what
-// of it is shown, as a payment's details say what paid it.
+// of it is shown, as a payment's details say what paid it, and a PayPal
+// account's address.
 func methodDetails(m models.PaymentMethod) map[string]any {
-	return map[string]any{"method": m.Kind, "card": m.CardBrand, "bank": m.BankName, "last4": m.Last4}
+	out := map[string]any{"method": m.Kind, "card": m.CardBrand, "bank": m.BankName, "last4": m.Last4}
+	if m.PayerEmail != "" {
+		out["email"] = m.PayerEmail
+	}
+	return out
 }
 
 // notSaved is the refusal of a card or a bank account the provider would not
@@ -475,7 +531,8 @@ func notSaved(setup provider.Setup) error {
 }
 
 // fromSaving is what a customer is told of an error from the payment provider
-// while a card or a bank account is saved or removed, as fromProvider says
+// while a card, a bank account or a PayPal account is saved or removed, as
+// fromProvider says
 // one while paying; but a record the provider has lost is the customer's
 // there, or the setup's, and is tried again.
 func fromSaving(err error) error {
@@ -488,16 +545,17 @@ func fromSaving(err error) error {
 	return fromProvider(err)
 }
 
-// CardFeesThisYear is what customer c paid in card fees this year, in their
-// currency, as Payment methods tells them beside the way to pay none: the
-// fees of their card payments received this year whose money came in.
-func (s *Service) CardFeesThisYear(ctx context.Context, c models.Customer) (int64, error) {
+// FeesThisYear is what customer c paid in fees this year for paying with
+// kind, a card or a PayPal account, in their currency, as Payment methods
+// tells them beside the way to pay none: the fees of their payments made
+// with kind received this year whose money came in.
+func (s *Service) FeesThisYear(ctx context.Context, c models.Customer, kind string) (int64, error) {
 	year, _ := s.since(WhenThisYear)
 	var fees []int64
 	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
 		Where("customer_id = ? AND method = ? AND status IN ? AND received_on >= ? AND received_on <= ?",
-			c.ID, models.MethodCard, collected, year[0], year[1]).Pluck("fee", &fees).Error; err != nil {
-		return 0, fmt.Errorf("add up the customer's card fees: %w", err)
+			c.ID, kind, collected, year[0], year[1]).Pluck("fee", &fees).Error; err != nil {
+		return 0, fmt.Errorf("add up the customer's %s fees: %w", kind, err)
 	}
 	var sum int64
 	for _, f := range fees {
@@ -506,10 +564,11 @@ func (s *Service) CardFeesThisYear(ctx context.Context, c models.Customer) (int6
 	return sum, nil
 }
 
-// aboutMethod fills in whose saved card or bank account e names, and what of
-// it is shown, through tx, as about does for a payment: so that the row of an
-// event about a method says whose it is, which once it is taken off its
-// customer nothing else could. One BillCycle does not list says nothing.
+// aboutMethod fills in whose saved card, bank account or PayPal account e
+// names, and what of it is shown, through tx, as about does for a payment:
+// so that the row of an event about a method says whose it is, which once it
+// is taken off its customer nothing else could. One BillCycle does not list
+// says nothing.
 func (s *Service) aboutMethod(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) error {
 	if e.ProviderMethod == "" {
 		return nil
@@ -522,6 +581,9 @@ func (s *Service) aboutMethod(ctx context.Context, tx *gorm.DB, e *models.Paymen
 	if m.ID != 0 {
 		e.CustomerID = &m.CustomerID
 		e.CardBrand, e.BankName, e.Last4 = m.CardBrand, m.BankName, m.Last4
+		if m.PayerEmail != "" {
+			e.PayerEmail = m.PayerEmail
+		}
 	}
 	return nil
 }
@@ -560,10 +622,11 @@ func (s *Service) applyCardChanged(ctx context.Context, tx *gorm.DB, e *models.P
 	return models.EventProcessed, nil
 }
 
-// applyMethodRemoved takes a saved card or bank account the provider says was
-// taken off its customer off the list too, through tx, as the provider
-// removed it: somebody did, in its dashboard. One BillCycle removed itself is
-// gone already, and the event that tells of that is ignored.
+// applyMethodRemoved takes a saved card, bank account or PayPal account the
+// provider says was taken off its customer off the list too, through tx, as
+// the provider removed it: somebody did, in its dashboard, or a PayPal payer
+// took the business off their account. One BillCycle removed itself is gone
+// already, and the event that tells of that is ignored.
 func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) (string, error) {
 	var m models.PaymentMethod
 	if err := tx.WithContext(ctx).Where("provider = ? AND provider_method = ?", e.Provider, e.ProviderMethod).
@@ -579,5 +642,23 @@ func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models
 	}
 	e.CustomerID = &m.CustomerID
 	e.CardBrand, e.BankName, e.Last4 = m.CardBrand, m.BankName, m.Last4
+	if m.PayerEmail != "" {
+		e.PayerEmail = m.PayerEmail
+	}
+	return models.EventProcessed, nil
+}
+
+// applyMethodSaved confirms an account saved, as PayPal tells of one once a
+// payment token is made of what its payer agreed to. BillCycle lists the
+// account itself as the customer comes back, so the event is processed when
+// it names one listed, filling in whose it is, and ignored otherwise, as an
+// account saved by other software on the same PayPal account would be.
+func (s *Service) applyMethodSaved(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) (string, error) {
+	if err := s.aboutMethod(ctx, tx, e); err != nil {
+		return "", err
+	}
+	if e.CustomerID == nil {
+		return models.EventIgnored, nil
+	}
 	return models.EventProcessed, nil
 }

@@ -15,11 +15,11 @@ package models
 
 import "time"
 
-// PaymentMethod is a card or a bank account a customer saved in the portal,
-// to pay with again without typing it in. The payment provider keeps the
-// card or the account itself; BillCycle keeps the provider's ID for it, to
-// pay with, and as much of it as is ever shown, as a payment keeps what it
-// was paid with.
+// PaymentMethod is a card, a bank account or a PayPal account a customer
+// saved in the portal, to pay with again without typing it in or signing in
+// to PayPal. The payment provider keeps the card or the account itself;
+// BillCycle keeps the provider's ID for it, to pay with, and as much of it as
+// is ever shown, as a payment keeps what it was paid with.
 //
 // A method removed is deleted: the payments it made keep their own record
 // of it, and Activity says who removed it and when.
@@ -35,7 +35,8 @@ type PaymentMethod struct {
 	// ProviderCustomer is the provider's customer it is saved to, which a
 	// payment with it is made for.
 	ProviderCustomer string `gorm:"column:provider_customer;size:255;not null"`
-	// Kind is a card or a bank account (MethodCard, MethodBankAccount).
+	// Kind is a card, a bank account or a PayPal account (MethodCard,
+	// MethodBankAccount, MethodPayPal).
 	Kind string `gorm:"column:kind;size:16;not null"`
 	// CardBrand, BankName and Last4 are what the method is shown as ("Visa
 	// ••4242", "Ledyard Bank ••3307"), as a payment's are; ExpMonth and
@@ -54,6 +55,10 @@ type PaymentMethod struct {
 	// about to run out, and once more should the provider give it a new
 	// expiry, as card networks do with many a reissued card.
 	RemindedFor string `gorm:"column:reminded_for;size:7;not null;default:''"`
+	// PayerEmail is the address of a PayPal account, which it is shown by
+	// ("stay@blueheroninn.example · saved Dec 3"), as a card is by its brand
+	// and last four digits. "" for a card or a bank account.
+	PayerEmail string `gorm:"column:payer_email;size:255;not null;default:''"`
 }
 
 // TableName is the payment_methods table.

@@ -53,7 +53,10 @@ const codeLeft = "left"
 // called off (canceled, code "left") once PayPal would have let it lapse.
 // One still in time is looked at again sweepAfter later, as landing it again
 // dates it now. A try the provider cannot be asked about now waits for the
-// next sweep. It answers how many tries it landed or called off.
+// next sweep. The savings of PayPal accounts customers left on PayPal's page
+// are called off as well, once PayPal would have let them lapse
+// (lapseSavings). It answers how many tries it landed or called off, and
+// savings it called off.
 func (s *Service) Sweep(ctx context.Context) (int, error) {
 	if s.paypal == nil {
 		return 0, nil
@@ -98,7 +101,8 @@ func (s *Service) Sweep(ctx context.Context) (int, error) {
 			done++
 		}
 	}
-	return done, nil
+	lapsed, err := s.lapseSavings(ctx)
+	return done + lapsed, err
 }
 
 // callOffLeft calls off try, which its customer never approved, unless it
