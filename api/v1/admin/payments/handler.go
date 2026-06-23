@@ -587,13 +587,15 @@ type openResponse struct {
 	SendTo   []string         `json:"send_to"`
 }
 
-// keptResponse is a customer's saved cards and bank accounts as staff see
-// them, the newest first; the payment provider that keeps them, and whether
-// it takes payments now; the customer's currency, the ways Settings ›
-// Payments offers in it, and the card fee a charge to a card adds, a percent
-// to two decimal places and a fixed amount in minor units, both 0 when there
-// is none; and Contact, who at the customer agrees to a charge, by name: their
-// contact, or the customer's name when they name none.
+// keptResponse is a customer's saved cards, bank accounts and PayPal
+// account as staff see them, the newest first; the payment provider that
+// keeps cards and bank accounts, and whether it takes payments now; the
+// customer's currency, the ways a saved one may be charged by as Settings ›
+// Payments offers them in it, and the card fee a charge to a card adds, a
+// percent to two decimal places and a fixed amount in minor units, both 0
+// when there is none; whether the customer may save a PayPal account in the
+// portal now (paypal); and Contact, who at the customer agrees to a charge,
+// by name: their contact, or the customer's name when they name none.
 type keptResponse struct {
 	Saved    []savedResponse `json:"saved"`
 	Provider string          `json:"provider"`
@@ -601,6 +603,7 @@ type keptResponse struct {
 	Currency string          `json:"currency"`
 	Methods  []string        `json:"methods"`
 	CardFee  feeResponse     `json:"card_fee"`
+	PayPal   bool            `json:"paypal"`
 	Contact  string          `json:"contact"`
 }
 
@@ -611,11 +614,13 @@ type feeResponse struct {
 	Fixed   int64   `json:"fixed"`
 }
 
-// savedResponse is a saved card or bank account as staff see it: its ID,
-// which charges and removes it; the way it pays, "card" or "bank_account";
-// the card's brand and expiry, or the account's bank, "" when the provider
-// did not say; the last four digits; and when it was saved, and by whom at
-// the customer, in the portal.
+// savedResponse is a saved card, bank account or PayPal account as staff
+// see it: its ID, which charges and removes it; the way it pays, "card",
+// "bank_account" or "paypal"; the card's brand and expiry, or the account's
+// bank, "" when the provider did not say; the last four digits; a PayPal
+// account's address (email); when it was saved, and by whom at the
+// customer, in the portal; and the payment provider that keeps it, which a
+// PayPal account and a card do not share.
 type savedResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -624,15 +629,18 @@ type savedResponse struct {
 	Last4    string    `json:"last4"`
 	ExpMonth int       `json:"exp_month"`
 	ExpYear  int       `json:"exp_year"`
+	Email    string    `json:"email"`
 	SavedAt  time.Time `json:"saved_at"`
 	SavedBy  string    `json:"saved_by"`
+	Provider string    `json:"provider"`
 }
 
 func newKeptResponse(k *paysvc.Kept) keptResponse {
 	out := keptResponse{
 		Saved: make([]savedResponse, 0, len(k.Saved)), Provider: k.Offer.Provider, Ready: k.Offer.Ready,
 		Currency: k.Offer.Currency, Methods: k.Offer.Methods,
-		CardFee: feeResponse{Percent: k.Offer.FeePercent, Fixed: k.Offer.FeeFixed}, Contact: k.Customer.Contact,
+		CardFee: feeResponse{Percent: k.Offer.FeePercent, Fixed: k.Offer.FeeFixed}, PayPal: k.PayPal,
+		Contact: k.Customer.Contact,
 	}
 	if out.Contact == "" {
 		out.Contact = k.Customer.Name
@@ -643,11 +651,12 @@ func newKeptResponse(k *paysvc.Kept) keptResponse {
 	return out
 }
 
-// savedOf is m as staff are sent a saved card or bank account.
+// savedOf is m as staff are sent a saved card, bank account or PayPal
+// account.
 func savedOf(m models.PaymentMethod) savedResponse {
 	return savedResponse{
 		ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-		ExpYear: m.ExpYear, SavedAt: m.CreatedAt, SavedBy: m.SavedBy,
+		ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt, SavedBy: m.SavedBy, Provider: m.Provider,
 	}
 }
 

@@ -42,8 +42,8 @@ func NewHandler(s *paysvc.Service) *Handler {
 // a card costs them more, a percent and a fixed amount, both 0 when nothing,
 // and the words the business put beside it, "" for BillCycle's own, and what
 // PayPal costs them more, likewise; the least they may pay, 0 when they pay
-// all of it; and the saved cards and bank accounts they may pay with, the
-// newest first.
+// all of it; and the saved cards, bank accounts and PayPal account they may
+// pay with, the newest first.
 type payResponse struct {
 	Ready          bool              `json:"ready"`
 	Provider       string            `json:"provider"`
@@ -76,10 +76,11 @@ type feeResponse struct {
 	Wording string  `json:"wording"`
 }
 
-// savedResponse is a saved card or bank account as the Pay page offers it:
-// its ID, which pays with it; the way it pays, "card" or "bank_account"; the
-// card's brand and expiry, or the account's bank; the last four digits; and
-// when it was saved.
+// savedResponse is a saved card, bank account or PayPal account as the Pay
+// page offers it: its ID, which pays with it; the way it pays, "card",
+// "bank_account" or "paypal"; the card's brand and expiry, or the account's
+// bank; the last four digits; a PayPal account's address (email); and when
+// it was saved.
 type savedResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -88,6 +89,7 @@ type savedResponse struct {
 	Last4    string    `json:"last4"`
 	ExpMonth int       `json:"exp_month"`
 	ExpYear  int       `json:"exp_year"`
+	Email    string    `json:"email"`
 	SavedAt  time.Time `json:"saved_at"`
 }
 
@@ -108,7 +110,7 @@ func newPayResponse(p *paysvc.ToPay) payResponse {
 	for _, m := range p.Saved {
 		out.Saved = append(out.Saved, savedResponse{
 			ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-			ExpYear: m.ExpYear, SavedAt: m.CreatedAt,
+			ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt,
 		})
 	}
 	return out

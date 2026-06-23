@@ -11,9 +11,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package methods is a signed-in customer's saved cards and bank accounts:
-// kept by the payment provider, which BillCycle lists by what is shown of
-// them, to pay with again on the Pay page.
+// Package methods is a signed-in customer's saved cards, bank accounts and
+// PayPal account: kept by the payment provider, which BillCycle lists by
+// what is shown of them, to pay with again on the Pay page.
 package methods
 
 import (
@@ -33,13 +33,15 @@ func NewHandler(s *paysvc.Service) *Handler {
 	return &Handler{payments: s}
 }
 
-// methodsResponse is what Payment methods shows: the saved cards and bank
-// accounts, the newest first; whether the provider saves them now, which it
-// is, and what the browser opens its field with ("" for the development
-// stand-in, whose field is BillCycle's own); the customer's currency, which
-// the field is opened in; the ways another can be saved; what a card costs
-// them more, a percent and a fixed amount, both 0 when nothing; and what they
-// paid in card fees this year.
+// methodsResponse is what Payment methods shows: the saved cards, bank
+// accounts and PayPal account, the newest first; whether the card provider
+// saves cards and bank accounts now, which it is, and what the browser opens
+// its field with ("" for the development stand-in, whose field is
+// BillCycle's own); the customer's currency, which the field is opened in;
+// the ways another can be saved, "paypal" among them while a PayPal account
+// can be; what a card and PayPal cost them more, each a percent and a fixed
+// amount, both 0 when nothing; and what they paid in card fees and in PayPal
+// fees this year.
 type methodsResponse struct {
 	Saved          []methodResponse `json:"saved"`
 	Ready          bool             `json:"ready"`
@@ -49,20 +51,22 @@ type methodsResponse struct {
 	Methods        []string         `json:"methods"`
 	CardFee        feeResponse      `json:"card_fee"`
 	CardFees       int64            `json:"card_fees"`
+	PayPalFee      feeResponse      `json:"paypal_fee"`
+	PayPalFees     int64            `json:"paypal_fees"`
 }
 
-// feeResponse is the card fee: a percent of what is paid, to two decimal
-// places, and a fixed amount in minor units.
+// feeResponse is a fee: a percent of what is paid, to two decimal places,
+// and a fixed amount in minor units.
 type feeResponse struct {
 	Percent float64 `json:"percent"`
 	Fixed   int64   `json:"fixed"`
 }
 
-// methodResponse is a saved card or bank account as the portal shows it: its
-// ID, which pays with it and removes it; the way it pays, "card" or
-// "bank_account"; the card's brand and expiry, or the account's bank, ""
-// when the provider did not say; the last four digits; and when it was
-// saved.
+// methodResponse is a saved card, bank account or PayPal account as the
+// portal shows it: its ID, which pays with it and removes it; the way it
+// pays, "card", "bank_account" or "paypal"; the card's brand and expiry, or
+// the account's bank, "" when the provider did not say; the last four
+// digits; a PayPal account's address (email); and when it was saved.
 type methodResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -71,6 +75,7 @@ type methodResponse struct {
 	Last4    string    `json:"last4"`
 	ExpMonth int       `json:"exp_month"`
 	ExpYear  int       `json:"exp_year"`
+	Email    string    `json:"email"`
 	SavedAt  time.Time `json:"saved_at"`
 }
 
@@ -79,6 +84,8 @@ func newMethodsResponse(s *paysvc.Saving) methodsResponse {
 		Saved: make([]methodResponse, 0, len(s.Saved)), Ready: s.Offer.Ready, Provider: s.Offer.Provider,
 		PublishableKey: s.Offer.PublishableKey, Currency: s.Offer.Currency, Methods: s.Offer.Methods,
 		CardFee: feeResponse{Percent: s.Offer.FeePercent, Fixed: s.Offer.FeeFixed}, CardFees: s.CardFees,
+		PayPalFee:  feeResponse{Percent: s.Offer.PayPalFeePercent, Fixed: s.Offer.PayPalFeeFixed},
+		PayPalFees: s.PayPalFees,
 	}
 	for _, m := range s.Saved {
 		out.Saved = append(out.Saved, newMethodResponse(m))
@@ -89,20 +96,22 @@ func newMethodsResponse(s *paysvc.Saving) methodsResponse {
 func newMethodResponse(m models.PaymentMethod) methodResponse {
 	return methodResponse{
 		ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-		ExpYear: m.ExpYear, SavedAt: m.CreatedAt,
+		ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt,
 	}
 }
 
-// saveRequest is a card or a bank account to save: the way it pays
-// (method), the confirmation token the provider's field made of it (token),
-// and the ID of the saved method it takes the place of, 0 for none
-// (replaces).
+// saveRequest is a card, a bank account or a PayPal account to save: the
+// way it pays (method), the confirmation token the provider's field made of
+// it (token; none for a PayPal account), and the ID of the saved method it
+// takes the place of, 0 for none (replaces).
 //
 // A card whose bank wants to approve it is a 402 payment_requires_action,
 // whose details carry what the page opens the bank's window with
 // (client_secret) and the setup the page then asks after (setup). One the
 // bank declined is a 402 payment_failed, whose details carry the bank's code
-// (code).
+// (code). A PayPal account is always a 402 payment_requires_action, whose
+// details carry PayPal's page, which the browser goes to (approve_url), and
+// the saving's reference, which PayPal's page sends it back with (setup).
 //
 // With autopay, autopay charges it once it is saved, as the customer agreed
 // to: the words they were shown are refused as 409 words_changed when they
@@ -124,7 +133,8 @@ func (r saveRequest) choice(from string) paysvc.MethodChoice {
 
 // setupRequest is the saved method the card the bank approved takes the
 // place of, 0 for none, and what the customer agreed to for autopay, as the
-// page asked for them before the bank's window.
+// page asked for them before the bank's window. A PayPal account takes
+// neither.
 type setupRequest struct {
 	Replaces uint64          `json:"replaces"`
 	Autopay  *autopayRequest `json:"autopay"`

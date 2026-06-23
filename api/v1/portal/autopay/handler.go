@@ -66,8 +66,9 @@ type autopayResponse struct {
 	EmailFailed    bool                         `json:"email_failed"`
 }
 
-// methodResponse is a saved card or bank account, as Payment methods shows
-// it.
+// methodResponse is a saved method, as Payment methods shows it: a PayPal
+// account by its address (email), "" for a card or bank account. Autopay
+// charges no PayPal account yet, so none is listed here.
 type methodResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -76,6 +77,7 @@ type methodResponse struct {
 	Last4    string    `json:"last4"`
 	ExpMonth int       `json:"exp_month"`
 	ExpYear  int       `json:"exp_year"`
+	Email    string    `json:"email"`
 	SavedAt  time.Time `json:"saved_at"`
 }
 
@@ -125,7 +127,7 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 func newMethodResponse(m models.PaymentMethod) methodResponse {
 	return methodResponse{
 		ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-		ExpYear: m.ExpYear, SavedAt: m.CreatedAt,
+		ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt,
 	}
 }
 

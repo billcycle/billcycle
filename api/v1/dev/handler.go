@@ -61,7 +61,8 @@ func NewHandler(p *devpay.Provider, pal *devpaypal.Provider, pays *payments.Serv
 }
 
 // paypalOrderResponse is an order as the stand-in's approval page shows it:
-// what is paid, to whom and for what, and whether it waits for an answer.
+// what is paid, to whom and for what, and whether it waits for an answer;
+// or a PayPal account being saved (saving), which pays nothing.
 type paypalOrderResponse struct {
 	Token       string `json:"token"`
 	Amount      int64  `json:"amount"`
@@ -69,6 +70,7 @@ type paypalOrderResponse struct {
 	Description string `json:"description"`
 	Business    string `json:"business"`
 	Open        bool   `json:"open"`
+	Saving      bool   `json:"saving"`
 }
 
 // paypalAnswerRequest is the payer's answer on the stand-in's approval page:
@@ -82,6 +84,12 @@ type paypalAnswerRequest struct {
 // address BillCycle gave the order, with PayPal's own query.
 type paypalBackResponse struct {
 	To string `json:"to"`
+}
+
+// methodEventRequest is what is done to a saved method at its stand-in:
+// Kind "remove" takes it off, as in the provider's own pages.
+type methodEventRequest struct {
+	Kind string `json:"kind"`
 }
 
 // paypalEventRequest is what PayPal does to a capture it held back: Kind

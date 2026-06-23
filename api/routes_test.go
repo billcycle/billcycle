@@ -353,6 +353,7 @@ func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 		"POST /api/v1/dev/paypal/:token/answers",
 		"POST /api/v1/admin/dev/payments/:number/events",
 		"POST /api/v1/admin/dev/paypal/:token/events",
+		"POST /api/v1/admin/dev/payment-methods/:id/events",
 		"PUT /api/v1/admin/dev/outage",
 		"POST /api/v1/admin/dev/payment-events/tries",
 		"POST /api/v1/admin/dev/subscriptions/runs",
