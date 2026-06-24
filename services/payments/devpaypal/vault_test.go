@@ -204,9 +204,10 @@ func TestSavingRefuses(t *testing.T) {
 
 // An invoice is paid from an account saved as the order is made, with
 // PayPal's event, the same order for the same reference, even once the
-// server has restarted; "declined@" is refused as PayPal refuses its
-// funding, with no order made, and "action@" waits on the page, as PayPal
-// may ask, until the payer approves it there.
+// server has restarted, and with nobody there, as autopay pays; "declined@"
+// is refused as PayPal refuses its funding, with no order made, and
+// "action@" waits on the page, as PayPal may ask, until the payer approves it
+// there, or fails at once with nobody there to.
 func TestPayingFromAnAccount(t *testing.T) {
 	p, s := stand(t)
 	ctx := t.Context()
@@ -244,6 +245,25 @@ func TestPayingFromAnAccount(t *testing.T) {
 	}
 
 	acts := saveAs(t, p, "action@example.com").PaymentMethod
+	for name, token := range map[string]string{"declined": declined, "wanting its payer": acts} {
+		t.Run("nobody there, "+name, func(t *testing.T) {
+			res, err := p.Pay(ctx, provider.Request{
+				Reference: "ref-away-" + name, Amount: 233730, Currency: "usd", Method: provider.MethodPayPal,
+				PaymentMethod: token, OffSession: true,
+			})
+			want := map[string]string{"declined": "instrument_declined", "wanting its payer": "authentication_required"}
+			if err != nil || res.Status != provider.Failed || res.FailureCode != want[name] || res.ID != "" ||
+				res.ApproveURL != "" {
+				t.Errorf("Pay = %+v, %v", res, err)
+			}
+		})
+	}
+	if res, err := p.Pay(ctx, provider.Request{
+		Reference: "ref-away", Amount: 233730, Currency: "usd", Method: provider.MethodPayPal, PaymentMethod: token,
+		OffSession: true,
+	}); err != nil || res.Status != provider.Succeeded || res.PayerEmail != stay {
+		t.Errorf("Pay with nobody there = %+v, %v", res, err)
+	}
 	res, err = pay(p, "ref-4", acts)
 	if err != nil || res.Status != provider.RequiresAction || res.ApproveURL != site+devpaypal.PagePath+res.ID {
 		t.Fatalf("Pay wanting the payer = %+v, %v", res, err)

@@ -156,9 +156,9 @@ func TestPay(t *testing.T) {
 	}
 }
 
-// What PayPal is never asked: a payment by card, one with nobody there, and
-// one of an account given on PayPal's page without the addresses to come
-// back to.
+// What PayPal is never asked: a payment by card, one with nobody there from
+// no account saved, and one of an account given on PayPal's page without the
+// addresses to come back to.
 func TestPayRefuses(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -166,7 +166,7 @@ func TestPayRefuses(t *testing.T) {
 		want   error
 	}{
 		{"a card", func(r *provider.Request) { r.Method = provider.MethodCard }, errors.ErrUnsupported},
-		{"nobody there", func(r *provider.Request) { r.OffSession = true }, errors.ErrUnsupported},
+		{"nobody there, from no account saved", func(r *provider.Request) { r.OffSession = true }, nil},
 		{"nowhere to come back to", func(r *provider.Request) { r.ReturnURL = "" }, nil},
 		{"nowhere to cancel to", func(r *provider.Request) { r.CancelURL = "" }, nil},
 	}

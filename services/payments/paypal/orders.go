@@ -101,18 +101,24 @@ type order struct {
 // PayPal's page sends the customer back to the request's return address
 // once they approve, and to its cancel address when they give up there; an
 // order of an account given on PayPal's page without both is refused before
-// PayPal is asked. A payment with nobody there, as autopay makes, is not
-// asked of PayPal.
+// PayPal is asked.
+//
+// A payment with nobody there, as autopay and staff's Charge make, is made
+// from an account saved, as one the business starts. One PayPal would still
+// have its payer approve on its page fails at once, with
+// CodeAuthenticationRequired, as a card's bank wanting it approved does:
+// nobody is coming to the page, and the customer pays the invoice
+// themselves. The order left behind lapses at PayPal unapproved.
 func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
 	switch {
 	case req.Method != provider.MethodPayPal:
 		return provider.Result{}, unsupported("pay by " + req.Method)
-	case req.OffSession:
-		return provider.Result{}, unsupported("pay with nobody there")
 	case req.PaymentMethod != "":
 		if err := checkID("payment token", req.PaymentMethod); err != nil {
 			return provider.Result{}, err
 		}
+	case req.OffSession:
+		return provider.Result{}, errors.New("paypal: a payment with nobody there is made from an account saved")
 	case req.ReturnURL == "" || req.CancelURL == "":
 		return provider.Result{}, errors.New("paypal: an order needs the addresses PayPal's page sends the customer back to")
 	}
@@ -133,6 +139,13 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 		// is made.
 		source["vault_id"] = req.PaymentMethod
 	}
+	if req.OffSession {
+		// The business starts this payment, from an account the payer agreed
+		// to before. Verify: stored_credential under payment_source.paypal,
+		// these values, and whether PayPal wants a usage_pattern beside
+		// them.
+		source["stored_credential"] = map[string]string{"payment_initiator": "MERCHANT", "usage": "SUBSEQUENT"}
+	}
 	body := map[string]any{
 		"intent": "CAPTURE",
 		"purchase_units": []map[string]any{{
@@ -150,21 +163,37 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 		op: "create the order", method: http.MethodPost, path: ordersPath, body: body, key: req.Reference,
 	}, &o)
 	var refused *apiError
+	var res provider.Result
 	switch {
 	case req.PaymentMethod != "" && errors.As(err, &refused) && refused.has("INSTRUMENT_DECLINED"):
 		// PayPal refused the saved account's funding as the order was made,
 		// which made no order: a payment that failed, as at a capture.
-		return provider.Result{
-			Status: provider.Failed, FailureCode: codeInstrumentDeclined, Reference: req.Reference,
-			Amount: req.Amount, Currency: strings.ToUpper(req.Currency),
-		}, nil
+		return refusedOrder(req, codeInstrumentDeclined), nil
+	case req.OffSession && errors.As(err, &refused) && refused.has("PAYER_ACTION_REQUIRED"):
+		// Verify: whether PayPal refuses an order needing its payer so, or
+		// only makes it waiting for them, as below.
+		return refusedOrder(req, provider.CodeAuthenticationRequired), nil
 	case err != nil:
 		return provider.Result{}, err
 	case req.PaymentMethod != "" && o.Status == "APPROVED":
 		// Approved by the account saved, and not yet captured.
-		return p.capture(ctx, o)
+		res, err = p.capture(ctx, o)
+	default:
+		res, err = resultOf(o)
 	}
-	return resultOf(o)
+	if err == nil && req.OffSession && res.Status == provider.RequiresAction {
+		res.Status, res.FailureCode, res.ApproveURL = provider.Failed, provider.CodeAuthenticationRequired, ""
+	}
+	return res, err
+}
+
+// refusedOrder is a payment from an account saved that PayPal refused as
+// the order was made, for code, which made no order.
+func refusedOrder(req provider.Request, code string) provider.Result {
+	return provider.Result{
+		Status: provider.Failed, FailureCode: code, Reference: req.Reference, Amount: req.Amount,
+		Currency: strings.ToUpper(req.Currency),
+	}
 }
 
 // Payment reads an order back, as it stands at PayPal.

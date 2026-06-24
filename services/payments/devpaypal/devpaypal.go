@@ -172,16 +172,16 @@ func (p *Provider) DashboardURL(string, string) string { return "" }
 // paid as it is made (payFromToken). The same reference is the same order,
 // as PayPal's request IDs make it. An order of an account given on the page
 // without both addresses to come back to is refused, as no page could send
-// the payer back; so is a payment with nobody there, as PayPal's adapter
-// refuses it.
+// the payer back; so is a payment with nobody there from no account saved,
+// as PayPal's adapter refuses it.
 func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
 	switch {
 	case req.Method != provider.MethodPayPal:
 		return provider.Result{}, unsupported("pay by " + req.Method)
-	case req.OffSession:
-		return provider.Result{}, unsupported("pay with nobody there")
 	case req.Amount <= 0 || req.Reference == "":
 		return provider.Result{}, errors.New("devpaypal: an order needs a reference and an amount")
+	case req.PaymentMethod == "" && req.OffSession:
+		return provider.Result{}, errors.New("devpaypal: a payment with nobody there is made from an account saved")
 	case req.PaymentMethod == "" && (req.ReturnURL == "" || req.CancelURL == ""):
 		return provider.Result{}, errors.New("devpaypal: an order needs both addresses")
 	}
