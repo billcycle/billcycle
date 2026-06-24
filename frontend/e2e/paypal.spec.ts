@@ -16,8 +16,11 @@ import { startWithAdmin, type Started } from "./start";
 // capture on Payment events, from PayPal's stand-in. Staff give back part of a PayPal payment through PayPal, PayPal's
 // fee with it, and refund a credit note to one, each to the PayPal account it came from, and PayPal's word of each
 // finds it recorded; a payment its payer disputes with PayPal, which the development server has the stand-in do, is
-// disputed, and Home tells of it. PayPal's fee is a setting every test paying on the shared server would be offered, so
-// each test has a server to itself, with its first Admin, on a port no other test running at once has.
+// disputed, and Home tells of it. A customer saves their PayPal account on Payment methods through PayPal's page, pays
+// with it on Pay without PayPal's page, and removes it; one the payer takes the business off at PayPal, which the
+// development server has the stand-in do, is no longer listed, and Payment events says PayPal's word of each. PayPal's
+// fee is a setting every test paying on the shared server would be offered, so each test has a server to itself, with
+// its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -486,4 +489,104 @@ test("a payment its payer disputes with PayPal is disputed, Home tells of it, an
   await expect(rows.first()).toContainText("A customer disputed a PayPal payment");
   await expect(rows.first()).toContainText("Harbor Pine Dental · $621.00");
   await expect(rows.first()).toContainText("Processed");
+});
+
+// savePayPal has the signed-in customer save their PayPal account, as payer, on Payment methods: its window says what
+// PayPal's page asks, PayPal's button goes there, and approved there, PayPal sends them back, and the account is listed.
+async function savePayPal(page: Page, payer: string): Promise<void> {
+  await page.goto(at("/payment-methods"));
+  await expect(page.getByRole("heading", { level: 1, name: "Payment methods" })).toBeVisible();
+  await page.getByRole("button", { name: "Add a PayPal account" }).click();
+  const window = page.getByRole("dialog", { name: "Add a PayPal account" });
+  await expect(window).toContainText(
+    "PayPal opens. Sign in there, and agree that your PayPal account may be charged. Nothing is charged now.",
+  );
+  await window.getByRole("button", { name: "Save with PayPal" }).click();
+  await expect(page).toHaveURL(/\/stand-in\/paypal\/STDEV[A-Z0-9]{12}$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Save with PayPal" })).toBeVisible();
+  await expect(
+    page.getByText("You are asked to let this PayPal account be charged when you pay. Nothing is charged now."),
+  ).toBeVisible();
+  await page.getByLabel("PayPal account").fill(payer);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(at("/payment-methods"));
+  await expect(page.getByText("Your PayPal account is saved.")).toBeVisible();
+}
+
+test("a customer saves their PayPal account, pays with it without PayPal's page, and removes it", async ({ page }) => {
+  const [number] = await owing({ title: "Website care, January", cents: 40_000 });
+  await signIn(page);
+
+  // Saved through PayPal's page, it is listed by its address, with nothing to replace it by, and no other is offered.
+  await savePayPal(page, EMAIL);
+  const row = page.locator(".bc-method", { hasText: EMAIL });
+  await expect(row).toContainText("PayPal");
+  await expect(row).toContainText(`${EMAIL} · saved`);
+  await expect(row.getByRole("button", { name: /^Replace/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a PayPal account" })).toHaveCount(0);
+
+  // Pay offers it first, chosen, with PayPal's fee, and Pay charges it at once: the page after paying follows, with no
+  // page of PayPal's between.
+  await page.goto(at("/pay"));
+  const saved = page.locator("label.bc-method").filter({ hasText: EMAIL });
+  await expect(saved).toContainText("+3.5% fee");
+  await expect(saved.getByRole("radio")).toBeChecked();
+  await expect(fee(page)).toHaveText("PayPal processing fee, 3.5%$14.00");
+  await expect(page.getByText("Charged to your PayPal account now.")).toBeVisible();
+  await page.getByRole("button", { name: "Pay $414.00" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  await expect(page.getByText(`Paid with PayPal, ${EMAIL} · `)).toBeVisible();
+  await expect(fee(page)).toHaveText("PayPal processing fee, 3.5%$14.00");
+
+  // The Invoices page has nothing left to pay, and lists the invoice under Paid, paid with PayPal.
+  await page.goto(at("/invoices"));
+  await expect(page.getByText("All paid up: thank you.")).toBeVisible();
+  const paidCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Paid", exact: true }) });
+  await expect(paidCard.getByRole("row").filter({ hasText: number! })).toContainText("PayPal");
+
+  // Removed on Payment methods, it is gone, at PayPal too, and another can be added.
+  await page.goto(at("/payment-methods"));
+  await page.getByRole("button", { name: "Remove PayPal" }).click();
+  await expect(page.getByText("Your PayPal account is removed.")).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a PayPal account" })).toBeVisible();
+});
+
+test("a PayPal account the payer takes the business off at PayPal is no longer listed", async ({ page }) => {
+  await owing({ title: "Website care, January", cents: 40_000 });
+  await signIn(page);
+  await savePayPal(page, EMAIL);
+  const methods = (await (await page.request.get(at("/api/v1/portal/payment-methods"))).json()) as {
+    saved: { id: number; method: string }[];
+  };
+  expect(methods.saved.map((m) => m.method)).toEqual(["paypal"]);
+  const api = await staff();
+  await expect
+    .poll(() => events(api), { message: "PayPal's event of the account saved", timeout: 15_000 })
+    .toEqual(["VAULT.PAYMENT-TOKEN.CREATED processed"]);
+
+  // The payer takes the business off their PayPal account, which the development server has the stand-in do: PayPal
+  // says so, and Payment methods no longer lists it.
+  const removed = await api.post(`/api/v1/admin/dev/payment-methods/${methods.saved[0]!.id}/events`, {
+    data: { kind: "remove" },
+  });
+  expect(removed.status()).toBe(204);
+  await expect
+    .poll(() => events(api), { message: "PayPal's event of the account removed", timeout: 15_000 })
+    .toEqual(["VAULT.PAYMENT-TOKEN.DELETED processed", "VAULT.PAYMENT-TOKEN.CREATED processed"]);
+  await api.dispose();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Payment methods" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a PayPal account" })).toBeVisible();
+  await expect(page.locator(".bc-method", { hasText: EMAIL })).toHaveCount(0);
+
+  // Payment events says PayPal's word of each in plain words, by the account's address.
+  await asStaff(page, "/admin/payment-events");
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("A saved PayPal account was removed");
+  await expect(rows.first()).toContainText(`Harbor Pine Dental · PayPal · ${EMAIL}`);
+  await expect(rows.first()).toContainText("Processed");
+  await expect(rows.last()).toContainText("A PayPal account was saved");
+  await expect(rows.last()).toContainText(`Harbor Pine Dental · PayPal · ${EMAIL}`);
 });
