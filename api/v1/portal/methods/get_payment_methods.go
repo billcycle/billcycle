@@ -20,8 +20,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getPaymentMethods is the signed-in customer's saved cards and bank
-// accounts, and what saving another takes.
+// getPaymentMethods is the signed-in customer's saved cards, bank accounts
+// and PayPal account, and what saving another takes.
 func (h *Handler) getPaymentMethods(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
 	s, err := h.payments.Saving(c.Request.Context(), p.Customer)

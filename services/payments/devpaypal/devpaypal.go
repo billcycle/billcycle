@@ -25,6 +25,11 @@
 // PayPal refunds one, and refunded or disputed as if in PayPal's own pages
 // when asked. Its events are in PayPal's shape, under PayPal's own names,
 // signed with a key of its own.
+//
+// An account is saved through the same page, agreed to or given up there,
+// and paid from without it, as PayPal's vault does (vault.go). The account
+// saved carries its address in its ID, so that it is still paid from after
+// the server restarts.
 package devpaypal
 
 import (
@@ -101,6 +106,12 @@ type Provider struct {
 
 	orders map[string]*order
 	byRef  map[string]string // a reference → its order
+	// savings are the accounts being saved, by their setup tokens, and
+	// savingByRef their references; removed are the accounts saved and
+	// taken off since, by their payment tokens.
+	savings     map[string]*saving
+	savingByRef map[string]string
+	removed     map[string]bool
 	// refunds are the refunds made through it, by their references, as
 	// PayPal's request IDs keep them.
 	refunds map[string]provider.Refund
@@ -142,7 +153,8 @@ func New(opts Options, log *slog.Logger) *Provider {
 	return &Provider{
 		now: now, log: log.With("component", "devpaypal"), secret: secret,
 		publicURL: strings.TrimSuffix(opts.PublicURL, "/"), orders: map[string]*order{}, byRef: map[string]string{},
-		refunds: map[string]provider.Refund{},
+		refunds: map[string]provider.Refund{}, savings: map[string]*saving{}, savingByRef: map[string]string{},
+		removed: map[string]bool{},
 	}
 }
 
@@ -156,20 +168,30 @@ func (p *Provider) PublishableKey() string { return "" }
 func (p *Provider) DashboardURL(string, string) string { return "" }
 
 // Pay makes an order for the payer to approve on the stand-in's page, which
-// is the result's ApproveURL. The same reference is the same order, as
-// PayPal's request IDs make it. An order without both addresses to come
-// back to is refused, as no page could send the payer back.
-func (p *Provider) Pay(_ context.Context, req provider.Request) (provider.Result, error) {
+// is the result's ApproveURL, or, from an account saved (PaymentMethod), one
+// paid as it is made (payFromToken). The same reference is the same order,
+// as PayPal's request IDs make it. An order of an account given on the page
+// without both addresses to come back to is refused, as no page could send
+// the payer back; so is a payment with nobody there, as PayPal's adapter
+// refuses it.
+func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
 	switch {
-	case req.Method != provider.MethodPayPal || req.PaymentMethod != "" || req.OffSession:
-		return provider.Result{}, fmt.Errorf("devpaypal: pay by %q: %w", req.Method, errors.ErrUnsupported)
-	case req.ReturnURL == "" || req.CancelURL == "" || req.Amount <= 0 || req.Reference == "":
-		return provider.Result{}, errors.New("devpaypal: an order needs a reference, an amount and both addresses")
+	case req.Method != provider.MethodPayPal:
+		return provider.Result{}, unsupported("pay by " + req.Method)
+	case req.OffSession:
+		return provider.Result{}, unsupported("pay with nobody there")
+	case req.Amount <= 0 || req.Reference == "":
+		return provider.Result{}, errors.New("devpaypal: an order needs a reference and an amount")
+	case req.PaymentMethod == "" && (req.ReturnURL == "" || req.CancelURL == ""):
+		return provider.Result{}, errors.New("devpaypal: an order needs both addresses")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if id, ok := p.byRef[req.Reference]; ok {
 		return p.resultOf(p.orders[id]), nil
+	}
+	if req.PaymentMethod != "" {
+		return p.payFromToken(ctx, req)
 	}
 	o := &order{
 		id: newID("PPDEV"), reference: req.Reference, amount: req.Amount, currency: strings.ToUpper(req.Currency),
@@ -251,7 +273,8 @@ func (p *Provider) resultOf(o *order) provider.Result {
 	return out
 }
 
-// Order is an order as the approval page shows it.
+// Order is an order as the approval page shows it, or an account being
+// saved.
 type Order struct {
 	Token       string
 	Amount      int64
@@ -260,12 +283,19 @@ type Order struct {
 	Business    string
 	// Open is whether it waits for the payer's answer still.
 	Open bool
+	// Saving is whether it is an account being saved, which pays nothing:
+	// Amount, Currency and Description are then none.
+	Saving bool
 }
 
-// Order is the order with token, for its approval page.
+// Order is the order or the account being saved with token, for its
+// approval page.
 func (p *Provider) Order(_ context.Context, token string) (Order, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if s, ok := p.savings[token]; ok {
+		return Order{Token: s.id, Business: s.business, Open: s.status == "PAYER_ACTION_REQUIRED", Saving: true}, nil
+	}
 	o, err := p.find(token)
 	if err != nil {
 		return Order{}, forgotten(err)
@@ -281,10 +311,14 @@ func (p *Provider) Order(_ context.Context, token string) (Order, error) {
 // back, and cancel leaves it as it was. It answers where the page sends the
 // browser: the order's return address, with the token and the payer's ID as
 // PayPal adds them, or its cancel address, with the token. An order answered
-// already sends the payer back again.
+// already sends the payer back again. An account being saved is answered as
+// approveSaving says.
 func (p *Provider) Approve(_ context.Context, token, answer, payer string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if s, ok := p.savings[token]; ok {
+		return p.approveSaving(s, answer, payer)
+	}
 	o, err := p.find(token)
 	if err != nil {
 		return "", forgotten(err)
@@ -370,34 +404,15 @@ func unsupported(what string) error {
 	return fmt.Errorf("devpaypal: %s: %w", what, errors.ErrUnsupported)
 }
 
-// SaveCustomer is unsupported.
+// SaveCustomer is unsupported: PayPal makes its own customer for an account
+// as it is saved.
 func (p *Provider) SaveCustomer(context.Context, provider.Customer) (string, error) {
 	return "", unsupported("save a customer")
-}
-
-// SaveMethod is unsupported.
-func (p *Provider) SaveMethod(context.Context, provider.SetupRequest) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("save an account")
-}
-
-// Setup is unsupported.
-func (p *Provider) Setup(context.Context, string) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("read an account being saved")
-}
-
-// CompleteSetup is unsupported.
-func (p *Provider) CompleteSetup(context.Context, string) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("finish saving an account")
 }
 
 // Card is unsupported.
 func (p *Provider) Card(context.Context, string) (provider.Card, error) {
 	return provider.Card{}, unsupported("read a saved card")
-}
-
-// RemoveMethod is unsupported.
-func (p *Provider) RemoveMethod(context.Context, string) error {
-	return unsupported("remove a saved account")
 }
 
 // newID makes an ID of PayPal's shape: capitals and digits, seventeen of

@@ -17,8 +17,10 @@ import { care, hosting, old } from "@/features/portal-subscriptions/__tests__/su
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
+import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -34,6 +36,7 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.mocked(stripeFor).mockReset();
+  vi.mocked(leaveFor).mockClear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -48,6 +51,7 @@ const visa: SavedMethod = {
   last4: "4242",
   exp_month: 4,
   exp_year: 2028,
+  email: "",
   saved_at: "2026-12-03T15:04:00Z",
 };
 const ledyard: SavedMethod = {
@@ -58,6 +62,7 @@ const ledyard: SavedMethod = {
   last4: "3307",
   exp_month: 0,
   exp_year: 0,
+  email: "",
   saved_at: "2026-11-20T15:04:00Z",
 };
 const amex: SavedMethod = {
@@ -68,6 +73,7 @@ const amex: SavedMethod = {
   last4: "0005",
   exp_month: 10,
   exp_year: 2026,
+  email: "",
   saved_at: "2025-06-02T15:04:00Z",
 };
 const mastercard: SavedMethod = {
@@ -88,6 +94,8 @@ const harbor: Methods = {
   methods: ["card", "bank_account"],
   card_fee: { percent: 3, fixed: 0 },
   card_fees: 12884,
+  paypal_fee: { percent: 0, fixed: 0 },
+  paypal_fees: 0,
 };
 // Under Stripe, nothing saved yet.
 const onStripe: Methods = { ...harbor, saved: [], provider: "stripe", publishable_key: "pk_test_51Pharbor" };
@@ -888,5 +896,288 @@ describe("a card that runs out before autopay charges it", () => {
     usePortalSessionStore().me = viewed;
     const w = await open({ ...harbor, saved: [granite] }, { [AUTOPAY]: onGranite, ...paying });
     expect(button(w, "Replace card").attributes()).toHaveProperty("disabled");
+  });
+});
+
+// Blue Heron Inn's PayPal account, saved Dec 3; and what their Payment methods shows while PayPal saves accounts too,
+// with its 3.5% fee: nothing saved yet, and $284.33 of PayPal fees this year, more than the card's.
+const stay: SavedMethod = {
+  id: 12,
+  method: "paypal",
+  brand: "",
+  bank: "",
+  last4: "",
+  exp_month: 0,
+  exp_year: 0,
+  email: "stay@blueheroninn.example",
+  saved_at: "2026-12-03T15:21:00Z",
+};
+const blueHeron: Methods = {
+  ...harbor,
+  saved: [],
+  methods: ["card", "paypal", "bank_account"],
+  paypal_fee: { percent: 3.5, fixed: 0 },
+  paypal_fees: 28433,
+};
+const PAYPAL_PAGE = "https://billing.fjord.example/stand-in/paypal/STDEV4A2F09C1";
+const BACK = "/payment-methods?saving=ref-blue-heron&approval_token_id=STDEV4A2F09C1";
+const PAL_SETUP = "POST /portal/payment-methods/setups/ref-blue-heron";
+const opensPayPal = refusal(402, "payment_requires_action", "PayPal opens, to save your PayPal account.", {
+  approve_url: PAYPAL_PAGE,
+  setup: "ref-blue-heron",
+});
+// The window a PayPal account is saved from, by its title, as the stand-in's bank window may come before it.
+const palWindow = () =>
+  new DOMWrapper(
+    [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === "Add a PayPal account",
+    )!,
+  );
+const palButton = () => palWindow().get("button.bc-portal-paypal");
+async function addPayPal(w: VueWrapper): Promise<void> {
+  const shown = once(palWindow(), "shown.bs.modal");
+  await button(w, "Add a PayPal account").trigger("click");
+  await shown;
+}
+const notes = (w: VueWrapper) =>
+  w
+    .findAll(".card")
+    .at(-1)!
+    .findAll("li")
+    .map((li) => said(li));
+// opened waits for the next window to open, the one a page opens as it comes back.
+const opened = () =>
+  new Promise<void>((resolve) => document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }));
+
+describe("a PayPal account", () => {
+  it("is offered beside a card and a bank account, and spoken of wherever the page says what is kept", async () => {
+    const w = await open(blueHeron);
+    expect(said(w.get(".bc-head"))).toContain("The cards, bank accounts and PayPal accounts you pay with.");
+    expect(said(w.findAll(".card-header")[0]!)).toBe(
+      "Saved Cards and bank accounts are kept by Stripe, PayPal accounts by PayPal. Fjord Works sees only the brand and last four digits, or the PayPal address.",
+    );
+    expect(said(w.get(".bc-empty"))).toBe(
+      "Nothing saved yet Each invoice waits for you to pay it. Save a card, bank account or PayPal account, and pay with it next time without giving its details again.",
+    );
+    expect(w.findAll(".card-body > .d-flex > button").map((b) => said(b))).toEqual([
+      "Add a card",
+      "Add a bank account",
+      "Add a PayPal account",
+    ]);
+    expect(button(w, "Add a PayPal account").find(".bi-paypal").exists()).toBe(true);
+    // PayPal's fees came to more than the card's this year, so the nudge is PayPal's.
+    expect(said(w.findAll(".card")[1]!)).toBe(
+      "Skip the PayPal fee with a bank account You have paid $284.33 in PayPal fees this year, 3.5% of each PayPal payment. A bank account has no fee. Add one",
+    );
+    expect(notes(w)).toEqual([
+      "Card and bank details go straight to Stripe, and your PayPal sign-in to PayPal; each keeps what you save. Fjord Works never sees a full card number or your PayPal password.",
+      "A card, bank account or PayPal account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
+      "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
+      "A bank account is checked once with your bank, and then has no fee.",
+      "A PayPal account is saved through PayPal, where you agree that Fjord Works may charge it. A 3.5% processing fee is added to each PayPal payment. Removing Fjord Works in your PayPal settings stops it too.",
+      "Removing a method stops it being charged. If autopay uses it, move autopay first.",
+    ]);
+    expect(w.findAll(".card").at(-1)!.find(".bi-paypal").exists()).toBe(true);
+  });
+
+  it("is spoken of without the business's name before it has one, and without a fee while PayPal has none", async () => {
+    const w = await open({ ...blueHeron, paypal_fee: { percent: 0, fixed: 0 } });
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(said(w.findAll(".card-header")[0]!)).toBe(
+      "Saved Cards and bank accounts are kept by Stripe, PayPal accounts by PayPal. Staff see only the brand and last four digits, or the PayPal address.",
+    );
+    // With no PayPal fee, the card's fees are the nudge's.
+    expect(said(w.findAll(".card")[1]!)).toContain("Skip the card fee with a bank account");
+    expect(notes(w)[0]).toBe(
+      "Card and bank details go straight to Stripe, and your PayPal sign-in to PayPal; each keeps what you save. Staff never see a full card number or your PayPal password.",
+    );
+    expect(notes(w)[4]).toBe(
+      "A PayPal account is saved through PayPal, where you agree that it may be charged. Removing the business in your PayPal settings stops it too.",
+    );
+    await addPayPal(w);
+    expect(said(palWindow().get(".modal-body"))).toContain(
+      "PayPal opens. Sign in there, and agree that your PayPal account may be charged. Nothing is charged now.",
+    );
+    expect(said(palWindow().get(".modal-body p.small"))).toBe(
+      "Then you come back here. PayPal keeps the account; staff see only its address.",
+    );
+  });
+
+  it("says the fee without the business's name before it has one, and the business's otherwise", async () => {
+    const w = await open(blueHeron);
+    useBusinessStore().facts!.name = "";
+    await flushPromises();
+    expect(notes(w)[4]).toBe(
+      "A PayPal account is saved through PayPal, where you agree that it may be charged. A 3.5% processing fee is added to each PayPal payment. Removing the business in your PayPal settings stops it too.",
+    );
+    useBusinessStore().facts!.name = "Fjord Works";
+    w.unmount();
+    const fee = await open({ ...blueHeron, paypal_fee: { percent: 0, fixed: 0 } });
+    expect(notes(fee)[4]).toBe(
+      "A PayPal account is saved through PayPal, where you agree that Fjord Works may charge it. Removing Fjord Works in your PayPal settings stops it too.",
+    );
+  });
+
+  it("opens PayPal's window, whose button leaves for PayPal's page to save it", async () => {
+    const w = await open(blueHeron, { [SAVE]: opensPayPal });
+    await addPayPal(w);
+    expect(palWindow().get(".modal-title").text()).toBe("Add a PayPal account");
+    expect(said(palWindow().get(".modal-body > p"))).toBe(
+      "PayPal opens. Sign in there, and agree that Fjord Works may charge your PayPal account. Nothing is charged now.",
+    );
+    expect(palButton().attributes("aria-label")).toBe("Save with PayPal");
+    expect(said(palWindow().get(".modal-body p.small"))).toBe(
+      "Then you come back here. PayPal keeps the account; Fjord Works sees only its address.",
+    );
+    expect(palWindow().find(".modal-body .bi-box-arrow-up-right").exists()).toBe(true);
+    // Autopay charges no PayPal account yet, so there is no switch, and Cancel is all the footer has.
+    expect(palWindow().find('input[role="switch"]').exists()).toBe(false);
+    expect(
+      palWindow()
+        .findAll(".modal-footer button")
+        .map((b) => said(b)),
+    ).toEqual(["Cancel"]);
+
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ method: "paypal", token: "", replaces: 0 });
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+    // It waits until the browser has gone.
+    expect(palButton().attributes("aria-busy")).toBe("true");
+    expect(palButton().find(".spinner-border").exists()).toBe(true);
+  });
+
+  it("lists the account saved once the customer is back from PayPal, says so, and offers no other", async () => {
+    let reads = 0;
+    const methods = () => json(reads++ === 0 ? blueHeron : { ...blueHeron, saved: [stay] });
+    const w = await open(methods, { [PAL_SETUP]: stay }, BACK);
+    expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
+    expect(asked(fetchMock)).toEqual([...READ, PAL_SETUP, ...READ]);
+    expect(sent(fetchMock, PAL_SETUP)).toEqual({ replaces: 0 });
+    expect(toasts()).toEqual([["success", "Your PayPal account is saved."]]);
+    expect(rows(w)).toEqual(["PayPal stay@blueheroninn.example · saved Dec 3 Remove"]);
+    expect(w.get(".bc-method .small").classes()).toContain("text-break");
+    expect(
+      w
+        .get(".bc-method")
+        .findAll("button")
+        .map((b) => b.attributes("aria-label")),
+    ).toEqual(["Remove PayPal"]);
+    expect(w.findAll(".card-body > .d-flex > button").map((b) => said(b))).toEqual([
+      "Add a card",
+      "Add a bank account",
+    ]);
+    expect(leaveFor).not.toHaveBeenCalled();
+  });
+
+  it("opens PayPal's window again to say the customer left PayPal before saving, asking after nothing", async () => {
+    const shown = opened();
+    await open(blueHeron, { [SAVE]: opensPayPal }, `${BACK}&cancelled=1`);
+    await shown;
+    expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
+    expect(asked(fetchMock)).toEqual(READ);
+    expect(palWindow().classes()).toContain("show");
+    expect(said(palWindow().get(".alert-info"))).toBe("You left PayPal before saving. Nothing was saved.");
+    // Trying again forgets it.
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(palWindow().find(".alert-info").exists()).toBe(false);
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+  });
+
+  it.each([
+    ["a card or bank account", blueHeron, "Try again with PayPal, or add a card or bank account."],
+    ["a card", { ...blueHeron, methods: ["card", "paypal"] }, "Try again with PayPal, or add a card."],
+    [
+      "a bank account",
+      { ...blueHeron, methods: ["paypal", "bank_account"] },
+      "Try again with PayPal, or add a bank account.",
+    ],
+    ["nothing else", { ...blueHeron, ready: false }, "Try again with PayPal."],
+  ] as [string, Methods, string][])(
+    "opens PayPal's window again to say PayPal didn't save it, offering %s besides",
+    async (_, methods, rest) => {
+      const shown = opened();
+      await open(
+        methods,
+        {
+          [PAL_SETUP]: refusal(402, "payment_failed", "PayPal didn't save your PayPal account. Nothing was saved.", {
+            code: "instrument_declined",
+          }),
+        },
+        BACK,
+      );
+      await shown;
+      expect(said(palWindow().get(".alert-danger"))).toBe(
+        `PayPal didn't save your PayPal account. Nothing was saved. ${rest}`,
+      );
+      expect(toasts()).toEqual([]);
+    },
+  );
+
+  it("says one PayPal refused without a code as not saved, and anything else in the server's words", async () => {
+    let shown = opened();
+    const w = await open(blueHeron, { [PAL_SETUP]: refusal(402, "payment_failed", "Not saved.") }, BACK);
+    await shown;
+    expect(said(palWindow().get(".alert-danger"))).toContain("PayPal didn't save your PayPal account.");
+    w.unmount();
+
+    shown = opened();
+    await open(
+      blueHeron,
+      { [PAL_SETUP]: refusal(409, "conflict", "That saving was called off. Add your PayPal account again.") },
+      BACK,
+    );
+    await shown;
+    expect(said(palWindow().get(".alert-danger.small"))).toBe(
+      "That saving was called off. Add your PayPal account again.",
+    );
+    expect(asked(fetchMock).slice(-4)).toEqual([...READ, PAL_SETUP]);
+  });
+
+  it("reads the ways again when the server says PayPal is no longer offered", async () => {
+    const w = await open(blueHeron, {
+      [SAVE]: refusal(422, "validation_failed", "Choose a way to pay that is offered."),
+    });
+    await addPayPal(w);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(said(palWindow().get(".alert-danger.small"))).toBe("Choose a way to pay that is offered.");
+    expect(asked(fetchMock).slice(-4)).toEqual([SAVE, ...READ]);
+    expect(leaveFor).not.toHaveBeenCalled();
+  });
+
+  it("goes back to PayPal's page when PayPal still waits for the customer to agree", async () => {
+    await open(blueHeron, { [PAL_SETUP]: opensPayPal }, BACK);
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+  });
+
+  it("removes the account saved, saying so, and offers another", async () => {
+    let reads = 0;
+    const methods = () => json(reads++ === 0 ? { ...blueHeron, saved: [stay] } : blueHeron);
+    const w = await open(methods, { "DELETE /portal/payment-methods/12": () => new Response(null, { status: 204 }) });
+    await button(w, "Remove PayPal").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([["success", "Your PayPal account is removed."]]);
+    expect(w.findAll(".card-body > .d-flex > button").map((b) => said(b))).toEqual([
+      "Add a card",
+      "Add a bank account",
+      "Add a PayPal account",
+    ]);
+  });
+
+  it("is still spoken of while one is saved that PayPal no longer saves, and kept from staff viewing the portal", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open({ ...blueHeron, methods: ["card", "bank_account"], saved: [stay] });
+    expect(said(w.get(".bc-head"))).toContain("The cards, bank accounts and PayPal accounts you pay with.");
+    expect(rows(w)).toEqual(["PayPal stay@blueheroninn.example · saved Dec 3 Remove"]);
+    w.unmount();
+
+    const offered = await open(blueHeron);
+    expect(button(offered, "Add a PayPal account").attributes("disabled")).toBeDefined();
+    await button(offered, "Add a PayPal account").trigger("click");
+    await flushPromises();
+    expect(palWindow().classes()).not.toContain("show");
   });
 });

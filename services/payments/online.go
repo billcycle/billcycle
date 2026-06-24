@@ -168,8 +168,9 @@ type ToPay struct {
 	Provider       string
 	Ready          bool
 	PublishableKey string
-	// Saved are the customer's saved cards and bank accounts that can pay
-	// now, the newest first: those of a way Methods offers. They are never
+	// Saved are the customer's saved cards, bank accounts and PayPal
+	// accounts that can pay now, the newest first: those of a way Methods
+	// offers, a PayPal account while PayPal takes payments. They are never
 	// offered for an invoice's link (ToPayInvoice), which anybody it was
 	// forwarded to opens.
 	Saved []models.PaymentMethod
@@ -266,9 +267,9 @@ func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
 	return 0, 0
 }
 
-// ToPay is what customer c can pay online (ToPay), and the saved cards and
-// bank accounts they can pay it with. It is read whether or not a provider
-// takes payments now, for the page to say which.
+// ToPay is what customer c can pay online (ToPay), and the saved cards, bank
+// accounts and PayPal accounts they can pay it with. It is read whether or
+// not a provider takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
 	out := s.payable(s.currencyOf(c))
 	saved, err := s.Methods(ctx, c.ID)
@@ -340,6 +341,13 @@ func (s *Service) payable(currency string) *ToPay {
 	if !ready(s.paypal) || !offered(pay, models.MethodPayPal, currency) {
 		return out
 	}
+	return s.withPayPal(out)
+}
+
+// withPayPal adds PayPal to the ways out offers, in onlineMethods' order,
+// with its fee as Settings › Payments sets it.
+func (s *Service) withPayPal(out *ToPay) *ToPay {
+	pay := s.settings.Current().Payments
 	methods := make([]string, 0, len(out.Methods)+1)
 	for _, m := range onlineMethods {
 		if m == models.MethodPayPal || slices.Contains(out.Methods, m) {

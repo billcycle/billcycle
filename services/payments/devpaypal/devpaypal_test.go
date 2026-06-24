@@ -111,11 +111,11 @@ func TestPay(t *testing.T) {
 		t.Errorf("Order = %+v, %v", got, err)
 	}
 	for name, change := range map[string]func(*provider.Request){
-		"a card":          func(r *provider.Request) { r.Method = provider.MethodCard },
-		"a saved account": func(r *provider.Request) { r.PaymentMethod = "x" },
-		"nobody there":    func(r *provider.Request) { r.OffSession = true },
-		"no way back":     func(r *provider.Request) { r.CancelURL = "" },
-		"nothing to pay":  func(r *provider.Request) { r.Amount = 0 },
+		"a card":           func(r *provider.Request) { r.Method = provider.MethodCard },
+		"no account saved": func(r *provider.Request) { r.PaymentMethod = "x" },
+		"nobody there":     func(r *provider.Request) { r.OffSession = true },
+		"no way back":      func(r *provider.Request) { r.CancelURL = "" },
+		"nothing to pay":   func(r *provider.Request) { r.Amount = 0 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := provider.Request{
@@ -357,12 +357,8 @@ func TestTheRest(t *testing.T) {
 	}
 	ctx := t.Context()
 	for name, call := range map[string]func() error{
-		"SaveCustomer":  func() error { _, err := p.SaveCustomer(ctx, provider.Customer{}); return err },
-		"SaveMethod":    func() error { _, err := p.SaveMethod(ctx, provider.SetupRequest{}); return err },
-		"Setup":         func() error { _, err := p.Setup(ctx, "x"); return err },
-		"CompleteSetup": func() error { _, err := p.CompleteSetup(ctx, "x"); return err },
-		"Card":          func() error { _, err := p.Card(ctx, "x"); return err },
-		"RemoveMethod":  func() error { return p.RemoveMethod(ctx, "x") },
+		"SaveCustomer": func() error { _, err := p.SaveCustomer(ctx, provider.Customer{}); return err },
+		"Card":         func() error { _, err := p.Card(ctx, "x"); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := call(); !errors.Is(err, errors.ErrUnsupported) {

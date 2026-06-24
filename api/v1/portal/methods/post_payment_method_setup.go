@@ -21,8 +21,10 @@ import (
 )
 
 // postPaymentMethodSetup saves the card the signed-in customer's bank was
-// asked to approve, once the page is back from the bank's window, and
-// answers it as listed: asked again, it answers the same card.
+// asked to approve, once the page is back from the bank's window, or the
+// PayPal account they agreed to on PayPal's page, once PayPal sends them
+// back with the saving's reference as :setup, and answers it as listed:
+// asked again, it answers the same card or account.
 func (h *Handler) postPaymentMethodSetup(c *gin.Context) {
 	var req setupRequest
 	if !response.Bind(c, &req) {

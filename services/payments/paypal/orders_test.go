@@ -156,8 +156,9 @@ func TestPay(t *testing.T) {
 	}
 }
 
-// What PayPal is never asked: a payment by card, one with a saved account,
-// and one without the addresses to come back to.
+// What PayPal is never asked: a payment by card, one with nobody there, and
+// one of an account given on PayPal's page without the addresses to come
+// back to.
 func TestPayRefuses(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -165,7 +166,6 @@ func TestPayRefuses(t *testing.T) {
 		want   error
 	}{
 		{"a card", func(r *provider.Request) { r.Method = provider.MethodCard }, errors.ErrUnsupported},
-		{"a saved account", func(r *provider.Request) { r.PaymentMethod = "8kk8451t" }, errors.ErrUnsupported},
 		{"nobody there", func(r *provider.Request) { r.OffSession = true }, errors.ErrUnsupported},
 		{"nowhere to come back to", func(r *provider.Request) { r.ReturnURL = "" }, nil},
 		{"nowhere to cancel to", func(r *provider.Request) { r.CancelURL = "" }, nil},
@@ -352,14 +352,7 @@ func TestUnsupported(t *testing.T) {
 	ctx := t.Context()
 	for name, call := range map[string]func() error{
 		"SaveCustomer": func() error { _, err := p.SaveCustomer(ctx, provider.Customer{}); return err },
-		"SaveMethod":   func() error { _, err := p.SaveMethod(ctx, provider.SetupRequest{}); return err },
-		"Setup":        func() error { _, err := p.Setup(ctx, "x"); return err },
-		"CompleteSetup": func() error {
-			_, err := p.CompleteSetup(ctx, "x")
-			return err
-		},
 		"Card":         func() error { _, err := p.Card(ctx, "x"); return err },
-		"RemoveMethod": func() error { return p.RemoveMethod(ctx, "x") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			wantErr(t, call(), errors.ErrUnsupported)

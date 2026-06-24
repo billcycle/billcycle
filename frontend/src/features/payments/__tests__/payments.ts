@@ -466,8 +466,10 @@ export const visaKept: KeptMethod = {
   last4: "4242",
   exp_month: 8,
   exp_year: 2028,
+  email: "",
   saved_at: at(10, 4, 2),
   saved_by: "Dana Whitlock",
+  provider: "stripe",
 };
 export const bankKept: KeptMethod = {
   id: 9,
@@ -477,8 +479,10 @@ export const bankKept: KeptMethod = {
   last4: "3307",
   exp_month: 0,
   exp_year: 0,
+  email: "",
   saved_at: at(10, 6, 2),
   saved_by: "Dana Whitlock",
+  provider: "stripe",
 };
 
 // autopaid is a subscription of Harbor & Pine Dental's as their autopay names it: active, $950.00 a month on the 1st,
@@ -555,6 +559,7 @@ export function kept(more: Partial<Kept> = {}): Kept {
     currency: "USD",
     methods: ["card", "bank_account"],
     card_fee: { percent: 3, fixed: 0 },
+    paypal: false,
     contact: "Dana Whitlock",
     ...more,
   };

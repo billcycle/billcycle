@@ -96,6 +96,31 @@ describe("A list of payment events", () => {
     ]);
   });
 
+  it("says PayPal's events of a PayPal account saved or removed, about the customer and the account's address", async () => {
+    const vault = {
+      card_brand: "",
+      last4: "",
+      payment: null,
+      amount: 0,
+      currency: "",
+      payer_email: "stay@blueheroninn.example",
+      customer: { slug: "blue-heron-inn", name: "Blue Heron Inn" },
+    };
+    const w = await open([
+      event("WH-1", { ...vault, provider: "paypal", type: "VAULT.PAYMENT-TOKEN.CREATED", kind: "method_saved" }),
+      event("WH-2", { ...vault, provider: "dev_paypal", type: "VAULT.PAYMENT-TOKEN.DELETED", kind: "method_removed" }),
+    ]);
+    const rows = w.findAll("tbody tr").map((tr) => tr.findAll("td"));
+    expect(rows.map((cells) => cells[2]!.get(".bc-cell-sub").text())).toEqual([
+      "A PayPal account was saved · PayPal · Today, 9:11 AM",
+      "A saved PayPal account was removed · PayPal stand-in · Today, 9:11 AM",
+    ]);
+    expect(rows.map((cells) => cells[3]!.text())).toEqual([
+      "Blue Heron Inn · PayPal · stay@blueheroninn.example",
+      "Blue Heron Inn · PayPal · stay@blueheroninn.example",
+    ]);
+  });
+
   it("opens an event from anywhere on its row, keeping the list's tab, but not from its Replay", async () => {
     const w = await open([disputed]);
     await w.get("tbody button").trigger("click");

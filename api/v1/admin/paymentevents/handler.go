@@ -52,8 +52,9 @@ type eventResponse struct {
 	Provider string `json:"provider"`
 	Type     string `json:"type"`
 	// Kind is what it is about, in BillCycle's words: payment, card_changed,
-	// refunded or disputed; "" for a kind BillCycle does not use. The page
-	// says what waits on one that failed by it.
+	// refunded, disputed, method_removed or method_saved; "" for a kind
+	// BillCycle does not use. The page says what waits on one that failed by
+	// it.
 	Kind string `json:"kind"`
 	// Status is pending (waiting for its first try, or between tries),
 	// processed, ignored (of a kind BillCycle does not use, or about nothing
@@ -72,13 +73,15 @@ type eventResponse struct {
 	Customer *customerResponse `json:"customer"`
 	Payment  *paymentResponse  `json:"payment"`
 	// Amount and Currency are the money it is about, and CardBrand, Last4
-	// and BankName how it was paid, as far as BillCycle knows; 0 and "" when
+	// and BankName how it was paid, or PayerEmail the PayPal account it was
+	// paid from or that was saved, as far as BillCycle knows; 0 and "" when
 	// it does not.
-	Amount    int64  `json:"amount"`
-	Currency  string `json:"currency"`
-	CardBrand string `json:"card_brand"`
-	Last4     string `json:"last4"`
-	BankName  string `json:"bank_name"`
+	Amount     int64  `json:"amount"`
+	Currency   string `json:"currency"`
+	CardBrand  string `json:"card_brand"`
+	Last4      string `json:"last4"`
+	BankName   string `json:"bank_name"`
+	PayerEmail string `json:"payer_email"`
 	// ReplayedAt is when staff last replayed it; null when nobody has.
 	ReplayedAt *time.Time `json:"replayed_at"`
 	// Handled is whether a failed event was marked handled, so that it no
@@ -94,7 +97,7 @@ func newEventResponse(l *payments.ListedEvent) eventResponse {
 	out := eventResponse{
 		Event: e.EventID, Provider: e.Provider, Type: e.EventType, Kind: e.Kind, Status: e.Status, OccurredAt: e.OccurredAt,
 		ReceivedAt: e.ReceivedAt, CaughtUp: e.CaughtUp, Attempts: e.Attempts, Amount: e.Amount, Currency: e.Currency,
-		CardBrand: e.CardBrand, Last4: e.Last4, BankName: e.BankName, ReplayedAt: e.ReplayedAt,
+		CardBrand: e.CardBrand, Last4: e.Last4, BankName: e.BankName, PayerEmail: e.PayerEmail, ReplayedAt: e.ReplayedAt,
 		Handled: e.HandledAt != nil, Replayable: e.Unhandled(),
 	}
 	if l.Customer != nil {

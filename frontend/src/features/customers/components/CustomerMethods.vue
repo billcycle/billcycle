@@ -17,13 +17,14 @@ import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useToastsStore } from "@/stores/toasts";
 
-// A customer's Payment methods tab, as the drawing's cards have it. The first is the cards and bank accounts they saved
-// in the portal, the newest first, each with its mark and its name ("Visa ••4242"), chipped Pays by autopay for the one
-// autopay charges and Saved, not on autopay for the rest once their autopay has been read, and under them a card's
-// expiry, who saved it and the payment provider that keeps it. A card that has run out is chipped Expired too, as
-// nothing charges it any more. Staff never add one, as the card's line says; a role that may charge them (removable)
-// may remove one, which takes it off the customer at the payment provider too, says so, and has the page read them
-// again (removed). Staff may remove the one autopay charges, which the customer may not: autopay then waits for the
+// A customer's Payment methods tab, as the drawing's cards have it. The first is the cards, bank accounts and PayPal
+// account they saved in the portal, the newest first, each with its mark and its name ("Visa ••4242", "PayPal"),
+// chipped Pays by autopay for the one autopay charges and Saved, not on autopay for the rest once their autopay has been
+// read, and under them a card's expiry or a PayPal account's address, who saved it and the payment provider that keeps
+// it. A card that has run out is chipped Expired too, as nothing charges it any more. Staff never add one, as the
+// card's line says, naming a PayPal account while the customer may save one or has; a role that may charge them
+// (removable) may remove one, which takes it off the customer at the payment provider too, says so, and has the page
+// read them again (removed). Staff may remove the one autopay charges, which the customer may not: autopay then waits for the
 // customer to choose another, as the toast says, and the page reads autopay again too.
 //
 // The second is their autopay: on, with what it charges and how it was agreed to; paused, waiting for another method;
@@ -47,12 +48,16 @@ const subscriptionWords = useSubscriptionWords();
 const toasts = useToastsStore();
 
 const name = (m: KeptMethod): string => words.how(wayOf(m));
-const provider = (): string => {
-  const key = `customers.methods.providers.${props.kept.provider}`;
-  return te(key) ? t(key) : props.kept.provider;
+// The payment provider that keeps m, by its name in a sentence: a PayPal account's is not the card's.
+const provider = (m: KeptMethod): string => {
+  const key = `customers.methods.providers.${m.provider}`;
+  return te(key) ? t(key) : m.provider;
 };
 function line(m: KeptMethod): string {
-  const said = { who: m.saved_by, provider: provider() };
+  const said = { who: m.saved_by, provider: provider(m) };
+  if (m.method === "paypal") {
+    return t("customers.methods.payPalLine", { ...said, email: m.email });
+  }
   if (m.method === "bank_account") {
     return t("customers.methods.bankLine", said);
   }
@@ -62,6 +67,13 @@ function line(m: KeptMethod): string {
   }
   return t(expired(m) ? "customers.methods.expiredLine" : "customers.methods.cardLine", { ...said, expiry: until });
 }
+
+// The card's line names a PayPal account while the customer may save one, or has.
+const sub = computed(() =>
+  props.kept.paypal || props.kept.saved.some((m) => m.method === "paypal")
+    ? t("customers.methods.subPayPal")
+    : t("customers.methods.sub"),
+);
 
 // charging is whether autopay charges m, which, removed, leaves autopay waiting for another.
 const charging = (m: KeptMethod): boolean => props.autopay?.status === "on" && props.autopay.method?.id === m.id;
@@ -168,7 +180,7 @@ watch(
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("customers.paymentMethods") }}</h2>
-          <p class="bc-sub">{{ t("customers.methods.sub") }}</p>
+          <p class="bc-sub">{{ sub }}</p>
         </div>
       </div>
       <div v-if="remove.error.value" class="alert alert-danger m-3 mb-0" role="alert">{{ remove.error.value }}</div>
@@ -186,7 +198,9 @@ watch(
                 t("customers.methods.expired")
               }}</BaseChip>
             </div>
-            <div class="small text-body-secondary">{{ line(m) }}</div>
+            <div class="small text-body-secondary" :class="{ 'text-break': m.method === 'paypal' }">
+              {{ line(m) }}
+            </div>
           </div>
           <button
             v-if="removable"

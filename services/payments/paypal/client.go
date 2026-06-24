@@ -181,7 +181,8 @@ type call struct {
 	// key is the request's PayPal-Request-Id, made from BillCycle's own ID
 	// for what is written. It makes a write safe to send again: PayPal
 	// applies it once, and answers it again as it did at first. A write
-	// without one is sent once.
+	// without one is sent once, but for a delete, which sent again finds
+	// nothing left to delete, as its caller takes a delete to.
 	key string
 	// once sends it once and takes a refusal as PayPal's answer, without a
 	// new token to ask again with: for a read the app may well be refused,
@@ -201,7 +202,7 @@ func (c *client) do(ctx context.Context, r call, out any) error {
 			return fmt.Errorf("%s: %w", r.op, err)
 		}
 	}
-	safe := !r.once && (r.method == http.MethodGet || r.key != "")
+	safe := !r.once && (r.method == http.MethodGet || r.method == http.MethodDelete || r.key != "")
 	for renewed := false; ; renewed = true {
 		status, data, err := c.send(ctx, safe, func() (*http.Request, error) {
 			return c.request(ctx, r, payload, tok.value)
@@ -322,6 +323,15 @@ func (e *apiError) Error() string {
 
 // has reports whether PayPal named issue among the error's details.
 func (e *apiError) has(issue string) bool { return slices.Contains(e.issues, issue) }
+
+// first is the first issue PayPal named, or its name for the error when it
+// named none.
+func (e *apiError) first() string {
+	if len(e.issues) > 0 {
+		return e.issues[0]
+	}
+	return e.name
+}
 
 // refused is PayPal refusing what op asked, as an error that wraps one of the
 // provider package's sentinels where one fits, and PayPal's answer

@@ -1082,18 +1082,55 @@ describe("a customer's payment methods", () => {
     ]);
   });
 
-  it("names the payment provider that keeps them by its name in a sentence, or as it is called", async () => {
-    await open(METHODS, charger, { [KEPT]: kept({ provider: "dev" }) });
+  it("lists a PayPal account by its address, kept by PayPal, and names PayPal accounts among what is added", async () => {
+    const stay = {
+      ...visaKept,
+      id: 12,
+      method: "paypal" as const,
+      brand: "",
+      last4: "",
+      exp_month: 0,
+      exp_year: 0,
+      email: "stay@blueheroninn.example",
+      provider: "paypal",
+    };
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [stay, visaKept] }) });
+    expect(wrapper!.get(".card .bc-sub").text()).toBe(
+      "Only the customer adds a card, bank account or PayPal account, in the portal. Paying an invoice never saves one.",
+    );
+    expect(rows()[0]!.get(".fw-semibold").text()).toBe("PayPal");
+    expect(rows()[0]!.find(".bc-brand .bi-paypal").exists()).toBe(true);
+    expect(rows()[0]!.get(".small").text()).toBe(
+      "stay@blueheroninn.example · saved by Dana Whitlock in the portal · kept by PayPal",
+    );
+    expect(rows()[0]!.get(".small").classes()).toContain("text-break");
+    expect(rows()[0]!.get("button").attributes("aria-label")).toBe("Remove PayPal");
+    wrapper!.unmount();
+
+    // A PayPal account the customer may save is named before one is.
+    await open(METHODS, charger, { [KEPT]: kept({ paypal: true }) });
+    expect(wrapper!.get(".card .bc-sub").text()).toBe(
+      "Only the customer adds a card, bank account or PayPal account, in the portal. Paying an invoice never saves one.",
+    );
+    wrapper!.unmount();
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [{ ...stay, provider: "dev_paypal" }] }) });
+    expect(rows()[0]!.get(".small").text()).toBe(
+      "stay@blueheroninn.example · saved by Dana Whitlock in the portal · kept by the PayPal stand-in",
+    );
+  });
+
+  it("names the payment provider that keeps each by its name in a sentence, or as it is called", async () => {
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [{ ...visaKept, provider: "dev" }] }) });
     expect(rows()[0]!.get(".small").text()).toBe(
       "Expires 08/28 · saved by Dana Whitlock in the portal · kept by the stand-in",
     );
     wrapper!.unmount();
-    await open(METHODS, charger, { [KEPT]: kept({ provider: "paypal" }) });
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [{ ...visaKept, provider: "paypal" }] }) });
     expect(rows()[0]!.get(".small").text()).toBe(
       "Expires 08/28 · saved by Dana Whitlock in the portal · kept by PayPal",
     );
     wrapper!.unmount();
-    await open(METHODS, charger, { [KEPT]: kept({ provider: "acme" }) });
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [{ ...visaKept, provider: "acme" }] }) });
     expect(rows()[0]!.get(".small").text()).toBe("Expires 08/28 · saved by Dana Whitlock in the portal · kept by acme");
   });
 

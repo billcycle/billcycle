@@ -71,9 +71,11 @@ type Provider interface {
 	CancelPayment(ctx context.Context, id string) error
 
 	// SaveMethod saves a card or a bank account the browser gave, for later
-	// payments.
+	// payments, or asks for a PayPal account to be saved, which its payer
+	// agrees to on PayPal's own page (Setup's ApproveURL).
 	SaveMethod(ctx context.Context, req SetupRequest) (Setup, error)
-	// Setup reads a card or a bank account being saved back.
+	// Setup reads a card, a bank account or a PayPal account being saved
+	// back.
 	Setup(ctx context.Context, id string) (Setup, error)
 	// CompleteSetup finishes saving what the customer approved, once the
 	// browser is back from approving it, as Complete finishes a payment: a
@@ -82,8 +84,8 @@ type Provider interface {
 	CompleteSetup(ctx context.Context, id string) (Setup, error)
 	// Card reads a saved card, for what of it is shown.
 	Card(ctx context.Context, paymentMethodID string) (Card, error)
-	// RemoveMethod takes a saved card or bank account off its customer: one
-	// the customer removed, or replaced with another.
+	// RemoveMethod takes a saved card, bank account or PayPal account off
+	// its customer: one the customer removed, or replaced with another.
 	RemoveMethod(ctx context.Context, paymentMethodID string) error
 
 	// Refund gives back an amount of a payment, or all that is left of it
@@ -203,7 +205,9 @@ type Request struct {
 
 	// ConfirmationToken is a card or a bank account the browser just gave,
 	// for a payment the customer is making now; PaymentMethod is a saved
-	// card or bank account. One of the two.
+	// card, bank account or PayPal account. One of the two, but for a
+	// payment from a PayPal account given on PayPal's page, which has
+	// neither.
 	ConfirmationToken string
 	PaymentMethod     string
 	// OffSession is a payment made with nobody there: autopay. One whose bank
@@ -291,7 +295,7 @@ type Result struct {
 	FailureMessage string
 }
 
-// SetupRequest is a card or a bank account to save.
+// SetupRequest is a card, a bank account or a PayPal account to save.
 type SetupRequest struct {
 	// Reference makes a request sent again the same one.
 	Reference string
@@ -309,9 +313,13 @@ type SetupRequest struct {
 	// CustomerReference is BillCycle's customer, by their slug, kept in the
 	// metadata.
 	CustomerReference string
+	// Business is the business's name, as a Request's: for a provider whose
+	// own page names who asks to save the account, as PayPal's does.
+	Business string
 }
 
-// Setup is a card or a bank account being saved, as the provider has it.
+// Setup is a card, a bank account or a PayPal account being saved, as the
+// provider has it.
 type Setup struct {
 	ID     string
 	Status Status
@@ -414,9 +422,10 @@ const (
 	// EventDisputed is a chargeback: the card holder's bank taking the money
 	// back, or a PayPal payer asking PayPal for it.
 	EventDisputed EventKind = "disputed"
-	// EventMethodRemoved is a saved card or bank account taken off its
-	// customer at the provider: by BillCycle, or by somebody in the
-	// provider's dashboard.
+	// EventMethodRemoved is a saved card, bank account or PayPal account
+	// taken off its customer at the provider: by BillCycle, by somebody in
+	// the provider's dashboard, or by a PayPal payer who took the business
+	// off their account.
 	EventMethodRemoved EventKind = "method_removed"
 	// EventMethodSaved is a payment method saved with its customer at the
 	// provider, for a provider that says so by an event of its own, as

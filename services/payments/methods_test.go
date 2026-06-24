@@ -751,8 +751,9 @@ func TestTheCustomerAtTheProvider(t *testing.T) {
 // Payment methods tells a customer what they paid in card fees this year:
 // the fees of their card payments whose money came in this year, given back
 // since or not, and none of a bank payment's, of last year's or of another
-// customer's.
-func TestCardFeesThisYear(t *testing.T) {
+// customer's. PayPal's are added up the same way, in
+// TestSavingPayPalOffered.
+func TestFeesThisYear(t *testing.T) {
 	w := newWorld(t)
 	harbor, _, _ := harborOwes(t, w)
 	w.invoice(t, harbor, "INV-2025-0102", 10000, "2025-12-31")
@@ -779,10 +780,10 @@ func TestCardFeesThisYear(t *testing.T) {
 	}
 	pay(lumen, "INV-2026-0440", models.MethodCard, card(cardPays))
 
-	if got, err := svc.CardFeesThisYear(t.Context(), harbor); err != nil || this.Fee == 0 || got != this.Fee {
+	if got, err := svc.FeesThisYear(t.Context(), harbor, models.MethodCard); err != nil || this.Fee == 0 || got != this.Fee {
 		t.Errorf("Harbor paid %d, %v; want %d", got, err, this.Fee)
 	}
-	if got, err := svc.CardFeesThisYear(t.Context(), quarry); err != nil || got != 0 {
+	if got, err := svc.FeesThisYear(t.Context(), quarry, models.MethodCard); err != nil || got != 0 {
 		t.Errorf("Quarry paid %d, %v; want none", got, err)
 	}
 }
@@ -1086,7 +1087,7 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 			return a.svc.RemoveMethod(t.Context(), audit.Contact(a.harbor), a.harbor, a.visa.ID)
 		},
 		"fees": func(a a) error {
-			_, err := a.svc.CardFeesThisYear(t.Context(), a.harbor)
+			_, err := a.svc.FeesThisYear(t.Context(), a.harbor, models.MethodCard)
 			return err
 		},
 		"show the page": func(a a) error {
@@ -1150,6 +1151,8 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 		{"the page: the saved methods", methods(testsupport.Query, 0), "show the page", "list the saved payment methods"},
 		{"the page: the card fees", []testsupport.Fault{{Op: testsupport.Query, Table: "payments"}}, "show the page",
 			"add up the customer's card fees"},
+		{"the page: PayPal's fees", []testsupport.Fault{{Op: testsupport.Query, Table: "payments", After: 1}},
+			"show the page", "add up the customer's paypal fees"},
 		{"Pay: the saved methods", methods(testsupport.Query, 0), "show Pay", "list the saved payment methods"},
 		{"paying with one: finding it", methods(testsupport.Query, 0), "pay", "find saved payment method"},
 		{"an event about one: whose it is", methods(testsupport.Query, 0), "take an event in",

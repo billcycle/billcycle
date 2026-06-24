@@ -3,10 +3,12 @@
 import { useI18n } from "vue-i18n";
 
 // PayPal's own button, as the drawing draws it: gold, with PayPal's wordmark, on the portal's Pay page and on the page
-// an invoice's link opens alike. It is BillCycle's, not PayPal's script: pressing it pays, and the server answers with
-// PayPal's page, which the browser then opens. A screen reader hears what it does ("Pay with PayPal"), as the wordmark
-// says nothing. While the payment is being made it waits, with a spinner beside the wordmark.
-defineProps<{ disabled?: boolean; busy?: boolean }>();
+// an invoice's link opens alike, and in Payment methods' window that saves a PayPal account. It is BillCycle's, not
+// PayPal's script: pressing it pays, or saves, and the server answers with PayPal's page, which the browser then opens.
+// A screen reader hears what it does ("Pay with PayPal", unless label says otherwise: "Save with PayPal"), as the
+// wordmark says nothing. While the payment is being made, or the account saved, it waits, with a spinner beside the
+// wordmark.
+defineProps<{ disabled?: boolean; busy?: boolean; label?: string }>();
 const emit = defineEmits<{ pay: [] }>();
 const { t } = useI18n();
 </script>
@@ -15,7 +17,7 @@ const { t } = useI18n();
   <button
     type="button"
     class="btn bc-portal-paypal w-100"
-    :aria-label="t('payPal.button')"
+    :aria-label="label || t('payPal.button')"
     :aria-busy="busy || undefined"
     :disabled="disabled || busy"
     @click="emit('pay')"

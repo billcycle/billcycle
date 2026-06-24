@@ -53,41 +53,22 @@ func (p *Provider) Name() string { return Name }
 func (p *Provider) PublishableKey() string { return "" }
 
 // unsupported is what PayPal answers to what BillCycle does not do through
-// it: saving accounts. The service never routes that here, and a caller that
-// does is told plainly rather than answered with nothing.
+// it: a customer of BillCycle's own, and a card. The service never routes
+// either here, and a caller that does is told plainly rather than answered
+// with nothing.
 func unsupported(what string) error {
 	return fmt.Errorf("paypal: %s: %w", what, errors.ErrUnsupported)
 }
 
-// SaveCustomer is unsupported: PayPal has no customer of BillCycle's until an
-// account is saved for it.
+// SaveCustomer is unsupported: PayPal makes its own customer for an account
+// the first time one is saved for it (SaveMethod), and names it then.
 func (p *Provider) SaveCustomer(context.Context, provider.Customer) (string, error) {
 	return "", unsupported("save a customer")
-}
-
-// SaveMethod is unsupported.
-func (p *Provider) SaveMethod(context.Context, provider.SetupRequest) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("save an account")
-}
-
-// Setup is unsupported.
-func (p *Provider) Setup(context.Context, string) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("read an account being saved")
-}
-
-// CompleteSetup is unsupported.
-func (p *Provider) CompleteSetup(context.Context, string) (provider.Setup, error) {
-	return provider.Setup{}, unsupported("finish saving an account")
 }
 
 // Card is unsupported: a PayPal account is no card.
 func (p *Provider) Card(context.Context, string) (provider.Card, error) {
 	return provider.Card{}, unsupported("read a saved card")
-}
-
-// RemoveMethod is unsupported.
-func (p *Provider) RemoveMethod(context.Context, string) error {
-	return unsupported("remove a saved account")
 }
 
 // The pages of a payment in PayPal's own site, by its capture, live and in

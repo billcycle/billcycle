@@ -39,15 +39,16 @@ const ActionPaidOnline = "payments.paid_online"
 
 // OnlineChoice is a payment online as the customer makes it: what they
 // chose, and what the payment provider's card field made of the card they
-// gave, or which of their saved cards and bank accounts they pay with.
+// gave, or which of their saved cards, bank accounts and PayPal accounts
+// they pay with.
 type OnlineChoice struct {
 	Choice
 	// Token is the confirmation token the provider's card field made of the
 	// card: the card itself never reaches BillCycle.
 	Token string
-	// Saved is the ID of the customer's saved card or bank account they pay
-	// with in place of one the field gave (Token); 0 for none. What it is
-	// decides the way they pay, whatever the choice says.
+	// Saved is the ID of the customer's saved card, bank account or PayPal
+	// account they pay with in place of one the field gave (Token); 0 for
+	// none. What it is decides the way they pay, whatever the choice says.
 	Saved uint64
 	// ReturnTo is the page a bank's own approval page sends the customer
 	// back to, "" for the portal's Pay page: the page they paid on, which
@@ -81,6 +82,10 @@ type Outcome struct {
 // card is typed in again. Either of those counts against the network the
 // card came from and the customer, and once one has had too many, another
 // card is refused before anything is tried (tooManyDeclined).
+//
+// A saved PayPal account is paid from as it is asked, with the customer
+// never leaving the page, unless PayPal wants them on its page all the same,
+// when they are sent there as with an account given on PayPal's page.
 func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Customer, in OnlineChoice) (*Outcome, error) {
 	token := strings.TrimSpace(in.Token)
 	var saved *models.PaymentMethod
@@ -93,13 +98,15 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		saved, in.Method = &m, m.Kind
 	case strings.TrimSpace(in.Method) == models.MethodPayPal:
 		// PayPal's own page takes the payer's account, so nothing is typed
-		// here; and it has to send them back to a page of the server's.
+		// here.
 		token = ""
-		if in.ReturnTo == "" && s.payPage == "" {
-			return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
-		}
 	case token == "":
 		return nil, invalid("token", "Type the card's details.")
+	}
+	if strings.TrimSpace(in.Method) == models.MethodPayPal && in.ReturnTo == "" && s.payPage == "" {
+		// PayPal's page has to send the customer back to a page of the
+		// server's, even from a saved account, should PayPal want them there.
+		return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
 	if err := s.tooManyDeclined(in.From, c); err != nil {
 		return nil, err
@@ -135,6 +142,9 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		if saved != nil && errors.Is(err, provider.ErrNotFound) {
 			// Taken off its customer at the provider, whose event will take it
 			// off the list too.
+			if saved.Kind == models.MethodPayPal {
+				return nil, apierr.Conflict("That PayPal account is no longer saved. Pay another way.").Wrap(err)
+			}
 			return nil, apierr.Conflict("That card or bank account is no longer saved. Pay another way.").Wrap(err)
 		}
 		return nil, refusal

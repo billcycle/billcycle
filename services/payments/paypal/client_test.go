@@ -149,8 +149,9 @@ func TestARefusedTokenIsReplacedOnce(t *testing.T) {
 }
 
 // A request is sent again while the network fails or PayPal fails to answer,
-// up to the retries, but only a read, or a write with PayPal-Request-Id, which
-// PayPal applies once however often it comes. Anything else is sent once.
+// up to the retries, but only a read, a delete, which finds nothing left to
+// delete if it went through, or a write with PayPal-Request-Id, which PayPal
+// applies once however often it comes. Anything else is sent once.
 func TestWhatIsSentAgain(t *testing.T) {
 	ok := answer(http.StatusOK, `{"id":"5O190127TN364715T"}`)
 	dropped := answer(0, "")
@@ -160,6 +161,7 @@ func TestWhatIsSentAgain(t *testing.T) {
 	keyed.key = "PAY-2026-0413"
 	once := read
 	once.once = true
+	remove := call{op: "remove the account", method: http.MethodDelete, path: thingsPath}
 	tests := []struct {
 		name    string
 		r       call
@@ -173,6 +175,7 @@ func TestWhatIsSentAgain(t *testing.T) {
 		{"a read PayPal keeps failing", read, []route{failed(500), failed(502), failed(503), failed(504)}, 3,
 			provider.ErrUnavailable},
 		{"a keyed write", keyed, []route{failed(500), dropped, ok}, 3, nil},
+		{"a delete", remove, []route{dropped, failed(503), answer(http.StatusNoContent, "")}, 3, nil},
 		{"a write without a key", write, []route{failed(503), ok}, 1, provider.ErrUnavailable},
 		{"a write without a key the network drops", write, []route{dropped, ok}, 1, provider.ErrUnavailable},
 		{"a read sent once", once, []route{failed(503), ok}, 1, provider.ErrUnavailable},

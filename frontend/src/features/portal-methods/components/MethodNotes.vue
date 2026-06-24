@@ -2,11 +2,14 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 
-// Good to know, under the saved methods, as the drawing has it: where card and bank details go, that a method is saved
-// here or when autopay is turned on, and paying saves none, that autopay uses one at a time, that a bank account is
-// checked once and then has no fee (while bank accounts can be saved, bank), and what removing one does. The drawing's
-// note on PayPal waits for it.
-defineProps<{ business: string; bank: boolean }>();
+// Good to know, under the saved methods, as the drawing has it: where card and bank details go, and a PayPal sign-in,
+// that a method is saved here or when autopay is turned on, and paying saves none, that autopay uses one at a time,
+// that a bank account is checked once and then has no fee (while bank accounts can be saved, bank), how a PayPal
+// account is saved, with the fee added to each payment with it (paypalFee, "" for none), and what removing the
+// business at PayPal does, and what removing one does. PayPal is spoken of while a PayPal account can be saved or one
+// is (paypal). The fee is said as the business's, as Settings › Payments words it, where the drawing's "It adds 3.5%"
+// could be read as PayPal's.
+defineProps<{ business: string; bank: boolean; paypal: boolean; paypalFee: string }>();
 const { t } = useI18n();
 </script>
 
@@ -22,12 +25,14 @@ const { t } = useI18n();
         <li class="d-flex gap-2">
           <i class="bi bi-lock-fill flex-none mt-1 text-primary" aria-hidden="true"></i>
           <span>{{
-            business ? t("portalMethods.notes.secure", { business }) : t("portalMethods.notes.secureNoName")
+            business
+              ? t(paypal ? "portalMethods.notes.securePayPal" : "portalMethods.notes.secure", { business })
+              : t(paypal ? "portalMethods.notes.securePayPalNoName" : "portalMethods.notes.secureNoName")
           }}</span>
         </li>
         <li class="d-flex gap-2">
           <i class="bi bi-plus-circle flex-none mt-1 text-primary" aria-hidden="true"></i>
-          <span>{{ t("portalMethods.notes.where") }}</span>
+          <span>{{ paypal ? t("portalMethods.notes.wherePayPal") : t("portalMethods.notes.where") }}</span>
         </li>
         <li class="d-flex gap-2">
           <i class="bi bi-arrow-repeat flex-none mt-1 text-primary" aria-hidden="true"></i>
@@ -36,6 +41,19 @@ const { t } = useI18n();
         <li v-if="bank" class="d-flex gap-2">
           <i class="bi bi-bank flex-none mt-1 text-primary" aria-hidden="true"></i>
           <span>{{ t("portalMethods.notes.bank") }}</span>
+        </li>
+        <li v-if="paypal" class="d-flex gap-2">
+          <i class="bi bi-paypal flex-none mt-1 text-primary" aria-hidden="true"></i>
+          <span>{{
+            business
+              ? t(paypalFee ? "portalMethods.notes.payPalFee" : "portalMethods.notes.payPal", {
+                  business,
+                  fee: paypalFee,
+                })
+              : t(paypalFee ? "portalMethods.notes.payPalFeeNoName" : "portalMethods.notes.payPalNoName", {
+                  fee: paypalFee,
+                })
+          }}</span>
         </li>
         <li class="d-flex gap-2">
           <i class="bi bi-x-circle flex-none mt-1 text-primary" aria-hidden="true"></i>

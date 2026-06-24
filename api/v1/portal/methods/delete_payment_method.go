@@ -20,8 +20,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// deletePaymentMethod removes one of the signed-in customer's saved cards or
-// bank accounts, at the provider and from the list.
+// deletePaymentMethod removes one of the signed-in customer's saved cards,
+// bank accounts or PayPal account, at the provider and from the list.
 func (h *Handler) deletePaymentMethod(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {

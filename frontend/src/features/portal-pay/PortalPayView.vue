@@ -31,18 +31,21 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
 //
-// The cards and bank accounts the customer saved come first, each a way to pay of its own, the newest chosen to start,
-// as the drawing's saved state has it; a card that has run out is left out. Then PayPal, while PayPal takes payments,
-// and Another card or bank account, which opens the ways as Stripe's Payment Element draws them (PayElement): Stripe's
-// own fields under Stripe, told the total, and BillCycle's under the development stand-in. With nothing saved and no
-// PayPal, the field is all there is. Paying saves nothing, as the line under the field says, with the way to Payment
-// methods, where one is saved. A card and a bank account are offered while their provider takes payments, and PayPal
-// while PayPal does, whichever the other is doing.
+// The cards, bank accounts and PayPal account the customer saved come first, each a way to pay of its own, the newest
+// chosen to start, as the drawing's saved state has it; a card that has run out is left out. A saved PayPal account is
+// shown by its address, with PayPal's fee, and Pay charges it at once, with no page of PayPal's between. Then PayPal,
+// while PayPal takes payments, which is Another PayPal account while one is saved, and Another card or bank account,
+// which opens the ways as Stripe's Payment Element draws them (PayElement): Stripe's own fields under Stripe, told the
+// total, and BillCycle's under the development stand-in. With nothing saved and no PayPal, the field is all there is.
+// Paying saves nothing, as the line under the field says, with the way to Payment methods, where one is saved. A card
+// and a bank account are offered, saved or not, while their provider takes payments, and PayPal, saved or not, while
+// PayPal does, whichever the other is doing.
 //
 // PayPal chosen, the line under the ways says PayPal's button opens PayPal, and PayPal's own button stands in place of
 // Pay, saying what PayPal charges. It leaves for PayPal's page, which sends the customer back here with ?paying=, as a
 // bank's own page does, and the payment is asked after, which captures it; back without having paid there
-// (cancelled=1), the page says nothing was charged, with PayPal chosen again, and asks after nothing.
+// (cancelled=1), the page says nothing was charged, with PayPal chosen again, and asks after nothing. A saved PayPal
+// account PayPal wants approved once more leaves for PayPal's page the same way.
 //
 // Pay pays what the summary says (usePayOnline), and the page after paying follows: a bank payment's says it is on its
 // way, as it takes days to clear. A card the bank declines is said plainly inside How you pay, with the number marked,
@@ -82,18 +85,23 @@ const using = ref(0);
 const ways = computed<PayWay[]>(() => (pay.value?.methods ?? []).filter((m) => m === "paypal" || pay.value!.ready));
 const fieldWays = computed(() => ways.value.filter((m): m is PayMethod => m !== "paypal"));
 const palOffered = computed(() => ways.value.includes("paypal"));
-// The saved ones pay through the card provider, so only while it takes payments.
-const usable = computed(() => (pay.value?.ready ? pay.value.saved.filter((m) => !expired(m)) : []));
+// The saved ones: a card or bank account pays through the card provider, so only while it takes payments, and a PayPal
+// account through PayPal, so only while PayPal does. A saved PayPal account makes PayPal's own row another one.
+const usable = computed(() => {
+  const p = pay.value;
+  return p ? p.saved.filter((m) => (m.method === "paypal" ? palOffered.value : p.ready && !expired(m))) : [];
+});
+const palSaved = computed(() => usable.value.some((m) => m.method === "paypal"));
 const savedChosen = computed(() => usable.value.find((m) => m.id === using.value) ?? null);
 const method = computed<PayWay>(() => savedChosen.value?.method ?? (using.value === PAYPAL ? "paypal" : tab.value));
 // PayPal sends the customer back with a query of its own beside the server's (its token, and PayerID once approved),
 // and one who gave up there with cancelled=1, which the server put in the address it gave PayPal.
 const fromPayPal = typeof route.query.token === "string";
 const leftPayPal = ref(false);
-// Every invoice starts ticked, or only the one the page was opened for, the newest saved card or bank account chosen,
-// and the first way offered on the field's tabs, once what is owed is first read: on opening, or on trying again after
-// a read that failed. An invoice asked for that is not owed any more (paid since, say) ticks them all. Back from
-// PayPal, or with PayPal the only way, PayPal is chosen.
+// Every invoice starts ticked, or only the one the page was opened for, the newest saved card, bank account or PayPal
+// account chosen, and the first way offered on the field's tabs, once what is owed is first read: on opening, or on
+// trying again after a read that failed. An invoice asked for that is not owed any more (paid since, say) ticks them
+// all. Back from PayPal's page, or with PayPal the only way, PayPal's own row is chosen.
 const only = typeof route.query.invoice === "string" ? route.query.invoice : "";
 watch(pay, (p, before) => {
   if (p && !before) {
@@ -233,10 +241,25 @@ function payNow(): void {
     return token ? { invoices, amount: paid, method: how, token } : null;
   });
 }
-// A saved one as its row says it: "Visa ••4242", and under it "Expires 04/28 · saved".
+// A saved one as its row says it: "Visa ••4242", and under it "Expires 04/28 · saved", or "PayPal", and under it its
+// address; and the fee it adds, beside it: "+3% fee", "No fee" for a bank account.
 const savedName = (m: SavedMethod) => words.how(wayOf(m));
-const savedLine = (m: SavedMethod) =>
-  m.method === "card" && expiry(m) ? t("portalPay.savedCard", { expiry: expiry(m) }) : t("portalPay.savedBank");
+const savedLine = (m: SavedMethod): string => {
+  if (m.method === "paypal") {
+    return t("portalPay.savedPayPal", { email: m.email });
+  }
+  return m.method === "card" && expiry(m) ? t("portalPay.savedCard", { expiry: expiry(m) }) : t("portalPay.savedBank");
+};
+const savedTag = (m: SavedMethod): string => {
+  switch (m.method) {
+    case "card":
+      return feeOn.value ? t("portalPay.feeTag", { fee: feeSaid.value }) : "";
+    case "paypal":
+      return palFeeOn.value ? t("portalPay.feeTag", { fee: palFeeSaid.value }) : "";
+    default:
+      return t("portalPay.noFee");
+  }
+};
 // The row of the field, under the saved ones and PayPal: what may be typed into it, and what it costs. With nothing
 // saved it is not another one.
 const anotherTitle = computed(() => {
@@ -269,7 +292,11 @@ const feeLine = computed(() => {
 const payNote = computed(() => {
   const said: string[] = [];
   if (savedChosen.value) {
-    said.push(t("portalPay.chargedTo", { method: savedName(savedChosen.value) }));
+    said.push(
+      savedChosen.value.method === "paypal"
+        ? t("portalPay.chargedToPayPal")
+        : t("portalPay.chargedTo", { method: savedName(savedChosen.value) }),
+    );
   } else if (method.value === "paypal") {
     said.push(t("portalPay.payPalCharges", { amount: say(total.value) }));
   }
@@ -429,17 +456,11 @@ const sub = computed(() => {
                   <BrandMark :way="wayOf(m)" />
                   <span class="grow">
                     <span class="d-block fw-semibold">{{ savedName(m) }}</span>
-                    <span class="d-block small text-body-secondary">{{ savedLine(m) }}</span>
+                    <span class="d-block small text-body-secondary" :class="{ 'text-break': m.method === 'paypal' }">{{
+                      savedLine(m)
+                    }}</span>
                   </span>
-                  <span class="small text-body-secondary text-nowrap">
-                    {{
-                      m.method === "card"
-                        ? feeOn
-                          ? t("portalPay.feeTag", { fee: feeSaid })
-                          : ""
-                        : t("portalPay.noFee")
-                    }}
-                  </span>
+                  <span class="small text-body-secondary text-nowrap">{{ savedTag(m) }}</span>
                 </label>
                 <label v-if="palOffered" class="bc-method" :class="{ on: using === PAYPAL }">
                   <input
@@ -447,12 +468,16 @@ const sub = computed(() => {
                     class="form-check-input flex-none m-0"
                     type="radio"
                     :value="PAYPAL"
-                    :aria-label="t('portalPay.methods.paypal')"
+                    :aria-label="palSaved ? t('portalPay.paypal.another') : t('portalPay.methods.paypal')"
                   />
                   <BrandMark :way="{ method: 'paypal', reference: '' }" />
                   <span class="grow">
-                    <span class="d-block fw-semibold">{{ t("portalPay.methods.paypal") }}</span>
-                    <span class="d-block small text-body-secondary">{{ t("portalPay.paypal.sub") }}</span>
+                    <span class="d-block fw-semibold">{{
+                      palSaved ? t("portalPay.paypal.another") : t("portalPay.methods.paypal")
+                    }}</span>
+                    <span class="d-block small text-body-secondary">{{
+                      palSaved ? t("portalPay.paypal.anotherSub") : t("portalPay.paypal.sub")
+                    }}</span>
                   </span>
                   <span v-if="palFeeOn" class="small text-body-secondary text-nowrap">
                     {{ t("portalPay.feeTag", { fee: palFeeSaid }) }}
@@ -553,7 +578,7 @@ const sub = computed(() => {
                 {{ paying.method.value === "paypal" ? t("portalPay.processingPayPal") : t("portalPay.processing") }}
               </div>
             </div>
-            <div v-if="method === 'paypal'" class="d-grid mt-3">
+            <div v-if="using === PAYPAL" class="d-grid mt-3">
               <PayPalButton :disabled="!canPay" :busy="paying.busy.value" @pay="payNow" />
             </div>
             <button

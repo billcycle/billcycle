@@ -8,7 +8,7 @@ import { call } from "@/api/http";
 export type EventStatus = "pending" | "processed" | "ignored" | "failed";
 
 // What an event is about, in BillCycle's words; "" for a kind BillCycle does not use.
-export type EventKind = "payment" | "card_changed" | "refunded" | "disputed" | "";
+export type EventKind = "payment" | "card_changed" | "refunded" | "disputed" | "method_removed" | "method_saved" | "";
 
 // PaymentEvent is one event as Payment events lists it (eventResponse).
 export interface PaymentEvent {
@@ -29,12 +29,14 @@ export interface PaymentEvent {
   // it is about none BillCycle knows.
   customer: { slug: string; name: string } | null;
   payment: { number: string } | null;
-  // The money it is about, and how that was paid, as far as BillCycle knows; 0 and "" when it does not.
+  // The money it is about, and how that was paid, or the PayPal account it was paid from or that was saved, as far as
+  // BillCycle knows; 0 and "" when it does not.
   amount: number;
   currency: string;
   card_brand: string;
   last4: string;
   bank_name: string;
+  payer_email: string;
   // When staff last replayed it; null when nobody has.
   replayed_at: string | null;
   // Whether a failed event was marked handled, so that it no longer waits on Failed.

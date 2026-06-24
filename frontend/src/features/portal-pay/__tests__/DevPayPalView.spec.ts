@@ -34,6 +34,7 @@ const harbor = (more: Partial<PayPalOrder> = {}): PayPalOrder => ({
   description: "Invoices INV-2026-0406, INV-2026-0435",
   business: "Fjord Works",
   open: true,
+  saving: false,
   ...more,
 });
 
@@ -161,5 +162,41 @@ describe("the PayPal stand-in's page", () => {
     expect(w.get(".alert-danger").text()).toBe(
       "PayPal's stand-in has no such order. It forgets them when the server stops.",
     );
+  });
+});
+
+// Blue Heron Inn saving their PayPal account: nothing is paid, so there is no amount.
+const saving = (more: Partial<PayPalOrder> = {}): PayPalOrder =>
+  harbor({ amount: 0, currency: "", description: "", saving: true, ...more });
+const SAVED = "https://billing.fjord.example/payment-methods?saving=ref-blue-heron&approval_token_id=5O190127TN364715T";
+
+describe("the PayPal stand-in's page, saving an account", () => {
+  it("says who asks to charge the account, with nothing paid, and offers the answers a saving has", async () => {
+    const w = await open({ [`GET ${ORDER}`]: saving(), [ANSWERS]: { to: SAVED } });
+    expect(w.get("h1").text()).toBe("Save with PayPal");
+    expect(w.get(".card-body > p").text()).toBe(
+      "Fjord Works asks to charge this PayPal account when you pay. Nothing is charged now.",
+    );
+    const payer = w.get<HTMLInputElement>("input[type=email]");
+    expect(w.get(`#${payer.attributes("aria-describedby")}`).text()).toBe(
+      "An address that starts with declined@ is declined when it pays, and one that starts with action@ is asked to approve its payments again.",
+    );
+    expect(buttons(w).map((b) => b.text())).toEqual(["Approve", "Decline", "Cancel"]);
+    await payer.setValue("stay@blueheroninn.example");
+    await button(w, "Approve").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, ANSWERS)).toEqual({ answer: "approve", payer: "stay@blueheroninn.example" });
+    expect(leaveFor).toHaveBeenCalledWith(SAVED);
+  });
+
+  it("says only what is asked before the business has a name, and only goes back once answered", async () => {
+    let w = await open({ [`GET ${ORDER}`]: saving({ business: "" }) });
+    expect(w.get(".card-body > p").text()).toBe(
+      "You are asked to let this PayPal account be charged when you pay. Nothing is charged now.",
+    );
+    w.unmount();
+    w = await open({ [`GET ${ORDER}`]: saving({ open: false }), [ANSWERS]: { to: SAVED } });
+    expect(w.get(".card-body > p").text()).toBe("This PayPal account has been answered already.");
+    expect(buttons(w).map((b) => b.text())).toEqual(["Go back"]);
   });
 });

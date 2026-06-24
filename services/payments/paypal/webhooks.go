@@ -99,8 +99,9 @@ func (p *Provider) ParseEvent(body []byte) (provider.Event, error) { return Read
 // changed, which names the order it took the money of, as BillCycle asked
 // for the payment by it, and the capture. A refund names the capture it gave
 // back from, by its "up" link, and a dispute the capture it disputes, which
-// BillCycle reads back with its order (Charge). Anything else is stored and
-// ignored.
+// BillCycle reads back with its order (Charge). An account saved, or taken
+// off the business's vault, names its payment token, and PayPal's customer.
+// Anything else is stored and ignored.
 func ReadEvent(body []byte) (provider.Event, error) {
 	var ev struct {
 		ID         string    `json:"id"`
@@ -123,6 +124,11 @@ func ReadEvent(body []byte) (provider.Event, error) {
 			DisputedTransactions []struct {
 				SellerTransactionID string `json:"seller_transaction_id"`
 			} `json:"disputed_transactions"`
+			// A payment token's customer at PayPal, the token itself being
+			// the resource's ID. Verify: both, in the vault's events.
+			Customer struct {
+				ID string `json:"id"`
+			} `json:"customer"`
 		} `json:"resource"`
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
@@ -151,6 +157,14 @@ func ReadEvent(body []byte) (provider.Event, error) {
 				out.Kind, out.ChargeID = provider.EventDisputed, tx.SellerTransactionID
 				break
 			}
+		}
+	case EventTokenCreated, EventTokenDeleted:
+		if objectID.MatchString(ev.Resource.ID) {
+			out.Kind, out.PaymentMethodID = provider.EventMethodSaved, ev.Resource.ID
+			if ev.EventType == EventTokenDeleted {
+				out.Kind = provider.EventMethodRemoved
+			}
+			out.CustomerID = ev.Resource.Customer.ID
 		}
 	}
 	return out, nil

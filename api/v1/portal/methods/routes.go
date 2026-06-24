@@ -15,9 +15,9 @@ package methods
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's saved cards and bank accounts, which need
-// them signed in to read, and acting for themselves to change: staff viewing
-// the portal as the customer save and remove nothing.
+// RegisterRoutes adds a customer's saved cards, bank accounts and PayPal
+// account, which need them signed in to read, and acting for themselves to
+// change: staff viewing the portal as the customer save and remove nothing.
 func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/payment-methods", h.getPaymentMethods)
 	acting.POST("/payment-methods", h.postPaymentMethods)

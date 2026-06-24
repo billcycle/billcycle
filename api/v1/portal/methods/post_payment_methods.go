@@ -21,7 +21,8 @@ import (
 )
 
 // postPaymentMethods saves the card or bank account the provider's field
-// gave, for the signed-in customer, and answers it as listed.
+// gave, for the signed-in customer, and answers it as listed; or starts
+// saving their PayPal account, on PayPal's page, which it is refused with.
 func (h *Handler) postPaymentMethods(c *gin.Context) {
 	var req saveRequest
 	if !response.Bind(c, &req) {

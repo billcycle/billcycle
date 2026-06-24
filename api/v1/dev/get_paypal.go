@@ -20,8 +20,9 @@ import (
 )
 
 // getPayPal is the order with :token, as the stand-in's approval page shows
-// it, in place of PayPal's page. An order the stand-in never made, or has
-// forgotten since the server started, is a 404.
+// it, in place of PayPal's page, or the PayPal account being saved with it.
+// One the stand-in never made, or has forgotten since the server started,
+// is a 404.
 func (h *Handler) getPayPal(c *gin.Context) {
 	o, err := h.paypal.Order(c.Request.Context(), c.Param("token"))
 	if err != nil {
@@ -30,6 +31,6 @@ func (h *Handler) getPayPal(c *gin.Context) {
 	}
 	response.OK(c, paypalOrderResponse{
 		Token: o.Token, Amount: o.Amount, Currency: o.Currency, Description: o.Description, Business: o.Business,
-		Open: o.Open,
+		Open: o.Open, Saving: o.Saving,
 	})
 }
