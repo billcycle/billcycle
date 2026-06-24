@@ -34,6 +34,36 @@ func captureEvent(id, typ string) string {
 		`"supplementary_data":{"related_ids":{"order_id":%q}}}}`, id, typ, captureID, orderID)
 }
 
+// refundEvent is PayPal's event of a refund of the test's capture, as
+// delivered: its resource the refund, which leads up to the capture, and
+// names order when it is not "".
+func refundEvent(id, order string) string {
+	data := ""
+	if order != "" {
+		data = fmt.Sprintf(`"supplementary_data":{"related_ids":{"order_id":%q}},`, order)
+	}
+	return fmt.Sprintf(`{"id":%q,"create_time":"2026-12-03T15:14:07.000Z","resource_type":"refund",`+
+		`"event_type":%q,"summary":"A $ 500.00 USD capture payment was refunded",`+
+		`"resource":{"id":"1JU08902781691411","status":"COMPLETED","amount":{"currency_code":"USD","value":"500.00"},%s`+
+		`"links":[{"href":"https://api-m.paypal.com/v2/payments/refunds/1JU08902781691411","rel":"self","method":"GET"},`+
+		`{"href":"https://api-m.paypal.com/v2/payments/captures/%s","rel":"up","method":"GET"}]}}`,
+		id, EventCaptureRefunded, data, captureID)
+}
+
+// disputeEvent is PayPal's event of a dispute of the transactions given, by
+// their seller_transaction_id, as delivered.
+func disputeEvent(id string, transactions ...string) string {
+	list := make([]string, len(transactions))
+	for i, tx := range transactions {
+		list[i] = fmt.Sprintf(`{"seller_transaction_id":%q,"seller_protection_eligible":true}`, tx)
+	}
+	return fmt.Sprintf(`{"id":%q,"create_time":"2026-12-03T15:14:07.000Z","resource_type":"dispute",`+
+		`"event_type":%q,"summary":"A new dispute opened with Case # PP-D-27803",`+
+		`"resource":{"dispute_id":"PP-D-27803","reason":"MERCHANDISE_OR_SERVICE_NOT_RECEIVED",`+
+		`"status":"WAITING_FOR_SELLER_RESPONSE","dispute_amount":{"currency_code":"USD","value":"2337.30"},`+
+		`"disputed_transactions":[%s]}}`, id, EventDisputeCreated, strings.Join(list, ","))
+}
+
 // signedBy is the headers PayPal signs an event with.
 func signedBy() http.Header {
 	h := http.Header{}
@@ -118,9 +148,23 @@ func TestParseEvent(t *testing.T) {
 			ID: "WH-2", Type: EventCaptureDenied, Kind: provider.EventPayment, OccurredAt: at,
 			PaymentID: orderID, ChargeID: captureID,
 		}},
-		{"refunded", captureEvent("WH-3", EventCaptureRefunded), provider.Event{
-			ID: "WH-3", Type: EventCaptureRefunded, OccurredAt: at,
+		{"refunded", refundEvent("WH-3", ""), provider.Event{
+			ID: "WH-3", Type: EventCaptureRefunded, Kind: provider.EventRefunded, OccurredAt: at, ChargeID: captureID,
 		}},
+		{"refunded, of an order named", refundEvent("WH-3", orderID), provider.Event{
+			ID: "WH-3", Type: EventCaptureRefunded, Kind: provider.EventRefunded, OccurredAt: at,
+			PaymentID: orderID, ChargeID: captureID,
+		}},
+		{"a refund of no capture", strings.Replace(refundEvent("WH-3", ""), `"rel":"up"`, `"rel":"next"`, 1),
+			provider.Event{ID: "WH-3", Type: EventCaptureRefunded, OccurredAt: at}},
+		{"disputed", disputeEvent("WH-7", captureID), provider.Event{
+			ID: "WH-7", Type: EventDisputeCreated, Kind: provider.EventDisputed, OccurredAt: at, ChargeID: captureID,
+		}},
+		{"disputed, its capture named second", disputeEvent("WH-7", "", "not/an/id", captureID), provider.Event{
+			ID: "WH-7", Type: EventDisputeCreated, Kind: provider.EventDisputed, OccurredAt: at, ChargeID: captureID,
+		}},
+		{"a dispute of no capture", disputeEvent("WH-7", ""),
+			provider.Event{ID: "WH-7", Type: EventDisputeCreated, OccurredAt: at}},
 		{"a capture of no order", strings.Replace(captureEvent("WH-4", EventCaptureCompleted), orderID, "", 1),
 			provider.Event{ID: "WH-4", Type: EventCaptureCompleted, OccurredAt: at}},
 		{"one BillCycle has no use for", captureEvent("WH-5", "CHECKOUT.ORDER.APPROVED"), provider.Event{

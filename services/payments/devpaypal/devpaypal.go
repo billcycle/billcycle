@@ -21,8 +21,10 @@
 // becomes of an order follows what the payer answers on its page: approved,
 // declined by PayPal as it is captured, left pending at PayPal, or given up.
 // A payer whose address begins "action@" has to act again once they are
-// back, as PayPal sometimes asks. Its events are in PayPal's shape, under
-// PayPal's own names, signed with a key of its own.
+// back, as PayPal sometimes asks. A capture is refunded through it as
+// PayPal refunds one, and refunded or disputed as if in PayPal's own pages
+// when asked. Its events are in PayPal's shape, under PayPal's own names,
+// signed with a key of its own.
 package devpaypal
 
 import (
@@ -99,6 +101,9 @@ type Provider struct {
 
 	orders map[string]*order
 	byRef  map[string]string // a reference → its order
+	// refunds are the refunds made through it, by their references, as
+	// PayPal's request IDs keep them.
+	refunds map[string]provider.Refund
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -120,6 +125,10 @@ type order struct {
 	// capture is the money taken, once it has been: its ID, and PayPal's
 	// word for where it stands, COMPLETED, PENDING or DECLINED.
 	captureID, capture string
+	// given are the refunds of the capture, the oldest first, and disputed
+	// whether the payer disputed it.
+	given    []given
+	disputed bool
 }
 
 // New returns the stand-in. Its signing key is new each time.
@@ -133,6 +142,7 @@ func New(opts Options, log *slog.Logger) *Provider {
 	return &Provider{
 		now: now, log: log.With("component", "devpaypal"), secret: secret,
 		publicURL: strings.TrimSuffix(opts.PublicURL, "/"), orders: map[string]*order{}, byRef: map[string]string{},
+		refunds: map[string]provider.Refund{},
 	}
 }
 
@@ -203,7 +213,7 @@ func (p *Provider) Complete(ctx context.Context, id string) (provider.Result, er
 		o.status, o.captureID, o.capture = "COMPLETED", newID("CAPDEV"), "PENDING"
 	default:
 		o.status, o.captureID, o.capture = "COMPLETED", newID("CAPDEV"), "COMPLETED"
-		p.queueEvent(ctx, paypal.EventCaptureCompleted, o)
+		p.queueCapture(ctx, paypal.EventCaptureCompleted, o)
 	}
 	return p.resultOf(o), nil
 }
@@ -325,10 +335,10 @@ func (p *Provider) Simulate(ctx context.Context, id, kind string) error {
 		return apierr.Conflict("PayPal isn't holding back a payment for that order.")
 	case kind == SimulateComplete:
 		o.capture = "COMPLETED"
-		p.queueEvent(ctx, paypal.EventCaptureCompleted, o)
+		p.queueCapture(ctx, paypal.EventCaptureCompleted, o)
 	default:
 		o.capture = "DECLINED"
-		p.queueEvent(ctx, paypal.EventCaptureDenied, o)
+		p.queueCapture(ctx, paypal.EventCaptureDenied, o)
 	}
 	return nil
 }
@@ -388,16 +398,6 @@ func (p *Provider) Card(context.Context, string) (provider.Card, error) {
 // RemoveMethod is unsupported.
 func (p *Provider) RemoveMethod(context.Context, string) error {
 	return unsupported("remove a saved account")
-}
-
-// Refund is unsupported.
-func (p *Provider) Refund(context.Context, provider.RefundRequest) (provider.Refund, error) {
-	return provider.Refund{}, unsupported("refund a payment")
-}
-
-// Charge is unsupported.
-func (p *Provider) Charge(context.Context, string) (provider.Charge, error) {
-	return provider.Charge{}, unsupported("read a capture")
 }
 
 // newID makes an ID of PayPal's shape: capitals and digits, seventeen of

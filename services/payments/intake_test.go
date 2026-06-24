@@ -161,24 +161,29 @@ func TestWhoseAnEventIs(t *testing.T) {
 	}
 
 	// The refund and the stranger's payment are events the stand-in would
-	// never send of a payment it did not make, so the test reads them itself.
+	// never send of a payment it did not make, so the test reads them itself;
+	// so are a dispute that names the charge alone, as PayPal's name the
+	// capture and not the order, and one of a charge BillCycle has none of.
+	p := paid.Payment.Payment
 	events := map[string]provider.Event{
-		"refund":   {ID: "evt_dev_refund", Type: "charge.refunded", Kind: provider.EventRefunded, ChargeID: "ch_dev_1", PaymentID: paid.Payment.Payment.ProviderPayment},
+		"refund":   {ID: "evt_dev_refund", Type: "charge.refunded", Kind: provider.EventRefunded, ChargeID: "ch_dev_1", PaymentID: p.ProviderPayment},
 		"stranger": {ID: "evt_dev_stranger", Type: "payment_intent.succeeded", Kind: provider.EventPayment, PaymentID: "pi_dev_someone_else"},
+		"dispute":  {ID: "evt_dev_dispute", Type: "charge.dispute.created", Kind: provider.EventDisputed, ChargeID: p.ProviderCharge},
+		"unknown":  {ID: "evt_dev_unknown", Type: "charge.dispute.created", Kind: provider.EventDisputed, ChargeID: "ch_dev_nobody"},
 	}
 	read := prov
 	read.verify = func(http.Header, []byte) error { return nil }
 	read.parse = func(body []byte) (provider.Event, error) { return events[string(body)], nil }
 	reading := paying(t, w, read)
-	for _, name := range []string{"refund", "stranger"} {
+	for _, name := range []string{"refund", "stranger", "dispute", "unknown"} {
 		if err := reading.Receive(t.Context(), devpay.Name, nil, strings.NewReader(name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	kept := w.events(t)
-	if len(kept) != 3 {
-		t.Fatalf("%d events kept, want 3", len(kept))
+	if len(kept) != 5 {
+		t.Fatalf("%d events kept, want 5", len(kept))
 	}
 	var try models.PaymentTry
 	if err := w.db.Where("status = ?", models.TryFailed).Take(&try).Error; err != nil {
@@ -188,13 +193,21 @@ func TestWhoseAnEventIs(t *testing.T) {
 		e.Amount != try.Gross() || e.Currency != "USD" || e.CardBrand != "" {
 		t.Errorf("the decline kept %+v", e)
 	}
-	p := paid.Payment.Payment
 	if e := kept[1]; e.PaymentID == nil || *e.PaymentID != p.ID || *e.CustomerID != harbor.ID || e.Amount != 0 ||
 		e.Currency != "" || e.Last4 != "4242" || e.ProviderCharge != "ch_dev_1" || e.Kind != string(provider.EventRefunded) {
 		t.Errorf("the refund kept %+v", e)
 	}
 	if e := kept[2]; e.TryID != nil || e.PaymentID != nil || e.CustomerID != nil || e.Amount != 0 {
 		t.Errorf("the stranger's payment kept %+v", e)
+	}
+	if e := kept[3]; e.PaymentID == nil || *e.PaymentID != p.ID || *e.CustomerID != harbor.ID ||
+		e.ProviderPayment != p.ProviderPayment || e.ProviderCharge != p.ProviderCharge || e.Amount != p.Gross() ||
+		e.Currency != "USD" || e.Last4 != "4242" {
+		t.Errorf("the dispute of the charge alone kept %+v", e)
+	}
+	if e := kept[4]; e.TryID != nil || e.PaymentID != nil || e.CustomerID != nil || e.ProviderPayment != "" ||
+		e.ProviderCharge != "ch_dev_nobody" {
+		t.Errorf("the dispute of a charge BillCycle has none of kept %+v", e)
 	}
 }
 
@@ -325,35 +338,39 @@ func TestNoEventIsTakenInWithoutAProvider(t *testing.T) {
 // cannot keep is an error that says what was being done, and the provider
 // sends it again.
 func TestReceivingAnEventFails(t *testing.T) {
-	receiving := func(w *world) *payments.Service {
+	refunded := provider.Event{ID: "evt_dev_1", Type: "charge.refunded", Kind: provider.EventRefunded, PaymentID: "pi_dev_1"}
+	receiving := func(w *world, ev provider.Event) *payments.Service {
 		prov := stand()
 		prov.verify = func(http.Header, []byte) error { return nil }
-		prov.parse = func([]byte) (provider.Event, error) {
-			return provider.Event{ID: "evt_dev_1", Type: "charge.refunded", Kind: provider.EventRefunded,
-				PaymentID: "pi_dev_1"}, nil
-		}
+		prov.parse = func([]byte) (provider.Event, error) { return ev, nil }
 		return paying(t, w, prov)
 	}
 	broken := errors.New("the cable came out")
-	err := receiving(newWorld(t)).Receive(t.Context(), devpay.Name, nil, failingReader{broken})
+	err := receiving(newWorld(t), refunded).Receive(t.Context(), devpay.Name, nil, failingReader{broken})
 	if e, _ := refusal(t, err); !errors.Is(err, broken) || e.Code != apierr.CodeBadRequest {
 		t.Errorf("Receive of a body that breaks = %v, want a bad request", err)
 	}
+	// A refund that names the charge alone, as PayPal's name the capture.
+	ofCharge := provider.Event{ID: "evt_dev_1", Type: "charge.refunded", Kind: provider.EventRefunded, ChargeID: "ch_dev_1"}
 	tests := []struct {
 		name  string
+		ev    provider.Event
 		fault testsupport.Fault
 		says  string
 	}{
-		{"finding the try", testsupport.Fault{Op: testsupport.Query, Table: "payment_tries"},
+		{"finding the try", refunded, testsupport.Fault{Op: testsupport.Query, Table: "payment_tries"},
 			"find the try event evt_dev_1 is about"},
-		{"finding the payment", testsupport.Fault{Op: testsupport.Query, Table: "payments"},
+		{"finding the payment", refunded, testsupport.Fault{Op: testsupport.Query, Table: "payments"},
 			"find the payment event evt_dev_1 is about"},
-		{"keeping it", testsupport.Fault{Op: testsupport.Create, Table: "payment_events"}, "keep payment event evt_dev_1"},
+		{"finding the payment by its charge", ofCharge, testsupport.Fault{Op: testsupport.Query, Table: "payments"},
+			"find the payment event evt_dev_1 is about"},
+		{"keeping it", refunded, testsupport.Fault{Op: testsupport.Create, Table: "payment_events"},
+			"keep payment event evt_dev_1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			svc := receiving(w)
+			svc := receiving(w, tt.ev)
 			testsupport.Fail(t, w.db, tt.fault)
 			err := svc.Receive(t.Context(), devpay.Name, nil, strings.NewReader("{}"))
 			if _, ok := apierr.As(err); ok || !errors.Is(err, testsupport.ErrInjected) ||

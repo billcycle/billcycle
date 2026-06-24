@@ -53,9 +53,8 @@ func (p *Provider) Name() string { return Name }
 func (p *Provider) PublishableKey() string { return "" }
 
 // unsupported is what PayPal answers to what BillCycle does not do through
-// it: saving accounts, refunding and reading charges back. The service never
-// routes those here, and a caller that does is told plainly rather than
-// answered with nothing.
+// it: saving accounts. The service never routes that here, and a caller that
+// does is told plainly rather than answered with nothing.
 func unsupported(what string) error {
 	return fmt.Errorf("paypal: %s: %w", what, errors.ErrUnsupported)
 }
@@ -91,17 +90,26 @@ func (p *Provider) RemoveMethod(context.Context, string) error {
 	return unsupported("remove a saved account")
 }
 
-// Refund is unsupported: a PayPal payment is refunded in PayPal.
-func (p *Provider) Refund(context.Context, provider.RefundRequest) (provider.Refund, error) {
-	return provider.Refund{}, unsupported("refund a payment")
-}
+// The pages of a payment in PayPal's own site, by its capture, live and in
+// the sandbox: where the business sees what PayPal took, and answers a
+// dispute of it. Verify: both addresses, and that a dispute of the capture
+// is answered from its page.
+const (
+	liveActivity    = "https://www.paypal.com/activity/payment/"
+	sandboxActivity = "https://www.sandbox.paypal.com/activity/payment/"
+)
 
-// Charge is unsupported.
-func (p *Provider) Charge(context.Context, string) (provider.Charge, error) {
-	return provider.Charge{}, unsupported("read a capture")
+// DashboardURL is a capture's page in PayPal's own site (provider.LinkCharge),
+// where a dispute of it is answered, live or in the sandbox as the keys are.
+// Every other kind is "": PayPal's pages go by the capture, not by the order
+// a payment is asked for under, and an event or a customer has no page of its
+// own there.
+func (p *Provider) DashboardURL(kind, id string) string {
+	if kind != provider.LinkCharge || !objectID.MatchString(id) {
+		return ""
+	}
+	if p.client.live {
+		return liveActivity + id
+	}
+	return sandboxActivity + id
 }
-
-// DashboardURL is "" for every kind: PayPal's pages go by the capture, not
-// by the order a payment is asked for under, and an event or a customer has
-// no page of its own there.
-func (p *Provider) DashboardURL(string, string) string { return "" }

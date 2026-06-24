@@ -131,8 +131,8 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 		Where("payment_id = ?", p.ID).Order("received_at DESC, id DESC").Find(&out.Events).Error; err != nil {
 		return nil, fmt.Errorf("read what the payment provider said of the payment: %w", err)
 	}
-	if from := s.named(p.Provider); from != nil && p.ProviderPayment != "" {
-		out.DashboardURL = from.DashboardURL(provider.LinkPayment, p.ProviderPayment)
+	if from := s.named(p.Provider); from != nil {
+		out.DashboardURL = pageAt(from, p)
 	}
 	why, err := failures(ctx, tx, []models.Payment{p})
 	if err != nil {
@@ -140,6 +140,22 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	}
 	out.Failure = why[p.ID]
 	return out, nil
+}
+
+// pageAt is p's own page at the provider that took it, from: its charge's,
+// for a provider whose pages go by what moved the money, as PayPal's go by
+// the capture, and otherwise its payment's, as Stripe's do; "" when it has
+// neither, as one recorded by hand has not.
+func pageAt(from Online, p models.Payment) string {
+	if p.ProviderCharge != "" {
+		if page := from.DashboardURL(provider.LinkCharge, p.ProviderCharge); page != "" {
+			return page
+		}
+	}
+	if p.ProviderPayment == "" {
+		return ""
+	}
+	return from.DashboardURL(provider.LinkPayment, p.ProviderPayment)
 }
 
 // paidBy is what p paid, read through tx: each invoice it went to, in the

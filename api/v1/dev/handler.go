@@ -15,11 +15,11 @@
 // answers in place of others: the customer's bank, approving or refusing a
 // payment in a window of its own over the Pay page; Stripe's dashboard, where
 // a payment is refunded or disputed; and Stripe itself, out of reach. PayPal's
-// stand-in answers for PayPal's approval page, which the portal draws, and
-// for PayPal settling a capture it held back. It is
-// mounted only on a server run with BILLING_PROVIDER=dev, which production
-// refuses, so that each can be seen, and tested end to end, with no money
-// moving.
+// stand-in answers for PayPal's approval page, which the portal draws, for
+// PayPal settling a capture it held back, and for PayPal's own pages, where a
+// payment is refunded or disputed. It is mounted only on a server run with
+// BILLING_PROVIDER=dev, which production refuses, so that each can be seen,
+// and tested end to end, with no money moving.
 //
 // The bank's window needs no sign-in, as a bank's needs none of BillCycle's:
 // the client secret is the proof, and the page then asks the server what came
@@ -98,11 +98,11 @@ type authenticationRequest struct {
 	Approve      bool   `json:"approve"`
 }
 
-// simulationRequest is what is done to a payment at the stand-in: Kind
+// simulationRequest is what is done to a payment at its stand-in: Kind
 // "refund" gives back Amount, or all that is left when it is 0; Kind
-// "dispute" has the card holder's bank dispute all of it; and Kinds "clear"
-// and "return" have the bank of a bank payment still clearing confirm it, or
-// send it back, which ignore Amount.
+// "dispute" has the card holder's bank, or the PayPal payer, dispute all of
+// it; and Kinds "clear" and "return" have the bank of a bank payment still
+// clearing confirm it, or send it back, which ignore Amount.
 type simulationRequest struct {
 	Kind   string `json:"kind"`
 	Amount int64  `json:"amount"`

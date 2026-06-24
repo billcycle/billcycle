@@ -446,26 +446,6 @@ func TestComingBackFromPayPal(t *testing.T) {
 	}
 }
 
-// A PayPal payment is refunded in PayPal: BillCycle says so, rather than
-// failing.
-func TestRefundingPayPal(t *testing.T) {
-	p := withPayPal(t)
-	try, _ := p.pays(t, "INV-2026-0406")
-	p.answers(t, try, devpaypal.AnswerApprove, "")
-	out, err := p.svc.Returned(t.Context(), audit.Contact(p.harbor), p.harbor, try.Reference)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = p.svc.Refund(t.Context(), sam, out.Payment.Payment.Number, payments.RefundInput{
-		Amount: 1000, Reason: models.RefundReasons[0],
-	})
-	e, ok := apierr.As(err)
-	if !ok || e.Status != http.StatusConflict || !errors.Is(err, errors.ErrUnsupported) ||
-		e.Message != out.Payment.Payment.Number+" can't be refunded from here: refund it in PayPal stand-in." {
-		t.Errorf("refunding a PayPal payment: %v", err)
-	}
-}
-
 // isNotFound reports whether err is a 404.
 func isNotFound(err error) bool {
 	e, ok := apierr.As(err)

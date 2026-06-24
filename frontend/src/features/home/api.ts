@@ -124,8 +124,8 @@ export interface NotSent {
   failed_at: string;
 }
 
-// Disputed is a payment the card holder's bank disputed lately (disputedResponse): what was charged, the card fee with
-// it, the provider it came through, and when the provider told of the dispute.
+// Disputed is a payment the card holder's bank, or its PayPal payer, disputed lately (disputedResponse): what was
+// charged, the card or PayPal fee with it, the provider it came through, and when the provider told of the dispute.
 export interface Disputed {
   number: string;
   customer: Customer;

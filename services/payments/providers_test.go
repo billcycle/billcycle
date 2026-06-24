@@ -69,7 +69,14 @@ func sideBySide(t *testing.T, w *world) *sides {
 	s.cards.backs, s.paypal.backs = &s.cardsBacks, &s.paypalBacks
 	s.cards.reading, s.paypal.reading = func() { s.cardsRead++ }, func() { s.paypalRead++ }
 	s.cards.removing, s.paypal.removing = func() { s.cardsRemoved++ }, func() { s.paypalRemoved++ }
-	s.cards.dashboard = func(kind, id string) string { return "https://cards.example/" + kind + "/" + id }
+	// The card provider's pages go by the payment, as Stripe's do, and
+	// PayPal's by the capture that moved its money.
+	s.cards.dashboard = func(kind, id string) string {
+		if kind == provider.LinkCharge {
+			return ""
+		}
+		return "https://cards.example/" + kind + "/" + id
+	}
 	s.paypal.dashboard = func(kind, id string) string { return "https://paypal.example/" + kind + "/" + id }
 	s.cardsSent, s.paypalSent = catching(s.cards), catching(s.paypal)
 	s.harbor, s.sooner, s.later = harborOwes(t, w)
@@ -170,7 +177,7 @@ func TestRefundingThroughEachPaymentsOwnProvider(t *testing.T) {
 		p         models.Payment
 		dashboard string
 	}{
-		{s.byPayPal, "https://paypal.example/payment/" + s.byPayPal.ProviderPayment},
+		{s.byPayPal, "https://paypal.example/charge/" + s.byPayPal.ProviderCharge},
 		{s.byCard, "https://cards.example/payment/" + s.byCard.ProviderPayment},
 		{gone, ""},
 	} {
@@ -201,11 +208,11 @@ func TestRefundingThroughEachPaymentsOwnProvider(t *testing.T) {
 	}
 	wantPayPal := []provider.RefundRequest{{
 		Reference: "PAY-2026-0001:0", PaymentID: s.byPayPal.ProviderPayment, ChargeID: s.byPayPal.ProviderCharge,
-		Amount: s.byPayPal.Amount,
+		Amount: s.byPayPal.Amount, Currency: s.byPayPal.Currency,
 	}}
 	wantCards := []provider.RefundRequest{{
 		Reference: "PAY-2026-0002:0", PaymentID: s.byCard.ProviderPayment, ChargeID: s.byCard.ProviderCharge,
-		Amount: s.byCard.Amount,
+		Amount: s.byCard.Amount, Currency: s.byCard.Currency,
 	}}
 	if !reflect.DeepEqual(s.paypalBacks, wantPayPal) || !reflect.DeepEqual(s.cardsBacks, wantCards) {
 		t.Errorf("PayPal's was asked %+v, the card provider %+v; want %+v and %+v",

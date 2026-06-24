@@ -14,13 +14,14 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // the card fee it carried on top, the day it came and how), then all of what can still go back, or part of it, typed;
 // whether the card fee goes back too, ticked as the drawing has it, with what the payment provider keeps either way;
 // why, from the drawing's four reasons (the customer asked, unless another is chosen), with a note, which Other needs;
-// and what happens next. A payment made online goes back to its card, which the window names; one recorded by hand is
-// given back outside BillCycle, which the window says, so that nobody waits for money it never sends. The invoice it is
-// asked for from (invoice), on that invoice's page, is the one it comes off first, and is due again; on the payment's
-// own page what no invoice took of it goes back first, and an invoice is due again only once the refund reaches past
-// that; a payment that paid several says what comes off which. Opened at an amount (start), as for the money marked to
-// give back, the window starts with part of it, that much. The button says how much goes back, in red, and waits for an
-// amount it can read.
+// and what happens next. A payment made online goes back to its card, which the window names; one paid with PayPal
+// goes back through PayPal to the PayPal account it came from, and its fee is PayPal's, as the window names them; one
+// recorded by hand is given back outside BillCycle, which the window says, so that nobody waits for money it never
+// sends. The invoice it is asked for from (invoice), on that invoice's page, is the one it comes off first, and is due
+// again; on the payment's own page what no invoice took of it goes back first, and an invoice is due again only once
+// the refund reaches past that; a payment that paid several says what comes off which. Opened at an amount (start), as
+// for the money marked to give back, the window starts with part of it, that much. The button says how much goes back,
+// in red, and waits for an amount it can read.
 // What the server refuses is said under the field it names until that field is changed. Once given back, the window
 // closes, and only then says so (refunded), with the payment as its page then shows it.
 const open = defineModel<boolean>("open", { required: true });
@@ -34,9 +35,11 @@ const props = defineProps<{
   refundableFee: number;
   currency: string;
   receivedOn: string;
-  // How it came, and the payment provider it came through, "" for one recorded by hand.
+  // How it came, and the payment provider it came through, "" for one recorded by hand; for one paid with PayPal, the
+  // PayPal account it came from, "" when PayPal did not say.
   way: Way;
   provider: string;
+  payer?: string;
   // How many invoices it paid, and the number of the one it is asked for from, "" on the payment's own page.
   invoices: number;
   invoice?: string;
@@ -67,6 +70,20 @@ const symbol = computed(() => currencySymbol(props.currency, locale.value));
 const amount = (minor: number): string => money(minor, props.currency, locale.value);
 const how = computed(() => words.how(props.way));
 const online = computed(() => props.provider !== "");
+const paypal = computed(() => props.way.method === "paypal");
+// Where the money goes: back to the card in the days a card takes, through PayPal to the account it came from, or
+// outside BillCycle for one recorded by hand.
+const goesTo = computed(() => {
+  if (!online.value) {
+    return t("payments.refund.byHand");
+  }
+  if (paypal.value) {
+    return props.payer
+      ? t("payments.refund.throughPayPalTo", { email: props.payer })
+      : t("payments.refund.throughPayPal");
+  }
+  return t("payments.refund.toCard", { card: how.value });
+});
 
 // The card fee is asked about while some of it, and something besides, can still go back; once the fee is all that is
 // left, it is what goes back, with nothing to ask. All of it is what can go back with the fee or without it.
@@ -173,7 +190,7 @@ function closed(): void {
     <p class="mb-3">
       {{
         fee > 0
-          ? t("payments.refund.paidWithFee", {
+          ? t(paypal ? "payments.refund.paidWithPayPalFee" : "payments.refund.paidWithFee", {
               amount: amount(paid),
               fee: amount(fee),
               day: calendarDay(receivedOn),
@@ -218,7 +235,9 @@ function closed(): void {
         type="checkbox"
         :aria-describedby="keeps ? ids.feeHelp : undefined"
       />
-      <label class="form-check-label" :for="ids.fee">{{ t("payments.refund.fee") }}</label>
+      <label class="form-check-label" :for="ids.fee">{{
+        t(paypal ? "payments.refund.payPalFee" : "payments.refund.fee")
+      }}</label>
       <div v-if="fieldError('fee')" class="invalid-feedback">{{ fieldError("fee") }}</div>
       <div v-if="keeps" :id="ids.feeHelp" class="form-text mt-0">{{ keeps }}</div>
     </div>
@@ -247,7 +266,7 @@ function closed(): void {
       <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
     </div>
     <p class="small text-body-secondary mb-0">
-      {{ online ? t("payments.refund.toCard", { card: how }) : t("payments.refund.byHand") }}
+      {{ goesTo }}
       <template v-if="dueAgain">{{
         invoices > 1 && !invoice ? t("payments.refund.dueAgainMany") : t("payments.refund.dueAgain")
       }}</template>

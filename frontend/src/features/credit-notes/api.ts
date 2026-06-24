@@ -36,7 +36,8 @@ export interface Applied {
 
 // Paid is a payment a credit note's credit went back through, or would (paymentResponse): its number, how it came (its
 // method, with the card's brand or the bank's name and the last four digits of one paid online, or what staff wrote
-// with one recorded by hand), whether it was paid online, and the day it came in.
+// with one recorded by hand), whether it was paid online, the day it came in, and for one paid with PayPal the account
+// it came from, when PayPal said which, or "".
 export interface Paid {
   number: string;
   method: string;
@@ -46,6 +47,7 @@ export interface Paid {
   last4: string;
   online: boolean;
   received_on: string;
+  payer_email: string;
 }
 
 // Refunded is a share of a credit note's credit that went back to the customer (refundedResponse): how much, the day

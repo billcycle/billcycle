@@ -52,18 +52,57 @@ func (p *Provider) Attach(deliver func(ctx context.Context, header http.Header, 
 	p.deliver = deliver
 }
 
-// queueEvent makes the event typ of o's capture, in PayPal's shape, and
-// queues it for delivery. The caller holds the lock.
-func (p *Provider) queueEvent(ctx context.Context, typ string, o *order) {
-	now := p.now().UTC()
-	amount := map[string]string{"currency_code": o.currency, "value": paypal.Amount(o.amount, o.currency)}
-	body, _ := json.Marshal(map[string]any{
-		"id": newID("WH-DEV-"), "create_time": now.Format(time.RFC3339), "resource_type": "capture",
-		"event_type": typ, "summary": "A development PayPal capture",
-		"resource": map[string]any{
-			"id": o.captureID, "status": o.capture, "custom_id": o.reference, "amount": amount,
-			"supplementary_data": map[string]any{"related_ids": map[string]string{"order_id": o.id}},
+// apiURL is where PayPal's sandbox API is, which the links of the
+// stand-in's events lead to, as PayPal's do to its own.
+const apiURL = "https://api-m.sandbox.paypal.com"
+
+// money is amount of currency as PayPal writes it.
+func money(amount int64, currency string) map[string]string {
+	return map[string]string{"currency_code": currency, "value": paypal.Amount(amount, currency)}
+}
+
+// queueCapture makes the event typ of o's capture, and queues it for
+// delivery. The caller holds the lock.
+func (p *Provider) queueCapture(ctx context.Context, typ string, o *order) {
+	p.queueEvent(ctx, typ, "capture", "A development PayPal capture", map[string]any{
+		"id": o.captureID, "status": o.capture, "custom_id": o.reference, "amount": money(o.amount, o.currency),
+		"supplementary_data": map[string]any{"related_ids": map[string]string{"order_id": o.id}},
+	})
+}
+
+// queueRefund makes PayPal's event of refund g of o's capture, and queues it
+// for delivery: the refund, which names the capture by its "up" link alone,
+// as PayPal's does. The caller holds the lock.
+func (p *Provider) queueRefund(ctx context.Context, o *order, g given) {
+	p.queueEvent(ctx, paypal.EventCaptureRefunded, "refund", "A development PayPal refund", map[string]any{
+		"id": g.id, "status": "COMPLETED", "amount": money(g.amount, o.currency),
+		"create_time": g.at.Format(time.RFC3339), "update_time": g.at.Format(time.RFC3339),
+		"links": []map[string]string{
+			{"href": apiURL + "/v2/payments/refunds/" + g.id, "rel": "self", "method": "GET"},
+			{"href": apiURL + "/v2/payments/captures/" + o.captureID, "rel": "up", "method": "GET"},
 		},
+	})
+}
+
+// queueDispute makes PayPal's event of the payer disputing o's capture, of
+// what is left of it, and queues it for delivery: the dispute, which names
+// the capture as the seller's transaction, as PayPal's does. The caller
+// holds the lock.
+func (p *Provider) queueDispute(ctx context.Context, o *order) {
+	p.queueEvent(ctx, paypal.EventDisputeCreated, "dispute", "A development PayPal dispute", map[string]any{
+		"dispute_id": newID("PP-D-"), "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
+		"status": "WAITING_FOR_SELLER_RESPONSE", "dispute_amount": money(o.amount-o.refunded(), o.currency),
+		"disputed_transactions": []map[string]any{{"seller_transaction_id": o.captureID}},
+	})
+}
+
+// queueEvent makes the event typ of resource, a kind of object, in PayPal's
+// shape, and queues it for delivery. The caller holds the lock.
+func (p *Provider) queueEvent(ctx context.Context, typ, kind, summary string, resource map[string]any) {
+	now := p.now().UTC()
+	body, _ := json.Marshal(map[string]any{
+		"id": newID("WH-DEV-"), "create_time": now.Format(time.RFC3339), "resource_type": kind,
+		"event_type": typ, "summary": summary, "resource": resource,
 	})
 	p.made = append(p.made, made{at: now, typ: typ, body: body})
 	if p.deliver == nil {

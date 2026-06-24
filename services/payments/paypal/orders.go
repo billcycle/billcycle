@@ -77,8 +77,11 @@ type order struct {
 	PurchaseUnits []struct {
 		CustomID string `json:"custom_id"`
 		Amount   money  `json:"amount"`
+		// What the order took, and what of that was given back since,
+		// which PayPal lists on the order rather than on the capture.
 		Payments struct {
 			Captures []capture `json:"captures"`
+			Refunds  []refund  `json:"refunds"`
 		} `json:"payments"`
 	} `json:"purchase_units"`
 	Links []link `json:"links"`

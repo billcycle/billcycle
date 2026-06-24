@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -118,12 +119,20 @@ func TestDisputedLatelyWhenTheDatabaseFails(t *testing.T) {
 }
 
 // A payment taken online links to its own page at the provider, where staff
-// answer a dispute, while this server takes payments through that provider;
-// one recorded by hand links nowhere, and so does one another provider took.
+// answer a dispute, while this server takes payments through that provider:
+// its charge's, where the provider's pages go by that, as PayPal's go by the
+// capture, and otherwise its payment's. One recorded by hand links nowhere,
+// and so does one another provider took.
 func TestAPaymentsPageAtItsProvider(t *testing.T) {
 	w := newWorld(t)
 	prov := stand()
-	prov.dashboard = func(kind, id string) string { return "https://dashboard.example/" + kind + "/" + id }
+	byCharge := false
+	prov.dashboard = func(kind, id string) string {
+		if kind == provider.LinkCharge && !byCharge {
+			return ""
+		}
+		return "https://dashboard.example/" + kind + "/" + id
+	}
 	svc, harbor, _, online := paidOnline(t, w, prov)
 	var later models.Invoice
 	if err := w.db.Where("number = ?", "INV-2026-0435").Take(&later).Error; err != nil {
@@ -141,16 +150,31 @@ func TestAPaymentsPageAtItsProvider(t *testing.T) {
 		}
 		return got.DashboardURL
 	}
-	if got, want := page(online.Number), "https://dashboard.example/"+provider.LinkPayment+"/"+online.ProviderPayment; got != want {
-		t.Errorf("the payment taken online links to %q, want %q", got, want)
+	byPayment := "https://dashboard.example/" + provider.LinkPayment + "/" + online.ProviderPayment
+	if got := page(online.Number); got != byPayment {
+		t.Errorf("the payment taken online links to %q, want %q", got, byPayment)
+	}
+	byCharge = true
+	if got, want := page(online.Number), "https://dashboard.example/"+provider.LinkCharge+"/"+online.ProviderCharge; got != want {
+		t.Errorf("the payment taken online links to %q where pages go by the charge, want %q", got, want)
 	}
 	if got := page(byHand.Payment.Number); got != "" {
 		t.Errorf("the payment recorded by hand links to %q", got)
 	}
-	if err := w.db.Model(&models.Payment{}).Where("id = ?", online.ID).Update("provider", "stripe").Error; err != nil {
-		t.Fatal(err)
-	}
-	if got := page(online.Number); got != "" {
-		t.Errorf("the payment another provider took links to %q", got)
+	for _, tt := range []struct {
+		name    string
+		changes map[string]any
+		want    string
+	}{
+		{"another provider took", map[string]any{"provider": "stripe"}, ""},
+		{"of no charge", map[string]any{"provider": devpay.Name, "provider_charge": ""}, byPayment},
+		{"of neither", map[string]any{"provider_payment": ""}, ""},
+	} {
+		if err := w.db.Model(&models.Payment{}).Where("id = ?", online.ID).Updates(tt.changes).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := page(online.Number); got != tt.want {
+			t.Errorf("the payment %s links to %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

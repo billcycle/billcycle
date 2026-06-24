@@ -134,6 +134,7 @@ func TestRefundingAPaymentMadeOnline(t *testing.T) {
 			}
 			want := []provider.RefundRequest{{
 				Reference: "PAY-2026-0001:0", PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge, Amount: in.Amount,
+				Currency: p.Currency,
 			}}
 			if !reflect.DeepEqual(backs, want) {
 				t.Errorf("the provider was asked %+v, want %+v", backs, want)
@@ -287,6 +288,9 @@ func TestRefundingOnlineRefuses(t *testing.T) {
 		{name: "the provider out of reach", in: payments.RefundInput{Amount: 100},
 			refundErr: fmt.Errorf("refund: %w", provider.ErrUnavailable), code: apierr.CodeUnavailable,
 			says: "The payment provider can't be reached just now. Try again in a minute."},
+		{name: "the provider refusing for a reason of its own", in: payments.RefundInput{Amount: 100},
+			refundErr: &provider.RefusedError{Why: "It is too old to refund.", Err: errors.New("refused")},
+			code:      apierr.CodeConflict, says: "Stripe stand-in won't refund PAY-2026-0001. It is too old to refund."},
 		{name: "the provider failing", in: payments.RefundInput{Amount: 100},
 			refundErr: errors.New("the provider broke"), plain: true},
 		{name: "paid through another provider", in: payments.RefundInput{Amount: 100}, name2: "stripe",
@@ -390,17 +394,20 @@ func TestARefundAskedForAgain(t *testing.T) {
 }
 
 // The refund is what was asked for, as recorded; the provider giving back
-// another amount, or in another currency, is logged loudly.
+// another amount, or in another currency, is logged loudly. One the provider
+// has yet to finish is recorded as made, and the log says so.
 func TestTheProviderGivingBackOtherThanAsked(t *testing.T) {
 	tests := []struct {
-		name   string
-		answer provider.Refund
-		logged bool
+		name              string
+		answer            provider.Refund
+		logged, finishing bool
 	}{
-		{"as asked", provider.Refund{ID: "re_dev_as_asked", Amount: 50000, Currency: "usd"}, false},
-		{"as asked, its currency unsaid", provider.Refund{ID: "re_dev_unsaid", Amount: 50000}, false},
-		{"another amount", provider.Refund{ID: "re_dev_less", Amount: 49999, Currency: "usd"}, true},
-		{"another currency", provider.Refund{ID: "re_dev_euros", Amount: 50000, Currency: "eur"}, true},
+		{"as asked", provider.Refund{ID: "re_dev_as_asked", Amount: 50000, Currency: "usd"}, false, false},
+		{"as asked, its currency unsaid", provider.Refund{ID: "re_dev_unsaid", Amount: 50000}, false, false},
+		{"another amount", provider.Refund{ID: "re_dev_less", Amount: 49999, Currency: "usd"}, true, false},
+		{"another currency", provider.Refund{ID: "re_dev_euros", Amount: 50000, Currency: "eur"}, true, false},
+		{"to be finished", provider.Refund{ID: "re_dev_pending", Amount: 50000, Currency: "usd", Pending: true},
+			false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -424,6 +431,9 @@ func TestTheProviderGivingBackOtherThanAsked(t *testing.T) {
 			}
 			if got := strings.Contains(logs.String(), "payment provider gave back another amount"); got != tt.logged {
 				t.Errorf("logged %v, want %v:\n%s", got, tt.logged, logs.String())
+			}
+			if got := strings.Contains(logs.String(), "payment provider is finishing a refund"); got != tt.finishing {
+				t.Errorf("logged it as being finished %v, want %v:\n%s", got, tt.finishing, logs.String())
 			}
 		})
 	}

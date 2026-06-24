@@ -18,23 +18,28 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 )
 
-// postPaymentEvents does to payment :number at the stand-in what Stripe's
-// dashboard or the customer's bank would: refunds it, or disputes it, or,
-// for a bank payment still clearing, clears it or returns it, as its bank
-// would days later. The stand-in tells BillCycle as Stripe would, and the
-// events waiting are tried before the answer, as the worker would a moment
-// later, so that the payment's page shows what came of it; an event the
-// worker took first may still be mid-try.
+// postPaymentEvents does to payment :number at its stand-in what the
+// provider's own pages or the customer's bank would. Through Stripe's: it
+// refunds it, or disputes it, or, for a bank payment still clearing, clears
+// it or returns it, as its bank would days later. Through PayPal's: it
+// refunds it, as the business would in PayPal's pages, or disputes it, as the
+// payer would there; PayPal does nothing else to a payment it took. The
+// stand-in tells BillCycle as its provider would, and the events waiting are
+// tried before the answer, as the worker would a moment later, so that the
+// payment's page shows what came of it; an event the worker took first may
+// still be mid-try.
 //
-// The stand-in forgets its payments when the server stops, so it is told what
-// BillCycle knows of this one, should it have to record it again: what is
-// left of it, as what the payment was, for a dispute, and all of it for a
+// The stand-ins forget their payments when the server stops, so each is told
+// what BillCycle knows of this one, should it have to record it again: what
+// is left of it, as what the payment was, for a dispute, and all of it for a
 // bank payment, which nothing has been taken from yet. A refund of all of
-// such a payment needs an amount, as the stand-in cannot know what all of it
-// was.
+// such a payment through Stripe's needs an amount, as the stand-in cannot
+// know what all of it was; PayPal's is told what is left.
 func (h *Handler) postPaymentEvents(c *gin.Context) {
 	var req simulationRequest
 	if !response.Bind(c, &req) {
@@ -47,20 +52,23 @@ func (h *Handler) postPaymentEvents(c *gin.Context) {
 		return
 	}
 	p := found.Payment
-	if p.Provider != devpay.Name || p.ProviderPayment == "" {
-		response.Fail(c, apierr.Conflict("%s wasn't paid through the development provider.", p.Number))
-		return
+	switch {
+	case p.Provider == devpaypal.Name && p.ProviderCharge != "":
+		err = h.atPayPal(c, req, found)
+	case p.Provider == devpay.Name && p.ProviderPayment != "":
+		amount := req.Amount
+		switch req.Kind {
+		case devpay.SimulateDispute:
+			amount = p.Gross() - found.Refunded()
+		case devpay.SimulateClear, devpay.SimulateReturn:
+			amount = p.Gross()
+		}
+		err = h.bank.Simulate(ctx, devpay.Simulation{
+			Kind: req.Kind, PaymentID: p.ProviderPayment, Currency: p.Currency, Amount: amount,
+		})
+	default:
+		err = apierr.Conflict("%s wasn't paid through the development provider.", p.Number)
 	}
-	amount := req.Amount
-	switch req.Kind {
-	case devpay.SimulateDispute:
-		amount = p.Gross() - found.Refunded()
-	case devpay.SimulateClear, devpay.SimulateReturn:
-		amount = p.Gross()
-	}
-	err = h.bank.Simulate(ctx, devpay.Simulation{
-		Kind: req.Kind, PaymentID: p.ProviderPayment, Currency: p.Currency, Amount: amount,
-	})
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -70,4 +78,22 @@ func (h *Handler) postPaymentEvents(c *gin.Context) {
 		return
 	}
 	response.NoContent(c)
+}
+
+// atPayPal does to a payment PayPal's stand-in took what req asks, as in
+// PayPal's own pages: a refund of req's amount, or all that is left when it
+// is 0, or a dispute.
+func (h *Handler) atPayPal(c *gin.Context, req simulationRequest, found *payments.Found) error {
+	p := found.Payment
+	paid := devpaypal.Paid{
+		Order: p.ProviderPayment, Capture: p.ProviderCharge, Currency: p.Currency, Left: p.Gross() - found.Refunded(),
+	}
+	switch req.Kind {
+	case devpay.SimulateRefund:
+		return h.paypal.RefundAtPayPal(c.Request.Context(), paid, req.Amount)
+	case devpay.SimulateDispute:
+		return h.paypal.Dispute(c.Request.Context(), paid)
+	}
+	return apierr.Validation("kind must be %q or %q for a payment made with PayPal.", devpay.SimulateRefund,
+		devpay.SimulateDispute)
 }

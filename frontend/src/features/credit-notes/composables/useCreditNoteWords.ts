@@ -125,6 +125,7 @@ export function useCreditNoteWords() {
           last4: text("last4"),
           online: e.details.online === true,
           received_on: "",
+          payer_email: "",
         });
         const key = (all ? "refundedIt" : "refundedPart") + (way ? "To" : "ByHand");
         return { ...out, keypath: `creditNotes.view.${key}`, to: way };

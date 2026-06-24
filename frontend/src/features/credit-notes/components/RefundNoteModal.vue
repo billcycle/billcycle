@@ -12,8 +12,9 @@ import { calendarDay } from "@/utils/dates";
 
 // Refunding a credit note, in a window over its page: how much goes back, through which payment, paid when and how,
 // what of it the payment has no room for and so stays account credit, and how the money gets there, which is the way
-// it was paid, as a payment's refund says. Nothing is asked: what goes back is all that is left, as far as the payment
-// can take, so Refund only confirms it. Anything the server refuses is said in the window. Once refunded, the window
+// it was paid, as a payment's refund says: to the card, through PayPal to the account it came from, or outside
+// BillCycle for one recorded by hand. Nothing is asked: what goes back is all that is left, as far as the payment can
+// take, so Refund only confirms it. Anything the server refuses is said in the window. Once refunded, the window
 // closes, and only then says so (refunded), with the credit note as it now is.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; currency: string; unused: number; back: Back }>();
@@ -30,6 +31,19 @@ const amount = (minor: number): string => words.amount(minor, props.currency);
 // What goes back is what is left, as far as the payment has room (back.amount); the rest stays.
 const going = computed(() => Math.min(props.unused, props.back.amount));
 const rest = computed(() => props.unused - going.value);
+// Where the money goes, as a payment's refund window says it.
+const goesTo = computed(() => {
+  const p = props.back.payment;
+  if (!p.online) {
+    return t("payments.refund.byHand");
+  }
+  if (p.method === "paypal") {
+    return p.payer_email
+      ? t("payments.refund.throughPayPalTo", { email: p.payer_email })
+      : t("payments.refund.throughPayPal");
+  }
+  return t("payments.refund.toCard", { card: pay.how(p) });
+});
 
 // Each time it opens, the window starts afresh.
 watch(open, (now) => {
@@ -84,11 +98,7 @@ function closed(): void {
       </I18nT>
       <template v-if="rest > 0">{{ " " + t("creditNotes.refunding.rest", { amount: amount(rest) }) }}</template>
     </p>
-    <p class="small text-body-secondary mb-0">
-      {{
-        back.payment.online ? t("payments.refund.toCard", { card: pay.how(back.payment) }) : t("payments.refund.byHand")
-      }}
-    </p>
+    <p class="small text-body-secondary mb-0">{{ goesTo }}</p>
     <div v-if="refusal" class="alert alert-danger mt-3 mb-0" role="alert">{{ refusal }}</div>
     <template #footer>
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">

@@ -2589,7 +2589,8 @@ export const en = {
       // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
       // $950.00 by Ledyard Bank ••3307", and the provider's word that it cleared, or that the bank returned it; money
       // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
-      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
+      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of, or
+      // one paid with PayPal whose payer disputed it with PayPal, which PayPal told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
@@ -2601,6 +2602,7 @@ export const en = {
         returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
+        disputedPayPal: "{who} said the payer disputed payment {number}, {amount} by {how}",
         // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
         method_saved: "{who} saved {how} to pay with",
         method_removed: "{who} removed the saved {how}",
@@ -4788,6 +4790,14 @@ export const en = {
       // name. What the provider keeps of its own, by its name, ends it.
       nothingRefunded: "Nothing refunded. {refund}, the card fee too; {keeps}",
       nothingRefundedNoFee: "Nothing refunded. {refund}; {keeps}",
+      // One paid with PayPal, as the drawing has it: "Nothing refunded. A refund, all or part and the PayPal fee too,
+      // goes back through PayPal to stay@blueheroninn.example. PayPal keeps its own fee either way."; without a PayPal
+      // fee, none to name. Where it goes is by the account it came from, when PayPal said which.
+      nothingRefundedPayPal:
+        "Nothing refunded. A refund, all or part and the PayPal fee too, goes back {through}. {keeps}",
+      nothingRefundedPayPalNoFee: "Nothing refunded. A refund, all or part, goes back {through}. {keeps}",
+      throughPayPalTo: "through PayPal to {email}",
+      throughPayPal: "through PayPal",
       // A payment disputed, until any of it has gone back.
       nothingRefundedDisputed: "Nothing refunded, and nothing can be while the payment is disputed.",
       refundAllOrPart: "Refund all or part",
@@ -4798,18 +4808,25 @@ export const en = {
         dev_paypal: "the PayPal stand-in keeps no fee of its own.",
       },
       refund: "Refund",
+      // The head's Refund of one paid with PayPal, as the drawing has it.
+      refundThroughPayPal: "Refund through PayPal",
       // In the money: "Refunded, Jul 18".
       refunded: "Refunded, {day}",
       // Over the page, for the last refund: "$405.00 refunded on July 18, 2026: Booking widget dropped from the project.",
       // the first part in bold.
       refundedOn: "{refunded} on {date}: {why}.",
-      // The same, of a payment paid online whose card fee the refund kept.
+      // The same, of a payment paid online whose card fee the refund kept, or whose PayPal fee it kept.
       refundedOnFeeKept: "{refunded} on {date}: {why}. The card fee was kept.",
+      refundedOnPayPalFeeKept: "{refunded} on {date}: {why}. The PayPal fee was kept.",
       refundedAmount: "{amount} refunded",
       // Over the page of a payment the card holder's bank disputed, which the drawing never shows: "Disputed." in bold,
       // what it means, and where it is answered, by the provider that took it, with Open in Stripe where it has a page.
       disputed:
         "{disputed} The card holder's bank is asking for this payment back, and none of it can be refunded while the bank decides. {answer}",
+      // The same of one paid with PayPal, whose payer asks PayPal for it back: "… The dispute is answered in PayPal, by
+      // the date PayPal gives."
+      disputedPayPal:
+        "{disputed} The payer is asking PayPal for this payment back, and none of it can be refunded while PayPal decides. {answer}",
       disputedHead: "Disputed.",
       answered: {
         stripe: "The dispute is answered in Stripe, by the date Stripe gives.",
@@ -5028,15 +5045,17 @@ export const en = {
     refund: {
       title: "Refund a payment",
       // What it was: "$150.00, paid Dec 3 by Check 3134.", or with the card fee it carried on top: "$950.00 and a $28.50
-      // card fee, paid Dec 1 by Visa ••4242."
+      // card fee, paid Dec 1 by Visa ••4242.", or PayPal's: "$2,337.30 and a $81.81 PayPal fee, paid Dec 3 by PayPal."
       paid: "{amount}, paid {day} by {how}.",
       paidWithFee: "{amount} and a {fee} card fee, paid {day} by {how}.",
+      paidWithPayPalFee: "{amount} and a {fee} PayPal fee, paid {day} by {how}.",
       // Once some has gone back: "$1,541.70 of it can still go back."
       left: "{amount} of it can still go back.",
       all: "All of it, {amount}",
       part: "Part of it",
       amount: "Amount",
       fee: "Give back the card fee too",
+      payPalFee: "Give back the PayPal fee too",
       // What the payment provider keeps of its own on a refund, by its name.
       keeps: {
         stripe: "Stripe keeps its own fee on a refund either way.",
@@ -5056,8 +5075,12 @@ export const en = {
       optional: "(optional)",
       byHand:
         "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
-      // Where a payment made online goes back: "The money goes back to Visa ••4242 in 5 to 10 days."
+      // Where a payment made online goes back: "The money goes back to Visa ••4242 in 5 to 10 days."; one paid with
+      // PayPal, to the account it came from, when PayPal said which: "The money goes back to stay@blueheroninn.example
+      // through PayPal."
       toCard: "The money goes back to {card} in 5 to 10 days.",
+      throughPayPalTo: "The money goes back to {email} through PayPal.",
+      throughPayPal: "The money goes back through PayPal.",
       dueAgain: "The invoice becomes due again unless you also void it.",
       dueAgainMany: "It comes off the invoices it paid, the last first, which become due again for it.",
       cancel: "Cancel",
@@ -6617,6 +6640,8 @@ export const en = {
       // PayPal's, by its own names for them.
       PAYMENT_CAPTURE_COMPLETED: "A PayPal payment went through",
       PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
+      PAYMENT_CAPTURE_REFUNDED: "A PayPal refund went through",
+      CUSTOMER_DISPUTE_CREATED: "A customer disputed a PayPal payment",
     },
     // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
     // show side by side.

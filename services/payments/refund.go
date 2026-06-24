@@ -382,20 +382,29 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 	}
 	given, err := from.Refund(ctx, provider.RefundRequest{
 		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, ChargeID: p.ProviderCharge,
-		Amount: amount,
+		Amount: amount, Currency: p.Currency,
 	})
+	var refused *provider.RefusedError
 	switch {
 	case errors.Is(err, errors.ErrUnsupported):
 		// A provider that gives nothing back through BillCycle: its own
 		// dashboard does.
 		return given, apierr.Conflict("%s can't be refunded from here: refund it in %s.", p.Number,
 			providerName(p.Provider)).Wrap(err)
+	case errors.Is(err, provider.ErrNothingToRefund) && p.Method == models.MethodPayPal:
+		return given, apierr.Conflict(
+			"PayPal has less of %s left to give back than that: some of it may have been refunded in PayPal, "+
+				"or held for a dispute.", p.Number).Wrap(err)
 	case errors.Is(err, provider.ErrNothingToRefund):
 		return given, apierr.Conflict(
 			"The payment provider has less of %s left to give back than that: some of it may have been refunded "+
 				"there, or taken back by the card's bank.", p.Number).Wrap(err)
 	case errors.Is(err, provider.ErrUnavailable):
 		return given, apierr.Unavailable("The payment provider can't be reached just now. Try again in a minute.").
+			Wrap(err)
+	case errors.As(err, &refused):
+		// A refusal the business can act on, in the provider's words.
+		return given, apierr.Conflict("%s won't refund %s. %s", providerName(p.Provider), p.Number, refused.Why).
 			Wrap(err)
 	case err != nil:
 		return given, fmt.Errorf("give back %s through the payment provider: %w", p.Number, err)
@@ -404,6 +413,15 @@ func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back i
 		s.log.Error("payment provider gave back another amount than was asked", "payment", p.Number,
 			"asked", amount, "currency", p.Currency, "gave", given.Amount, "gave_currency", given.Currency,
 			"refund", given.ID)
+	}
+	if given.Pending {
+		// The provider took the refund and finishes it on its own, as PayPal
+		// does while the payment it gives back has yet to clear the payer's
+		// bank. It is recorded as made, as it was asked for and cannot be
+		// taken back; the log says it was still to be finished, should the
+		// provider's own record ever say otherwise.
+		s.log.Info("payment provider is finishing a refund", "payment", p.Number, "amount", amount,
+			"currency", p.Currency, "refund", given.ID)
 	}
 	return given, nil
 }
@@ -434,7 +452,8 @@ func (s *Service) refund(in RefundInput) (models.Refund, error) {
 // canGoBack refuses a payment none of whose money can go back: one still
 // clearing, one that failed, one all of which went back already, and one the
 // card holder's bank has disputed, which the payment provider refuses to give
-// back while the bank decides: the dispute is answered there.
+// back while the bank decides: the dispute is answered there. PayPal holds a
+// payment its payer disputed with it the same way, while it decides.
 func canGoBack(p models.Payment) error {
 	switch p.Status {
 	case models.PaymentPending:
@@ -444,6 +463,10 @@ func canGoBack(p models.Payment) error {
 	case models.PaymentRefunded:
 		return apierr.Conflict("%s has been refunded in full already.", p.Number)
 	case models.PaymentDisputed:
+		if p.Method == models.MethodPayPal {
+			return apierr.Conflict("%s is disputed: answer the dispute in PayPal, which holds the money until it "+
+				"decides.", p.Number)
+		}
 		return apierr.Conflict("%s is disputed: answer the dispute at the payment provider, which holds the money "+
 			"until the card's bank decides.", p.Number)
 	}

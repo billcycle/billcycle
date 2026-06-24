@@ -964,6 +964,40 @@ describe("what happened with a customer", () => {
     expect(li.classes()).toEqual(["warn"]);
   });
 
+  it("says a payment disputed by the card holder's bank, or with PayPal by its payer, as the provider told of it", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.disputed", {
+            actor_kind: "system",
+            actor_name: "PayPal",
+            details: { number: "PAY-2026-0418", amount: 31_085, currency: "USD", method: "paypal" },
+          }),
+          entry(1, "payments.disputed", {
+            actor_kind: "system",
+            actor_name: "Stripe",
+            details: {
+              number: "PAY-2026-0397",
+              amount: 22_000,
+              currency: "USD",
+              method: "card",
+              card: "mastercard",
+              last4: "5100",
+            },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "PayPal said the payer disputed payment PAY-2026-0418, $310.85 by PayPal",
+      "Stripe said the card holder's bank disputed payment PAY-2026-0397, $220.00 by Mastercard ••5100",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "danger"]);
+  });
+
   it("says account credit applied to an invoice by how much and the invoice's number, in green, by whoever applied it", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

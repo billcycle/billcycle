@@ -97,7 +97,9 @@ func (p *Provider) ParseEvent(body []byte) (provider.Event, error) { return Read
 // ReadEvent reads an event in PayPal's shape, as PayPal sends it and the
 // development stand-in does. A capture completed or denied is a payment that
 // changed, which names the order it took the money of, as BillCycle asked
-// for the payment by it, and the capture; anything else is stored and
+// for the payment by it, and the capture. A refund names the capture it gave
+// back from, by its "up" link, and a dispute the capture it disputes, which
+// BillCycle reads back with its order (Charge). Anything else is stored and
 // ignored.
 func ReadEvent(body []byte) (provider.Event, error) {
 	var ev struct {
@@ -107,12 +109,20 @@ func ReadEvent(body []byte) (provider.Event, error) {
 		Resource   struct {
 			ID string `json:"id"`
 			// Verify: a capture's order, in
-			// supplementary_data.related_ids.order_id.
+			// supplementary_data.related_ids.order_id, and a refund's too,
+			// where PayPal gives it.
 			SupplementaryData struct {
 				RelatedIDs struct {
 					OrderID string `json:"order_id"`
 				} `json:"related_ids"`
 			} `json:"supplementary_data"`
+			// A refund's links, whose "up" leads to its capture.
+			Links []link `json:"links"`
+			// A dispute's transactions, each by the capture that took the
+			// money. Verify: disputed_transactions[].seller_transaction_id.
+			DisputedTransactions []struct {
+				SellerTransactionID string `json:"seller_transaction_id"`
+			} `json:"disputed_transactions"`
 		} `json:"resource"`
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
@@ -126,6 +136,21 @@ func ReadEvent(body []byte) (provider.Event, error) {
 	case EventCaptureCompleted, EventCaptureDenied:
 		if order := ev.Resource.SupplementaryData.RelatedIDs.OrderID; order != "" {
 			out.Kind, out.PaymentID, out.ChargeID = provider.EventPayment, order, ev.Resource.ID
+		}
+	case EventCaptureRefunded:
+		if capture := upID(ev.Resource.Links, capturesPath); capture != "" {
+			out.Kind, out.ChargeID = provider.EventRefunded, capture
+			out.PaymentID = ev.Resource.SupplementaryData.RelatedIDs.OrderID
+		}
+	case EventDisputeCreated:
+		// The first transaction that names a capture PayPal could be asked
+		// for: a dispute BillCycle could not read back is stored and
+		// ignored, rather than tried in vain.
+		for _, tx := range ev.Resource.DisputedTransactions {
+			if objectID.MatchString(tx.SellerTransactionID) {
+				out.Kind, out.ChargeID = provider.EventDisputed, tx.SellerTransactionID
+				break
+			}
 		}
 	}
 	return out, nil

@@ -242,9 +242,10 @@ type notSentResponse struct {
 	FailedAt  time.Time        `json:"failed_at"`
 }
 
-// disputedResponse is a payment the card holder's bank disputed: its number,
-// whose it is, what was charged, the card fee with it, the provider it came
-// through, and when the provider told of the dispute.
+// disputedResponse is a payment the card holder's bank, or its PayPal payer,
+// disputed: its number, whose it is, what was charged, the card or PayPal
+// fee with it, the provider it came through, and when the provider told of
+// the dispute.
 type disputedResponse struct {
 	Number     string           `json:"number"`
 	Customer   customerResponse `json:"customer"`

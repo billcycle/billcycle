@@ -384,6 +384,7 @@ export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
     applied_on: "",
     applied_by: "",
     autopay: false,
+    payer_email: "",
     ...more,
   };
 }

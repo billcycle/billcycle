@@ -429,6 +429,7 @@ export interface Sent {
 // payment left paid the invoice later, on the day applied_on, as applied_by, by name, applied it; such a share carries
 // no fee. autopay marks one autopay charged, on its own, which nobody recorded. credit_note marks a credit note's
 // credit, applied as from_credit says, whose number is number; it came in as no payment did, so the rest is empty.
+// payer_email is the PayPal account one paid with PayPal came from, which a refund of it goes back to.
 export interface PaidBy {
   number: string;
   credit_note: boolean;
@@ -446,6 +447,7 @@ export interface PaidBy {
   applied_on: string;
   applied_by: string;
   autopay: boolean;
+  payer_email: string;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.
