@@ -1600,6 +1600,13 @@ describe("charging a saved card or bank account for an invoice", () => {
     ["the payment provider takes no payments", kept({ ready: false })],
     ["the card has expired", kept({ saved: [{ ...visaKept, exp_month: 11, exp_year: 2026 }] })],
     ["Settings › Payments no longer offers bank accounts", kept({ saved: [bankKept], methods: ["card"] })],
+    [
+      "only a PayPal account is saved, which only its customer pays with",
+      kept({
+        saved: [{ ...visaKept, method: "paypal", brand: "", last4: "", email: "office@harborpine.example" }],
+        paypal: true,
+      }),
+    ],
     ["the saved cards could not be read", () => json({ error: "Something went wrong.", code: "internal" }, 500)],
   ])("offers nothing to charge when %s", async (_, answered) => {
     await open("/invoices/INV-2026-0004", { [KEPT]: answered }, charger);

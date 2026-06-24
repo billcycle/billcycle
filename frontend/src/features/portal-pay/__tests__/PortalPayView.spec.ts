@@ -672,6 +672,7 @@ const visa: SavedMethod = {
   last4: "4242",
   exp_month: 4,
   exp_year: 2028,
+  email: "",
   saved_at: "2026-12-03T15:04:00Z",
 };
 const ledyard: SavedMethod = {
@@ -682,6 +683,7 @@ const ledyard: SavedMethod = {
   last4: "3307",
   exp_month: 0,
   exp_year: 0,
+  email: "",
   saved_at: "2026-11-20T15:04:00Z",
 };
 const amex: SavedMethod = { ...visa, id: 4, brand: "amex", last4: "0005", exp_month: 10, exp_year: 2026 };
@@ -960,5 +962,109 @@ describe("paying with PayPal", () => {
     await palButton(w).trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
+  });
+});
+
+// Blue Heron Inn's PayPal account, saved Dec 3, which pays without PayPal's page.
+const stay: SavedMethod = {
+  id: 12,
+  method: "paypal",
+  brand: "",
+  bank: "",
+  last4: "",
+  exp_month: 0,
+  exp_year: 0,
+  email: "stay@blueheroninn.example",
+  saved_at: "2026-12-03T15:21:00Z",
+};
+
+describe("paying with a PayPal account saved", () => {
+  it("offers it among those saved, by its address and with PayPal's fee, and PayPal's own row as another", async () => {
+    const w = await open({ ...withPayPal, saved: [stay, visa] });
+    expect(ways(w)).toEqual([
+      "PayPal stay@blueheroninn.example · saved +3.5% fee",
+      "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
+      "Another PayPal account Pay from it on PayPal's own page +3.5% fee",
+      "Another card or bank account A card adds the 3% fee; a bank account has none",
+    ]);
+    expect(way(w, "PayPal stay").find(".bi-paypal").exists()).toBe(true);
+    expect(way(w, "PayPal stay").get("input").attributes("aria-label")).toBe("PayPal");
+    expect(way(w, "Another PayPal").get("input").attributes("aria-label")).toBe("Another PayPal account");
+    // The newest saved is chosen, and Pay charges it at once, with PayPal's fee and no PayPal button.
+    expect(way(w, "PayPal stay").classes()).toContain("on");
+    expect(summary(w)).toContain("PayPal processing fee, 3.5% $150.32");
+    expect(w.find(".bc-portal-paypal").exists()).toBe(false);
+    expect(payButton(w).text()).toBe("Pay $4,445.12");
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "Charged to your PayPal account now. A bank account has no fee: it would save you $150.32 here.",
+    );
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe(
+      "Paid through PayPal. Fjord Works never sees your PayPal password.",
+    );
+    expect(w.find(".col-lg-7 p.small .bi-box-arrow-up-right").exists()).toBe(false);
+
+    await way(w, "Another PayPal").get("input").setValue();
+    expect(palButton(w).attributes("aria-label")).toBe("Pay with PayPal");
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "PayPal charges $4,445.12. A bank account has no fee: it would save you $150.32 here.",
+    );
+  });
+
+  it("pays with it at once, by its ID and no token, and opens the page after paying", async () => {
+    const w = await open({ ...withPayPal, saved: [stay] }, { [PAY]: paid });
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "paypal",
+      token: "",
+      saved: 12,
+    });
+    expect(leaveFor).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("leaves for PayPal's page when PayPal wants the payment approved again", async () => {
+    const w = await open({ ...withPayPal, saved: [stay] }, { [PAY]: opensPayPal });
+    await payNow(w);
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+  });
+
+  it("says PayPal declined a payment from it, leaving the field unmarked", async () => {
+    const w = await open(
+      { ...withPayPal, saved: [stay] },
+      {
+        [PAY]: refusal(402, "payment_failed", "PayPal declined the payment. Nothing was charged.", {
+          code: "instrument_declined",
+          reference: "ref-harbor-0415",
+        }),
+      },
+    );
+    await payNow(w);
+    expect(declinedAlert(w)).toBe(
+      "PayPal declined the payment. Nothing was charged. Pay with PayPal again to choose another way to pay in PayPal, or pay by card or bank account.",
+    );
+    expect(w.find(".is-invalid").exists()).toBe(false);
+  });
+
+  it("offers it while PayPal takes payments, whatever the card provider does, and leaves it out otherwise", async () => {
+    let w = await open({
+      ...withPayPal,
+      ready: false,
+      saved: [stay, visa],
+      paypal_fee: { percent: 0, fixed: 0, wording: "" },
+    });
+    expect(ways(w)).toEqual([
+      "PayPal stay@blueheroninn.example · saved",
+      "Another PayPal account Pay from it on PayPal's own page",
+    ]);
+    expect(way(w, "PayPal stay").classes()).toContain("on");
+    w.unmount();
+
+    w = await open({ ...byBankToo, saved: [stay, visa] });
+    expect(ways(w)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
+      "Another card or bank account A card adds the 3% fee; a bank account has none",
+    ]);
   });
 });

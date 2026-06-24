@@ -17,10 +17,12 @@ import { getMethods, removeMethod } from "@/features/portal-methods/api";
 import MethodNotes from "@/features/portal-methods/components/MethodNotes.vue";
 import SavedMethodRow from "@/features/portal-methods/components/SavedMethodRow.vue";
 import { useSaveMethod } from "@/features/portal-methods/composables/useSaveMethod";
-import { notSaved } from "@/features/portal-methods/declined";
-import type { PayMethod, SavedMethod } from "@/features/portal-pay/api";
+import { useSavePayPal } from "@/features/portal-methods/composables/useSavePayPal";
+import { notSaved, payPalNotSaved } from "@/features/portal-methods/declined";
+import type { PayMethod, PayWay, SavedMethod } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
+import PayPalButton from "@/features/portal-pay/components/PayPalButton.vue";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import { lastDay, wayOf } from "@/features/portal-pay/saved";
 import { getSubscriptions } from "@/features/portal-subscriptions/api";
@@ -32,12 +34,14 @@ import { longDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
-// The cards and bank accounts the customer saved, as the drawing's portal-methods has them: the Saved card, each one
-// with Replace and Remove, the one autopay charges chipped Autopay, saying which subscriptions it pays, and kept from
-// removal until autopay moves; the buttons that add a card or a bank account, as Settings › Payments offers them; the
-// nudge to a bank account, while one can be saved, none is, and card fees were paid this year; and Good to know.
-// PayPal is not built yet, and with it wait PayPal's button and its states. Over the list, the card autopay charges that
-// runs out before autopay next charges it is said in amber, with the day, the amount and what for, and Replace card.
+// The cards, bank accounts and PayPal account the customer saved, as the drawing's portal-methods has them: the Saved
+// card, each card and bank account with Replace and Remove and a PayPal account with Remove alone, the one autopay
+// charges chipped Autopay, saying which subscriptions it pays, and kept from removal until autopay moves; the buttons
+// that add a card, a bank account or a PayPal account, as Settings › Payments offers them, the last left out once one
+// is saved, as one is saved at most; the nudge to a bank account, while one can be saved, none is, and card fees or
+// PayPal's were paid this year, for whichever came to more; and Good to know. PayPal is spoken of, from the page's lead
+// on, while a PayPal account can be saved or one is. Over the list, the card autopay charges that runs out before
+// autopay next charges it is said in amber, with the day, the amount and what for, and Replace card.
 //
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
 // them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
@@ -50,6 +54,13 @@ import { money } from "@/utils/money";
 // the page's own put away while it is open, as Bootstrap's hold on the keyboard would keep the customer from answering
 // their bank; a bank whose approval is a page of its own sends the customer back here with Stripe's setup_intent, which
 // is asked after as the page opens. One not saved is said in the window, which comes back to say it.
+//
+// Add a PayPal account opens a window of its own, as the drawing's, which says what PayPal's page asks, with PayPal's
+// button, which goes there (useSavePayPal), the window's words saying "opens" where the drawing says "opens in a
+// window", as PayPal's page takes the tab's place. PayPal sends the customer back here with the saving's reference
+// (?saving=), which the page asks after once it has read what is saved, and says the account saved; or, given up on
+// PayPal's page (cancelled=1), or not saved, opens the window again saying so. Autopay charges no PayPal account yet,
+// so the window has no switch for it.
 //
 // Remove removes at once, and says so, as only the customer saves one again. Staff viewing the portal as the
 // customer's contact sees it see the page as the customer would, with every button off, as the strip over the page
@@ -125,28 +136,67 @@ const atStake = computed(() => {
 const charges = (m: SavedMethod) => auto.value?.status === "on" && auto.value.method?.id === m.id;
 const bizName = computed(() => business.facts?.name ?? "");
 const name = (m: SavedMethod) => words.how(wayOf(m));
+// A saved one as a toast names it: "Visa ••4242", or "Your PayPal account".
+const toastName = (m: SavedMethod) => (m.method === "paypal" ? t("portalMethods.yourPayPal") : name(m));
 
-// The ways one can be saved now: those Settings › Payments offers, while the payment provider takes them.
-const offered = computed<PayMethod[]>(() => (data.value?.ready ? data.value.methods : []));
+// The ways one can be saved now: those Settings › Payments offers, a card and a bank account while the payment
+// provider takes them, and PayPal, which the server offers only while a PayPal account can be saved; and those the
+// window's field saves, all but PayPal.
+const offered = computed<PayWay[]>(() => {
+  const d = data.value;
+  return d ? d.methods.filter((m) => m === "paypal" || d.ready) : [];
+});
+const fieldOffered = computed(() => offered.value.filter((m): m is PayMethod => m !== "paypal"));
+// The PayPal account saved, null for none; another is added only while none is.
+const payPalSaved = computed(() => data.value?.saved.find((m) => m.method === "paypal") ?? null);
+const addPayPal = computed(() => offered.value.includes("paypal") && !payPalSaved.value);
+// Whether the page speaks of PayPal accounts: while one can be saved, or one is.
+const withPayPal = computed(() => offered.value.includes("paypal") || payPalSaved.value !== null);
 const feeOn = computed(() => {
   const f = data.value?.card_fee;
   return !!f && (f.percent > 0 || f.fixed > 0);
 });
-// The card fee as the tabs and the nudge say it: "3%", "2.9% + $0.30".
+// The card fee as the tabs and the nudge say it: "3%", "2.9% + $0.30"; and PayPal's, while it has one.
 const feeSaid = computed(() => {
   const d = data.value!;
   return feeTerms(d.card_fee.percent, d.card_fee.fixed, d.currency, locale.value);
 });
+const palFeeSaid = computed(() => {
+  const f = data.value?.paypal_fee;
+  return f && (f.percent > 0 || f.fixed > 0) ? feeTerms(f.percent, f.fixed, data.value!.currency, locale.value) : "";
+});
+// The nudge to a bank account, while one can be saved and none is: for the card fees paid this year, or PayPal's,
+// whichever came to more, while that fee is still taken; null for none.
 const nudge = computed(() => {
   const d = data.value;
-  return (
-    !!d &&
-    feeOn.value &&
-    d.card_fees > 0 &&
-    offered.value.includes("bank_account") &&
-    !d.saved.some((m) => m.method === "bank_account")
-  );
+  if (!d || !offered.value.includes("bank_account") || d.saved.some((m) => m.method === "bank_account")) {
+    return null;
+  }
+  const card = feeOn.value ? d.card_fees : 0;
+  const pal = palFeeSaid.value ? d.paypal_fees : 0;
+  if (card <= 0 && pal <= 0) {
+    return null;
+  }
+  return pal > card
+    ? {
+        title: t("portalMethods.skipPayPalFee"),
+        says: t("portalMethods.skipPayPalFeeSays", {
+          fees: money(pal, d.currency, locale.value),
+          fee: palFeeSaid.value,
+        }),
+      }
+    : {
+        title: t("portalMethods.skipFee"),
+        says: t("portalMethods.skipFeeSays", { fees: money(card, d.currency, locale.value), fee: feeSaid.value }),
+      };
 });
+// The page's lead and the Saved card's line, PayPal accounts among what is kept while the page speaks of them.
+const lead = computed(() => (withPayPal.value ? t("portalMethods.leadPayPal") : t("portalMethods.lead")));
+const savedSub = computed(() => {
+  const key = withPayPal.value ? "savedSubPayPal" : "savedSub";
+  return bizName.value ? t(`portalMethods.${key}`, { business: bizName.value }) : t(`portalMethods.${key}NoName`);
+});
+const addable = computed(() => fieldOffered.value.length > 0 || addPayPal.value);
 
 // ---- the window one is saved in
 // adding is what the window is open for: the saved method the one saved takes the place of, 0 for none; null while it
@@ -202,7 +252,7 @@ const saving = useSaveMethod(
       }
       const said = old
         ? t("portalMethods.replacedToast", { method: name(m), old: name(old) })
-        : t("portalMethods.savedToast", { method: name(m) });
+        : t("portalMethods.savedToast", { method: toastName(m) });
       // The one autopay charged, replaced by one not agreed to, leaves autopay waiting for another.
       const then = agreed
         ? t("portalMethods.autopayToast")
@@ -247,13 +297,21 @@ function add(way: PayMethod, replaces = 0): void {
     return;
   }
   saving.forget();
-  tab.value = offered.value.includes(way) ? way : (offered.value[0] ?? "card");
+  tab.value = fieldOffered.value.includes(way) ? way : (fieldOffered.value[0] ?? "card");
   adding.value = { replaces };
   const a = auto.value;
   forAutopay.value = !replaces || (a?.status === "on" && a.method?.id === replaces);
   day.value = a?.charge_on ?? "issued";
   shown.value = "";
   dialog.value = true;
+}
+
+// replace opens the window to save another card or bank account in the place of m. A PayPal account is never replaced,
+// as one is saved at most: it is removed, and another added.
+function replace(m: SavedMethod): void {
+  if (m.method !== "paypal") {
+    add(m.method, m.id);
+  }
 }
 
 // A window closed by the customer forgets what it was open for; one put away for the bank's keeps it.
@@ -288,6 +346,27 @@ const title = computed(() => {
 // The declined alert in the window, its first sentence in bold.
 const notSavedSaid = computed(() => notSaved(saving.declined.value, saving.method.value));
 
+// ---- the window a PayPal account is saved from
+const payPalOpen = ref(false);
+const savingPal = useSavePayPal({
+  saved: async (m) => {
+    payPalOpen.value = false;
+    toasts.success(t("portalMethods.savedToast", { method: toastName(m) }));
+    await load.load();
+  },
+  changed: () => load.load(),
+  back: () => (payPalOpen.value = true),
+});
+const palNotSavedSaid = computed(() => payPalNotSaved(savingPal.declined.value, fieldOffered.value));
+// addPayPalAccount opens the window, as it was first opened: what came of the last try is forgotten.
+function addPayPalAccount(): void {
+  if (viewing.value) {
+    return;
+  }
+  savingPal.forget();
+  payPalOpen.value = true;
+}
+
 // ---- removing
 // removing is the ID of the saved method being removed, 0 for none.
 const removing = ref(0);
@@ -298,7 +377,7 @@ async function remove(m: SavedMethod): Promise<void> {
   removing.value = m.id;
   try {
     await removeMethod(m.id);
-    toasts.success(t("portalMethods.removedToast", { method: name(m) }));
+    toasts.success(t("portalMethods.removedToast", { method: toastName(m) }));
   } catch (e) {
     // One removed already, from another tab say, is gone all the same, and the list read again shows it.
     if (!isRefusal(e, "not_found")) {
@@ -310,23 +389,32 @@ async function remove(m: SavedMethod): Promise<void> {
 }
 
 // A card approved on the bank's own page comes back with Stripe's setup_intent, and the saved method it replaces, if
-// it does (replacing), which the page asks after once it has read what is saved.
+// it does (replacing), and a PayPal account with the saving's reference (saving), with cancelled=1 when it was given up
+// on PayPal's page; the page asks after either once it has read what is saved.
 onMounted(async () => {
   const setup = route.query.setup_intent;
   const replaces = Number(route.query.replacing) || 0;
-  if (typeof setup === "string" && setup) {
+  const pal = route.query.saving;
+  const left = route.query.cancelled === "1";
+  const card = typeof setup === "string" && setup !== "";
+  const back = typeof pal === "string" && pal !== "";
+  if (card || back) {
     await router.replace({ query: {} });
   }
   await load.load();
-  if (typeof setup === "string" && setup) {
+  if (card) {
     adding.value = { replaces };
     void saving.returned(setup, replaces);
+  } else if (back && left) {
+    savingPal.cancelled();
+  } else if (back) {
+    void savingPal.returned(pal);
   }
 });
 </script>
 
 <template>
-  <PageHead :title="t('portalMethods.title')" :sub="t('portalMethods.lead')" />
+  <PageHead :title="t('portalMethods.title')" :sub="lead" />
   <div v-if="load.error.value && !data" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
     <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
     <div class="flex-grow-1 min-w-0">{{ load.error.value }}</div>
@@ -345,12 +433,7 @@ onMounted(async () => {
       <b>{{ atStake.title }}</b> {{ atStake.more }}
     </div>
     <div v-if="offered.length > 0" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
-      <button
-        type="button"
-        class="btn btn-sm btn-primary"
-        :disabled="viewing"
-        @click="add(atStake.method.method, atStake.method.id)"
-      >
+      <button type="button" class="btn btn-sm btn-primary" :disabled="viewing" @click="add('card', atStake.method.id)">
         {{ t("portalMethods.replaceCard") }}
       </button>
     </div>
@@ -360,9 +443,7 @@ onMounted(async () => {
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("portalMethods.saved") }}</h2>
-          <p class="bc-sub">
-            {{ bizName ? t("portalMethods.savedSub", { business: bizName }) : t("portalMethods.savedSubNoName") }}
-          </p>
+          <p class="bc-sub">{{ savedSub }}</p>
         </div>
       </div>
       <div class="card-body">
@@ -371,21 +452,21 @@ onMounted(async () => {
             v-for="m in data.saved"
             :key="m.id"
             :method="m"
-            :replaceable="offered.length > 0"
+            :replaceable="fieldOffered.length > 0"
             :off="viewing || removing !== 0"
             :removing="removing === m.id"
             :autopay="charges(m)"
             :pays="pays"
-            @replace="add(m.method, m.id)"
+            @replace="replace(m)"
             @remove="remove(m)"
           />
         </div>
         <EmptyState v-else :title="t('portalMethods.nothing')" :level="3">{{
-          t("portalMethods.nothingSub")
+          withPayPal ? t("portalMethods.nothingSubPayPal") : t("portalMethods.nothingSub")
         }}</EmptyState>
-        <div v-if="offered.length > 0" class="d-flex flex-wrap gap-2 mt-3">
+        <div v-if="addable" class="d-flex flex-wrap gap-2 mt-3">
           <button
-            v-if="offered.includes('card')"
+            v-if="fieldOffered.includes('card')"
             type="button"
             class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
             :disabled="viewing"
@@ -394,7 +475,7 @@ onMounted(async () => {
             <i class="bi bi-credit-card" aria-hidden="true"></i>{{ t("portalMethods.addCard") }}
           </button>
           <button
-            v-if="offered.includes('bank_account')"
+            v-if="fieldOffered.includes('bank_account')"
             type="button"
             class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
             :disabled="viewing"
@@ -402,8 +483,17 @@ onMounted(async () => {
           >
             <i class="bi bi-bank" aria-hidden="true"></i>{{ t("portalMethods.addBank") }}
           </button>
+          <button
+            v-if="addPayPal"
+            type="button"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            :disabled="viewing"
+            @click="addPayPalAccount"
+          >
+            <i class="bi bi-paypal" aria-hidden="true"></i>{{ t("portalMethods.addPayPal") }}
+          </button>
         </div>
-        <p v-else class="small text-body-secondary mt-3 mb-0">
+        <p v-else-if="offered.length === 0" class="small text-body-secondary mt-3 mb-0">
           {{ bizName ? t("portalMethods.notOnline", { business: bizName }) : t("portalMethods.notOnlineNoName") }}
         </p>
       </div>
@@ -412,9 +502,9 @@ onMounted(async () => {
       <div class="card-body d-flex align-items-start gap-3">
         <span class="bc-org"><i class="bi bi-bank" aria-hidden="true"></i></span>
         <div class="flex-grow-1 min-w-0">
-          <div class="fw-semibold">{{ t("portalMethods.skipFee") }}</div>
+          <div class="fw-semibold">{{ nudge.title }}</div>
           <p class="small text-body-secondary mb-0">
-            {{ t("portalMethods.skipFeeSays", { fees: money(data.card_fees, data.currency, locale), fee: feeSaid }) }}
+            {{ nudge.says }}
             <button
               type="button"
               class="btn btn-link btn-sm p-0 align-baseline"
@@ -427,7 +517,12 @@ onMounted(async () => {
         </div>
       </div>
     </div>
-    <MethodNotes :business="bizName" :bank="offered.includes('bank_account')" />
+    <MethodNotes
+      :business="bizName"
+      :bank="offered.includes('bank_account')"
+      :paypal="withPayPal"
+      :paypal-fee="palFeeSaid"
+    />
   </div>
   <BaseModal v-model:open="dialog" :title="title" @submit="saveNow" @closed="closed">
     <template v-if="adding && data">
@@ -444,7 +539,7 @@ onMounted(async () => {
       <PayElement
         ref="element"
         v-model:method="tab"
-        :methods="offered"
+        :methods="fieldOffered"
         :fee="feeOn ? feeSaid : ''"
         :provider="data.provider"
         :publishable-key="data.publishable_key"
@@ -534,4 +629,42 @@ onMounted(async () => {
     :business="bizName"
     @answer="saving.answer"
   />
+  <BaseModal v-if="data" v-model:open="payPalOpen" :title="t('portalMethods.addPayPal')">
+    <div v-if="savingPal.left.value" class="alert alert-info d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ t("portalMethods.leftPayPal") }}</div>
+    </div>
+    <div v-if="palNotSavedSaid" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ palNotSavedSaid.title }}</b> {{ palNotSavedSaid.rest }}
+      </div>
+    </div>
+    <div v-if="savingPal.problem.value" class="alert alert-danger small d-flex gap-2 align-items-start" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ savingPal.problem.value }}</div>
+    </div>
+    <p>
+      {{ bizName ? t("portalMethods.payPalOpens", { business: bizName }) : t("portalMethods.payPalOpensNoName") }}
+    </p>
+    <div class="d-grid mt-3">
+      <PayPalButton
+        :label="t('portalMethods.saveWithPayPal')"
+        :disabled="viewing"
+        :busy="savingPal.busy.value"
+        @pay="savingPal.start"
+      />
+    </div>
+    <p class="small text-body-secondary d-flex gap-2 mt-2 mb-0">
+      <i class="bi bi-box-arrow-up-right flex-none mt-1" aria-hidden="true"></i>
+      <span>{{
+        bizName ? t("portalMethods.payPalBack", { business: bizName }) : t("portalMethods.payPalBackNoName")
+      }}</span>
+    </p>
+    <template #footer>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+        {{ t("portalMethods.cancel") }}
+      </button>
+    </template>
+  </BaseModal>
 </template>

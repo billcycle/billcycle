@@ -464,6 +464,28 @@ describe("Payment events", () => {
       "An event failed to process. payment_intent.succeeded from Stripe. 2 more wait on Failed.",
     );
 
+    // A saved method removed at its provider waits to be taken off the list.
+    wrapper!.unmount();
+    serve(page([succeeded], { counts: { all: 6, failed: 1, ignored: 0 } }), records, {
+      count: 1,
+      latest: event("WH-9", {
+        provider: "paypal",
+        type: "VAULT.PAYMENT-TOKEN.DELETED",
+        kind: "method_removed",
+        status: "failed",
+        payment: null,
+        amount: 0,
+        card_brand: "",
+        last4: "",
+        payer_email: "office@kestrel.example",
+      }),
+    });
+    const removed = await open();
+    expect(warned(removed)).toBe(
+      "An event failed to process. VAULT.PAYMENT-TOKEN.DELETED from PayPal for Kestrel Law · PayPal · " +
+        "office@kestrel.example. Until it is processed, the removed method is still listed as saved.",
+    );
+
     // Not on Failed, which lists them.
     wrapper!.unmount();
     serve(page([disputed]));

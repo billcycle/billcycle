@@ -399,16 +399,19 @@ export function keepAsCredit(number: string): Promise<Payment> {
   return call<Payment>("POST", `${paymentPath(number)}/credit`);
 }
 
-// KeptMethod is a card or bank account a customer saved, as staff see it (savedResponse): what the portal shows of it,
-// and who at the customer saved it, in the portal.
+// KeptMethod is a card, bank account or PayPal account a customer saved, as staff see it (savedResponse): what the
+// portal shows of it, who at the customer saved it, in the portal, and the payment provider that keeps it.
 export interface KeptMethod extends SavedMethod {
   saved_by: string;
+  provider: string;
 }
 
-// Kept is a customer's saved cards and bank accounts as staff see them (keptResponse), the newest first; the payment
-// provider that keeps them, and whether it takes payments now; the customer's currency, the ways Settings › Payments
-// offers in it, and the card fee a charge to a card adds, a percent and a fixed amount in minor units, both 0 for none;
-// and who at the customer agrees to a charge: their contact, or the customer's name when they name none.
+// Kept is a customer's saved cards, bank accounts and PayPal account as staff see them (keptResponse), the newest
+// first; the payment provider that keeps cards and bank accounts, and whether it takes payments now; the customer's
+// currency, the ways a saved one may be charged by as Settings › Payments offers them in it, and the card fee a charge
+// to a card adds, a percent and a fixed amount in minor units, both 0 for none; whether the customer may save a PayPal
+// account in the portal now; and who at the customer agrees to a charge: their contact, or the customer's name when
+// they name none.
 export interface Kept {
   saved: KeptMethod[];
   provider: string;
@@ -416,10 +419,11 @@ export interface Kept {
   currency: string;
   methods: PayMethod[];
   card_fee: Pick<CardFee, "percent" | "fixed">;
+  paypal: boolean;
   contact: string;
 }
 
-// getKept reads the saved cards and bank accounts of the customer whose slug is given.
+// getKept reads the saved cards, bank accounts and PayPal account of the customer whose slug is given.
 export function getKept(customer: string, signal?: AbortSignal): Promise<Kept> {
   return call<Kept>("GET", `/admin/payments/methods/${encodeURIComponent(customer)}`, undefined, signal);
 }

@@ -20,6 +20,10 @@ import { money } from "@/utils/money";
 // Each sends the browser where PayPal would, back to the page that paid, at the address the server gave the order; an
 // order answered already only goes back. An order the stand-in does not have, as it forgets them when the server
 // stops, says so in the server's words.
+//
+// A PayPal account being saved (saving) is asked for in the same place, as PayPal's vault asks on its own page: it says
+// who asks to charge the account, with nothing paid now, and its answers are Approve, Decline (PayPal refusing to save
+// it) and Cancel, each sending the browser back to Payment methods.
 const { t, locale } = useI18n();
 const route = useRoute();
 const ids = { payer: useId(), help: useId() };
@@ -44,23 +48,32 @@ const answering = useAction(async (answer: PayPalAnswer) => {
 
 const asks = computed(() => {
   const o = order.value!;
+  if (o.saving) {
+    return o.business ? t("devPayPal.asksSave", { business: o.business }) : t("devPayPal.asksSaveNoName");
+  }
   const said = { amount: money(o.amount, o.currency, locale.value), description: o.description };
   return o.business ? t("devPayPal.asks", { business: o.business, ...said }) : t("devPayPal.asksNoName", said);
 });
-// The answers, the first PayPal's own approval, then what PayPal may do once it is approved, then giving up.
-const answers: { answer: PayPalAnswer; kind: string }[] = [
+// The answers, the first PayPal's own approval, then what PayPal may do once it is approved, then giving up. An
+// account being saved is never left pending.
+const ANSWERS: { answer: PayPalAnswer; kind: string }[] = [
   { answer: "approve", kind: "btn-primary" },
   { answer: "decline", kind: "btn-outline-secondary" },
   { answer: "pending", kind: "btn-outline-secondary" },
   { answer: "cancel", kind: "btn-outline-secondary" },
 ];
+const answers = computed(() => (order.value?.saving ? ANSWERS.filter((a) => a.answer !== "pending") : ANSWERS));
 </script>
 
 <template>
   <BarePage>
     <div v-if="order" class="card bc-bare-card">
       <div class="card-body">
-        <EntryHead icon="paypal" tone="primary" :title="t('devPayPal.title')" />
+        <EntryHead
+          icon="paypal"
+          tone="primary"
+          :title="order.saving ? t('devPayPal.saveTitle') : t('devPayPal.title')"
+        />
         <template v-if="order.open">
           <p>{{ asks }}</p>
           <div class="mb-3">
@@ -74,7 +87,9 @@ const answers: { answer: PayPalAnswer; kind: string }[] = [
               autocomplete="off"
               :aria-describedby="ids.help"
             />
-            <div :id="ids.help" class="form-text">{{ t("devPayPal.payerHelp") }}</div>
+            <div :id="ids.help" class="form-text">
+              {{ order.saving ? t("devPayPal.payerHelpSave") : t("devPayPal.payerHelp") }}
+            </div>
           </div>
           <div v-if="answering.error.value" class="alert alert-danger" role="alert">{{ answering.error.value }}</div>
           <div class="d-grid gap-2">
@@ -93,7 +108,7 @@ const answers: { answer: PayPalAnswer; kind: string }[] = [
           </div>
         </template>
         <template v-else>
-          <p>{{ t("devPayPal.answered") }}</p>
+          <p>{{ order.saving ? t("devPayPal.answeredSave") : t("devPayPal.answered") }}</p>
           <div v-if="answering.error.value" class="alert alert-danger" role="alert">{{ answering.error.value }}</div>
           <div class="d-grid">
             <button type="button" class="btn btn-primary" :disabled="sending !== ''" @click="answering.run('approve')">

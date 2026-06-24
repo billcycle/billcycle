@@ -32,6 +32,7 @@ const visa: SavedMethod = {
   last4: "4242",
   exp_month: 4,
   exp_year: 2028,
+  email: "",
   saved_at: "2026-12-12T15:04:00Z",
 };
 // approval is the server asking for the card to be approved by its bank.

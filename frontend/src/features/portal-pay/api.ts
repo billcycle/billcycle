@@ -28,17 +28,19 @@ export interface CardFee {
   wording: string;
 }
 
-// SavedMethod is a card or bank account the customer saved, as the portal shows it (methodResponse, savedResponse):
-// its ID, which pays with it and removes it; the way it pays; the card's brand in the payment provider's word and its
-// expiry, or the account's bank, "" when the provider did not say; its last four digits; and when it was saved.
+// SavedMethod is a card, bank account or PayPal account the customer saved, as the portal shows it (methodResponse,
+// savedResponse): its ID, which pays with it and removes it; the way it pays; the card's brand in the payment
+// provider's word and its expiry, or the account's bank, "" when the provider did not say; its last four digits; a
+// PayPal account's address, which it is shown by, "" for a card or bank account; and when it was saved.
 export interface SavedMethod {
   id: number;
-  method: PayMethod;
+  method: PayWay;
   brand: string;
   bank: string;
   last4: string;
   exp_month: number;
   exp_year: number;
+  email: string;
   saved_at: string;
 }
 
@@ -46,8 +48,8 @@ export interface SavedMethod {
 // payments now, which it is, and what its card field opens with ("" for the development stand-in's own); what the
 // customer owes, in their currency, and the open invoices it comes from, soonest due first, the order a part payment
 // fills them in; the ways they may pay, PayPal among them only while PayPal takes payments, whatever ready says; the
-// card fee and PayPal's; the least they may pay, 0 when they pay all of it; and the cards and bank accounts they saved
-// that can pay it, the newest first.
+// card fee and PayPal's; the least they may pay, 0 when they pay all of it; and the cards, bank accounts and PayPal
+// account they saved that can pay it, the newest first.
 export interface ToPay {
   ready: boolean;
   provider: string;
@@ -111,7 +113,8 @@ export function answerForBank(clientSecret: string, approve: boolean): Promise<v
 }
 
 // PayPalOrder is an order as the development stand-in's PayPal page shows it (paypalOrderResponse): its token, what is
-// paid, in minor units of its currency, and for what, to whom, and whether it waits for the payer's answer still.
+// paid, in minor units of its currency, and for what, to whom, and whether it waits for the payer's answer still; or,
+// saving, a PayPal account being saved for the business to charge, with nothing paid.
 export interface PayPalOrder {
   token: string;
   amount: number;
@@ -119,10 +122,11 @@ export interface PayPalOrder {
   description: string;
   business: string;
   open: boolean;
+  saving: boolean;
 }
 
 // PayPalAnswer is an answer on the stand-in's PayPal page: approved, declined by PayPal as it is captured, left pending
-// at PayPal, or given up.
+// at PayPal, or given up. An account being saved is approved, refused by PayPal, or given up.
 export type PayPalAnswer = "approve" | "decline" | "pending" | "cancel";
 
 // getPayPalOrder reads the order token on a development server, whose PayPal payments the stand-in takes, for its page.
@@ -132,7 +136,8 @@ export function getPayPalOrder(token: string, signal?: AbortSignal): Promise<Pay
 }
 
 // answerForPayPal answers for the payer on the stand-in's PayPal page, as the PayPal account payer, and answers where
-// the browser goes next, as PayPal's page sends it: back to the page that paid, which the server named.
+// the browser goes next, as PayPal's page sends it: back to the page that paid, or that saves the account, which the
+// server named.
 export function answerForPayPal(token: string, answer: PayPalAnswer, payer: string): Promise<{ to: string }> {
   return call<{ to: string }>("POST", `/dev/paypal/${encodeURIComponent(token)}/answers`, { answer, payer });
 }

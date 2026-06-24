@@ -14,6 +14,7 @@ export const visa: SavedMethod = {
   last4: "4242",
   exp_month: 12,
   exp_year: 2030,
+  email: "",
   saved_at: "2026-12-01T15:00:00Z",
 };
 

@@ -747,6 +747,9 @@ export const en = {
     // +3.5% fee". Its button opens PayPal's own page, and the line under the ways says so.
     paypal: {
       sub: "Pay from your PayPal account",
+      // PayPal's own row while a PayPal account is saved, which has a row of its own.
+      another: "Another PayPal account",
+      anotherSub: "Pay from it on PayPal's own page",
       opens:
         "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
     },
@@ -780,6 +783,8 @@ export const en = {
     // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
     savedCard: "Expires {expiry} · saved",
     savedBank: "US bank account · saved",
+    // A saved PayPal account, under "PayPal": "stay{'@'}blueheroninn.example · saved".
+    savedPayPal: "{email} · saved",
     // The way to pay with one not saved, typed into the field, and what it costs: "A card adds the 3% fee; a bank
     // account has none".
     another: {
@@ -791,6 +796,7 @@ export const en = {
     anotherCardFee: "A card adds the {fee} fee",
     // Before the rest of the summary's note, paying with one saved: "Charged to Visa ••4242 now."
     chargedTo: "Charged to {method} now.",
+    chargedToPayPal: "Charged to your PayPal account now.",
     // Under the summary, paying with one saved, as no field says where its details went.
     paidThrough: {
       card: "Paid through Stripe. {business} never sees your card number.",
@@ -900,6 +906,14 @@ export const en = {
     // An order answered already, whose payer can only go back.
     answered: "This payment has been answered already.",
     back: "Go back",
+    // A PayPal account being saved, as PayPal's vault asks for it: "Fjord Works asks to charge this PayPal account when
+    // you pay. Nothing is charged now."
+    saveTitle: "Save with PayPal",
+    asksSave: "{business} asks to charge this PayPal account when you pay. Nothing is charged now.",
+    asksSaveNoName: "You are asked to let this PayPal account be charged when you pay. Nothing is charged now.",
+    payerHelpSave:
+      "An address that starts with declined{'@'} is declined when it pays, and one that starts with action{'@'} is asked to approve its payments again.",
+    answeredSave: "This PayPal account has been answered already.",
   },
   // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over
   // the Pay page to have a payment approved, drawn by BillCycle as there is no bank to draw it.
@@ -922,14 +936,22 @@ export const en = {
   portalMethods: {
     title: "Payment methods",
     lead: "The cards and bank accounts you pay with.",
+    // Each PayPal is the same while a PayPal account can be saved, or one is.
+    leadPayPal: "The cards, bank accounts and PayPal accounts you pay with.",
     saved: "Saved",
     savedSub: "Cards and bank accounts are kept by Stripe. {business} sees only the brand and last four digits.",
     // Each NoName is the same before the business has a name.
     savedSubNoName: "Cards and bank accounts are kept by Stripe. Staff see only the brand and last four digits.",
-    // Under a saved card's name, "Expires 04/28 · saved Dec 12"; an expired card's, and a bank account's.
+    savedSubPayPal:
+      "Cards and bank accounts are kept by Stripe, PayPal accounts by PayPal. {business} sees only the brand and last four digits, or the PayPal address.",
+    savedSubPayPalNoName:
+      "Cards and bank accounts are kept by Stripe, PayPal accounts by PayPal. Staff see only the brand and last four digits, or the PayPal address.",
+    // Under a saved card's name, "Expires 04/28 · saved Dec 12"; an expired card's, and a bank account's; and under
+    // "PayPal", a PayPal account's address: "stay{'@'}blueheroninn.example · saved Dec 3".
     cardLine: "Expires {expiry} · saved {day}",
     expiredLine: "Expired {expiry} · saved {day}",
     bankLine: "US bank account · saved {day}",
+    payPalLine: "{email} · saved {day}",
     // The one autopay charges says what it pays in place of when it was saved: "Expires 04/28 · pays Website care".
     cardPays: "Expires {expiry} · pays {pays}",
     expiredPays: "Expired {expiry} · pays {pays}",
@@ -952,6 +974,7 @@ export const en = {
     autopayUses: {
       card: "Autopay uses this card. Move autopay to another method first.",
       bank_account: "Autopay uses this bank account. Move autopay to another method first.",
+      paypal: "Autopay uses this PayPal account. Move autopay to another method first.",
     },
     replace: "Replace",
     remove: "Remove",
@@ -960,15 +983,23 @@ export const en = {
     savedLine: "Saved {day}",
     addCard: "Add a card",
     addBank: "Add a bank account",
+    addPayPal: "Add a PayPal account",
     nothing: "Nothing saved yet",
     nothingSub:
       "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
+    nothingSubPayPal:
+      "Each invoice waits for you to pay it. Save a card, bank account or PayPal account, and pay with it next time without giving its details again.",
     notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
     notOnlineNoName: "Cards and bank accounts aren't taken online yet, so none can be saved.",
     // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
     // card fees this year, 3% of each card payment. A bank account has no fee."
     skipFee: "Skip the card fee with a bank account",
     skipFeeSays: "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee.",
+    // The same for PayPal's fee, while it came to more than the card's: "You have paid $284.33 in PayPal fees this
+    // year, 3.5% of each PayPal payment. A bank account has no fee."
+    skipPayPalFee: "Skip the PayPal fee with a bank account",
+    skipPayPalFeeSays:
+      "You have paid {fees} in PayPal fees this year, {fee} of each PayPal payment. A bank account has no fee.",
     addOne: "Add one",
     goodToKnow: "Good to know",
     notes: {
@@ -976,10 +1007,26 @@ export const en = {
         "Card and bank details go straight to Stripe, which keeps what you save. {business} never sees a full card number.",
       secureNoName:
         "Card and bank details go straight to Stripe, which keeps what you save. Staff never see a full card number.",
+      securePayPal:
+        "Card and bank details go straight to Stripe, and your PayPal sign-in to PayPal; each keeps what you save. {business} never sees a full card number or your PayPal password.",
+      securePayPalNoName:
+        "Card and bank details go straight to Stripe, and your PayPal sign-in to PayPal; each keeps what you save. Staff never see a full card number or your PayPal password.",
       where:
         "A card or bank account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
+      wherePayPal:
+        "A card, bank account or PayPal account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
       autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
       bank: "A bank account is checked once with your bank, and then has no fee.",
+      // How a PayPal account is saved, with the fee added to each payment with it, "3.5%", while there is one: the
+      // business's fee, as Settings › Payments words it, not PayPal's.
+      payPal:
+        "A PayPal account is saved through PayPal, where you agree that {business} may charge it. Removing {business} in your PayPal settings stops it too.",
+      payPalFee:
+        "A PayPal account is saved through PayPal, where you agree that {business} may charge it. A {fee} processing fee is added to each PayPal payment. Removing {business} in your PayPal settings stops it too.",
+      payPalNoName:
+        "A PayPal account is saved through PayPal, where you agree that it may be charged. Removing the business in your PayPal settings stops it too.",
+      payPalFeeNoName:
+        "A PayPal account is saved through PayPal, where you agree that it may be charged. A {fee} processing fee is added to each PayPal payment. Removing the business in your PayPal settings stops it too.",
       remove: "Removing a method stops it being charged. If autopay uses it, move autopay first.",
     },
     // The window one is saved in, and in which one takes the place of another: "Replace Visa ••4242".
@@ -995,8 +1042,19 @@ export const en = {
       card: "Nothing is charged now. Stripe checks the card with your bank.",
       bank_account: "Nothing is charged now. Stripe checks the account with your bank.",
     },
-    // What is said once it is done: "Visa ••4242 is saved."
+    // The window a PayPal account is saved from: what PayPal's page asks, PayPal's button as a screen reader hears it,
+    // and where the customer comes back to. One back from PayPal's page without saving is told so.
+    payPalOpens:
+      "PayPal opens. Sign in there, and agree that {business} may charge your PayPal account. Nothing is charged now.",
+    payPalOpensNoName:
+      "PayPal opens. Sign in there, and agree that your PayPal account may be charged. Nothing is charged now.",
+    saveWithPayPal: "Save with PayPal",
+    payPalBack: "Then you come back here. PayPal keeps the account; {business} sees only its address.",
+    payPalBackNoName: "Then you come back here. PayPal keeps the account; staff see only its address.",
+    leftPayPal: "You left PayPal before saving. Nothing was saved.",
+    // What is said once it is done: "Visa ••4242 is saved.", "Your PayPal account is saved."
     savedToast: "{method} is saved.",
+    yourPayPal: "Your PayPal account",
     replacedToast: "{method} is saved, in place of {old}.",
     // After either, for one saved for autopay; and for one that replaced autopay's without it.
     autopayToast: "Autopay charges it from now on.",
@@ -1034,6 +1092,14 @@ export const en = {
       typeAgain: "Type them in again, or try another card.",
       approveAgain: "Save it again to approve it, or try another card.",
       tryAccount: "Try again, or another bank account.",
+      // A PayPal account PayPal would not save, whatever its code, then what to try, by the other ways offered.
+      payPalTitle: "PayPal didn't save your PayPal account.",
+      payPalAgain: {
+        none: "Nothing was saved. Try again with PayPal.",
+        card: "Nothing was saved. Try again with PayPal, or add a card.",
+        bank_account: "Nothing was saved. Try again with PayPal, or add a bank account.",
+        both: "Nothing was saved. Try again with PayPal, or add a card or bank account.",
+      },
     },
   },
   // Every payment the customer has made, with its receipt, and what they paid this year.
@@ -2322,10 +2388,16 @@ export const en = {
     // Stripe". Staff never add one; a role that may charge them may remove one.
     methods: {
       sub: "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
+      // While the customer may save a PayPal account, or has.
+      subPayPal:
+        "Only the customer adds a card, bank account or PayPal account, in the portal. Paying an invoice never saves one.",
       cardLine: "Expires {expiry} · saved by {who} in the portal · kept by {provider}",
       expiredLine: "Expired {expiry} · saved by {who} in the portal · kept by {provider}",
       bankLine: "US bank account · saved by {who} in the portal · kept by {provider}",
       savedLine: "Saved by {who} in the portal · kept by {provider}",
+      // A PayPal account, by its address: "stay{'@'}blueheroninn.example · saved by Martha Quinn in the portal · kept
+      // by PayPal".
+      payPalLine: "{email} · saved by {who} in the portal · kept by {provider}",
       expired: "Expired",
       none: "Nothing saved yet.",
       remove: "Remove",
@@ -6598,6 +6670,7 @@ export const en = {
       refunded: "Until it is processed, the refund does not show on the payment.",
       disputed: "Until it is processed, the dispute does not show on the payment.",
       card_changed: "Until it is processed, the saved card is not brought up to date.",
+      method_removed: "Until it is processed, the removed method is still listed as saved.",
     },
     others: "{n} more waits on Failed. | {n} more wait on Failed.",
     open: "Open",
@@ -6623,7 +6696,8 @@ export const en = {
       ignored: "Ignored",
       failed: "Failed",
     },
-    // Each event in plain words, by its name with each dot as an underscore. One these words do not know has none.
+    // Each event in plain words, by its name with each dot and dash as an underscore. One these words do not know has
+    // none.
     says: {
       payment_intent_succeeded: "A payment went through",
       payment_intent_payment_failed: "A payment was declined",
@@ -6642,6 +6716,8 @@ export const en = {
       PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
       PAYMENT_CAPTURE_REFUNDED: "A PayPal refund went through",
       CUSTOMER_DISPUTE_CREATED: "A customer disputed a PayPal payment",
+      VAULT_PAYMENT_TOKEN_CREATED: "A PayPal account was saved",
+      VAULT_PAYMENT_TOKEN_DELETED: "A saved PayPal account was removed",
     },
     // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
     // show side by side.

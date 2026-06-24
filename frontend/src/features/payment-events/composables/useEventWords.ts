@@ -11,8 +11,9 @@ const SOME_PROVIDER = "plug";
 const PAYPAL = new Set(["paypal", "dev_paypal"]);
 
 // An event's name that a key can be made of: the provider's own, such as Stripe's payment_intent.succeeded or PayPal's
-// PAYMENT.CAPTURE.COMPLETED. Any other is said as it is, with no plain words beside it.
-const KEYABLE = /^[A-Za-z0-9_.]+$/;
+// PAYMENT.CAPTURE.COMPLETED and VAULT.PAYMENT-TOKEN.CREATED, each dot and dash an underscore in the key. Any other is
+// said as it is, with no plain words beside it.
+const KEYABLE = /^[A-Za-z0-9_.-]+$/;
 
 // useEventWords is how Payment events says an event: its name in plain words, the provider it came from, what it is
 // about, and what waits on one that failed.
@@ -29,7 +30,7 @@ export function useEventWords() {
 
   // says is what an event means, in plain words: "A payment went through"; "" for a name these words do not know.
   const says = (e: Pick<PaymentEvent, "type" | "provider">): string => {
-    const key = `paymentEvents.says.${e.type.replace(/\./g, "_")}`;
+    const key = `paymentEvents.says.${e.type.replace(/[.-]/g, "_")}`;
     return KEYABLE.test(e.type) && te(key) ? t(key, { provider: named(e.provider) }) : "";
   };
 
@@ -46,15 +47,17 @@ export function useEventWords() {
   const money = (e: PaymentEvent): string => (e.amount ? pay.amount(e.amount, e.currency) : "");
 
   // about is whose an event is and what it is about, as its row says, as the drawing has it: the customer, then for a
-  // refund or a dispute the money; for a payment from PayPal, PayPal and the money; and for another how it was paid,
-  // or the money when that is not known: "Kestrel Law · Visa ••4242", "Driftwood Marine Supply · $220.00", "Blue Heron
-  // Inn · PayPal · $269.10". An event about nothing BillCycle keeps is about "".
+  // refund or a dispute the money; for a payment from PayPal, PayPal and the money, and for a PayPal account saved or
+  // removed, PayPal and its address; and for another how it was paid, or the money when that is not known: "Kestrel
+  // Law · Visa ••4242", "Driftwood Marine Supply · $220.00", "Blue Heron Inn · PayPal · $269.10", "Blue Heron Inn ·
+  // PayPal · stay@blueheroninn.example". An event about nothing BillCycle keeps is about "".
   const about = (e: PaymentEvent): string => {
     let what = [how(e) || money(e)];
     if (e.kind === "refunded" || e.kind === "disputed") {
       what = [money(e)];
     } else if (PAYPAL.has(e.provider)) {
-      what = [pay.methodName("paypal"), money(e)];
+      const account = e.kind === "method_saved" || e.kind === "method_removed";
+      what = [pay.methodName("paypal"), account ? e.payer_email : money(e)];
     }
     return [e.customer?.name ?? "", ...what].filter(Boolean).join(" · ");
   };
