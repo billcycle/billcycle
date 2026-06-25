@@ -317,7 +317,7 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 		{"its customer", cardInsufficient, fault(testsupport.Query, "customers", 0), look,
 			"find the customer of INV-2026-0434"},
 		{"the card it charges", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), look,
-			"find the card autopay charges for INV-2026-0434"},
+			"find the method autopay charges for INV-2026-0434"},
 		{"its tries", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), look,
 			"find autopay's tries at INV-2026-0434"},
 		{"the payments they made", cardPays, fault(testsupport.Query, "payments", 0), look,

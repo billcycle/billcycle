@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -70,7 +72,12 @@ func (s *Service) canSavePayPal(currency string) bool {
 //
 // A customer saves one PayPal account at most: to change it, they remove it
 // and add another, so a PayPal account is never replaced as a card is.
-// Autopay charges no PayPal account yet, so none is agreed to here.
+//
+// What the customer agreed to for autopay to charge the account (in.Autopay)
+// is checked now, as a card's is, and kept with the saving, to be agreed to
+// once they are back with the account saved (payPalReturned). They come back
+// to the page they left: their subscription's, when they turned autopay on
+// there, or Payment methods.
 func (s *Service) savePayPal(ctx context.Context, c models.Customer, in MethodChoice) error {
 	pal := s.through(models.MethodPayPal)
 	cur := s.settings.Current()
@@ -93,11 +100,18 @@ func (s *Service) savePayPal(ctx context.Context, c models.Customer, in MethodCh
 	if _, err := s.payPalAccount(ctx, s.db, c, ""); err != nil {
 		return err
 	}
+	backTo, err := s.savingBackTo(ctx, c, in.Subscription)
+	if err != nil {
+		return err
+	}
 	now := s.now()
 	row := models.MethodSetup{
 		CustomerID: c.ID, Provider: pal.Name(), Reference: utils.NewToken(), Kind: models.MethodPayPal,
-		Status: models.SetupStarted, From: utils.Truncate(in.From, 64), BackTo: s.methodsPage, CreatedAt: now,
+		Status: models.SetupStarted, From: utils.Truncate(in.From, 64), BackTo: backTo, CreatedAt: now,
 		UpdatedAt: now,
+	}
+	if a := in.Autopay; a != nil {
+		row.Autopay, row.ChargeOn, row.Words = true, strings.TrimSpace(a.ChargeOn), tidyWords(a.Words)
 	}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return fmt.Errorf("write the saving down: %w", err)
@@ -121,6 +135,26 @@ func (s *Service) savePayPal(ctx context.Context, c models.Customer, in MethodCh
 	}
 	return apierr.PaymentRequiresAction("PayPal opens, to save your PayPal account.").
 		WithDetails(map[string]any{"approve_url": setup.ApproveURL, "setup": row.Reference})
+}
+
+// savingBackTo is the portal's page PayPal's sends customer c back to from
+// saving their account: their subscription with id, when they began on its
+// page, or Payment methods for 0, or while the service has no page of
+// subscriptions. Only the address is the server's own: the browser names a
+// subscription of c's, or none.
+func (s *Service) savingBackTo(ctx context.Context, c models.Customer, id uint64) (string, error) {
+	if id == 0 || s.subsPage == "" {
+		return s.methodsPage, nil
+	}
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.Subscription{}).Where("id = ? AND customer_id = ?", id, c.ID).
+		Count(&n).Error; err != nil {
+		return "", fmt.Errorf("find the subscription the saving began on: %w", err)
+	}
+	if n == 0 {
+		return "", apierr.NotFound("There is no such subscription.")
+	}
+	return s.subsPage + "/" + strconv.FormatUint(id, 10), nil
 }
 
 // payPalAccount is customer c's saved PayPal account, read through tx, or
@@ -163,12 +197,15 @@ func (s *Service) savingOf(ctx context.Context, ref string) (models.MethodSetup,
 // page again.
 //
 // The account is listed with its address, which it is shown by, and
-// PayPal's customer it is saved to; the saving is marked saved in the same
-// transaction, which also refuses a second PayPal account, should the
-// customer have saved another in another tab meanwhile. That one is then
-// taken off PayPal, as nothing would ever list or charge it. The customer's
-// row is held meanwhile, so that two returns at the same moment list one
-// account between them.
+// PayPal's customer it is saved to, with autopay on it when the customer
+// agreed to that before they left, the agreement dated now, as it is kept
+// from now; the saving is marked saved in the same transaction, which also
+// refuses a second PayPal account, should the customer have saved another
+// in another tab meanwhile, and an agreement that can no longer be kept, its
+// words changed since, say. The account is then taken off PayPal, as nothing
+// would ever list or charge it, and the saving called off, to be begun
+// again. The customer's row is held meanwhile, so that two returns at the
+// same moment list one account between them.
 func (s *Service) payPalReturned(ctx context.Context, by audit.Actor, c models.Customer, row models.MethodSetup,
 	notFound error,
 ) (*models.PaymentMethod, error) {
@@ -234,7 +271,7 @@ func (s *Service) payPalReturned(ctx context.Context, by audit.Actor, c models.C
 			// mark the saving saved.
 			m = *have
 		default:
-			if err := s.listMethod(ctx, tx, by, &m, nil, nil); err != nil {
+			if err := s.listMethod(ctx, tx, by, &m, nil, agreedBefore(row)); err != nil {
 				return err
 			}
 		}
@@ -242,10 +279,10 @@ func (s *Service) payPalReturned(ctx context.Context, by audit.Actor, c models.C
 			"status": models.SetupSaved, "method_id": m.ID, "updated_at": s.now(),
 		}).Error
 	})
-	if e, ok := apierr.As(err); ok && e.Code == apierr.CodeConflict {
+	if _, ok := apierr.As(err); ok {
 		s.endSaving(ctx, row, models.SetupCanceled)
 		if rerr := pal.RemoveMethod(ctx, setup.PaymentMethod); rerr != nil && !errors.Is(rerr, provider.ErrNotFound) {
-			s.log.Warn("could not take a second PayPal account off PayPal", "customer", c.Slug, "error", rerr)
+			s.log.Warn("could not take a PayPal account not listed off PayPal", "customer", c.Slug, "error", rerr)
 		}
 		return nil, err
 	}
@@ -253,6 +290,15 @@ func (s *Service) payPalReturned(ctx context.Context, by audit.Actor, c models.C
 		return nil, fmt.Errorf("list the saved PayPal account: %w", err)
 	}
 	return &m, nil
+}
+
+// agreedBefore is what the customer agreed to for autopay before they left
+// to save an account (row), nil for none.
+func agreedBefore(row models.MethodSetup) *AutopayChoice {
+	if !row.Autopay {
+		return nil
+	}
+	return &AutopayChoice{ChargeOn: row.ChargeOn, Words: row.Words, From: row.From}
 }
 
 // endSaving marks row, a saving that never got as far as an account listed,

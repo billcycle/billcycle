@@ -1,0 +1,394 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments_test
+
+import (
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// The fee words under what a customer agrees to in the PayPal world: PayPal's
+// fee alone, for a PayPal account, and both, for a card or a PayPal account
+// not chosen yet.
+const (
+	palFee     = "\n\nA 3.5% processing fee is added to each PayPal payment."
+	palFeeBoth = "\n\nA 3% + $0.30 card fee is added to each card payment, and 3.5% to each PayPal payment."
+)
+
+// savesForAutopay has Harbor start saving a PayPal account through p's
+// service with autopay to charge it, agreeing to words on the day it is
+// issued, from the subscription with id (0 for Payment methods), and answers
+// the saving's reference and PayPal's page, or the refusal.
+func (p *palWorld) savesForAutopay(t *testing.T, words string, sub uint64) (string, string, error) {
+	t.Helper()
+	_, err := p.svc.SaveMethod(t.Context(), audit.Contact(p.harbor), p.harbor, payments.MethodChoice{
+		Method: models.MethodPayPal, From: savedFrom, Subscription: sub,
+		Autopay: &payments.AutopayChoice{ChargeOn: models.ChargeOnIssued, Words: words, From: savedFrom},
+	})
+	e, ok := apierr.As(err)
+	if !ok || e.Code != apierr.CodePaymentRequiresAction {
+		return "", "", err
+	}
+	ref, _ := e.Details["setup"].(string)
+	page, _ := e.Details["approve_url"].(string)
+	return ref, page, nil
+}
+
+// While a PayPal account can be saved, autopay offers one, with PayPal's fee,
+// lists the account saved among what it may charge, and names it in the
+// words: a PayPal account's own, and those for a method not chosen yet. A
+// customer saving one for autopay has what they agree to checked before
+// PayPal is asked, kept with the saving, and agreed to once they are back
+// with the account saved, dated then: autopay charges the account, the
+// agreement keeps the words and where they agreed from, and the contact is
+// emailed their copy. Begun on a subscription's page, PayPal's page sends
+// them back to it; somebody else's subscription is not found.
+func TestSavingAPayPalAccountForAutopay(t *testing.T) {
+	p := savingPal(t)
+	sub := p.subscribe(t, p.harbor, "Managed IT", models.SubscriptionActive)
+	words := agreeTo("this PayPal account", "on the day it is issued", palFee)
+	a := autopayOf(t, p.svc, p.harbor)
+	if !slices.Equal(a.Offer.Methods, []string{models.MethodCard, models.MethodPayPal}) ||
+		a.Offer.PayPalFeePercent != 3.5 || a.Words[models.MethodPayPal][models.ChargeOnIssued] != words ||
+		a.Words["either"][models.ChargeOnDue] != agreeTo("this card or PayPal account", "on its due date", palFeeBoth) {
+		t.Fatalf("autopay offers %v at %v%%, in the words %q", a.Offer.Methods, a.Offer.PayPalFeePercent, a.Words)
+	}
+
+	_, _, err := p.savesForAutopay(t, agreeTo("this PayPal account", "on the day it is issued", ""), sub.ID)
+	refusedAs(t, err, http.StatusConflict, apierr.CodeWordsChanged,
+		"What you agree to has changed. Read it again before you turn autopay on.")
+	lumen := p.customer(t, "Lumen Studio", "USD")
+	theirs := p.subscribe(t, lumen, "Hosting", models.SubscriptionActive)
+	_, _, err = p.savesForAutopay(t, words, theirs.ID)
+	refusedAs(t, err, http.StatusNotFound, apierr.CodeNotFound, "There is no such subscription.")
+
+	ref, page, err := p.savesForAutopay(t, words, sub.ID)
+	if err != nil || ref == "" {
+		t.Fatalf("saving for autopay: %q, %v", ref, err)
+	}
+	row := p.savingNamed(t, ref)
+	if !row.Autopay || row.ChargeOn != models.ChargeOnIssued || row.Words != words || row.From != savedFrom ||
+		row.BackTo != subsPage+"/"+strconv.FormatUint(sub.ID, 10) {
+		t.Errorf("the saving keeps %+v", row)
+	}
+	back := p.agrees(t, page, devpaypal.AnswerApprove, stay)
+	if back.Scheme+"://"+back.Host+back.Path != row.BackTo || back.Query().Get("saving") != ref {
+		t.Errorf("PayPal sends them back to %s", back)
+	}
+	if got := p.customerNow(t, p.harbor); got.Autopay == models.AutopayOn {
+		t.Fatal("autopay was turned on before the account was saved")
+	}
+
+	p.clock = p.clock.Add(10 * time.Minute)
+	m, err := p.svc.SetupReturned(t.Context(), audit.Contact(p.harbor), p.harbor, ref, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harbor := p.customerNow(t, p.harbor)
+	if harbor.Autopay != models.AutopayOn || harbor.AutopayMethodID == nil || *harbor.AutopayMethodID != m.ID {
+		t.Errorf("autopay is %s with %v", harbor.Autopay, harbor.AutopayMethodID)
+	}
+	agreed := p.agreementsOf(t, harbor)
+	if len(agreed) != 1 || agreed[0].MethodID != m.ID || agreed[0].Method != "PayPal" || agreed[0].Words != words ||
+		agreed[0].From != savedFrom || agreed[0].How != models.AgreedInPortal || !agreed[0].AgreedAt.Equal(p.clock) {
+		t.Errorf("agreed %+v", agreed)
+	}
+	if mails := p.mailsOf(t, mail.TemplateAutopayOn); len(mails) != 1 || mails[0].Params["method"] != "PayPal" {
+		t.Errorf("emailed %+v", mails)
+	}
+	if again, err := p.svc.SetupReturned(t.Context(), audit.Contact(p.harbor), p.harbor, ref, 0, nil); err != nil ||
+		again.ID != m.ID || len(p.agreementsOf(t, harbor)) != 1 {
+		t.Errorf("coming back again = %+v, %v", again, err)
+	}
+
+	a = autopayOf(t, p.svc, harbor)
+	if len(a.Methods) != 1 || a.Methods[0].ID != m.ID || a.Method == nil || a.Method.ID != m.ID ||
+		a.Words[strconv.FormatUint(m.ID, 10)][models.ChargeOnIssued] !=
+			agreeTo("the PayPal account "+stay, "on the day it is issued", palFee) {
+		t.Errorf("autopay charges %+v, of %+v, in the words %q", a.Method, a.Methods, a.Words)
+	}
+	err = p.svc.RemoveMethod(t.Context(), audit.Contact(harbor), harbor, m.ID)
+	refusedAs(t, err, http.StatusConflict, apierr.CodeInUse,
+		"Autopay charges this PayPal account. Move autopay to another, or turn it off, first.")
+}
+
+// An agreement that can no longer be kept once the customer is back, its
+// words changed while they were at PayPal, is refused with the words as they
+// are now: the account is not listed, and is taken off PayPal, and the saving
+// is called off, to be begun again. Saved without autopay, the account is
+// listed with autopay left as it was.
+func TestSavingAPayPalAccountForAutopayWhoseWordsChanged(t *testing.T) {
+	p := savingPal(t)
+	ref, page, err := p.savesForAutopay(t, agreeTo("this PayPal account", "on the day it is issued", palFee), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := p.savingNamed(t, ref); row.BackTo != methodsPage {
+		t.Errorf("the saving comes back to %s", row.BackTo)
+	}
+	p.agrees(t, page, devpaypal.AnswerApprove, stay)
+	p.events(t)
+	p.rules.v.Payments.PayPalFeePercent = 4
+	_, err = p.svc.SetupReturned(t.Context(), audit.Contact(p.harbor), p.harbor, ref, 0, nil)
+	e := refusedAs(t, err, http.StatusConflict, apierr.CodeWordsChanged,
+		"What you agree to has changed. Read it again before you turn autopay on.")
+	if e.Details["words"] != agreeTo("this PayPal account", "on the day it is issued",
+		"\n\nA 4% processing fee is added to each PayPal payment.") {
+		t.Errorf("the words now are given as %q", e.Details["words"])
+	}
+	if got, err := p.svc.Methods(t.Context(), p.harbor.ID); err != nil || len(got) != 0 {
+		t.Errorf("Methods = %+v, %v", got, err)
+	}
+	if row := p.savingNamed(t, ref); row.Status != models.SetupCanceled || row.MethodID != nil {
+		t.Errorf("the saving is %+v", row)
+	}
+	p.events(t)
+	if removed := p.eventsOf(t, provider.EventMethodRemoved); len(removed) != 1 {
+		t.Errorf("PayPal said %d accounts were removed", len(removed))
+	}
+	if got := p.customerNow(t, p.harbor); got.Autopay == models.AutopayOn || len(p.agreementsOf(t, got)) != 0 {
+		t.Errorf("autopay is %s", got.Autopay)
+	}
+
+	m := p.saves(t, stay)
+	if got := p.customerNow(t, p.harbor); got.Autopay == models.AutopayOn || m.PayerEmail != stay {
+		t.Errorf("saved without autopay, autopay is %s, for %+v", got.Autopay, m)
+	}
+}
+
+// Autopay may charge a PayPal account only while PayPal takes payments and
+// Settings › Payments offers it, for what the customer owes, and lets
+// customers save one; otherwise turning it on with one is refused, naming
+// what autopay charges, and the account stays listed, to pay with by hand.
+func TestWhatAutopayChargesOfPayPal(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(p *palWorld) *payments.Service
+		says   string
+	}{
+		{"saving off", func(p *palWorld) *payments.Service {
+			p.rules.v.Payments.PayPalSaving = false
+			return p.svc
+		}, "Autopay charges only a card."},
+		{"saving off, with bank accounts", func(p *palWorld) *payments.Service {
+			p.rules.v.Payments.PayPalSaving, p.rules.v.Autopay.BankAccounts = false, true
+			return p.svc
+		}, "Autopay charges only a card or a bank account."},
+		{"PayPal not offered", func(p *palWorld) *payments.Service {
+			p.rules.v.Payments.OfferPayPal = false
+			return p.svc
+		}, "Autopay charges only a card."},
+		{"PayPal taking no payments", func(p *palWorld) *payments.Service {
+			return p.service(t, p.cards, provider.NewSwitch(devpaypal.Name, nil), payPage)
+		}, "Autopay charges only a card."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := savingPal(t)
+			m := p.saves(t, stay)
+			svc := tt.change(p)
+			_, err := svc.TurnOnAutopay(t.Context(), audit.Contact(p.harbor), p.harbor, m.ID, payments.AutopayChoice{
+				ChargeOn: models.ChargeOnIssued, Words: agreeTo("the PayPal account "+stay, "on the day it is issued", palFee),
+			})
+			refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation, tt.says)
+			if a := autopayOf(t, svc, p.harbor); len(a.Methods) != 0 || slices.Contains(a.Offer.Methods, models.MethodPayPal) {
+				t.Errorf("autopay may charge %+v, and offers %v", a.Methods, a.Offer.Methods)
+			}
+		})
+	}
+	// A bank account, while autopay charges a PayPal account and no bank
+	// account.
+	p := savingPal(t)
+	bank := p.save(t, p.svc, p.harbor, models.MethodBankAccount, account(accountClears))
+	_, err := p.svc.TurnOnAutopay(t.Context(), audit.Contact(p.harbor), p.harbor, bank.ID, payments.AutopayChoice{})
+	refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation,
+		"Autopay charges only a card or a PayPal account.")
+	// A way to pay none of the three, while autopay charges all three; the
+	// bank account autopay charges then cannot be removed.
+	p.rules.v.Autopay.BankAccounts = true
+	visa := p.save(t, p.svc, p.harbor, models.MethodCard, card(cardPays))
+	if err := p.db.Model(&models.PaymentMethod{}).Where("id = ?", visa.ID).Update("kind", "giro").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.svc.TurnOnAutopay(t.Context(), audit.Contact(p.harbor), p.harbor, visa.ID, payments.AutopayChoice{})
+	refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation,
+		"Autopay charges only a card, a bank account or a PayPal account.")
+	if _, err := p.svc.TurnOnAutopay(t.Context(), audit.Contact(p.harbor), p.harbor, bank.ID, payments.AutopayChoice{
+		ChargeOn: models.ChargeOnIssued,
+		Words:    agreeTo("TEST BANK ••6789", "on the day it is issued", ""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = p.svc.RemoveMethod(t.Context(), audit.Contact(p.harbor), p.harbor, bank.ID)
+	refusedAs(t, err, http.StatusConflict, apierr.CodeInUse,
+		"Autopay charges this bank account. Move autopay to another, or turn it off, first.")
+}
+
+// The subscription a saving began on not found for the database failing is
+// an error, and nothing is saved.
+func TestSavingForAutopayFromASubscriptionThatFails(t *testing.T) {
+	p := savingPal(t)
+	sub := p.subscribe(t, p.harbor, "Managed IT", models.SubscriptionActive)
+	testsupport.Fail(t, p.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"})
+	_, _, err := p.savesForAutopay(t, agreeTo("this PayPal account", "on the day it is issued", palFee), sub.ID)
+	if err == nil || !strings.Contains(err.Error(), "find the subscription the saving began on") {
+		t.Errorf("got %v", err)
+	}
+	var n int64
+	if err := p.db.Model(&models.MethodSetup{}).Count(&n).Error; err != nil || n != 0 {
+		t.Errorf("%d savings, %v", n, err)
+	}
+}
+
+// autopaidByPayPal is Harbor with autopay on, charging a PayPal account of
+// payer's, for their subscription Managed IT, which charges itself; and
+// INV-2026-0434, $1,250.00, the subscription's run of December 8, waiting
+// for autopay to charge it then, as autopaid makes one for a card.
+func (p *palWorld) autopaidByPayPal(t *testing.T, payer string) (models.PaymentMethod, models.Invoice) {
+	t.Helper()
+	p.rules.v.Autopay = charges()
+	if err := p.db.Model(&p.harbor).Update("contact", "Dana Whitlock").Error; err != nil {
+		t.Fatal(err)
+	}
+	m := p.withAccount(t, payer)
+	if err := p.db.Model(&models.Customer{}).Where("id = ?", p.harbor.ID).
+		Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": m.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	sub := p.subscribe(t, p.harbor, "Managed IT", models.SubscriptionActive)
+	if err := p.db.Model(&sub).Update("charge_itself", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	inv := p.invoice(t, p.harbor, "INV-2026-0434", 125000, "2027-01-07")
+	if err := p.db.Model(&inv).Updates(map[string]any{
+		"issued_on": "2026-12-08", "subscription_id": sub.ID, "run_on": "2026-12-08", "autopay_on": "2026-12-08",
+		"autopay_state": models.AutopayWaiting,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	p.svc.ChargeWith(payments.Charging{AdminPage: site + "/admin"})
+	p.harbor = p.customerNow(t, p.harbor)
+	return m, p.reread(t, inv)
+}
+
+// Autopay charges a saved PayPal account with nobody there, as it charges a
+// card, with PayPal's fee: the payment is autopay's, paid from the account,
+// and the receipt goes to the customer, with the email before the charge
+// naming the fee first.
+func TestAutopayChargesAPayPalAccount(t *testing.T) {
+	p := savingPal(t)
+	_, inv := p.autopaidByPayPal(t, stay)
+	// 3.5% of $1,250.00.
+	const fee = 4375
+
+	if got, err := p.svc.ChargeAutopay(t.Context(), "2026-12-05", true); err != nil ||
+		got != (payments.AutopayPass{Told: 1}) {
+		t.Fatalf("the day's emails: %+v, %v", got, err)
+	}
+	told := p.mailsOf(t, mail.TemplateAutopayBefore)
+	if len(told) != 1 || told[0].Params["amount"] != "$1,293.75" || told[0].Params["fee"] != "$43.75" ||
+		told[0].Params["fee_terms"] != "3.5%" {
+		t.Errorf("emailed %+v", told)
+	}
+	pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Charged: 1})
+	got := p.reread(t, inv)
+	if got.Status != models.InvoicePaid || got.AutopayState != models.AutopayCharged || got.AutopayTries != 1 {
+		t.Errorf("the invoice is %s, autopay %s, %d tries", got.Status, got.AutopayState, got.AutopayTries)
+	}
+	made := p.made(t)
+	if len(made) != 1 || !made[0].Autopay || made[0].Method != models.MethodPayPal || made[0].Amount != 125000 ||
+		made[0].Fee != fee || made[0].PayerEmail != stay || made[0].Provider != devpaypal.Name {
+		t.Fatalf("made %+v", made)
+	}
+	tries := p.autopayTries(t)
+	if len(tries) != 1 || tries[0].Method != models.MethodPayPal || tries[0].PayerEmail != stay ||
+		tries[0].FeeRate != 3500 || tries[0].Status != models.TrySucceeded {
+		t.Errorf("tries %+v", tries)
+	}
+	if got := p.templatesQueued(t); !slices.Equal(got, []string{mail.TemplateAutopayBefore, mail.TemplateReceipt}) {
+		t.Errorf("emailed %q", got)
+	}
+}
+
+// Autopay stops at an invoice it would charge to a PayPal account once
+// customers may no longer save one, leaving it to be paid by hand; and one
+// PayPal no longer has, which PayPal has yet to say, is a try declined.
+func TestAutopayAndAPayPalAccountItNoLongerCharges(t *testing.T) {
+	p := savingPal(t)
+	_, inv := p.autopaidByPayPal(t, stay)
+	p.rules.v.Payments.PayPalSaving = false
+	pass(t, p.svc, "2026-12-08", payments.AutopayPass{})
+	if got := p.reread(t, inv); got.AutopayState != models.AutopayStopped || got.Status != models.InvoiceDue {
+		t.Errorf("the invoice is %s, autopay %s", got.Status, got.AutopayState)
+	}
+
+	p = savingPal(t)
+	m, _ := p.autopaidByPayPal(t, stay)
+	if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+	tries := p.autopayTries(t)
+	if len(tries) != 1 || tries[0].FailureCode != "not_found" ||
+		tries[0].FailureMessage != "The saved PayPal account is no longer there." {
+		t.Errorf("tries %+v", tries)
+	}
+}
+
+// A PayPal account whose funding PayPal declines is tried again on the days
+// Settings › Autopay sets, as a card is, and the customer is emailed, with
+// PayPal's fee; one PayPal would have its payer approve fails at once, as
+// nobody is there to, as a card whose bank wants the customer does.
+func TestAutopayDeclinedByPayPal(t *testing.T) {
+	for _, tt := range []struct {
+		payer, code string
+	}{
+		{"declined@harborpine.example", "instrument_declined"},
+		{"action@harborpine.example", provider.CodeAuthenticationRequired},
+	} {
+		t.Run(tt.code, func(t *testing.T) {
+			p := savingPal(t)
+			_, inv := p.autopaidByPayPal(t, tt.payer)
+			pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+			got := p.reread(t, inv)
+			if got.Status != models.InvoiceDue || got.AutopayState != models.AutopayRetrying || got.AutopayTries != 1 {
+				t.Errorf("the invoice is %s, autopay %s, %d tries", got.Status, got.AutopayState, got.AutopayTries)
+			}
+			tries := p.autopayTries(t)
+			if len(tries) != 1 || tries[0].Status != models.TryFailed || tries[0].FailureCode != tt.code ||
+				tries[0].PayerEmail != tt.payer || tries[0].Fee != 4375 {
+				t.Errorf("tries %+v", tries)
+			}
+			failed := p.mailsOf(t, mail.TemplateAutopayFailed)
+			if len(failed) != 1 || failed[0].Params["fee"] != "$43.75" || failed[0].Params["fee_terms"] != "3.5%" {
+				t.Errorf("emailed %+v", failed)
+			}
+			pass(t, p.svc, "2026-12-10", payments.AutopayPass{})
+			pass(t, p.svc, "2026-12-11", payments.AutopayPass{Tried: 1, Declined: 1})
+		})
+	}
+}

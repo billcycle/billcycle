@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +47,7 @@ type autopayBody struct {
 	Currency       string                       `json:"currency"`
 	Kinds          []string                     `json:"kinds"`
 	CardFee        struct{ Percent float64 }    `json:"card_fee"`
+	PayPalFee      struct{ Percent float64 }    `json:"paypal_fee"`
 	Words          map[string]map[string]string `json:"words"`
 	EmailBefore    int                          `json:"email_before"`
 	Retries        []int                        `json:"retries"`
@@ -64,7 +66,8 @@ func TestAutopayInThePortal(t *testing.T) {
 	sam := billing(t, a)
 	kestrel := a.kestrelSignedIn()
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
-		body: map[string]any{"card_fee": true, "card_fee_percent": 3}}), http.StatusOK, "")
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3, "paypal_fee": true, "paypal_fee_percent": 3.5}}),
+		http.StatusOK, "")
 	autopay := func() autopayBody {
 		t.Helper()
 		rec := a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
@@ -76,8 +79,10 @@ func TestAutopayInThePortal(t *testing.T) {
 	either := before.Words["either"][models.ChargeOnIssued]
 	if before.Status != models.AutopayOff || before.Method != nil || before.Agreement != nil || before.Fixed ||
 		before.ChargeOn != models.ChargeOnIssued || len(before.Methods) != 0 || !before.Ready ||
-		before.Provider != devpay.Name || before.Currency != "USD" || len(before.Kinds) != 2 ||
-		before.CardFee.Percent != 3 || either == "" || before.EmailBefore != 0 ||
+		before.Provider != devpay.Name || before.Currency != "USD" ||
+		!slices.Equal(before.Kinds, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) ||
+		before.CardFee.Percent != 3 || before.PayPalFee.Percent != 3.5 || before.EmailBefore != 0 ||
+		!strings.Contains(either, "this card, bank account or PayPal account") ||
 		!slices.Equal(before.Retries, []int{3, 7, 14}) || !before.EmailFailed {
 		t.Fatalf("before: %+v", before)
 	}

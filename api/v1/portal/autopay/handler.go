@@ -11,9 +11,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package autopay is a signed-in customer's autopay: the saved card or bank
-// account that pays their subscriptions' invoices by itself, the day it
-// charges, and the words they agreed to.
+// Package autopay is a signed-in customer's autopay: the saved card, bank
+// account or PayPal account that pays their subscriptions' invoices by
+// itself, the day it charges, and the words they agreed to.
 package autopay
 
 import (
@@ -39,10 +39,10 @@ func NewHandler(s *paysvc.Service) *Handler {
 // it for everyone (fixed) rather than the customer choosing; the agreement
 // in force, null while off or paused; the saved methods it may charge; what a
 // new one is saved with, as Payment methods saves one (ready, provider,
-// publishable_key, currency, the ways one can be saved for autopay, and the
-// card fee); and the words the customer agrees to, by the method (a saved
-// one's ID, or card, bank_account or either for one being saved) and by the
-// day. How autopay works, as the portal tells it: how many days before each
+// publishable_key, currency, the ways one can be saved for autopay, "paypal"
+// among them while a PayPal account can be, and the card fee and PayPal's);
+// and the words the customer agrees to, by the method (a saved one's ID, or
+// card, bank_account, paypal or either for one being saved) and by the day. How autopay works, as the portal tells it: how many days before each
 // charge the customer is emailed (email_before, 0 while they are not), the
 // days after a declined first try that it is tried again (retries, empty
 // for one try), and whether they are emailed when a try is declined
@@ -60,6 +60,7 @@ type autopayResponse struct {
 	Currency       string                       `json:"currency"`
 	Kinds          []string                     `json:"kinds"`
 	CardFee        feeResponse                  `json:"card_fee"`
+	PayPalFee      feeResponse                  `json:"paypal_fee"`
 	Words          map[string]map[string]string `json:"words"`
 	EmailBefore    int                          `json:"email_before"`
 	Retries        []int                        `json:"retries"`
@@ -67,8 +68,7 @@ type autopayResponse struct {
 }
 
 // methodResponse is a saved method, as Payment methods shows it: a PayPal
-// account by its address (email), "" for a card or bank account. Autopay
-// charges no PayPal account yet, so none is listed here.
+// account by its address (email), "" for a card or bank account.
 type methodResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -93,8 +93,9 @@ type agreementResponse struct {
 	AgreedAt time.Time `json:"agreed_at"`
 }
 
-// feeResponse is the card fee: a percent of what is paid, to two decimal
-// places, and a fixed amount in minor units, both 0 while there is none.
+// feeResponse is a fee, the card's or PayPal's: a percent of what is paid, to
+// two decimal places, and a fixed amount in minor units, both 0 while there is
+// none.
 type feeResponse struct {
 	Percent float64 `json:"percent"`
 	Fixed   int64   `json:"fixed"`
@@ -105,7 +106,8 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Methods: make([]methodResponse, 0, len(a.Methods)),
 		Ready: a.Offer.Ready, Provider: a.Offer.Provider, PublishableKey: a.Offer.PublishableKey,
 		Currency: a.Offer.Currency, Kinds: a.Offer.Methods,
-		CardFee: feeResponse{Percent: a.Offer.FeePercent, Fixed: a.Offer.FeeFixed}, Words: a.Words,
+		CardFee:   feeResponse{Percent: a.Offer.FeePercent, Fixed: a.Offer.FeeFixed},
+		PayPalFee: feeResponse{Percent: a.Offer.PayPalFeePercent, Fixed: a.Offer.PayPalFeeFixed}, Words: a.Words,
 		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed,
 	}
 	if a.Method != nil {

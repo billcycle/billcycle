@@ -45,8 +45,9 @@ const (
 )
 
 // The kinds of method the words a customer agrees to can name while it is
-// being saved: a card or a bank account (models.MethodCard,
-// models.MethodBankAccount), or either, before they have chosen which.
+// being saved: a card, a bank account or a PayPal account (models.MethodCard,
+// models.MethodBankAccount, models.MethodPayPal), or any of them autopay may
+// charge, before they have chosen which.
 const methodEither = "either"
 
 // AutopayChoice is what a customer agrees to when they turn autopay on, move
@@ -69,8 +70,8 @@ type AutopayChoice struct {
 type Autopay struct {
 	// Status is one of the models' Autopay states.
 	Status string
-	// Method is the saved card or bank account it charges, nil while it is
-	// off, or paused by that method's removal.
+	// Method is the saved card, bank account or PayPal account it charges,
+	// nil while it is off, or paused by that method's removal.
 	Method *models.PaymentMethod
 	// ChargeOn is the day it charges each invoice: the day Settings ›
 	// Autopay fixes for everyone, when it does (Fixed), and the customer's
@@ -81,17 +82,19 @@ type Autopay struct {
 	// paused.
 	Agreement *models.AutopayAgreement
 	// Methods are the saved methods it may charge, the newest first: the
-	// cards, and the bank accounts while Settings lets it charge them.
+	// cards, the bank accounts while Settings lets it charge them, and the
+	// PayPal account while Settings lets customers save one.
 	Methods []models.PaymentMethod
-	// Offer is what a new card or bank account is saved for it with: the
-	// provider and its field, the customer's currency, the card fee, and the
+	// Offer is what a new method is saved for it with: the card provider and
+	// its field, the customer's currency, the card fee and PayPal's, and the
 	// ways one can be saved for autopay now, which leave out bank accounts
-	// while it may not charge them.
+	// while it may not charge them, and PayPal while no PayPal account can
+	// be saved.
 	Offer *ToPay
 	// Words are what the customer agrees to, by the method they choose (a
 	// saved method by its ID, or one being saved by its kind: card,
-	// bank_account, or either) and the day: both days while the customer
-	// chooses, and the fixed one alone while Settings fixes it.
+	// bank_account, paypal, or either) and the day: both days while the
+	// customer chooses, and the fixed one alone while Settings fixes it.
 	Words map[string]map[string]string
 	// EmailBefore, Retries and EmailFailed are how autopay works now, as
 	// Settings › Autopay & retries has it and the portal tells the customer:
@@ -116,7 +119,7 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	set := s.settings.Current().Autopay
 	out := &Autopay{
 		Status: c.Autopay, ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
-		Offer: s.offer(s.currencyOf(c)), Words: map[string]map[string]string{},
+		Offer: s.savable(s.currencyOf(c)), Words: map[string]map[string]string{},
 		Retries: append([]int{}, set.Retries()...), EmailFailed: set.EmailFailed,
 	}
 	if set.EmailBefore {
@@ -153,7 +156,7 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	for i, m := range out.Methods {
 		words(strconv.FormatUint(m.ID, 10), &out.Methods[i], "")
 	}
-	for _, kind := range []string{models.MethodCard, models.MethodBankAccount, methodEither} {
+	for _, kind := range []string{models.MethodCard, models.MethodBankAccount, models.MethodPayPal, methodEither} {
 		words(kind, nil, kind)
 	}
 	if c.Autopay == models.AutopayOn {
@@ -177,41 +180,67 @@ func (s *Service) chargeDay(c models.Customer) (string, bool) {
 }
 
 // autopayCharges reports whether autopay may charge a method of kind for
-// customer c: a card, and a bank account while Settings › Autopay lets it
-// and the bank account can pay what c owes, in US dollars.
+// customer c: a card; a bank account while Settings › Autopay lets it and
+// the bank account can pay what c owes, in US dollars; and a PayPal account
+// while PayPal takes payments, Settings › Payments offers it for what c owes
+// and lets customers save one. Turning saving off stops autopay charging
+// the accounts saved, which stay listed, to pay with by hand.
 func (s *Service) autopayCharges(c models.Customer, kind string) bool {
+	cur := s.settings.Current()
 	switch kind {
 	case models.MethodCard:
 		return true
 	case models.MethodBankAccount:
-		return s.settings.Current().Autopay.BankAccounts && s.currencyOf(c) == models.BankCurrency
+		return cur.Autopay.BankAccounts && s.currencyOf(c) == models.BankCurrency
+	case models.MethodPayPal:
+		return ready(s.paypal) && cur.Payments.PayPalSaving &&
+			offered(cur.Payments, models.MethodPayPal, s.currencyOf(c))
 	}
 	return false
+}
+
+// onlyCharges is the refusal of a method autopay may not charge for customer
+// c, naming those it may (autopayCharges).
+func (s *Service) onlyCharges(c models.Customer) error {
+	banks, pal := s.autopayCharges(c, models.MethodBankAccount), s.autopayCharges(c, models.MethodPayPal)
+	switch {
+	case banks && pal:
+		return invalid("method", "Autopay charges only a card, a bank account or a PayPal account.")
+	case banks:
+		return invalid("method", "Autopay charges only a card or a bank account.")
+	case pal:
+		return invalid("method", "Autopay charges only a card or a PayPal account.")
+	}
+	return invalid("method", "Autopay charges only a card.")
 }
 
 // agreementWords are what customer c agrees to for autopay to charge m, or a
 // method of kind being saved, on day: the business's own words, when
 // Settings › Autopay has them, as written; BillCycle's otherwise, in c's
-// language, naming the method, the day and the card fee.
+// language, naming the method, the day and the fee of each way it may be
+// paid. The words for a method not chosen yet name a PayPal account, and
+// PayPal's fee, only while one can be saved.
 func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kind, day string) string {
 	cur := s.settings.Current()
 	if own := strings.TrimSpace(cur.Autopay.Agreement); own != "" {
 		return own
 	}
 	rate, fixed := FeeTerms(cur.Payments)
+	palRate, palFixed := FeeTermsFor(cur.Payments, models.MethodPayPal)
 	banks := s.autopayCharges(c, models.MethodBankAccount)
-	if kind == methodEither && !banks {
+	pal := s.canSavePayPal(s.currencyOf(c))
+	if kind == methodEither && !banks && !pal {
 		// With only a card to choose, the words name a card.
 		kind = models.MethodCard
 	}
 	return s.receipts.Documents.Agreement(c.Language, documents.AgreementTerms{
 		Business: cur.General.BusinessName, Method: m, Kind: kind, ChargeOn: day, FeeRate: rate, FeeFixed: fixed,
-		Currency: s.currencyOf(c), Banks: banks,
+		PayPalRate: palRate, PayPalFixed: palFixed, Currency: s.currencyOf(c), Banks: banks, PayPal: pal,
 	})
 }
 
-// TurnOnAutopay turns autopay on for customer c with their saved card or bank
-// account with id, as by, their contact in the portal, agreed to in in; or
+// TurnOnAutopay turns autopay on for customer c with their saved card, bank
+// account or PayPal account with id, as by, their contact in the portal, agreed to in in; or
 // moves it there from another method, or changes the day it charges, each a
 // new agreement in the place of the one in force. Nothing is charged.
 func (s *Service) TurnOnAutopay(ctx context.Context, by audit.Actor, c models.Customer, id uint64,
@@ -251,7 +280,7 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 		return fmt.Errorf("lock customer %d: %w", customerID, err)
 	}
 	if !s.autopayCharges(c, m.Kind) {
-		return invalid("method", "Autopay charges only a card.")
+		return s.onlyCharges(c)
 	}
 	day, fixed := s.chargeDay(c)
 	if !fixed {
@@ -487,8 +516,11 @@ func (s *Service) chargedByAutopay(ctx context.Context, c models.Customer, m mod
 		return nil
 	}
 	what := "card"
-	if m.Kind == models.MethodBankAccount {
+	switch m.Kind {
+	case models.MethodBankAccount:
 		what = "bank account"
+	case models.MethodPayPal:
+		what = "PayPal account"
 	}
 	return apierr.InUse("Autopay charges this %s. Move autopay to another, or turn it off, first.", what)
 }
@@ -506,7 +538,7 @@ func (s *Service) canAgree(ctx context.Context, c models.Customer, kind string, 
 		return fmt.Errorf("read customer %d: %w", c.ID, err)
 	}
 	if !s.autopayCharges(c, kind) {
-		return invalid("method", "Autopay charges only a card.")
+		return s.onlyCharges(c)
 	}
 	day, fixed := s.chargeDay(c)
 	if !fixed {

@@ -95,8 +95,9 @@ type AutopayCharge struct {
 }
 
 // NextCharge is the soonest of dues that a's autopay charges: on the day each
-// is issued or on its due date, as a charges, with the card fee a card adds,
-// as paying online adds it, and none for a bank account. It is nil while
+// is issued or on its due date, as a charges, with the fee its method adds,
+// a card's or PayPal's, as paying online adds it, and none for a bank
+// account. It is nil while
 // autopay charges nothing, off or paused waiting for another method, and
 // while nothing is due. Two on the same day are taken in the order given.
 func (s *Service) NextCharge(a *Autopay, dues []AutopayDue) *AutopayCharge {
@@ -113,8 +114,8 @@ func (s *Service) NextCharge(a *Autopay, dues []AutopayDue) *AutopayCharge {
 			next = &AutopayCharge{AutopayDue: d, On: on}
 		}
 	}
-	if next != nil && a.Method.Kind == models.MethodCard {
-		next.Fee = CardFee(s.settings.Current().Payments, next.Total)
+	if next != nil {
+		next.Fee = FeeFor(s.settings.Current().Payments, a.Method.Kind, next.Total)
 	}
 	return next
 }

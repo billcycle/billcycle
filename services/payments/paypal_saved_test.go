@@ -205,8 +205,8 @@ func TestAPayPalAccountSavedElsewhere(t *testing.T) {
 // What a PayPal account is not saved for, before PayPal is asked: PayPal not
 // taking payments, or no Payment methods page to come back to; PayPal not
 // offered, or not for what the customer is billed in; saving turned off, or
-// PayPal not letting the business save accounts; replacing one, or autopay,
-// which charges no PayPal account; and a second account.
+// PayPal not letting the business save accounts; replacing one, or autopay
+// in words that are not the business's; and a second account.
 func TestSavingAPayPalAccountRefused(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -248,9 +248,10 @@ func TestSavingAPayPalAccountRefused(t *testing.T) {
 		{"replacing one", func(p *palWorld) *payments.Service { return p.svc }, payments.MethodChoice{Replaces: 9},
 			http.StatusUnprocessableEntity, apierr.CodeValidation,
 			"A PayPal account isn't replaced. Remove it, then add another."},
-		{"for autopay", func(p *palWorld) *payments.Service { return p.svc },
+		{"for autopay, in words not the business's", func(p *palWorld) *payments.Service { return p.svc },
 			payments.MethodChoice{Autopay: &payments.AutopayChoice{ChargeOn: models.ChargeOnIssued}},
-			http.StatusUnprocessableEntity, apierr.CodeValidation, "Autopay charges only a card."},
+			http.StatusConflict, apierr.CodeWordsChanged,
+			"What you agree to has changed. Read it again before you turn autopay on."},
 		{"a second account", func(p *palWorld) *payments.Service {
 			p.saves(t, stay)
 			return p.svc

@@ -21,11 +21,14 @@ import (
 
 // TestAgreement checks the words a customer agrees to for autopay: the
 // portal's, naming the method by what of it is shown, or by its kind while it
-// is being saved, the day, and the card fee for what can be a card.
+// is being saved, the day, and the fee of what it can be: a card's, a PayPal
+// account's, or both, for one not chosen yet while a PayPal account can be
+// saved.
 func TestAgreement(t *testing.T) {
 	s := service(t)
 	visa := &models.PaymentMethod{Kind: models.MethodCard, CardBrand: "visa", Last4: "4242"}
 	bank := &models.PaymentMethod{Kind: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307"}
+	stay := &models.PaymentMethod{Kind: models.MethodPayPal, PayerEmail: "stay@blueheroninn.example"}
 	const off = " You can turn this off at any time in the portal."
 	tests := []struct {
 		name string
@@ -60,6 +63,48 @@ func TestAgreement(t *testing.T) {
 				Banks: true},
 			"You let Fjord Works charge this card or bank account for each of your subscription invoices on the day " +
 				"it is issued." + off + "\n\nA $0.50 card fee is added to each card payment. A bank account has none."},
+		{"a saved PayPal account, by its address, with PayPal's fee",
+			AgreementTerms{Business: "Fjord Works", Method: stay, ChargeOn: models.ChargeOnIssued, FeeRate: 3000,
+				PayPalRate: 3500, Currency: "USD", Banks: true, PayPal: true},
+			"You let Fjord Works charge the PayPal account stay@blueheroninn.example for each of your subscription " +
+				"invoices on the day it is issued." + off +
+				"\n\nA 3.5% processing fee is added to each PayPal payment."},
+		{"a saved PayPal account with no address, and no fee",
+			AgreementTerms{Business: "Fjord Works", Method: &models.PaymentMethod{Kind: models.MethodPayPal},
+				ChargeOn: models.ChargeOnDue, FeeRate: 3000, Currency: "USD"},
+			"You let Fjord Works charge this PayPal account for each of your subscription invoices on its due date." +
+				off},
+		{"a PayPal account being saved",
+			AgreementTerms{Business: "Fjord Works", Kind: models.MethodPayPal, ChargeOn: models.ChargeOnIssued,
+				FeeRate: 3000, PayPalRate: 3500, PayPalFixed: 30, Currency: "USD", PayPal: true},
+			"You let Fjord Works charge this PayPal account for each of your subscription invoices on the day it is " +
+				"issued." + off + "\n\nA 3.5% + $0.30 processing fee is added to each PayPal payment."},
+		{"any of the three, not yet chosen, with both fees",
+			AgreementTerms{Business: "Fjord Works", ChargeOn: models.ChargeOnIssued, FeeRate: 3000, PayPalRate: 3500,
+				Currency: "USD", Banks: true, PayPal: true},
+			"You let Fjord Works charge this card, bank account or PayPal account for each of your subscription " +
+				"invoices on the day it is issued." + off + "\n\nA 3% card fee is added to each card payment, and " +
+				"3.5% to each PayPal payment. A bank account has none."},
+		{"a card or a PayPal account, with both fees",
+			AgreementTerms{Business: "Fjord Works", ChargeOn: models.ChargeOnDue, FeeRate: 3000, PayPalRate: 3500,
+				Currency: "USD", PayPal: true},
+			"You let Fjord Works charge this card or PayPal account for each of your subscription invoices on its " +
+				"due date." + off + "\n\nA 3% card fee is added to each card payment, and 3.5% to each PayPal payment."},
+		{"either, with PayPal's fee alone",
+			AgreementTerms{Business: "Fjord Works", ChargeOn: models.ChargeOnIssued, PayPalRate: 3500, Currency: "USD",
+				Banks: true, PayPal: true},
+			"You let Fjord Works charge this card, bank account or PayPal account for each of your subscription " +
+				"invoices on the day it is issued." + off + "\n\nA 3.5% processing fee is added to each PayPal payment."},
+		{"either, with the card's fee alone",
+			AgreementTerms{Business: "Fjord Works", ChargeOn: models.ChargeOnIssued, FeeRate: 3000, Currency: "USD",
+				PayPal: true},
+			"You let Fjord Works charge this card or PayPal account for each of your subscription invoices on the " +
+				"day it is issued." + off + "\n\nA 3% card fee is added to each card payment."},
+		{"a card being saved while PayPal could be, with the card's fee alone",
+			AgreementTerms{Business: "Fjord Works", Kind: models.MethodCard, ChargeOn: models.ChargeOnIssued,
+				FeeRate: 3000, PayPalRate: 3500, Currency: "USD", PayPal: true},
+			"You let Fjord Works charge this card for each of your subscription invoices on the day it is issued." +
+				off + "\n\nA 3% card fee is added to each card payment."},
 	}
 	for _, tt := range tests {
 		for _, lang := range []string{"en", "xx"} {

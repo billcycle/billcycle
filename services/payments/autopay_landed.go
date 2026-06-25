@@ -604,17 +604,14 @@ func (s *Service) tellRun(ctx context.Context, r ComingCharge, on string) (bool,
 }
 
 // beforeParams are what the email before a charge of amount, in currency,
-// to c's m on the day on says of it, with the card fee a card adds, as the
-// try will carry it (newAutopayTry).
+// to c's m on the day on says of it, with the fee m adds, a card's or
+// PayPal's, as the try will carry it (newAutopayTry).
 func (s *Service) beforeParams(c models.Customer, m models.PaymentMethod, amount int64, currency, on string,
 ) map[string]any {
-	fee, terms := int64(0), ""
-	if m.Kind == models.MethodCard {
-		pay := s.settings.Current().Payments
-		fee = CardFee(pay, amount)
-		rate, fixed := FeeTerms(pay)
-		terms = feeTerms(rate, fixed, currency)
-	}
+	pay := s.settings.Current().Payments
+	fee := FeeFor(pay, m.Kind, amount)
+	rate, fixed := FeeTermsFor(pay, m.Kind)
+	terms := feeTerms(rate, fixed, currency)
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact),
 		"method": s.receipts.Documents.Method(c.Language, models.Payment{

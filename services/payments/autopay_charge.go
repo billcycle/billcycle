@@ -270,13 +270,17 @@ func (s *Service) chargeInvoice(ctx context.Context, id uint64, through string, 
 		}
 		return nil, false, fromProvider(err)
 	case errors.Is(err, provider.ErrCardDetails), errors.Is(err, provider.ErrNotFound):
-		// The saved card or bank account cannot be charged as it is kept, or
-		// is no longer at the provider: nothing was charged, and the try is
-		// declined, as the bank's no would be.
+		// The saved method cannot be charged as it is kept, or is no longer
+		// at the provider: nothing was charged, and the try is declined, as
+		// the bank's no would be.
+		what := "card or bank account"
+		if ch.m.Kind == models.MethodPayPal {
+			what = "PayPal account"
+		}
 		res = provider.Result{Status: provider.Failed, FailureCode: codeCardDetails,
-			FailureMessage: "The saved card or bank account could not be used."}
+			FailureMessage: "The saved " + what + " could not be used."}
 		if errors.Is(err, provider.ErrNotFound) {
-			res.FailureCode, res.FailureMessage = "not_found", "The saved card or bank account is no longer there."
+			res.FailureCode, res.FailureMessage = "not_found", "The saved "+what+" is no longer there."
 		}
 	case err != nil:
 		// The try stays held, to be sent again under its reference once the
@@ -464,7 +468,7 @@ func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Inv
 		Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: m.Kind,
 		Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: inv.Currency,
 		Provider: s.through(m.Kind).Name(), CreatedAt: now, UpdatedAt: now, Autopay: true, Attempt: inv.AutopayTries + 1,
-		CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
+		CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4, PayerEmail: m.PayerEmail,
 	}
 	if staff != nil {
 		try.ChargedBy, try.ChargedByID = utils.Truncate(staff.Name, 255), staff.ID
@@ -481,10 +485,10 @@ func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Inv
 	return try, nil
 }
 
-// autopayMethod is the saved card or bank account autopay charges inv with
-// now, read through tx, or why it charges nothing: c's autopay off or paused,
-// waiting for another method; inv's subscription taken off autopay by staff;
-// or a bank account Settings › Autopay no longer lets it charge.
+// autopayMethod is the saved method autopay charges inv with now, read
+// through tx, or why it charges nothing: c's autopay off or paused, waiting
+// for another method; inv's subscription taken off autopay by staff; or a
+// bank account or PayPal account Settings no longer lets it charge.
 func (s *Service) autopayMethod(ctx context.Context, tx *gorm.DB, c models.Customer, inv models.Invoice,
 ) (models.PaymentMethod, string, error) {
 	var m models.PaymentMethod
@@ -504,12 +508,16 @@ func (s *Service) autopayMethod(ctx context.Context, tx *gorm.DB, c models.Custo
 	err := tx.WithContext(ctx).Where("id = ? AND customer_id = ?", *c.AutopayMethodID, c.ID).Take(&m).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return m, fmt.Sprintf("The card or bank account autopay charged is no longer saved, so %s is paid by hand.",
+		return m, fmt.Sprintf("The method autopay charged is no longer saved, so %s is paid by hand.",
 			numberOf(inv)), nil
 	case err != nil:
 		return m, "", fmt.Errorf("find the method autopay charges: %w", err)
 	case !s.autopayCharges(c, m.Kind):
-		return m, fmt.Sprintf("Autopay no longer charges bank accounts, so %s is paid by hand.", numberOf(inv)), nil
+		what := "bank accounts"
+		if m.Kind == models.MethodPayPal {
+			what = "PayPal accounts"
+		}
+		return m, fmt.Sprintf("Autopay no longer charges %s, so %s is paid by hand.", what, numberOf(inv)), nil
 	}
 	return m, "", nil
 }

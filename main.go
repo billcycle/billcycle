@@ -451,8 +451,8 @@ func runContext(ctx context.Context) error {
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
 		Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
-		MethodsPage: cfg.App.PublicURL + "/payment-methods", Site: cfg.App.PublicSite(),
-		Limits: limits, Runs: runs, Codes: keys,
+		MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
+		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs, Codes: keys,
 	}, log)
 	// The stand-ins send their events to the payments, as Stripe and PayPal
 	// send their own to the webhook address: signed, and taken in as any

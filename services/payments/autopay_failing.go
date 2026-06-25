@@ -59,12 +59,13 @@ type AutopayTry struct {
 // when it sets fewer since. Asked is whether autopay emails the customer to
 // update the card after a declined try, and AfterLast what it does with the
 // invoice after the last (settings.Autopay.AfterLast), as they are set now.
-// Method is the card or bank account autopay charges for the customer now,
-// which the next try charges, nil while there is none; Paused is whether
-// their autopay is paused, as the last try leaves it until they choose
-// another. Amount is what the next try charges, as a try's Amount says what
-// it charged: all that can be paid of the invoice now, with the card fee a
-// card adds, which is Fee, as autopay's tries work them out.
+// Method is the card, bank account or PayPal account autopay charges for the
+// customer now, which the next try charges, nil while there is none; Paused
+// is whether their autopay is paused, as the last try leaves it until they
+// choose another. Amount is what the next try charges, as a try's Amount
+// says what it charged: all that can be paid of the invoice now, with the
+// fee its method adds, a card's or PayPal's, which is Fee, as autopay's
+// tries work them out.
 type InvoiceAutopay struct {
 	Number    string
 	Customer  models.Customer
@@ -127,14 +128,14 @@ func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAu
 		case err == nil:
 			out.Method = &m
 		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, fmt.Errorf("find the card autopay charges for %s: %w", number, err)
+			return nil, fmt.Errorf("find the method autopay charges for %s: %w", number, err)
 		}
 	}
 	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
 		out.Next = next
 	}
-	if out.Method != nil && out.Method.Kind == models.MethodCard {
-		out.Fee = CardFee(s.settings.Current().Payments, inv.Payable())
+	if out.Method != nil {
+		out.Fee = FeeFor(s.settings.Current().Payments, out.Method.Kind, inv.Payable())
 	}
 	out.Amount = inv.Payable() + out.Fee
 	var tries []models.PaymentTry

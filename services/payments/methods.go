@@ -63,6 +63,11 @@ type MethodChoice struct {
 	// it is, but for one that charged the method this one replaces, which
 	// waits for another (autopayLosesMethod).
 	Autopay *AutopayChoice
+	// Subscription is the customer's subscription whose page a PayPal
+	// account is saved from, as they turn autopay on there, which PayPal's
+	// page sends them back to; 0 is Payment methods. A card or a bank
+	// account is saved on the page itself, and needs none.
+	Subscription uint64
 }
 
 // Methods are the cards, bank accounts and PayPal accounts customer

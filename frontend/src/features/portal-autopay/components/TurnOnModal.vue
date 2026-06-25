@@ -87,12 +87,14 @@ const feeSaid = computed(() =>
 // saved", with what it costs beside it, but a card that has run out, as Pay offers none; then a new one, when one can be
 // saved, with who keeps it and what a card costs under it.
 const usable = computed(() => a.value.methods.filter((m) => !expired(m)));
-const offersNew = computed(() => a.value.ready && a.value.kinds.length > 0);
+// The ways the field saves: a card and a bank account, but never PayPal, whose account PayPal's own page saves.
+const fieldWays = computed(() => a.value.kinds.filter((k) => k !== "paypal"));
+const offersNew = computed(() => a.value.ready && fieldWays.value.length > 0);
 const savedLine = (m: SavedMethod) =>
   m.method === "card" && expiry(m) ? t("portalPay.savedCard", { expiry: expiry(m) }) : t("portalPay.savedBank");
 const feeTag = (m: SavedMethod) =>
   m.method !== "card" ? t("portalPay.noFee") : feeOn.value ? t("portalPay.feeTag", { fee: feeSaid.value }) : "";
-const banks = computed(() => a.value.kinds.includes("bank_account"));
+const banks = computed(() => fieldWays.value.includes("bank_account"));
 const newTitle = computed(() => {
   if (usable.value.length > 0) {
     return banks.value ? t("portalAutopay.newMethod") : t("portalAutopay.newCard");
@@ -100,7 +102,7 @@ const newTitle = computed(() => {
   return banks.value ? t("portalAutopay.newWays") : t("portalAutopay.newCards");
 });
 const newSub = computed(() => {
-  if (!feeOn.value || !a.value.kinds.includes("card")) {
+  if (!feeOn.value || !fieldWays.value.includes("card")) {
     return t("portalAutopay.newSub");
   }
   return banks.value
@@ -157,7 +159,7 @@ watch(open, (now) => {
   }
   choice.value = usable.value[0]?.id ?? 0;
   day.value = a.value.charge_on;
-  tab.value = a.value.kinds[0] ?? "card";
+  tab.value = fieldWays.value[0] ?? "card";
   shown.value = "";
   problem.value = "";
   saving.forget();
@@ -234,7 +236,7 @@ async function submit(): Promise<void> {
       <PayElement
         ref="element"
         v-model:method="tab"
-        :methods="a.kinds"
+        :methods="fieldWays"
         :fee="feeOn ? feeSaid : ''"
         :provider="a.provider"
         :publishable-key="a.publishable_key"

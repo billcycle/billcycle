@@ -733,7 +733,7 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
   await autopay.getByRole("button", { name: "Turn on autopay" }).click();
 
   // The window offers a new card, saved for autopay with nothing charged, the day it charges, and the words agreed to,
-  // which follow the day.
+  // which follow the day, and name a PayPal account too, as the development server's stand-in for PayPal can save one.
   const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
   await expect(turning).toContainText(
     "Each invoice of this subscription is paid by itself, starting with the first: $95.00.",
@@ -741,11 +741,11 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
   await expect(turning).toContainText("Saved for autopay. Nothing is charged now.");
   const agree = turning.locator('[data-test="agree"]');
   await expect(agree).toContainText(
-    /charge this card( or bank account)? for each of your subscription invoices on the day it is issued\./,
+    /charge this card(, bank account)? or PayPal account for each of your subscription invoices on the day it is issued\./,
   );
   await turning.getByLabel(/^Its due date, 15 days later/).check();
   await expect(agree).toContainText(
-    /charge this card( or bank account)? for each of your subscription invoices on its due date\./,
+    /charge this card(, bank account)? or PayPal account for each of your subscription invoices on its due date\./,
   );
   await typeCard(page, "4242 4242 4242 4242");
   await turning.getByRole("button", { name: "Turn on autopay" }).click();
@@ -756,10 +756,10 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
   const account = page.locator(".bc-acard");
   await expect(account).toContainText("Autopay on · Visa ••4242");
   await expect(account).toContainText(/Next charge \$[\d.,]+ on /);
-  // The words agreed to are kept as they were shown, so a card saved in the window is "this card or bank account" there;
-  // the line above them names it.
+  // The words agreed to are kept as they were shown, so a card saved in the window is "this card, bank account or PayPal
+  // account" there; the line above them names it.
   await expect(autopay.locator('[data-test="agreed"]')).toContainText(
-    /^What you agreed toYou let .* charge this card or bank account for each of your subscription invoices on its due date\./,
+    /^What you agreed toYou let .* charge this card(, bank account)? or PayPal account for each of your subscription invoices on its due date\./,
   );
   await expect(autopay.getByLabel(/^Its due date, 15 days later/)).toBeChecked();
   await expect(page.locator('[data-test="charges"]')).toContainText(/^Autopay will charge \$[\d.]+ to Visa ••4242 on /);
