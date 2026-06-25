@@ -60,9 +60,10 @@ func devMethodEvents(id uint64) string {
 // them back told which saving it was; finishing it lists the account with
 // its address, the same account asked again. It pays an invoice at once
 // from the Pay page, which offers it; staff see it with its address, kept
-// by PayPal's stand-in, and are told that one can be saved; Payment events
-// names its address beside PayPal's events of it; and taken off in PayPal's
-// own settings, by the stand-in's dashboard, it is no longer listed.
+// by PayPal's stand-in, are told that one can be saved, and charge it for
+// another invoice with PayPal's fee; Payment events names its address
+// beside PayPal's events of it; and taken off in PayPal's own settings, by
+// the stand-in's dashboard, it is no longer listed.
 func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -152,10 +153,22 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 			palSavedBody
 			Provider string `json:"provider"`
 		} `json:"saved"`
+		Methods   []string `json:"methods"`
+		PayPalFee struct {
+			Percent float64 `json:"percent"`
+		} `json:"paypal_fee"`
 		PayPal bool `json:"paypal"`
 	}](t, rec); len(got.Saved) != 1 || got.Saved[0].palSavedBody != saved || got.Saved[0].Provider != devpaypal.Name ||
-		!got.PayPal {
+		!got.PayPal || !slices.Contains(got.Methods, models.MethodPayPal) || got.PayPalFee.Percent != 3.5 {
 		t.Errorf("staff see %s", rec.Body)
+	}
+	another := sentDraft(t, a, sam)
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,
+		body: map[string]any{"invoice": another.Number, "method": saved.ID, "agreed": true}})
+	expect(t, rec, http.StatusCreated, "")
+	if got := decode[chargedBody](t, rec).Payment; got == nil || got.Method != models.MethodPayPal ||
+		got.RecordedBy != "Sam Ortiz" || got.Fee != (another.Balance*350+5_000)/10_000 {
+		t.Errorf("staff charged it: %s", rec.Body)
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: devTries, cookie: sam}), http.StatusOK, "")

@@ -14,6 +14,7 @@ import {
   chargedVisa,
   declinedTry,
   kept,
+  palKept,
   retryingAutopay,
   visaKept,
 } from "@/features/payments/__tests__/payments";
@@ -1578,6 +1579,63 @@ describe("charging a saved card or bank account for an invoice", () => {
     expect(windows()[at]!.findAll('input[type="radio"]')).toHaveLength(2);
   });
 
+  it("offers a saved PayPal account while PayPal takes payments, whatever the card provider does, with PayPal's fee", async () => {
+    const pal = kept({ saved: [palKept], ready: false, methods: ["card", "paypal", "bank_account"] });
+    await open("/invoices/INV-2026-0004", { [KEPT]: pal }, charger);
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Charge PayPal", "Send a reminder"]);
+    const charge = owedButtons()[1]!;
+    expect(charge.find(".bi-paypal").exists()).toBe(true);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or charge the saved PayPal account.");
+
+    const at = chargeAt();
+    const shown = once("shown.bs.modal", at);
+    await charge.trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-title").text()).toBe("Charge PayPal");
+    expect(dialog.findAll(".bc-row-line").map((l) => l.text())).toEqual([
+      "Invoice balance$1,038.69",
+      "PayPal processing fee, 3.5%$36.35",
+      "Charged now$1,075.04",
+    ]);
+    const made: Charged = {
+      reference: "try-0003",
+      status: "succeeded",
+      payment: chargedVisa({
+        number: "PAY-2026-0003",
+        method: "paypal",
+        card: "",
+        last4: "",
+        provider: "paypal",
+        amount: 103869,
+        fee: 3635,
+      }),
+    };
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: paidInFull,
+      "GET /admin/invoices/overdue": { count: 0 },
+      [CHARGE]: () => json(made, 201),
+    });
+    await dialog.get<HTMLInputElement>('input[type="checkbox"]').setValue(true);
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, CHARGE)).toEqual({ invoice: "INV-2026-0004", method: 11, agreed: true });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0003 charged: $1,075.04 to PayPal."]);
+  });
+
+  it("names a saved PayPal account among the kinds saved", async () => {
+    const pal = kept({ saved: [palKept, visaKept], methods: ["card", "paypal", "bank_account"] });
+    await open("/invoices/INV-2026-0004", { [KEPT]: pal }, charger);
+    expect(owedButtons()[1]!.text()).toBe("Charge a saved card or PayPal account");
+    expect(owedButtons()[1]!.find(".bi-credit-card").exists()).toBe(true);
+    expect(paymentsCard().get("p").text()).toBe(
+      "No payments yet. Record one, or charge a saved card or PayPal account.",
+    );
+  });
+
   it("charges what the invoice still asks for, less what bank payments still clearing bring it", async () => {
     await open(
       "/invoices/INV-2026-0004",
@@ -1600,13 +1658,7 @@ describe("charging a saved card or bank account for an invoice", () => {
     ["the payment provider takes no payments", kept({ ready: false })],
     ["the card has expired", kept({ saved: [{ ...visaKept, exp_month: 11, exp_year: 2026 }] })],
     ["Settings › Payments no longer offers bank accounts", kept({ saved: [bankKept], methods: ["card"] })],
-    [
-      "only a PayPal account is saved, which only its customer pays with",
-      kept({
-        saved: [{ ...visaKept, method: "paypal", brand: "", last4: "", email: "office@harborpine.example" }],
-        paypal: true,
-      }),
-    ],
+    ["only a PayPal account is saved, and PayPal takes no payments", kept({ saved: [palKept], paypal: true })],
     ["the saved cards could not be read", () => json({ error: "Something went wrong.", code: "internal" }, 500)],
   ])("offers nothing to charge when %s", async (_, answered) => {
     await open("/invoices/INV-2026-0004", { [KEPT]: answered }, charger);

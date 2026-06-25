@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import type { Charged, Kept, KeptMethod } from "@/features/payments/api";
 import ChargeModal from "@/features/payments/components/ChargeModal.vue";
 
-import { bankKept, charged, kept, visaKept } from "./payments";
+import { bankKept, charged, kept, palKept, visaKept } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -117,6 +117,36 @@ describe("the charge a saved card window", () => {
     expect(chargeButton().text()).toBe("Charge $2,337.30");
   });
 
+  it("charges a PayPal account PayPal's fee, by PayPal's rules", async () => {
+    await open(undefined, { methods: [palKept], kept: kept({ saved: [palKept] }) });
+    expect(win().get(".modal-title").text()).toBe("Charge PayPal");
+    expect(win().get(".modal-body p").text()).toBe(
+      "Harbor & Pine Dental saved this PayPal account in the portal. It is charged for this invoice only with their agreement.",
+    );
+    expect(lines()).toEqual(["Invoice balance$2,337.30", "PayPal processing fee, 3.5%$81.81", "Charged now$2,419.11"]);
+    expect(win().text()).not.toContain("clear");
+    expect(
+      win()
+        .get(`[id="${agreement().attributes("aria-describedby")}"]`)
+        .text(),
+    ).toBe("PayPal treats a charge the customer did not agree to as unauthorized, and it can be disputed.");
+    expect(chargeButton().text()).toBe("Charge $2,419.11");
+    await agreement().setValue(true);
+    await submit();
+    expect(sent(fetchMock, CHARGE)).toEqual({ invoice: "INV-2026-0406", method: 11, agreed: true });
+  });
+
+  it("charges a PayPal account no fee while Settings › Payments sets none, and names no rules for PayPal's stand-in", async () => {
+    const dev: KeptMethod = { ...palKept, provider: "dev_paypal" };
+    await open(undefined, { methods: [dev], kept: kept({ saved: [dev], paypal_fee: { percent: 0, fixed: 0 } }) });
+    expect(lines()).toEqual(["Invoice balance$2,337.30", "Charged now$2,337.30"]);
+    expect(
+      win()
+        .get(`[id="${agreement().attributes("aria-describedby")}"]`)
+        .text(),
+    ).toBe("A charge the customer did not agree to is unauthorized, and it can be disputed.");
+  });
+
   it("adds no fee to a card when Settings › Payments sets none, and names no provider's rules but Stripe's", async () => {
     await open(undefined, { kept: kept({ provider: "dev", card_fee: { percent: 0, fixed: 0 } }) });
     expect(lines()).toEqual(["Invoice balance$2,337.30", "Charged now$2,337.30"]);
@@ -164,6 +194,15 @@ describe("the charge a saved card window", () => {
     expect(w.emitted("charged")).toEqual([[charged, bankKept]]);
   });
 
+  it.each([
+    ["a card and a PayPal account", [visaKept, palKept], "Charge a saved card or PayPal account"],
+    ["a bank account and a PayPal account", [bankKept, palKept], "Charge a saved bank account or PayPal account"],
+    ["all three", [visaKept, bankKept, palKept], "Charge a saved card, bank account or PayPal account"],
+  ])("names the kinds saved with a PayPal account among them: %s", async (_, methods, title) => {
+    await open(undefined, { methods, kept: kept({ saved: methods }) });
+    expect(win().get(".modal-title").text()).toBe(title);
+  });
+
   it("names what kinds are saved when several are of one kind", async () => {
     const amex: KeptMethod = { ...visaKept, id: 8, brand: "amex", last4: "0005", exp_month: 1, exp_year: 2031 };
     await open(undefined, { methods: [visaKept, amex] });
@@ -208,6 +247,20 @@ describe("the charge a saved card window", () => {
     expect(alert().text()).toBe(`The card was declined. ${said}`);
     expect(w.emitted("charged")).toBeUndefined();
     expect(chargeButton().element.disabled).toBe(false);
+  });
+
+  it.each([
+    ["instrument_declined", "PayPal declined this payment. Nothing was charged."],
+    [
+      "authentication_required",
+      "PayPal declined this payment. PayPal wants Dana Whitlock to approve this payment themselves, and nothing was charged. They can pay the invoice in the portal.",
+    ],
+  ])("says a PayPal account's payment declined as PayPal's (%s)", async (code, said) => {
+    await open({ [CHARGE]: declined(code) }, { methods: [palKept], kept: kept({ saved: [palKept] }) });
+    await agreement().setValue(true);
+    await submit(false);
+    expect(alert().get("b").text()).toBe("PayPal declined this payment.");
+    expect(alert().text()).toBe(said);
   });
 
   it("says a bank account's payment declined as the bank's", async () => {

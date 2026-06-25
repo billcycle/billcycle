@@ -3811,13 +3811,17 @@ export const en = {
       downloadReceipt: "Download receipt",
       refund: "Refund",
       record: "Record a payment",
-      // Under Record a payment, for a role that may charge them: the customer's one saved card or bank account by its
-      // name, "Charge Visa ••4242"; or, with several, the kinds there are.
+      // Under Record a payment, for a role that may charge them: the customer's one saved card, bank account or PayPal
+      // account by its name, "Charge Visa ••4242", "Charge PayPal"; or, with several, the kinds there are.
       chargeWith: "Charge {method}",
       chargeSaved: {
         card: "Charge a saved card",
         bank_account: "Charge a saved bank account",
+        paypal: "Charge a saved PayPal account",
         both: "Charge a saved card or bank account",
+        cardPayPal: "Charge a saved card or PayPal account",
+        bankPayPal: "Charge a saved bank account or PayPal account",
+        all: "Charge a saved card, bank account or PayPal account",
       },
       // The payments towards it, each with what went to it, the day it came in, how and who recorded it, or that it was
       // paid online: "Dec 11, 2026 · Visa ••4242 · paid online", under "$950.00 + $28.50 card fee" when it paid this
@@ -3831,11 +3835,16 @@ export const en = {
       chargeOne: {
         card: "charge the saved card",
         bank_account: "charge the saved bank account",
+        paypal: "charge the saved PayPal account",
       },
       chargeSome: {
         card: "charge a saved card",
         bank_account: "charge a saved bank account",
+        paypal: "charge a saved PayPal account",
         both: "charge a saved card or bank account",
+        cardPayPal: "charge a saved card or PayPal account",
+        bankPayPal: "charge a saved bank account or PayPal account",
+        all: "charge a saved card, bank account or PayPal account",
       },
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
@@ -5161,14 +5170,19 @@ export const en = {
       // Once given back: "$50.00 of PAY-2026-0414 refunded."
       done: "{amount} of {number} refunded.",
     },
-    // Charging a customer's saved card or bank account for all that an invoice still owes, in a window over the
-    // invoice, with the customer's agreement: "Charge Visa ••4242", or with several saved, the kinds there are.
+    // Charging a customer's saved card, bank account or PayPal account for all that an invoice still owes, in a window
+    // over the invoice, with the customer's agreement: "Charge Visa ••4242", "Charge PayPal", or with several saved,
+    // the kinds there are.
     charge: {
       title: "Charge {method}",
       titleSome: {
         card: "Charge a saved card",
         bank_account: "Charge a saved bank account",
+        paypal: "Charge a saved PayPal account",
         both: "Charge a saved card or bank account",
+        cardPayPal: "Charge a saved card or PayPal account",
+        bankPayPal: "Charge a saved bank account or PayPal account",
+        all: "Charge a saved card, bank account or PayPal account",
       },
       // Why it may be charged, and only so: "Harbor & Pine Dental saved this card in the portal. It is charged for this
       // invoice only with their agreement."
@@ -5176,6 +5190,8 @@ export const en = {
         card: "{customer} saved this card in the portal. It is charged for this invoice only with their agreement.",
         bank_account:
           "{customer} saved this bank account in the portal. It is charged for this invoice only with their agreement.",
+        paypal:
+          "{customer} saved this PayPal account in the portal. It is charged for this invoice only with their agreement.",
         some: "{customer} saved these in the portal. One is charged for this invoice only with their agreement.",
       },
       // With several saved, one is chosen under "Charge", each by its name, a card with its expiry: "Visa ••4242 ·
@@ -5191,15 +5207,22 @@ export const en = {
       // Why the tick matters, by the payment provider that would be asked to charge.
       agreedHelp: {
         stripe: "Stripe treats a charge the customer did not agree to as unauthorized, and it can be disputed.",
+        paypal: "PayPal treats a charge the customer did not agree to as unauthorized, and it can be disputed.",
         other: "A charge the customer did not agree to is unauthorized, and it can be disputed.",
       },
       // A charge the bank declined, the first sentence in bold: "The card was declined. The bank said there isn't enough
       // money in it, and nothing was charged." What the bank said is by the payment provider's code, and a code these
       // words do not know is said as a plain decline. A bank that wants the payment approved wants the customer there to
-      // approve it, which a charge cannot be: they pay the invoice themselves.
+      // approve it, which a charge cannot be: they pay the invoice themselves. PayPal declining a PayPal account says so
+      // in PayPal's words, which have codes of their own.
       declined: {
         card: "The card was declined.",
         bank_account: "The bank declined this payment.",
+        paypal: "PayPal declined this payment.",
+        saidPayPal: {
+          authentication_required:
+            "PayPal wants {contact} to approve this payment themselves, and nothing was charged. They can pay the invoice in the portal.",
+        },
         said: {
           card_declined: "Nothing was charged.",
           insufficient_funds: "The bank said there isn't enough money in it, and nothing was charged.",

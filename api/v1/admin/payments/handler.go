@@ -108,11 +108,11 @@ func (r refundRequest) input() paysvc.RefundInput {
 	return paysvc.RefundInput{Amount: r.Amount, Fee: r.Fee, Reason: r.Reason, Note: r.Note, Invoice: r.Invoice}
 }
 
-// chargeRequest is a charge to a customer's saved card or bank account, as
-// an invoice's window makes it: the invoice, by its number, all of whose
-// balance it pays; the card or bank account, by its ID; and whether staff
-// ticked that the customer agreed to it. What it comes to, the card fee
-// included, is the server's to work out, and never sent.
+// chargeRequest is a charge to a customer's saved card, bank account or
+// PayPal account, as an invoice's window makes it: the invoice, by its
+// number, all of whose balance it pays; the method, by its ID; and whether
+// staff ticked that the customer agreed to it. What it comes to, the card or
+// PayPal fee included, is the server's to work out, and never sent.
 type chargeRequest struct {
 	Invoice string `json:"invoice"`
 	Method  uint64 `json:"method"`
@@ -124,11 +124,11 @@ func (r chargeRequest) choice() paysvc.ChargeChoice {
 }
 
 // chargedResponse is what a charge made: the try's reference and status,
-// and the payment, as its page shows it. A card the provider is still
-// working on has made none yet (Payment null, Status processing): the
-// payment is made when the provider's event says the card went through, and
-// the invoice shows it then. A bank account's payment is made at once,
-// clearing until the bank confirms it.
+// and the payment, as its page shows it. A card or PayPal account the
+// provider is still working on has made none yet (Payment null, Status
+// processing): the payment is made when the provider's event says the money
+// went through, and the invoice shows it then. A bank account's payment is
+// made at once, clearing until the bank confirms it.
 type chargedResponse struct {
 	Reference string           `json:"reference"`
 	Status    string           `json:"status"`
@@ -591,24 +591,27 @@ type openResponse struct {
 // account as staff see them, the newest first; the payment provider that
 // keeps cards and bank accounts, and whether it takes payments now; the
 // customer's currency, the ways a saved one may be charged by as Settings ›
-// Payments offers them in it, and the card fee a charge to a card adds, a
-// percent to two decimal places and a fixed amount in minor units, both 0
-// when there is none; whether the customer may save a PayPal account in the
-// portal now (paypal); and Contact, who at the customer agrees to a charge,
-// by name: their contact, or the customer's name when they name none.
+// Payments offers them in it, PayPal among them only while PayPal takes
+// payments; the card fee a charge to a card adds and the PayPal fee one to a
+// PayPal account adds, each a percent to two decimal places and a fixed
+// amount in minor units, both 0 when there is none; whether the customer may
+// save a PayPal account in the portal now (paypal); and Contact, who at the
+// customer agrees to a charge, by name: their contact, or the customer's
+// name when they name none.
 type keptResponse struct {
-	Saved    []savedResponse `json:"saved"`
-	Provider string          `json:"provider"`
-	Ready    bool            `json:"ready"`
-	Currency string          `json:"currency"`
-	Methods  []string        `json:"methods"`
-	CardFee  feeResponse     `json:"card_fee"`
-	PayPal   bool            `json:"paypal"`
-	Contact  string          `json:"contact"`
+	Saved     []savedResponse `json:"saved"`
+	Provider  string          `json:"provider"`
+	Ready     bool            `json:"ready"`
+	Currency  string          `json:"currency"`
+	Methods   []string        `json:"methods"`
+	CardFee   feeResponse     `json:"card_fee"`
+	PayPalFee feeResponse     `json:"paypal_fee"`
+	PayPal    bool            `json:"paypal"`
+	Contact   string          `json:"contact"`
 }
 
-// feeResponse is the card fee: a percent of what is charged, and a fixed
-// amount in minor units.
+// feeResponse is a processing fee: a percent of what is charged, and a
+// fixed amount in minor units.
 type feeResponse struct {
 	Percent float64 `json:"percent"`
 	Fixed   int64   `json:"fixed"`
@@ -639,8 +642,9 @@ func newKeptResponse(k *paysvc.Kept) keptResponse {
 	out := keptResponse{
 		Saved: make([]savedResponse, 0, len(k.Saved)), Provider: k.Offer.Provider, Ready: k.Offer.Ready,
 		Currency: k.Offer.Currency, Methods: k.Offer.Methods,
-		CardFee: feeResponse{Percent: k.Offer.FeePercent, Fixed: k.Offer.FeeFixed}, PayPal: k.PayPal,
-		Contact: k.Customer.Contact,
+		CardFee:   feeResponse{Percent: k.Offer.FeePercent, Fixed: k.Offer.FeeFixed},
+		PayPalFee: feeResponse{Percent: k.Offer.PayPalFeePercent, Fixed: k.Offer.PayPalFeeFixed},
+		PayPal:    k.PayPal, Contact: k.Customer.Contact,
 	}
 	if out.Contact == "" {
 		out.Contact = k.Customer.Name

@@ -11,6 +11,20 @@ export function wayOf(m: SavedMethod): Way {
   return { method: m.method, reference: "", card: m.brand, bank: m.bank, last4: m.last4 };
 }
 
+// Kinds is which kinds of saved method a list holds, as the words naming several say them: one kind, a card and a bank
+// account (both), or a PayPal account beside a card, a bank account or both (all).
+export type Kinds = "card" | "bank_account" | "paypal" | "both" | "cardPayPal" | "bankPayPal" | "all";
+
+// kindsOf is which kinds of saved method methods holds (Kinds); a bank account for none.
+export function kindsOf(methods: SavedMethod[]): Kinds {
+  const card = methods.some((m) => m.method === "card");
+  const bank = methods.some((m) => m.method === "bank_account");
+  if (methods.some((m) => m.method === "paypal")) {
+    return card && bank ? "all" : card ? "cardPayPal" : bank ? "bankPayPal" : "paypal";
+  }
+  return card && bank ? "both" : card ? "card" : "bank_account";
+}
+
 // expiry is a card's expiry as the card prints it, "04/28"; "" for a bank account, or for a card the payment provider
 // gave none for.
 export function expiry(m: SavedMethod): string {

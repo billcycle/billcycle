@@ -539,8 +539,9 @@ func TestPayPalAccountRemoved(t *testing.T) {
 
 // Payment methods offers a PayPal account to save, with PayPal's fee, while
 // one can be saved, and says what was paid in each fee this year; staff are
-// told whether one can be saved, and see the one saved, which is theirs to
-// remove, not to charge.
+// told whether one can be saved, and see the one saved, with PayPal among
+// the ways a saved one is charged by while PayPal takes payments, saving or
+// not.
 func TestSavingPayPalOffered(t *testing.T) {
 	p := savingPal(t)
 	saving, err := p.svc.Saving(t.Context(), p.harbor)
@@ -563,7 +564,7 @@ func TestSavingPayPalOffered(t *testing.T) {
 		t.Errorf("Saving after paying = %+v, %v", saving, err)
 	}
 	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || !kept.PayPal || len(kept.Saved) != 1 ||
-		strings.Join(kept.Offer.Methods, ",") != "card,bank_account" {
+		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" || kept.Offer.PayPalFeePercent != 3.5 {
 		t.Errorf("Kept = %+v, %v", kept, err)
 	}
 	p.rules.v.Payments.PayPalSaving = false
@@ -571,14 +572,10 @@ func TestSavingPayPalOffered(t *testing.T) {
 		strings.Join(saving.Offer.Methods, ",") != "card,bank_account" || len(saving.Saved) != 1 {
 		t.Errorf("Saving with saving off = %+v, %v", saving, err)
 	}
-	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || kept.PayPal || len(kept.Saved) != 1 {
+	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || kept.PayPal || len(kept.Saved) != 1 ||
+		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" {
 		t.Errorf("Kept with saving off = %+v, %v", kept, err)
 	}
-
-	later := p.invoice(t, p.harbor, "INV-2026-0440", 9900, "2027-01-20")
-	_, err = p.svc.Charge(t.Context(), sam, *later.Number, payments.ChargeChoice{Method: m.ID, Agreed: true})
-	refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation,
-		"Only the customer pays with their PayPal account, in the portal.")
 }
 
 // palFaults is PayPal's stand-in, answering or failing where a test says.
