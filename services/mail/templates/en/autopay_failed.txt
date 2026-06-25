@@ -1,13 +1,13 @@
 {{define "subject"}}{{if .Params.last}}Autopay failed: please pay invoice {{.Params.number}}{{else}}Autopay failed: we'll try again {{.Params.next_short}}{{end}}{{end}}
-{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{end}}Your autopay payment did not go through
+{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{else if index .Params "paypal"}}{{$what = "PayPal account"}}{{end}}Your autopay payment did not go through
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
-We tried to charge {{.Params.method}} for invoice {{.Params.number}} on {{.Params.tried_on}}, and the bank declined it{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}}
+We tried to charge {{.Params.method}} for invoice {{.Params.number}} on {{.Params.tried_on}}, and {{if index .Params "paypal"}}PayPal{{else}}the bank{{end}} declined it{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}}
 
 {{.Params.amount}}
 {{- if .Params.fee}}
-{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}card fee of {{.Params.fee}}.{{end}}
+{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}{{if index .Params "paypal"}}PayPal{{else}}card{{end}} fee of {{.Params.fee}}.{{end}}
 
 Invoice: {{.Params.number}}
 Tried: {{join .Params.tried " and "}}
@@ -20,11 +20,11 @@ Due: {{.Params.due}}
 Pay now:
 {{.}}
 {{end}}
-Or use another {{$what}} for autopay:
+{{if index .Params "paypal"}}Or have autopay charge a card or bank account instead:{{else}}Or use another {{$what}} for autopay:{{end}}
 {{.Params.methods}}
 {{- if not .Params.last}}
 
-{{if .Params.last_of}}The try on {{.Params.next}} is the last of {{.Params.of}}{{else}}We try {{.Params.of}} times in all, the last on {{.Params.last_on}}{{end}}: if it is declined too, autopay pauses until a new {{$what}} is added.{{end}}
+{{if .Params.last_of}}The try on {{.Params.next}} is the last of {{.Params.of}}{{else}}We try {{.Params.of}} times in all, the last on {{.Params.last_on}}{{end}}: if it is declined too, autopay pauses until {{if index .Params "paypal"}}you choose another method for it{{else}}a new {{$what}} is added{{end}}.{{end}}
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

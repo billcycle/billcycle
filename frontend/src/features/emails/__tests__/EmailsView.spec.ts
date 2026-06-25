@@ -445,6 +445,7 @@ describe("Emails", () => {
   it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists support codes by themselves", async () => {
     serve(
       page([
+        email(16, { template: "autopay_removed", subject: "Autopay is paused: your PayPal account was removed" }),
         email(15, { template: "autopay_stopped", subject: "Autopay stopped for Harbor Pine Dental" }),
         email(14, { template: "autopay_new_card", subject: "Please update the card autopay charges" }),
         email(13, { template: "autopay_failed", subject: "Autopay failed: we'll try again Dec 9" }),
@@ -457,6 +458,7 @@ describe("Emails", () => {
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "PayPal account removed · Dec 2, 9:12 AM",
       "Autopay stopped · Dec 2, 9:12 AM",
       "New card asked for · Dec 2, 9:12 AM",
       "Autopay failed · Dec 2, 9:12 AM",
@@ -475,6 +477,7 @@ describe("Emails", () => {
       "autopay_before",
       "autopay_failed",
       "autopay_new_card",
+      "autopay_removed",
     ]);
     await w.get('select[aria-label="Kind"]').setValue("support_codes");
     await flushPromises();

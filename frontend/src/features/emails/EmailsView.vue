@@ -58,7 +58,7 @@ const LIMIT = 50;
 // the receipts include the emails saying a bank payment started, whose receipt follows once it clears, or that the bank
 // returned it; autopay's are those saying it is on, carrying a link to turn it on, or asking for the new card before a
 // saved one runs out, with those of its charges: before one, after a try the bank declined, and asking for another
-// card; the subscriptions are a run skipped, an end, a cancellation and a new amount; the quotes include their reminders
+// card, and the one saying it paused as a PayPal account was removed at PayPal; the subscriptions are a run skipped, an end, a cancellation and a new amount; the quotes include their reminders
 // and signed copies; support codes are a kind of their own, as drawn; the sign-in links include the portal's
 // invitations, which are one too; and the staff notices are every email to staff: a cancellation, a change a customer
 // asked for, autopay stopped, a quote's answer, and a password reset, which the drawn filter has no kind of its own for.
@@ -66,7 +66,15 @@ const KINDS: Record<string, string[]> = {
   invoice: ["invoice", "credit_note"],
   reminders: ["reminder", "overdue", "late_fee"],
   receipts: ["receipt", "bank_started", "bank_returned"],
-  autopay: ["autopay_on", "autopay_link", "card_expiring", "autopay_before", "autopay_failed", "autopay_new_card"],
+  autopay: [
+    "autopay_on",
+    "autopay_link",
+    "card_expiring",
+    "autopay_before",
+    "autopay_failed",
+    "autopay_new_card",
+    "autopay_removed",
+  ],
   subscriptions: ["subscription_skipped", "subscription_ended", "subscription_cancelled", "subscription_amount"],
   quotes: ["quote", "quote_reminder", "quote_approved"],
   support_codes: ["support_code"],

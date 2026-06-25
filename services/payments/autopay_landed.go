@@ -286,12 +286,26 @@ func pauseSubscription(ctx context.Context, tx *gorm.DB, id uint64, number strin
 	return sub.Name, nil
 }
 
-// methodWords are the card or bank account try charged, as c's language
-// names one: "Visa ••4242".
+// methodWords are the method try charged, as lang names one in an email:
+// "Visa ••4242" (methodNamed).
 func (s *Service) methodWords(lang string, try models.PaymentTry) string {
-	return s.receipts.Documents.Method(lang, models.Payment{
-		Method: try.Method, CardBrand: try.CardBrand, BankName: try.BankName, Last4: try.Last4,
+	return s.methodNamed(lang, models.PaymentMethod{
+		Kind: try.Method, CardBrand: try.CardBrand, BankName: try.BankName, Last4: try.Last4,
+		PayerEmail: try.PayerEmail,
 	})
+}
+
+// methodNamed is m as lang names it in an email: "Visa ••4242", or a PayPal
+// account by its address too, "PayPal (stay@blueheroninn.example)", as
+// "PayPal" alone names no account in particular.
+func (s *Service) methodNamed(lang string, m models.PaymentMethod) string {
+	name := s.receipts.Documents.Method(lang, models.Payment{
+		Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
+	})
+	if m.Kind == models.MethodPayPal && m.PayerEmail != "" {
+		return name + " (" + m.PayerEmail + ")"
+	}
+	return name
 }
 
 // feeTerms are the card fee's terms as an email writes them, by the rate and
@@ -344,8 +358,8 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 	format := s.settings.Current().General.DateFormat
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, try),
-		"bank": try.Method == models.MethodBankAccount, "number": numberOf(inv),
-		"tried_on": utils.FullDay(s.Today()), "reason": strings.TrimSpace(try.FailureMessage),
+		"bank": try.Method == models.MethodBankAccount, "paypal": try.Method == models.MethodPayPal,
+		"number": numberOf(inv), "tried_on": utils.FullDay(s.Today()), "reason": strings.TrimSpace(try.FailureMessage),
 		"amount": utils.Money(try.Gross(), try.Currency), "invoice_amount": utils.Money(try.Amount, try.Currency),
 		"fee": "", "fee_terms": "", "tried": tried, "due": utils.WriteDay(format, inv.DueOn), "of": len(retries) + 1,
 		"last": next == "", "methods": s.methodsPage, "next": "", "next_short": "", "last_of": false, "last_on": "",
@@ -401,7 +415,8 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice
 	params := map[string]any{
 		"customer": c.Name, "number": number, "amount": utils.Money(inv.Payable(), inv.Currency),
 		"reason": strings.TrimSpace(last.FailureMessage), "tried": tried, "method": s.methodWords("", last),
-		"uncollectible": inv.AutopayState == models.AutopayUncollectible, "subscription": sub, "contact": contact,
+		"paypal": last.Method == models.MethodPayPal, "uncollectible": inv.AutopayState == models.AutopayUncollectible,
+		"subscription": sub, "contact": contact,
 		"link": s.charging.AdminPage + "/invoices/" + number,
 	}
 	for _, a := range staff {
@@ -460,7 +475,8 @@ func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string)
 			Document: &mailer.Document{Kind: models.LinkInvoice, ID: locked.ID},
 			Params: map[string]any{
 				"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, last),
-				"bank": last.Method == models.MethodBankAccount, "number": number,
+				"bank": last.Method == models.MethodBankAccount, "paypal": last.Method == models.MethodPayPal,
+				"number": number,
 				"amount": utils.Money(locked.Payable(), locked.Currency), "reason": strings.TrimSpace(last.FailureMessage),
 				"next": next, "by": by.Name, "methods": s.methodsPage,
 			},
@@ -613,10 +629,8 @@ func (s *Service) beforeParams(c models.Customer, m models.PaymentMethod, amount
 	rate, fixed := FeeTermsFor(pay, m.Kind)
 	terms := feeTerms(rate, fixed, currency)
 	params := map[string]any{
-		"customer": c.Name, "first": utils.FirstName(c.Contact),
-		"method": s.receipts.Documents.Method(c.Language, models.Payment{
-			Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
-		}),
+		"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodNamed(c.Language, m),
+		"paypal": m.Kind == models.MethodPayPal,
 		"amount": utils.Money(amount+fee, currency), "invoice_amount": utils.Money(amount, currency), "fee": "",
 		"fee_terms": "", "on": utils.LongDay(on), "on_short": utils.MonthDay(on), "methods": s.methodsPage,
 	}

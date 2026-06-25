@@ -4,7 +4,7 @@
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">On {{.Params.on}}, autopay charges {{.Params.method}} for {{if .Params.number}}invoice {{.Params.number}}{{else}}your {{.Params.title}} invoice for {{.Params.month}}{{end}}. There is nothing to do: this is to let you know before it happens.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{if .Params.fee}}<p style="margin:0 0 16px 0;color:#5b6270;">{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}card fee of {{.Params.fee}}.</p>{{end}}
+{{if .Params.fee}}<p style="margin:0 0 16px 0;color:#5b6270;">{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}{{if index .Params "paypal"}}PayPal{{else}}card{{end}} fee of {{.Params.fee}}.</p>{{end}}
 {{with index .Params "link"}}{{template "button" (btn . "View invoice")}}{{end}}
 {{if .Params.number}}{{template "facts" (facts "Invoice" .Params.number "Charged" .Params.on_short "To" .Params.method)}}{{else}}{{template "facts" (facts "For" .Params.title "Charged" .Params.on_short "To" .Params.method)}}{{end}}
 <p style="margin:16px 0 0 0;">To charge another card or bank account, or to turn autopay off, <a href="{{.Params.methods}}" style="color:#2f5bea;">open your payment methods</a> before then.</p>

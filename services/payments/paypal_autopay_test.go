@@ -311,7 +311,8 @@ func TestAutopayChargesAPayPalAccount(t *testing.T) {
 	}
 	told := p.mailsOf(t, mail.TemplateAutopayBefore)
 	if len(told) != 1 || told[0].Params["amount"] != "$1,293.75" || told[0].Params["fee"] != "$43.75" ||
-		told[0].Params["fee_terms"] != "3.5%" {
+		told[0].Params["fee_terms"] != "3.5%" || told[0].Params["paypal"] != true ||
+		told[0].Params["method"] != "PayPal ("+stay+")" {
 		t.Errorf("emailed %+v", told)
 	}
 	pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Charged: 1})
@@ -384,11 +385,120 @@ func TestAutopayDeclinedByPayPal(t *testing.T) {
 				t.Errorf("tries %+v", tries)
 			}
 			failed := p.mailsOf(t, mail.TemplateAutopayFailed)
-			if len(failed) != 1 || failed[0].Params["fee"] != "$43.75" || failed[0].Params["fee_terms"] != "3.5%" {
+			if len(failed) != 1 || failed[0].Params["fee"] != "$43.75" || failed[0].Params["fee_terms"] != "3.5%" ||
+				failed[0].Params["paypal"] != true || failed[0].Params["bank"] != false ||
+				failed[0].Params["method"] != "PayPal ("+tt.payer+")" {
 				t.Errorf("emailed %+v", failed)
+			}
+			if err := p.svc.AskForCard(t.Context(), sam, "INV-2026-0434"); err != nil {
+				t.Fatal(err)
+			}
+			if asked := p.mailsOf(t, mail.TemplateAutopayNewCard); len(asked) != 1 || asked[0].Params["paypal"] != true ||
+				asked[0].Params["method"] != "PayPal ("+tt.payer+")" {
+				t.Errorf("asked %+v", asked)
 			}
 			pass(t, p.svc, "2026-12-10", payments.AutopayPass{})
 			pass(t, p.svc, "2026-12-11", payments.AutopayPass{Tried: 1, Declined: 1})
+			// The last try declined too, staff are told, by PayPal's name for it.
+			p.staffed(t)
+			pass(t, p.svc, "2026-12-15", payments.AutopayPass{Tried: 1, Declined: 1})
+			pass(t, p.svc, "2026-12-22", payments.AutopayPass{Tried: 1, Declined: 1})
+			stopped := p.mailsOf(t, mail.TemplateAutopayStopped)
+			if len(stopped) == 0 || stopped[0].Params["paypal"] != true ||
+				stopped[0].Params["method"] != "PayPal ("+tt.payer+")" {
+				t.Errorf("staff were told %+v", stopped)
+			}
 		})
+	}
+}
+
+// A PayPal account its payer takes the business off, in PayPal's own
+// settings, pauses the autopay that charged it, as PayPal's event arrives,
+// and the customer is emailed so: the invoices autopay would have charged,
+// which now wait, and where to choose another method. An account autopay
+// does not charge goes with no email, as does a card taken off at Stripe.
+func TestAPayPalAccountRemovedPausesAutopay(t *testing.T) {
+	p := savingPal(t)
+	m, inv := p.autopaidByPayPal(t, stay)
+	later := p.invoice(t, p.harbor, "INV-2026-0440", 40000, "2027-01-20")
+	if err := p.db.Model(&later).Update("autopay_state", models.AutopayRetrying).Error; err != nil {
+		t.Fatal(err)
+	}
+	p.events(t)
+	if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+		t.Fatal(err)
+	}
+	p.events(t)
+	harbor := p.customerNow(t, p.harbor)
+	if harbor.Autopay != models.AutopayPaused || harbor.AutopayMethodID != nil {
+		t.Errorf("autopay is %s with %v", harbor.Autopay, harbor.AutopayMethodID)
+	}
+	told := p.mailsOf(t, mail.TemplateAutopayRemoved)
+	if len(told) != 1 || told[0].ToAddress != harbor.Email || told[0].ToName != "Dana Whitlock" {
+		t.Fatalf("emailed %+v", told)
+	}
+	says := told[0].Params
+	list, _ := says["invoices"].([]any)
+	first, _ := list[0].(map[string]any)
+	if says["email"] != stay || says["first"] != "Dana" || says["methods"] != methodsPage || len(list) != 2 ||
+		first["number"] != "INV-2026-0434" || first["amount"] != "$1,250.00" || first["due"] == "" {
+		t.Errorf("the email says %v", says)
+	}
+	if got := p.reread(t, inv); got.AutopayState != models.AutopayWaiting {
+		t.Errorf("the invoice is autopay %s", got.AutopayState)
+	}
+
+	// Saved again, without autopay, and removed again: nothing to pause.
+	m = p.saves(t, stay)
+	p.events(t)
+	if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+		t.Fatal(err)
+	}
+	p.events(t)
+	if told := p.mailsOf(t, mail.TemplateAutopayRemoved); len(told) != 1 {
+		t.Errorf("emailed %d times", len(told))
+	}
+}
+
+// Reading whose account it was failing is an error, and the event waits to
+// be applied again.
+func TestAPayPalAccountRemovedWhenTheDatabaseFails(t *testing.T) {
+	for _, f := range []testsupport.Fault{
+		{Op: testsupport.Query, Table: "customers"},
+		{Op: testsupport.Query, Table: "invoices"},
+	} {
+		t.Run(f.Table, func(t *testing.T) {
+			p := savingPal(t)
+			m, _ := p.autopaidByPayPal(t, stay)
+			p.events(t)
+			if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+				t.Fatal(err)
+			}
+			testsupport.Fail(t, p.db, f)
+			p.events(t)
+			removed := p.eventsOf(t, provider.EventMethodRemoved)
+			if len(removed) != 1 || removed[0].Status == models.EventProcessed {
+				t.Errorf("the event %+v", removed)
+			}
+		})
+	}
+}
+
+// A service without an outbox pauses autopay all the same, emailing nobody.
+func TestAPayPalAccountRemovedWithoutAnOutbox(t *testing.T) {
+	p := savingPal(t)
+	m, _ := p.autopaidByPayPal(t, stay)
+	p.svc = payments.New(p.db, p.rules, p.counts, payments.Receipts{Documents: p.paper, Links: p.links},
+		payments.Options{
+			Cards: p.cards, PayPal: provider.NewSwitch(devpaypal.Name, p.pal), MethodsPage: methodsPage,
+			Now: func() time.Time { return p.clock },
+		}, testsupport.Logger())
+	p.events(t)
+	if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+		t.Fatal(err)
+	}
+	p.events(t)
+	if got := p.customerNow(t, p.harbor); got.Autopay != models.AutopayPaused || len(p.outbox(t)) != 0 {
+		t.Errorf("autopay is %s, with %d emails", got.Autopay, len(p.outbox(t)))
 	}
 }

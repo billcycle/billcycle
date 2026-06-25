@@ -3,7 +3,7 @@
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
-{{.Params.by}} sent you this link, to turn on autopay for {{.Params.subscription}}. It signs you in to your {{or .Business.Name "BillCycle"}} billing account and opens the subscription, where you choose the card or bank account it charges.
+{{.Params.by}} sent you this link, to turn on autopay for {{.Params.subscription}}. It signs you in to your {{or .Business.Name "BillCycle"}} billing account and opens the subscription, where you choose how autopay pays it.
 
 Turn on autopay:
 {{.Params.link}}

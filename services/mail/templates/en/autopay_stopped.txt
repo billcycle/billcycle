@@ -1,7 +1,7 @@
 {{define "subject"}}Autopay stopped for {{.Params.customer}}{{end}}
 {{define "content"}}Autopay stopped for {{.Params.customer}}.
 
-The last try at invoice {{.Params.number}} was declined{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} {{if .Params.uncollectible}}The invoice is marked uncollectible{{else}}The invoice stays due{{end}}, and autopay is paused for {{.Params.customer}} until they choose another card or bank account for it.{{if .Params.subscription}} Their subscription {{.Params.subscription}} is paused too, until then, or until somebody resumes it.{{end}}
+The last try at invoice {{.Params.number}} was declined{{if index .Params "paypal"}} by PayPal{{end}}{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} {{if .Params.uncollectible}}The invoice is marked uncollectible{{else}}The invoice stays due{{end}}, and autopay is paused for {{.Params.customer}} until they choose another method for it.{{if .Params.subscription}} Their subscription {{.Params.subscription}} is paused too, until then, or until somebody resumes it.{{end}}
 
 {{.Params.amount}}
 
