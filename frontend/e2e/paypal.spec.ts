@@ -590,3 +590,121 @@ test("a PayPal account the payer takes the business off at PayPal is no longer l
   await expect(rows.last()).toContainText("A PayPal account was saved");
   await expect(rows.last()).toContainText(`Harbor Pine Dental · PayPal · ${EMAIL}`);
 });
+
+// subscribed adds Harbor Pine Dental, whose contact is at EMAIL, with a subscription, Website care, $95.00 a month,
+// that starts today and emails its invoices, and has PayPal payments cost 3.5% more, as Settings › Payments sets it.
+// It answers the subscription's ID.
+async function subscribed(api: APIRequestContext): Promise<number> {
+  const added = await api.post("/api/v1/admin/customers", {
+    data: { name: "Harbor Pine Dental", contact: "Dana Whitlock", email: EMAIL },
+  });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const fee = await api.patch("/api/v1/admin/settings/payments", {
+    data: { paypal_fee: true, paypal_fee_percent: 3.5, paypal_fee_fixed: 0 },
+  });
+  expect(fee.status()).toBe(200);
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: today,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  return ((await made.json()) as { id: number }).id;
+}
+
+test("autopay turned on with PayPal from a subscription charges it with PayPal's fee, and pauses once PayPal removes it", async ({
+  page,
+}) => {
+  const api = await staff();
+  const id = await subscribed(api);
+  await signIn(page);
+
+  // Turning autopay on from the subscription offers PayPal; chosen, PayPal's button saves the account at PayPal's
+  // page, which sends the customer back to the subscription, and autopay is on with it.
+  await page.goto(at(`/subscriptions/${id}`));
+  const autopay = page.locator('[data-test="autopay"]');
+  await autopay.getByRole("button", { name: "Turn on autopay" }).click();
+  const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+  await turning.getByRole("radio", { name: "PayPal" }).check();
+  await expect(turning).toContainText("A 3.5% processing fee is added to each PayPal payment.");
+  await expect(turning.getByRole("button", { name: "Turn on autopay" })).toHaveCount(0);
+  await turning.getByRole("button", { name: "Save with PayPal" }).click();
+  await expect(page).toHaveURL(/\/stand-in\/paypal\/STDEV[A-Z0-9]{12}$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Save with PayPal" })).toBeVisible();
+  await page.getByLabel("PayPal account").fill(EMAIL);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(at(`/subscriptions/${id}`));
+  await expect(autopay).toContainText("Autopay is on");
+  await expect(autopay).toContainText("PayPal pays each invoice of this subscription.");
+  const on = await email("Autopay is on for your subscription");
+  expect(on.text).toContain("Charges: PayPal");
+  expect(on.text).toContain("A 3.5% processing fee is added to each PayPal payment.");
+  const methods = (await (await page.request.get(at("/api/v1/portal/payment-methods"))).json()) as {
+    saved: { id: number; method: string }[];
+  };
+  expect(methods.saved.map((m) => m.method)).toEqual(["paypal"]);
+
+  // The day's runs issue its invoice, which autopay charges the day it is issued, through PayPal, with PayPal's fee:
+  // the receipt emailed names PayPal, and the receipt it leads to the fee.
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  let number = "";
+  await expect
+    .poll(async () => {
+      const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
+        invoices: { number: string | null }[];
+      };
+      number = read.invoices[0]?.number ?? "";
+      return number;
+    })
+    .toBeTruthy();
+  expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
+  let paidBy = "";
+  await expect
+    .poll(async () => {
+      const read = (await (await api.get(`/api/v1/admin/invoices/${number}`)).json()) as {
+        status: string;
+        payments: { number: string; method: string; fee: number; autopay: boolean }[];
+      };
+      paidBy = read.payments[0]?.number ?? "";
+      return [read.status, read.payments.map((p) => `${p.method} ${p.fee} ${p.autopay}`)];
+    })
+    .toEqual(["paid", ["paypal 333 true"]]);
+  const receipt = await email("Receipt for your payment");
+  expect(receipt.text).toContain("Method: PayPal");
+  const token = /\/r\/([A-Za-z0-9_-]+)/.exec(receipt.text)?.[1];
+  expect(token, `a link to the receipt in the email:\n${receipt.text}`).toBeTruthy();
+  const pdf = await api.get(`/api/v1/receipt-links/${token}/pdf`);
+  expect(pdf.status()).toBe(200);
+  expect(pdfText(await pdf.body())).toContain("PayPal processing fee, 3.5%");
+
+  // Staff see the payment came from the PayPal account saved for autopay, and who agreed to it.
+  await asStaff(page, `/admin/payments/${paidBy}`);
+  await expect(page.getByText(`Paid from ${EMAIL}`)).toBeVisible();
+  await expect(page.getByText(/^Saved for autopay since, by Dana Whitlock in the portal, /)).toBeVisible();
+
+  // The payer takes the business off their PayPal account, which the development server has the stand-in do: PayPal
+  // says so, autopay pauses, and the customer is emailed to choose another method, with nothing left waiting for them.
+  const removed = await api.post(`/api/v1/admin/dev/payment-methods/${methods.saved[0]!.id}/events`, {
+    data: { kind: "remove" },
+  });
+  expect(removed.status()).toBe(204);
+  const paused = await email("Autopay is paused: your PayPal account was removed");
+  expect(paused.text).toContain(`Your PayPal account ${EMAIL} was removed`);
+  expect(paused.text).toContain("Autopay is paused until you choose another method for it.");
+  expect(paused.text).toContain(`${server!.address}/payment-methods`);
+  await api.dispose();
+  await page.goto(at(`/subscriptions/${id}`));
+  await expect(autopay).toContainText("Autopay is waiting for a method");
+  await expect(autopay).toContainText("The card, bank account or PayPal account it charged is gone.");
+});
