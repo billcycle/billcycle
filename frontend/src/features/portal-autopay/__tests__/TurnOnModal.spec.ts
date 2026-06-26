@@ -7,9 +7,13 @@ import { json } from "@/__tests__/staff";
 import { autopayOff, autopayOn, said as agreeTo, visa } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
+import type { SavedMethod } from "@/features/portal-pay/api";
 import { care, hosting, line, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useToastsStore } from "@/stores/toasts";
+import { leaveFor } from "@/utils/leave";
+
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -20,6 +24,7 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
+  vi.mocked(leaveFor).mockClear();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -234,5 +239,159 @@ describe("turning autopay on", () => {
       "VISA Visa ••4242 Expires 12/30 · saved +3% fee",
       "A new card Saved by Stripe. A card adds the 3% fee",
     ]);
+  });
+});
+
+// Autopay, off, where a PayPal account can be saved for it too, with PayPal's 3.5% fee beside the card's 3%: the words
+// for a new card or bank account name all three, as the drawing's do, and a new PayPal account's name it alone.
+const due = "on its due date";
+const flat = (w: string) => w.replace(/\n\n/g, " ");
+const anySaid = (when: string): string =>
+  `You let Fjord Works charge this card, bank account or PayPal account for each of your subscription invoices ${when}. You can turn this off at any time in the portal.` +
+  "\n\nA 3% card fee is added to each card payment, and 3.5% to each PayPal payment. A bank account has none.";
+const palSaid = (when: string): string =>
+  `You let Fjord Works charge this PayPal account for each of your subscription invoices ${when}. You can turn this off at any time in the portal.` +
+  "\n\nA 3.5% processing fee is added to each PayPal payment.";
+const palOff: Autopay = {
+  ...autopayOff,
+  kinds: ["card", "paypal", "bank_account"],
+  paypal_fee: { percent: 3.5, fixed: 0 },
+  words: {
+    ...autopayOff.words,
+    either: { issued: anySaid(issued), due: anySaid(due) },
+    paypal: { issued: palSaid(issued), due: palSaid(due) },
+  },
+};
+// Blue Heron Inn's PayPal account, and a bank account, saved.
+const stay: SavedMethod = {
+  id: 12,
+  method: "paypal",
+  brand: "",
+  bank: "",
+  last4: "",
+  exp_month: 0,
+  exp_year: 0,
+  email: "stay@blueheroninn.example",
+  saved_at: "2026-12-03T15:21:00Z",
+};
+const ledyard: SavedMethod = { ...stay, id: 8, method: "bank_account", bank: "Ledyard Bank", last4: "3307", email: "" };
+const PAYPAL_PAGE = "https://billing.fjord.example/stand-in/paypal/STDEV4A2F09C1";
+const opensPayPal = () =>
+  json(
+    {
+      error: "PayPal opens, to save your PayPal account.",
+      code: "payment_requires_action",
+      details: { approve_url: PAYPAL_PAGE, setup: "ref-care" },
+    },
+    402,
+  );
+const palButton = () => dialog().get("button.bc-portal-paypal");
+const chosen = () => dialog().get<HTMLInputElement>(".bc-method input:checked").element.value;
+const footer = () =>
+  dialog()
+    .findAll(".modal-footer button")
+    .map((b) => said(b));
+
+describe("turning autopay on with a PayPal account", () => {
+  it("offers a PayPal account under a new card or bank account, as the drawing's rows, in words naming all three", async () => {
+    await open(palOff);
+    expect(rows()).toEqual([
+      "Card or bank account Saved by Stripe. A card adds the 3% fee; a bank account has none",
+      "PayPal Saved by PayPal, which asks you to agree. Adds the 3.5% fee",
+    ]);
+    expect(chosen()).toBe("0");
+    expect(dialog().find(".bc-payel").exists()).toBe(true);
+    expect(agree()).toBe(`What you agree to ${flat(anySaid(issued))}`);
+    expect(dialog().find("button.bc-portal-paypal").exists()).toBe(false);
+    expect(footer()).toEqual(["Cancel", "Turn on autopay"]);
+  });
+
+  it("leaves for PayPal's page to save one, with the day and the words agreed to, from this subscription", async () => {
+    await open(palOff, { [SAVE]: opensPayPal });
+    await dialog().findAll(".bc-method input")[1]!.setValue(true);
+    // PayPal's page takes the account, so the field goes, and PayPal's button takes Turn on autopay's place.
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
+    expect(dialog().text()).not.toContain("Saved for autopay.");
+    expect(said(dialog().findAll(".modal-body > p")[1]!)).toBe(
+      "PayPal opens. Sign in there, and agree that Fjord Works may charge your PayPal account. Nothing is charged now.",
+    );
+    expect(agree()).toBe(`What you agree to ${flat(palSaid(issued))}`);
+    await dialog().get("fieldset").findAll("input")[1]!.setValue(true);
+    expect(agree()).toBe(`What you agree to ${flat(palSaid(due))}`);
+    expect(palButton().attributes("aria-label")).toBe("Save with PayPal");
+    expect(said(dialog().findAll(".modal-body > p").at(-1)!)).toBe(
+      "Then you come back here. PayPal keeps the account; Fjord Works sees only its address.",
+    );
+    expect(footer()).toEqual(["Cancel"]);
+
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      method: "paypal",
+      token: "",
+      replaces: 0,
+      autopay: { charge_on: "due", words: palSaid(due) },
+      subscription: care.id,
+    });
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+    // It waits until the browser has gone.
+    expect(palButton().attributes("aria-busy")).toBe("true");
+  });
+
+  it("chooses PayPal first while nothing else can be saved, and says it without a fee or a name when there is none", async () => {
+    await open({ ...palOff, ready: false, paypal_fee: { percent: 0, fixed: 0 } });
+    expect(rows()).toEqual(["PayPal Saved by PayPal, which asks you to agree"]);
+    expect(chosen()).toBe("-1");
+    await wrapper!.setProps({ business: "" });
+    expect(said(dialog().findAll(".modal-body > p")[1]!)).toBe(
+      "PayPal opens. Sign in there, and agree that your PayPal account may be charged. Nothing is charged now.",
+    );
+    expect(said(dialog().findAll(".modal-body > p").at(-1)!)).toBe(
+      "Then you come back here. PayPal keeps the account; staff see only its address.",
+    );
+  });
+
+  it("offers the PayPal account saved, by its address and with its fee, and no other", async () => {
+    const words = { issued: "I agree to PayPal.", due: "I agree to PayPal later." };
+    await open({ ...palOff, methods: [stay, ledyard], words: { ...palOff.words, "12": words } }, { [PUT]: autopayOn });
+    expect(rows()).toEqual([
+      "PayPal stay@blueheroninn.example · saved +3.5% fee",
+      "Ledyard Bank ••3307 US bank account · saved No fee",
+      "A new card or bank account Saved by Stripe. A card adds the 3% fee; a bank account has none",
+    ]);
+    expect(dialog().get(".bc-method .small").classes()).toContain("text-break");
+    expect(chosen()).toBe("12");
+    expect(agree()).toBe("What you agree to I agree to PayPal.");
+    await submit();
+    expect(sent(fetchMock, PUT)).toEqual({ method_id: 12, charge_on: "issued", words: "I agree to PayPal." });
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    // Without PayPal's fee there is nothing beside it.
+    await open({ ...palOff, paypal_fee: { percent: 0, fixed: 0 }, methods: [stay] });
+    expect(rows()[0]).toBe("PayPal stay@blueheroninn.example · saved");
+  });
+
+  it("reads autopay again when the words changed, for them as they are now", async () => {
+    await open(palOff, {
+      [SAVE]: () =>
+        json(
+          {
+            error: "What you agree to has changed. Read it again before you turn autopay on.",
+            code: "words_changed",
+            details: { words: "I agree to be charged." },
+          },
+          409,
+        ),
+      "GET /portal/autopay": palOff,
+    });
+    await dialog().findAll(".bc-method input")[1]!.setValue(true);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([SAVE, "GET /portal/autopay"]);
+    expect(wrapper!.emitted("changed")).toEqual([[palOff]]);
+    expect(said(dialog().get(".alert-danger"))).toBe(
+      "What you agree to has changed. Read it again before you turn autopay on.",
+    );
+    expect(leaveFor).not.toHaveBeenCalled();
   });
 });

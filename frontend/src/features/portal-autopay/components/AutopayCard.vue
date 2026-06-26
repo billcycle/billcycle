@@ -10,6 +10,7 @@ import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/fea
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
 import { CHARGE_ONS, useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
+import type { PayPalBack } from "@/features/portal-methods/composables/useSavePayPal";
 import { expired } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useToastsStore } from "@/stores/toasts";
@@ -29,13 +30,15 @@ import { useToastsStore } from "@/stores/toasts";
 // Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
 //
 // turnOn opens Turning autopay on as the card is shown, for an address that asks for it, while autopay is off and Turn
-// on autopay could open it.
+// on autopay could open it. payPalBack is the customer back from PayPal's page, having gone there to save a PayPal
+// account from Turning autopay on, which asks after it.
 const props = defineProps<{
   autopay: Autopay;
   sub: SubscriptionPage;
   viewing: boolean;
   business: string;
   turnOn?: boolean;
+  payPalBack?: PayPalBack | null;
 }>();
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t } = useI18n();
@@ -91,7 +94,11 @@ async function choose(): Promise<void> {
 }
 
 // ---- turning it on, or choosing a method while it waits for one
-const canTurnOn = computed(() => !props.viewing && (a.value.ready || a.value.methods.some((m) => !expired(m))));
+// Something can be chosen: a new card or bank account, a new PayPal account, or one saved that has not run out.
+const canTurnOn = computed(
+  () =>
+    !props.viewing && (a.value.ready || a.value.kinds.includes("paypal") || a.value.methods.some((m) => !expired(m))),
+);
 const turning = ref(props.turnOn === true && a.value.status === "off" && !ended.value && canTurnOn.value);
 
 // ---- turning it off, which asks first
@@ -253,6 +260,7 @@ async function turnOff(): Promise<void> {
     :autopay="a"
     :sub="sub"
     :business="business"
+    :back="payPalBack ?? null"
     @changed="(now) => emit('changed', now)"
   />
   <BaseModal v-model:open="offOpen" :title="t('portalAutopay.offTitle')" size="sm" @submit="turnOff">

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
@@ -16,6 +16,7 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { getAutopay, type Autopay } from "@/features/portal-autopay/api";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
+import type { PayPalBack } from "@/features/portal-methods/composables/useSavePayPal";
 import {
   getSubscription,
   keepSubscription,
@@ -58,7 +59,9 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // One that has ended has no more invoices, and names the last it sent. One whose runs wait (its customer paying in
 // another currency now) has none for now. A line a quote bills once with the run, its setup, says it is from the quote,
 // and a subscription a quote's approval made says what is in it (WhatsInIt) above its invoices. An address asking for
-// autopay to be turned on (?autopay=on, from the overview's steps and the invoices page) opens Turning autopay on.
+// autopay to be turned on (?autopay=on, from the overview's steps and the invoices page) opens Turning autopay on. One
+// PayPal sends the customer back to, from saving a PayPal account for autopay there (?saving=, with cancelled=1 when
+// they gave up on PayPal's page), is put back to the subscription's own, and Turning autopay on asks after the saving.
 //
 // Beside the next invoice is the customer's autopay (AutopayCard), and under the next invoice what autopay will charge
 // for it, to which method and when, with the card fee a card adds.
@@ -87,6 +90,16 @@ const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
 
 const id = computed(() => String(route.params.id ?? ""));
+
+// payPalBack is the customer back from PayPal's page, until autopay changes: then it has been asked after, and a card
+// made again later does not ask again.
+const saving = route.query.saving;
+const payPalBack = shallowRef<PayPalBack | null>(
+  typeof saving === "string" && saving !== "" ? { saving, left: route.query.cancelled === "1" } : null,
+);
+if (payPalBack.value) {
+  void router.replace({ query: {} });
+}
 
 async function notFound(): Promise<null> {
   await router.replace({
@@ -121,6 +134,7 @@ watch(page.data, () => (changed.value = null));
 const account = usePortalAccountStore();
 function change(a: Autopay): void {
   changed.value = a;
+  payPalBack.value = null;
   void account.loadAutopay();
   // Turning autopay on or off also sets which of the customer's subscriptions charge themselves, so the page is read
   // again. Until it answers the page shows the change as it was answered; if it fails, the page keeps what it has.
@@ -413,6 +427,7 @@ const standing = (inv: SubscriptionInvoice): string =>
             :sub="sub"
             :viewing="viewing"
             :turn-on="route.query.autopay === 'on'"
+            :pay-pal-back="payPalBack"
             :business="business.facts?.name ?? ''"
             @changed="change"
           />

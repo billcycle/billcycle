@@ -33,12 +33,14 @@ export function getMethods(signal?: AbortSignal): Promise<Methods> {
 // SaveChoice is a card, bank account or PayPal account to save (saveRequest): the way it pays, the confirmation token
 // the provider's field made of it ("" for a PayPal account, which PayPal's own page takes), the ID of the saved method
 // it takes the place of, 0 for none, and what the customer agreed to for autopay to charge it once it is saved, when
-// they did.
+// they did. A PayPal account saved as autopay is turned on from a subscription's page names the subscription, whose
+// page PayPal's sends the customer back to.
 export interface SaveChoice {
   method: PayWay;
   token: string;
   replaces: number;
   autopay?: Agreeing;
+  subscription?: number;
 }
 
 // saveMethod saves what is chosen, and answers it as listed. A card the bank declined is refused with payment_failed,

@@ -15,6 +15,7 @@ package v1_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -195,6 +196,61 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 		body: map[string]any{"kind": "remove"}}), http.StatusNoContent, "")
 	if got := methods(); len(got.Saved) != 0 {
 		t.Errorf("after PayPal removed it: %+v", got)
+	}
+}
+
+// A customer turning autopay on with PayPal from their subscription's page
+// saves their PayPal account for it: PayPal's page sends them back to the
+// subscription, and finishing the saving there turns autopay on with the
+// account, in the words they were shown, which pays the subscription. A
+// subscription that is not theirs is not found, and nothing is saved.
+func TestSavingAPayPalAccountForAutopayFromASubscription(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.palIntake()
+	kestrel := a.kestrelSignedIn()
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(2))})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	words := decode[autopayBody](t, rec).Words[models.MethodPayPal][models.ChargeOnIssued]
+	if !strings.Contains(words, "this PayPal account") {
+		t.Fatalf("the words for PayPal: %q", words)
+	}
+	saving := func(sub uint64) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: methodsPath, cookie: kestrel, body: map[string]any{
+			"method": models.MethodPayPal, "subscription": sub,
+			"autopay": map[string]any{"charge_on": models.ChargeOnIssued, "words": words},
+		}})
+	}
+	expect(t, saving(made.ID+100), http.StatusNotFound, "not_found")
+
+	rec = saving(made.ID)
+	expect(t, rec, http.StatusPaymentRequired, "payment_requires_action")
+	e := decode[errorBody](t, rec)
+	approve, _ := e.Details["approve_url"].(string)
+	ref, _ := e.Details["setup"].(string)
+	back := a.answer(strings.TrimPrefix(approve, "http://localhost:8080"+devpaypal.PagePath), devpaypal.AnswerApprove,
+		"maya@kestrel.example")
+	if back.Path != "/subscriptions/"+strconv.FormatUint(made.ID, 10) || back.Query().Get("saving") != ref {
+		t.Fatalf("sent back to %s", back)
+	}
+	rec = a.do(request{method: http.MethodPost, path: methodsPath + "/setups/" + ref, cookie: kestrel,
+		body: map[string]any{}})
+	expect(t, rec, http.StatusOK, "")
+	saved := decode[palSavedBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if on := decode[autopayBody](t, rec); on.Status != models.AutopayOn || on.Method == nil ||
+		on.Method.ID != saved.ID || on.Agreement == nil || on.Agreement.Words != words || on.Agreement.Method != "PayPal" {
+		t.Fatalf("autopay: %s", rec.Body)
+	}
+	if got := decode[chargedSubscriptionBody](t, a.do(request{method: http.MethodGet,
+		path: "/api/v1/admin/subscriptions/" + strconv.FormatUint(made.ID, 10), cookie: sam})); !got.ChargeItself ||
+		got.Charges == nil || got.Charges.Method == nil || got.Charges.Method.Method != models.MethodPayPal {
+		t.Errorf("the subscription: %+v", got)
 	}
 }
 

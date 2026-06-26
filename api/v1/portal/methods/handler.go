@@ -115,12 +115,16 @@ func newMethodResponse(m models.PaymentMethod) methodResponse {
 //
 // With autopay, autopay charges it once it is saved, as the customer agreed
 // to: the words they were shown are refused as 409 words_changed when they
-// are no longer the business's, with the words as they are now (words).
+// are no longer the business's, with the words as they are now (words). A
+// PayPal account saved as autopay is turned on from a subscription's page
+// names the subscription (subscription), whose page PayPal's sends the
+// customer back to; one of another customer's is a 404 not_found.
 type saveRequest struct {
-	Method   string          `json:"method"`
-	Token    string          `json:"token"`
-	Replaces uint64          `json:"replaces"`
-	Autopay  *autopayRequest `json:"autopay"`
+	Method       string          `json:"method"`
+	Token        string          `json:"token"`
+	Replaces     uint64          `json:"replaces"`
+	Autopay      *autopayRequest `json:"autopay"`
+	Subscription uint64          `json:"subscription"`
 }
 
 // choice is what r saves, sent from the address from, which a card declined
@@ -128,6 +132,7 @@ type saveRequest struct {
 func (r saveRequest) choice(from string) paysvc.MethodChoice {
 	return paysvc.MethodChoice{
 		Method: r.Method, Token: r.Token, Replaces: r.Replaces, From: from, Autopay: r.Autopay.choice(from),
+		Subscription: r.Subscription,
 	}
 }
 

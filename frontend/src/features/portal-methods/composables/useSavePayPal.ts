@@ -2,6 +2,7 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { leaveFor } from "@/utils/leave";
@@ -9,20 +10,30 @@ import { leaveFor } from "@/utils/leave";
 // NOT_SAVED is the code a PayPal account is said not saved with when the server names none.
 export const NOT_SAVED = "not_saved";
 
-// What the page is told: that the PayPal account was saved; that the server refused it because the ways offered have
-// changed since the page read them, for the page to read them again; and that a try ended with nothing saved, or that
-// the customer came back from PayPal's page without saving, for the page to bring its window back with why.
+// PayPalBack is a customer back from PayPal's page, where they went to save a PayPal account: the saving's reference
+// (?saving=), and whether they gave up there (cancelled=1).
+export interface PayPalBack {
+  saving: string;
+  left: boolean;
+}
+
+// What the page is told: that the PayPal account was saved; that the server refused it because the ways offered, or
+// the words agreed to for autopay, have changed since the page read them, for the page to read them again; and that a
+// try ended with nothing saved, or that the customer came back from PayPal's page without saving, for the page to
+// bring its window back with why.
 export interface SavePayPalHooks {
   saved: (m: SavedMethod) => void | Promise<void>;
   changed: () => void | Promise<void>;
   back: () => void;
 }
 
-// useSavePayPal is saving a PayPal account as Payment methods does it, as useSaveMethod is saving a card: PayPal's own
-// page takes the account, so the server is asked to save one, answers with PayPal's page, and the browser goes there,
-// busy until it has left. PayPal sends the customer back to Payment methods with the saving's reference (?saving=),
-// which the page then asks after (returned), and the server saves the account. One who gave up on PayPal's page comes
-// back with cancelled=1 as well (cancelled), and nothing is asked after.
+// useSavePayPal is saving a PayPal account as Payment methods and Turning autopay on do it, as useSaveMethod is saving a
+// card: PayPal's own page takes the account, so the server is asked to save one, with what the customer agreed to for
+// autopay to charge it, when they did, and answers with PayPal's page, and the browser goes there, busy until it has
+// left. PayPal sends the customer back to the page they left (Payment methods, or the subscription autopay was turned
+// on from) with the saving's reference (?saving=), which the page then asks after (returned), and the server saves the
+// account, turning autopay on with it as agreed. One who gave up on PayPal's page comes back with cancelled=1 as well
+// (cancelled), and nothing is asked after.
 //
 //	busy      the account is being saved, or the browser is leaving for PayPal, and PayPal's button waits
 //	declined  the code of an account PayPal would not save, for the page to say plainly; "" while none is
@@ -63,7 +74,7 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
         declined.value = text(e.details.code) || NOT_SAVED;
       } else {
         problem.value = errorMessage(e);
-        if (isRefusal(e, "validation_failed")) {
+        if (isRefusal(e, "validation_failed") || isRefusal(e, "words_changed")) {
           await hooks.changed();
         }
       }
@@ -73,10 +84,20 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
     }
   }
 
-  // start asks the server to save the customer's PayPal account, which sends the browser to PayPal's page.
-  function start(): Promise<void> {
+  // start asks the server to save the customer's PayPal account, which sends the browser to PayPal's page: for autopay
+  // to charge, as agreed to (autopay), when it is; and from the subscription with ID subscription, which PayPal's page
+  // sends them back to, 0 for Payment methods.
+  function start(autopay?: Agreeing, subscription = 0): Promise<void> {
     forget();
-    return run(() => saveMethod({ method: "paypal", token: "", replaces: 0 }));
+    return run(() =>
+      saveMethod({
+        method: "paypal",
+        token: "",
+        replaces: 0,
+        ...(autopay ? { autopay } : {}),
+        ...(subscription ? { subscription } : {}),
+      }),
+    );
   }
 
   // returned asks after the saving whose reference is setup, which the customer is back from PayPal's page with: the

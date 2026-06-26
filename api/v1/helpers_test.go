@@ -176,7 +176,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
 		payments.Options{
 			Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
-			MethodsPage: cfg.App.PublicURL + "/payment-methods", Site: cfg.App.PublicSite(),
+			MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
+			Site: cfg.App.PublicSite(),
 		}, log)
 	// How the server stands, with a row of Health for each payment provider
 	// above.

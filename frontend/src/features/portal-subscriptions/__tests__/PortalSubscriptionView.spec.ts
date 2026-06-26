@@ -280,6 +280,42 @@ describe("a subscription in the portal", () => {
     expect(wrapper!.getComponent(TurnOnModal).props("open")).toBe(false);
   });
 
+  it("asks after a PayPal account saved for autopay once the customer is back from PayPal, at its own address", async () => {
+    const stay = {
+      ...autopayOn.method!,
+      id: 12,
+      method: "paypal" as const,
+      brand: "",
+      last4: "",
+      exp_month: 0,
+      exp_year: 0,
+      email: "stay@blueheroninn.example",
+    };
+    const palOff = { ...autopayOff, kinds: ["card" as const, "paypal" as const, "bank_account" as const] };
+    let autos = 0;
+    const router = await open(
+      {
+        "GET /portal/subscriptions/7": carePage,
+        "GET /portal/autopay": () => json(autos++ === 0 ? palOff : { ...palOff, status: "on", method: stay }),
+        "POST /portal/payment-methods/setups/ref-care": stay,
+      },
+      "/subscriptions/7?saving=ref-care&approval_token_id=STDEV4A2F09C1",
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+    expect(asked(fetchMock)).toContain("POST /portal/payment-methods/setups/ref-care");
+    expect(useToastsStore().items.map((t) => t.message)).toEqual([
+      "Autopay is on. PayPal pays each invoice of this subscription.",
+    ]);
+    expect(wrapper!.get('[data-test="autopay"] .card-body').text()).toContain("PayPal pays each invoice");
+    // Read again, the card is made afresh without asking again.
+    expect(wrapper!.getComponent(AutopayCard).props("payPalBack")).toBeNull();
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open({ "GET /portal/subscriptions/7": carePage }, "/subscriptions/7?saving=ref-care&cancelled=1");
+    expect(asked(fetchMock)).not.toContain("POST /portal/payment-methods/setups/ref-care");
+    expect(wrapper!.getComponent(AutopayCard).props("payPalBack")).toEqual({ saving: "ref-care", left: true });
+  });
+
   it("says over its invoices what each quote waiting on them would add to it, and opens the quote", async () => {
     await open({
       "GET /portal/subscriptions/7": {

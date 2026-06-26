@@ -1066,6 +1066,7 @@ export const en = {
     moves: {
       card: "Autopay uses {method} now, and moves to this card.",
       bank_account: "Autopay uses {method} now, and moves to this bank account.",
+      paypal: "Autopay uses {method} now, and moves to this PayPal account.",
     },
     paysFrom: "Pays each invoice of {subscriptions} by itself, from {day}.",
     paysEach: "Pays each invoice of {subscriptions} by itself.",
@@ -1481,6 +1482,11 @@ export const en = {
     newSub: "Saved by Stripe",
     newSubFee: "Saved by Stripe. A card adds the {fee} fee; a bank account has none",
     newSubCardFee: "Saved by Stripe. A card adds the {fee} fee",
+    // The way to save a PayPal account for autopay, on PayPal's own page, and under it who keeps it and what it costs:
+    // "Saved by PayPal, which asks you to agree. Adds the 3.5% fee".
+    newPayPal: "PayPal",
+    newPayPalSub: "Saved by PayPal, which asks you to agree",
+    newPayPalSubFee: "Saved by PayPal, which asks you to agree. Adds the {fee} fee",
     ways: "How to pay",
     savedFor: "Saved for autopay. Nothing is charged now.",
     nothingCharged: "Nothing is charged now.",
