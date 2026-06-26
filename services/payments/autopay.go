@@ -239,6 +239,26 @@ func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kin
 	})
 }
 
+// OnPayPal counts the customers on the lists whose autopay charges a PayPal
+// account now, which Settings › Autopay & retries says under its PayPal
+// accounts.
+func (s *Service) OnPayPal(ctx context.Context) (int64, error) {
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
+		Joins("JOIN payment_methods ON payment_methods.id = customers.autopay_method_id").
+		Where("customers.autopay = ? AND customers.archived_at IS NULL AND payment_methods.kind = ?",
+			models.AutopayOn, models.MethodPayPal).
+		Count(&n).Error; err != nil {
+		return 0, fmt.Errorf("count the customers autopay charges a PayPal account: %w", err)
+	}
+	return n, nil
+}
+
+// SavesPayPal reports whether a customer billed in currency can save a
+// PayPal account now, for autopay to charge, which the words BillCycle has
+// them agree to name while they can.
+func (s *Service) SavesPayPal(currency string) bool { return s.canSavePayPal(currency) }
+
 // TurnOnAutopay turns autopay on for customer c with their saved card, bank
 // account or PayPal account with id, as by, their contact in the portal, agreed to in in; or
 // moves it there from another method, or changes the day it charges, each a

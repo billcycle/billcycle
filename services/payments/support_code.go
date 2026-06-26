@@ -73,11 +73,11 @@ func (k ownCodes) HashCode(customer uint64, code string) string {
 }
 
 // CodeOffer is what a support code turns a customer's autopay on with: the
-// newest saved card or bank account autopay may charge that has not run
-// out, the day it charges each invoice (the customer's own choice, or the
-// day Settings › Autopay fixes for everyone: Fixed), and the words the
-// customer agrees to, as Settings › Autopay words them for that method and
-// day, which the agreement keeps.
+// newest saved card, bank account or PayPal account autopay may charge that
+// has not run out, the day it charges each invoice (the customer's own
+// choice, or the day Settings › Autopay fixes for everyone: Fixed), and the
+// words the customer agrees to, as Settings › Autopay words them for that
+// method and day, which the agreement keeps.
 type CodeOffer struct {
 	Method   models.PaymentMethod
 	ChargeOn string

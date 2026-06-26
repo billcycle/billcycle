@@ -41,7 +41,9 @@ type expiringBody struct {
 // Billing changes how autopay charges, which the server goes by at once.
 // What cannot be saved is refused, naming the setting and saying why; a
 // Viewer may read these settings and not change them. The settings say
-// whether payments are taken online, without which autopay charges nobody.
+// whether payments are taken online, without which autopay charges nobody,
+// and whether through PayPal, whose saved accounts customers can save while
+// Payments allows it.
 func TestChangingAutopay(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("pnguyen", "Pat Nguyen", models.RoleBilling, patPassword)
@@ -115,14 +117,28 @@ func TestChangingAutopay(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: kim,
 		body: map[string]any{"tell_staff": false}}), http.StatusForbidden, "forbidden")
 
-	// A development server takes payments through its stand-in.
+	// A development server takes payments through its stand-ins, PayPal's
+	// among them.
 	dev := standIn(t)
 	dev.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
 	rec = dev.do(request{method: http.MethodGet, path: "/api/v1/admin/settings",
 		cookie: dev.signIn("kpark", kimPassword, computerUA)})
 	expect(t, rec, http.StatusOK, "")
-	if !decode[settingsBody](t, rec).Online {
-		t.Fatal("payments are not taken online through the stand-in")
+	type withPayPal struct {
+		settingsBody
+		PayPal paypalInfo `json:"paypal"`
+	}
+	if got := decode[withPayPal](t, rec); !got.Online || !got.PayPal.Ready || !got.PayPal.Saving ||
+		got.PayPal.Autopay == nil || *got.PayPal.Autopay != 0 {
+		t.Fatalf("payments are not taken online through the stand-ins: %s", rec.Body)
+	}
+	rec = dev.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: billing(t, dev),
+		body: map[string]any{"paypal_saving": false}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Settings withPayPal `json:"settings"`
+	}](t, rec).Settings.PayPal; !got.Ready || got.Saving {
+		t.Fatalf("with saved PayPal accounts not allowed: %s", rec.Body)
 	}
 }
 

@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -295,6 +296,40 @@ func (p *palWorld) autopaidByPayPal(t *testing.T, payer string) (models.PaymentM
 	return m, p.reread(t, inv)
 }
 
+// Settings counts the customers whose autopay charges a PayPal account now:
+// not one whose autopay is paused, nor one taken off the lists. Customers can
+// save one while Payments allows it, and not in a currency PayPal is not
+// offered in.
+func TestCountingTheCustomersAutopayChargesAPayPalAccount(t *testing.T) {
+	p := savingPal(t)
+	count := func(want int64) {
+		t.Helper()
+		if n, err := p.svc.OnPayPal(t.Context()); err != nil || n != want {
+			t.Fatalf("OnPayPal = %d, %v; want %d", n, err, want)
+		}
+	}
+	count(0)
+	p.autopaidByPayPal(t, stay)
+	count(1)
+	for _, change := range []map[string]any{
+		{"autopay": models.AutopayPaused},
+		{"autopay": models.AutopayOn, "archived_at": p.clock},
+	} {
+		if err := p.db.Model(&models.Customer{}).Where("id = ?", p.harbor.ID).Updates(change).Error; err != nil {
+			t.Fatal(err)
+		}
+		count(0)
+	}
+
+	if !p.svc.SavesPayPal("USD") || p.svc.SavesPayPal("HUF") {
+		t.Fatal("PayPal accounts are saved in the wrong currencies")
+	}
+	p.rules.v.Payments.PayPalSaving = false
+	if p.svc.SavesPayPal("USD") {
+		t.Fatal("a PayPal account can be saved with Payments not allowing it")
+	}
+}
+
 // Autopay charges a saved PayPal account with nobody there, as it charges a
 // card, with PayPal's fee: the payment is autopay's, paid from the account,
 // and the receipt goes to the customer, with the email before the charge
@@ -332,6 +367,63 @@ func TestAutopayChargesAPayPalAccount(t *testing.T) {
 	}
 	if got := p.templatesQueued(t); !slices.Equal(got, []string{mail.TemplateAutopayBefore, mail.TemplateReceipt}) {
 		t.Errorf("emailed %q", got)
+	}
+}
+
+// A payment from the PayPal account autopay charges says, on its page, since
+// when the account is saved for autopay and who agreed, from the agreement
+// autopay charges it under; one without an agreement holding, or once
+// autopay is paused, says nothing of it.
+func TestAPaymentFromThePayPalAccountAutopayCharges(t *testing.T) {
+	p := savingPal(t)
+	m, _ := p.autopaidByPayPal(t, stay)
+	pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Charged: 1})
+	number := p.made(t)[0].Number
+	since := func() *models.AutopayAgreement {
+		t.Helper()
+		f, err := p.svc.Get(t.Context(), number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.AutopaySince
+	}
+	if got := since(); got != nil {
+		t.Fatalf("saved for autopay under %+v, with no agreement", got)
+	}
+
+	agreed := time.Date(2026, 12, 3, 15, 21, 0, 0, time.UTC)
+	for i, a := range []models.AutopayAgreement{
+		{MethodID: m.ID, Method: "PayPal", How: models.AgreedInPortal, AgreedBy: "Martha Quinn", AgreedAt: agreed},
+		// An agreement that ended, and one for another method, are not it.
+		{MethodID: m.ID, Method: "PayPal", How: models.AgreedInPortal, AgreedBy: "Dana Whitlock",
+			AgreedAt: agreed.Add(time.Hour), EndedAt: &agreed},
+		{MethodID: m.ID + 100, Method: "Visa ••4242", How: models.AgreedInPortal, AgreedBy: "Dana Whitlock",
+			AgreedAt: agreed.Add(2 * time.Hour)},
+	} {
+		a.CustomerID, a.ChargeOn, a.Words = p.harbor.ID, models.ChargeOnIssued, "I agree."+strconv.Itoa(i)
+		if err := p.db.Create(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := since(); got == nil || got.AgreedBy != "Martha Quinn" || got.How != models.AgreedInPortal ||
+		!got.AgreedAt.Equal(agreed) {
+		t.Fatalf("saved for autopay under %+v", got)
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, p.db, testsupport.Fault{Op: testsupport.Query, Table: "autopay_agreements"})
+		if _, err := p.svc.Get(t.Context(), number); !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "find the agreement autopay charges the PayPal account under") {
+			t.Fatalf("got %v", err)
+		}
+	})
+
+	if err := p.db.Model(&models.Customer{}).Where("id = ?", p.harbor.ID).
+		Update("autopay", models.AutopayPaused).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := since(); got != nil {
+		t.Fatalf("saved for autopay under %+v, with autopay paused", got)
 	}
 }
 

@@ -51,6 +51,11 @@ type paypalHook struct{ s *Service }
 
 func (h paypalHook) WebhookURL() string { return h.s.PayPalWebhookURL() }
 
+// PayPalReady reports whether payments are taken through PayPal now: with
+// its keys saved, or through the stand-in a development server uses. A
+// server without PayPal takes none.
+func (s *Service) PayPalReady() bool { return s.paypal != nil && s.paypal.Ready() }
+
 // ApplyPayPal puts PayPal in force with the keys v holds, once all three
 // are saved, or takes it away when any is removed, as Apply does Stripe's.
 // A server whose PayPal is the development stand-in keeps it, whatever the

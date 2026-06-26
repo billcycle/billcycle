@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { ExpiringCard, LastCode, Setting, Settings, Value } from "@/features/settings/api";
+import type { ExpiringCard, LastCode, PayPalInfo, Setting, Settings, Value } from "@/features/settings/api";
 import AutopayView from "@/features/settings/AutopayView.vue";
 import { subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -51,14 +51,16 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
   ...more,
 });
 
-// settings are Settings › Autopay & retries as first start leaves them, beside the business's name, zone and currency
-// and a card fee of 3%, which BillCycle's own agreement names; online is whether payments are taken online, expiring
-// the saved cards that end in the next two months, and lastCode the last time staff turned autopay on with a code.
+// settings are Settings › Autopay & retries as first start leaves them, beside the business's name, zone and currency,
+// a card fee of 3% and PayPal's of 3.5%, which BillCycle's own agreement names; online is whether payments are taken
+// online, expiring the saved cards that end in the next two months, lastCode the last time staff turned autopay on with
+// a code, and paypal what the server says of PayPal: not connected, unless it says otherwise.
 function settings(
   change: Record<string, Partial<Setting>> = {},
   online = true,
   expiring: ExpiringCard[] = [],
   lastCode: LastCode | null = null,
+  paypal: Partial<PayPalInfo> = {},
 ): Settings {
   const autopay = [
     setting("support_code", true),
@@ -79,7 +81,7 @@ function settings(
       {
         name: "general",
         settings: [
-          setting("business_name", "Fjord Works", { required: true }),
+          setting("business_name", "Fjord Works", { required: true, ...change.business_name }),
           setting("legal_name", "Fjord Works LLC", { ...change.legal_name }),
           setting("time_zone", "America/New_York", { required: true }),
           setting("currency", "USD", { required: true }),
@@ -89,8 +91,11 @@ function settings(
         name: "payments",
         settings: [
           setting("card_fee", true, { ...change.card_fee }),
-          setting("card_fee_percent", 3),
+          setting("card_fee_percent", 3, { ...change.card_fee_percent }),
           setting("card_fee_fixed", 0),
+          setting("paypal_fee", true, { ...change.paypal_fee }),
+          setting("paypal_fee_percent", 3.5),
+          setting("paypal_fee_fixed", 0),
         ],
       },
       { name: "autopay", settings: autopay },
@@ -99,7 +104,16 @@ function settings(
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
-    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0 },
+    paypal: {
+      webhook_url: "",
+      events: [],
+      last_event_at: null,
+      payments: 0,
+      ready: false,
+      saving: false,
+      autopay: 0,
+      ...paypal,
+    },
     online,
     paying: null,
     expiring,
@@ -248,6 +262,7 @@ describe("Settings › Autopay & retries", () => {
       "Staff turning it on",
       "What the customer agrees to",
       "Bank accounts",
+      "PayPal accounts",
       "When to charge",
       "Tell the customer first",
       "Try again after",
@@ -281,6 +296,13 @@ describe("Settings › Autopay & retries", () => {
     expect(help(w, "Bank accounts")).toBe(
       "A bank charge takes about four business days to clear, and the invoice shows it as clearing until then.",
     );
+    // PayPal accounts wait for PayPal, which is not connected.
+    expect(help(w, "PayPal accounts")).toBe(
+      "A saved PayPal account is charged through PayPal, at once, as a card is, with PayPal's 3.5% fee. If the customer removes Fjord Works in their PayPal settings, autopay pauses and they are emailed.",
+    );
+    expect(row(w, "PayPal accounts").get(".text-body-secondary").text()).toBe("Once PayPal is connected");
+    expect(row(w, "PayPal accounts").find(".text-success").exists()).toBe(false);
+    expect(source(w, "PayPal accounts")).toBe("Follows Saved PayPal accounts, in Payments");
 
     const when = row(w, "When to charge");
     expect(when.findAll(".form-check-label").map((l) => l.text())).toEqual([
@@ -342,7 +364,7 @@ describe("Settings › Autopay & retries", () => {
   it("says autopay charges nobody until a provider is connected, and leads to where one is", async () => {
     const w = await open({ "GET /admin/settings": settings({}, false) });
     const warning = w.get(".alert-warning");
-    expect(warning.get("b").text()).toBe("No payment provider is connected, so autopay can't charge anyone yet.");
+    expect(warning.get("b").text()).toBe("Neither Stripe nor PayPal is connected, so autopay can't charge anyone yet.");
     expect(warning.text()).toContain("These rules can be set now, and apply once a provider is connected.");
     expect(warning.get("a").text()).toBe("Connect a provider");
     expect(warning.get("a").attributes("href")).toBe("/settings/payments");
@@ -373,7 +395,7 @@ describe("Settings › Autopay & retries", () => {
 
   it("says no one is on autopay before a provider is connected, says when the count could not be read, and leaves it out for those who may not see customers", async () => {
     expect(row(await open({ "GET /admin/settings": settings({}, false) }), "On autopay now").text()).toContain(
-      "No one yet: customers save a card or bank account once a provider is connected.",
+      "No one yet: customers save a card, bank account or PayPal account once a provider is connected.",
     );
     wrapper!.unmount();
     const failing = { [ON_NOW]: () => json({ error: "Something went wrong.", code: "internal" }, 500) };
@@ -426,6 +448,82 @@ describe("Settings › Autopay & retries", () => {
     expect(agreement(w).element.value).toBe(
       "You let Fjord Works charge this card or bank account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.",
     );
+  });
+
+  it("says PayPal accounts are charged once PayPal is connected, following Payments, with how many autopay charges", async () => {
+    const pal = { ready: true, saving: true, autopay: 2 };
+    const w = await open({
+      "GET /admin/settings": settings({}, true, [], null, pal),
+      [SAVE]: () => {
+        const answered = settings({ tell_staff: { value: false, changed: now } }, true, [], null, pal);
+        return json({
+          changed: ["tell_staff"],
+          cleared: [],
+          settings: { ...answered, paypal: { ...answered.paypal, autopay: null } },
+        });
+      },
+    });
+    const paypal = row(w, "PayPal accounts");
+    expect(paypal.find(".text-success").exists()).toBe(true);
+    expect(paypal.get(".d-inline-flex").text()).toBe("Charged");
+    expect(paypal.get(".small").text()).toBe("Customers save one when Payments allows it · 2 customers now");
+    expect(paypal.get(".small a").attributes("href")).toBe("/settings/payments");
+    expect(source(w, "PayPal accounts")).toBe("Follows Saved PayPal accounts, in Payments");
+    // A count a save could not read back is the one the page had.
+    await row(w, "Tell staff").get("input").setValue(false);
+    await save(w);
+    expect(row(w, "PayPal accounts").get(".small").text()).toBe(
+      "Customers save one when Payments allows it · 2 customers now",
+    );
+    w.unmount();
+
+    // One customer is one; a count never read is left out; and without PayPal's fee, the help names none, and a
+    // business with no name yet is the customer's.
+    const one = await open({ "GET /admin/settings": settings({}, true, [], null, { ...pal, autopay: 1 }) });
+    expect(row(one, "PayPal accounts").get(".small").text()).toBe(
+      "Customers save one when Payments allows it · 1 customer now",
+    );
+    one.unmount();
+    const unread = await open({
+      "GET /admin/settings": settings({ business_name: { value: "" }, paypal_fee: { value: false } }, true, [], null, {
+        ...pal,
+        autopay: null,
+      }),
+    });
+    expect(row(unread, "PayPal accounts").get(".small").text()).toBe("Customers save one when Payments allows it");
+    expect(help(unread, "PayPal accounts")).toBe(
+      "A saved PayPal account is charged through PayPal, at once, as a card is. If the customer removes your business in their PayPal settings, autopay pauses and they are emailed.",
+    );
+  });
+
+  it("names a PayPal account, and PayPal's fee, in BillCycle's words while customers can save one", async () => {
+    const pal = { ready: true, saving: true };
+    const w = await open({ "GET /admin/settings": settings({}, true, [], null, pal) });
+    expect(agreement(w).element.value).toBe(
+      "You let Fjord Works charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.\n\nA 3% card fee is added to each card payment, and 3.5% to each PayPal payment. A bank account has none.",
+    );
+    await row(w, "Bank accounts").get("input[role=switch]").setValue(false);
+    expect(agreement(w).element.value).toBe(
+      "You let Fjord Works charge this card or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.\n\nA 3% card fee is added to each card payment, and 3.5% to each PayPal payment.",
+    );
+    w.unmount();
+
+    // With one fee, that one; with neither, none.
+    const words = async (change: Record<string, Partial<Setting>>): Promise<string> => {
+      wrapper?.unmount();
+      return agreement(await open({ "GET /admin/settings": settings(change, true, [], null, pal) })).element.value;
+    };
+    expect(await words({ card_fee: { value: false } })).toBe(
+      "You let Fjord Works charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.\n\nA 3.5% processing fee is added to each PayPal payment.",
+    );
+    expect(await words({ paypal_fee: { value: false } })).toBe(
+      "You let Fjord Works charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.\n\nA 3% card fee is added to each card payment. A bank account has none.",
+    );
+    expect(await words({ card_fee: { value: false }, paypal_fee: { value: false } })).toBe(
+      "You let Fjord Works charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.",
+    );
+    // A fee of nothing is none, as the server has it.
+    expect(await words({ card_fee_percent: { value: 0 } })).toContain("\n\nA 3.5% processing fee is added");
   });
 
   it("turns how long before off with the email, and saves both as one change", async () => {

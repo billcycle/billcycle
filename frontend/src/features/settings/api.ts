@@ -127,12 +127,18 @@ export interface StripeCheck {
 // PayPalInfo is what Settings › Payments shows for adding to the app in PayPal (paypalResponse): where PayPal sends its
 // payment events, the events the app's webhook must send there, and when the last came, as Stripe's; and how many
 // payments came through PayPal this year, which the page says once PayPal is connected, null when it could not be read
-// after a save.
+// after a save. Autopay & retries says of PayPal accounts whether payments are taken through PayPal now (ready), whether
+// a customer billed in the business's currency can save one now, for autopay to charge (saving), which BillCycle's words
+// for the agreement name while they can, and how many customers' autopay charges one now (autopay), null when it could
+// not be read after a save.
 export interface PayPalInfo {
   webhook_url: string;
   events: string[];
   last_event_at: string | null;
   payments: number | null;
+  ready: boolean;
+  saving: boolean;
+  autopay: number | null;
 }
 
 // PayPalCheck is what PayPal answered when an app's keys were tried (paypalCheckResponse): the business's account, its

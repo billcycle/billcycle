@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -253,6 +254,37 @@ func TestSavingAPayPalAccountForAutopayFromASubscription(t *testing.T) {
 		path: "/api/v1/admin/subscriptions/" + strconv.FormatUint(made.ID, 10), cookie: sam})); !got.ChargeItself ||
 		got.Charges == nil || got.Charges.Method == nil || got.Charges.Method.Method != models.MethodPayPal {
 		t.Errorf("the subscription: %+v", got)
+	}
+	// Autopay & retries counts them among the customers autopay charges a
+	// PayPal account.
+	if got := decode[struct {
+		PayPal paypalInfo `json:"paypal"`
+	}](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); got.PayPal.Autopay == nil ||
+		*got.PayPal.Autopay != 1 {
+		t.Errorf("autopay charges %v PayPal accounts", got.PayPal.Autopay)
+	}
+
+	// A payment from the account says, on its page, since when autopay
+	// charges it, and who agreed, in the portal.
+	another := sentDraft(t, a, sam)
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,
+		body: map[string]any{"invoice": another.Number, "method": saved.ID, "agreed": true}})
+	expect(t, rec, http.StatusCreated, "")
+	charged := decode[chargedBody](t, rec).Payment
+	if charged == nil {
+		t.Fatalf("staff charged it: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + charged.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		AutopaySince *struct {
+			How      string    `json:"how"`
+			AgreedBy string    `json:"agreed_by"`
+			AgreedAt time.Time `json:"agreed_at"`
+		} `json:"autopay_since"`
+	}](t, rec).AutopaySince; got == nil || got.How != models.AgreedInPortal || got.AgreedBy != "Maya Brooks" ||
+		got.AgreedAt.IsZero() {
+		t.Errorf("the payment's page: %s", rec.Body)
 	}
 }
 

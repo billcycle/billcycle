@@ -178,6 +178,7 @@ const payment: Payment = {
   cleared_on: "",
   contact: "",
   bank_emails: [],
+  autopay_since: null,
 };
 
 const Blank = { template: "<p>page</p>" };
@@ -2001,6 +2002,32 @@ describe("an invoice autopay could not charge", () => {
     expect(alert.get("b").text()).toBe("Paid by autopay");
     expect(summary().get("p").text()).toBe("Paid Dec 8 by autopay");
     expect(paymentsCard().get("li div.small").text()).toBe("Dec 8, 2026 · Visa ••4242 · autopay");
+  });
+
+  it("says an invoice autopay paid from a PayPal account was paid with PayPal, its fee PayPal's", async () => {
+    const pal = (fee: number) =>
+      sentInvoice({
+        ...paidByAutopay,
+        payments: [
+          paidBy({
+            ...paidByAutopay.payments[0]!,
+            method: "paypal",
+            provider: "paypal",
+            card: "",
+            last4: "",
+            fee,
+          }),
+        ],
+      });
+    await open("/invoices/INV-2026-0004", answers({ [`GET ${INVOICE}`]: pal(3635) }), billing);
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Paid by autopay on December 8, 2026: $1,038.69 and a $36.35 PayPal fee, with PayPal. The receipt went to office@harborpine.example and 2 others.",
+    );
+    wrapper!.unmount();
+    await open("/invoices/INV-2026-0004", answers({ [`GET ${INVOICE}`]: pal(0) }), billing);
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Paid by autopay on December 8, 2026: $1,038.69, with PayPal. The receipt went to office@harborpine.example and 2 others.",
+    );
   });
 
   it("says a try declined now on the card, under its tries read again", async () => {

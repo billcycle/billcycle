@@ -247,6 +247,10 @@ export function useEntryWords() {
     if (e.action === "subscriptions.paused" && text(e.details.autopay)) {
       return "activity.entries.subscriptions.pausedByAutopay";
     }
+    // Autopay turned on with a PayPal account says so, as drawn, and the quiet line gives the account's address.
+    if (e.action === "payments.autopay_on" && e.details.method === "paypal") {
+      return "activity.entries.payments.autopay_on_paypal";
+    }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
@@ -619,6 +623,10 @@ export function useEntryWords() {
         // Autopay turned on with a support code says who read it back, as the drawing has it, in place of the method.
         if (e.action === "payments.autopay_on" && text(d.how) === "support_code") {
           parts.push(t("activity.detail.byCode", { who: text(d.read_by) }));
+          break;
+        }
+        if (e.action === "payments.autopay_on" && text(d.method) === "paypal" && text(d.email)) {
+          parts.push(text(d.email));
           break;
         }
         parts.push(way(d));

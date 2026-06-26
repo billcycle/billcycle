@@ -6,7 +6,7 @@ import { RouterLink, useRouter } from "vue-router";
 import BaseChip from "@/components/BaseChip.vue";
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { chargedIcon, useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Listed } from "@/features/subscriptions/api";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { calendarDay, fromToday, shortDay } from "@/utils/dates";
@@ -100,7 +100,7 @@ const soon = (s: Listed): string =>
             <BaseChip
               v-if="s.charges?.method"
               :tone="s.retrying ? 'danger' : 'success'"
-              :icon="s.charges.method.method === 'bank_account' ? 'bank' : 'credit-card'"
+              :icon="chargedIcon(s.charges.method)"
               >{{ autopay.method(s.charges.method) }}</BaseChip
             >
             <BaseChip v-else-if="s.charges" tone="warning" icon="pause-circle">{{

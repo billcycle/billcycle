@@ -1058,6 +1058,19 @@ describe("searching", () => {
       wrapper = null;
       document.body.innerHTML = "";
 
+      // A PayPal account is tried again with PayPal's fee.
+      const pal = { ...tried.method!, method: "paypal" as const, brand: "", bank: "", last4: "" };
+      await open(charger, at(retrying, { [TRIES]: { ...tried, method: pal, amount: 129375, fee: 4375 } }));
+      await type("0434");
+      expect(doing()[0]).toEqual([
+        "Try the PayPal account again now",
+        "PayPal · $1,293.75 with the PayPal fee",
+        "bi-arrow-repeat",
+      ]);
+      wrapper!.unmount();
+      wrapper = null;
+      document.body.innerHTML = "";
+
       const kept = invoice({ status: "overdue", autopay: "kept_due" });
       await open(charger, at(kept, { [TRIES]: { ...tried, state: "kept_due", next: "" } }));
       await type("0434");

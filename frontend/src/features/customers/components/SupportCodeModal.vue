@@ -108,7 +108,13 @@ const charged = computed(() => {
     return t("customers.code.noneDue");
   }
   const amount = money(next.amount, next.currency, locale.value);
-  return next.fee > 0 ? t("customers.code.chargedFee", { amount }) : amount;
+  if (next.fee <= 0) {
+    return amount;
+  }
+  // A PayPal account adds PayPal's fee, as a card adds the card fee.
+  return offer.value?.method.method === "paypal"
+    ? t("customers.code.chargedPayPalFee", { amount })
+    : t("customers.code.chargedFee", { amount });
 });
 const facts = computed(() => {
   const o = offer.value;

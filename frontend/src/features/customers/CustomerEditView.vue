@@ -569,11 +569,13 @@ const autopayBody = computed(() => {
     ? t("customers.autopay.formOnCode", said)
     : t("customers.autopay.formOnBody", said);
 });
-// Off, it says how it is turned on: by the customer, and with a support code while Settings let staff, which a new
-// customer's form takes them to, as the drawing's does.
-const autopayOff = computed(() =>
-  t((autopay.data.value?.codes ?? !editing.value) ? "customers.autopay.formOffCode" : "customers.autopay.formOff"),
-);
+// Off, it says how it is turned on: by the customer, with a PayPal account too while they can save one, and with a
+// support code while Settings let staff, which a new customer's form takes them to, as the drawing's does.
+const autopayOff = computed(() => {
+  const a = autopay.data.value;
+  const pal = a?.kinds.includes("paypal") ? "PayPal" : "";
+  return t((a?.codes ?? !editing.value) ? `customers.autopay.formOffCode${pal}` : `customers.autopay.formOff${pal}`);
+});
 const autopaySide = computed(() => {
   const a = autopay.data.value!;
   if (a.status === "off") {

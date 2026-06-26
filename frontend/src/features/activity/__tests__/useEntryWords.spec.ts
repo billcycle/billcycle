@@ -1418,6 +1418,15 @@ describe("an entry in words", () => {
       "Visa ••4242",
     ],
     [
+      "autopay turned on with a PayPal account, by its address, as drawn",
+      entry(1, "payments.autopay_on", {
+        customer: harbor,
+        details: { method: "paypal", card: "", bank: "", last4: "", email: "stay@blueheroninn.example" },
+      }),
+      "turned on autopay for Harbor & Pine Dental with their PayPal account",
+      "stay@blueheroninn.example",
+    ],
+    [
       "autopay turned on with a support code, by who read it back",
       entry(1, "payments.autopay_on", {
         customer: harbor,

@@ -310,6 +310,10 @@ type sumResponse struct {
 // when the bank returns a payment still clearing. BankEmails are the emails
 // that told the customer a bank payment started, and that the bank returned
 // it, the first first, which its trail says apart from its receipt's.
+// AutopaySince is the agreement autopay charges the PayPal account it was
+// paid from under, while it does, which the page says under the account:
+// since when it is saved for autopay, and who agreed; null for any other
+// payment.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string         `json:"provider_payment"`
@@ -338,6 +342,7 @@ type paymentResponse struct {
 	ClearedOn     string                  `json:"cleared_on"`
 	Contact       string                  `json:"contact"`
 	BankEmails    []bankEmailResponse     `json:"bank_emails"`
+	AutopaySince  *agreementResponse      `json:"autopay_since"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -428,6 +433,9 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
 		BankEmails: make([]bankEmailResponse, 0, len(f.Told)), Credit: f.Payment.Credit(),
 		GiveBack: f.Payment.GiveBack, LeftOver: f.Payment.LeftOver,
+	}
+	if a := f.AutopaySince; a != nil {
+		out.AutopaySince = &agreementResponse{How: a.How, AgreedBy: a.AgreedBy, AgreedAt: a.AgreedAt.UTC()}
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
@@ -688,9 +696,11 @@ type openInvoice struct {
 // paused; the customer's subscriptions that have not ended, each with whether
 // autopay pays it; the next charge, null while there is none to make;
 // Contact, who at the customer turns it on, by name: their contact, or the
-// customer's name when they name none; and Retries, the days after a
-// declined first try that it is tried again, as Settings › Autopay &
-// retries has them now, none for one try.
+// customer's name when they name none; Retries, the days after a declined
+// first try that it is tried again, as Settings › Autopay & retries has them
+// now, none for one try; and Kinds, the ways the customer can save a method
+// for autopay now (paysvc.Autopay's Offer), which the customer's form names
+// while autopay is off.
 type autopayResponse struct {
 	Status        string              `json:"status"`
 	Method        *savedResponse      `json:"method"`
@@ -701,6 +711,7 @@ type autopayResponse struct {
 	Next          *nextChargeResponse `json:"next"`
 	Contact       string              `json:"contact"`
 	Retries       []int               `json:"retries"`
+	Kinds         []string            `json:"kinds"`
 	// Codes is whether Settings lets staff turn autopay on with a support
 	// code; Code is the code sent that still works, and ByCode what a code
 	// turns autopay on with, each null while there is none, and while
@@ -797,6 +808,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 	out := autopayResponse{
 		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Subscriptions: make([]autopaidResponse, 0, len(subs)),
 		Contact: a.Customer.Contact, Retries: append([]int{}, a.Retries...),
+		Kinds: append([]string{}, a.Offer.Methods...),
 	}
 	if out.Contact == "" {
 		out.Contact = a.Customer.Name

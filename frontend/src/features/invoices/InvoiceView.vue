@@ -576,8 +576,10 @@ const paidAlert = computed(() => {
     };
   }
   if (only?.autopay) {
+    // A PayPal account autopay charged has no card to name, and its fee is PayPal's.
+    const pal = only.method === "paypal" ? "PayPal" : "";
     return {
-      keypath: only.fee > 0 ? "invoices.view.paidAlertAutopayFee" : "invoices.view.paidAlertAutopay",
+      keypath: only.fee > 0 ? `invoices.view.paidAlertAutopay${pal}Fee` : `invoices.view.paidAlertAutopay${pal}`,
       paid: t("invoices.view.paidByAutopay"),
       date,
       amount: amount(only.amount),

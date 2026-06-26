@@ -8,7 +8,7 @@ import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed, ListedSubscription, Owed } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { chargedIcon, useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { calendarDay, shortDay } from "@/utils/dates";
@@ -124,11 +124,9 @@ function open(c: Listed, event: MouseEvent): void {
           </td>
           <td class="d-none d-md-table-cell" data-test="autopay">
             <template v-if="c.autopay.method">
-              <BaseChip
-                :tone="c.autopay.failing ? 'danger' : 'success'"
-                :icon="c.autopay.method.method === 'bank_account' ? 'bank' : 'credit-card'"
-                >{{ autopay.method(c.autopay.method) }}</BaseChip
-              >
+              <BaseChip :tone="c.autopay.failing ? 'danger' : 'success'" :icon="chargedIcon(c.autopay.method)">{{
+                autopay.method(c.autopay.method)
+              }}</BaseChip>
               <span v-if="failing(c)" class="bc-cell-sub text-danger">{{ failing(c) }}</span>
               <span v-else-if="expires(c)" class="bc-cell-sub text-warning-emphasis">{{ expires(c) }}</span>
             </template>

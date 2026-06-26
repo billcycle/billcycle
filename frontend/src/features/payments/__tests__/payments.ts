@@ -228,6 +228,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Maya Brooks",
     bank_emails: [],
+    autopay_since: null,
     ...more,
   };
 }
@@ -290,6 +291,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Dana Whitlock",
     bank_emails: [],
+    autopay_since: null,
     ...more,
   };
 }
@@ -395,6 +397,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Rosa Delgado",
     bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
+    autopay_since: null,
     ...more,
   };
 }
@@ -520,7 +523,7 @@ export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
 // staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
 // choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
 // charges on January 1 with the card's 3% fee, and a declined charge tried again 3, 7 and 14 days after the first try.
-// Settings do not let staff turn it on with a support code.
+// They can save a card or bank account for it, and Settings do not let staff turn it on with a support code.
 export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
   return {
     status: "on",
@@ -532,6 +535,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
     contact: "Dana Whitfield",
     retries: [3, 7, 14],
+    kinds: ["card", "bank_account"],
     codes: false,
     code: null,
     by_code: null,

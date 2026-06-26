@@ -88,12 +88,11 @@ const remove = useAction(async (m: KeptMethod) => {
   } finally {
     removing.value = null;
   }
+  // Autopay waits for another of the ways the customer may save, a PayPal account among them while they may save one.
+  const waits = props.kept.paypal ? "customers.methods.removedAutopayPayPal" : "customers.methods.removedAutopay";
   toasts.success(
     paused
-      ? t("customers.methods.removedAutopay", {
-          method: name(m),
-          who: autopayWords.who(props.customer.contact, props.customer.name),
-        })
+      ? t(waits, { method: name(m), who: autopayWords.who(props.customer.contact, props.customer.name) })
       : t("customers.methods.removed", { method: name(m) }),
   );
   emit("removed");
@@ -231,7 +230,9 @@ watch(
             <p class="small text-body-secondary mb-0">{{ state.body }}</p>
             <template v-if="codes">
               <p v-if="autopay.by_code" class="small text-body-secondary mt-2 mb-0">{{ t("customers.code.how") }}</p>
-              <p v-else class="small text-body-secondary mt-2 mb-0">{{ t("customers.code.needsMethod") }}</p>
+              <p v-else class="small text-body-secondary mt-2 mb-0">
+                {{ kept.paypal ? t("customers.code.needsMethodPayPal") : t("customers.code.needsMethod") }}
+              </p>
             </template>
           </div>
           <button

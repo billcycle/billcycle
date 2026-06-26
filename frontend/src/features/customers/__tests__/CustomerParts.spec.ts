@@ -100,6 +100,7 @@ describe("a list of customers", () => {
     };
     const visa = { method: "card" as const, brand: "visa", bank: "", last4: "4242", expires_in: null };
     const bank = { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307", expires_in: null };
+    const pal = { method: "paypal" as const, brand: "", bank: "", last4: "", expires_in: null };
     const as = (slug: string, subscription: ListedSubscription | null, autopay: ListedAutopay): Listed => ({
       ...juniperListed,
       slug,
@@ -136,6 +137,7 @@ describe("a list of customers", () => {
           as("kestrel", { ...care, status: "ended", ended_on: "2026-07-31" }, off),
           as("maple", { ...care, status: "ended" }, off),
           juniperListed,
+          as("blue-heron", care, { status: "on", method: pal, failing: null }),
         ],
         empty: "",
       },
@@ -159,6 +161,7 @@ describe("a list of customers", () => {
       ["$950.00", "a month", "Ended Jul 31"],
       ["$950.00", "a month", "Ended"],
       ["None"],
+      ["$950.00", "a month", "Website care"],
     ]);
     const autopay = wrapper.findAll("td[data-test=autopay]");
     expect(autopay.map((td) => td.text().replace(/\s+/g, " "))).toEqual([
@@ -170,6 +173,7 @@ describe("a list of customers", () => {
       "Off",
       "Off",
       "Off",
+      "PayPal",
     ]);
     expect(autopay[0]!.find(".badge").classes()).toContain("bg-success-subtle");
     expect(autopay[0]!.find(".badge i").classes()).toContain("bi-credit-card");
@@ -181,6 +185,8 @@ describe("a list of customers", () => {
     expect(autopay[3]!.find(".bc-cell-sub").classes()).toContain("text-danger");
     expect(autopay[4]!.find(".badge").classes()).toContain("bg-success-subtle");
     expect(autopay[5]!.find("span").classes()).toContain("text-body-secondary");
+    // A PayPal account is marked with PayPal's mark, as drawn.
+    expect(autopay[8]!.find(".badge i").classes()).toContain("bi-paypal");
   });
 
   it("leaves a click on the name to the link", async () => {
@@ -945,6 +951,32 @@ describe("what happened with a customer", () => {
       "Stripe removed the saved TEST BANK ••6789",
     ]);
     expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "warn"]);
+  });
+
+  it("says autopay turned on with their PayPal account, in green, as drawn, and with a card by the card", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.autopay_on", {
+            actor_kind: "customer",
+            actor_name: "Martha Quinn",
+            details: { method: "paypal", card: "", bank: "", last4: "", email: "stay@blueheroninn.example" },
+          }),
+          entry(1, "payments.autopay_on", {
+            actor_kind: "customer",
+            actor_name: "Martha Quinn",
+            details: { method: "card", card: "visa", bank: "", last4: "4242" },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string => li.text().replace(li.find(".when").text(), "").trim();
+    expect(items.map(said)).toEqual([
+      "Martha Quinn turned on autopay with their PayPal account",
+      "Martha Quinn turned on autopay with Visa ••4242",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "ok"]);
   });
 
   it("says money given back from a payment by how much and the payment's number, in amber", () => {

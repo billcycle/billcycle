@@ -51,8 +51,10 @@ export interface SettingsForm {
   // stripe is where Stripe sends its payment events, and which, as the server last said (Settings › Payments); null
   // until the settings have been read.
   stripe: ComputedRef<StripeInfo | null>;
-  // paypal is where PayPal sends its payment events, and which, and how many payments came through it this year, as
-  // the server last said (Settings › Payments); null until the settings have been read.
+  // paypal is where PayPal sends its payment events, and which, and how many payments came through it this year
+  // (Settings › Payments), and whether it takes payments, whether customers can save a PayPal account and how many
+  // customers' autopay charges one (Settings › Autopay & retries), as the server last said; null until the settings
+  // have been read.
   paypal: ComputedRef<PayPalInfo | null>;
   // online is whether payments are taken online now, as the server last said (Settings › Autopay & retries); false
   // until the settings have been read.
@@ -155,8 +157,13 @@ export function useSettingsForm(section: SectionName): SettingsForm {
         late_fee_figures: fees ?? view.value?.late_fee_figures ?? { count: 0, totals: [], example: null },
         // Null after a save is the last code used unread, or none ever: either way, the page keeps what it had.
         last_code: rest.last_code ?? view.value?.last_code ?? null,
-        // A count of PayPal's payments that a save could not read is null too, and the page keeps the one it had.
-        paypal: { ...rest.paypal, payments: rest.paypal.payments ?? view.value?.paypal.payments ?? null },
+        // A count of PayPal's payments, or of the customers autopay charges a PayPal account, that a save could not
+        // read is null too, and the page keeps the one it had.
+        paypal: {
+          ...rest.paypal,
+          payments: rest.paypal.payments ?? view.value?.paypal.payments ?? null,
+          autopay: rest.paypal.autopay ?? view.value?.paypal.autopay ?? null,
+        },
       };
       cleared.value = saved.cleared;
       fill();

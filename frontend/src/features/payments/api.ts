@@ -237,7 +237,9 @@ export interface Refund {
 // the server takes payments through that provider ("" otherwise). A bank payment that cleared has
 // the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
 // customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
-// the emails that told the customer a bank payment started and that the bank returned it, the first first.
+// the emails that told the customer a bank payment started and that the bank returned it, the first first. One paid
+// from the PayPal account autopay charges has the agreement autopay charges it under (autopay_since), which says since
+// when it is saved for autopay and who agreed; null for any other payment.
 export interface Payment extends Listed {
   provider_payment: string;
   provider_charge: string;
@@ -262,6 +264,7 @@ export interface Payment extends Listed {
   cleared_on: string;
   bank_emails: BankEmail[];
   contact: string;
+  autopay_since: AutopayAgreement | null;
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
@@ -685,10 +688,11 @@ export interface ByCode {
 // off; the card or bank account it charges, and the agreement it charges under, both null unless it is on; the day it
 // charges each invoice, and whether Settings › Autopay fixes that day for everyone rather than the customer choosing
 // it; their subscriptions that have not ended, in the portal's order; the next charge, null while there is none to
-// make; who at the customer turns it on: their contact, or the customer's name when they name none; and the days after
-// a declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try. Then what
-// turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works, and
-// what a code turns it on with, both null while there is none and while autopay is on.
+// make; who at the customer turns it on: their contact, or the customer's name when they name none; the days after a
+// declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try; and the ways
+// the customer can save a method for it now (kinds), a PayPal account among them only while they can save one. Then
+// what turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works,
+// and what a code turns it on with, both null while there is none and while autopay is on.
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -699,6 +703,7 @@ export interface StaffAutopay {
   next: NextCharge | null;
   contact: string;
   retries: number[];
+  kinds: PayWay[];
   codes: boolean;
   code: SupportCode | null;
   by_code: ByCode | null;

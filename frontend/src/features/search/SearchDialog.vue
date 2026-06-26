@@ -424,8 +424,9 @@ function declinedOf(f: Found): InvoiceHit | null {
 }
 
 // declinedRows are what Do something offers about the invoice declinedOf finds, once its tries are read, as the
-// drawing's: Try now while autopay is retrying it and has a card or bank account to charge, with what it charges; and
-// Ask for a new card, which emails the customer's contact, or the customer when they name none.
+// drawing's: Try now while autopay is retrying it and has a card, bank account or PayPal account to charge, with what
+// it charges and the fee the method adds; and Ask for a new card, which emails the customer's contact, or the customer
+// when they name none.
 function declinedRows(f: Found): Row[] {
   const inv = declinedOf(f);
   const a = declined.value;
@@ -440,8 +441,21 @@ function declinedRows(f: Found): Row[] {
       id: `${listId}-d-try`,
       act: () => void tryAgain(a.invoice),
       icon: "arrow-repeat",
-      words: t(a.method.method === "bank_account" ? "search.tryBankAgain" : "search.tryCardAgain"),
-      sub: t(a.fee > 0 ? "search.tryAgainFee" : "search.tryAgainSub", said),
+      words: t(
+        a.method.method === "bank_account"
+          ? "search.tryBankAgain"
+          : a.method.method === "paypal"
+            ? "search.tryPayPalAgain"
+            : "search.tryCardAgain",
+      ),
+      sub: t(
+        a.fee > 0
+          ? a.method.method === "paypal"
+            ? "search.tryAgainPayPalFee"
+            : "search.tryAgainFee"
+          : "search.tryAgainSub",
+        said,
+      ),
     });
   }
   if (DECLINED.includes(a.state) && session.can("autopay.turn_on")) {
