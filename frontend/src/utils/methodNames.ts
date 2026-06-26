@@ -15,6 +15,11 @@ export function cardName(brand: string, last4: string): string {
   return last4 ? t("payments.cardEnding", { name, last4 }) : name;
 }
 
+// payPalName is a PayPal account, as a page names one where its address is said apart, or not at all: "PayPal".
+export function payPalName(): string {
+  return methodWord("paypal");
+}
+
 // bankName is a bank account by its bank and its last four digits, as the drawing names one: "Ledyard Bank ••3307". One
 // whose bank is not known is a "Bank account".
 export function bankName(name: string, last4: string): string {

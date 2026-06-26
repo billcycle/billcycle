@@ -46,7 +46,6 @@ import {
   monthName,
   timeOfDay,
 } from "@/utils/dates";
-import { cardFee, feeTerms } from "@/utils/fees";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
 // the subscriptions; its name with where it stands, and what it bills before tax and how often, since when; the
@@ -76,7 +75,7 @@ import { cardFee, feeTerms } from "@/utils/fees";
 //
 // Another customer's subscription, or an address with no number in it, is the not-found page, at the address asked
 // for.
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePortalSubscriptionWords();
@@ -141,9 +140,9 @@ function change(a: Autopay): void {
   void page.load();
 }
 
-// charges is what autopay will charge for the next invoice, to which method and when, with the card fee a card adds:
-// "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card fee.", or "on Jan 16, its due
-// date".
+// charges is what autopay will charge for the next invoice, to which method and when, with the card fee a card adds,
+// or PayPal's a PayPal account does: "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card
+// fee.", or "on Jan 16, its due date".
 const charges = computed(() => {
   const a = autopay.value;
   const one = sub.value;
@@ -151,16 +150,19 @@ const charges = computed(() => {
   if (!a || !one || !next || a.status !== "on" || !a.method || one.status === "ended" || !one.charge_itself) {
     return "";
   }
-  const fee = a.method.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, next.total) : 0;
+  const { fee, terms, paypal } = autopayWords.feeOn(a, a.method, next.total, one.currency);
   const said = {
     amount: amount(next.total + fee),
     method: autopayWords.method(a.method),
-    fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, a.currency, locale.value),
+    fee: terms,
     day: calendarDay(next.due_on, new Date(Number(one.today.slice(0, 4)), 0, 1)),
   };
-  return fee > 0
-    ? t(`portalAutopay.willChargeFee.${a.charge_on}`, said)
-    : t(`portalAutopay.willCharge.${a.charge_on}`, said);
+  if (fee <= 0) {
+    return t(`portalAutopay.willCharge.${a.charge_on}`, said);
+  }
+  return paypal
+    ? t(`portalAutopay.willChargePayPalFee.${a.charge_on}`, said)
+    : t(`portalAutopay.willChargeFee.${a.charge_on}`, said);
 });
 watch(
   id,

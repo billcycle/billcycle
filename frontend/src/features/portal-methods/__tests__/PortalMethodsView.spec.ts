@@ -1296,6 +1296,46 @@ describe("a PayPal account for autopay", () => {
     expect(asked(fetchMock)).toEqual([...READ, PAL_SETUP, ...READ, AUTOPAY, SUBS]);
   });
 
+  it("says what the account autopay charges pays and its next charge, with PayPal's fee, and keeps it", async () => {
+    let w = await open({ ...blueHeron, saved: [stay] }, { [AUTOPAY]: heronOn, ...paying });
+    expect(rows(w)).toEqual([
+      "PayPal Autopay stay@blueheroninn.example · saved Dec 3 Pays Website care · next $983.25 on Jan 1, 2027, with the 3.5% fee Remove",
+    ]);
+    expect(button(w, "Remove PayPal").attributes()).toMatchObject({
+      disabled: "",
+      title: "Autopay uses this PayPal account. Move autopay to another method first.",
+    });
+    // PayPal's fees came to more than the card's, and autopay could charge a bank account instead.
+    expect(said(w.findAll(".card")[1]!)).toBe(
+      "Skip the PayPal fee with a bank account You have paid $284.33 in PayPal fees this year, 3.5% of each PayPal payment. A bank account has no fee, and autopay can use it instead. Add one",
+    );
+    w.unmount();
+    // On the due date, and without a fee while PayPal has none, which leaves the card's nudge.
+    w = await open(
+      { ...blueHeron, saved: [stay], paypal_fee: { percent: 0, fixed: 0 } },
+      { [AUTOPAY]: { ...heronOn, charge_on: "due", paypal_fee: { percent: 0, fixed: 0 } }, ...paying },
+    );
+    expect(rows(w)[0]).toContain("Pays Website care · next $950.00 on Jan 16, 2027 Remove");
+    expect(said(w.findAll(".card")[1]!)).toBe(
+      "Skip the card fee with a bank account You have paid $128.84 in card fees this year, 3% of each card payment. A bank account has no fee, and autopay can use it instead. Add one",
+    );
+    w.unmount();
+    // With no invoice coming it says what it pays; with nothing to pay, nothing more; and while autopay may charge no
+    // bank account, the nudge says nothing of autopay.
+    w = await open(
+      { ...blueHeron, saved: [stay] },
+      {
+        [AUTOPAY]: { ...heronOn, kinds: ["card", "paypal"] },
+        [SUBS]: { subscriptions: [{ ...care, next: null }], today },
+      },
+    );
+    expect(rows(w)[0]).toBe("PayPal Autopay stay@blueheroninn.example · saved Dec 3 Pays Website care Remove");
+    expect(said(w.findAll(".card")[1]!)).toContain("A bank account has no fee. Add one");
+    w.unmount();
+    w = await open({ ...blueHeron, saved: [stay] }, { [AUTOPAY]: heronOn });
+    expect(rows(w)[0]).toBe("PayPal Autopay stay@blueheroninn.example · saved Dec 3 Remove");
+  });
+
   it("reads the page again when the words agreed to changed, to show them as they are now", async () => {
     let autos = 0;
     const changed = { ...palWords, issued: "I agree to be charged." };

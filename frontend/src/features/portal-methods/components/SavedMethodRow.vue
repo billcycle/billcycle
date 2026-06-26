@@ -21,7 +21,8 @@ import { shortDay } from "@/utils/dates";
 // The one autopay charges (autopay) is chipped Autopay, and says what it pays in place of when it was saved ("Expires
 // 04/28 · pays Website care"); its Remove is off, saying why, as the server refuses to remove it until autopay moves. A
 // card that runs out this month or next is chipped Expires soon, before Autopay, as the drawing's card expiring has it.
-// Autopay charges no PayPal account yet, so a PayPal account's line is always its address and when it was saved.
+// A PayPal account's line is always its address and when it was saved; the one autopay charges says under it what it
+// pays and its next charge (next), as the drawing's PayPal on autopay has it.
 const props = defineProps<{
   method: SavedMethod;
   replaceable: boolean;
@@ -29,6 +30,7 @@ const props = defineProps<{
   removing: boolean;
   autopay: boolean;
   pays: string;
+  next?: string;
 }>();
 const emit = defineEmits<{ replace: []; remove: [] }>();
 const { t } = useI18n();
@@ -71,6 +73,7 @@ const line = computed(() => {
         <BaseChip v-if="autopay" tone="primary" icon="arrow-repeat">{{ t("portalMethods.autopay") }}</BaseChip>
       </div>
       <div class="small text-body-secondary" :class="{ 'text-break': paypal }">{{ line }}</div>
+      <div v-if="paypal && autopay && next" class="small text-body-secondary">{{ next }}</div>
     </div>
     <div class="d-flex flex-wrap gap-2">
       <button

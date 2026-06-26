@@ -29,8 +29,8 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import { longDay, monthAndYear } from "@/utils/dates";
-import { cardFee, feeTerms } from "@/utils/fees";
+import { calendarDay, longDay, monthAndYear } from "@/utils/dates";
+import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { money } from "@/utils/money";
 
 // The cards, bank accounts and PayPal account the customer saved, as the drawing's portal-methods has them: the Saved
@@ -101,22 +101,29 @@ const soonest = computed(
       .sort((x, y) => (x.next!.on < y.next!.on ? -1 : x.next!.on > y.next!.on ? 1 : 0))[0] ?? null,
 );
 const today = computed(() => load.data.value?.subs.today ?? "");
-// atStake is the card autopay charges, when it runs out before autopay next charges it, and that charge: the soonest
-// invoice of the subscriptions it pays, on the day it charges each, with the card fee, as the account card says it;
-// null while there is none, as nothing is at stake.
+// coming is autopay's next charge while it is on: the soonest invoice of the subscriptions it pays, on the day it
+// charges each; null while none is coming.
+const coming = computed(() => {
+  const a = auto.value;
+  if (a?.status !== "on") {
+    return null;
+  }
+  const due = a.charge_on === "due";
+  return (
+    (load.data.value?.subs.subscriptions ?? [])
+      .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
+      .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
+      .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0] ?? null
+  );
+});
+// atStake is the card autopay charges, when it runs out before autopay next charges it, and that charge, with the card
+// fee, as the account card says it; null while there is none, as nothing is at stake.
 const atStake = computed(() => {
   const a = auto.value;
   const m = a?.status === "on" ? a.method : null;
   const ends = m ? lastDay(m) : "";
-  if (!a || !m || !ends) {
-    return null;
-  }
-  const due = a.charge_on === "due";
-  const next = (load.data.value?.subs.subscriptions ?? [])
-    .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
-    .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
-    .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
-  if (!next || next.day <= ends) {
+  const next = coming.value;
+  if (!a || !m || !ends || !next || next.day <= ends) {
     return null;
   }
   const total = next.x.next!.total;
@@ -133,6 +140,30 @@ const atStake = computed(() => {
   };
 });
 const charges = (m: SavedMethod) => auto.value?.status === "on" && auto.value.method?.id === m.id;
+// palNext is what the PayPal account autopay charges says under its address, as the drawing's PayPal on autopay has it:
+// what autopay pays, and its next charge, with PayPal's fee: "Pays Website & booking · next $269.10 on Jan 1, 2027,
+// with the 3.5% fee".
+const palNext = computed(() => {
+  const a = auto.value;
+  const next = coming.value;
+  if (!a || !pays.value) {
+    return "";
+  }
+  if (!next) {
+    return t("portalMethods.paysLine", { pays: pays.value });
+  }
+  const total = next.x.next!.total;
+  const { percent, fixed } = a.paypal_fee;
+  const fee = payPalFee(percent, fixed, total);
+  const said = {
+    pays: pays.value,
+    amount: money(total + fee, next.x.currency, locale.value),
+    day: calendarDay(next.day, new Date(Number(today.value.slice(0, 4)), 0, 1)),
+  };
+  return fee > 0
+    ? t("portalMethods.payPalPaysFee", { ...said, fee: feeTerms(percent, fixed, next.x.currency, locale.value) })
+    : t("portalMethods.payPalPays", said);
+});
 const bizName = computed(() => business.facts?.name ?? "");
 const name = (m: SavedMethod) => words.how(wayOf(m));
 // A saved one as a toast names it: "Visa ••4242", or "Your PayPal account".
@@ -165,7 +196,8 @@ const palFeeSaid = computed(() => {
   return f && (f.percent > 0 || f.fixed > 0) ? feeTerms(f.percent, f.fixed, data.value!.currency, locale.value) : "";
 });
 // The nudge to a bank account, while one can be saved and none is: for the card fees paid this year, or PayPal's,
-// whichever came to more, while that fee is still taken; null for none.
+// whichever came to more, while that fee is still taken; null for none. While autopay charges a card or a PayPal
+// account and may charge a bank account, it says autopay can use one instead, as the drawing's do.
 const nudge = computed(() => {
   const d = data.value;
   if (!d || !offered.value.includes("bank_account") || d.saved.some((m) => m.method === "bank_account")) {
@@ -176,17 +208,22 @@ const nudge = computed(() => {
   if (card <= 0 && pal <= 0) {
     return null;
   }
+  const a = auto.value;
+  const then = a?.status === "on" && !!a.method && a.kinds.includes("bank_account") ? "Autopay" : "";
   return pal > card
     ? {
         title: t("portalMethods.skipPayPalFee"),
-        says: t("portalMethods.skipPayPalFeeSays", {
+        says: t(`portalMethods.skipPayPalFeeSays${then}`, {
           fees: money(pal, d.currency, locale.value),
           fee: palFeeSaid.value,
         }),
       }
     : {
         title: t("portalMethods.skipFee"),
-        says: t("portalMethods.skipFeeSays", { fees: money(card, d.currency, locale.value), fee: feeSaid.value }),
+        says: t(`portalMethods.skipFeeSays${then}`, {
+          fees: money(card, d.currency, locale.value),
+          fee: feeSaid.value,
+        }),
       };
 });
 // The page's lead and the Saved card's line, PayPal accounts among what is kept while the page speaks of them.
@@ -489,6 +526,7 @@ onMounted(async () => {
             :removing="removing === m.id"
             :autopay="charges(m)"
             :pays="pays"
+            :next="palNext"
             @replace="replace(m)"
             @remove="remove(m)"
           />

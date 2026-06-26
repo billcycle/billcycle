@@ -60,11 +60,12 @@ func devMethodEvents(id uint64) string {
 // offers it with PayPal's fee: PayPal's page opens, shows who asks, and sends
 // them back told which saving it was; finishing it lists the account with
 // its address, the same account asked again. It pays an invoice at once
-// from the Pay page, which offers it; staff see it with its address, kept
-// by PayPal's stand-in, are told that one can be saved, and charge it for
-// another invoice with PayPal's fee; Payment events names its address
-// beside PayPal's events of it; and taken off in PayPal's own settings, by
-// the stand-in's dashboard, it is no longer listed.
+// from the Pay page, which offers it, saying one can be saved for autopay;
+// staff see it with its address, kept by PayPal's stand-in, are told that
+// one can be saved, and charge it for another invoice with PayPal's fee;
+// Payment events names its address beside PayPal's events of it; and taken
+// off in PayPal's own settings, by the stand-in's dashboard, it is no longer
+// listed.
 func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -132,8 +133,9 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/pay", cookie: kestrel})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[struct {
-		Saved []palSavedBody `json:"saved"`
-	}](t, rec); len(got.Saved) != 1 || got.Saved[0] != saved {
+		Saved        []palSavedBody `json:"saved"`
+		PayPalSaving bool           `json:"paypal_saving"`
+	}](t, rec); len(got.Saved) != 1 || got.Saved[0] != saved || !got.PayPalSaving {
 		t.Fatalf("Pay offers %s", rec.Body)
 	}
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,

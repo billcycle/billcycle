@@ -135,7 +135,11 @@ async function turnOff(): Promise<void> {
         <div class="min-w-0">
           <div class="fw-semibold">{{ t("portalAutopay.owed") }}</div>
           <div class="small text-body-secondary">
-            {{ owed.fee ? t("portalAutopay.owedSubFee", { ...owed }) : t("portalAutopay.owedSub", { ...owed }) }}
+            {{
+              owed.fee
+                ? t(owed.paypal ? "portalAutopay.owedSubPayPalFee" : "portalAutopay.owedSubFee", { ...owed })
+                : t("portalAutopay.owedSub", { ...owed })
+            }}
           </div>
         </div>
       </div>
@@ -228,7 +232,9 @@ async function turnOff(): Promise<void> {
           <i class="bi bi-exclamation-triangle-fill text-warning flex-none mt-1" aria-hidden="true"></i>
           <div class="min-w-0">
             <div class="fw-semibold">{{ t("portalAutopay.paused") }}</div>
-            <div class="small text-body-secondary">{{ t("portalAutopay.pausedSub") }}</div>
+            <div class="small text-body-secondary">
+              {{ a.kinds.includes("paypal") ? t("portalAutopay.pausedSubPayPal") : t("portalAutopay.pausedSub") }}
+            </div>
           </div>
         </div>
         <div class="d-flex flex-wrap gap-2 mt-3">

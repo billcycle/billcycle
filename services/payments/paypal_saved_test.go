@@ -567,7 +567,13 @@ func TestSavingPayPalOffered(t *testing.T) {
 		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" || kept.Offer.PayPalFeePercent != 3.5 {
 		t.Errorf("Kept = %+v, %v", kept, err)
 	}
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || !pay.PayPalSaving {
+		t.Errorf("ToPay = %+v, %v, want PayPal accounts saved", pay, err)
+	}
 	p.rules.v.Payments.PayPalSaving = false
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || pay.PayPalSaving {
+		t.Errorf("ToPay with saving off = %+v, %v", pay, err)
+	}
 	if saving, err := p.svc.Saving(t.Context(), p.harbor); err != nil ||
 		strings.Join(saving.Offer.Methods, ",") != "card,bank_account" || len(saving.Saved) != 1 {
 		t.Errorf("Saving with saving off = %+v, %v", saving, err)

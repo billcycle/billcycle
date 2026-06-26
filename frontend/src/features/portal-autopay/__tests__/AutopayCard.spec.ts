@@ -420,3 +420,29 @@ describe("back from PayPal's page", () => {
     expect(turning().get<HTMLInputElement>(".bc-method input:checked").element.value).toBe("0");
   });
 });
+
+describe("a PayPal account on autopay", () => {
+  it("says PayPal's fee on what autopay still charges it, and names one among what may have gone", async () => {
+    const onPal: Autopay = { ...palOn, paypal_fee: { percent: 3.5, fixed: 0 } };
+    await open(
+      onPal,
+      {},
+      {
+        ...carePage,
+        next: null,
+        cancelled: { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" },
+        pending: { invoice: "INV-2026-0412", amount: 95000, on: "2026-12-16" },
+      },
+    );
+    expect(said(card().get('[data-test="owed"] .small'))).toBe(
+      "It will charge $983.25 to PayPal on Dec 16, for INV-2026-0412, with the 3.5% PayPal fee. This subscription " +
+        "sends no more invoices.",
+    );
+    wrapper!.unmount();
+    await open({ ...palOff, status: "paused" });
+    expect(said(card().get(".card-body .small"))).toBe(
+      "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each " +
+        "invoice.",
+    );
+  });
+});

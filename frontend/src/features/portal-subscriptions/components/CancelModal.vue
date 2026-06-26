@@ -112,7 +112,9 @@ function closed(): void {
         <i class="bi bi-credit-card flex-none mt-1 text-primary" aria-hidden="true"></i>
         <span>{{
           owed.fee
-            ? t("portalSubscriptions.lastChargeFee", { ...owed })
+            ? t(owed.paypal ? "portalSubscriptions.lastChargePayPalFee" : "portalSubscriptions.lastChargeFee", {
+                ...owed,
+              })
             : t("portalSubscriptions.lastCharge", { ...owed })
         }}</span>
       </li>

@@ -526,6 +526,7 @@ const glance = (status: string, methods: { id: number }[] = []) => ({
   method: null,
   charge_on: "issued",
   card_fee: { percent: 3, fixed: 0 },
+  paypal_fee: { percent: 0, fixed: 0 },
 });
 const details = (address_line1: string) => ({ name: "Maple Street Yoga", address_line1, city: "Burlington" });
 const firstCard = (w: ReturnType<typeof open>) => w.get('[data-test="first-invoice"]');

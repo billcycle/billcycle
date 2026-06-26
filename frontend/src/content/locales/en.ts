@@ -531,11 +531,14 @@ export const en = {
     autopayOn: "Autopay on · {method}",
     nextCharge: "Next charge {amount} on {day}",
     nextChargeFee: "Next charge {amount} on {day}, with the {fee} card fee",
+    // PayPal's, as drawn: "Next charge $269.10 on Jan 1, 2027, with the 3.5% PayPal fee".
+    nextChargePayPalFee: "Next charge {amount} on {day}, with the {fee} PayPal fee",
     autopayOff: "Autopay off",
     turnItOn: "Turn it on",
     turnOnToPay: "{turnOn} to pay your subscription automatically. | {turnOn} to pay your subscriptions automatically.",
     autopayPaused: "Autopay paused",
     chooseOne: "Choose a card or bank account",
+    chooseOnePayPal: "Choose a card, bank account or PayPal account",
     chooseToPay: "{choose} for it to pay your subscription again. | {choose} for it to pay your subscriptions again.",
     // Once every subscription autopay paid is cancelled, in place of the next charge: "No more charges: it ends Dec 31",
     // or of several, the day the last ends.
@@ -752,6 +755,9 @@ export const en = {
       anotherSub: "Pay from it on PayPal's own page",
       opens:
         "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
+      // While a PayPal account can be saved and none is, with Payment methods a link.
+      opensSave:
+        "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account: to have autopay use it, add it in {methods}.",
     },
     // The field's row while nothing is saved, beside PayPal's: a card or a bank account, typed in.
     field: {
@@ -957,6 +963,10 @@ export const en = {
     expiredPays: "Expired {expiry} · pays {pays}",
     bankPays: "US bank account · pays {pays}",
     paysLine: "Pays {pays}",
+    // Under the address of the PayPal account autopay charges, what it pays and its next charge, with PayPal's fee:
+    // "Pays Website & booking · next $269.10 on Jan 1, 2027, with the 3.5% fee".
+    payPalPays: "Pays {pays} · next {amount} on {day}",
+    payPalPaysFee: "Pays {pays} · next {amount} on {day}, with the {fee} fee",
     expired: "Expired",
     // A card that runs out at the end of this month or the next.
     expiresSoon: "Expires soon",
@@ -995,11 +1005,16 @@ export const en = {
     // card fees this year, 3% of each card payment. A bank account has no fee."
     skipFee: "Skip the card fee with a bank account",
     skipFeeSays: "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee.",
+    // The same while autopay charges a card or a PayPal account, and may charge a bank account.
+    skipFeeSaysAutopay:
+      "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee, and autopay can use it instead.",
     // The same for PayPal's fee, while it came to more than the card's: "You have paid $284.33 in PayPal fees this
     // year, 3.5% of each PayPal payment. A bank account has no fee."
     skipPayPalFee: "Skip the PayPal fee with a bank account",
     skipPayPalFeeSays:
       "You have paid {fees} in PayPal fees this year, {fee} of each PayPal payment. A bank account has no fee.",
+    skipPayPalFeeSaysAutopay:
+      "You have paid {fees} in PayPal fees this year, {fee} of each PayPal payment. A bank account has no fee, and autopay can use it instead.",
     addOne: "Add one",
     goodToKnow: "Good to know",
     notes: {
@@ -1286,6 +1301,9 @@ export const en = {
       onceQuiet: "If a charge fails, the invoice waits for you to pay it.",
       fee: "A card adds the {terms} card fee, {amount} {per} here.",
       feeAlone: "A card adds the {terms} card fee.",
+      // Paying with a PayPal account (not drawn): "Your PayPal account adds the 3.5% PayPal fee, $33.25 a month here."
+      payPalFee: "Your PayPal account adds the {terms} PayPal fee, {amount} {per} here.",
+      payPalFeeAlone: "Your PayPal account adds the {terms} PayPal fee.",
       noBankFee: "A bank account has none.",
       addBank: "Add a bank account",
       // Paying with a bank account (not drawn).
@@ -1361,6 +1379,8 @@ export const en = {
       "One last charge: autopay charges {amount} to {method} on {day} for {number}, then stops charging it for this subscription.",
     lastChargeFee:
       "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} card fee, then stops charging it for this subscription.",
+    lastChargePayPalFee:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} PayPal fee, then stops charging it for this subscription.",
     youAreTold: "{business} is told, and you get an email saying so. You can keep it, any time until {day}.",
     youAreToldNoName: "You get an email saying so, and can keep it, any time until {day}.",
     why: "Why are you cancelling?",
@@ -1403,6 +1423,10 @@ export const en = {
     // Paused when the method it charged went: not drawn.
     paused: "Autopay is waiting for a method",
     pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // The same while autopay may charge a PayPal account, which may be the one that went: taken off in PayPal's own
+    // settings.
+    pausedSubPayPal:
+      "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each invoice.",
     // A subscription staff took off autopay: not drawn.
     excluded: "Autopay is off for this subscription",
     excludedSub:
@@ -1422,6 +1446,8 @@ export const en = {
     owedSub: "It will charge {amount} to {method} on {day}, for {number}. This subscription sends no more invoices.",
     owedSubFee:
       "It will charge {amount} to {method} on {day}, for {number}, with the {fee} card fee. This subscription sends no more invoices.",
+    owedSubPayPalFee:
+      "It will charge {amount} to {method} on {day}, for {number}, with the {fee} PayPal fee. This subscription sends no more invoices.",
     when: "When it charges",
     issued: "The day each invoice is issued",
     // "Its due date, 30 days later"; for invoices due on receipt, the same day.
@@ -1456,6 +1482,11 @@ export const en = {
     willChargeFee: {
       issued: "Autopay will charge {amount} to {method} the day it is issued, with the {fee} card fee.",
       due: "Autopay will charge {amount} to {method} on {day}, its due date, with the {fee} card fee.",
+    },
+    // A PayPal account: "Autopay will charge $983.25 to PayPal the day it is issued, with the 3.5% PayPal fee."
+    willChargePayPalFee: {
+      issued: "Autopay will charge {amount} to {method} the day it is issued, with the {fee} PayPal fee.",
+      due: "Autopay will charge {amount} to {method} on {day}, its due date, with the {fee} PayPal fee.",
     },
     dayChanged: {
       issued: "Autopay now charges each invoice the day it is issued.",

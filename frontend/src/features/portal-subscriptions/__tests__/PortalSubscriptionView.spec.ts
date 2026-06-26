@@ -592,6 +592,38 @@ describe("cancelling a subscription in the portal", () => {
     expect(w.find("[data-test=cancel]").exists()).toBe(false);
   });
 
+  it("says what autopay will charge a PayPal account, with PayPal's fee, and its last charge once cancelled", async () => {
+    const stay = {
+      ...autopayOn.method!,
+      id: 12,
+      method: "paypal" as const,
+      brand: "",
+      last4: "",
+      exp_month: 0,
+      exp_year: 0,
+      email: "stay@blueheroninn.example",
+    };
+    const onPal = { ...autopayOn, method: stay, methods: [stay], paypal_fee: { percent: 3.5, fixed: 0 } };
+    await open({ "GET /portal/subscriptions/7": carePage, "GET /portal/autopay": onPal });
+    expect(wrapper!.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $983.25 to PayPal the day it is issued, with the 3.5% PayPal fee.",
+    );
+    wrapper!.unmount();
+    const pending = { invoice: "INV-2026-0412", amount: 45000, on: "2026-12-16" };
+    await open({
+      "GET /portal/autopay": { ...onPal, charge_on: "due" },
+      "GET /portal/subscriptions/7": { ...carePage, pending },
+      ...glance,
+    });
+    expect(wrapper!.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $983.25 to PayPal on Jan 16, 2027, its due date, with the 3.5% PayPal fee.",
+    );
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    expect(asking.findAll("li")[2]!.text()).toBe(
+      "One last charge: autopay charges $465.75 to PayPal on Dec 16 for INV-2026-0412, with the 3.5% PayPal fee, then stops charging it for this subscription.",
+    );
+  });
+
   it("says autopay still charges what is owed, before cancelling and after, while it is to charge what it sent", async () => {
     // December's invoice, part paid, is still to be charged by autopay on its due date: it stays owed once cancelled.
     const pending = { invoice: "INV-2026-0412", amount: 45000, on: "2026-12-16" };

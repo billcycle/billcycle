@@ -246,7 +246,13 @@ describe("the customer's invoices", () => {
     };
     const later = { ...maple, id: 9, name: "Backups", next: { ...maple.next, on: "2027-02-01" } };
     account.billing = { subscriptions: [later, maple], today: "2026-12-06" };
-    account.autopay = { status: "off", method: null, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+    account.autopay = {
+      status: "off",
+      method: null,
+      charge_on: "issued",
+      card_fee: { percent: 3, fixed: 0 },
+      paypal_fee: { percent: 0, fixed: 0 },
+    };
     await open(fresh);
     const empty = wrapper!.getComponent(EmptyState);
     expect(empty.text()).toContain(
