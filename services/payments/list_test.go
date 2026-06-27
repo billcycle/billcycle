@@ -121,9 +121,11 @@ func TestListingPayments(t *testing.T) {
 }
 
 // Payments online are listed by the way they were paid, as those recorded
-// are, and found by the provider's IDs for them, which staff copy from
-// Stripe's dashboard or PayPal's: Stripe's payment and charge, PayPal's order
-// and capture. The search box finds them by the same.
+// are, and by the provider they came through, as those recorded are by
+// being by hand, and found by the provider's IDs for them, which staff copy
+// from Stripe's dashboard or PayPal's: Stripe's payment and charge, PayPal's
+// order and capture. The search box finds them by the same. A provider this
+// server does not have but BillCycle knows lists what came through it.
 func TestFindingPaymentsOnline(t *testing.T) {
 	w := newWorld(t)
 	c := w.customer(t, "Blue Heron Inn", "USD")
@@ -166,6 +168,11 @@ func TestFindingPaymentsOnline(t *testing.T) {
 		{"part of Stripe's IDs", payments.ListOptions{Query: "Stripe004"}, []string{"PAY-2026-0003", "PAY-2026-0002"}},
 		{"Stripe's payment, with PayPal", payments.ListOptions{Query: "pi_3QabcStripe0042", Method: models.MethodPayPal},
 			[]string{}},
+		{"through PayPal", payments.ListOptions{Provider: "paypal"}, []string{"PAY-2026-0001"}},
+		{"through Stripe", payments.ListOptions{Provider: "stripe"}, []string{"PAY-2026-0003", "PAY-2026-0002"}},
+		{"Stripe's cards", payments.ListOptions{Provider: "stripe", Method: models.MethodCard}, []string{"PAY-2026-0002"}},
+		{"by hand", payments.ListOptions{Provider: payments.ByHand}, []string{"PAY-2026-0004"}},
+		{"through the stand-in", payments.ListOptions{Provider: "dev"}, []string{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.o.Limit = 50
@@ -186,9 +193,10 @@ func TestFindingPaymentsOnline(t *testing.T) {
 	}
 }
 
-// A tab, a method or a period there is not is refused, naming the filter.
+// A tab, a method, a provider or a period there is not is refused, naming
+// the filter.
 func TestListRefuses(t *testing.T) {
-	w := newWorld(t)
+	svc := inProduction(newWorld(t))
 	for _, tt := range []struct {
 		o     payments.ListOptions
 		field string
@@ -199,8 +207,10 @@ func TestListRefuses(t *testing.T) {
 			`There is no method "venmo": it is card, bank_account, paypal, check, transfer, cash, other.`},
 		{payments.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, any-time.`},
+		{payments.ListOptions{Provider: "venmo"}, "provider",
+			`There is no provider "venmo": it is stripe, paypal, dev, dev_paypal, or by-hand for the payments recorded by hand.`},
 	} {
-		_, _, err := w.svc.List(t.Context(), tt.o)
+		_, _, err := svc.List(t.Context(), tt.o)
 		e, field := refusal(t, err)
 		if e.Code != apierr.CodeValidation || field != tt.field || e.Message != tt.says {
 			t.Errorf("refused %s %q (%s)", e.Code, e.Message, field)

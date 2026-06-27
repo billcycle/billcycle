@@ -24,19 +24,22 @@ import (
 // for the bank payments still clearing, however long ago each started, as
 // the Clearing tab lists them, or left out for every payment; q is found in
 // the number, the reference or the customer's name, or is the amount; method
-// is one way they came; when is this-year (the default), last-30-days,
-// last-quarter or any-time; customer is the address name of the customer
-// whose payments they are, as their page lists them. With the page come this
-// year's figures, the last 30 days', what is clearing, how many refunds there
-// have been, and how many of autopay's tries the bank declined, whatever the
-// filters but whose payments they are.
+// is one way they came; provider is the payment provider they came through,
+// or by-hand for those staff recorded; when is this-year (the default),
+// last-30-days, last-quarter or any-time; customer is the address name of the
+// customer whose payments they are, as their page lists them. With the page
+// come this year's figures, its processing fees and what the providers kept
+// of it among them, the last 30 days', what is clearing, how many refunds
+// there have been, and how many of autopay's tries the bank declined,
+// whatever the filters but whose payments they are, and the server's payment
+// providers, which the Provider filter offers.
 func (h *Handler) getPayments(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	customer := c.Query("customer")
 	list, total, err := h.payments.List(ctx, paysvc.ListOptions{
-		Show: c.Query("show"), Query: c.Query("q"), Method: c.Query("method"), When: c.Query("when"), Customer: customer,
-		Limit: limit, Offset: offset,
+		Show: c.Query("show"), Query: c.Query("q"), Method: c.Query("method"), Provider: c.Query("provider"),
+		When: c.Query("when"), Customer: customer, Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		response.Fail(c, err)
@@ -53,7 +56,9 @@ func (h *Handler) getPayments(c *gin.Context) {
 	}
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
-		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Collected: sums(figures.Collected),
+		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Fees: sums(figures.Fees),
+		FeesBy: newMethodSums(figures.FeesBy), Kept: sums(figures.Kept), KeptBy: newProviderSums(figures.KeptBy),
+		Providers: h.payments.ProviderNames(), Collected: sums(figures.Collected),
 		CollectedCount: figures.CollectedCount, Clearing: sums(figures.Clearing), ClearingCount: figures.ClearingCount,
 		Refunds: figures.Refunds, Failed: figures.Failed,
 	})

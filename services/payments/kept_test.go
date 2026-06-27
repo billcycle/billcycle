@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -184,4 +186,160 @@ func TestKeepingWhatTheProviderKeptFails(t *testing.T) {
 		t.Errorf("the event is %s: %q", e.Status, e.LastError)
 	}
 	keptIs(t, w.payment(t, p.ID), nil, "")
+}
+
+// inProduction is a payment service over w taking cards through a provider
+// named stripe and PayPal through one named paypal, as a server in
+// production does.
+func inProduction(w *world) *payments.Service {
+	cards, pal := stand(), stand()
+	cards.name, pal.name = "stripe", "paypal"
+	return payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
+		Cards: cards, PayPal: pal, Now: func() time.Time { return w.clock },
+	}, testsupport.Logger())
+}
+
+// feesWorld is a world whose payment service is inProduction's, with this
+// year's payments online to add up: by card and with PayPal, in dollars and
+// in euros, one part refunded since, a bank payment cleared and one still
+// clearing, one through a provider the server no longer has, last year's,
+// one that failed, and a check.
+func feesWorld(t *testing.T) *payments.Service {
+	t.Helper()
+	w := newWorld(t)
+	svc := inProduction(w)
+	dollars := w.customer(t, "Blue Heron Inn", "USD")
+	euros := w.customer(t, "Harbor Euro", "EUR")
+	paid := func(c models.Customer, number string, amount int64, set map[string]any) {
+		t.Helper()
+		inv := w.invoice(t, c, number, amount, "2026-12-31")
+		f := w.record(t, check(c, inv, amount))
+		// Recorded by hand, then made what paying online would have made
+		// of it, which is all the figures read.
+		if err := w.db.Model(&models.Payment{}).Where("id = ?", f.Payment.ID).Updates(set).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	card := func(provider string, fee, kept int64, currency string) map[string]any {
+		return map[string]any{
+			"method": models.MethodCard, "reference": "", "provider": provider, "fee": fee,
+			"provider_fee": kept, "provider_fee_currency": currency,
+		}
+	}
+	with := func(set map[string]any, more map[string]any) map[string]any {
+		for k, v := range more {
+			set[k] = v
+		}
+		return set
+	}
+	paid(dollars, "INV-2026-0401", 95000, card("stripe", 2850, 2868, "USD"))
+	paid(dollars, "INV-2026-0402", 26000, with(card("paypal", 910, 988, "USD"), map[string]any{
+		"method": models.MethodPayPal,
+	}))
+	// Stripe pays a business in the United States out in dollars, and
+	// says its fee of a payment in euros in them.
+	paid(euros, "INV-2026-0403", 20000, with(card("stripe", 600, 650, "USD"), map[string]any{
+		"status": models.PaymentPartRefunded, "received_on": "2026-11-02",
+	}))
+	paid(dollars, "INV-2026-0404", 65000, with(card("stripe", 0, 500, "USD"), map[string]any{
+		"method": models.MethodBankAccount, "received_on": "2026-12-01", "cleared_on": "2026-12-05",
+	}))
+	paid(dollars, "INV-2026-0405", 40000, map[string]any{
+		"method": models.MethodBankAccount, "reference": "", "provider": "stripe", "status": models.PaymentPending,
+		"received_on": "2026-12-07",
+	})
+	paid(dollars, "INV-2026-0406", 1000, with(card("dev_paypal", 35, 49, "USD"), map[string]any{
+		"method": models.MethodPayPal,
+	}))
+	// What a provider kept of nothing names no currency.
+	paid(euros, "INV-2026-0407", 5000, card("stripe", 0, 0, "EUR"))
+	paid(dollars, "INV-2025-0408", 10000, with(card("stripe", 300, 320, "USD"), map[string]any{
+		"received_on": "2025-12-30",
+	}))
+	paid(dollars, "INV-2026-0409", 10000, with(card("stripe", 300, 320, "USD"), map[string]any{
+		"status": models.PaymentFailed,
+	}))
+	paid(dollars, "INV-2026-0410", 7500, map[string]any{})
+	return svc
+}
+
+// The figures add up this year's processing fees by the method each was paid
+// with, card then PayPal, in each currency the payments were in, and what
+// each provider kept, in the currency it kept it in: the server's own
+// providers first, there even at nothing, then any other, by name. A payment
+// part refunded since counts, as the provider kept its fee; a bank payment
+// counts once it has cleared; one still clearing, last year's and one that
+// failed do not. A customer's are theirs alone, in their own currency first.
+func TestFeesAndWhatTheProvidersKept(t *testing.T) {
+	svc := feesWorld(t)
+	usd := func(n int64) payments.Sum { return payments.Sum{Currency: "USD", Amount: n} }
+	eur := func(n int64) payments.Sum { return payments.Sum{Currency: "EUR", Amount: n} }
+	tests := []struct {
+		customer string
+		fees     []payments.Sum
+		feesBy   []payments.MethodSums
+		kept     []payments.Sum
+		keptBy   []payments.ProviderSums
+	}{
+		{"",
+			[]payments.Sum{usd(2850 + 910 + 35), eur(600)},
+			[]payments.MethodSums{
+				{Method: models.MethodCard, Sums: []payments.Sum{usd(2850), eur(600)}},
+				{Method: models.MethodPayPal, Sums: []payments.Sum{usd(910 + 35)}},
+			},
+			[]payments.Sum{usd(2868 + 988 + 650 + 500 + 49)},
+			[]payments.ProviderSums{
+				{Provider: "stripe", Sums: []payments.Sum{usd(2868 + 650 + 500)}},
+				{Provider: "paypal", Sums: []payments.Sum{usd(988)}},
+				{Provider: "dev_paypal", Sums: []payments.Sum{usd(49)}},
+			}},
+		{"harbor-euro",
+			[]payments.Sum{eur(600)},
+			[]payments.MethodSums{
+				{Method: models.MethodCard, Sums: []payments.Sum{eur(600)}},
+				{Method: models.MethodPayPal, Sums: []payments.Sum{eur(0)}},
+			},
+			[]payments.Sum{eur(0), usd(650)},
+			[]payments.ProviderSums{
+				{Provider: "stripe", Sums: []payments.Sum{eur(0), usd(650)}},
+				{Provider: "paypal", Sums: []payments.Sum{eur(0)}},
+			}},
+	}
+	for _, tt := range tests {
+		t.Run("of "+tt.customer, func(t *testing.T) {
+			got, err := svc.Figures(t.Context(), tt.customer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got.Fees, tt.fees) || !slices.EqualFunc(got.FeesBy, tt.feesBy, sameMethodSums) {
+				t.Errorf("fees %v, by method %v; want %v, %v", got.Fees, got.FeesBy, tt.fees, tt.feesBy)
+			}
+			if !slices.Equal(got.Kept, tt.kept) || !slices.EqualFunc(got.KeptBy, tt.keptBy, sameProviderSums) {
+				t.Errorf("kept %v, by provider %v; want %v, %v", got.Kept, got.KeptBy, tt.kept, tt.keptBy)
+			}
+		})
+	}
+
+	// With nothing paid, nothing was collected or kept, in the business's
+	// currency, by each method and each of the server's providers.
+	got, err := inProduction(newWorld(t)).Figures(t.Context(), "")
+	if err != nil || !slices.Equal(got.Fees, []payments.Sum{usd(0)}) || !slices.Equal(got.Kept, []payments.Sum{usd(0)}) ||
+		!slices.EqualFunc(got.FeesBy, []payments.MethodSums{
+			{Method: models.MethodCard, Sums: []payments.Sum{usd(0)}},
+			{Method: models.MethodPayPal, Sums: []payments.Sum{usd(0)}},
+		}, sameMethodSums) ||
+		!slices.EqualFunc(got.KeptBy, []payments.ProviderSums{
+			{Provider: "stripe", Sums: []payments.Sum{usd(0)}},
+			{Provider: "paypal", Sums: []payments.Sum{usd(0)}},
+		}, sameProviderSums) {
+		t.Errorf("with nothing paid, figures = %+v, %v", got, err)
+	}
+}
+
+func sameMethodSums(a, b payments.MethodSums) bool {
+	return a.Method == b.Method && slices.Equal(a.Sums, b.Sums)
+}
+
+func sameProviderSums(a, b payments.ProviderSums) bool {
+	return a.Provider == b.Provider && slices.Equal(a.Sums, b.Sums)
 }
