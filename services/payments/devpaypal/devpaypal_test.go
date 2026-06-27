@@ -77,6 +77,26 @@ func stand(t *testing.T) (*devpaypal.Provider, *sent) {
 	return p, s
 }
 
+// same is whether a and b say the same, what was kept of them by its
+// amount: each answer has a fee of its own.
+func same(a, b provider.Result) bool {
+	if (a.ProviderFee == nil) != (b.ProviderFee == nil) || a.ProviderFee != nil && *a.ProviderFee != *b.ProviderFee {
+		return false
+	}
+	a.ProviderFee, b.ProviderFee = nil, nil
+	return a == b
+}
+
+// kept is whether res says the stand-in kept what it keeps of $2,337.30,
+// 3.49% of it and 49¢: $81.57 and $0.49, once its capture has completed,
+// and nothing before.
+func kept(res provider.Result) bool {
+	if res.Status != provider.Succeeded {
+		return res.ProviderFee == nil && res.ProviderFeeCurrency == ""
+	}
+	return res.ProviderFee != nil && *res.ProviderFee == 8206 && res.ProviderFeeCurrency == "USD"
+}
+
 // order is a payment of $2,337.30 with PayPal, made with reference ref.
 func order(t *testing.T, p *devpaypal.Provider, ref string) provider.Result {
 	t.Helper()
@@ -171,14 +191,21 @@ func TestAnswers(t *testing.T) {
 				payer = devpaypal.DefaultPayer
 			}
 			if err != nil || got.Status != tt.status || got.FailureCode != tt.code || got.PayerEmail != payer ||
-				(got.ChargeID != "") != (tt.status == provider.Succeeded || tt.status == provider.Processing) {
+				(got.ChargeID != "") != (tt.status == provider.Succeeded || tt.status == provider.Processing) ||
+				!kept(got) {
 				t.Fatalf("Complete = %+v, %v", got, err)
 			}
-			if again, err := p.Complete(t.Context(), res.ID); err != nil || again != got {
+			if again, err := p.Complete(t.Context(), res.ID); err != nil || !same(again, got) {
 				t.Errorf("completed again = %+v, %v, want %+v", again, err, got)
 			}
 			if types := s.types(t, p); strings.Join(types, ",") != strings.Join(tt.events, ",") {
 				t.Errorf("events %v, want %v", types, tt.events)
+			}
+			// The capture's event says what was kept of it, as PayPal's
+			// does.
+			if tt.events != nil && !strings.Contains(string(s.body[0]),
+				`"seller_receivable_breakdown":{"paypal_fee":{"currency_code":"USD","value":"82.06"}}`) {
+				t.Errorf("the capture's event, %s", s.body[0])
 			}
 			if o, _ := p.Order(t.Context(), res.ID); o.Open != (tt.status == provider.RequiresAction) {
 				t.Errorf("Order = %+v", o)
@@ -248,8 +275,11 @@ func TestSimulate(t *testing.T) {
 			if err := p.Simulate(t.Context(), id, tt.kind); err != nil {
 				t.Fatal(err)
 			}
+			if !kept(held) {
+				t.Errorf("held, %+v", held)
+			}
 			got, _ := p.Payment(t.Context(), res.ID)
-			if got.Status != tt.status || got.ChargeID != held.ChargeID {
+			if got.Status != tt.status || got.ChargeID != held.ChargeID || !kept(got) {
 				t.Errorf("settled, %+v", got)
 			}
 			if types := s.types(t, p); len(types) != 1 || types[0] != tt.event {

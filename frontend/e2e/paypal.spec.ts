@@ -373,7 +373,7 @@ test("staff give back part of a PayPal payment through PayPal, PayPal's fee with
   await asStaff(page, `/admin/payments/${number}`);
   await expect(refunds(page)).toContainText(
     "Nothing refunded. A refund, all or part and the PayPal fee too, goes back through PayPal to " +
-      "payer@paypal.example. The PayPal stand-in keeps no fee of its own.",
+      "payer@paypal.example. The PayPal stand-in keeps its own fee either way.",
   );
   await page.locator(".bc-head").getByRole("button", { name: "Refund through PayPal" }).click();
   const dialog = page.getByRole("dialog", { name: "Refund a payment" });

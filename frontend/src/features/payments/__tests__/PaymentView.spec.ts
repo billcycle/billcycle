@@ -1242,7 +1242,7 @@ describe("money given back from a payment paid with PayPal", () => {
     await opened({ provider: "dev_paypal", fee: 0, refundable: 95000, refundable_fee: 0 });
     expect(said(card("Refunds").get("p"))).toBe(
       "Nothing refunded. A refund, all or part, goes back through PayPal to dana@harborpine.example. The PayPal " +
-        "stand-in keeps no fee of its own.",
+        "stand-in keeps its own fee either way.",
     );
   });
 

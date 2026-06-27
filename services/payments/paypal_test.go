@@ -158,8 +158,8 @@ func (p *palWorld) receiptsQueued(t *testing.T) int {
 // A customer pays with PayPal on PayPal's page: the try is written with
 // PayPal's fee, the page sends them back to the page they paid on, told
 // which payment to ask after, and once back the payment is captured and made,
-// with the account it came from and its capture, and its receipt. Asked
-// again, it answers the same.
+// with the account it came from, its capture and what PayPal kept of it, and
+// its receipt. Asked again, it answers the same.
 func TestPayingWithPayPal(t *testing.T) {
 	p := withPayPal(t)
 	try, _ := p.pays(t, "INV-2026-0406", "INV-2026-0435")
@@ -185,7 +185,8 @@ func TestPayingWithPayPal(t *testing.T) {
 	pay := out.Payment.Payment
 	if pay.Method != models.MethodPayPal || pay.Provider != devpaypal.Name || pay.PayerEmail != "office@harborpine.example" ||
 		pay.ProviderPayment != try.ProviderPayment || !strings.HasPrefix(pay.ProviderCharge, "CAPDEV") ||
-		pay.Fee != fee || pay.FeeRate != 3500 || pay.Amount != 429480 || pay.Status != models.PaymentSucceeded {
+		pay.Fee != fee || pay.FeeRate != 3500 || pay.Amount != 429480 || pay.Status != models.PaymentSucceeded ||
+		pay.ProviderFee == nil || *pay.ProviderFee != 15562 || pay.ProviderFeeCurrency != "USD" {
 		t.Errorf("paid %+v", pay)
 	}
 	if n := p.receiptsQueued(t); n != len(p.harbor.SendTo) {

@@ -4948,7 +4948,7 @@ export const en = {
         stripe: "Stripe keeps its own fee either way.",
         dev: "the stand-in keeps no fee of its own.",
         paypal: "PayPal keeps its own fee either way.",
-        dev_paypal: "the PayPal stand-in keeps no fee of its own.",
+        dev_paypal: "the PayPal stand-in keeps its own fee either way.",
       },
       refund: "Refund",
       // The head's Refund of one paid with PayPal, as the drawing has it.
@@ -5208,7 +5208,7 @@ export const en = {
         stripe: "Stripe keeps its own fee on a refund either way.",
         dev: "The stand-in keeps no fee of its own.",
         paypal: "PayPal keeps its own fee on a refund either way.",
-        dev_paypal: "The PayPal stand-in keeps no fee of its own.",
+        dev_paypal: "The PayPal stand-in keeps its own fee on a refund either way.",
       },
       why: "Why",
       // Why money goes back, by the reason the API gives.

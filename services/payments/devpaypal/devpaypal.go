@@ -260,7 +260,9 @@ func (p *Provider) resultOf(o *order) provider.Result {
 	}
 	switch {
 	case o.capture == "COMPLETED":
+		fee := keeps(o.amount)
 		out.Status, out.ChargeID = provider.Succeeded, o.captureID
+		out.ProviderFee, out.ProviderFeeCurrency = &fee, o.currency
 	case o.capture == "PENDING":
 		out.Status, out.ChargeID = provider.Processing, o.captureID
 	case o.capture == "DECLINED":
@@ -271,6 +273,23 @@ func (p *Provider) resultOf(o *order) provider.Result {
 		out.Status, out.ApproveURL = provider.RequiresAction, p.publicURL+PagePath+o.id
 	}
 	return out
+}
+
+// What the stand-in keeps of a capture once it has completed, as PayPal
+// keeps its fee: a part of the amount, in hundredths of a percent, and a
+// fixed amount in the currency's smallest unit. They are PayPal's rate for a
+// checkout payment in the United States, so that what PayPal kept of a
+// payment can be seen, and added up, in development: of $269.10 it keeps
+// $9.88.
+const (
+	keepsPercent = 349
+	keepsFixed   = 49
+)
+
+// keeps is what the stand-in keeps of a capture of amount, rounded to the
+// nearest unit.
+func keeps(amount int64) int64 {
+	return (amount*keepsPercent+5000)/10000 + keepsFixed
 }
 
 // Order is an order as the approval page shows it, or an account being
