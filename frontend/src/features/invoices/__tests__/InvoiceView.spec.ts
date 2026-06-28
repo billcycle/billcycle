@@ -152,6 +152,8 @@ const payment: Payment = {
   provider_payment: "",
   provider_charge: "",
   payer_email: "",
+  provider_fee: null,
+  provider_fee_currency: "",
   fee_percent: 0,
   fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",

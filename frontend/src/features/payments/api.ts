@@ -240,10 +240,15 @@ export interface Refund {
 // the emails that told the customer a bank payment started and that the bank returned it, the first first. One paid
 // from the PayPal account autopay charges has the agreement autopay charges it under (autopay_since), which says since
 // when it is saved for autopay and who agreed; null for any other payment.
+//
+// provider_fee is what the payment provider kept of it as its own fee, in minor units of provider_fee_currency, which
+// may not be the payment's: null for one recorded by hand, and until the provider says.
 export interface Payment extends Listed {
   provider_payment: string;
   provider_charge: string;
   payer_email: string;
+  provider_fee: number | null;
+  provider_fee_currency: string;
   fee_percent: number;
   fee_fixed: number;
   created_at: string;

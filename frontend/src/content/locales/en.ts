@@ -4874,6 +4874,15 @@ export const en = {
       // "PayPal processing fee, 3.5%".
       cardFee: "Card processing fee, {terms}",
       payPalFee: "PayPal processing fee, {terms}",
+      // What the payment provider kept of it as its own fee, by the provider's name, as the drawing has it: "What PayPal
+      // kept −$9.88"; for a provider the words do not know, the provider.
+      kept: {
+        stripe: "What Stripe kept",
+        dev: "What the Stripe stand-in kept",
+        paypal: "What PayPal kept",
+        dev_paypal: "What the PayPal stand-in kept",
+      },
+      keptUnnamed: "What the provider kept",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",

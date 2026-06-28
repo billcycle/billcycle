@@ -57,7 +57,10 @@ import { startSentence } from "@/utils/words";
 // with Copy; and the trail says who paid which invoices with the card. It goes back to the card through the provider:
 // until any of it has, the Refunds card says it can, all or part and the card fee too, with Refund all or part opening
 // the refund window, and what the provider keeps of its own either way; each refund names the card it went to, and the
-// alert over the page says when the card fee was kept. What the provider kept of it joins with its payment events.
+// alert over the page says when the card fee was kept. Once the provider has said what it kept of it as its own fee, the
+// money says that too, by the provider's name ("What Stripe kept"), and what the business keeps after it. A fee kept in
+// another currency than the payment's, as Stripe keeps its fee in the currency it pays the business in, is said in its
+// own, as a fee is never converted, and what the business keeps is then left unsaid, as the two cannot be added up.
 // What the provider said of it joins the trail, each event by its name, as the drawing has it, leading to the event on
 // Payment events for a role that may read them: in green the event that says the payment went through, and in red one
 // BillCycle could not apply, which waits for staff.
@@ -248,6 +251,22 @@ const keeps = computed(() => {
     return name ? t("payments.view.gets", { business: name }) : t("payments.view.getsUnnamed");
   }
   return name ? t("payments.view.keeps", { business: name }) : t("payments.view.keepsUnnamed");
+});
+// What the payment provider kept of it as its own fee, as the provider said it, in the currency it kept it in, and
+// whether that is the payment's, in which it comes off what the business keeps; null until the provider says, and for a
+// bank payment the bank returned, which moved no money.
+const kept = computed(() => {
+  const fee = p.value?.provider_fee;
+  if (!p.value || fee === null || fee === undefined || returned.value) {
+    return null;
+  }
+  const currency = p.value.provider_fee_currency || p.value.currency;
+  const key = `payments.view.kept.${p.value.provider}`;
+  return {
+    label: te(key) ? t(key) : t("payments.view.keptUnnamed"),
+    amount: words.amount(fee === 0 ? 0 : -fee, currency),
+    fee: currency === p.value.currency ? fee : null,
+  };
 });
 // The invoices a bank payment is for, as its alert names them, and who is emailed if the bank returns it: the
 // customer's contact, by name, or the customer.
@@ -637,10 +656,15 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   t("payments.view.refunded", { day: calendarDay(r.refunded_on) })
                 }}</span><span class="text-end bc-money">{{ amount(-r.amount) }}</span>
               </div>
-              <div class="bc-row-line">
+              <div v-if="kept" class="bc-row-line" data-test="provider-kept">
+                <span class="text-body-secondary">{{ kept.label }}</span><span class="text-end bc-money">{{
+                  kept.amount
+                }}</span>
+              </div>
+              <div v-if="!kept || kept.fee !== null" class="bc-row-line">
                 <b class="text-body">{{ returned ? t("payments.view.moved") : keeps }}</b><b
                   class="text-end bc-money"
-                  >{{ amount(returned ? 0 : p.amount + p.fee - refunded) }}</b
+                  >{{ amount(returned ? 0 : p.amount + p.fee - refunded - (kept?.fee ?? 0)) }}</b
                 >
               </div>
             </div>
