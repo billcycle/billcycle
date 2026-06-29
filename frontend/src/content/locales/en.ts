@@ -4768,6 +4768,17 @@ export const en = {
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
+    // The figures beside it, as the drawing has them: the processing fees customers paid this year, and on what, "This
+    // year: $3,584.25 on cards, $293.09 on PayPal"; and what each payment provider kept of this year's payments, "This
+    // year: Stripe $4,151.11, PayPal $309.33". Each part is in every currency there was some in: "$28.50 + €6.00".
+    fees: "Processing fees collected",
+    kept: "What the providers kept",
+    thisYear: "This year: {parts}",
+    feesOn: {
+      card: "{amount} on cards",
+      paypal: "{amount} on PayPal",
+    },
+    keptBy: "{provider} {amount}",
     // The Clearing figure: what the bank payments still clearing are for, and how many there are.
     clearingCount: "{n} bank payments | {n} bank payment | {n} bank payments",
     // The Clearing tab: how many are clearing and what they are for, then what clearing means for their invoices.
@@ -4782,6 +4793,10 @@ export const en = {
     find: "Find a customer or reference",
     method: "Method",
     anyMethod: "Any method",
+    // The Provider filter, as drawn: the payment providers this server has, by name, then those recorded by hand.
+    provider: "Provider",
+    anyProvider: "Any provider",
+    byHand: "By hand",
     when: "When",
     periods: {
       "this-year": "This year",
