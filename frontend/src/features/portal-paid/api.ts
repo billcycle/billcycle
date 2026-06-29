@@ -17,8 +17,9 @@ export interface PaidInvoice {
 // and its last four digits, or the bank of a bank account with its, or the address of the PayPal account it came from
 // ("" for any other); while a bank payment clears ("pending"), the day it should clear about, as YYYY-MM-DD ("" for
 // none); what went to invoices, the fee on top and the terms it was worked out by, a percent and a fixed amount, all in
-// minor units of its currency; each invoice it paid; and the addresses its receipt was emailed to, none when it went to
-// no invoice, nor while a bank payment clears.
+// minor units of its currency, and whether the customer's processing fees are waived (fees_off), when a payment with
+// no fee has no fee's line, as their receipt has none; each invoice it paid; and the addresses its receipt was emailed
+// to, none when it went to no invoice, nor while a bank payment clears.
 export interface Paid {
   number: string;
   receipt: string;
@@ -34,6 +35,7 @@ export interface Paid {
   fee: number;
   fee_percent: number;
   fee_fixed: number;
+  fees_off: boolean;
   currency: string;
   invoices: PaidInvoice[];
   receipt_to: string[];

@@ -70,7 +70,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 	} {
 		t.Run(tt.where, func(t *testing.T) {
 			o := tt.offer
-			if o.FeePercent != 0 || o.FeeFixed != 0 || o.FeeWording != "" || o.PayPalFeePercent != 0 ||
+			if !o.FeesOff || o.FeePercent != 0 || o.FeeFixed != 0 || o.FeeWording != "" || o.PayPalFeePercent != 0 ||
 				o.PayPalFeeFixed != 0 || o.PayPalFeeWording != "" ||
 				!slices.Equal(o.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) {
 				t.Errorf("offered %+v", o)
@@ -83,7 +83,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 	}
 
 	to, err = p.svc.ToPay(t.Context(), lumen)
-	if err != nil || to.FeePercent != 3 || to.FeeFixed != 30 || to.FeeWording != "Cards cost more." ||
+	if err != nil || to.FeesOff || to.FeePercent != 3 || to.FeeFixed != 30 || to.FeeWording != "Cards cost more." ||
 		to.PayPalFeePercent != 3.5 || to.PayPalFeeWording != "PayPal costs more." {
 		t.Errorf("everybody else is offered %+v, %v", to, err)
 	}

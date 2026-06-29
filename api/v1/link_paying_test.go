@@ -57,7 +57,8 @@ type linkBody struct {
 			Fixed   int64   `json:"fixed"`
 			Wording string  `json:"wording"`
 		} `json:"paypal_fee"`
-		Least int64 `json:"least"`
+		Least   int64 `json:"least"`
+		FeesOff bool  `json:"fees_off"`
 	} `json:"pay"`
 }
 
@@ -157,13 +158,17 @@ func TestPayingByTheLinkOfAWaivedCustomer(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
 		body: map[string]any{"card_fee": true, "card_fee_percent": 3, "paypal_fee": true, "paypal_fee_percent": 3.5}}),
 		http.StatusOK, "")
+	token := tokenOf(t, a.emailed()[0])
+	if p := a.opened(token).Pay; p == nil || p.FeesOff || p.CardFee.Percent != 3 || p.PayPalFee.Percent != 3.5 {
+		t.Fatalf("offered before the waiver: %+v", p)
+	}
 	if err := a.db.Model(&models.Customer{}).Where("slug = ?", "kestrel-law").Update("fees_off", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	token := tokenOf(t, a.emailed()[0])
 
 	got := a.opened(token)
-	if p := got.Pay; p == nil || p.CardFee.Percent != 0 || p.CardFee.Fixed != 0 || p.PayPalFee.Percent != 0 ||
+	if p := got.Pay; p == nil || !p.FeesOff || p.CardFee.Percent != 0 || p.CardFee.Fixed != 0 ||
+		p.PayPalFee.Percent != 0 ||
 		!slices.Equal(p.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) {
 		t.Fatalf("offered: %+v", got.Pay)
 	}

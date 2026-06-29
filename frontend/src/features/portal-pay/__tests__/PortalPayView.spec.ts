@@ -51,6 +51,7 @@ const harbor: ToPay = {
   least: 5000,
   saved: [],
   paypal_saving: false,
+  fees_off: false,
 };
 
 const Page = { template: "<p>page</p>" };
@@ -1077,5 +1078,38 @@ describe("paying with a PayPal account saved", () => {
       "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
       "Another card or bank account A card adds the 3% fee; a bank account has none",
     ]);
+  });
+});
+
+describe("paying with the processing fees waived", () => {
+  it("says nothing of fees to a customer whose fees are waived, whichever way they choose", async () => {
+    const w = await open({
+      ...withPayPal,
+      saved: [visa, ledyard],
+      card_fee: { percent: 0, fixed: 0, wording: "" },
+      paypal_fee: { percent: 0, fixed: 0, wording: "" },
+      fees_off: true,
+    });
+    expect(ways(w)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved",
+      "Ledyard Bank ••3307 US bank account · saved",
+      "PayPal Pay from your PayPal account",
+      "Another card or bank account",
+    ]);
+    const lines = ["INV-2026-0406 $2,337.30", "INV-2026-0435 $1,957.50", "Total $4,294.80"];
+    expect(summary(w)).toEqual(lines);
+    expect(said(w.get(".col-lg-5 p.small"))).toBe("Charged to Visa ••4242 now.");
+
+    await way(w, "Ledyard").get("input").setValue();
+    expect(summary(w)).toEqual(lines);
+    await way(w, "PayPal").get("input").setValue();
+    expect(summary(w)).toEqual(lines);
+    expect(said(w.get(".col-lg-5 p.small"))).toBe("PayPal charges $4,294.80.");
+    await way(w, "Another").get("input").setValue();
+    expect(w.findAll(".bc-paytab").map((l) => said(l))).toEqual(["Card", "US bank account"]);
+    expect(summary(w)).toEqual(lines);
+    await tab(w, "US bank account").get("input").setValue();
+    expect(summary(w)).toEqual(lines);
+    expect(w.text()).not.toMatch(/fee/i);
   });
 });

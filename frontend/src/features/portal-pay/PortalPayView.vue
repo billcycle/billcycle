@@ -29,7 +29,8 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // invoice is ticked to start.
 //
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
-// will make. The fee is worked out as the server works it out (utils/fees.ts).
+// will make. The fee is worked out as the server works it out (utils/fees.ts). A customer whose processing fees are
+// waived pays none, and reads nothing of fees: no fee's line in the summary, and no way said to have none.
 //
 // The cards, bank accounts and PayPal account the customer saved come first, each a way to pay of its own, the newest
 // chosen to start, as the drawing's saved state has it; a card that has run out is left out. A saved PayPal account is
@@ -180,7 +181,8 @@ const shares = computed(() => {
     .filter((s) => s.amount > 0);
 });
 
-// ---- the fee, which follows the way chosen
+// ---- the fee, which follows the way chosen, and none at all while the customer's fees are waived
+const feesOff = computed(() => !!pay.value?.fees_off);
 const feeOn = computed(() => {
   const f = pay.value?.card_fee;
   return !!f && (f.percent > 0 || f.fixed > 0);
@@ -243,7 +245,7 @@ function payNow(): void {
   });
 }
 // A saved one as its row says it: "Visa ••4242", and under it "Expires 04/28 · saved", or "PayPal", and under it its
-// address; and the fee it adds, beside it: "+3% fee", "No fee" for a bank account.
+// address; and the fee it adds, beside it: "+3% fee", "No fee" for a bank account, nothing while fees are waived.
 const savedName = (m: SavedMethod) => words.how(wayOf(m));
 const savedLine = (m: SavedMethod): string => {
   if (m.method === "paypal") {
@@ -258,17 +260,20 @@ const savedTag = (m: SavedMethod): string => {
     case "paypal":
       return palFeeOn.value ? t("portalPay.feeTag", { fee: palFeeSaid.value }) : "";
     default:
-      return t("portalPay.noFee");
+      return feesOff.value ? "" : t("portalPay.noFee");
   }
 };
-// The row of the field, under the saved ones and PayPal: what may be typed into it, and what it costs. With nothing
-// saved it is not another one.
+// The row of the field, under the saved ones and PayPal: what may be typed into it, and what it costs, which is not
+// said while fees are waived. With nothing saved it is not another one.
 const anotherTitle = computed(() => {
   const w = fieldWays.value;
   const words = usable.value.length > 0 ? "another" : "field";
   return w.length > 1 ? t(`portalPay.${words}.both`) : t(`portalPay.${words}.${w[0] ?? "card"}`);
 });
 const anotherSub = computed(() => {
+  if (feesOff.value) {
+    return "";
+  }
   if (!feeOn.value || !fieldWays.value.includes("card")) {
     return t("portalPay.noFee");
   }
@@ -277,7 +282,7 @@ const anotherSub = computed(() => {
     : t("portalPay.anotherCardFee", { fee: feeSaid.value });
 });
 // The summary's fee line, by the way chosen: "Card processing fee, 3%", "PayPal processing fee, 3.5%", or the way's
-// name while it costs nothing more.
+// name while it costs nothing more, which is no line at all while fees are waived.
 const feeLine = computed(() => {
   switch (method.value) {
     case "card":
@@ -495,7 +500,7 @@ const sub = computed(() => {
                   <span class="bc-brand" aria-hidden="true"><i class="bi bi-plus-lg"></i></span>
                   <span class="grow">
                     <span class="d-block fw-semibold">{{ anotherTitle }}</span>
-                    <span class="d-block small text-body-secondary">{{ anotherSub }}</span>
+                    <span v-if="anotherSub" class="d-block small text-body-secondary">{{ anotherSub }}</span>
                   </span>
                 </label>
               </div>
@@ -507,6 +512,7 @@ const sub = computed(() => {
                 :class="{ 'mt-3': usable.length > 0 || palOffered }"
                 :methods="fieldWays"
                 :fee="feeOn ? feeSaid : ''"
+                :fees-off="feesOff"
                 :provider="pay.provider"
                 :publishable-key="pay.publishable_key"
                 :amount="total"
@@ -558,7 +564,7 @@ const sub = computed(() => {
                 <span class="text-body-secondary">{{ s.number }}</span>
                 <span class="text-end">{{ say(s.amount) }}</span>
               </div>
-              <div class="bc-row-line">
+              <div v-if="fee > 0 || !feesOff" class="bc-row-line">
                 <span class="text-body-secondary">{{ feeLine }}</span>
                 <span class="text-end">{{ fee > 0 ? say(fee) : t("portalPay.noFeeLine") }}</span>
               </div>

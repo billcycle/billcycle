@@ -169,6 +169,10 @@ type ToPay struct {
 	PayPalFeePercent float64
 	PayPalFeeFixed   int64
 	PayPalFeeWording string
+	// FeesOff says the customer's processing fees are waived, which leaves
+	// both fees above at 0 (paymentsFor): a page says nothing of fees to
+	// them, not even that a way to pay has none.
+	FeesOff bool
 	// Least is the smallest part of what is owed the customer may pay, in
 	// minor units; 0 while part payments are off, when they pay all of it.
 	Least int64
@@ -337,15 +341,16 @@ func (s *Service) currencyOf(c models.Customer) string {
 
 // offer is what paying online in currency by card and bank account offers
 // customer c as Settings › Payments and the card provider stand now, with
-// nothing yet to pay, and the card fee as c pays it (paymentsFor): what
-// saving a way to pay, autopay and staff charging a saved one start from,
-// none of which a PayPal account is offered for. A customer paying is
-// offered PayPal besides (payable).
+// nothing yet to pay, and the card fee as c pays it (paymentsFor), with
+// whether their fees are waived: what saving a way to pay, autopay and
+// staff charging a saved one start from, none of which a PayPal account is
+// offered for. A customer paying is offered PayPal besides (payable).
 func (s *Service) offer(c models.Customer, currency string) *ToPay {
 	pay := s.paymentsFor(c)
 	out := &ToPay{
 		Currency: currency, Invoices: []Owing{}, Saved: []models.PaymentMethod{},
 		Methods: slices.DeleteFunc(offeredMethods(pay, currency), func(m string) bool { return m == models.MethodPayPal }),
+		FeesOff: c.FeesOff,
 	}
 	if out.Methods == nil {
 		out.Methods = []string{}

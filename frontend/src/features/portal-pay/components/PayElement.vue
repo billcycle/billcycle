@@ -11,7 +11,8 @@ import { useBusinessStore } from "@/stores/business";
 
 // The ways to pay as Stripe's Payment Element draws them, on the portal's Pay page and on the page an invoice's link
 // opens alike: a tab for each way offered (method, the one chosen), a card's naming the fee it costs while it costs
-// one (fee, "" for none), and under them the field of the way chosen, and that what is typed into it goes straight to
+// one (fee, "" for none), and one that costs none saying so, but to a customer whose fees are waived (feesOff), who is
+// told nothing of fees; and under them the field of the way chosen, and that what is typed into it goes straight to
 // the provider. A bank account's says how it is given, and that it takes days to clear. Under Stripe each field is
 // Stripe's own (StripeField), told what is to be paid (amount, in minor units of currency), and opened the first time
 // its way is chosen; it is kept while another tab is chosen, so that a card typed into it is still there on coming
@@ -35,8 +36,9 @@ const props = withDefaults(
     // The id of the heading that names the ways, which the tabs are a group under.
     labelledby: string;
     saving?: boolean;
+    feesOff?: boolean;
   }>(),
-  { saving: false },
+  { saving: false, feesOff: false },
 );
 const { t } = useI18n();
 const business = useBusinessStore();
@@ -81,7 +83,7 @@ defineExpose({ ready, token, refuse });
         <input v-model="method" class="visually-hidden" type="radio" :value="m" />
         <i class="bi" :class="m === 'card' ? 'bi-credit-card' : 'bi-bank'" aria-hidden="true"></i>
         {{ t(`portalPay.methods.${m}`) }}
-        <span class="fw-normal small">
+        <span v-if="!feesOff" class="fw-normal small">
           {{ m === "card" && fee ? t("portalPay.feeTag", { fee }) : t("portalPay.noFee") }}
         </span>
       </label>

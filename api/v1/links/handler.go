@@ -86,8 +86,10 @@ type paidResponse struct {
 // card and bank account, and what their card field opens with ("" for the
 // development stand-in's own); what is owed of the invoice, in its currency;
 // the ways it may be paid now, of "card", "paypal" and "bank_account", in
-// that order; the card fee and PayPal's; and the least that may be paid of
-// it, 0 when all of it is.
+// that order; the card fee and PayPal's; the least that may be paid of it,
+// 0 when all of it is; and whether the customer's processing fees are waived
+// (fees_off), when the page says nothing of fees, not even that a way has
+// none.
 type payResponse struct {
 	Provider       string      `json:"provider"`
 	PublishableKey string      `json:"publishable_key"`
@@ -97,6 +99,7 @@ type payResponse struct {
 	CardFee        feeResponse `json:"card_fee"`
 	PayPalFee      feeResponse `json:"paypal_fee"`
 	Least          int64       `json:"least"`
+	FeesOff        bool        `json:"fees_off"`
 }
 
 // feeResponse is the card fee, or PayPal's: a percent of what is paid, to
@@ -125,7 +128,7 @@ func newLinkResponse(o *invsvc.Opened, today string, pay *paysvc.ToPay) linkResp
 			Provider: pay.Provider, PublishableKey: pay.PublishableKey, Currency: pay.Currency, Owed: pay.Owed,
 			Methods: usable, CardFee: feeResponse{Percent: pay.FeePercent, Fixed: pay.FeeFixed, Wording: pay.FeeWording},
 			PayPalFee: feeResponse{Percent: pay.PayPalFeePercent, Fixed: pay.PayPalFeeFixed, Wording: pay.PayPalFeeWording},
-			Least:     pay.Least,
+			Least:     pay.Least, FeesOff: pay.FeesOff,
 		}
 	}
 	return out

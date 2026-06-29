@@ -43,8 +43,10 @@ func NewHandler(s *paysvc.Service) *Handler {
 // and the words the business put beside it, "" for BillCycle's own, and what
 // PayPal costs them more, likewise; the least they may pay, 0 when they pay
 // all of it; the saved cards, bank accounts and PayPal account they may pay
-// with, the newest first; and whether they can save a PayPal account, for
-// autopay to charge, in Payment methods (paypal_saving).
+// with, the newest first; whether they can save a PayPal account, for
+// autopay to charge, in Payment methods (paypal_saving); and whether their
+// processing fees are waived (fees_off), when the page says nothing of fees
+// to them, not even that a way has none.
 type payResponse struct {
 	Ready          bool              `json:"ready"`
 	Provider       string            `json:"provider"`
@@ -58,6 +60,7 @@ type payResponse struct {
 	Least          int64             `json:"least"`
 	Saved          []savedResponse   `json:"saved"`
 	PayPalSaving   bool              `json:"paypal_saving"`
+	FeesOff        bool              `json:"fees_off"`
 }
 
 // invoiceResponse is an open invoice as the Pay page lists it, with what is
@@ -102,7 +105,7 @@ func newPayResponse(p *paysvc.ToPay) payResponse {
 		CardFee:   feeResponse{Percent: p.FeePercent, Fixed: p.FeeFixed, Wording: p.FeeWording},
 		PayPalFee: feeResponse{Percent: p.PayPalFeePercent, Fixed: p.PayPalFeeFixed, Wording: p.PayPalFeeWording},
 		Least:     p.Least,
-		Saved:     make([]savedResponse, 0, len(p.Saved)), PayPalSaving: p.PayPalSaving,
+		Saved:     make([]savedResponse, 0, len(p.Saved)), PayPalSaving: p.PayPalSaving, FeesOff: p.FeesOff,
 	}
 	for _, inv := range p.Invoices {
 		out.Invoices = append(out.Invoices, invoiceResponse{

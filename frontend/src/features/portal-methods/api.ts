@@ -9,8 +9,9 @@ import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
 // newest first; whether the card provider saves cards and bank accounts now, which it is, and what its field opens
 // with ("" for the development stand-in's own); the customer's currency, which the field is opened in; the ways
 // another can be saved, PayPal among them while a PayPal account can be, whatever ready says; what a card and PayPal
-// cost them more, each a percent and a fixed amount, both 0 for nothing; and what they paid in card fees and in PayPal
-// fees this year, in minor units of their currency.
+// cost them more, each a percent and a fixed amount, both 0 for nothing; what they paid in card fees and in PayPal fees
+// this year, in minor units of their currency; and whether their processing fees are waived (fees_off), when the page
+// says nothing of fees to come, not even that a way has none.
 export interface Methods {
   saved: SavedMethod[];
   ready: boolean;
@@ -22,6 +23,7 @@ export interface Methods {
   card_fees: number;
   paypal_fee: Pick<CardFee, "percent" | "fixed">;
   paypal_fees: number;
+  fees_off: boolean;
 }
 
 // getMethods reads the signed-in customer's saved cards, bank accounts and PayPal account, and what saving another

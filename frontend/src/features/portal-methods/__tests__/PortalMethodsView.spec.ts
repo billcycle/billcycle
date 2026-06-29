@@ -96,6 +96,7 @@ const harbor: Methods = {
   card_fees: 12884,
   paypal_fee: { percent: 0, fixed: 0 },
   paypal_fees: 0,
+  fees_off: false,
 };
 // Under Stripe, nothing saved yet.
 const onStripe: Methods = { ...harbor, saved: [], provider: "stripe", publishable_key: "pk_test_51Pharbor" };
@@ -308,6 +309,18 @@ describe("payment methods", () => {
 });
 
 describe("saving one", () => {
+  it("says nothing of fees to a customer whose processing fees are waived, on the page or in its window", async () => {
+    const w = await open({ ...harbor, card_fee: { percent: 0, fixed: 0 }, fees_off: true });
+    expect(w.text()).not.toMatch(/fee/i);
+    await add(w, "Add a card");
+    expect(
+      dialog()
+        .findAll(".bc-paytab")
+        .map((t) => said(t)),
+    ).toEqual(["Card", "US bank account"]);
+    expect(dialog().text()).not.toMatch(/fee/i);
+  });
+
   it("saves a card typed into the stand-in's field, saying so, and reads what is saved again", async () => {
     const w = await open(harbor, { [SAVE]: () => json(mastercard, 201) });
     await add(w, "Add a card");
