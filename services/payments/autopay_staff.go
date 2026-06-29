@@ -94,13 +94,14 @@ type AutopayCharge struct {
 	Fee int64
 }
 
-// NextCharge is the soonest of dues that a's autopay charges: on the day each
-// is issued or on its due date, as a charges, with the fee its method adds,
-// a card's or PayPal's, as paying online adds it, and none for a bank
-// account. It is nil while
-// autopay charges nothing, off or paused waiting for another method, and
-// while nothing is due. Two on the same day are taken in the order given.
-func (s *Service) NextCharge(a *Autopay, dues []AutopayDue) *AutopayCharge {
+// NextCharge is the soonest of dues that a, customer c's autopay, charges:
+// on the day each is issued or on its due date, as a charges, with the fee
+// its method adds, a card's or PayPal's, as paying online adds it, and none
+// for a bank account, nor for a customer whose fees are waived. It is nil
+// while autopay charges nothing, off or paused waiting for another method,
+// and while nothing is due. Two on the same day are taken in the order
+// given.
+func (s *Service) NextCharge(c models.Customer, a *Autopay, dues []AutopayDue) *AutopayCharge {
 	if a == nil || a.Status != models.AutopayOn || a.Method == nil {
 		return nil
 	}
@@ -115,7 +116,7 @@ func (s *Service) NextCharge(a *Autopay, dues []AutopayDue) *AutopayCharge {
 		}
 	}
 	if next != nil {
-		next.Fee = FeeFor(s.settings.Current().Payments, a.Method.Kind, next.Total)
+		next.Fee = FeeFor(s.paymentsFor(c), a.Method.Kind, next.Total)
 	}
 	return next
 }

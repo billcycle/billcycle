@@ -57,7 +57,8 @@ type linkBody struct {
 			Fixed   int64   `json:"fixed"`
 			Wording string  `json:"wording"`
 		} `json:"paypal_fee"`
-		Least int64 `json:"least"`
+		Least   int64 `json:"least"`
+		FeesOff bool  `json:"fees_off"`
 	} `json:"pay"`
 }
 
@@ -145,6 +146,42 @@ func TestPayingAnInvoiceByItsLink(t *testing.T) {
 	// Paid, it is owed nothing more.
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
 		body: payingByLink(sent.Balance, cardPays)}), http.StatusUnprocessableEntity, "validation_failed")
+}
+
+// The link of an invoice to a customer whose processing fees are waived
+// offers paying by card and with PayPal at no fee, whatever Settings ›
+// Payments adds, and a card pays what is owed and no more.
+func TestPayingByTheLinkOfAWaivedCustomer(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3, "paypal_fee": true, "paypal_fee_percent": 3.5}}),
+		http.StatusOK, "")
+	token := tokenOf(t, a.emailed()[0])
+	if p := a.opened(token).Pay; p == nil || p.FeesOff || p.CardFee.Percent != 3 || p.PayPalFee.Percent != 3.5 {
+		t.Fatalf("offered before the waiver: %+v", p)
+	}
+	if err := a.db.Model(&models.Customer{}).Where("slug = ?", "kestrel-law").Update("fees_off", true).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got := a.opened(token)
+	if p := got.Pay; p == nil || !p.FeesOff || p.CardFee.Percent != 0 || p.CardFee.Fixed != 0 ||
+		p.PayPalFee.Percent != 0 ||
+		!slices.Equal(p.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) {
+		t.Fatalf("offered: %+v", got.Pay)
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
+		body: payingByLink(sent.Balance, cardPays)})
+	expect(t, rec, http.StatusCreated, "")
+	var paid models.Payment
+	if err := a.db.Take(&paid).Error; err != nil {
+		t.Fatal(err)
+	}
+	if paid.Amount != sent.Balance || paid.Fee != 0 || paid.FeeRate != 0 {
+		t.Errorf("paid %+v", paid)
+	}
 }
 
 // Whoever has an invoice's link pays it from a bank account: the payment is

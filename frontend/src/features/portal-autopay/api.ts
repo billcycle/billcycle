@@ -22,8 +22,9 @@ export interface Agreement {
 // Autopay is the customer's autopay (autopayResponse): its status; the method it charges, null while off or paused by
 // the method's removal; the day it charges, and whether Settings fixes it for everyone; the agreement in force; the
 // saved methods it may charge; what a new one is saved with, as Payment methods saves one, with the ways one can be
-// saved for autopay, PayPal's among them while a PayPal account can be saved, and the fee of a card and of a PayPal
-// account; and the words the customer agrees to, by the method (a saved one's ID, or card, bank_account, paypal or
+// saved for autopay, PayPal's among them while a PayPal account can be saved, the fee of a card and of a PayPal account,
+// and whether the customer's processing fees are waived (fees_off), when nothing is said of fees, not even that a way
+// has none; and the words the customer agrees to, by the method (a saved one's ID, or card, bank_account, paypal or
 // either for one being saved) and the day. How autopay works, as Settings has it now: how many days before each charge
 // the customer is emailed (email_before, 0 while they are not), the days after a declined first try that it is tried
 // again (retries, none for one try), and whether they are emailed when a try is declined (email_failed).
@@ -41,6 +42,7 @@ export interface Autopay {
   kinds: PayWay[];
   card_fee: { percent: number; fixed: number };
   paypal_fee: { percent: number; fixed: number };
+  fees_off: boolean;
   words: Record<string, Partial<Record<ChargeOn, string>>>;
   email_before: number;
   retries: number[];

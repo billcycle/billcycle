@@ -242,8 +242,9 @@ func TestStaffRemoveTheMethodAutopayCharges(t *testing.T) {
 }
 
 // The next charge is the soonest invoice autopay pays, by the day it charges
-// each, with the card fee a card adds and none for a bank account; there is
-// none while autopay is off or waits for a method, nor with nothing due.
+// each, with the card fee a card adds and none for a bank account, nor for a
+// customer whose fees are waived; there is none while autopay is off or waits
+// for a method, nor with nothing due.
 func TestNextCharge(t *testing.T) {
 	w := newWorld(t)
 	svc := paying(t, w, stand())
@@ -255,28 +256,32 @@ func TestNextCharge(t *testing.T) {
 	on := func(m *models.PaymentMethod, day string) *payments.Autopay {
 		return &payments.Autopay{Status: models.AutopayOn, Method: m, ChargeOn: day}
 	}
+	paysFees, waived := models.Customer{}, models.Customer{FeesOff: true}
 	tests := []struct {
 		name string
+		c    models.Customer
 		a    *payments.Autopay
 		dues []payments.AutopayDue
 		want *payments.AutopayCharge
 	}{
-		{"no autopay", nil, []payments.AutopayDue{care}, nil},
-		{"off", &payments.Autopay{Status: models.AutopayOff}, []payments.AutopayDue{care}, nil},
-		{"paused", &payments.Autopay{Status: models.AutopayPaused}, []payments.AutopayDue{care}, nil},
-		{"on with nothing due", on(card, models.ChargeOnIssued), nil, nil},
-		{"the soonest issued, by card", on(card, models.ChargeOnIssued), []payments.AutopayDue{care, hosting},
+		{"no autopay", paysFees, nil, []payments.AutopayDue{care}, nil},
+		{"off", paysFees, &payments.Autopay{Status: models.AutopayOff}, []payments.AutopayDue{care}, nil},
+		{"paused", paysFees, &payments.Autopay{Status: models.AutopayPaused}, []payments.AutopayDue{care}, nil},
+		{"on with nothing due", paysFees, on(card, models.ChargeOnIssued), nil, nil},
+		{"the soonest issued, by card", paysFees, on(card, models.ChargeOnIssued), []payments.AutopayDue{care, hosting},
 			&payments.AutopayCharge{AutopayDue: hosting, On: "2026-12-20", Fee: 165}},
-		{"the soonest due, by card", on(card, models.ChargeOnDue), []payments.AutopayDue{care, hosting},
+		{"the soonest due, by card", paysFees, on(card, models.ChargeOnDue), []payments.AutopayDue{care, hosting},
 			&payments.AutopayCharge{AutopayDue: care, On: "2027-01-31", Fee: 2880}},
-		{"by bank account", on(bank, models.ChargeOnIssued), []payments.AutopayDue{care},
+		{"by card, fees waived", waived, on(card, models.ChargeOnDue), []payments.AutopayDue{care, hosting},
+			&payments.AutopayCharge{AutopayDue: care, On: "2027-01-31"}},
+		{"by bank account", paysFees, on(bank, models.ChargeOnIssued), []payments.AutopayDue{care},
 			&payments.AutopayCharge{AutopayDue: care, On: "2027-01-01"}},
-		{"two on the same day", on(bank, models.ChargeOnIssued), []payments.AutopayDue{hosting, twin},
+		{"two on the same day", paysFees, on(bank, models.ChargeOnIssued), []payments.AutopayDue{hosting, twin},
 			&payments.AutopayCharge{AutopayDue: hosting, On: "2026-12-20"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := svc.NextCharge(tt.a, tt.dues)
+			got := svc.NextCharge(tt.c, tt.a, tt.dues)
 			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
 				t.Errorf("NextCharge() = %+v, want %+v", got, tt.want)
 			}

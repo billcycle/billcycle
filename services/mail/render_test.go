@@ -608,6 +608,16 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	if strings.Contains(plain.Text, "cleared") || strings.Contains(plain.HTML, "carry no fee") {
 		t.Errorf("a check's receipt says %q", plain.Text)
 	}
+	// A customer whose fees are waived is told nothing of fees.
+	params["fees_off"] = true
+	waived, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(waived.Text, "Paid: Dec 8, 2026, cleared Dec 14\n") || strings.Contains(waived.Text, "fee") ||
+		strings.Contains(waived.HTML, "fee") {
+		t.Errorf("the receipt of a customer whose fees are waived says %q", waived.Text)
+	}
 }
 
 // A receipt for a payment that came to more than its invoices owed says what
@@ -1858,7 +1868,8 @@ func TestAutopayEmails(t *testing.T) {
 			[]string{"Your autopay payment did not go through", "We tried to charge Visa ••4242 for invoice " +
 				"INV-2026-0434 on December 11, 2026, and the bank declined it: Your card has insufficient funds.",
 				"Dec 8 and Dec 11", "Tuesday, December 15", "Jan 7, 2027",
-				"Nothing to do if the card is fine now: we try again on Tuesday, December 15.",
+				"Nothing to do if the card is fine now: we try again on Tuesday, December 15. To pay now, or from " +
+					"a bank account with no fee, open the invoice.",
 				"We try 4 times in all, the last on Tuesday, December 22: if it is declined too, autopay pauses " +
 					"until a new card is added.", "Pay now"},
 			[]string{"funds.."}},
@@ -1868,7 +1879,15 @@ func TestAutopayEmails(t *testing.T) {
 			[]string{"and the bank declined it.", "Nothing to do if the bank account is fine now",
 				"The try on Tuesday, December 15 is the last of 4: if it is declined too, autopay pauses until a " +
 					"new bank account is added."},
-			[]string{"card fee"}},
+			[]string{"card fee", "no fee"}},
+		// A card that added no fee, as for a customer whose fees are waived,
+		// is not compared with a bank account that adds none.
+		{"after a try with no fee", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"amount": "$1,250.00", "invoice_amount": "$1,250.00", "fee": "", "fee_terms": "",
+		}), "Autopay failed: we'll try again Dec 15",
+			[]string{"$1,250.00", "Nothing to do if the card is fine now: we try again on Tuesday, December 15. To pay " +
+				"now, open the invoice."},
+			[]string{"fee"}},
 		{"after the last try", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
 			"last": true, "next": "", "tried": []any{"Dec 8", "Dec 11", "Dec 15", "Dec 22"},
 		}), "Autopay failed: please pay invoice INV-2026-0434",

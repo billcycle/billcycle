@@ -98,7 +98,7 @@ func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 		e := email{to: send.SendTo, subject: send.Subject, message: send.Message}.renumbered(send.WrittenFor, number)
 		return Outgoing{
 			To: e.to, Subject: e.subject, Message: e.message, Number: number, AttachPDF: send.AttachPDF,
-			Paying: s.payingWays(sent), Credit: credit,
+			Paying: s.payingWays(sent, d.Customer), Credit: credit,
 		}, nil
 	}
 	out, err := s.outgoing(sent, d.Customer, number)
@@ -128,7 +128,7 @@ func (s *Service) outgoing(inv models.Invoice, c models.Customer, number string)
 	}
 	return Outgoing{
 		To: inv.SendTo, Subject: subject, Message: message, Number: number, AttachPDF: s.settings.Current().Invoicing.AttachPDF,
-		Paying: s.payingWays(inv),
+		Paying: s.payingWays(inv, c),
 	}, nil
 }
 
@@ -554,23 +554,25 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 			params["amount"], params["by_credit"] = utils.Money(inv.Total, inv.Currency), true
 		}
 	}
-	if p := s.payable(inv); p != nil {
+	if p := s.payable(inv, c); p != nil {
 		params["paying"] = payingParams(p, inv.Currency)
 	}
 	return params
 }
 
 // sentAs is what an invoice to c in currency says beside its lines when it is
-// sent, as the settings v stand, and how it can be paid online now.
+// sent, as the settings v stand, and how it can be paid online now, with no
+// fee while c's fees are waived: an invoice sent before they were keeps the
+// fee it was sent with.
 func (s *Service) sentAs(v settings.Values, c models.Customer, currency string) *models.SentAs {
 	return &models.SentAs{
 		Business: v.General.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates,
-		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingNow(currency),
+		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingFor(c, currency),
 	}
 }
 
-// payingNow is how an invoice in currency can be paid online now, nil while
-// it cannot be.
+// payingNow is how an invoice in currency can be paid online now, as
+// Settings › Payments has it, nil while it cannot be.
 func (s *Service) payingNow(currency string) *models.SentPaying {
 	if s.paying == nil {
 		return nil
@@ -578,24 +580,33 @@ func (s *Service) payingNow(currency string) *models.SentPaying {
 	return s.paying.Paying(currency)
 }
 
-// payable is how inv can be paid online now, as its emails offer it, nil
-// while it cannot be: while nothing is offered online (payingNow), or while
-// nothing of it is owed. A draft's email is written for the draft as it will
-// be once it is sent (sentWith), owed what account credit leaves of it; a
-// paid or a void invoice is owed nothing. It is what the page its link opens
-// offers now that counts, not what the invoice said when it was sent
+// payingFor is how an invoice to c in currency can be paid online now (the
+// payments' PayingFor), nil while it cannot be.
+func (s *Service) payingFor(c models.Customer, currency string) *models.SentPaying {
+	if s.paying == nil {
+		return nil
+	}
+	return s.paying.PayingFor(c, currency)
+}
+
+// payable is how inv, to c, can be paid online now, as its emails offer it,
+// nil while it cannot be: while nothing is offered online (payingFor), or
+// while nothing of it is owed. A draft's email is written for the draft as it
+// will be once it is sent (sentWith), owed what account credit leaves of it;
+// a paid or a void invoice is owed nothing. It is what the page its link
+// opens offers now that counts, not what the invoice said when it was sent
 // (SentAs.Paying), as the button leads there.
-func (s *Service) payable(inv models.Invoice) *models.SentPaying {
+func (s *Service) payable(inv models.Invoice, c models.Customer) *models.SentPaying {
 	if inv.Balance() <= 0 {
 		return nil
 	}
-	return s.payingNow(inv.Currency)
+	return s.payingFor(c, inv.Currency)
 }
 
-// payingWays are the ways an email's button lets inv be paid online
+// payingWays are the ways an email's button lets inv, to c, be paid online
 // (payable), as the send window names them; nil while it only shows it.
-func (s *Service) payingWays(inv models.Invoice) []string {
-	if p := s.payable(inv); p != nil {
+func (s *Service) payingWays(inv models.Invoice, c models.Customer) []string {
+	if p := s.payable(inv, c); p != nil {
 		return p.Methods
 	}
 	return nil

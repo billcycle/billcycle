@@ -896,7 +896,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 			dues = append(dues, due)
 		}
 	}
-	out.Next = nextChargeOf(h.payments.NextCharge(a.Autopay, dues))
+	out.Next = nextChargeOf(h.payments.NextCharge(a.Customer, a.Autopay, dues))
 	out.Codes = a.CodesOn
 	if k := a.Code; k != nil {
 		out.Code = &codeResponse{SentTo: k.SentTo, SentAt: k.CreatedAt, Until: k.ExpiresAt, Tries: k.Tries}
@@ -904,7 +904,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 	if o := a.ByCode; o != nil {
 		out.ByCode = &byCodeResponse{
 			SendTo: a.Customer.Email, Method: savedOf(o.Method), ChargeOn: o.ChargeOn, Fixed: o.Fixed,
-			Next: nextChargeOf(h.payments.NextCharge(&paysvc.Autopay{
+			Next: nextChargeOf(h.payments.NextCharge(a.Customer, &paysvc.Autopay{
 				Status: models.AutopayOn, Method: &o.Method, ChargeOn: o.ChargeOn,
 			}, all)),
 		}

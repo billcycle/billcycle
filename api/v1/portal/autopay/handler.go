@@ -40,7 +40,9 @@ func NewHandler(s *paysvc.Service) *Handler {
 // in force, null while off or paused; the saved methods it may charge; what a
 // new one is saved with, as Payment methods saves one (ready, provider,
 // publishable_key, currency, the ways one can be saved for autopay, "paypal"
-// among them while a PayPal account can be, and the card fee and PayPal's);
+// among them while a PayPal account can be, the card fee and PayPal's, and
+// whether the customer's processing fees are waived, fees_off, when nothing
+// is said of fees, not even that a way has none);
 // and the words the customer agrees to, by the method (a saved one's ID, or
 // card, bank_account, paypal or either for one being saved) and by the day. How autopay works, as the portal tells it: how many days before each
 // charge the customer is emailed (email_before, 0 while they are not), the
@@ -61,6 +63,7 @@ type autopayResponse struct {
 	Kinds          []string                     `json:"kinds"`
 	CardFee        feeResponse                  `json:"card_fee"`
 	PayPalFee      feeResponse                  `json:"paypal_fee"`
+	FeesOff        bool                         `json:"fees_off"`
 	Words          map[string]map[string]string `json:"words"`
 	EmailBefore    int                          `json:"email_before"`
 	Retries        []int                        `json:"retries"`
@@ -107,7 +110,8 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 		Ready: a.Offer.Ready, Provider: a.Offer.Provider, PublishableKey: a.Offer.PublishableKey,
 		Currency: a.Offer.Currency, Kinds: a.Offer.Methods,
 		CardFee:   feeResponse{Percent: a.Offer.FeePercent, Fixed: a.Offer.FeeFixed},
-		PayPalFee: feeResponse{Percent: a.Offer.PayPalFeePercent, Fixed: a.Offer.PayPalFeeFixed}, Words: a.Words,
+		PayPalFee: feeResponse{Percent: a.Offer.PayPalFeePercent, Fixed: a.Offer.PayPalFeeFixed},
+		FeesOff:   a.Offer.FeesOff, Words: a.Words,
 		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed,
 	}
 	if a.Method != nil {

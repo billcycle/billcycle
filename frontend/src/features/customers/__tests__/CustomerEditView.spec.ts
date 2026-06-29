@@ -168,6 +168,7 @@ describe("the form for a new customer", () => {
       exemption_expires: "",
       reminders: true,
       late_fees: true,
+      fees: true,
       invite: true,
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
@@ -292,6 +293,55 @@ describe("the form for a new customer", () => {
       "1.5%, at least CA$25.00, from 1 day after the due date, once, as Settings › Late fees sets them.",
     );
     expect(lateFeesHelp().find("a").exists()).toBe(false);
+  });
+
+  // Settings › Payments adding the drawing's fees: 3% by card and 3.5% with PayPal.
+  const fees = { card_fee: { percent: 3, fixed: 0 }, paypal_fee: { percent: 3.5, fixed: 0 } };
+  const drawnFees = "Add the processing fee when they pay online: 3% by card, 3.5% by PayPal";
+
+  it("offers to waive the processing fees Settings › Payments adds, in Billing as the drawing has it, and sends the waiver", async () => {
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": { ...choices, ...fees },
+      "POST /admin/customers": () => json(harbor, 201),
+    });
+    const fee = field(drawnFees);
+    expect(fee.element.checked).toBe(true);
+    expect(fee.attributes("role")).toBe("switch");
+    expect(wrapper!.get(`[id="${fee.attributes("aria-describedby")}"]`).text()).toBe(
+      "Turn off to waive it for this customer. A bank payment never has one.",
+    );
+    const billing = fee.element.closest(".card")!;
+    expect(billing.querySelector(".card-header h2")!.textContent).toBe("Billing");
+    // After the sales tax, and before autopay, as drawn.
+    const rows = [...billing.querySelectorAll(".card-body > .row > [class^=col]")];
+    const at = rows.findIndex((r) => r.contains(fee.element));
+    expect(rows[at - 1]!.textContent).toContain("Sales tax");
+    expect(rows[at + 1]!.textContent).toContain("Autopay");
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Email").setValue("billing@harborpine.example");
+    await fee.setValue(false);
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers")).toMatchObject({ fees: false });
+  });
+
+  it("says each fee in its own terms, a fixed part in the currency chosen, and either fee alone", async () => {
+    await open("/customers/new", staff, {
+      "GET /admin/customers/choices": {
+        ...choices,
+        choose: true,
+        currencies: ["USD", "CAD"],
+        card_fee: { percent: 2.9, fixed: 30 },
+        paypal_fee: null,
+      },
+    });
+    await field("Currency").setValue("CAD");
+    expect(field("Add the processing fee when they pay online: 2.9% + CA$0.30 by card").element.checked).toBe(true);
+    wrapper!.unmount();
+    await open("/customers/new", staff, {
+      "GET /admin/customers/choices": { ...choices, card_fee: null, paypal_fee: { percent: 3.49, fixed: 49 } },
+    });
+    expect(field("Add the processing fee when they pay online: 3.49% + $0.49 by PayPal").element.checked).toBe(true);
   });
 
   it("invites the contact to the portal when saved, naming them once typed, unless the switch is turned off", async () => {
@@ -576,6 +626,34 @@ describe("the form for a customer being changed", () => {
     await save().trigger("click");
     await flushPromises();
     expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ late_fees: false });
+  });
+
+  it("is filled in with the processing fees waived when they are, and puts them back", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/customers/choices": {
+        ...choices,
+        card_fee: { percent: 3, fixed: 0 },
+        paypal_fee: { percent: 3.5, fixed: 0 },
+      },
+      [`GET ${HARBOR}`]: { ...harbor, fees: false },
+    });
+    const fee = () => field("Add the processing fee when they pay online: 3% by card, 3.5% by PayPal");
+    expect(fee().element.checked).toBe(false);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ fees: false });
+    await fee().setValue(true);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ fees: true });
+  });
+
+  it("keeps a customer's processing fees waived while Settings › Payments adds none, with no switch to show", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, { [`GET ${HARBOR}`]: { ...harbor, fees: false } });
+    expect(wrapper!.text()).not.toContain("processing fee");
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ fees: false });
   });
 
   it("puts a customer left out of reminders back in them", async () => {

@@ -43,8 +43,9 @@ import { money } from "@/utils/money";
 // autopay next charges it is said in amber, with the day, the amount and what for, and Replace card.
 //
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
-// them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
-// Replace opens it to save one in the place of another, which is removed once the new one is saved. Nothing is
+// them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in,
+// saying nothing of fees to a customer whose processing fees are waived. Replace opens it to save one in the place of
+// another, which is removed once the new one is saved. Nothing is
 // charged. Use it for autopay, under the field (ForAutopay), saves it for autopay to charge, in the words the customer agrees to,
 // which follow the way and the day: on while autopay is on, moving it, or while it is off and a subscription would
 // have it pay, turning it on, with the day it charges to choose (the drawing's window for a PayPal account); off at
@@ -590,6 +591,7 @@ onMounted(async () => {
     <MethodNotes
       :business="bizName"
       :bank="offered.includes('bank_account')"
+      :fees="feeOn || palFeeSaid !== ''"
       :paypal="withPayPal"
       :paypal-fee="palFeeSaid"
     />
@@ -611,6 +613,7 @@ onMounted(async () => {
         v-model:method="tab"
         :methods="fieldOffered"
         :fee="feeOn ? feeSaid : ''"
+        :fees-off="data.fees_off"
         :provider="data.provider"
         :publishable-key="data.publishable_key"
         :amount="0"

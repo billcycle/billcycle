@@ -30,7 +30,8 @@ import { money } from "@/utils/money";
 // development stand-in) and saved for autopay with nothing charged; a new PayPal account, while autopay may charge one
 // and none is saved, which PayPal's own page saves; or one saved already, each a row above them (not drawn: the
 // drawing's customer has none); When it charges, the day each invoice is issued or its due date, unless an Admin fixes
-// one; and What you agree to, the words the server keeps as the agreement, which follow the method and the day.
+// one; and What you agree to, the words the server keeps as the agreement, which follow the method and the day. A
+// customer whose processing fees are waived reads nothing of fees here, not even that a way has none.
 //
 // A new card whose bank wants it approved opens the bank's window as Payment methods does, with this one put away
 // while it is open. Words that changed while the window was open (Settings, or the card fee) come back from the server
@@ -128,7 +129,7 @@ const feeTag = (m: SavedMethod): string => {
     case "paypal":
       return palFeeOn.value ? t("portalPay.feeTag", { fee: palFeeSaid.value }) : "";
     default:
-      return t("portalPay.noFee");
+      return a.value.fees_off ? "" : t("portalPay.noFee");
   }
 };
 const banks = computed(() => fieldWays.value.includes("bank_account"));
@@ -338,6 +339,7 @@ watch(
         v-model:method="tab"
         :methods="fieldWays"
         :fee="feeOn ? feeSaid : ''"
+        :fees-off="a.fees_off"
         :provider="a.provider"
         :publishable-key="a.publishable_key"
         :amount="0"

@@ -987,6 +987,26 @@ describe("a draft", () => {
     );
   });
 
+  it("previews the invoice of a customer whose processing fees are waived with no fee, as it will be sent", async () => {
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card", "paypal", "bank_account"],
+      fee_percent: 3,
+      fee_fixed: 30,
+      paypal_fee_percent: 3.5,
+      paypal_fee_fixed: 0,
+    };
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying },
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, fees: false },
+    });
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card, PayPal or bank account. " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+  });
+
   it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
     await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");

@@ -135,7 +135,7 @@ func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAu
 		out.Next = next
 	}
 	if out.Method != nil {
-		out.Fee = FeeFor(s.settings.Current().Payments, out.Method.Kind, inv.Payable())
+		out.Fee = FeeFor(s.paymentsFor(c), out.Method.Kind, inv.Payable())
 	}
 	out.Amount = inv.Payable() + out.Fee
 	var tries []models.PaymentTry

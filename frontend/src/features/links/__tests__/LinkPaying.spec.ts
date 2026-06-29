@@ -37,6 +37,7 @@ const offer: LinkPay = {
   card_fee: { percent: 3, fixed: 0, wording: "" },
   paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
   least: 0,
+  fees_off: false,
 };
 
 const PAY = "POST /links/4-Hq2Lk7/payments";
@@ -445,5 +446,21 @@ describe("paying an invoice from its link with PayPal", () => {
   it("says nothing of PayPal's fee under its button while it costs nothing more", () => {
     const w = box({ ...withPayPal, paypal_fee: { percent: 0, fixed: 0, wording: "" } });
     expect(w.find("p.text-center").exists()).toBe(false);
+  });
+});
+
+describe("paying the invoice of a customer whose processing fees are waived", () => {
+  it("says nothing of fees, whichever way is chosen", async () => {
+    const w = box({
+      ...withPayPal,
+      card_fee: { percent: 0, fixed: 0, wording: "" },
+      paypal_fee: { percent: 0, fixed: 0, wording: "" },
+      fees_off: true,
+    });
+    expect(w.findAll(".bc-paytab").map((l) => said(l))).toEqual(["Card", "US bank account"]);
+    expect(lines(w)).toEqual(["Invoice $2,337.30", "You pay $2,337.30"]);
+    await tab(w, "US bank account").get("input").setValue(true);
+    expect(lines(w)).toEqual(["Invoice $2,337.30", "You pay $2,337.30"]);
+    expect(w.text()).not.toMatch(/fee/i);
   });
 });

@@ -40,6 +40,7 @@ export const autopayOff: Autopay = {
   kinds: ["card", "bank_account"],
   card_fee: { percent: 3, fixed: 0 },
   paypal_fee: { percent: 0, fixed: 0 },
+  fees_off: false,
   words: {
     card: { issued: said("this card", issued), due: said("this card", due) },
     bank_account: { issued: said("this bank account", issued, false), due: said("this bank account", due, false) },

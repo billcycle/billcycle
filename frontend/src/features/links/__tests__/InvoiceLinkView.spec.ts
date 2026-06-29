@@ -36,6 +36,7 @@ const offer: LinkPay = {
   card_fee: { percent: 3, fixed: 0, wording: "" },
   paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
   least: 0,
+  fees_off: false,
 };
 // byVisa is the payment by Visa ••4242 that paid amount of it, on December 11.
 const byVisa = (amount: number): LinkPaid => ({

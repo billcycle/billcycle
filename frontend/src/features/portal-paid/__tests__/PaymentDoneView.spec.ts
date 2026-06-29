@@ -38,6 +38,7 @@ const harbor = (more: Partial<Paid> = {}): Paid => ({
   fee: 12884,
   fee_percent: 3,
   fee_fixed: 0,
+  fees_off: false,
   currency: "USD",
   invoices: [
     { number: "INV-2026-0406", title: "Workstation replacements", amount: 233730, balance: 0 },
@@ -240,6 +241,19 @@ describe("the page after paying", () => {
     });
     expect(wrapper!.get(".bc-figure + p").text()).toBe("Paid with PayPal · December 6, 2026, 10:21 AM");
     expect(lines()).toContainEqual(["PayPal", "No fee"]);
+  });
+
+  it.each([
+    ["with PayPal", harbor({ method: "paypal", card: "", last4: "", fee: 0, fee_percent: 0, fees_off: true })],
+    ["from a bank account", byBank({ fees_off: true })],
+  ])("has no fee's line for a payment %s by a customer whose processing fees are waived", async (_, paid) => {
+    await open({ [`GET ${PAID}`]: paid });
+    expect(lines()).toEqual([
+      ["INV-2026-0406 · Workstation replacements", "$2,337.30"],
+      ["INV-2026-0435 · Patient portal integration, November", "$1,957.50"],
+      ["Total", "$4,294.80"],
+    ]);
+    expect(wrapper!.text()).not.toMatch(/fee/i);
   });
 
   it("names a card of a brand it does not know as the provider gives it", async () => {

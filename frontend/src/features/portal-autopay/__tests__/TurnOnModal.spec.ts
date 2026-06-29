@@ -240,6 +240,52 @@ describe("turning autopay on", () => {
       "A new card Saved by Stripe. A card adds the 3% fee",
     ]);
   });
+
+  it("says nothing of fees to a customer whose processing fees are waived", async () => {
+    const ledyard: SavedMethod = {
+      ...visa,
+      id: 4,
+      method: "bank_account",
+      brand: "",
+      bank: "Ledyard Bank",
+      last4: "3307",
+      exp_month: 0,
+      exp_year: 0,
+    };
+    // The server's words, which say nothing of a fee to them either.
+    const free = (what: string) => ({
+      issued: agreeTo(what, issued, false),
+      due: agreeTo(what, "on its due date", false),
+    });
+    await open({
+      ...autopayOn,
+      status: "off",
+      method: null,
+      agreement: null,
+      methods: [visa, ledyard],
+      card_fee: { percent: 0, fixed: 0 },
+      fees_off: true,
+      words: {
+        card: free("this card"),
+        bank_account: free("this bank account"),
+        either: free("this card or bank account"),
+        "3": free("Visa ••4242"),
+        "4": free("Ledyard Bank ••3307"),
+      },
+    });
+    expect(rows()).toEqual([
+      "VISA Visa ••4242 Expires 12/30 · saved",
+      "Ledyard Bank ••3307 US bank account · saved",
+      "A new card or bank account Saved by Stripe",
+    ]);
+    await dialog().findAll(".bc-method input")[2]!.setValue(true);
+    expect(
+      dialog()
+        .findAll(".bc-paytab")
+        .map((t) => said(t)),
+    ).toEqual(["Card", "US bank account"]);
+    expect(dialog().text()).not.toMatch(/fee/i);
+  });
 });
 
 // Autopay, off, where a PayPal account can be saved for it too, with PayPal's 3.5% fee beside the card's 3%: the words

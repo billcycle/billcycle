@@ -40,8 +40,9 @@ func NewHandler(s *paysvc.Service) *Handler {
 // BillCycle's own); the customer's currency, which the field is opened in;
 // the ways another can be saved, "paypal" among them while a PayPal account
 // can be; what a card and PayPal cost them more, each a percent and a fixed
-// amount, both 0 when nothing; and what they paid in card fees and in PayPal
-// fees this year.
+// amount, both 0 when nothing; what they paid in card fees and in PayPal
+// fees this year; and whether their processing fees are waived (fees_off),
+// when the page says nothing of fees to come, not even that a way has none.
 type methodsResponse struct {
 	Saved          []methodResponse `json:"saved"`
 	Ready          bool             `json:"ready"`
@@ -53,6 +54,7 @@ type methodsResponse struct {
 	CardFees       int64            `json:"card_fees"`
 	PayPalFee      feeResponse      `json:"paypal_fee"`
 	PayPalFees     int64            `json:"paypal_fees"`
+	FeesOff        bool             `json:"fees_off"`
 }
 
 // feeResponse is a fee: a percent of what is paid, to two decimal places,
@@ -85,7 +87,7 @@ func newMethodsResponse(s *paysvc.Saving) methodsResponse {
 		PublishableKey: s.Offer.PublishableKey, Currency: s.Offer.Currency, Methods: s.Offer.Methods,
 		CardFee: feeResponse{Percent: s.Offer.FeePercent, Fixed: s.Offer.FeeFixed}, CardFees: s.CardFees,
 		PayPalFee:  feeResponse{Percent: s.Offer.PayPalFeePercent, Fixed: s.Offer.PayPalFeeFixed},
-		PayPalFees: s.PayPalFees,
+		PayPalFees: s.PayPalFees, FeesOff: s.Offer.FeesOff,
 	}
 	for _, m := range s.Saved {
 		out.Saved = append(out.Saved, newMethodResponse(m))

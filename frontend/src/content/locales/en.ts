@@ -1034,6 +1034,7 @@ export const en = {
         "A card, bank account or PayPal account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
       autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
       bank: "A bank account is checked once with your bank, and then has no fee.",
+      bankChecked: "A bank account is checked once with your bank.",
       // How a PayPal account is saved, with the fee added to each payment with it, "3.5%", while there is one: the
       // business's fee, as Settings › Payments words it, not PayPal's.
       payPal:
@@ -2810,6 +2811,7 @@ export const en = {
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
       late_fees: "late fees",
+      fees: "processing fee",
       quotes: "quote emails",
       receipts: "receipt emails",
     },
@@ -2872,6 +2874,17 @@ export const en = {
     certificatePlaceholder: "As the certificate gives it",
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
+    // The switch that waives the processing fees, while Settings › Payments adds any, as drawn: "Add the processing fee
+    // when they pay online: 3% by card, 3.5% by PayPal". On their page, the waiver.
+    processingFee: {
+      add: "Add the processing fee when they pay online: {fees}",
+      card: "{terms} by card",
+      paypal: "{terms} by PayPal",
+      both: "{card}, {paypal}",
+      help: "Turn off to waive it for this customer. A bank payment never has one.",
+      row: "Processing fee",
+      waived: "Waived",
+    },
     // The form's Reminders card, and when they go as Settings › Late fees sets them, by the days after the due date:
     // "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them."
     remindersCard: "Reminders",

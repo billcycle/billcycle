@@ -356,6 +356,57 @@ func TestBankAccountReceipt(t *testing.T) {
 	}
 }
 
+// A receipt of a customer whose processing fees are waived says nothing of a
+// fee the payment did not carry, whichever way it was paid: no fee of none,
+// and nothing of bank payments carrying none. A fee a payment carried from
+// before the waiver is said as it was charged.
+func TestReceiptOfAWaivedCustomer(t *testing.T) {
+	waived := func(method string, fee int64, cleared string) Receipt {
+		r := receipt()
+		r.FeesOff = true
+		r.Payment.Method, r.Payment.Fee, r.Payment.ClearedOn = method, fee, cleared
+		if method == models.MethodBankAccount {
+			r.Payment.Reference, r.Payment.BankName, r.Payment.Last4 = "", "Ledyard Bank", "3307"
+			r.Payment.Provider, r.Payment.ProviderPayment, r.Payment.ReceivedOn = "stripe", "pi_3Q1yxw7eeqkmyj", "2026-12-02"
+		}
+		return r
+	}
+	tests := []struct {
+		name string
+		r    Receipt
+		want []string
+		fee  bool
+	}{
+		{"by card", waived(models.MethodCard, 0, ""), []string{"Paid to invoices", "$2,925.00", "Total charged", "$2,925.00"},
+			false},
+		{"with PayPal", waived(models.MethodPayPal, 0, ""), []string{"Paid to invoices", "$2,925.00", "Total charged"}, false},
+		{"by check", waived(models.MethodCheck, 0, ""), []string{"Paid to invoices", "$2,925.00", "Total paid"}, false},
+		{"from a bank account", waived(models.MethodBankAccount, 0, "2026-12-06"),
+			[]string{"Paid to invoices", "$2,925.00", "Total paid", "$2,925.00"}, false},
+		{"by card before the waiver", waived(models.MethodCard, 8775, ""),
+			[]string{"Paid to invoices", "$2,925.00", "Card processing fee", "$87.75", "Total charged", "$3,012.75"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.r.Payment.Amount = 292500
+			got := saidOn(receiptPages(t, tt.r, stamped))
+			if !follows(got, tt.want...) {
+				t.Errorf("the receipt does not say %q in\n%q", tt.want, got)
+			}
+			all := strings.Join(got, " ")
+			if strings.Contains(all, "Fee") || strings.Contains(all, "no fee") ||
+				strings.Contains(all, "processing fee") != tt.fee {
+				t.Errorf("the receipt speaks of a fee: %q", all)
+			}
+		})
+	}
+	got := strings.Join(saidOn(receiptPages(t, waived(models.MethodBankAccount, 0, "2026-12-06"), stamped)), " ")
+	if !strings.Contains(got, "Payment Paid from Ledyard Bank ••3307 on December 2, 2026, and cleared by your bank on "+
+		"December 6, 2026. Reference") {
+		t.Errorf("the bank payment's note is not in %q", got)
+	}
+}
+
 // A receipt in a language with no catalog is in English; one on paper
 // Settings does not know is on Letter; one Settings does not stamp has no
 // stamp; and an invoice with nothing it was for says its number alone.

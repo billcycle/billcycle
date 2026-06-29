@@ -107,10 +107,22 @@ func offeredMethods(p settings.Payments, currency string) []string {
 // them, with its own. It is nil while none of them can be paid, or the portal
 // has no address to name.
 func (s *Service) Paying(currency string) *models.SentPaying {
+	return s.paying(s.settings.Current().Payments, currency)
+}
+
+// PayingFor is how an invoice to customer c in currency sent now can be paid
+// online (Paying), with no fee for a customer whose fees are waived
+// (paymentsFor): what an invoice to them says as it is sent, and what its
+// emails say.
+func (s *Service) PayingFor(c models.Customer, currency string) *models.SentPaying {
+	return s.paying(s.paymentsFor(c), currency)
+}
+
+// paying is Paying with the fees pay sets.
+func (s *Service) paying(pay settings.Payments, currency string) *models.SentPaying {
 	if s.site == "" {
 		return nil
 	}
-	pay := s.settings.Current().Payments
 	var methods []string
 	for _, m := range offeredMethods(pay, currency) {
 		if ready(s.through(m)) {
@@ -157,6 +169,10 @@ type ToPay struct {
 	PayPalFeePercent float64
 	PayPalFeeFixed   int64
 	PayPalFeeWording string
+	// FeesOff says the customer's processing fees are waived, which leaves
+	// both fees above at 0 (paymentsFor): a page says nothing of fees to
+	// them, not even that a way to pay has none.
+	FeesOff bool
 	// Least is the smallest part of what is owed the customer may pay, in
 	// minor units; 0 while part payments are off, when they pay all of it.
 	Least int64
@@ -272,11 +288,25 @@ func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
 	return 0, 0
 }
 
+// paymentsFor is Settings › Payments as customer c pays under them: as they
+// stand, with neither processing fee for a customer whose fees are waived
+// (models.Customer.FeesOff). Every fee c is charged, shown, told of or agrees
+// to is worked out from it, a try's and autopay's, the Pay page's and an
+// invoice's, so that the waiver holds in one place, and a customer whose
+// fees are waived is offered what everyone is while the fees are off.
+func (s *Service) paymentsFor(c models.Customer) settings.Payments {
+	p := s.settings.Current().Payments
+	if c.FeesOff {
+		p.CardFee, p.PayPalFee = false, false
+	}
+	return p
+}
+
 // ToPay is what customer c can pay online (ToPay), and the saved cards, bank
 // accounts and PayPal accounts they can pay it with. It is read whether or
 // not a provider takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
-	out := s.payable(s.currencyOf(c))
+	out := s.payable(c, s.currencyOf(c))
 	out.PayPalSaving = s.canSavePayPal(out.Currency)
 	saved, err := s.Methods(ctx, c.ID)
 	if err != nil {
@@ -309,16 +339,18 @@ func (s *Service) currencyOf(c models.Customer) string {
 	return s.settings.Current().General.Currency
 }
 
-// offer is what paying online in currency by card and bank account offers as
-// Settings › Payments and the card provider stand now, with nothing yet to
-// pay: what saving a way to pay, autopay and staff charging a saved one
-// start from, none of which a PayPal account is offered for. A customer
-// paying is offered PayPal besides (payable).
-func (s *Service) offer(currency string) *ToPay {
-	pay := s.settings.Current().Payments
+// offer is what paying online in currency by card and bank account offers
+// customer c as Settings › Payments and the card provider stand now, with
+// nothing yet to pay, and the card fee as c pays it (paymentsFor), with
+// whether their fees are waived: what saving a way to pay, autopay and
+// staff charging a saved one start from, none of which a PayPal account is
+// offered for. A customer paying is offered PayPal besides (payable).
+func (s *Service) offer(c models.Customer, currency string) *ToPay {
+	pay := s.paymentsFor(c)
 	out := &ToPay{
 		Currency: currency, Invoices: []Owing{}, Saved: []models.PaymentMethod{},
 		Methods: slices.DeleteFunc(offeredMethods(pay, currency), func(m string) bool { return m == models.MethodPayPal }),
+		FeesOff: c.FeesOff,
 	}
 	if out.Methods == nil {
 		out.Methods = []string{}
@@ -337,23 +369,23 @@ func (s *Service) offer(currency string) *ToPay {
 	return out
 }
 
-// payable is what a customer paying online in currency is offered (offer),
+// payable is what customer c paying online in currency is offered (offer),
 // with PayPal among the ways, and its fee, while PayPal takes payments now
 // and Settings › Payments offers it for currency: what the Pay page and an
 // invoice's link start from.
-func (s *Service) payable(currency string) *ToPay {
-	out := s.offer(currency)
+func (s *Service) payable(c models.Customer, currency string) *ToPay {
+	out := s.offer(c, currency)
 	pay := s.settings.Current().Payments
 	if !ready(s.paypal) || !offered(pay, models.MethodPayPal, currency) {
 		return out
 	}
-	return s.withPayPal(out)
+	return s.withPayPal(c, out)
 }
 
-// withPayPal adds PayPal to the ways out offers, in onlineMethods' order,
-// with its fee as Settings › Payments sets it.
-func (s *Service) withPayPal(out *ToPay) *ToPay {
-	pay := s.settings.Current().Payments
+// withPayPal adds PayPal to the ways out offers customer c, in
+// onlineMethods' order, with its fee as c pays it (paymentsFor).
+func (s *Service) withPayPal(c models.Customer, out *ToPay) *ToPay {
+	pay := s.paymentsFor(c)
 	methods := make([]string, 0, len(out.Methods)+1)
 	for _, m := range onlineMethods {
 		if m == models.MethodPayPal || slices.Contains(out.Methods, m) {

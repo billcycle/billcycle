@@ -390,6 +390,19 @@ describe("Payments and autopay", () => {
     w = await open({ ...autopaid, fees_this_year: [] });
     expect(tiles(w).map(([label]) => label)).toEqual(["Paid this year", "By autopay"]);
   });
+
+  it("says nothing of a bank account having no fee once a card costs none, as when the customer's fees are waived", async () => {
+    usePortalAccountStore().autopay = autopayOn;
+    usePortalAccountStore().offer = {
+      ...offered,
+      methods: ["card", "bank_account"],
+      card_fee: { percent: 0, fixed: 0 },
+    };
+    const w = await open(autopaid);
+    // What they paid in card fees this year before is still what it was.
+    expect(tiles(w).at(-1)).toEqual(["Card fees", "$28.50", "bi-credit-card"]);
+    expect(w.find(".bc-kpi a").exists()).toBe(false);
+  });
 });
 
 // credit is Harbor & Pine Dental's account credit, as the drawing has Summit Peak HOA's: $150.00, left over from the

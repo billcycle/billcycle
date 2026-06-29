@@ -30,5 +30,6 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Countries: ch.Countries, USRegions: ch.USRegions, AskCertificate: ch.AskCertificate,
 		Reminders: remindersResponse{Before: ch.RemindBefore, After: ch.RemindAfter},
 		LateFee:   sheet.NewLateFeeRule(ch.LateFee),
+		CardFee:   newFeeResponse(ch.CardFee), PayPalFee: newFeeResponse(ch.PayPalFee),
 	})
 }

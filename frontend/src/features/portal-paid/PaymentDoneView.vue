@@ -28,6 +28,9 @@ import { money } from "@/utils/money";
 // One from a PayPal account is received as a card's is, as the drawing's PayPal state has it: paid with PayPal, from
 // the account PayPal named, with PayPal's fee on its line.
 //
+// A customer whose processing fees are waived paid none, and the page has no fee's line for them, as their receipt has
+// none.
+//
 // A part payment, which the drawing does not draw here, says it went towards the invoices rather than that they are
 // paid. A payment that went to no invoice has no receipt to send, and says nothing of one. A payment the customer did
 // not make online is the not-found page, at the address asked for, as one of anybody else's is, and so is a bank
@@ -129,7 +132,7 @@ const how = computed(() => {
           </span>
           <span class="text-end">{{ say(inv.amount) }}</span>
         </div>
-        <div class="bc-row-line">
+        <div v-if="p.fee > 0 || !p.fees_off" class="bc-row-line">
           <span class="text-body-secondary">{{ feeLine }}</span>
           <span class="text-end">{{ p.fee > 0 ? say(p.fee) : t("portalPay.noFeeLine") }}</span>
         </div>

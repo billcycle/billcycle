@@ -281,10 +281,10 @@ func TestWhatIsClearingIsNotAskedForAgain(t *testing.T) {
 	if !reflect.DeepEqual(pay.Invoices, want) || pay.Owed != 95750 {
 		t.Errorf("the Pay page offers %+v, %d", pay.Invoices, pay.Owed)
 	}
-	if got := svc.ToPayInvoice(sooner); len(got.Invoices) != 0 || got.Owed != 0 {
+	if got := svc.ToPayInvoice(sooner, harbor); len(got.Invoices) != 0 || got.Owed != 0 {
 		t.Errorf("the sooner's link offers %+v", got.Invoices)
 	}
-	if got := svc.ToPayInvoice(later); len(got.Invoices) != 1 || got.Owed != 95750 {
+	if got := svc.ToPayInvoice(later, harbor); len(got.Invoices) != 1 || got.Owed != 95750 {
 		t.Errorf("the later's link offers %+v", got.Invoices)
 	}
 	open, err := svc.Open(t.Context(), harbor.Slug)

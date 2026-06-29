@@ -73,7 +73,8 @@ export interface LinkPaid {
 // LinkPay is what the page a link opens offers to pay online (payResponse): who takes the money by card and bank
 // account, and what their card field opens with ("" for the development stand-in's own); what is owed of the invoice,
 // in its currency; the ways it may be paid now, PayPal among them while PayPal takes payments; the card fee and
-// PayPal's; and the least a part of it may be, 0 when all of it is paid at once.
+// PayPal's; the least a part of it may be, 0 when all of it is paid at once; and whether the customer's processing fees
+// are waived (fees_off), when the page says nothing of fees, not even that a way has none.
 export interface LinkPay {
   provider: string;
   publishable_key: string;
@@ -83,6 +84,7 @@ export interface LinkPay {
   card_fee: CardFee;
   paypal_fee: CardFee;
   least: number;
+  fees_off: boolean;
 }
 
 // Linked is an invoice as its link opens it (linkResponse): as Opened, with the payments towards it whose money came in,

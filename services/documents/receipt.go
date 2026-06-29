@@ -49,6 +49,12 @@ type Receipt struct {
 	Language string
 	Payment  models.Payment
 	Lines    []ReceiptLine
+	// FeesOff says the customer's processing fees are waived, as they are
+	// now: their receipt says nothing of a fee the payment did not carry,
+	// neither a fee of none nor that bank payments carry none, as nothing
+	// they are shown speaks of a fee. A fee a payment carried, from before
+	// the waiver, is said as it was charged.
+	FeesOff bool
 }
 
 // ReceiptLine is an invoice a payment went to: its number and what it was
@@ -232,8 +238,9 @@ func (s *receiptSheet) back() bool { return s.r.Payment.LeftOver == models.LeftG
 // was kept as account credit, or is to be given back, when anything was; the
 // fee, a card's named with
 // the terms it was charged by, which a payment recorded by hand never
-// carries, nor one from a bank account, as the drawing says of it; and what
-// was paid in all, or charged, for a card.
+// carries, nor one from a bank account, as the drawing says of it, and
+// which a receipt of a customer whose fees are waived leaves out while there
+// is none (FeesOff); and what was paid in all, or charged, for a card.
 func (s *receiptSheet) totals() block {
 	p := s.r.Payment
 	var paid int64
@@ -262,7 +269,10 @@ func (s *receiptSheet) totals() block {
 		}
 		rows = append(rows, s.mutedRow(s.w.t(said), s.amount(kept)))
 	}
-	return s.sums(append(rows, fee, s.dueRow(s.w.t(total), s.amount(p.Gross()))))
+	if p.Fee > 0 || !s.r.FeesOff {
+		rows = append(rows, fee)
+	}
+	return s.sums(append(rows, s.dueRow(s.w.t(total), s.amount(p.Gross()))))
 }
 
 // feeName is a card's fee, or PayPal's, as the receipt names it, by the
@@ -294,8 +304,11 @@ func (s *receiptSheet) notes() block {
 	case s.paypal() && p.PayerEmail != "":
 		paid = s.w.t("receipt.paidFromAccount", "date", longDay(p.ReceivedOn), "payer", p.PayerEmail)
 	case s.bank() && p.ClearedOn != "":
-		paid = s.w.t("receipt.clearedFrom", "date", longDay(p.ReceivedOn), "how", s.how(),
-			"cleared", longDay(p.ClearedOn))
+		cleared := "receipt.clearedFrom"
+		if s.r.FeesOff {
+			cleared = "receipt.clearedFromPlain"
+		}
+		paid = s.w.t(cleared, "date", longDay(p.ReceivedOn), "how", s.how(), "cleared", longDay(p.ClearedOn))
 	}
 	notes := []note{{s.w.t("receipt.paymentNote"), paid}}
 	if kept := s.credit(); kept > 0 {

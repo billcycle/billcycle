@@ -50,6 +50,10 @@ type Opened struct {
 	// DepositNumber is the number of the deposit invoice whose deposit it
 	// takes off, as it bills the rest of a quote; "" when it takes none.
 	DepositNumber string
+	// Customer is whose it is, which the link's page shows nothing of: what
+	// can be paid of it online follows them, as their processing fees may be
+	// waived.
+	Customer models.Customer
 }
 
 // Open is the invoice token opens, recording that it was opened, the first
@@ -96,7 +100,7 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 		}
 		out = &Opened{
 			Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid, Fees: fees,
-			DepositNumber: d.DepositNumber,
+			DepositNumber: d.DepositNumber, Customer: d.Customer,
 		}
 		return nil
 	})

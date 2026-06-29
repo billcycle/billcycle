@@ -708,3 +708,63 @@ test("autopay turned on with PayPal from a subscription charges it with PayPal's
   await expect(autopay).toContainText("Autopay is waiting for a method");
   await expect(autopay).toContainText("The card, bank account or PayPal account it charged is gone.");
 });
+
+test("a customer whose processing fees staff waive in Edit customer pays with PayPal at no fee, and the receipt says none", async ({
+  page,
+}) => {
+  const [number] = await owing({ title: "Patient portal integration", cents: 95_000 });
+  const api = await staff();
+  const card = await api.patch("/api/v1/admin/settings/payments", {
+    data: { card_fee: true, card_fee_percent: 3, card_fee_fixed: 0 },
+  });
+  expect(card.status()).toBe(200);
+  await api.dispose();
+
+  // Edit customer's switch says the fees as Settings › Payments adds them, as drawn; turned off, the customer's page
+  // says the fees are waived.
+  await asStaff(page, "/admin/customers/harbor-pine-dental/edit");
+  const fees = page.getByRole("switch", {
+    name: "Add the processing fee when they pay online: 3% by card, 3.5% by PayPal",
+  });
+  await expect(fees).toBeChecked();
+  await expect(page.getByText("Turn off to waive it for this customer. A bank payment never has one.")).toBeVisible();
+  await fees.uncheck();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(at("/admin/customers/harbor-pine-dental"));
+  await expect(page.locator("dd[data-test=fees-waived]")).toHaveText("Waived");
+
+  // Pay offers PayPal and the rest with nothing said of fees, and the summary has no fee's line; PayPal is asked for
+  // what the invoice owes, and the page after paying has no fee's line either.
+  const feeLines = page.locator(".bc-row-line", { hasText: /fee/i });
+  await signIn(page);
+  await page.goto(at("/pay"));
+  await expect(page.locator("label.bc-method", { hasText: "PayPal" })).toContainText("Pay from your PayPal account");
+  await expect(page.locator("label.bc-method", { hasText: /fee/i })).toHaveCount(0);
+  await expect(feeLines).toHaveCount(0);
+  await page.getByRole("radio", { name: "PayPal" }).check();
+  await expect(page.getByText("PayPal charges $950.00.")).toBeVisible();
+  await expect(feeLines).toHaveCount(0);
+  await page.getByRole("button", { name: "Pay with PayPal" }).click();
+  await atPayPal(page, `You are asked for $950.00, for Invoice ${number}.`);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+  await expect(page.locator(".bc-row-line", { hasText: "Total" })).toContainText("$950.00");
+  await expect(feeLines).toHaveCount(0);
+
+  // The receipt emailed, and the receipt it leads to, say nothing of a fee.
+  const receipt = await email("Receipt for your payment");
+  expect(receipt.text).toContain("Method: PayPal");
+  expect(receipt.text).toContain("$950.00");
+  expect(receipt.text).not.toMatch(/fee/i);
+  const token = /\/r\/([A-Za-z0-9_-]+)/.exec(receipt.text)?.[1];
+  expect(token, `a link to the receipt in the email:\n${receipt.text}`).toBeTruthy();
+  const links = await request.newContext({ baseURL: server!.address });
+  const pdf = await links.get(`/api/v1/receipt-links/${token}/pdf`);
+  expect(pdf.status()).toBe(200);
+  const said = pdfText(await pdf.body());
+  expect(said).toContain("from the PayPal account payer@paypal.example.");
+  expect(said).toContain("$950.00");
+  expect(said).not.toMatch(/fee/i);
+  await links.dispose();
+});

@@ -50,6 +50,9 @@ export interface Customer {
   reminders: boolean;
   // Whether their invoices take late fees, as Settings › Late fees sets them; false once they are left out.
   late_fees: boolean;
+  // Whether they pay the processing fees Settings › Payments adds, by card and with PayPal; false once staff waive
+  // them.
+  fees: boolean;
   // How their contact gets into the portal.
   portal: PortalUse;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
@@ -60,6 +63,9 @@ export interface Customer {
   // Whether Settings › Late fees adds late fees now, on a customer read alone, as tax is; late_fees is said only while
   // it does.
   adds_fees?: boolean;
+  // Whether Settings › Payments adds a processing fee now, by card or with PayPal, on a customer read alone; a waiver
+  // (fees) is said only while it does.
+  processing_fees?: boolean;
 }
 
 // PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in
@@ -100,6 +106,8 @@ export interface CustomerForm {
   reminders?: boolean;
   // Left out, a customer's stays as it is, and a new one takes late fees.
   late_fees?: boolean;
+  // Left out, a customer's stays as it is, and a new one pays the processing fees.
+  fees?: boolean;
   // Emails a new customer's contact a link to sign in to the portal; a change leaves it out.
   invite?: boolean;
 }
@@ -201,7 +209,8 @@ export interface Filter {
 // places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
 // whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
 // Settings › Late fees sets them: before the due date or not, and the days after it, in order; late_fee is the late
-// fee's rule it sets, null while late fees are off.
+// fee's rule it sets, null while late fees are off. card_fee and paypal_fee are the processing fees Settings › Payments
+// adds to a payment by card and with PayPal, each null while it adds none to a way it offers.
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -215,6 +224,15 @@ export interface Choices {
   ask_certificate: boolean;
   reminders: { before: boolean; after: number[] };
   late_fee: LateFeeRule | null;
+  card_fee: ProcessingFee | null;
+  paypal_fee: ProcessingFee | null;
+}
+
+// ProcessingFee is a processing fee as Settings › Payments sets it (feeResponse): a percent of what is paid, and a fixed
+// amount in the minor units of the currency paid in, either of which may be 0.
+export interface ProcessingFee {
+  percent: number;
+  fixed: number;
 }
 
 // Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a

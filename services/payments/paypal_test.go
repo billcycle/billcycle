@@ -359,7 +359,8 @@ func TestWhenPayPalIsOffered(t *testing.T) {
 		to.PayPalFeePercent != 3.5 || to.PayPalFeeFixed != 0 || to.FeePercent != 3 {
 		t.Errorf("ToPay = %+v", to)
 	}
-	if got := p.svc.ToPayInvoice(p.reread(t, p.invoice(t, p.harbor, "INV-2026-0440", 9900, "2027-01-20"))); !slices.Contains(got.Methods, models.MethodPayPal) {
+	inv := p.reread(t, p.invoice(t, p.harbor, "INV-2026-0440", 9900, "2027-01-20"))
+	if got := p.svc.ToPayInvoice(inv, p.harbor); !slices.Contains(got.Methods, models.MethodPayPal) {
 		t.Errorf("ToPayInvoice = %+v", got)
 	}
 	if paying := p.svc.Paying("USD"); paying == nil || !slices.Contains(paying.Methods, models.MethodPayPal) ||

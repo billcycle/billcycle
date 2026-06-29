@@ -19,7 +19,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // parts; PayPal's own button while PayPal is offered, with what PayPal's fee comes to under it, and "or" before the
 // card form; the ways to pay as Stripe's Payment Element draws them (PayElement); what is paid, the fee the way chosen
 // costs and what that comes to; and Pay, saying it. Under the last, what a card and PayPal add while they cost more,
-// and that a bank account costs nothing while one is offered.
+// and that a bank account costs nothing while one is offered. The invoice of a customer whose processing fees are
+// waived costs nothing more to pay, and its page says nothing of fees: no fee's line, and no way said to have none.
 //
 // PayPal's button leaves for PayPal's page, which sends whoever pays back to the link with ?paying=, as a bank's own
 // page does: the page that opens the link hands the reference on (returning), with the way it was made (from), to be
@@ -221,6 +222,7 @@ function payWithPayPal(): void {
           :class="{ 'mt-3': !palOffered }"
           :methods="fieldWays"
           :fee="feeOn ? feeSaid : ''"
+          :fees-off="pay.fees_off"
           :provider="pay.provider"
           :publishable-key="pay.publishable_key"
           :amount="total"
@@ -232,7 +234,7 @@ function payWithPayPal(): void {
             <span class="text-body-secondary">{{ t("links.paying.invoice") }}</span>
             <span class="text-end">{{ say(amount) }}</span>
           </div>
-          <div class="bc-row-line">
+          <div v-if="fee > 0 || !pay.fees_off" class="bc-row-line">
             <span class="text-body-secondary">
               {{
                 method === "card"

@@ -119,7 +119,7 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	set := s.settings.Current().Autopay
 	out := &Autopay{
 		Status: c.Autopay, ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
-		Offer: s.savable(s.currencyOf(c)), Words: map[string]map[string]string{},
+		Offer: s.savable(c, s.currencyOf(c)), Words: map[string]map[string]string{},
 		Retries: append([]int{}, set.Retries()...), EmailFailed: set.EmailFailed,
 	}
 	if set.EmailBefore {
@@ -218,15 +218,17 @@ func (s *Service) onlyCharges(c models.Customer) error {
 // method of kind being saved, on day: the business's own words, when
 // Settings › Autopay has them, as written; BillCycle's otherwise, in c's
 // language, naming the method, the day and the fee of each way it may be
-// paid. The words for a method not chosen yet name a PayPal account, and
-// PayPal's fee, only while one can be saved.
+// paid, as c pays it (paymentsFor), which is none for a customer whose fees
+// are waived. The words for a method not chosen yet name a PayPal account,
+// and PayPal's fee, only while one can be saved.
 func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kind, day string) string {
 	cur := s.settings.Current()
 	if own := strings.TrimSpace(cur.Autopay.Agreement); own != "" {
 		return own
 	}
-	rate, fixed := FeeTerms(cur.Payments)
-	palRate, palFixed := FeeTermsFor(cur.Payments, models.MethodPayPal)
+	pay := s.paymentsFor(c)
+	rate, fixed := FeeTerms(pay)
+	palRate, palFixed := FeeTermsFor(pay, models.MethodPayPal)
 	banks := s.autopayCharges(c, models.MethodBankAccount)
 	pal := s.canSavePayPal(s.currencyOf(c))
 	if kind == methodEither && !banks && !pal {

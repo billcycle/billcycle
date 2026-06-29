@@ -486,12 +486,48 @@ type Choices struct {
 	// that leaves a customer out of late fees; nil while they are off, when
 	// the switch is not offered (Settings › Late fees).
 	LateFee *models.SentLateFee
+	// CardFee and PayPalFee are the processing fees Settings › Payments adds
+	// to a payment online by card and from a PayPal account, which the form
+	// says beside the switch that waives them for a customer: each nil while
+	// that way is not offered online or costs nothing more, and while both
+	// are, the switch is not offered.
+	CardFee   *Fee
+	PayPalFee *Fee
+}
+
+// Fee is a processing fee as the customer form says it: a percent of what is
+// paid, and a fixed part more, in minor units of the customer's currency.
+type Fee struct {
+	Percent float64
+	Fixed   int64
 }
 
 // AddsFees is whether Settings › Late fees adds late fees now: while it does
 // not, whether a customer is left out of them changes nothing, and their page
 // does not say it.
 func (s *Service) AddsFees() bool { return s.settings.Current().LateFees.AddFees }
+
+// AddsProcessingFees is whether Settings › Payments adds a processing fee to
+// a payment online now, by card or from a PayPal account: while it does not,
+// whether a customer's fees are waived changes nothing, and their page does
+// not say it, as with late fees.
+func (s *Service) AddsProcessingFees() bool {
+	card, paypal := processingFees(s.settings.Current().Payments)
+	return card != nil || paypal != nil
+}
+
+// processingFees are the processing fees p adds to a payment online by card
+// and from a PayPal account (Choices.CardFee and PayPalFee): each while the
+// way is offered and its fee is on, as paying online works it out.
+func processingFees(p settings.Payments) (card, paypal *Fee) {
+	if p.OfferCards && p.CardFee && (p.CardFeePercent > 0 || p.CardFeeFixed > 0) {
+		card = &Fee{Percent: p.CardFeePercent, Fixed: int64(p.CardFeeFixed)}
+	}
+	if p.OfferPayPal && p.PayPalFee && (p.PayPalFeePercent > 0 || p.PayPalFeeFixed > 0) {
+		paypal = &Fee{Percent: p.PayPalFeePercent, Fixed: int64(p.PayPalFeeFixed)}
+	}
+	return card, paypal
+}
 
 // Choices says what the customer form offers.
 func (s *Service) Choices() Choices {
@@ -501,6 +537,7 @@ func (s *Service) Choices() Choices {
 	if g.CustomersChoose {
 		currencies = g.Offered()
 	}
+	card, paypal := processingFees(v.Payments)
 	return Choices{
 		Currencies: currencies, Choose: g.CustomersChoose, Currency: g.Currency,
 		Languages: slices.Clone(settings.Languages), Language: g.Language,
@@ -508,6 +545,6 @@ func (s *Service) Choices() Choices {
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
 		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
-		LateFee: v.LateFees.Rule(),
+		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal,
 	}
 }

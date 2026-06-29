@@ -573,16 +573,28 @@ func TestOutgoing(t *testing.T) {
 }
 
 // paysOnline answers how the tests' invoices can be paid online, as the
-// payment service does: now, or nil while nothing can be; it keeps the
-// currency it was last asked about.
+// payment service does: now, or nil while nothing can be, with no fee for a
+// customer whose fees are waived; it keeps the currency it was last asked
+// about, and the customer.
 type paysOnline struct {
-	now   *models.SentPaying
-	asked string
+	now      *models.SentPaying
+	asked    string
+	customer *models.Customer
 }
 
 func (p *paysOnline) Paying(currency string) *models.SentPaying {
-	p.asked = currency
+	p.asked, p.customer = currency, nil
 	return p.now
+}
+
+func (p *paysOnline) PayingFor(c models.Customer, currency string) *models.SentPaying {
+	p.asked, p.customer = currency, &c
+	if p.now == nil || !c.FeesOff {
+		return p.now
+	}
+	waived := *p.now
+	waived.FeeRate, waived.FeeFixed, waived.PayPalFeeRate, waived.PayPalFeeFixed = 0, 0, 0, 0
+	return &waived
 }
 
 // An invoice sent while it can be paid online keeps how with what it said,
