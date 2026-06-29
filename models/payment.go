@@ -182,6 +182,17 @@ type Payment struct {
 	// is found by it as by ProviderPayment. "" for a payment staff recorded,
 	// and for one the provider had moved nothing of when it was made.
 	ProviderCharge string `gorm:"column:provider_charge;size:255;not null;default:'';index:idx_payments_provider_charge"`
+	// ProviderFee is what the payment provider kept of the payment as its
+	// own fee, as it said, in minor units of ProviderFeeCurrency: Stripe's,
+	// from the charge's balance transaction, or PayPal's, from its capture.
+	// That is the currency the provider kept it in, which can be another
+	// than the payment's, and it is never converted. nil until the provider
+	// says: for a payment staff recorded, one the provider has yet to work
+	// its fee out for, and one whose provider never says, as the development
+	// stand-in for cards keeps nothing. Its page says what the provider
+	// kept, and Payments adds it up for each provider.
+	ProviderFee         *int64 `gorm:"column:provider_fee"`
+	ProviderFeeCurrency string `gorm:"column:provider_fee_currency;size:3;not null;default:''"`
 }
 
 // TableName is the payments table.

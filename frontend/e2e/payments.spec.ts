@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { emailTitled } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { emailTitled, inbox } from "./mail";
+import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin, type Started } from "./start";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
 // payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from the
@@ -11,7 +12,10 @@ import { ADDRESS, ADMIN } from "./server";
 // an open invoice and the next invoice takes as it is sent; and a check for more than was owed, the rest marked to give
 // back, listed under Refunds until it is refunded, and another kept as credit after all. One server serves every test
 // in both browsers (e2e/global-setup.ts), so each test's customer is its own: named for the browser, the worker and the
-// try, and called what no other spec's customer is, as another spec's test can run in the same worker.
+// try, and called what no other spec's customer is, as another spec's test can run in the same worker. Payments' figures
+// of the processing fees collected and what the providers kept, and its Provider filter, are about every payment, so
+// their test has a server to itself, on a port no other test running at once has, where a customer pays by card and
+// with PayPal through the development stand-ins, and staff record a check.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -507,4 +511,151 @@ test("a check for more than was owed marks the rest to give back, listed under R
   await page.goto(`/admin/customers/${tern.slug}/credit`);
   const held = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Credit", exact: true }) });
   await expect(held.locator("tfoot")).toHaveText("Account credit$40.00");
+});
+
+test.describe("on a server of its own", () => {
+  let own: Started | undefined;
+
+  test.beforeEach(async () => {
+    own = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  });
+
+  test.afterEach(async () => {
+    await own?.stop();
+  });
+
+  const at = (path: string) => `${own!.address}${path}`;
+
+  // inPortal signs the customer at email in to the portal of the test's own server, with a link emailed to them, as
+  // they would.
+  async function inPortal(page: Page, email: string): Promise<void> {
+    const links = () => inbox(email, own!.log).filter((m) => m.subject === "Sign-in link");
+    const seen = links().length;
+    const api = await request.newContext({ baseURL: own!.address });
+    expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+    await api.dispose();
+    await expect
+      .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
+      .toBeGreaterThan(seen);
+    const link = new RegExp(`${literally(own!.address)}/sign-in/link#[A-Za-z0-9_-]+`).exec(links().at(-1)!.text);
+    expect(link, "a sign-in link in the email").not.toBeNull();
+    await page.goto(link![0]);
+    await expect(page).toHaveURL(at("/"));
+  }
+
+  // paid is the number of the payment the page after paying names.
+  async function paid(page: Page): Promise<string> {
+    await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+    return page.url().split("/paid/")[1]!;
+  }
+
+  test("Payments adds up the fees collected and what the providers kept, narrows by provider, and a PayPal payment says what PayPal kept", async ({
+    page,
+  }) => {
+    const api = await request.newContext({ baseURL: own!.address });
+    expect(
+      (
+        await api.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
+      ).status(),
+    ).toBe(201);
+    // A card costs 3% more and PayPal 3.5%, as Settings › Payments sets them.
+    const fees = await api.patch("/api/v1/admin/settings/payments", {
+      data: {
+        card_fee: true,
+        card_fee_percent: 3,
+        card_fee_fixed: 0,
+        paypal_fee: true,
+        paypal_fee_percent: 3.5,
+        paypal_fee_fixed: 0,
+      },
+    });
+    expect(fees.status()).toBe(200);
+    const heron = await customer(api, "Blue Heron Inn");
+    const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+
+    // The customer pays $950.00 by card, $28.50 on top, through the stand-in for Stripe, which keeps nothing of it.
+    await sent(api, heron, "Room booking pages", today, 30, 95_000);
+    await inPortal(page, heron.email);
+    await page.goto(at("/pay"));
+    await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+    await page.getByLabel("Expiry").fill("12 / 30");
+    await page.getByLabel("Security code").fill("123");
+    await page.getByLabel("ZIP code").fill("04101");
+    await page.getByRole("button", { name: "Pay $978.50" }).click();
+    const byCard = await paid(page);
+
+    // Then $260.00 with PayPal, $9.10 on top, approved on the stand-in's page; the stand-in keeps 3.49% and 49¢ of the
+    // $269.10, as PayPal would: $9.88.
+    await sent(api, heron, "Front desk tablets", today, 30, 26_000);
+    await page.goto(at("/pay"));
+    await page.getByRole("radio", { name: "PayPal" }).check();
+    await page.getByRole("button", { name: "Pay with PayPal" }).click();
+    await expect(page).toHaveURL(/\/stand-in\/paypal\/[A-Z0-9]{17}$/);
+    await page.getByRole("button", { name: "Approve" }).click();
+    const byPayPal = await paid(page);
+
+    // And staff record a check for a third.
+    const keys = await sent(api, heron, "Key cards", today, 30, 7_500);
+    const recorded = await api.post("/api/v1/admin/payments", {
+      data: {
+        customer: heron.slug,
+        amount: 7_500,
+        received_on: today,
+        method: "check",
+        reference: "5120",
+        invoices: [{ number: keys, amount: 7_500 }],
+        left_over: "",
+        email_receipt: false,
+      },
+    });
+    expect(recorded.status()).toBe(201);
+    const byHand = ((await recorded.json()) as { number: string }).number;
+    await api.dispose();
+
+    // Payments says the fees collected this year, on cards and on PayPal, and what the providers kept, each by name.
+    await page.goto(at("/admin/payments"));
+    await signIn(page);
+    const figure = (label: string) => page.locator(".bc-kpi").filter({ hasText: label });
+    await expect(figure("Processing fees collected").locator(".val")).toHaveText("$37.60");
+    await expect(figure("Processing fees collected").locator(".sub")).toHaveText(
+      "This year: $28.50 on cards, $9.10 on PayPal",
+    );
+    await expect(figure("What the providers kept").locator(".val")).toHaveText("$9.88");
+    await expect(figure("What the providers kept").locator(".sub")).toHaveText(
+      "This year: Stripe stand-in $0.00, PayPal stand-in $9.88",
+    );
+
+    // Its Provider filter offers the stand-ins, and narrows the list to what came through each, or was recorded by hand.
+    const provider = page.getByLabel("Provider");
+    await expect(provider.locator("option")).toHaveText([
+      "Any provider",
+      "Stripe stand-in",
+      "PayPal stand-in",
+      "By hand",
+    ]);
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(3);
+    for (const [name, number, query] of [
+      ["PayPal stand-in", byPayPal, "dev_paypal"],
+      ["By hand", byHand, "by-hand"],
+      ["Stripe stand-in", byCard, "dev"],
+    ] as const) {
+      await provider.selectOption({ label: name });
+      await expect(page).toHaveURL(at(`/admin/payments?provider=${query}`));
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText(number);
+    }
+
+    // The PayPal payment's money says what the PayPal stand-in kept, and what the business keeps after it; the card
+    // payment's, through the stand-in for Stripe, says nothing was kept.
+    const money = page.locator(".card").filter({ has: page.getByRole("heading", { name: "The money" }) });
+    await page.goto(at(`/admin/payments/${byPayPal}`));
+    await expect(money.locator(".bc-row-line").filter({ hasText: "What the PayPal stand-in kept" })).toContainText(
+      "−$9.88",
+    );
+    await expect(money.locator(".bc-row-line").last()).toContainText("$259.22");
+    await page.goto(at(`/admin/payments/${byCard}`));
+    await expect(money.locator(".bc-row-line").last()).toContainText("$978.50");
+    await expect(money.locator("[data-test=provider-kept]")).toHaveCount(0);
+  });
 });

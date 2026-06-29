@@ -58,6 +58,14 @@ type capture struct {
 	Status   string `json:"status"`
 	Amount   money  `json:"amount"`
 	CustomID string `json:"custom_id"`
+	// What of the money PayPal kept as its own fee, once it has worked it
+	// out (keptOf). Verify: seller_receivable_breakdown's paypal_fee, in the
+	// payment's currency, and whether a payment PayPal converts into the
+	// account's own currency says its fee in that one instead, as
+	// paypal_fee_in_receivable_currency.
+	Breakdown struct {
+		PayPalFee *money `json:"paypal_fee"`
+	} `json:"seller_receivable_breakdown"`
 }
 
 // order is an order as PayPal answers it, as much of it as BillCycle reads.
@@ -285,6 +293,7 @@ func resultOf(o order) (provider.Result, error) {
 	if caps := unit.Payments.Captures; len(caps) > 0 {
 		c := caps[len(caps)-1]
 		out.ChargeID = c.ID
+		out.ProviderFee, out.ProviderFeeCurrency = keptOf(c)
 		if c.Amount.Value != "" {
 			if out.Amount, out.Currency, err = minor(c.Amount); err != nil {
 				return out, err
@@ -314,6 +323,21 @@ func resultOf(o order) (provider.Result, error) {
 		return out, fmt.Errorf("paypal: order %s is %q, with no capture", o.ID, o.Status)
 	}
 	return out, nil
+}
+
+// keptOf is what PayPal kept of capture c as its fee, and the currency it
+// kept it in. A capture PayPal has not worked its fee out for says nothing,
+// and so does one whose fee is written as no amount: the payment went
+// through all the same, and lands without its fee rather than not at all.
+func keptOf(c capture) (*int64, string) {
+	if c.Breakdown.PayPalFee == nil {
+		return nil, ""
+	}
+	fee, currency, err := minor(*c.Breakdown.PayPalFee)
+	if err != nil {
+		return nil, ""
+	}
+	return &fee, currency
 }
 
 // approveLink is PayPal's page the customer approves an order on, or agrees

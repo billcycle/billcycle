@@ -360,6 +360,75 @@ func TestUnsupported(t *testing.T) {
 	}
 }
 
+// withFee is order, whose capture has been made, with PayPal saying it kept
+// fee of it, written as PayPal writes an amount.
+func withFee(order, fee string) string {
+	return strings.Replace(order, fmt.Sprintf(`"id":%q,`, captureID), fmt.Sprintf(`"id":%q,`, captureID)+
+		`"seller_receivable_breakdown":{"gross_amount":{"currency_code":"USD","value":"2337.30"},"paypal_fee":`+fee+
+		`,"net_amount":{"currency_code":"USD","value":"2255.73"}},`, 1)
+}
+
+// What PayPal kept of a capture is read from its breakdown, in the currency
+// PayPal kept it in, in that currency's minor units; a capture PayPal has
+// not worked its fee out for yet, and one whose fee is no amount, say
+// nothing of it, and are read all the same.
+func TestWhatPayPalKept(t *testing.T) {
+	tests := []struct {
+		name     string
+		order    string
+		fee      *int64
+		currency string
+	}{
+		{"in the payment's currency", withFee(orderJSON("COMPLETED", "COMPLETED"),
+			`{"currency_code":"USD","value":"81.57"}`), kept(8157), "USD"},
+		{"in another currency", withFee(orderJSON("COMPLETED", "COMPLETED"),
+			`{"currency_code":"eur","value":"75.2"}`), kept(7520), "EUR"},
+		{"in a currency without cents", withFee(orderJSON("COMPLETED", "COMPLETED"),
+			`{"currency_code":"JPY","value":"1200"}`), kept(1200), "JPY"},
+		{"nothing kept", withFee(orderJSON("COMPLETED", "COMPLETED"), `{"currency_code":"USD","value":"0.00"}`),
+			kept(0), "USD"},
+		{"of a capture held back", withFee(orderJSON("COMPLETED", "PENDING"),
+			`{"currency_code":"USD","value":"81.57"}`), kept(8157), "USD"},
+		{"not worked out yet", orderJSON("COMPLETED", "COMPLETED"), nil, ""},
+		{"written as no amount", withFee(orderJSON("COMPLETED", "COMPLETED"),
+			`{"currency_code":"USD","value":"lots"}`), nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.on(http.MethodGet, ordersPath+"/"+orderID, answer(http.StatusOK, tt.order))
+			got, err := testProvider(t, f).Payment(t.Context(), orderID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.ChargeID != captureID || got.Amount != 233730 || !sameFee(got.ProviderFee, tt.fee) ||
+				got.ProviderFeeCurrency != tt.currency {
+				t.Errorf("Payment = %+v, kept %v %q; want %v %q", got, got.ProviderFee, got.ProviderFeeCurrency, tt.fee,
+					tt.currency)
+			}
+		})
+	}
+	// The capture made as the customer comes back says it with the rest.
+	f := newFake(t)
+	f.on(http.MethodGet, ordersPath+"/"+orderID, answer(http.StatusOK, orderJSON("APPROVED", "")))
+	f.on(http.MethodPost, ordersPath+"/"+orderID+"/capture", answer(http.StatusCreated,
+		withFee(orderJSON("COMPLETED", "COMPLETED"), `{"currency_code":"USD","value":"81.57"}`)))
+	got, err := testProvider(t, f).Complete(t.Context(), orderID)
+	if err != nil || got.Status != provider.Succeeded || !sameFee(got.ProviderFee, kept(8157)) ||
+		got.ProviderFeeCurrency != "USD" {
+		t.Errorf("Complete = %+v, kept %v, %v", got, got.ProviderFee, err)
+	}
+}
+
+// kept is a fee as a result says it.
+func kept(n int64) *int64 { return &n }
+
+// sameFee reports whether two fees, as results say them, are the same: both
+// none, or both the same amount.
+func sameFee(a, b *int64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
+
 // Amounts are read in their currency's minor units, whatever zeros PayPal
 // writes beyond its places, and anything else is no amount.
 func TestMinor(t *testing.T) {

@@ -46,6 +46,10 @@ const (
 // Clearing tab has it: those the bank has yet to confirm or return.
 const ShowPending = "pending"
 
+// ByHand is the Provider a list is narrowed to for the payments staff
+// recorded, which came through no payment provider.
+const ByHand = "by-hand"
+
 // collected are the states of a payment whose money came in: one that
 // succeeded, one some or all of which went back again since, and one the
 // card holder's bank has disputed, whose money stays where it went until the
@@ -60,6 +64,11 @@ var collected = []string{
 var listedMethods = append([]string{models.MethodCard, models.MethodBankAccount, models.MethodPayPal},
 	models.MethodsByHand...)
 
+// feeMethods are the methods a customer pays a processing fee on, in the
+// order the figures name them: a bank payment never has one, and nor does
+// one staff record.
+var feeMethods = []string{models.MethodCard, models.MethodPayPal}
+
 // ListOptions say which payments a list is of.
 type ListOptions struct {
 	// Show is ShowPending for the payments still clearing, or "" for every
@@ -71,6 +80,13 @@ type ListOptions struct {
 	Query string
 	// Method is one of listedMethods, or "" for every payment.
 	Method string
+	// Provider is the name of the payment provider the payments came
+	// through, ByHand for those staff recorded, or "" for every payment. It
+	// is one of the providers this server has, or any other BillCycle
+	// knows, so that an address made on a server with Stripe and PayPal
+	// lists what came through them on one with the stand-ins, which is
+	// nothing, rather than being refused.
+	Provider string
 	// When is one of the periods; "" is WhenThisYear.
 	When string
 	// Customer is the address name of the customer whose payments these are,
@@ -144,6 +160,16 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		}
 		q = q.Where("payments.method = ?", o.Method)
 	}
+	switch names := s.listedProviders(); {
+	case o.Provider == "":
+	case o.Provider == ByHand:
+		q = q.Where("payments.provider = ''")
+	case slices.Contains(names, o.Provider):
+		q = q.Where("payments.provider = ?", o.Provider)
+	default:
+		return nil, apierr.Validation("There is no provider %q: it is %s, or %s for the payments recorded by hand.",
+			o.Provider, strings.Join(names, ", "), ByHand).WithDetails(map[string]any{"field": "provider"})
+	}
 	if o.Customer != "" {
 		q = q.Where("customers.slug = ?", o.Customer)
 	}
@@ -152,6 +178,19 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 			Or("payments.id IN (?)", s.towards(text)))
 	}
 	return q.Session(&gorm.Session{}), nil
+}
+
+// listedProviders are the payment providers a list can be narrowed to: this
+// server's, the card provider's first, then any other BillCycle knows, by
+// name.
+func (s *Service) listedProviders() []string {
+	out := s.ProviderNames()
+	for _, name := range slices.Sorted(maps.Keys(providerNames)) {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // referenced are the columns a payment is found by what names it, as a list
@@ -305,10 +344,11 @@ type Sum struct {
 
 // Figures are what a list of payments says above it, whatever its filters
 // but whose payments they are: how many payments came in this year and what
-// they brought in, what came in over the last 30 days, today among them, and
-// in how many payments, and what is still clearing. Amounts are what went to
-// invoices: a processing fee is the customer's on top, and never counted as
-// collected.
+// they brought in, the processing fees paid on top of them and what the
+// payment providers kept of them, what came in over the last 30 days, today
+// among them, and in how many payments, and what is still clearing. Amounts
+// are what went to invoices: a processing fee is the customer's on top, and
+// never counted as collected.
 //
 // Money counts on the day it came in, which for a bank payment is the day it
 // cleared, not the day it started, as its receipt is dated and the invoices
@@ -320,7 +360,20 @@ type Figures struct {
 	// returned.
 	ThisYear int64
 	// Paid is what came in this year, in each currency.
-	Paid      []Sum
+	Paid []Sum
+	// Fees are the processing fees customers paid on top this year, in each
+	// currency, and FeesBy what they paid on each method that has one, card
+	// then PayPal. Kept is what the payment providers kept of this year's
+	// payments as their own fees, in the currency each kept it in, never
+	// converted, and KeptBy what each provider kept: this server's, the card
+	// provider's first, there even at nothing, then any other that kept
+	// some, by name. Both count as Paid does, whatever went back since,
+	// as a provider keeps its fee on a refund; a payment whose provider has
+	// yet to say what it kept counts for nothing.
+	Fees      []Sum
+	FeesBy    []MethodSums
+	Kept      []Sum
+	KeptBy    []ProviderSums
 	Collected []Sum
 	// CollectedCount is how many payments the 30 days' sums are of.
 	CollectedCount int64
@@ -337,6 +390,41 @@ type Figures struct {
 	// Failed tab counts what it lists. A failed try moves no money, so it is
 	// no payment, and counts in none of the rest.
 	Failed int64
+}
+
+// MethodSums is what payments made with one method came to, in each
+// currency.
+type MethodSums struct {
+	Method string
+	Sums   []Sum
+}
+
+// ProviderSums is what one payment provider kept, in each currency.
+type ProviderSums struct {
+	Provider string
+	Sums     []Sum
+}
+
+// feeRow is a fee as the figures add it up: the way its payment came, a
+// method or a provider, and what it was, in its currency.
+type feeRow struct {
+	Way      string
+	Currency string
+	Amount   int64
+}
+
+// byWay is what rows come to in each currency by the way each came, and
+// what they all come to.
+func byWay(rows []feeRow) (map[string]map[string]int64, map[string]int64) {
+	by, all := map[string]map[string]int64{}, map[string]int64{}
+	for _, r := range rows {
+		if by[r.Way] == nil {
+			by[r.Way] = map[string]int64{}
+		}
+		by[r.Way][r.Currency] += r.Amount
+		all[r.Currency] += r.Amount
+	}
+	return by, all
 }
 
 // counted is a payment as the figures add it up.
@@ -392,6 +480,9 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 		return Figures{}, fmt.Errorf("find what came in this year: %w", err)
 	}
 	out.Paid = inOrder(added(rows), first)
+	if err := s.fees(whose, year, first, &out); err != nil {
+		return Figures{}, err
+	}
 	month, _ := s.since(WhenLast30Days)
 	rows = nil
 	if err := whose().Select("payments.currency", "payments.amount").
@@ -429,6 +520,43 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 		return Figures{}, fmt.Errorf("count autopay's failed tries: %w", err)
 	}
 	return out, nil
+}
+
+// fees works out the figures' processing fees and what the providers kept,
+// of the payments whose() are, that came in over year, each sum in first
+// first. A fee of nothing adds nothing, and is left out, so that a currency
+// is named only where there is some.
+func (s *Service) fees(whose func() *gorm.DB, year [2]string, first string, out *Figures) error {
+	in := "payments.status IN ? AND " + inOn + " >= ? AND " + inOn + " <= ?"
+	var rows []feeRow
+	if err := whose().Select("payments.method AS way, payments.currency AS currency, payments.fee AS amount").
+		Where(in+" AND payments.method IN ? AND payments.fee <> 0", collected, year[0], year[1], feeMethods).
+		Scan(&rows).Error; err != nil {
+		return fmt.Errorf("find this year's processing fees: %w", err)
+	}
+	by, all := byWay(rows)
+	out.Fees = inOrder(all, first)
+	for _, m := range feeMethods {
+		out.FeesBy = append(out.FeesBy, MethodSums{Method: m, Sums: inOrder(by[m], first)})
+	}
+	rows = nil
+	if err := whose().Select("payments.provider AS way, payments.provider_fee_currency AS currency, "+
+		"payments.provider_fee AS amount").Where(in+" AND payments.provider_fee <> 0", collected, year[0], year[1]).
+		Scan(&rows).Error; err != nil {
+		return fmt.Errorf("find what the providers kept this year: %w", err)
+	}
+	by, all = byWay(rows)
+	out.Kept = inOrder(all, first)
+	names := s.ProviderNames()
+	for _, name := range slices.Sorted(maps.Keys(by)) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for _, name := range names {
+		out.KeptBy = append(out.KeptBy, ProviderSums{Provider: name, Sums: inOrder(by[name], first)})
+	}
+	return nil
 }
 
 // ThroughThisYear is how many payments came through the payment provider

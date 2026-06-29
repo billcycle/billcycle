@@ -237,6 +237,7 @@ release notes from pull request labels, not here.
 * [FEATURE] PayPal payments can be refunded through PayPal, all or part and the fee too, credit notes can be refunded to them, and PayPal's disputes show as Stripe's do.
 * [FEATURE] Customers can save a PayPal account in Payment methods, and pay any invoice with it without opening PayPal again.
 * [FEATURE] Autopay can charge a saved PayPal account, with PayPal's fee. Removing the business in PayPal's own settings pauses autopay, and the customer is emailed.
+* [FEATURE] A payment shows what Stripe or PayPal kept of it, and Payments the processing fees collected and what the providers kept.
 
 ## 0.1.0 / 2026-12-07
 

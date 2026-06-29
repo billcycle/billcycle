@@ -64,10 +64,16 @@ func money(amount int64, currency string) map[string]string {
 // queueCapture makes the event typ of o's capture, and queues it for
 // delivery. The caller holds the lock.
 func (p *Provider) queueCapture(ctx context.Context, typ string, o *order) {
-	p.queueEvent(ctx, typ, "capture", "A development PayPal capture", map[string]any{
+	capture := map[string]any{
 		"id": o.captureID, "status": o.capture, "custom_id": o.reference, "amount": money(o.amount, o.currency),
 		"supplementary_data": map[string]any{"related_ids": map[string]string{"order_id": o.id}},
-	})
+	}
+	// A completed capture says what PayPal kept of it, as the order's
+	// capture does.
+	if o.capture == "COMPLETED" {
+		capture["seller_receivable_breakdown"] = map[string]any{"paypal_fee": money(keeps(o.amount), o.currency)}
+	}
+	p.queueEvent(ctx, typ, "capture", "A development PayPal capture", capture)
 }
 
 // queueRefund makes PayPal's event of refund g of o's capture, and queues it

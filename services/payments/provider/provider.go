@@ -288,6 +288,13 @@ type Result struct {
 	Bank *Bank
 	// ChargeID is the charge that moved the money, once one has.
 	ChargeID string
+	// ProviderFee is what the provider kept of the payment as its own fee,
+	// in minor units of ProviderFeeCurrency, the currency it kept it in,
+	// which can be another than the payment's: nil until it says, as before
+	// it has worked the fee out, or where it never says, as the development
+	// stand-in for cards, which keeps nothing.
+	ProviderFee         *int64
+	ProviderFeeCurrency string
 	// FailureCode and FailureMessage say why a payment failed: the provider's
 	// word ("card_declined", CodeAuthenticationRequired…), and the bank's
 	// answer in words a customer can be shown.

@@ -763,6 +763,135 @@ describe("a payment paid online", () => {
   });
 });
 
+describe("what the payment provider kept of a payment", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  const opened = (more: Payment) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });
+  // all is all of amount paid towards INV-2026-0407, as a payment's page is sent what it paid.
+  const all = (amount: number) => [
+    {
+      number: "INV-2026-0407",
+      title: "Managed IT & website care",
+      amount,
+      from_credit: false,
+      applied_on: "",
+      applied_by: "",
+    },
+  ];
+  beforeEach(() => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+    };
+  });
+
+  it("is said by the provider's name, and comes off what the business keeps, as the drawing's Card and PayPal have it", async () => {
+    await opened(paidOnline({ provider_fee: 2868, provider_fee_currency: "USD" }));
+    expect(lines()).toEqual([
+      "Toward invoices$950.00",
+      "Card processing fee, 3%$28.50",
+      "What Stripe kept−$28.68",
+      "Fjord Works keeps$949.82",
+    ]);
+    expect(money().get("[data-test=provider-kept] .bc-money").text()).toBe("−$28.68");
+    wrapper!.unmount();
+    // The drawing's PayPal: $260.00 and a $9.10 fee, of which PayPal kept $9.88.
+    await opened(
+      paidWithPayPal({ amount: 26000, fee: 910, provider_fee: 988, provider_fee_currency: "USD", paid: all(26000) }),
+    );
+    expect(lines()).toEqual([
+      "Toward invoices$260.00",
+      "PayPal processing fee, 3.5%$9.10",
+      "What PayPal kept−$9.88",
+      "Fjord Works keeps$259.22",
+    ]);
+  });
+
+  it("names each stand-in, and any provider the words do not know, and says a fee of nothing", async () => {
+    for (const [provider, said] of [
+      ["dev", "What the Stripe stand-in kept"],
+      ["dev_paypal", "What the PayPal stand-in kept"],
+      ["square", "What the provider kept"],
+    ]) {
+      await opened(paidOnline({ provider, provider_fee: 0, provider_fee_currency: "USD" }));
+      expect(lines().slice(2)).toEqual([`${said}$0.00`, "Fjord Works keeps$978.50"]);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("says nothing of it until the provider has, nor of a bank payment the bank returned", async () => {
+    await opened(paidOnline());
+    expect(lines()).toEqual(["Toward invoices$950.00", "Card processing fee, 3%$28.50", "Fjord Works keeps$978.50"]);
+    wrapper!.unmount();
+    await opened(
+      clearingBank({
+        status: "failed",
+        clears_on: "",
+        failure: "The bank account has insufficient funds.",
+        provider_fee: 500,
+        provider_fee_currency: "USD",
+      }),
+    );
+    expect(lines()).toEqual(["Toward invoices$650.00", "Processing feeNone on bank payments", "Moved$0.00"]);
+  });
+
+  it("comes off what the business keeps once a bank payment clears, and after what went back", async () => {
+    await opened(
+      clearingBank({
+        status: "succeeded",
+        clears_on: "",
+        cleared_on: "2026-12-08",
+        provider_fee: 500,
+        provider_fee_currency: "USD",
+      }),
+    );
+    expect(lines()).toEqual([
+      "Toward invoices$650.00",
+      "Processing feeNone on bank payments",
+      "What Stripe kept−$5.00",
+      "Fjord Works keeps$645.00",
+    ]);
+    wrapper!.unmount();
+    // Stripe keeps its fee when money goes back: refunded all but $100.00, the business keeps less than that.
+    await opened(
+      paidOnline({
+        status: "part_refunded",
+        provider_fee: 2868,
+        provider_fee_currency: "USD",
+        refunds: [
+          {
+            amount: 87850,
+            fee: 0,
+            reason: "customer_asked",
+            note: "",
+            refunded_on: "2026-12-05",
+            refunded_by: "Lee Chen",
+            invoices: [],
+          },
+        ],
+      }),
+    );
+    expect(lines().slice(2)).toEqual(["Refunded, Dec 5−$878.50", "What Stripe kept−$28.68", "Fjord Works keeps$71.32"]);
+  });
+
+  it("is said in its own currency, never converted, and leaves what the business keeps unsaid", async () => {
+    await opened(
+      paidOnline({
+        currency: "EUR",
+        amount: 20000,
+        fee: 600,
+        provider_fee: 650,
+        provider_fee_currency: "USD",
+        paid: all(20000),
+      }),
+    );
+    expect(lines()).toEqual(["Toward invoices€200.00", "Card processing fee, 3%€6.00", "What Stripe kept−$6.50"]);
+  });
+});
+
 const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.refund"] };
 // gaveBack is money given back from check 3134 on a day this month, by Lee Chen because the customer asked, unless more
 // says otherwise, all of it off the second invoice it paid.
@@ -1242,7 +1371,7 @@ describe("money given back from a payment paid with PayPal", () => {
     await opened({ provider: "dev_paypal", fee: 0, refundable: 95000, refundable_fee: 0 });
     expect(said(card("Refunds").get("p"))).toBe(
       "Nothing refunded. A refund, all or part, goes back through PayPal to dana@harborpine.example. The PayPal " +
-        "stand-in keeps no fee of its own.",
+        "stand-in keeps its own fee either way.",
     );
   });
 

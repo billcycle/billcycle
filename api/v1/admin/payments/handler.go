@@ -203,20 +203,64 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 // currency, the customer's or the business's first. A bank payment's money
 // counts on the day it cleared.
 //
+// Fees are the processing fees customers paid on top this year, and FeesBy
+// what they paid on cards and on PayPal; Kept is what the payment providers
+// kept of this year's payments, in the currency each kept it in, and KeptBy
+// what each provider kept, this server's first. Providers are this server's
+// payment providers, the card provider's first, which the Provider filter
+// offers.
+//
 // Refunds is how many refunds there have been of the payments, ever, and how
 // many of the payments have money marked to give back, which the Refunds tab
 // counts beside All; Failed how many of autopay's tries the bank declined,
 // which the Failed tab counts.
 type paymentsResponse struct {
 	response.Page[listedResponse]
-	ThisYear       int64         `json:"this_year"`
-	Paid           []sumResponse `json:"paid"`
-	Collected      []sumResponse `json:"collected"`
-	CollectedCount int64         `json:"collected_count"`
-	Clearing       []sumResponse `json:"clearing"`
-	ClearingCount  int64         `json:"clearing_count"`
-	Refunds        int64         `json:"refunds"`
-	Failed         int64         `json:"failed"`
+	ThisYear       int64                  `json:"this_year"`
+	Paid           []sumResponse          `json:"paid"`
+	Fees           []sumResponse          `json:"fees"`
+	FeesBy         []methodSumsResponse   `json:"fees_by"`
+	Kept           []sumResponse          `json:"kept"`
+	KeptBy         []providerSumsResponse `json:"kept_by"`
+	Providers      []string               `json:"providers"`
+	Collected      []sumResponse          `json:"collected"`
+	CollectedCount int64                  `json:"collected_count"`
+	Clearing       []sumResponse          `json:"clearing"`
+	ClearingCount  int64                  `json:"clearing_count"`
+	Refunds        int64                  `json:"refunds"`
+	Failed         int64                  `json:"failed"`
+}
+
+// methodSumsResponse is what payments made with one method came to, in each
+// currency.
+type methodSumsResponse struct {
+	Method string        `json:"method"`
+	Sums   []sumResponse `json:"sums"`
+}
+
+// providerSumsResponse is what one payment provider kept, by its name, in
+// each currency.
+type providerSumsResponse struct {
+	Provider string        `json:"provider"`
+	Sums     []sumResponse `json:"sums"`
+}
+
+// newMethodSums and newProviderSums are figures by method and by provider as
+// the API says them.
+func newMethodSums(in []paysvc.MethodSums) []methodSumsResponse {
+	out := make([]methodSumsResponse, 0, len(in))
+	for _, m := range in {
+		out = append(out, methodSumsResponse{Method: m.Method, Sums: sums(m.Sums)})
+	}
+	return out
+}
+
+func newProviderSums(in []paysvc.ProviderSums) []providerSumsResponse {
+	out := make([]providerSumsResponse, 0, len(in))
+	for _, p := range in {
+		out = append(out, providerSumsResponse{Provider: p.Provider, Sums: sums(p.Sums)})
+	}
+	return out
 }
 
 // refundsResponse is a page of refunds, with what this year's came to in
@@ -296,7 +340,10 @@ type sumResponse struct {
 // money, ProviderCharge: PayPal's capture, which the page shows in its place,
 // as PayPal's own pages and receipts name the payment by it, or Stripe's
 // charge; "" before anything has moved. PayerEmail is the PayPal account it
-// was paid from, "" for any other way. It has the terms of the fee it was
+// was paid from, "" for any other way. ProviderFee is what the provider kept
+// of it as its own fee, in minor units of ProviderFeeCurrency, which may not
+// be the payment's: null for one recorded by hand, and until the provider
+// says. It has the terms of the fee it was
 // charged, as they were when it was paid, which name the fee ("Card
 // processing fee, 3%"): FeePercent a percent, FeeFixed in minor units. Its
 // events are what the provider said of it, the latest first, which its trail
@@ -343,6 +390,10 @@ type paymentResponse struct {
 	Contact       string                  `json:"contact"`
 	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 	AutopaySince  *agreementResponse      `json:"autopay_since"`
+	// ProviderFee is a pointer so that a fee of nothing is told apart from
+	// one not known yet.
+	ProviderFee         *int64 `json:"provider_fee"`
+	ProviderFeeCurrency string `json:"provider_fee_currency"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -426,6 +477,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
 		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
 		ProviderCharge: f.Payment.ProviderCharge, PayerEmail: f.Payment.PayerEmail,
+		ProviderFee: f.Payment.ProviderFee, ProviderFeeCurrency: f.Payment.ProviderFeeCurrency,
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),

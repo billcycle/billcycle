@@ -138,7 +138,8 @@ export const listedReturned: Listed = {
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
 // above them: 14 payments this year, bringing in $48,210.75, $21,145.90 in the last 30 days in 9 of them, and nothing
-// clearing, unless more says otherwise.
+// clearing; the drawing's fees, $3,877.34 this year, $3,584.25 of it on cards and $293.09 on PayPal, and what Stripe
+// and PayPal kept, $4,151.11 and $309.33; through a server with Stripe and PayPal, unless more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -147,6 +148,17 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     offset: 0,
     this_year: 14,
     paid: [{ currency: "USD", amount: 4821075 }],
+    fees: [{ currency: "USD", amount: 387734 }],
+    fees_by: [
+      { method: "card", sums: [{ currency: "USD", amount: 358425 }] },
+      { method: "paypal", sums: [{ currency: "USD", amount: 29309 }] },
+    ],
+    kept: [{ currency: "USD", amount: 446044 }],
+    kept_by: [
+      { provider: "stripe", sums: [{ currency: "USD", amount: 415111 }] },
+      { provider: "paypal", sums: [{ currency: "USD", amount: 30933 }] },
+    ],
+    providers: ["stripe", "paypal"],
     collected: [{ currency: "USD", amount: 2114590 }],
     collected_count: 9,
     clearing: [{ currency: "USD", amount: 0 }],
@@ -194,6 +206,8 @@ export function payment(more: Partial<Payment> = {}): Payment {
     provider_payment: "",
     provider_charge: "",
     payer_email: "",
+    provider_fee: null,
+    provider_fee_currency: "",
     fee_percent: 0,
     fee_fixed: 0,
     created_at: at(9, 12),
@@ -265,6 +279,8 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     provider_payment: "pi_3Qd1h7o4cp7304",
     provider_charge: "",
     payer_email: "",
+    provider_fee: null,
+    provider_fee_currency: "",
     fee_percent: 3,
     fee_fixed: 0,
     created_at: at(6, 1, 1),
@@ -362,6 +378,8 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     provider_payment: "pi_3Qe7bk0412",
     provider_charge: "",
     payer_email: "",
+    provider_fee: null,
+    provider_fee_currency: "",
     fee_percent: 0,
     fee_fixed: 0,
     created_at: at(16, 38, 4),

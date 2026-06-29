@@ -173,11 +173,16 @@ func payParams(req provider.Request) (*sdk.PaymentIntentCreateParams, error) {
 			params.ReturnURL = sdk.String(req.ReturnURL)
 		}
 	}
-	params.AddExpand("latest_charge")
+	params.AddExpand(expandCharge)
 	params.AddExpand("payment_method")
 	params.SetIdempotencyKey("payment:" + req.Reference)
 	return params, nil
 }
+
+// expandCharge has Stripe answer a payment with its latest charge, and the
+// charge with its balance transaction, which says what Stripe kept of it
+// (feeOf), in the same request.
+const expandCharge = "latest_charge.balance_transaction"
 
 // Payment reads a payment back, with the charge and the card it was paid
 // with.
@@ -186,7 +191,7 @@ func (p *Provider) Payment(ctx context.Context, id string) (provider.Result, err
 		return provider.Result{}, err
 	}
 	params := &sdk.PaymentIntentRetrieveParams{}
-	params.AddExpand("latest_charge")
+	params.AddExpand(expandCharge)
 	params.AddExpand("payment_method")
 	pi, err := p.client.V1PaymentIntents.Retrieve(ctx, id, params)
 	if err != nil {
@@ -270,6 +275,7 @@ func result(pi *sdk.PaymentIntent) provider.Result {
 	if out.Bank == nil {
 		out.Bank = chargeBank(pi.LatestCharge)
 	}
+	out.ProviderFee, out.ProviderFeeCurrency = feeOf(pi.LatestCharge)
 	switch {
 	case pi.Status == sdk.PaymentIntentStatusSucceeded:
 		out.Status = provider.Succeeded
@@ -304,6 +310,23 @@ func result(pi *sdk.PaymentIntent) provider.Result {
 		out.Status = provider.Processing
 	}
 	return out
+}
+
+// feeOf is what Stripe kept of charge ch as its fee, and the currency it kept
+// it in, from the charge's balance transaction, read with it: the currency
+// Stripe pays the business in, which can be another than the payment's. A
+// charge with no balance transaction yet, or one named and not read, says
+// nothing, and the payment learns its fee from a later answer.
+//
+// Verify: a card's charge carries its balance transaction once its payment
+// has succeeded, and a bank payment's once the bank has answered, and not
+// while it was still processing.
+func feeOf(ch *sdk.Charge) (*int64, string) {
+	if ch == nil || ch.BalanceTransaction == nil || ch.BalanceTransaction.Currency == "" {
+		return nil, ""
+	}
+	fee := ch.BalanceTransaction.Fee
+	return &fee, strings.ToUpper(string(ch.BalanceTransaction.Currency))
 }
 
 // declinedPayment is a payment Stripe refused because of the card, from the

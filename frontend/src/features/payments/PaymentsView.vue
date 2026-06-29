@@ -9,6 +9,7 @@ import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import {
+  byHand,
   getFailedTries,
   getPayments,
   getRefunds,
@@ -30,11 +31,16 @@ import { money } from "@/utils/money";
 
 // Payments: every payment that came in, the latest received first, a page at a time, as the drawing's All. A search
 // finds words in the number, the reference, Stripe's or PayPal's IDs for a payment online or the customer's name, or a
-// payment by its amount typed as one; Method narrows the list to one way they came, online or recorded by hand, and
-// When to the payments received in a period, this year until another is chosen. The line under the title counts the year's, whatever the filters, and says what came in over the last 30
-// days, in each currency, the business's first; the figure over the list says the same with how many payments it was.
-// The filters are in the address (?method=check&when=any-time&q=3134), so that coming back from a payment finds the list
-// as it was left. Record a payment is for a role that may record them.
+// payment by its amount typed as one; Method narrows the list to one way they came, online or recorded by hand;
+// Provider to the payments that came through one of this server's payment providers, named as the payment's page names
+// them (on a development server, the stand-ins), or to those recorded by hand; and When to the payments received in a
+// period, this year until another is chosen. The line under the title counts the year's, whatever the filters, and says
+// what came in over the last 30 days, in each currency, the business's first; the first figure over the list says the
+// same with how many payments it was. The second says the processing fees customers paid on top this year, and what of
+// them was on cards and on PayPal; the third what the payment providers kept of this year's payments as their own
+// fees, and what each kept, in the currency each kept it in, as a fee is never converted. The filters are in the
+// address (?method=check&provider=by-hand&when=any-time&q=3134), so that coming back from a payment finds the list as it
+// was left. Record a payment is for a role that may record them.
 //
 // Failed (?show=failed) lists autopay's tries the bank declined, the latest first, each opening its own page, under the
 // drawing's alert, on the first page, about the latest one autopay is still retrying: whose it is and how many times the
@@ -50,10 +56,8 @@ import { money } from "@/utils/money";
 // which the drawing's Record a payment says is listed under Refunds until it is returned: what it comes to, and each
 // payment it is part of, the one waiting longest first, every one of them on every page of refunds, as each is
 // something still to do. The tab counts them all, refunds and money to give back. Like the drawing's, neither tab has
-// the figures or the filters, which are about every payment and stay in the address for coming back to All. The
-// drawing's processing fee and provider figures, the Provider filter and Export join with what they show: the fees the
-// providers keep, and exports. Until then the figures leave the drawing's second and third places empty.
-const { t, locale } = useI18n();
+// the figures or the filters, which are about every payment and stay in the address for coming back to All.
+const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -68,6 +72,14 @@ const showing = computed<Tab | "all">(() => TABS.find((tab) => tab === route.que
 const method = computed<ListedMethod | "">(() =>
   listedMethods.includes(route.query.method as ListedMethod) ? (route.query.method as ListedMethod) : "",
 );
+// The provider is by-hand, or one whose name the words know, whether or not this server has it, as the server lists
+// what came through any provider BillCycle knows.
+const providerName = (name: string): string =>
+  te(`payments.view.providers.${name}`) ? t(`payments.view.providers.${name}`) : name;
+const provider = computed(() => {
+  const q = route.query.provider;
+  return typeof q === "string" && (q === byHand || te(`payments.view.providers.${q}`)) ? q : "";
+});
 const when = computed<When>(() =>
   periods.includes(route.query.when as When) ? (route.query.when as When) : "this-year",
 );
@@ -107,6 +119,7 @@ const list = useLoad(() =>
   getPayments({
     q: searched.value,
     method: method.value || undefined,
+    provider: provider.value || undefined,
     when: when.value === "this-year" ? undefined : when.value,
     limit: LIMIT,
     offset: offset.value,
@@ -114,8 +127,9 @@ const list = useLoad(() =>
 );
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
-// A new search, method or period starts at the first page, which is read once, whether or not the page changed.
-watch([method, when, searched], () => {
+// A new search, method, provider or period starts at the first page, which is read once, whether or not the page
+// changed.
+watch([method, provider, when, searched], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -196,6 +210,42 @@ const tile = computed(() => {
     extra: collected.value.slice(1).map((amount) => `+ ${amount}`),
   };
 });
+// The processing fees customers paid this year, in each currency, the business's first, and on what: "This year:
+// $3,584.25 on cards, $293.09 on PayPal".
+const fees = computed(() => (page.value?.fees ?? []).map((s) => money(s.amount, s.currency, locale.value)));
+const feesTile = computed(() => {
+  const on = (page.value?.fees_by ?? []).map((m) => t(`payments.feesOn.${m.method}`, { amount: sums(m.sums) }));
+  return {
+    label: t("payments.fees"),
+    icon: "credit-card",
+    value: fees.value[0] ?? "",
+    sub: on.length ? t("payments.thisYear", { parts: on.join(", ") }) : "",
+    extra: fees.value.slice(1).map((amount) => `+ ${amount}`),
+  };
+});
+// What the payment providers kept of this year's payments, in each currency they kept it in, the business's first, and
+// what each kept, by its name: "This year: Stripe $4,151.11, PayPal $309.33".
+const kept = computed(() => (page.value?.kept ?? []).map((s) => money(s.amount, s.currency, locale.value)));
+const keptTile = computed(() => {
+  const by = (page.value?.kept_by ?? []).map((k) =>
+    t("payments.keptBy", { provider: providerName(k.provider), amount: sums(k.sums) }),
+  );
+  return {
+    label: t("payments.kept"),
+    icon: "bank",
+    value: kept.value[0] ?? "",
+    sub: by.length ? t("payments.thisYear", { parts: by.join(", ") }) : "",
+    extra: kept.value.slice(1).map((amount) => `+ ${amount}`),
+  };
+});
+// The Provider filter offers this server's providers, and the one the address names when this server has no such
+// provider, so that the filter says what the list is narrowed to.
+const providers = computed(() => {
+  const have = page.value?.providers ?? [];
+  return provider.value && provider.value !== byHand && !have.includes(provider.value)
+    ? [...have, provider.value]
+    : have;
+});
 // What the bank payments clearing are for, in each currency, the business's first, as the tile and the tab's alert say
 // it.
 const clearingSums = computed(() => (page.value?.clearing ?? []).map((s) => money(s.amount, s.currency, locale.value)));
@@ -243,7 +293,9 @@ const retryingLine = computed(() => {
   };
 });
 
-const filtered = computed(() => Boolean(searched.value || method.value || when.value !== "this-year"));
+const filtered = computed(() =>
+  Boolean(searched.value || method.value || provider.value || when.value !== "this-year"),
+);
 const matched = computed(() => {
   const p = page.value;
   if (!p || !searched.value) {
@@ -389,7 +441,13 @@ const matched = computed(() => {
       <div class="col-sm-6 col-lg-3">
         <KpiTile v-bind="tile" />
       </div>
-      <div class="col-sm-6 col-lg-3 offset-lg-6">
+      <div class="col-sm-6 col-lg-3" data-test="fees">
+        <KpiTile v-bind="feesTile" />
+      </div>
+      <div class="col-sm-6 col-lg-3" data-test="kept">
+        <KpiTile v-bind="keptTile" />
+      </div>
+      <div class="col-sm-6 col-lg-3">
         <KpiTile v-bind="clearingTile" />
       </div>
     </div>
@@ -414,6 +472,16 @@ const matched = computed(() => {
       >
         <option value="">{{ t("payments.anyMethod") }}</option>
         <option v-for="m in listedMethods" :key="m" :value="m">{{ words.methodName(m) }}</option>
+      </select>
+      <select
+        :value="provider"
+        class="form-select"
+        :aria-label="t('payments.provider')"
+        @change="changeQuery({ provider: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("payments.anyProvider") }}</option>
+        <option v-for="name in providers" :key="name" :value="name">{{ providerName(name) }}</option>
+        <option :value="byHand">{{ t("payments.byHand") }}</option>
       </select>
       <select
         :value="when"

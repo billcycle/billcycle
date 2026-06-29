@@ -54,12 +54,26 @@ type sumBody struct {
 	Amount   int64  `json:"amount"`
 }
 
-// paymentsBody is a page of payments, with the figures above them.
+// waySumsBody is what came by one method, or what one provider kept, in
+// each currency.
+type waySumsBody struct {
+	Method   string    `json:"method"`
+	Provider string    `json:"provider"`
+	Sums     []sumBody `json:"sums"`
+}
+
+// paymentsBody is a page of payments, with the figures above them, and the
+// payment providers the Provider filter offers.
 type paymentsBody struct {
 	Items          []listedPaymentBody `json:"items"`
 	Total          int64               `json:"total"`
 	ThisYear       int64               `json:"this_year"`
 	Paid           []sumBody           `json:"paid"`
+	Fees           []sumBody           `json:"fees"`
+	FeesBy         []waySumsBody       `json:"fees_by"`
+	Kept           []sumBody           `json:"kept"`
+	KeptBy         []waySumsBody       `json:"kept_by"`
+	Providers      []string            `json:"providers"`
 	Collected      []sumBody           `json:"collected"`
 	CollectedCount int64               `json:"collected_count"`
 	Clearing       []sumBody           `json:"clearing"`
@@ -73,6 +87,8 @@ type paymentBody struct {
 	ProviderPayment string `json:"provider_payment"`
 	ProviderCharge  string `json:"provider_charge"`
 	PayerEmail      string `json:"payer_email"`
+	ProviderFee     *int64 `json:"provider_fee"`
+	FeeCurrency     string `json:"provider_fee_currency"`
 	Credit          int64  `json:"credit"`
 	GiveBack        int64  `json:"give_back"`
 	LeftOver        string `json:"left_over"`
@@ -185,7 +201,8 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 		made.Paid[0].Number != first.Number || made.Paid[0].Title != "Website redesign" ||
 		made.Paid[0].Amount != first.Total || made.Paid[1].Number != second.Number || made.Paid[1].Amount != 10000 ||
 		len(made.Trail) != 1 || made.Trail[0].Action != "payments.recorded" || made.Trail[0].ActorKind != "staff" ||
-		made.Trail[0].ActorName != "Sam Ortiz" || made.Trail[0].Details["reference"] != "3134" {
+		made.Trail[0].ActorName != "Sam Ortiz" || made.Trail[0].Details["reference"] != "3134" ||
+		made.ProviderFee != nil || made.FeeCurrency != "" || !strings.Contains(created, `"provider_fee":null`) {
 		t.Fatalf("recorded: %s", created)
 	}
 
@@ -442,6 +459,8 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			http.StatusUnprocessableEntity, "validation_failed", "when"},
 		{"a way the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?method=venmo"},
 			http.StatusUnprocessableEntity, "validation_failed", "method"},
+		{"a provider the list does not know", request{method: http.MethodGet,
+			path: "/api/v1/admin/payments?provider=venmo"}, http.StatusUnprocessableEntity, "validation_failed", "provider"},
 		{"a tab the list does not have", request{method: http.MethodGet, path: "/api/v1/admin/payments?show=failed"},
 			http.StatusUnprocessableEntity, "validation_failed", "show"},
 	}

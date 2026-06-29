@@ -4768,6 +4768,17 @@ export const en = {
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
+    // The figures beside it, as the drawing has them: the processing fees customers paid this year, and on what, "This
+    // year: $3,584.25 on cards, $293.09 on PayPal"; and what each payment provider kept of this year's payments, "This
+    // year: Stripe $4,151.11, PayPal $309.33". Each part is in every currency there was some in: "$28.50 + €6.00".
+    fees: "Processing fees collected",
+    kept: "What the providers kept",
+    thisYear: "This year: {parts}",
+    feesOn: {
+      card: "{amount} on cards",
+      paypal: "{amount} on PayPal",
+    },
+    keptBy: "{provider} {amount}",
     // The Clearing figure: what the bank payments still clearing are for, and how many there are.
     clearingCount: "{n} bank payments | {n} bank payment | {n} bank payments",
     // The Clearing tab: how many are clearing and what they are for, then what clearing means for their invoices.
@@ -4782,6 +4793,10 @@ export const en = {
     find: "Find a customer or reference",
     method: "Method",
     anyMethod: "Any method",
+    // The Provider filter, as drawn: the payment providers this server has, by name, then those recorded by hand.
+    provider: "Provider",
+    anyProvider: "Any provider",
+    byHand: "By hand",
     when: "When",
     periods: {
       "this-year": "This year",
@@ -4874,6 +4889,15 @@ export const en = {
       // "PayPal processing fee, 3.5%".
       cardFee: "Card processing fee, {terms}",
       payPalFee: "PayPal processing fee, {terms}",
+      // What the payment provider kept of it as its own fee, by the provider's name, as the drawing has it: "What PayPal
+      // kept −$9.88"; for a provider the words do not know, the provider.
+      kept: {
+        stripe: "What Stripe kept",
+        dev: "What the Stripe stand-in kept",
+        paypal: "What PayPal kept",
+        dev_paypal: "What the PayPal stand-in kept",
+      },
+      keptUnnamed: "What the provider kept",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -4948,7 +4972,7 @@ export const en = {
         stripe: "Stripe keeps its own fee either way.",
         dev: "the stand-in keeps no fee of its own.",
         paypal: "PayPal keeps its own fee either way.",
-        dev_paypal: "the PayPal stand-in keeps no fee of its own.",
+        dev_paypal: "the PayPal stand-in keeps its own fee either way.",
       },
       refund: "Refund",
       // The head's Refund of one paid with PayPal, as the drawing has it.
@@ -5208,7 +5232,7 @@ export const en = {
         stripe: "Stripe keeps its own fee on a refund either way.",
         dev: "The stand-in keeps no fee of its own.",
         paypal: "PayPal keeps its own fee on a refund either way.",
-        dev_paypal: "The PayPal stand-in keeps no fee of its own.",
+        dev_paypal: "The PayPal stand-in keeps its own fee on a refund either way.",
       },
       why: "Why",
       // Why money goes back, by the reason the API gives.

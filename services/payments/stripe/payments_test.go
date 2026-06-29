@@ -55,6 +55,18 @@ func intent(id, status string, fields map[string]any) map[string]any {
 
 var charge1 = map[string]any{"id": "ch_1", "object": "charge"}
 
+// kept is charge1 read with its balance transaction, which says Stripe kept
+// fee of it, in currency.
+func kept(fee int64, currency string) map[string]any {
+	return map[string]any{"id": "ch_1", "object": "charge", "balance_transaction": map[string]any{
+		"id": "txn_1", "object": "balance_transaction", "amount": 1499, "currency": currency, "fee": fee,
+		"net": 1499 - fee, "type": "charge",
+	}}
+}
+
+// feeOf is a fee as a result says it.
+func feeOf(n int64) *int64 { return &n }
+
 // bankAccount is a fixture US bank account as a payment method, with what of
 // it is shown.
 func bankAccount() map[string]any {
@@ -106,13 +118,29 @@ func TestPay(t *testing.T) {
 				"description": "BillCycle Pro, 1 seat", "confirmation_token": "ctoken_1",
 				"setup_future_usage": "off_session", "allowed_payment_method_types[0]": "card",
 				"metadata[billcycle_payment]": "pay_1", "return_url": "https://billing.example.test/pay",
-				"expand[0]": "latest_charge", "expand[1]": "payment_method",
+				"expand[0]": "latest_charge.balance_transaction", "expand[1]": "payment_method",
 			},
 			// The token carries use_stripe_sdk itself.
 			absent: []string{"payment_method", "off_session", "use_stripe_sdk", "allowed_payment_method_types[1]",
 				"payment_method_options[us_bank_account][verification_method]"},
 			want: provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
 				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"},
+		},
+		{
+			name:   "a card, with what Stripe kept of it",
+			req:    token,
+			answer: answer(intent("pi_1", "succeeded", map[string]any{"latest_charge": kept(73, "usd")})),
+			want: provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1",
+				ProviderFee: feeOf(73), ProviderFeeCurrency: "USD"},
+		},
+		{
+			name:   "a card, Stripe keeping its fee in the currency it pays out in",
+			req:    token,
+			answer: answer(intent("pi_1", "succeeded", map[string]any{"latest_charge": kept(61, "gbp")})),
+			want: provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1",
+				ProviderFee: feeOf(61), ProviderFeeCurrency: "GBP"},
 		},
 		{
 			name:   "a saved card with the customer there, whose bank asks",
@@ -330,6 +358,23 @@ func TestPayment(t *testing.T) {
 		{"paid", intent("pi_1", "succeeded", map[string]any{"latest_charge": charge1}),
 			provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
 				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"}},
+		{"paid, with what Stripe kept", intent("pi_1", "succeeded", map[string]any{"latest_charge": kept(73, "usd")}),
+			provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1",
+				ProviderFee: feeOf(73), ProviderFeeCurrency: "USD"}},
+		{"paid, what Stripe kept named and not read", intent("pi_1", "succeeded", map[string]any{
+			"latest_charge": map[string]any{"id": "ch_1", "object": "charge", "balance_transaction": "txn_1"},
+		}), provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+			Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"}},
+		{"a bank payment cleared, with what Stripe kept", intent("pi_1", "succeeded", map[string]any{
+			"payment_method": bankAccount(), "latest_charge": kept(500, "usd"),
+		}), provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+			Reference: "pay_1", PaymentMethod: "pm_bank", Bank: testBank, ChargeID: "ch_1",
+			ProviderFee: feeOf(500), ProviderFeeCurrency: "USD"}},
+		{"nothing kept", intent("pi_1", "succeeded", map[string]any{"latest_charge": kept(0, "usd")}),
+			provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1",
+				ProviderFee: feeOf(0), ProviderFeeCurrency: "USD"}},
 		{"the bank's approval failed", intent("pi_1", "requires_payment_method", map[string]any{
 			"last_payment_error": map[string]any{"type": "card_error", "code": "payment_intent_authentication_failure",
 				"message": "We are unable to authenticate your payment method."},
@@ -383,7 +428,7 @@ func TestPayment(t *testing.T) {
 				t.Fatalf("Payment = %+v\nwant      %+v", got, tt.want)
 			}
 			wantForm(t, f.last(http.MethodGet, "/v1/payment_intents/pi_1").form,
-				map[string]string{"expand[0]": "latest_charge", "expand[1]": "payment_method"}, nil)
+				map[string]string{"expand[0]": "latest_charge.balance_transaction", "expand[1]": "payment_method"}, nil)
 			// Completing a payment the customer approved is the same read:
 			// Stripe took the money as they approved it.
 			if got, err := p.Complete(context.Background(), "pi_1"); err != nil || !reflect.DeepEqual(got, tt.want) {

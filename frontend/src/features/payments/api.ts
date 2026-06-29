@@ -65,10 +65,26 @@ export interface Sum {
   amount: number;
 }
 
+// MethodSums is what payments made with one method came to, in each currency (methodSumsResponse); ProviderSums what
+// one payment provider kept, by its name, in each currency (providerSumsResponse).
+export interface MethodSums {
+  method: "card" | "paypal";
+  sums: Sum[];
+}
+export interface ProviderSums {
+  provider: string;
+  sums: Sum[];
+}
+
 // PaymentPage is a page of payments (paymentsResponse), with what the page says above them whatever its filters but
 // whose payments they are: how many came in this year and what they brought in (paid), what came in over the last 30
 // days and in how many payments, and what the bank payments still clearing are for and how many there are, each sum in
 // every currency, the customer's or the business's first. A bank payment's money counts on the day it cleared.
+//
+// fees are the processing fees customers paid on top this year, and fees_by what they paid on cards and on PayPal, in
+// that order; kept is what the payment providers kept of this year's payments, in the currency each kept it in, which
+// is never converted, and kept_by what each provider kept, this server's first, there even at nothing. providers are
+// this server's payment providers, the card provider's first, which the Provider filter offers.
 export interface PaymentPage {
   items: Listed[];
   total: number;
@@ -76,6 +92,11 @@ export interface PaymentPage {
   offset: number;
   this_year: number;
   paid: Sum[];
+  fees: Sum[];
+  fees_by: MethodSums[];
+  kept: Sum[];
+  kept_by: ProviderSums[];
+  providers: string[];
   collected: Sum[];
   collected_count: number;
   clearing: Sum[];
@@ -139,14 +160,20 @@ export interface RefundPage {
 export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"] as const;
 export type When = (typeof periods)[number];
 
+// byHand is the provider the list is narrowed to for the payments staff recorded, which came through none
+// (payments.ByHand).
+export const byHand = "by-hand";
+
 // Filter is which payments to list: the bank payments still clearing (show "pending"), however long ago each started,
 // or every payment; words found in the number, the reference, Stripe's or PayPal's IDs for a payment online or the
-// customer's name (or an amount, typed as one), one way they came, the period, and the slug of the customer whose they
-// are, as their page lists them. limit and offset are the page.
+// customer's name (or an amount, typed as one), one way they came, the payment provider they came through (byHand for
+// those recorded by hand), the period, and the slug of the customer whose they are, as their page lists them. limit
+// and offset are the page.
 export interface Filter {
   show?: "pending";
   q?: string;
   method?: ListedMethod;
+  provider?: string;
   when?: When;
   customer?: string;
   limit?: number;
@@ -240,10 +267,15 @@ export interface Refund {
 // the emails that told the customer a bank payment started and that the bank returned it, the first first. One paid
 // from the PayPal account autopay charges has the agreement autopay charges it under (autopay_since), which says since
 // when it is saved for autopay and who agreed; null for any other payment.
+//
+// provider_fee is what the payment provider kept of it as its own fee, in minor units of provider_fee_currency, which
+// may not be the payment's: null for one recorded by hand, and until the provider says.
 export interface Payment extends Listed {
   provider_payment: string;
   provider_charge: string;
   payer_email: string;
+  provider_fee: number | null;
+  provider_fee_currency: string;
   fee_percent: number;
   fee_fixed: number;
   created_at: string;

@@ -223,10 +223,10 @@ func TestPayingFromAnAccount(t *testing.T) {
 
 	res, err := pay(p, "ref-1", token)
 	if err != nil || res.Status != provider.Succeeded || res.ChargeID == "" || res.PayerEmail != stay ||
-		res.Amount != 233730 || res.Currency != "USD" || res.ApproveURL != "" {
+		res.Amount != 233730 || res.Currency != "USD" || res.ApproveURL != "" || !kept(res) {
 		t.Fatalf("Pay = %+v, %v", res, err)
 	}
-	if again, err := pay(p, "ref-1", token); err != nil || again != res {
+	if again, err := pay(p, "ref-1", token); err != nil || !same(again, res) {
 		t.Errorf("the same reference again = %+v, %v", again, err)
 	}
 	if types := s.types(t, p); len(types) != 2 || types[1] != paypal.EventCaptureCompleted {

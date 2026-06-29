@@ -186,15 +186,15 @@ func TestPayingWithPayPalInThePortal(t *testing.T) {
 		t.Fatalf("the event: %+v", e)
 	}
 
-	// Staff find it on Payments by the way it was paid, and by PayPal's
-	// order or its capture, there and in the search box, which shows what
-	// it was found by.
+	// Staff find it on Payments by the way it was paid, by the provider it
+	// came through, and by PayPal's order or its capture, there and in the
+	// search box, which shows what it was found by.
 	var p models.Payment
 	if err := a.db.Where("number = ?", payNumber("0001")).Take(&p).Error; err != nil || p.ProviderCharge == "" ||
 		p.ProviderPayment != token {
 		t.Fatalf("the payment: %+v, %v", p, err)
 	}
-	for _, q := range []string{"?method=paypal", "?q=" + p.ProviderCharge, "?q=" + token} {
+	for _, q := range []string{"?method=paypal", "?provider=dev_paypal", "?q=" + p.ProviderCharge, "?q=" + token} {
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments" + q, cookie: sam})
 		expect(t, rec, http.StatusOK, "")
 		if got := decode[paymentsBody](t, rec).Items; len(got) != 1 || got[0].Number != p.Number ||
@@ -202,16 +202,40 @@ func TestPayingWithPayPalInThePortal(t *testing.T) {
 			t.Errorf("Payments%s lists %+v", q, got)
 		}
 	}
+	for _, q := range []string{"?provider=dev", "?provider=by-hand"} {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments" + q, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[paymentsBody](t, rec).Items; len(got) != 0 {
+			t.Errorf("Payments%s lists %+v", q, got)
+		}
+	}
+	// Above the list, the PayPal fee Kestrel paid is this year's on
+	// PayPal, and what the PayPal stand-in kept of it, 3.49% and 49¢, is
+	// what it kept this year, beside the Stripe stand-in's nothing; the
+	// Provider filter offers the two stand-ins.
+	kept := ((sent.Balance+fee)*349+5_000)/10_000 + 49
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	usd := func(n int64) []sumBody { return []sumBody{{Currency: "USD", Amount: n}} }
+	if got := decode[paymentsBody](t, rec); !slices.Equal(got.Fees, usd(fee)) || !slices.Equal(got.Kept, usd(kept)) ||
+		len(got.FeesBy) != 2 || got.FeesBy[0].Method != models.MethodCard || !slices.Equal(got.FeesBy[0].Sums, usd(0)) ||
+		got.FeesBy[1].Method != models.MethodPayPal || !slices.Equal(got.FeesBy[1].Sums, usd(fee)) ||
+		len(got.KeptBy) != 2 || got.KeptBy[0].Provider != "dev" || !slices.Equal(got.KeptBy[0].Sums, usd(0)) ||
+		got.KeptBy[1].Provider != devpaypal.Name || !slices.Equal(got.KeptBy[1].Sums, usd(kept)) ||
+		!slices.Equal(got.Providers, []string{"dev", devpaypal.Name}) {
+		t.Errorf("Payments' figures: %s", rec.Body)
+	}
 	if hits := a.searched(sam, p.ProviderCharge).Payments.Items; len(hits) != 1 || hits[0].Number != p.Number ||
 		hits[0].ProviderCharge != p.ProviderCharge || hits[0].ProviderPayment != token {
 		t.Errorf("searched: %+v", hits)
 	}
-	// Its page names the PayPal account it came from, and PayPal's capture
-	// beside its order.
+	// Its page names the PayPal account it came from, PayPal's capture
+	// beside its order, and what PayPal kept of it.
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + p.Number, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[paymentBody](t, rec); got.PayerEmail != "maya@kestrel.example" ||
-		got.ProviderCharge != p.ProviderCharge || got.ProviderPayment != token || got.Method != models.MethodPayPal {
+		got.ProviderCharge != p.ProviderCharge || got.ProviderPayment != token || got.Method != models.MethodPayPal ||
+		got.ProviderFee == nil || *got.ProviderFee != kept || got.FeeCurrency != "USD" {
 		t.Errorf("its page: %s", rec.Body)
 	}
 }

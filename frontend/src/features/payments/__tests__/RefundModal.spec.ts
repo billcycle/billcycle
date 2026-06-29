@@ -595,7 +595,7 @@ describe("the refund window over a payment paid with PayPal", () => {
 
   it("keeps PayPal's fee once it is unticked, and says the money goes back through PayPal when PayPal named no account", async () => {
     await openPayPal({ payer: "", provider: "dev_paypal" });
-    expect(win().get(".form-text").text()).toBe("The PayPal stand-in keeps no fee of its own.");
+    expect(win().get(".form-text").text()).toBe("The PayPal stand-in keeps its own fee on a refund either way.");
     await fee().setValue(false);
     expect(labels()[0]).toBe("All of it, $2,337.30");
     expect(goes()).toBe("The money goes back through PayPal. The invoice becomes due again unless you also void it.");

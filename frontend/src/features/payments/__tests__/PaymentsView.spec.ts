@@ -64,11 +64,16 @@ const options = (at: number) =>
 const chosen = (at: number) => (selects()[at]!.element as HTMLSelectElement).value;
 const find = () => wrapper!.get<HTMLInputElement>(".bc-filters input");
 const kpi = () => wrapper!.get(".bc-kpi");
+// The figures, by their places, each as its label, its figure and every line under it.
+const figure = (at: number) => {
+  const tile = wrapper!.findAll(".bc-kpi")[at]!;
+  return [tile.get(".lbl").text(), tile.get(".val").text(), ...tile.findAll(".sub").map((s) => s.text())];
+};
 // The foot of the list: how many a search matched, or the pager of a list too long for one page.
 const foot = () => wrapper!.find(".card > .border-top");
 
 describe("Payments", () => {
-  it("lists this year's payments under the year's count and what came in over the last 30 days, as the drawing has it", async () => {
+  it("lists this year's payments under the year's count, what came in over the last 30 days and what it cost, as the drawing has it", async () => {
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(wrapper!.get("h1").text()).toBe("Payments");
@@ -95,18 +100,29 @@ describe("Payments", () => {
         .findAll(".sub")
         .map((s) => s.text()),
     ).toEqual(["9 payments"]);
-    // What is clearing, in the drawing's fourth place, the two between left for the figures that join later; it opens
-    // the Clearing tab.
-    const clearingTile = wrapper!.findAll(".bc-kpi")[1]!;
+    // The processing fees customers paid this year, and on what; and what the providers kept, and each of them, as the
+    // drawing's second and third figures have them.
+    expect(figure(1)).toEqual([
+      "Processing fees collected",
+      "$3,877.34",
+      "This year: $3,584.25 on cards, $293.09 on PayPal",
+    ]);
+    expect(wrapper!.findAll(".bc-kpi")[1]!.find(".lbl .bi-credit-card").exists()).toBe(true);
+    expect(figure(2)).toEqual(["What the providers kept", "$4,460.44", "This year: Stripe $4,151.11, PayPal $309.33"]);
+    expect(wrapper!.findAll(".bc-kpi")[2]!.find(".lbl .bi-bank").exists()).toBe(true);
+    // What is clearing, in the drawing's fourth place; it opens the Clearing tab.
+    const clearingTile = wrapper!.findAll(".bc-kpi")[3]!;
     expect(clearingTile.get(".lbl").text()).toBe("Clearing");
     expect(clearingTile.find(".lbl .bi-hourglass-split").exists()).toBe(true);
     expect(clearingTile.get(".val").text()).toBe("$0.00");
     expect(clearingTile.findAll(".sub").map((s) => s.text())).toEqual(["0 bank payments"]);
     const opens = wrapper!.get("a.bc-kpi-link");
     expect(opens.attributes("href")).toBe("/payments?show=pending");
-    expect(opens.element.parentElement!.className).toBe("col-sm-6 col-lg-3 offset-lg-6");
-    // The filters: a search, the ways a payment comes, online and then by hand, as drawn, and the periods, this year
-    // chosen.
+    expect(wrapper!.findAll(".row > div").map((d) => d.classes().join(" "))).toEqual(
+      Array(4).fill("col-sm-6 col-lg-3"),
+    );
+    // The filters: a search, the ways a payment comes, online and then by hand, as drawn, the server's providers and by
+    // hand, and the periods, this year chosen.
     expect(find().attributes("placeholder")).toBe("Find a customer or reference");
     expect(find().attributes("aria-label")).toBe("Find a customer or reference");
     expect(options(0)).toEqual([
@@ -120,8 +136,11 @@ describe("Payments", () => {
       "Other",
     ]);
     expect(chosen(0)).toBe("");
-    expect(options(1)).toEqual(["This year", "Last 30 days", "Last quarter", "Any time"]);
-    expect(chosen(1)).toBe("this-year");
+    expect(options(1)).toEqual(["Any provider", "Stripe", "PayPal", "By hand"]);
+    expect(selects()[1]!.attributes("aria-label")).toBe("Provider");
+    expect(chosen(1)).toBe("");
+    expect(options(2)).toEqual(["This year", "Last 30 days", "Last quarter", "Any time"]);
+    expect(chosen(2)).toBe("this-year");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
     expect(wrapper!.find(".pagination").exists()).toBe(false);
     expect(foot().exists()).toBe(false);
@@ -209,18 +228,121 @@ describe("Payments", () => {
 
   it("lists another period's, and this year's again without it in the address", async () => {
     const router = await open();
-    await selects()[1]!.setValue("any-time");
+    await selects()[2]!.setValue("any-time");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ when: "any-time" });
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?when=any-time&limit=50&offset=0");
-    await selects()[1]!.setValue("this-year");
+    await selects()[2]!.setValue("this-year");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
     expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
     // A period it does not know is this year.
     await router.push("/payments?when=fortnight");
     await flushPromises();
-    expect(chosen(1)).toBe("this-year");
+    expect(chosen(2)).toBe("this-year");
+  });
+
+  it("narrows the list to the payments through one provider, or to those recorded by hand, and lists all again", async () => {
+    const router = await open();
+    await selects()[1]!.setValue("paypal");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ provider: "paypal" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?provider=paypal&limit=50&offset=0");
+    expect(chosen(1)).toBe("paypal");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?provider=paypal&show=failed");
+    await selects()[1]!.setValue("by-hand");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ provider: "by-hand" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?provider=by-hand&limit=50&offset=0");
+    await selects()[1]!.setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+    // Nothing through it says the filters left nothing, rather than that nothing came this year.
+    answer(fetchMock, { "GET /admin/payments": paymentPage([]) });
+    await router.push("/payments?provider=stripe");
+    await flushPromises();
+    expect(wrapper!.get("tbody").text()).toBe("Nothing here matches. Try other filters.");
+  });
+
+  it("offers the stand-ins on a development server, and the provider an address names that this server lacks", async () => {
+    await open("/payments", biller, {
+      "GET /admin/payments": paymentPage([listedCheck], {
+        providers: ["dev", "dev_paypal"],
+        kept_by: [
+          { provider: "dev", sums: [{ currency: "USD", amount: 0 }] },
+          { provider: "dev_paypal", sums: [{ currency: "USD", amount: 988 }] },
+        ],
+        kept: [{ currency: "USD", amount: 988 }],
+      }),
+    });
+    expect(options(1)).toEqual(["Any provider", "Stripe stand-in", "PayPal stand-in", "By hand"]);
+    expect(figure(2)).toEqual([
+      "What the providers kept",
+      "$9.88",
+      "This year: Stripe stand-in $0.00, PayPal stand-in $9.88",
+    ]);
+    wrapper!.unmount();
+    // An address made on a server with Stripe lists what came through it, and the filter says so.
+    await open("/payments?provider=stripe", biller, {
+      "GET /admin/payments": paymentPage([], { providers: ["dev", "dev_paypal"] }),
+    });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?provider=stripe&limit=50&offset=0");
+    expect(options(1)).toEqual(["Any provider", "Stripe stand-in", "PayPal stand-in", "Stripe", "By hand"]);
+    expect(chosen(1)).toBe("stripe");
+  });
+
+  it("treats a provider it has no name for as any provider", async () => {
+    await open("/payments?provider=venmo");
+    expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
+    expect(chosen(1)).toBe("");
+  });
+
+  it("says the fees and what the providers kept in every currency, never converted, the business's first", async () => {
+    await open("/payments", biller, {
+      "GET /admin/payments": paymentPage([listedCheck], {
+        fees: [
+          { currency: "USD", amount: 3760 },
+          { currency: "EUR", amount: 600 },
+        ],
+        fees_by: [
+          {
+            method: "card",
+            sums: [
+              { currency: "USD", amount: 2850 },
+              { currency: "EUR", amount: 600 },
+            ],
+          },
+          { method: "paypal", sums: [{ currency: "USD", amount: 910 }] },
+        ],
+        kept: [
+          { currency: "USD", amount: 4018 },
+          { currency: "EUR", amount: 325 },
+        ],
+        kept_by: [
+          {
+            provider: "stripe",
+            sums: [
+              { currency: "USD", amount: 3030 },
+              { currency: "EUR", amount: 325 },
+            ],
+          },
+          { provider: "paypal", sums: [{ currency: "USD", amount: 988 }] },
+        ],
+      }),
+    });
+    expect(figure(1)).toEqual([
+      "Processing fees collected",
+      "$37.60",
+      "This year: $28.50 + €6.00 on cards, $9.10 on PayPal",
+      "+ €6.00",
+    ]);
+    expect(figure(2)).toEqual([
+      "What the providers kept",
+      "$40.18",
+      "This year: Stripe $30.30 + €3.25, PayPal $9.88",
+      "+ €3.25",
+    ]);
   });
 
   it("puts the words typed in the address a moment after typing stops, and says how many matched", async () => {

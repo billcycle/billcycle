@@ -351,6 +351,12 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 	if staff, ok := chargedBy(try); ok {
 		by = staff
 	}
+	// What the provider kept of a payment the try became already, which it
+	// may say only now: a bank payment's fee once the bank has answered, or
+	// any payment's in an event that came after the customer's return.
+	if err := s.keepKept(ctx, tx, try, res); err != nil {
+		return nil, nil, err
+	}
 	// A bank payment still clearing is a payment already, whose try waits for
 	// the bank's answer: it clears or comes back (settleBank).
 	if try.Status == models.TryProcessing && try.PaymentID != nil {
@@ -436,6 +442,38 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 		return nil, nil, err
 	}
 	return out, refusal, nil
+}
+
+// keptOf is what the provider kept of the payment try became, as res says
+// it, and the currency it kept it in: none until the provider says. A fee
+// said without its currency is in the try's.
+func keptOf(try models.PaymentTry, res provider.Result) (*int64, string) {
+	if res.ProviderFee == nil {
+		return nil, ""
+	}
+	fee, currency := *res.ProviderFee, strings.ToUpper(res.ProviderFeeCurrency)
+	if currency == "" {
+		currency = try.Currency
+	}
+	return &fee, utils.Truncate(currency, 3)
+}
+
+// keepKept keeps what the provider kept of the payment try became, as res
+// says it, through tx, for a payment made before the provider said: one
+// that has its fee already keeps it, as a provider's fee for a payment is
+// what it was when the money moved, and a try that became no payment has
+// nothing to keep it on.
+func (s *Service) keepKept(ctx context.Context, tx *gorm.DB, try models.PaymentTry, res provider.Result) error {
+	fee, currency := keptOf(try, res)
+	if fee == nil || try.PaymentID == nil {
+		return nil
+	}
+	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ? AND provider_fee IS NULL", *try.PaymentID).
+		Updates(map[string]any{"provider_fee": *fee, "provider_fee_currency": currency, "updated_at": s.now()}).
+		Error; err != nil {
+		return fmt.Errorf("keep what the provider kept of the payment try %d became: %w", try.ID, err)
+	}
+	return nil
 }
 
 // keep writes try's state, and what the provider said of it, through tx.
@@ -574,6 +612,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now, Autopay: try.Autopay,
 		PayerEmail: try.PayerEmail, ProviderCharge: utils.Truncate(res.ChargeID, 255),
 	}
+	m.p.ProviderFee, m.p.ProviderFeeCurrency = keptOf(*try, res)
 	m.charged = try.ChargedBy != ""
 	if res.Card != nil {
 		m.p.CardBrand, m.p.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
