@@ -455,13 +455,14 @@ func (s *Service) readyTry(ctx context.Context, tx *gorm.DB, inv models.Invoice,
 // newAutopayTry writes down, through tx, autopay's next try at inv: the one
 // after the last it made, for all that can be paid of inv now, charged to m,
 // with the fee Settings › Payments sets for its way to pay (FeeFor), which
-// autopay pays as a payment online does; as staff, who tried it now, or by
+// autopay pays as a payment online does, and c, its customer, does not while
+// their fees are waived (paymentsFor); as staff, who tried it now, or by
 // itself (nil).
 func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Invoice, c models.Customer,
 	m models.PaymentMethod, staff *audit.Actor, now time.Time,
 ) (models.PaymentTry, error) {
 	amount := inv.Payable()
-	pay := s.settings.Current().Payments
+	pay := s.paymentsFor(c)
 	fee := FeeFor(pay, m.Kind, amount)
 	rate, fixed := FeeTermsFor(pay, m.Kind)
 	try := models.PaymentTry{

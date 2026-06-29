@@ -179,9 +179,13 @@ type Credit interface {
 }
 
 // Paying is how an invoice in currency can be paid online now (the payments'
-// service): nil while it cannot be.
+// service): nil while it cannot be. Paying is as Settings › Payments has it,
+// what the editor shows; PayingFor is for an invoice to customer c, whose
+// processing fees may be waived, what an invoice to them says and its
+// emails.
 type Paying interface {
 	Paying(currency string) *models.SentPaying
+	PayingFor(c models.Customer, currency string) *models.SentPaying
 }
 
 // Service keeps the invoices.

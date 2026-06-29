@@ -70,7 +70,8 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 ) (models.PaymentTry, []string, error) {
 	var try models.PaymentTry
 	var numbers []string
-	pay := s.settings.Current().Payments
+	// The fee is worked out as c pays it, none while their fees are waived.
+	pay := s.paymentsFor(c)
 	method := strings.TrimSpace(in.Method)
 	online := s.through(method)
 	switch {

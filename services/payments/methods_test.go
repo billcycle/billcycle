@@ -835,7 +835,7 @@ func TestWhatPaymentMethodsShows(t *testing.T) {
 	if toPay, err := svc.ToPay(t.Context(), harbor); err != nil || len(toPay.Saved) != 1 || toPay.Saved[0].ID != visa.ID {
 		t.Errorf("with bank accounts no longer offered, Pay offers %+v, %v", toPay, err)
 	}
-	if inv := svc.ToPayInvoice(w.reread(t, later)); inv.Saved == nil || len(inv.Saved) != 0 {
+	if inv := svc.ToPayInvoice(w.reread(t, later), harbor); inv.Saved == nil || len(inv.Saved) != 0 {
 		t.Errorf("an invoice's link offers %+v", inv.Saved)
 	}
 

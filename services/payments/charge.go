@@ -56,7 +56,7 @@ func (s *Service) Kept(ctx context.Context, slug string) (*Kept, error) {
 		return nil, err
 	}
 	currency := s.currencyOf(c)
-	return &Kept{Customer: c, Offer: s.payable(currency), PayPal: s.canSavePayPal(currency), Saved: saved}, nil
+	return &Kept{Customer: c, Offer: s.payable(c, currency), PayPal: s.canSavePayPal(currency), Saved: saved}, nil
 }
 
 // RemoveKept takes the saved card or bank account with id off the customer

@@ -151,7 +151,7 @@ func (s *Service) Saving(ctx context.Context, c models.Customer) (*Saving, error
 	if err != nil {
 		return nil, err
 	}
-	out := &Saving{Offer: s.savable(s.currencyOf(c)), Saved: saved}
+	out := &Saving{Offer: s.savable(c, s.currencyOf(c)), Saved: saved}
 	// The card's fees first, then PayPal's, always in that order, so that a
 	// statement that fails is always the same one.
 	if out.CardFees, err = s.FeesThisYear(ctx, c, models.MethodCard); err != nil {
@@ -163,15 +163,15 @@ func (s *Service) Saving(ctx context.Context, c models.Customer) (*Saving, error
 	return out, nil
 }
 
-// savable is what saving a way to pay in currency offers (offer), with
-// PayPal among the ways, and its fee, while a PayPal account can be saved
-// (canSavePayPal).
-func (s *Service) savable(currency string) *ToPay {
-	out := s.offer(currency)
+// savable is what saving a way to pay in currency offers customer c
+// (offer), with PayPal among the ways, and its fee, while a PayPal account
+// can be saved (canSavePayPal).
+func (s *Service) savable(c models.Customer, currency string) *ToPay {
+	out := s.offer(c, currency)
 	if !s.canSavePayPal(currency) {
 		return out
 	}
-	return s.withPayPal(out)
+	return s.withPayPal(c, out)
 }
 
 // SaveMethod saves the card or bank account customer c gave the payment

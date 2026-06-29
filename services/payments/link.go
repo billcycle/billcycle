@@ -23,9 +23,9 @@ import (
 // ToPayInvoice is what can be paid online of inv alone, as the page its
 // emailed link opens offers it: ToPay, with inv the one open invoice while
 // anything can be paid of it, and none of its customer's others, which the
-// link shows nothing of.
-func (s *Service) ToPayInvoice(inv models.Invoice) *ToPay {
-	out := s.payable(inv.Currency)
+// link shows nothing of. c is its customer, whose fees may be waived.
+func (s *Service) ToPayInvoice(inv models.Invoice, c models.Customer) *ToPay {
+	out := s.payable(c, inv.Currency)
 	if inv.Payable() > 0 {
 		out.add(inv)
 	}
