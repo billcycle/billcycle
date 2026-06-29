@@ -4,7 +4,7 @@
 import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
 import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
-import type { CardFee, PayMethod, SavedMethod } from "@/features/portal-pay/api";
+import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -237,7 +237,9 @@ export interface Refund {
 // the server takes payments through that provider ("" otherwise). A bank payment that cleared has
 // the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
 // customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
-// the emails that told the customer a bank payment started and that the bank returned it, the first first.
+// the emails that told the customer a bank payment started and that the bank returned it, the first first. One paid
+// from the PayPal account autopay charges has the agreement autopay charges it under (autopay_since), which says since
+// when it is saved for autopay and who agreed; null for any other payment.
 export interface Payment extends Listed {
   provider_payment: string;
   provider_charge: string;
@@ -262,6 +264,7 @@ export interface Payment extends Listed {
   cleared_on: string;
   bank_emails: BankEmail[];
   contact: string;
+  autopay_since: AutopayAgreement | null;
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
@@ -408,17 +411,19 @@ export interface KeptMethod extends SavedMethod {
 
 // Kept is a customer's saved cards, bank accounts and PayPal account as staff see them (keptResponse), the newest
 // first; the payment provider that keeps cards and bank accounts, and whether it takes payments now; the customer's
-// currency, the ways a saved one may be charged by as Settings › Payments offers them in it, and the card fee a charge
-// to a card adds, a percent and a fixed amount in minor units, both 0 for none; whether the customer may save a PayPal
-// account in the portal now; and who at the customer agrees to a charge: their contact, or the customer's name when
-// they name none.
+// currency, the ways a saved one may be charged by as Settings › Payments offers them in it, PayPal among them only
+// while PayPal takes payments; the card fee a charge to a card adds and the PayPal fee one to a PayPal account adds,
+// each a percent and a fixed amount in minor units, both 0 for none; whether the customer may save a PayPal account in
+// the portal now; and who at the customer agrees to a charge: their contact, or the customer's name when they name
+// none.
 export interface Kept {
   saved: KeptMethod[];
   provider: string;
   ready: boolean;
   currency: string;
-  methods: PayMethod[];
+  methods: PayWay[];
   card_fee: Pick<CardFee, "percent" | "fixed">;
+  paypal_fee: Pick<CardFee, "percent" | "fixed">;
   paypal: boolean;
   contact: string;
 }
@@ -428,8 +433,8 @@ export function getKept(customer: string, signal?: AbortSignal): Promise<Kept> {
   return call<Kept>("GET", `/admin/payments/methods/${encodeURIComponent(customer)}`, undefined, signal);
 }
 
-// Charging is a charge to a customer's saved card or bank account (chargeRequest): the invoice, all of whose balance it
-// pays, the saved method's ID, and whether staff ticked that the customer agreed to it.
+// Charging is a charge to a customer's saved card, bank account or PayPal account (chargeRequest): the invoice, all of
+// whose balance it pays, the saved method's ID, and whether staff ticked that the customer agreed to it.
 export interface Charging {
   invoice: string;
   method: number;
@@ -437,8 +442,8 @@ export interface Charging {
 }
 
 // Charged is what a charge made (chargedResponse): the payment, as its page shows it, paid or a bank payment clearing;
-// or, for a card the payment provider is still working on, none yet (status processing), until its event says the card
-// went through.
+// or, for a card or PayPal account the payment provider is still working on, none yet (status processing), until its
+// event says the money went through.
 export interface Charged {
   reference: string;
   status: string;
@@ -566,8 +571,9 @@ export function getDeclinedTry(invoice: string, attempt: number, signal?: AbortS
   );
 }
 
-// charge charges a saved card or bank account for an invoice, and answers what it made. A card the bank declined is
-// refused with payment_failed, whose details carry the provider's code.
+// charge charges a saved card, bank account or PayPal account for an invoice, and answers what it made. A card the bank
+// declined, or a PayPal account PayPal declined, is refused with payment_failed, whose details carry the provider's
+// code.
 export function charge(charging: Charging): Promise<Charged> {
   return call<Charged>("POST", "/admin/payments/charges", charging);
 }
@@ -682,10 +688,11 @@ export interface ByCode {
 // off; the card or bank account it charges, and the agreement it charges under, both null unless it is on; the day it
 // charges each invoice, and whether Settings › Autopay fixes that day for everyone rather than the customer choosing
 // it; their subscriptions that have not ended, in the portal's order; the next charge, null while there is none to
-// make; who at the customer turns it on: their contact, or the customer's name when they name none; and the days after
-// a declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try. Then what
-// turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works, and
-// what a code turns it on with, both null while there is none and while autopay is on.
+// make; who at the customer turns it on: their contact, or the customer's name when they name none; the days after a
+// declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try; and the ways
+// the customer can save a method for it now (kinds), a PayPal account among them only while they can save one. Then
+// what turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works,
+// and what a code turns it on with, both null while there is none and while autopay is on.
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -696,6 +703,7 @@ export interface StaffAutopay {
   next: NextCharge | null;
   contact: string;
   retries: number[];
+  kinds: PayWay[];
   codes: boolean;
   code: SupportCode | null;
   by_code: ByCode | null;

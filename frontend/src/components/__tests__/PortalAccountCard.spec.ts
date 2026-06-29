@@ -98,7 +98,13 @@ describe("the account card", () => {
 // Harbor's autopay, on with the Visa on the day each invoice is issued, Fjord Works charging a 3% card fee; and its
 // subscriptions: Website care, billing on the 1st, and Old plan, which has ended.
 const visa = { method: "card", brand: "visa", bank: "", last4: "4242" };
-const on: AutopayGlance = { status: "on", method: visa, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+const on: AutopayGlance = {
+  status: "on",
+  method: visa,
+  charge_on: "issued",
+  card_fee: { percent: 3, fixed: 0 },
+  paypal_fee: { percent: 3.5, fixed: 0 },
+};
 const care: Billing["subscriptions"][number] = {
   id: 7,
   name: "Website care",
@@ -173,6 +179,18 @@ describe("autopay on the account card", () => {
     expect(said(await glance(on, { subscriptions: [old], today: "2026-12-13" }))).toEqual(["Autopay on · Visa ••4242"]);
   });
 
+  it("names a PayPal account autopay charges as PayPal, with PayPal's fee, as drawn", async () => {
+    const pal = { method: "paypal", brand: "", bank: "", last4: "" };
+    expect(said(await glance({ ...on, method: pal }))).toEqual([
+      "Autopay on · PayPal",
+      "Next charge $983.25 on Jan 1, 2027, with the 3.5% PayPal fee",
+    ]);
+    expect(said(await glance({ ...on, method: pal, paypal_fee: { percent: 0, fixed: 0 } }))).toEqual([
+      "Autopay on · PayPal",
+      "Next charge $950.00 on Jan 1, 2027",
+    ]);
+  });
+
   it("leaves out a subscription staff took off autopay, whose invoices are emailed to pay", async () => {
     const sooner = {
       ...care,
@@ -200,6 +218,12 @@ describe("autopay on the account card", () => {
     const w = await glance({ ...on, status: "paused", method: null });
     expect(said(w)).toEqual(["Autopay paused", "Choose a card or bank account for it to pay your subscription again."]);
     expect(w.get('[data-test="account-autopay"] a').text()).toBe("Choose a card or bank account");
+    // While autopay may charge a PayPal account, which may be the one taken off in PayPal's own settings, it says so.
+    const pal = await glance({ ...on, status: "paused", method: null, kinds: ["card", "paypal", "bank_account"] });
+    expect(said(pal)).toEqual([
+      "Autopay paused",
+      "Choose a card, bank account or PayPal account for it to pay your subscription again.",
+    ]);
     expect(w.find('[data-test="account-autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
   });
 

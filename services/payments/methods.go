@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -63,6 +65,11 @@ type MethodChoice struct {
 	// it is, but for one that charged the method this one replaces, which
 	// waits for another (autopayLosesMethod).
 	Autopay *AutopayChoice
+	// Subscription is the customer's subscription whose page a PayPal
+	// account is saved from, as they turn autopay on there, which PayPal's
+	// page sends them back to; 0 is Payment methods. A card or a bank
+	// account is saved on the page itself, and needs none.
+	Subscription uint64
 }
 
 // Methods are the cards, bank accounts and PayPal accounts customer
@@ -627,6 +634,12 @@ func (s *Service) applyCardChanged(ctx context.Context, tx *gorm.DB, e *models.P
 // the provider removed it: somebody did, in its dashboard, or a PayPal payer
 // took the business off their account. One BillCycle removed itself is gone
 // already, and the event that tells of that is ignored.
+//
+// Autopay that charged it pauses (unlist). A PayPal account's payer took
+// the business off it in PayPal's own settings, unasked, so the customer is
+// emailed that autopay is paused, and why (tellRemoved); a card or bank
+// account taken off at Stripe pauses autopay with no email, as Payment
+// events says of Stripe's event.
 func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) (string, error) {
 	var m models.PaymentMethod
 	if err := tx.WithContext(ctx).Where("provider = ? AND provider_method = ?", e.Provider, e.ProviderMethod).
@@ -636,9 +649,20 @@ func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models
 	if m.ID == 0 {
 		return models.EventIgnored, nil
 	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, m.CustomerID).Error; err != nil {
+		return "", fmt.Errorf("find the customer of saved payment method %d: %w", m.ID, err)
+	}
+	pauses := m.Kind == models.MethodPayPal && c.Autopay == models.AutopayOn && c.AutopayMethodID != nil &&
+		*c.AutopayMethodID == m.ID
 	by := audit.Actor{Kind: models.ActorSystem, Name: providerName(m.Provider)}
 	if err := s.unlist(ctx, tx, by, m, s.now(), nil); err != nil {
 		return "", err
+	}
+	if pauses {
+		if err := s.tellRemoved(ctx, tx, c, m); err != nil {
+			return "", err
+		}
 	}
 	e.CustomerID = &m.CustomerID
 	e.CardBrand, e.BankName, e.Last4 = m.CardBrand, m.BankName, m.Last4
@@ -646,6 +670,39 @@ func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models
 		e.PayerEmail = m.PayerEmail
 	}
 	return models.EventProcessed, nil
+}
+
+// tellRemoved queues, through tx, the email that tells customer c's contact
+// autopay is paused, as the PayPal account it charged, m, was removed in
+// PayPal's own settings: the invoices autopay would have charged, which now
+// wait to be paid, and where to choose another method for it.
+func (s *Service) tellRemoved(ctx context.Context, tx *gorm.DB, c models.Customer, m models.PaymentMethod) error {
+	if s.receipts.Outbox == nil {
+		return nil
+	}
+	var invs []models.Invoice
+	if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND autopay_state IN ?", c.ID,
+		models.InvoiceDue, []string{models.AutopayWaiting, models.AutopayRetrying}).
+		Order("due_on").Order("id").Find(&invs).Error; err != nil {
+		return fmt.Errorf("find the invoices autopay would have charged: %w", err)
+	}
+	format := s.settings.Current().General.DateFormat
+	waiting := make([]map[string]any, 0, len(invs))
+	for _, inv := range invs {
+		waiting = append(waiting, map[string]any{
+			"number": numberOf(inv), "amount": utils.Money(inv.Payable(), inv.Currency),
+			"due": utils.WriteDay(format, inv.DueOn),
+		})
+	}
+	return s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
+		Template: mailer.TemplateAutopayRemoved, Language: c.Language,
+		To: mail.Address{Name: c.Contact, Address: c.Email}, CustomerID: &c.ID,
+		Params: map[string]any{
+			"customer": c.Name, "first": utils.FirstName(c.Contact), "email": m.PayerEmail, "invoices": waiting,
+			"methods": s.methodsPage,
+		},
+		DedupeKey: fmt.Sprintf("autopay_removed:%d", m.ID),
+	})
 }
 
 // applyMethodSaved confirms an account saved, as PayPal tells of one once a

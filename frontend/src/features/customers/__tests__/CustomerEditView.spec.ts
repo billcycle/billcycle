@@ -8,6 +8,7 @@ import { json, sam } from "@/__tests__/staff";
 import type { Clash, Customer } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
+import type { StaffAutopay } from "@/features/payments/api";
 import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -1001,6 +1002,22 @@ describe("the form's autopay", () => {
       "Off until the customer turns it on in the portal, with a card or bank account they save there, or until " +
         "staff turn it on with a support code the customer reads back.",
     );
+
+    // While they can save a PayPal account for it, it is named too, as drawn.
+    const ways: StaffAutopay["kinds"] = ["card", "bank_account", "paypal"];
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, charger, { [AUTOPAY]: autopayOff({ codes: true, kinds: ways }) });
+    expect(section().get("p").text()).toBe(
+      "Off until the customer turns it on in the portal, with a card, bank account or PayPal account they save " +
+        "there, or until staff turn it on with a support code the customer reads back.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, charger, { [AUTOPAY]: autopayOff({ kinds: ways }) });
+    expect(section().get("p").text()).toBe(
+      "Off until the customer turns it on in the portal, with a card, bank account or PayPal account they save there.",
+    );
   });
 
   it("says how it was turned on and the day it charges, or that it is paused", async () => {
@@ -1048,7 +1065,7 @@ describe("the form's autopay", () => {
         EDIT,
         { [AUTOPAY]: staffAutopay({ status: "paused", method: null }) },
         "Paused · waiting for another method",
-        "The card or bank account it charged is gone, so it waits for Dana to choose another in the portal. Staff " +
+        "The method it charged is gone, so it waits for Dana to choose another in the portal. Staff " +
           "can turn it off.",
         "AutopayPaused",
       ],

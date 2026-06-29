@@ -81,6 +81,11 @@ type Options struct {
 	// /payment-methods, which a bank's own approval page sends the customer
 	// back to after saving a card; "" means none, as PayPage.
 	MethodsPage string
+	// SubscriptionsPage is the portal's Subscriptions, PUBLIC_URL's
+	// /subscriptions, under which each subscription's page is, by its ID:
+	// PayPal's page sends a customer who saved their account there, turning
+	// autopay on, back to it. "" sends them to MethodsPage instead.
+	SubscriptionsPage string
 	// Site is the portal's address as a customer types it, PUBLIC_URL
 	// without its scheme ("billing.fjord.example"), which an invoice's note
 	// on paying names; "" means none, and no invoice says it can be paid
@@ -113,6 +118,7 @@ type Service struct {
 	providers     []Online
 	payPage       string
 	methodsPage   string
+	subsPage      string
 	charging      Charging
 	site          string
 	limits        *ratelimit.Memory
@@ -146,7 +152,8 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	}
 	return &Service{
 		db: gdb, settings: st, counters: cs, receipts: rc, cards: opts.Cards, paypal: opts.PayPal,
-		providers: providers, payPage: opts.PayPage, methodsPage: opts.MethodsPage, site: opts.Site, limits: limits,
+		providers: providers, payPage: opts.PayPage, methodsPage: opts.MethodsPage, subsPage: opts.SubscriptionsPage,
+		site: opts.Site, limits: limits,
 		now: now, log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs,
 		codes: codes,
 	}

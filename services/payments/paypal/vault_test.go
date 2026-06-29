@@ -421,3 +421,70 @@ func TestPaySavedAsked(t *testing.T) {
 		t.Errorf("made %d orders, want 2", f.count(http.MethodPost, ordersPath))
 	}
 }
+
+// A payment with nobody there, as autopay makes, is an order from the
+// account saved that the business starts. One PayPal would have its payer
+// approve fails at once, as nobody is coming to PayPal's page, whether PayPal
+// says so as it makes the order, as it answers it, or as BillCycle captures
+// it; PayPal refusing the funding is a decline as with somebody there.
+func TestPayNobodyThere(t *testing.T) {
+	refused := func(issue string) route {
+		return answer(http.StatusUnprocessableEntity, refusal("UNPROCESSABLE_ENTITY", "no", issue))
+	}
+	failed := provider.Result{
+		ID: orderID, Status: provider.Failed, FailureCode: provider.CodeAuthenticationRequired, Amount: 233730,
+		Currency: "USD", Reference: "ref-1",
+	}
+	tests := []struct {
+		name    string
+		order   route
+		capture route
+		want    provider.Result
+	}{
+		{"completed as it is made", answer(http.StatusCreated, orderJSON("COMPLETED", "COMPLETED")), nil,
+			provider.Result{ID: orderID, Status: provider.Succeeded, Amount: 233730, Currency: "USD", Reference: "ref-1",
+				PayerEmail: payerMail, ChargeID: captureID}},
+		{"wanted on PayPal's page", answer(http.StatusCreated, orderJSON("PAYER_ACTION_REQUIRED", "")), nil, failed},
+		{"refused for its payer", refused("PAYER_ACTION_REQUIRED"), nil,
+			provider.Result{Status: provider.Failed, FailureCode: provider.CodeAuthenticationRequired, Amount: 233730,
+				Currency: "USD", Reference: "ref-1"}},
+		{"its capture wanting its payer", answer(http.StatusCreated, orderJSON("APPROVED", "")),
+			refused("PAYER_ACTION_REQUIRED"), func() provider.Result { r := failed; r.PayerEmail = payerMail; return r }()},
+		{"the funding refused", refused("INSTRUMENT_DECLINED"), nil,
+			provider.Result{Status: provider.Failed, FailureCode: codeInstrumentDeclined, Amount: 233730,
+				Currency: "USD", Reference: "ref-1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFake(t)
+			f.on(http.MethodPost, ordersPath, tt.order)
+			if tt.capture != nil {
+				f.on(http.MethodPost, ordersPath+"/"+orderID+"/capture", tt.capture)
+			}
+			req := request()
+			req.PaymentMethod, req.OffSession, req.ReturnURL, req.CancelURL = tokenID, true, "", ""
+			got, err := testProvider(t, f).Pay(t.Context(), req)
+			if err != nil || got != tt.want {
+				t.Fatalf("Pay =\n%+v, %v, want\n%+v", got, err, tt.want)
+			}
+			_, body := f.last(http.MethodPost, ordersPath)
+			if !strings.Contains(body, `"vault_id":"`+tokenID+`"`) ||
+				!strings.Contains(body, `"stored_credential":{"payment_initiator":"MERCHANT","usage":"SUBSEQUENT"}`) ||
+				strings.Contains(body, "return_url") {
+				t.Errorf("asked for %s", body)
+			}
+		})
+	}
+	// Somebody paying from the account saved is no payment the business
+	// starts.
+	f := newFake(t)
+	f.on(http.MethodPost, ordersPath, answer(http.StatusCreated, orderJSON("COMPLETED", "COMPLETED")))
+	req := request()
+	req.PaymentMethod = tokenID
+	if _, err := testProvider(t, f).Pay(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := f.last(http.MethodPost, ordersPath); strings.Contains(body, "stored_credential") {
+		t.Errorf("asked for %s", body)
+	}
+}

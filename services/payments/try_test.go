@@ -26,10 +26,13 @@ import (
 )
 
 // payPage and methodsPage are the portal's Pay and Payment methods pages,
-// which a bank's own approval page sends the customer back to.
+// which a bank's own approval page sends the customer back to, and subsPage
+// its Subscriptions, under which PayPal's page sends a customer back to the
+// subscription they saved an account for autopay on.
 const (
 	payPage     = "https://billing.example/pay"
 	methodsPage = "https://billing.example/payment-methods"
+	subsPage    = "https://billing.example/subscriptions"
 )
 
 // paying is a world whose payment service takes payments online, through

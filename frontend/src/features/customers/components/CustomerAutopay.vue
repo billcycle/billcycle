@@ -13,10 +13,10 @@ import { calendarDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // A customer's autopay on their Overview, as the drawing's card has it, while it is on or paused: how it was turned
-// on, and Manage, which opens the Payment methods tab, where it is turned off; the card or bank account it charges,
-// with its expiry and who saved it; the subscriptions it pays; and its next charge, with the card fee when a card adds
-// one. Paused, it has no method, and says it waits for another. The drawing's charges this year, and how many failed,
-// join with the tries.
+// on, and Manage, which opens the Payment methods tab, where it is turned off; the card, bank account or PayPal account
+// it charges, with a card's expiry or a PayPal account's address, and who saved it; the subscriptions it pays; and its
+// next charge, with the card fee, or PayPal's, when the method adds one. Paused, it has no method, and says it waits
+// for another. The drawing's charges this year, and how many failed, join with the tries.
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
@@ -29,12 +29,16 @@ const sub = computed(() => {
   return a.agreement?.how === "support_code" ? t("customers.autopay.onCode") : t("customers.autopay.onPortal");
 });
 
-// The line under the method: a card's expiry, or that it is a bank account, and who saved it.
+// The line under the method: a card's expiry, that it is a bank account, or a PayPal account's address, and who saved
+// it.
 const savedLine = computed(() => {
   const m = props.autopay.method!;
   const until = expiry(m);
   if (m.method === "bank_account") {
     return t("customers.autopay.bankLine", { who: m.saved_by });
+  }
+  if (m.method === "paypal") {
+    return t("customers.autopay.payPalLine", { email: m.email, who: m.saved_by });
   }
   return until
     ? t("customers.autopay.cardLine", { expiry: until, who: m.saved_by })
@@ -97,7 +101,11 @@ const pays = computed(() => {
             </template>
             <template #day>{{ calendarDay(autopay.next.on) }}</template>
             <template #fee>
-              <span class="small text-body-secondary">{{ t("customers.autopay.withFee") }}</span>
+              <span class="small text-body-secondary">{{
+                autopay.method.method === "paypal"
+                  ? t("customers.autopay.withPayPalFee")
+                  : t("customers.autopay.withFee")
+              }}</span>
             </template>
           </I18nT>
           <span v-else class="text-end text-body-secondary">{{ t("customers.autopay.noneToCome") }}</span>

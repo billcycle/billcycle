@@ -29,7 +29,7 @@ import { receipted } from "@/features/payments/receipt";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay } from "@/utils/dates";
+import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
 
@@ -171,6 +171,16 @@ const howInFull = computed(() => {
   return p.value.recorded_by
     ? t("payments.view.autopayNow", { who: p.value.recorded_by })
     : t("payments.view.autopayOwn");
+});
+// The PayPal account a payment came from, while autopay charges it, says since when, and who agreed: "Saved for autopay
+// since, by Martha Quinn in the portal, Dec 3".
+const autopaySince = computed(() => {
+  const a = p.value?.autopay_since;
+  if (!a) {
+    return "";
+  }
+  const said = { who: a.agreed_by, day: shortDay(a.agreed_at) };
+  return a.how === "support_code" ? t("payments.view.autopaySinceCode", said) : t("payments.view.autopaySince", said);
 });
 const label = computed(() => {
   if (!p.value) {
@@ -787,7 +797,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   v-if="p.payer_email"
                   class="d-block small text-body-secondary text-break"
                   >{{ t("payments.view.paidFromAccount", { email: p.payer_email }) }}</span
-                >
+                ><span v-if="autopaySince" class="d-block small text-body-secondary" data-test="autopay-since">{{
+                  autopaySince
+                }}</span>
               </dd>
               <template v-if="reference">
                 <dt>{{ t("payments.view.reference") }}</dt>

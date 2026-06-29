@@ -280,6 +280,42 @@ describe("a subscription in the portal", () => {
     expect(wrapper!.getComponent(TurnOnModal).props("open")).toBe(false);
   });
 
+  it("asks after a PayPal account saved for autopay once the customer is back from PayPal, at its own address", async () => {
+    const stay = {
+      ...autopayOn.method!,
+      id: 12,
+      method: "paypal" as const,
+      brand: "",
+      last4: "",
+      exp_month: 0,
+      exp_year: 0,
+      email: "stay@blueheroninn.example",
+    };
+    const palOff = { ...autopayOff, kinds: ["card" as const, "paypal" as const, "bank_account" as const] };
+    let autos = 0;
+    const router = await open(
+      {
+        "GET /portal/subscriptions/7": carePage,
+        "GET /portal/autopay": () => json(autos++ === 0 ? palOff : { ...palOff, status: "on", method: stay }),
+        "POST /portal/payment-methods/setups/ref-care": stay,
+      },
+      "/subscriptions/7?saving=ref-care&approval_token_id=STDEV4A2F09C1",
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+    expect(asked(fetchMock)).toContain("POST /portal/payment-methods/setups/ref-care");
+    expect(useToastsStore().items.map((t) => t.message)).toEqual([
+      "Autopay is on. PayPal pays each invoice of this subscription.",
+    ]);
+    expect(wrapper!.get('[data-test="autopay"] .card-body').text()).toContain("PayPal pays each invoice");
+    // Read again, the card is made afresh without asking again.
+    expect(wrapper!.getComponent(AutopayCard).props("payPalBack")).toBeNull();
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open({ "GET /portal/subscriptions/7": carePage }, "/subscriptions/7?saving=ref-care&cancelled=1");
+    expect(asked(fetchMock)).not.toContain("POST /portal/payment-methods/setups/ref-care");
+    expect(wrapper!.getComponent(AutopayCard).props("payPalBack")).toEqual({ saving: "ref-care", left: true });
+  });
+
   it("says over its invoices what each quote waiting on them would add to it, and opens the quote", async () => {
     await open({
       "GET /portal/subscriptions/7": {
@@ -554,6 +590,38 @@ describe("cancelling a subscription in the portal", () => {
     expect(w.get("[data-test=next] .text-nowrap").text()).toBe("INV-2026-0412");
     expect(w.getComponent(AutopayCard).text()).toContain("Autopay has nothing more to pay");
     expect(w.find("[data-test=cancel]").exists()).toBe(false);
+  });
+
+  it("says what autopay will charge a PayPal account, with PayPal's fee, and its last charge once cancelled", async () => {
+    const stay = {
+      ...autopayOn.method!,
+      id: 12,
+      method: "paypal" as const,
+      brand: "",
+      last4: "",
+      exp_month: 0,
+      exp_year: 0,
+      email: "stay@blueheroninn.example",
+    };
+    const onPal = { ...autopayOn, method: stay, methods: [stay], paypal_fee: { percent: 3.5, fixed: 0 } };
+    await open({ "GET /portal/subscriptions/7": carePage, "GET /portal/autopay": onPal });
+    expect(wrapper!.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $983.25 to PayPal the day it is issued, with the 3.5% PayPal fee.",
+    );
+    wrapper!.unmount();
+    const pending = { invoice: "INV-2026-0412", amount: 45000, on: "2026-12-16" };
+    await open({
+      "GET /portal/autopay": { ...onPal, charge_on: "due" },
+      "GET /portal/subscriptions/7": { ...carePage, pending },
+      ...glance,
+    });
+    expect(wrapper!.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $983.25 to PayPal on Jan 16, 2027, its due date, with the 3.5% PayPal fee.",
+    );
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    expect(asking.findAll("li")[2]!.text()).toBe(
+      "One last charge: autopay charges $465.75 to PayPal on Dec 16 for INV-2026-0412, with the 3.5% PayPal fee, then stops charging it for this subscription.",
+    );
   });
 
   it("says autopay still charges what is owed, before cancelling and after, while it is to charge what it sent", async () => {

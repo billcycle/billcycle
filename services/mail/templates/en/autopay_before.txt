@@ -7,7 +7,7 @@ On {{.Params.on}}, autopay charges {{.Params.method}} for {{if .Params.number}}i
 
 {{.Params.amount}}
 {{- if .Params.fee}}
-{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}card fee of {{.Params.fee}}.{{end}}
+{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}{{if index .Params "paypal"}}PayPal{{else}}card{{end}} fee of {{.Params.fee}}.{{end}}
 {{with index .Params "link"}}
 View invoice:
 {{.}}

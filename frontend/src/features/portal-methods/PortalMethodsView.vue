@@ -11,9 +11,8 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getAutopay, type ChargeOn } from "@/features/portal-autopay/api";
-import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
-import { CHARGE_ONS, useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getMethods, removeMethod } from "@/features/portal-methods/api";
+import ForAutopay from "@/features/portal-methods/components/ForAutopay.vue";
 import MethodNotes from "@/features/portal-methods/components/MethodNotes.vue";
 import SavedMethodRow from "@/features/portal-methods/components/SavedMethodRow.vue";
 import { useSaveMethod } from "@/features/portal-methods/composables/useSaveMethod";
@@ -30,8 +29,8 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import { longDay, monthAndYear } from "@/utils/dates";
-import { cardFee, feeTerms } from "@/utils/fees";
+import { calendarDay, longDay, monthAndYear } from "@/utils/dates";
+import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { money } from "@/utils/money";
 
 // The cards, bank accounts and PayPal account the customer saved, as the drawing's portal-methods has them: the Saved
@@ -46,7 +45,7 @@ import { money } from "@/utils/money";
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
 // them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
 // Replace opens it to save one in the place of another, which is removed once the new one is saved. Nothing is
-// charged. Use it for autopay, under the field, saves it for autopay to charge, in the words the customer agrees to,
+// charged. Use it for autopay, under the field (ForAutopay), saves it for autopay to charge, in the words the customer agrees to,
 // which follow the way and the day: on while autopay is on, moving it, or while it is off and a subscription would
 // have it pay, turning it on, with the day it charges to choose (the drawing's window for a PayPal account); off at
 // first when replacing one autopay does not charge, so that replacing leaves autopay where it was. A way autopay may
@@ -55,12 +54,13 @@ import { money } from "@/utils/money";
 // their bank; a bank whose approval is a page of its own sends the customer back here with Stripe's setup_intent, which
 // is asked after as the page opens. One not saved is said in the window, which comes back to say it.
 //
-// Add a PayPal account opens a window of its own, as the drawing's, which says what PayPal's page asks, with PayPal's
-// button, which goes there (useSavePayPal), the window's words saying "opens" where the drawing says "opens in a
+// Add a PayPal account opens a window of its own, as the drawing's, which says what PayPal's page asks, with Use it
+// for autopay as the field's window has it, while autopay may charge a PayPal account, and PayPal's button, which goes
+// there (useSavePayPal) with what was agreed to, the window's words saying "opens" where the drawing says "opens in a
 // window", as PayPal's page takes the tab's place. PayPal sends the customer back here with the saving's reference
-// (?saving=), which the page asks after once it has read what is saved, and says the account saved; or, given up on
-// PayPal's page (cancelled=1), or not saved, opens the window again saying so. Autopay charges no PayPal account yet,
-// so the window has no switch for it.
+// (?saving=), which the page asks after once it has read what is saved, and says the account saved, and that autopay
+// charges it when it does; or, given up on PayPal's page (cancelled=1), or not saved, opens the window again saying
+// so. Words that changed meanwhile are said so, and the page is read again for the words as they are now.
 //
 // Remove removes at once, and says so, as only the customer saves one again. Staff viewing the portal as the
 // customer's contact sees it see the page as the customer would, with every button off, as the strip over the page
@@ -74,7 +74,7 @@ const toasts = useToastsStore();
 const account = usePortalAccountStore();
 const words = usePaymentWords();
 const viewing = computed(() => session.me?.viewing != null);
-const ids = { ways: useId(), autopay: useId(), when: useId() };
+const ids = { ways: useId() };
 
 // The page reads what is saved, autopay, and the subscriptions it pays, together.
 const load = useLoad(async () => {
@@ -83,7 +83,6 @@ const load = useLoad(async () => {
 });
 const data = computed(() => load.data.value?.methods);
 const auto = computed(() => load.data.value?.autopay ?? null);
-const autopayWords = useAutopayWords();
 // paying are the subscriptions autopay pays, or would: while it is on or paused, those that charge themselves, as staff
 // may have taken one off it; while it is off, those that have not ended, as turning it on has each of them charge
 // itself. pays names them: "Website care and Hosting". next is the soonest invoice among them, which the day autopay
@@ -102,22 +101,29 @@ const soonest = computed(
       .sort((x, y) => (x.next!.on < y.next!.on ? -1 : x.next!.on > y.next!.on ? 1 : 0))[0] ?? null,
 );
 const today = computed(() => load.data.value?.subs.today ?? "");
-// atStake is the card autopay charges, when it runs out before autopay next charges it, and that charge: the soonest
-// invoice of the subscriptions it pays, on the day it charges each, with the card fee, as the account card says it;
-// null while there is none, as nothing is at stake.
+// coming is autopay's next charge while it is on: the soonest invoice of the subscriptions it pays, on the day it
+// charges each; null while none is coming.
+const coming = computed(() => {
+  const a = auto.value;
+  if (a?.status !== "on") {
+    return null;
+  }
+  const due = a.charge_on === "due";
+  return (
+    (load.data.value?.subs.subscriptions ?? [])
+      .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
+      .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
+      .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0] ?? null
+  );
+});
+// atStake is the card autopay charges, when it runs out before autopay next charges it, and that charge, with the card
+// fee, as the account card says it; null while there is none, as nothing is at stake.
 const atStake = computed(() => {
   const a = auto.value;
   const m = a?.status === "on" ? a.method : null;
   const ends = m ? lastDay(m) : "";
-  if (!a || !m || !ends) {
-    return null;
-  }
-  const due = a.charge_on === "due";
-  const next = (load.data.value?.subs.subscriptions ?? [])
-    .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
-    .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
-    .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
-  if (!next || next.day <= ends) {
+  const next = coming.value;
+  if (!a || !m || !ends || !next || next.day <= ends) {
     return null;
   }
   const total = next.x.next!.total;
@@ -134,6 +140,30 @@ const atStake = computed(() => {
   };
 });
 const charges = (m: SavedMethod) => auto.value?.status === "on" && auto.value.method?.id === m.id;
+// palNext is what the PayPal account autopay charges says under its address, as the drawing's PayPal on autopay has it:
+// what autopay pays, and its next charge, with PayPal's fee: "Pays Website & booking · next $269.10 on Jan 1, 2027,
+// with the 3.5% fee".
+const palNext = computed(() => {
+  const a = auto.value;
+  const next = coming.value;
+  if (!a || !pays.value) {
+    return "";
+  }
+  if (!next) {
+    return t("portalMethods.paysLine", { pays: pays.value });
+  }
+  const total = next.x.next!.total;
+  const { percent, fixed } = a.paypal_fee;
+  const fee = payPalFee(percent, fixed, total);
+  const said = {
+    pays: pays.value,
+    amount: money(total + fee, next.x.currency, locale.value),
+    day: calendarDay(next.day, new Date(Number(today.value.slice(0, 4)), 0, 1)),
+  };
+  return fee > 0
+    ? t("portalMethods.payPalPaysFee", { ...said, fee: feeTerms(percent, fixed, next.x.currency, locale.value) })
+    : t("portalMethods.payPalPays", said);
+});
 const bizName = computed(() => business.facts?.name ?? "");
 const name = (m: SavedMethod) => words.how(wayOf(m));
 // A saved one as a toast names it: "Visa ••4242", or "Your PayPal account".
@@ -166,7 +196,8 @@ const palFeeSaid = computed(() => {
   return f && (f.percent > 0 || f.fixed > 0) ? feeTerms(f.percent, f.fixed, data.value!.currency, locale.value) : "";
 });
 // The nudge to a bank account, while one can be saved and none is: for the card fees paid this year, or PayPal's,
-// whichever came to more, while that fee is still taken; null for none.
+// whichever came to more, while that fee is still taken; null for none. While autopay charges a card or a PayPal
+// account and may charge a bank account, it says autopay can use one instead, as the drawing's do.
 const nudge = computed(() => {
   const d = data.value;
   if (!d || !offered.value.includes("bank_account") || d.saved.some((m) => m.method === "bank_account")) {
@@ -177,17 +208,22 @@ const nudge = computed(() => {
   if (card <= 0 && pal <= 0) {
     return null;
   }
+  const a = auto.value;
+  const then = a?.status === "on" && !!a.method && a.kinds.includes("bank_account") ? "Autopay" : "";
   return pal > card
     ? {
         title: t("portalMethods.skipPayPalFee"),
-        says: t("portalMethods.skipPayPalFeeSays", {
+        says: t(`portalMethods.skipPayPalFeeSays${then}`, {
           fees: money(pal, d.currency, locale.value),
           fee: palFeeSaid.value,
         }),
       }
     : {
         title: t("portalMethods.skipFee"),
-        says: t("portalMethods.skipFeeSays", { fees: money(card, d.currency, locale.value), fee: feeSaid.value }),
+        says: t(`portalMethods.skipFeeSays${then}`, {
+          fees: money(card, d.currency, locale.value),
+          fee: feeSaid.value,
+        }),
       };
 });
 // The page's lead and the Saved card's line, PayPal accounts among what is kept while the page speaks of them.
@@ -212,26 +248,41 @@ const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
 
 // ---- for autopay
 // forAutopay is the switch; day, the day autopay is to charge, while it is not on, which is chosen; shown, the words
-// the server sent in place of those the window had, once they had changed.
+// the server sent in place of those the window had, once they had changed. The windows share them, as one is open at a
+// time: the field's, which saves the way of its tab, and PayPal's (way).
 const forAutopay = ref(false);
 const day = ref<ChargeOn>("issued");
 const shown = ref("");
+const payPalOpen = ref(false);
+const way = computed<PayWay>(() => (payPalOpen.value ? "paypal" : tab.value));
 const autopayOffered = computed(() => {
   const a = auto.value;
-  return !!a && !!adding.value && a.kinds.includes(tab.value) && (a.status !== "off" || paying.value.length > 0);
+  return (
+    !!a &&
+    (payPalOpen.value || !!adding.value) &&
+    a.kinds.includes(way.value) &&
+    (a.status !== "off" || paying.value.length > 0)
+  );
 });
 const chargeDay = computed<ChargeOn>(() => {
   const a = auto.value;
   return !a || a.status === "on" || a.fixed ? (a?.charge_on ?? "issued") : day.value;
 });
-const agreeWords = computed(() => shown.value || auto.value?.words[tab.value]?.[chargeDay.value] || "");
+const agreeWords = computed(() => shown.value || auto.value?.words[way.value]?.[chargeDay.value] || "");
 const agreeing = computed(() => autopayOffered.value && forAutopay.value);
 watch([tab, day, forAutopay], () => (shown.value = ""));
+// forNew sets the switch and the day as a window opens to save another: on, unless it replaces one autopay does not
+// charge, so that replacing leaves autopay where it was.
+function forNew(on: boolean): void {
+  forAutopay.value = on;
+  day.value = auto.value?.charge_on ?? "issued";
+  shown.value = "";
+}
 // What the switch says it does: moves autopay, or turns it on for the subscriptions it would pay.
 const autopayHelp = computed(() => {
   const a = auto.value;
   if (a?.status === "on" && a.method) {
-    return t(`portalMethods.moves.${tab.value}`, { method: name(a.method) });
+    return t(`portalMethods.moves.${way.value}`, { method: name(a.method) });
   }
   const subscriptions = pays.value || t("portalMethods.yourSubscriptions");
   const next = soonest.value?.next;
@@ -300,9 +351,7 @@ function add(way: PayMethod, replaces = 0): void {
   tab.value = fieldOffered.value.includes(way) ? way : (fieldOffered.value[0] ?? "card");
   adding.value = { replaces };
   const a = auto.value;
-  forAutopay.value = !replaces || (a?.status === "on" && a.method?.id === replaces);
-  day.value = a?.charge_on ?? "issued";
-  shown.value = "";
+  forNew(!replaces || (a?.status === "on" && a.method?.id === replaces));
   dialog.value = true;
 }
 
@@ -347,15 +396,27 @@ const title = computed(() => {
 const notSavedSaid = computed(() => notSaved(saving.declined.value, saving.method.value));
 
 // ---- the window a PayPal account is saved from
-const payPalOpen = ref(false);
+// Saved, the page is read again, and says whether autopay charges it now: as agreed to before PayPal's page, which the
+// server kept with the saving.
 const savingPal = useSavePayPal({
   saved: async (m) => {
     payPalOpen.value = false;
-    toasts.success(t("portalMethods.savedToast", { method: toastName(m) }));
     await load.load();
+    const said = t("portalMethods.savedToast", { method: toastName(m) });
+    if (charges(m)) {
+      toasts.success(`${said} ${t("portalMethods.autopayToast")}`);
+      void account.loadAutopay();
+    } else {
+      toasts.success(said);
+    }
   },
   changed: () => load.load(),
-  back: () => (payPalOpen.value = true),
+  back: () => {
+    if (!payPalOpen.value) {
+      forNew(true);
+      payPalOpen.value = true;
+    }
+  },
 });
 const palNotSavedSaid = computed(() => payPalNotSaved(savingPal.declined.value, fieldOffered.value));
 // addPayPalAccount opens the window, as it was first opened: what came of the last try is forgotten.
@@ -364,7 +425,15 @@ function addPayPalAccount(): void {
     return;
   }
   savingPal.forget();
+  forNew(true);
   payPalOpen.value = true;
+}
+// savePayPal goes to PayPal's page to save the account, with what was agreed to for autopay, when it was.
+function savePayPal(): void {
+  if (viewing.value || (agreeing.value && !agreeWords.value)) {
+    return;
+  }
+  void savingPal.start(agreeing.value ? { charge_on: chargeDay.value, words: agreeWords.value } : undefined);
 }
 
 // ---- removing
@@ -457,6 +526,7 @@ onMounted(async () => {
             :removing="removing === m.id"
             :autopay="charges(m)"
             :pays="pays"
+            :next="palNext"
             @replace="replace(m)"
             @remove="remove(m)"
           />
@@ -548,54 +618,19 @@ onMounted(async () => {
         :labelledby="ids.ways"
         saving
       />
-      <template v-if="autopayOffered && auto">
-        <div class="form-check form-switch mt-3">
-          <input
-            :id="ids.autopay"
-            v-model="forAutopay"
-            class="form-check-input"
-            type="checkbox"
-            role="switch"
-            :aria-describedby="`${ids.autopay}-help`"
-          />
-          <label class="form-check-label" :for="ids.autopay">{{ t("portalMethods.useForAutopay") }}</label>
-          <div :id="`${ids.autopay}-help`" class="form-text mt-0">{{ autopayHelp }}</div>
-        </div>
-        <template v-if="forAutopay">
-          <fieldset v-if="auto.status !== 'on'" class="mt-3">
-            <legend class="form-label fs-6">{{ t("portalAutopay.when") }}</legend>
-            <p v-if="auto.fixed" class="small mb-0">
-              {{
-                bizName
-                  ? t(`portalAutopay.fixed.${auto.charge_on}`, { business: bizName })
-                  : t(`portalAutopay.fixedNoName.${auto.charge_on}`)
-              }}
-            </p>
-            <div v-else class="small">
-              <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
-                <input :id="`${ids.when}-${d}`" v-model="day" class="form-check-input" type="radio" :value="d" />
-                <label class="form-check-label" :for="`${ids.when}-${d}`">
-                  {{ autopayWords.choice(d, soonest?.next ?? null, soonest?.status === "scheduled", today).label
-                  }}<span v-if="soonest?.next" class="text-body-secondary text-nowrap">
-                    ·
-                    {{ autopayWords.choice(d, soonest.next, soonest.status === "scheduled", today).when }}</span
-                  >
-                </label>
-              </div>
-            </div>
-          </fieldset>
-          <div
-            class="border rounded-3 bg-body-tertiary p-3 small"
-            :class="auto.status === 'on' ? 'mt-2' : 'mt-3'"
-            data-test="agree"
-          >
-            <div class="fw-semibold mb-1">
-              <i class="bi bi-shield-check text-success me-1" aria-hidden="true"></i>{{ t("portalAutopay.agree") }}
-            </div>
-            <AgreedWords :words="agreeWords" />
-          </div>
-        </template>
-      </template>
+      <ForAutopay
+        v-if="autopayOffered && auto"
+        v-model:on="forAutopay"
+        v-model:day="day"
+        class="mt-3"
+        :autopay="auto"
+        :help="autopayHelp"
+        :words="agreeWords"
+        :next="soonest?.next ?? null"
+        :first="soonest?.status === 'scheduled'"
+        :today="today"
+        :business="bizName"
+      />
       <p class="small text-body-secondary mt-3 mb-0">{{ t(`portalMethods.nothingCharged.${tab}`) }}</p>
       <div
         v-if="saving.problem.value"
@@ -647,12 +682,24 @@ onMounted(async () => {
     <p>
       {{ bizName ? t("portalMethods.payPalOpens", { business: bizName }) : t("portalMethods.payPalOpensNoName") }}
     </p>
+    <ForAutopay
+      v-if="autopayOffered && auto"
+      v-model:on="forAutopay"
+      v-model:day="day"
+      :autopay="auto"
+      :help="autopayHelp"
+      :words="agreeWords"
+      :next="soonest?.next ?? null"
+      :first="soonest?.status === 'scheduled'"
+      :today="today"
+      :business="bizName"
+    />
     <div class="d-grid mt-3">
       <PayPalButton
         :label="t('portalMethods.saveWithPayPal')"
-        :disabled="viewing"
+        :disabled="viewing || (agreeing && !agreeWords)"
         :busy="savingPal.busy.value"
-        @pay="savingPal.start"
+        @pay="savePayPal"
       />
     </div>
     <p class="small text-body-secondary d-flex gap-2 mt-2 mb-0">

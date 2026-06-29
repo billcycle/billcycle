@@ -87,7 +87,7 @@ func (p *palWorld) service(t *testing.T, cards, pal payments.Online, page string
 		return svc
 	}
 	return payments.New(p.db, p.rules, p.counts, p.world.receipts, payments.Options{
-		Cards: cards, PayPal: pal, PayPage: page, MethodsPage: methodsPage, Site: site,
+		Cards: cards, PayPal: pal, PayPage: page, MethodsPage: methodsPage, SubscriptionsPage: subsPage, Site: site,
 		Now: func() time.Time { return p.clock },
 	}, testsupport.Logger())
 }

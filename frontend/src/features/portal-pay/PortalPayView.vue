@@ -41,8 +41,9 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // and a bank account are offered, saved or not, while their provider takes payments, and PayPal, saved or not, while
 // PayPal does, whichever the other is doing.
 //
-// PayPal chosen, the line under the ways says PayPal's button opens PayPal, and PayPal's own button stands in place of
-// Pay, saying what PayPal charges. It leaves for PayPal's page, which sends the customer back here with ?paying=, as a
+// PayPal chosen, the line under the ways says PayPal's button opens PayPal, and that paying saves no PayPal account,
+// with the way to Payment methods for autopay to use one while one can be saved there and none is, as drawn; and
+// PayPal's own button stands in place of Pay, saying what PayPal charges. It leaves for PayPal's page, which sends the customer back here with ?paying=, as a
 // bank's own page does, and the payment is asked after, which captures it; back without having paid there
 // (cancelled=1), the page says nothing was charged, with PayPal chosen again, and asks after nothing. A saved PayPal
 // account PayPal wants approved once more leaves for PayPal's page the same way.
@@ -514,7 +515,17 @@ const sub = computed(() => {
               />
               <p v-if="using === PAYPAL" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-box-arrow-up-right flex-none mt-1" aria-hidden="true"></i>
-                <span>{{ t("portalPay.paypal.opens") }}</span>
+                <I18nT
+                  v-if="pay.paypal_saving && !palSaved"
+                  keypath="portalPay.paypal.opensSave"
+                  tag="span"
+                  scope="global"
+                >
+                  <template #methods>
+                    <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
+                  </template>
+                </I18nT>
+                <span v-else>{{ t("portalPay.paypal.opens") }}</span>
               </p>
               <p v-if="using === 0 && fieldWays.length > 0" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>

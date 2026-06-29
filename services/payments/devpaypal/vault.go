@@ -151,7 +151,9 @@ func (p *Provider) RemoveMethod(ctx context.Context, paymentMethodID string) err
 // the money is taken as it is made, with PayPal's event, but an account
 // whose address begins "declined@" is refused, as PayPal refuses its
 // funding, with no order made, and one whose address begins "action@" waits
-// for its payer on the stand-in's page all the same, as PayPal may ask.
+// for its payer on the stand-in's page all the same, as PayPal may ask. With
+// nobody there to act on the page, as autopay pays, that one fails at once
+// instead, as PayPal's adapter answers it, with no order made either.
 func (p *Provider) payFromToken(ctx context.Context, req provider.Request) (provider.Result, error) {
 	payer, err := readTokenID(req.PaymentMethod)
 	if err != nil {
@@ -161,11 +163,16 @@ func (p *Provider) payFromToken(ctx context.Context, req provider.Request) (prov
 		return provider.Result{}, fmt.Errorf("devpaypal: payment token %q was removed: %w", req.PaymentMethod,
 			provider.ErrNotFound)
 	}
-	if strings.HasPrefix(payer, "declined@") {
-		return provider.Result{
-			Status: provider.Failed, FailureCode: "instrument_declined", Reference: req.Reference, Amount: req.Amount,
-			Currency: strings.ToUpper(req.Currency),
-		}, nil
+	failed := provider.Result{
+		Status: provider.Failed, Reference: req.Reference, Amount: req.Amount, Currency: strings.ToUpper(req.Currency),
+	}
+	switch {
+	case strings.HasPrefix(payer, "declined@"):
+		failed.FailureCode = "instrument_declined"
+		return failed, nil
+	case strings.HasPrefix(payer, "action@") && req.OffSession:
+		failed.FailureCode = provider.CodeAuthenticationRequired
+		return failed, nil
 	}
 	o := &order{
 		id: newID("PPDEV"), reference: req.Reference, amount: req.Amount, currency: strings.ToUpper(req.Currency),

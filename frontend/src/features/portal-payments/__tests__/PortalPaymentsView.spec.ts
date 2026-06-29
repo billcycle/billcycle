@@ -275,6 +275,7 @@ const autopayOn: AutopayGlance = {
   method: visa,
   charge_on: "issued",
   card_fee: { percent: 3, fixed: 0 },
+  paypal_fee: { percent: 0, fixed: 0 },
 };
 const byAutopay: TheirPayment = {
   ...check,

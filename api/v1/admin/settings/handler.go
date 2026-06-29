@@ -60,7 +60,10 @@ type Handler struct {
 	// payments lists the saved cards that expire soon, which Autopay &
 	// retries shows under the reminder sent before they do, says when staff
 	// last turned autopay on with a support code, and counts the payments
-	// that came through PayPal this year, which Payments says under it.
+	// that came through PayPal this year, which Payments says under it; and
+	// says whether customers can save a PayPal account, and counts those
+	// whose autopay charges one, which Autopay & retries says of PayPal
+	// accounts.
 	payments *payments.Service
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
@@ -106,9 +109,10 @@ type settingsResponse struct {
 	// PayPal what it shows for adding to the app in PayPal.
 	Stripe stripeResponse `json:"stripe"`
 	PayPal paypalResponse `json:"paypal"`
-	// Online is whether payments are taken online now (connect.Ready):
-	// without a provider, autopay charges nobody, which Settings › Autopay
-	// & retries says above its rules.
+	// Online is whether payments are taken online now, by card and bank
+	// account (connect.Ready) or through PayPal: without either, autopay
+	// charges nobody, which Settings › Autopay & retries says above its
+	// rules.
 	Online bool `json:"online"`
 	// Paying is how an invoice sent now in the business's currency says it
 	// can be paid online (payments.Paying), which Settings › Invoices &
@@ -217,6 +221,15 @@ type paypalResponse struct {
 	// the page says under PayPal's name once it is connected; null after a
 	// save when it could not be read.
 	Payments *int64 `json:"payments"`
+	// Ready is whether payments are taken through PayPal now, which
+	// Autopay & retries says of PayPal accounts; Saving whether a customer
+	// billed in the business's currency can save one now, for autopay to
+	// charge, which BillCycle's words for the agreement name while they
+	// can; and Autopay how many customers' autopay charges one now, null
+	// after a save when it could not be read.
+	Ready   bool   `json:"ready"`
+	Saving  bool   `json:"saving"`
+	Autopay *int64 `json:"autopay"`
 }
 
 type paypalCheckResponse struct {
@@ -358,6 +371,10 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	onPayPal, err := h.payments.OnPayPal(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	cards, err := h.payments.Expiring(ctx, expiringWithin)
 	if err != nil {
 		return settingsResponse{}, err
@@ -376,7 +393,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
-	out.PayPal.LastEventAt, out.PayPal.Payments = lastPayPal, &viaPayPal
+	out.PayPal.LastEventAt, out.PayPal.Payments, out.PayPal.Autopay = lastPayPal, &viaPayPal, &onPayPal
 	out.Expiring = expiring(cards)
 	return out, nil
 }
@@ -414,6 +431,12 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but the payments through PayPal could not be counted", "error", err)
 	}
+	if n, err := h.payments.OnPayPal(ctx); err == nil {
+		out.PayPal.Autopay = &n
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges a PayPal account could not "+
+			"be counted", "error", err)
+	}
 	if cards, err := h.payments.Expiring(ctx, expiringWithin); err == nil {
 		out.Expiring = expiring(cards)
 	} else {
@@ -437,12 +460,16 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 // and cannot fail to be read.
 func (h *Handler) values() settingsResponse {
 	v := h.settings.View()
+	currency := h.settings.Current().General.Currency
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
-		PayPal:   paypalResponse{WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents()},
-		Online:   h.connect.Ready(),
-		Paying:   sheet.NewPaying(h.payments.Paying(h.settings.Current().General.Currency)),
+		PayPal: paypalResponse{
+			WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents(),
+			Ready: h.connect.PayPalReady(), Saving: h.payments.SavesPayPal(currency),
+		},
+		Online: h.connect.Ready() || h.connect.PayPalReady(),
+		Paying: sheet.NewPaying(h.payments.Paying(currency)),
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends

@@ -58,6 +58,14 @@ var samples = map[string]map[string]any{
 		"number": "INV-2026-0434", "amount": "$1,250.00", "reason": "Your card has insufficient funds.",
 		"next": "Tuesday, December 15", "by": "Sam Ortiz", "methods": "https://billing.fjord.example/payment-methods",
 	},
+	TemplateAutopayRemoved: {
+		"customer": "Blue Heron Inn", "first": "Martha", "email": "stay@blueheroninn.example",
+		"invoices": []map[string]any{
+			{"number": "INV-2027-0002", "amount": "$269.10", "due": "Jan 31, 2027"},
+			{"number": "INV-2027-0007", "amount": "$40.00", "due": "Feb 6, 2027"},
+		},
+		"methods": "https://billing.fjord.example/payment-methods",
+	},
 	TemplateAutopayStopped: {
 		"customer": "Harbor & Pine Dental", "number": "INV-2026-0434", "amount": "$1,250.00",
 		"reason": "Your card has insufficient funds.", "tried": []string{"Dec 8", "Dec 11", "Dec 15", "Dec 22"},
@@ -414,8 +422,8 @@ func TestTheAutopayLinkEmail(t *testing.T) {
 	for _, part := range []string{got.Text, got.HTML} {
 		for _, want := range []string{"Turn on autopay", "Hi Marcus,",
 			"Sam Ortiz sent you this link, to turn on autopay for Fleet dashboard hosting.",
-			"It signs you in to your Fjord Works billing account and opens the subscription, where you choose the " +
-				"card or bank account it charges.",
+			"It signs you in to your Fjord Works billing account and opens the subscription, where you choose how " +
+				"autopay pays it.",
 			"It works once, within 15 minutes, on any device. Nothing is charged until you turn autopay on, and you " +
 				"can turn it off at any time.",
 			"Sent because Sam Ortiz at Fjord Works sent you a link to turn on autopay."} {
@@ -1881,7 +1889,7 @@ func TestAutopayEmails(t *testing.T) {
 		{"telling staff", TemplateAutopayStopped, samples[TemplateAutopayStopped], "Autopay stopped for Harbor & Pine Dental",
 			[]string{"The last try at invoice INV-2026-0434 was declined: Your card has insufficient funds. The " +
 				"invoice is marked uncollectible, and autopay is paused for Harbor & Pine Dental until they choose " +
-				"another card or bank account for it.", "Their subscription Managed IT & website care is paused too",
+				"another method for it.", "Their subscription Managed IT & website care is paused too",
 				"Dec 8 and Dec 11 and Dec 15 and Dec 22", "Dana Whitlock was emailed that autopay is paused.",
 				"Open the invoice"},
 			nil},
@@ -1889,7 +1897,56 @@ func TestAutopayEmails(t *testing.T) {
 			"uncollectible": false, "subscription": "", "contact": "", "reason": "",
 		}), "Autopay stopped for Harbor & Pine Dental",
 			[]string{"was declined. The invoice stays due"},
-			[]string{"is paused too", "was emailed"}},
+			[]string{"is paused too", "was emailed", "by PayPal"}},
+		{"telling staff of a PayPal account declined", TemplateAutopayStopped, with(TemplateAutopayStopped,
+			map[string]any{"paypal": true, "reason": "", "method": "PayPal (stay@blueheroninn.example)"}),
+			"Autopay stopped for Harbor & Pine Dental",
+			[]string{"The last try at invoice INV-2026-0434 was declined by PayPal. The invoice",
+				"PayPal (stay@blueheroninn.example)"},
+			nil},
+		{"before a PayPal account is charged", TemplateAutopayBefore, with(TemplateAutopayBefore, map[string]any{
+			"paypal": true, "method": "PayPal (stay@blueheroninn.example)", "amount": "$1,293.75", "fee": "$43.75",
+			"fee_terms": "3.5%",
+		}), "Autopay charges $1,293.75 on Dec 11",
+			[]string{"autopay charges PayPal (stay@blueheroninn.example) for invoice INV-2026-0434.",
+				"$1,250.00, plus the 3.5% PayPal fee of $43.75."},
+			[]string{"card fee"}},
+		{"after PayPal declined a try", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"paypal": true, "method": "PayPal (stay@blueheroninn.example)", "reason": "", "amount": "$1,293.75",
+			"fee": "$43.75", "fee_terms": "3.5%",
+		}), "Autopay failed: we'll try again Dec 15",
+			[]string{"We tried to charge PayPal (stay@blueheroninn.example) for invoice INV-2026-0434 on December " +
+				"11, 2026, and PayPal declined it.", "$1,250.00, plus the 3.5% PayPal fee of $43.75.",
+				"Nothing to do if the PayPal account is fine now", "have autopay charge a card or bank account",
+				"if it is declined too, autopay pauses until you choose another method for it."},
+			[]string{"the bank declined", "card fee", "use another"}},
+		{"asking for another PayPal account", TemplateAutopayNewCard, with(TemplateAutopayNewCard, map[string]any{
+			"paypal": true, "method": "PayPal (stay@blueheroninn.example)", "reason": "",
+		}), "Please update the PayPal account autopay charges",
+			[]string{"Please update your PayPal account.", "Autopay could not charge PayPal " +
+				"(stay@blueheroninn.example) for invoice INV-2026-0434."},
+			nil},
+		{"a PayPal account removed at PayPal", TemplateAutopayRemoved, samples[TemplateAutopayRemoved],
+			"Autopay is paused: your PayPal account was removed",
+			[]string{"Autopay is paused.", "Hi Martha,", "Your PayPal account stay@blueheroninn.example was removed " +
+				"from Fjord Works in PayPal's own settings, so autopay can no longer charge it. Autopay is paused " +
+				"until you choose another method for it.", "Until then, these invoices wait for you to pay them:",
+				"INV-2027-0002", "$269.10, due Jan 31, 2027", "INV-2027-0007", "$40.00, due Feb 6, 2027",
+				"Choose another for autopay", "https://billing.fjord.example/payment-methods",
+				"autopay paid its subscription invoices with that PayPal account."},
+			nil},
+		{"a PayPal account removed, with one invoice waiting", TemplateAutopayRemoved,
+			with(TemplateAutopayRemoved, map[string]any{"invoices": []any{
+				map[string]any{"number": "INV-2027-0002", "amount": "$269.10", "due": "Jan 31, 2027"},
+			}, "email": "", "first": ""}),
+			"Autopay is paused: your PayPal account was removed",
+			[]string{"Hello,", "Your PayPal account was removed", "Until then, this invoice waits for you to pay it:"},
+			[]string{"these invoices"}},
+		{"a PayPal account removed, with nothing waiting", TemplateAutopayRemoved,
+			with(TemplateAutopayRemoved, map[string]any{"invoices": []any{}}),
+			"Autopay is paused: your PayPal account was removed",
+			[]string{"Autopay is paused until you choose another method for it."},
+			[]string{"Until then"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

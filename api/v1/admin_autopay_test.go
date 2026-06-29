@@ -54,8 +54,9 @@ type staffAutopayBody struct {
 		Amount       int64  `json:"amount"`
 		Currency     string `json:"currency"`
 	} `json:"next"`
-	Contact string `json:"contact"`
-	Retries []int  `json:"retries"`
+	Contact string   `json:"contact"`
+	Retries []int    `json:"retries"`
+	Kinds   []string `json:"kinds"`
 }
 
 // chargesBody is how autopay pays a subscription's invoices, as staff are
@@ -143,6 +144,18 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 		off.ChargeOn != models.ChargeOnIssued || len(off.Subscriptions) != 1 || off.Subscriptions[0].ID != made.ID ||
 		off.Subscriptions[0].Charges || off.Contact != "Maya Brooks" {
 		t.Fatalf("before autopay: %+v", off)
+	}
+	// The customer's form names the ways they can save a method for it,
+	// a PayPal account among them only while they can save one.
+	if !slices.Contains(off.Kinds, models.MethodCard) || !slices.Contains(off.Kinds, models.MethodPayPal) {
+		t.Errorf("the ways to save for autopay: %v", off.Kinds)
+	}
+	for _, saving := range []bool{false, true} {
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+			body: map[string]any{"paypal_saving": saving}}), http.StatusOK, "")
+		if got := autopay().Kinds; slices.Contains(got, models.MethodPayPal) != saving {
+			t.Errorf("with PayPal saving %v, the ways to save for autopay: %v", saving, got)
+		}
 	}
 
 	visa := a.kestrelTurnsOnAutopay(t)

@@ -8,6 +8,8 @@ import { json } from "@/__tests__/staff";
 import { autopayOff, autopayOn, said as agreeTo } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
+import type { PayPalBack } from "@/features/portal-methods/composables/useSavePayPal";
+import type { SavedMethod } from "@/features/portal-pay/api";
 import { care, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useToastsStore } from "@/stores/toasts";
@@ -27,7 +29,13 @@ afterEach(() => {
 
 const carePage: SubscriptionPage = { ...care, invoices: [], this_year: 12, today };
 
-async function open(autopay: Autopay, more: Answers = {}, sub = carePage, viewing = false): Promise<VueWrapper> {
+async function open(
+  autopay: Autopay,
+  more: Answers = {},
+  sub = carePage,
+  viewing = false,
+  payPalBack: PayPalBack | null = null,
+): Promise<VueWrapper> {
   answer(fetchMock, more);
   const router = createRouter({
     history: createMemoryHistory(),
@@ -38,7 +46,7 @@ async function open(autopay: Autopay, more: Answers = {}, sub = carePage, viewin
   });
   await router.push("/");
   wrapper = mount(AutopayCard, {
-    props: { autopay, sub, viewing, business: "Fjord Works" },
+    props: { autopay, sub, viewing, business: "Fjord Works", payPalBack },
     global: { plugins: [router] },
   });
   await flushPromises();
@@ -203,6 +211,10 @@ describe("the Autopay card", () => {
   it("cannot be turned on with no way to save a method and none saved", async () => {
     await open({ ...autopayOff, ready: false, kinds: [] });
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
+    wrapper!.unmount();
+    // A PayPal account can still be saved for it while Stripe can't save a card.
+    await open({ ...autopayOff, ready: false, kinds: ["paypal"] });
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeUndefined();
   });
 
   it("says autopay waits for a method once the one it charged went, and offers to choose one or turn it off", async () => {
@@ -327,5 +339,110 @@ describe("the Autopay card", () => {
     wrapper!.unmount();
     await open(autopayOff, {}, carePage, true);
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
+  });
+});
+
+// Back from PayPal's page, where the customer went from Turning autopay on to save their PayPal account for it.
+const SETUP = "POST /portal/payment-methods/setups/ref-care";
+const stay: SavedMethod = {
+  id: 12,
+  method: "paypal",
+  brand: "",
+  bank: "",
+  last4: "",
+  exp_month: 0,
+  exp_year: 0,
+  email: "stay@blueheroninn.example",
+  saved_at: "2026-12-16T15:21:00Z",
+};
+const palOff: Autopay = { ...autopayOff, kinds: ["card", "paypal", "bank_account"] };
+const palOn: Autopay = { ...palOff, status: "on", method: stay, methods: [stay] };
+const opened = () =>
+  new Promise<void>((resolve) => document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }));
+const turning = () => modal("Pay Website care automatically");
+
+describe("back from PayPal's page", () => {
+  it("says autopay is on with the PayPal account PayPal saved", async () => {
+    await open(palOff, { [SETUP]: stay, "GET /portal/autopay": palOn }, carePage, false, {
+      saving: "ref-care",
+      left: false,
+    });
+    expect(asked(fetchMock)).toEqual([SETUP, "GET /portal/autopay"]);
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 0 });
+    expect(toasts()).toEqual([["success", "Autopay is on. PayPal pays each invoice of this subscription."]]);
+    expect(wrapper!.emitted("changed")).toEqual([[palOn]]);
+    expect(turning().classes()).not.toContain("show");
+  });
+
+  it("opens Turning autopay on again with PayPal chosen, saying PayPal didn't save it", async () => {
+    const shown = opened();
+    await open(
+      palOff,
+      {
+        [SETUP]: () =>
+          json(
+            {
+              error: "PayPal didn't save your PayPal account. Nothing was saved.",
+              code: "payment_failed",
+              details: { code: "instrument_declined" },
+            },
+            402,
+          ),
+      },
+      carePage,
+      false,
+      { saving: "ref-care", left: false },
+    );
+    await shown;
+    expect(turning().classes()).toContain("show");
+    expect(turning().get<HTMLInputElement>(".bc-method input:checked").element.value).toBe("-1");
+    expect(said(turning().get(".alert-danger"))).toBe(
+      "PayPal didn't save your PayPal account. Nothing was saved. Try again with PayPal, or add a card or bank account.",
+    );
+    expect(toasts()).toEqual([]);
+  });
+
+  it("opens Turning autopay on again with PayPal chosen, saying the customer left PayPal, asking after nothing", async () => {
+    const shown = opened();
+    await open(palOff, {}, carePage, false, { saving: "ref-care", left: true });
+    await shown;
+    expect(asked(fetchMock)).toEqual([]);
+    expect(turning().get<HTMLInputElement>(".bc-method input:checked").element.value).toBe("-1");
+    expect(said(turning().get(".alert-info"))).toBe("You left PayPal before saving. Nothing was saved.");
+    // Opened again from the card, it starts afresh.
+    const hidden = once(turning(), "hidden.bs.modal");
+    await button(turning(), "Cancel").trigger("click");
+    await hidden;
+    const again = once(turning(), "shown.bs.modal");
+    await button(card(), "Turn on autopay").trigger("click");
+    await again;
+    expect(turning().find(".alert-info").exists()).toBe(false);
+    expect(turning().get<HTMLInputElement>(".bc-method input:checked").element.value).toBe("0");
+  });
+});
+
+describe("a PayPal account on autopay", () => {
+  it("says PayPal's fee on what autopay still charges it, and names one among what may have gone", async () => {
+    const onPal: Autopay = { ...palOn, paypal_fee: { percent: 3.5, fixed: 0 } };
+    await open(
+      onPal,
+      {},
+      {
+        ...carePage,
+        next: null,
+        cancelled: { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" },
+        pending: { invoice: "INV-2026-0412", amount: 95000, on: "2026-12-16" },
+      },
+    );
+    expect(said(card().get('[data-test="owed"] .small'))).toBe(
+      "It will charge $983.25 to PayPal on Dec 16, for INV-2026-0412, with the 3.5% PayPal fee. This subscription " +
+        "sends no more invoices.",
+    );
+    wrapper!.unmount();
+    await open({ ...palOff, status: "paused" });
+    expect(said(card().get(".card-body .small"))).toBe(
+      "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each " +
+        "invoice.",
+    );
   });
 });

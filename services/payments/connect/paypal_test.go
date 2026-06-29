@@ -177,7 +177,7 @@ func TestApplyingPayPalKeys(t *testing.T) {
 			{"none", settings.PayPal{}, false},
 		} {
 			s.ApplyPayPal(settings.Values{PayPal: st.keys})
-			if pal.Ready() != st.ready || cards.Ready() {
+			if pal.Ready() != st.ready || s.PayPalReady() != st.ready || cards.Ready() || s.Ready() {
 				t.Fatalf("%s: ready = %v, the cards' %v", st.name, pal.Ready(), cards.Ready())
 			}
 		}
@@ -194,7 +194,10 @@ func TestApplyingPayPalKeys(t *testing.T) {
 		}
 	})
 	t.Run("on a server without PayPal", func(t *testing.T) {
-		connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, connect.Options{}, logger()).
-			ApplyPayPal(settings.Values{PayPal: saved})
+		s := connect.New(provider.NewSwitch(connect.Stripe, nil), nil, publicURL, connect.Options{}, logger())
+		s.ApplyPayPal(settings.Values{PayPal: saved})
+		if s.PayPalReady() {
+			t.Fatal("a server without PayPal takes payments through it")
+		}
 	})
 }

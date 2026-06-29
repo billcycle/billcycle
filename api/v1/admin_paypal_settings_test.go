@@ -106,6 +106,9 @@ type paypalInfo struct {
 	Events      []string   `json:"events"`
 	LastEventAt *time.Time `json:"last_event_at"`
 	Payments    *int64     `json:"payments"`
+	Ready       bool       `json:"ready"`
+	Saving      bool       `json:"saving"`
+	Autopay     *int64     `json:"autopay"`
 }
 
 // An Admin connects PayPal: the app's keys are checked with PayPal, then
@@ -125,7 +128,9 @@ func TestConnectingPayPal(t *testing.T) {
 	keys := map[string]any{"paypal_client_id": paypalClientID, "paypal_secret": paypalSecret}
 
 	// The page shows where PayPal sends its events, and which, that none
-	// has come yet, and that no payment came through PayPal this year.
+	// has come yet, and that no payment came through PayPal this year; and
+	// that, unconnected, PayPal takes no payments, no customer can save a
+	// PayPal account, and autopay charges none.
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: pat})
 	expect(t, rec, http.StatusOK, "")
 	view := decode[struct {
@@ -133,8 +138,9 @@ func TestConnectingPayPal(t *testing.T) {
 		PayPal paypalInfo `json:"paypal"`
 	}](t, rec)
 	if p := view.PayPal; p.WebhookURL != paypalSite+"/api/v1/webhooks/paypal" || len(p.Events) != 6 ||
-		p.LastEventAt != nil || p.Payments == nil || *p.Payments != 0 {
-		t.Fatalf("paypal: %+v", p)
+		p.LastEventAt != nil || p.Payments == nil || *p.Payments != 0 || p.Ready || p.Saving ||
+		p.Autopay == nil || *p.Autopay != 0 || view.Online {
+		t.Fatalf("paypal: %+v, online %v", p, view.Online)
 	}
 	if secret := view.setting(t, "paypal", "paypal_secret"); !secret.Secret || secret.Set || !secret.Recent {
 		t.Fatalf("paypal_secret: %+v", secret)
@@ -213,7 +219,8 @@ func TestConnectingPayPal(t *testing.T) {
 		} `json:"settings"`
 	}
 	saved := decode[savedBody](t, rec)
-	if p := saved.Settings.PayPal; p.LastEventAt == nil || !p.LastEventAt.Equal(came) || p.Payments == nil || *p.Payments != 1 {
+	if p := saved.Settings.PayPal; p.LastEventAt == nil || !p.LastEventAt.Equal(came) || p.Payments == nil ||
+		*p.Payments != 1 || p.Autopay == nil || *p.Autopay != 0 {
 		t.Fatalf("paypal after the save: %+v", p)
 	}
 	if got := strings.Join(saved.Changed, ","); got != "paypal_client_id,paypal_secret,paypal_live,paypal_webhook_id,"+

@@ -10,7 +10,7 @@ import type { AutopayGlance, Billing, PortalOverview } from "@/stores/portalAcco
 import type { PortalCustomer } from "@/stores/portalSession";
 import { calendarDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
-import { bankName, cardName } from "@/utils/methodNames";
+import { bankName, cardName, payPalName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The account card at the top of the portal's side (the drawings' layout B): the customer, since when the business has
@@ -23,12 +23,13 @@ import { money } from "@/utils/money";
 // a line of its own, as nothing is converted. Once something owed can be paid online (payable), Pay now opens the Pay
 // page with every open invoice ticked.
 //
-// Under a rule, autopay, as the drawing's card has it: on, with the card or bank account it charges, and the next
-// charge, what the soonest invoice of a subscription that bills comes to with the card fee and the day autopay charges
-// it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when there are several. Waiting for
-// a method (not drawn), it says so, with the way to choose one. A customer with no subscription to pay hears nothing of
-// autopay while it is off. Once every subscription autopay would charge is cancelled, the next charge gives way to no
-// more, by the day the last ends, as drawn.
+// Under a rule, autopay, as the drawing's card has it: on, with the card, bank account or PayPal account it charges,
+// and the next charge, what the soonest invoice of a subscription that bills comes to with the card fee, or PayPal's,
+// and the day autopay charges it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when
+// there are several. Waiting for a method (not drawn), it says so, with the way to choose one, a PayPal account among
+// them while autopay may charge one. A customer with no subscription to pay hears nothing of autopay while it is off.
+// Once every subscription autopay would charge is cancelled, the next charge gives way to no more, by the day the last
+// ends, as drawn.
 //
 // An invoice a subscription sent that autopay is still to charge, waiting for its day or to be tried again, is a
 // charge to come as much as the next run's, and the sooner of the two is the next charge: so a cancelled or ended one's
@@ -56,7 +57,8 @@ const others = computed(() =>
 
 // glance is what the card says of autopay, or null when it says nothing.
 type Glance =
-  { on: true; title: string; line: string } | { on: false; paused: boolean; to: RouteLocationRaw; n: number };
+  | { on: true; title: string; line: string }
+  | { on: false; paused: boolean; to: RouteLocationRaw; n: number; paypal: boolean };
 const glance = computed<Glance | null>(() => {
   const a = props.autopay;
   const b = props.billing;
@@ -65,7 +67,14 @@ const glance = computed<Glance | null>(() => {
   }
   const m = a.method;
   if (a.status === "on" && m) {
-    const name = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
+    const name =
+      m.method === "paypal"
+        ? payPalName()
+        : m.method === "bank_account"
+          ? bankName(m.bank, m.last4)
+          : cardName(m.brand, m.last4);
+    // The fee follows what autopay charges: a card's, PayPal's, or none for a bank account.
+    const terms = m.method === "paypal" ? a.paypal_fee : m.method === "card" ? a.card_fee : { percent: 0, fixed: 0 };
     const due = a.charge_on === "due";
     const charged = b.subscriptions.filter((x) => x.charge_itself);
     const next = [
@@ -78,13 +87,17 @@ const glance = computed<Glance | null>(() => {
     ].sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
     let line = "";
     if (next) {
-      const fee = m.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, next.total) : 0;
+      const fee = cardFee(terms.percent, terms.fixed, next.total);
       const said = {
         amount: money(next.total + fee, next.currency, locale.value),
         day: calendarDay(next.day, new Date(Number(b.today.slice(0, 4)), 0, 1)),
-        fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, next.currency, locale.value),
+        fee: feeTerms(terms.percent, terms.fixed, next.currency, locale.value),
       };
-      line = fee > 0 ? t("portal.nextChargeFee", said) : t("portal.nextCharge", said);
+      if (fee <= 0) {
+        line = t("portal.nextCharge", said);
+      } else {
+        line = m.method === "paypal" ? t("portal.nextChargePayPalFee", said) : t("portal.nextChargeFee", said);
+      }
     } else {
       const ending = b.subscriptions
         .filter((x) => x.charge_itself && x.status !== "ended" && x.cancelled)
@@ -103,7 +116,7 @@ const glance = computed<Glance | null>(() => {
   }
   const to: RouteLocationRaw =
     live.length === 1 ? { name: "portal-subscription", params: { id: live[0]!.id } } : { name: "portal-subscriptions" };
-  return { on: false, paused: a.status === "paused", to, n: live.length };
+  return { on: false, paused: a.status === "paused", to, n: live.length, paypal: !!a.kinds?.includes("paypal") };
 });
 
 const standing = computed(() => {
@@ -182,7 +195,9 @@ const standing = computed(() => {
               <RouterLink :to="glance.to">{{ t("portal.turnItOn") }}</RouterLink>
             </template>
             <template #choose>
-              <RouterLink :to="glance.to">{{ t("portal.chooseOne") }}</RouterLink>
+              <RouterLink :to="glance.to">{{
+                glance.paypal ? t("portal.chooseOnePayPal") : t("portal.chooseOne")
+              }}</RouterLink>
             </template>
           </I18nT>
         </template>

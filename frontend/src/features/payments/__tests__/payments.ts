@@ -228,6 +228,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Maya Brooks",
     bank_emails: [],
+    autopay_since: null,
     ...more,
   };
 }
@@ -290,6 +291,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Dana Whitlock",
     bank_emails: [],
+    autopay_since: null,
     ...more,
   };
 }
@@ -395,6 +397,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     cleared_on: "",
     contact: "Rosa Delgado",
     bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
+    autopay_since: null,
     ...more,
   };
 }
@@ -485,6 +488,21 @@ export const bankKept: KeptMethod = {
   provider: "stripe",
 };
 
+// palKept is Harbor & Pine Dental's PayPal account, kept by PayPal, as staff see it.
+export const palKept: KeptMethod = {
+  id: 11,
+  method: "paypal",
+  brand: "",
+  bank: "",
+  last4: "",
+  exp_month: 0,
+  exp_year: 0,
+  email: "office@harborpine.example",
+  saved_at: at(10, 8, 2),
+  saved_by: "Dana Whitlock",
+  provider: "paypal",
+};
+
 // autopaid is a subscription of Harbor & Pine Dental's as their autopay names it: active, $950.00 a month on the 1st,
 // and charging itself.
 export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
@@ -505,7 +523,7 @@ export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
 // staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
 // choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
 // charges on January 1 with the card's 3% fee, and a declined charge tried again 3, 7 and 14 days after the first try.
-// Settings do not let staff turn it on with a support code.
+// They can save a card or bank account for it, and Settings do not let staff turn it on with a support code.
 export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
   return {
     status: "on",
@@ -517,6 +535,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
     contact: "Dana Whitfield",
     retries: [3, 7, 14],
+    kinds: ["card", "bank_account"],
     codes: false,
     code: null,
     by_code: null,
@@ -549,8 +568,8 @@ export function autopayOff(more: Partial<StaffAutopay> = {}): StaffAutopay {
 }
 
 // kept is what staff are sent of Harbor & Pine Dental's saved cards and bank accounts: their Visa, kept by Stripe, which
-// takes payments; in US dollars, in which Settings › Payments offers cards and bank accounts, a card with a 3% fee; and
-// Dana Whitlock to agree to a charge.
+// takes payments; in US dollars, in which Settings › Payments offers cards and bank accounts, a card with a 3% fee, and
+// PayPal's 3.5% for when PayPal takes payments too; and Dana Whitlock to agree to a charge.
 export function kept(more: Partial<Kept> = {}): Kept {
   return {
     saved: [visaKept],
@@ -559,6 +578,7 @@ export function kept(more: Partial<Kept> = {}): Kept {
     currency: "USD",
     methods: ["card", "bank_account"],
     card_fee: { percent: 3, fixed: 0 },
+    paypal_fee: { percent: 3.5, fixed: 0 },
     paypal: false,
     contact: "Dana Whitlock",
     ...more,

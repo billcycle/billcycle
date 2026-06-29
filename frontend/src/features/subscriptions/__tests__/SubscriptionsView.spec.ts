@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import { bankKept, visaKept } from "@/features/payments/__tests__/payments";
+import { bankKept, palKept, visaKept } from "@/features/payments/__tests__/payments";
 import type { Charges } from "@/features/subscriptions/api";
 import SubscriptionsView from "@/features/subscriptions/SubscriptionsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -513,6 +513,7 @@ describe("Subscriptions by autopay", () => {
         listed(9, { charges: { ...charged, method: bankKept } }),
         listed(10, { charges: { ...charged, status: "paused", method: null } }),
         listed(11),
+        listed(12, { charges: { ...charged, method: palKept } }),
       ]),
     });
     expect(chips().map((c) => (c.exists() ? [c.text(), c.classes("text-success-emphasis")] : null))).toEqual([
@@ -520,11 +521,14 @@ describe("Subscriptions by autopay", () => {
       ["Ledyard Bank ••3307", true],
       ["Paused", false],
       null,
+      ["PayPal", true],
     ]);
     expect(chips()[0]!.find(".bi-credit-card").exists()).toBe(true);
     expect(chips()[1]!.find(".bi-bank").exists()).toBe(true);
     expect(chips()[2]!.classes()).toContain("text-warning-emphasis");
     expect(chips()[2]!.find(".bi-pause-circle").exists()).toBe(true);
+    // A PayPal account is marked with PayPal's mark, as drawn.
+    expect(chips()[4]!.find(".bi-paypal").exists()).toBe(true);
   });
 
   it("lists those autopay charges, or those emailed to pay, as Autopay is chosen, in the address", async () => {

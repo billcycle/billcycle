@@ -23,18 +23,23 @@ import { addDays, calendarDay, longDay, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { todayIn } from "@/utils/zones";
 
-// Settings › Autopay & retries: how a customer's saved card or bank account pays their subscriptions' invoices, with
-// nobody at the keyboard. Admins and Billing change it (settings.payments, "the payment methods, the fees and
-// autopay"); the other roles that may see settings see it.
+// Settings › Autopay & retries: how a customer's saved card, bank account or PayPal account pays their subscriptions'
+// invoices, with nobody at the keyboard. Admins and Billing change it (settings.payments, "the payment methods, the
+// fees and autopay"); the other roles that may see settings see it.
 //
 // The rules can be set before a payment provider is connected, as the drawing has it: the page says above them that
-// autopay charges nobody until one is, and leads to Payments, where one is.
+// autopay charges nobody until Stripe or PayPal is, and leads to Payments, where they are.
 //
 // The customer's words are BillCycle's own until somebody writes others, as the card fee's are on Payments, and
-// BillCycle's follow the business's name, what autopay charges, when, and the card fee: the box shows them, so that
-// what the customer agrees to is always in front of whoever changes these. Written back exactly as BillCycle would put
-// them, they are BillCycle's own again. While each customer chooses, they are the words of a customer who starts on
-// the issue date.
+// BillCycle's follow the business's name, what autopay charges, when, and the fees: the box shows them, so that what
+// the customer agrees to is always in front of whoever changes these. Written back exactly as BillCycle would put them,
+// they are BillCycle's own again. While each customer chooses, they are the words of a customer who starts on the issue
+// date. While customers can save a PayPal account, as the server says they can in the business's currency, the words
+// name one, and PayPal's fee beside the card's.
+//
+// PayPal accounts are charged whenever customers can save one, which Payments decides (Saved PayPal accounts), so the
+// row has nothing to change: it says so, how many customers' autopay charges one now, and, before PayPal is connected,
+// that it waits for it.
 //
 // Telling the customer first is one row of two settings, whether and how long before, and so is what happens after the
 // last try, the invoice and the subscription: each row is changed when either of its settings is, and the bar counts it
@@ -50,9 +55,8 @@ import { todayIn } from "@/utils/zones";
 // way to them; it is for those who may see customers, whose subscriptions they are. Before a payment provider is
 // connected it says no one can be yet. Under the support code's switch is the last time staff turned autopay on with
 // one, the customer a link to their page and See how to their Payment methods, for those who may see customers. The
-// drawing's rows of what is not built yet join with it: the days customers chose (autopay's charges), and PayPal
-// accounts. As it plays out takes
-// a charge declined today, where the drawing takes an invoice being tried.
+// drawing's row of what is not built yet joins with it: the days customers chose (autopay's charges). As it plays out
+// takes a charge declined today, where the drawing takes an invoice being tried.
 const BEFORE = ["email_before", "email_before_days"];
 const LAST = ["after_last", "pause_subscription"];
 const MAX_TRIES_AGAIN = 6;
@@ -133,28 +137,59 @@ const known = (key: string, v: Value | null | undefined): string => {
   return te(k) ? t(k) : String(v ?? "");
 };
 
-// BillCycle's own words for the agreement, as the settings and the card fee stand: what the portal shows a customer
-// turning autopay on before they choose a card or a bank account, which the server writes in the same words
-// (documents.Agreement), the card fee a paragraph of its own.
+// BillCycle's own words for the agreement, as the settings and the fees stand: what the portal shows a customer turning
+// autopay on before they choose a card, a bank account or a PayPal account, which the server writes in the same words
+// (documents.Agreement), the fees a paragraph of their own. A PayPal account is named, and PayPal's fee, while one can
+// be saved.
 const business = computed(() => String(form.other("general", "business_name")?.value ?? ""));
-const fee = computed(() => {
-  if (form.other("payments", "card_fee")?.value !== true) {
+const pal = computed(() => form.paypal.value?.saving === true);
+// feeOf is the fee Payments adds to each payment by card ("card_fee") or PayPal ("paypal_fee"), in words ("3% +
+// $0.30"); "" while it is off, or nothing, as the server has it.
+function feeOf(name: "card_fee" | "paypal_fee"): string {
+  const percent = Number(form.other("payments", `${name}_percent`)?.value ?? 0);
+  const fixed = Number(form.other("payments", `${name}_fixed`)?.value ?? 0);
+  if (form.other("payments", name)?.value !== true || (percent <= 0 && fixed <= 0)) {
     return "";
   }
-  const currency = String(form.other("general", "currency")?.value ?? "USD");
-  const percent = Number(form.other("payments", "card_fee_percent")?.value ?? 0);
-  const fixed = Number(form.other("payments", "card_fee_fixed")?.value ?? 0);
-  const key = banks.value ? "autopaySettings.agreementFeeBank" : "autopaySettings.agreementFee";
-  return t(key, { fee: feeTerms(percent, fixed, currency, locale.value) });
+  return feeTerms(percent, fixed, String(form.other("general", "currency")?.value ?? "USD"), locale.value);
+}
+const fee = computed(() => {
+  const card = feeOf("card_fee");
+  const paypal = pal.value ? feeOf("paypal_fee") : "";
+  const bank = banks.value ? "Bank" : "";
+  if (card && paypal) {
+    return t(`autopaySettings.agreementFeeBoth${bank}`, { fee: card, paypal });
+  }
+  if (paypal) {
+    return t("autopaySettings.agreementFeePayPal", { fee: paypal });
+  }
+  return card ? t(`autopaySettings.agreementFee${bank}`, { fee: card }) : "";
+});
+const methodsSaid = computed(() => {
+  if (pal.value) {
+    return banks.value ? t("autopaySettings.agreementAny") : t("autopaySettings.agreementCardOrPayPal");
+  }
+  return banks.value ? t("autopaySettings.agreementCardOrBank") : t("autopaySettings.agreementCard");
 });
 const ownAgreement = computed(() => {
   const said = t("autopaySettings.agreementWords", {
     business: business.value,
-    methods: banks.value ? t("autopaySettings.agreementCardOrBank") : t("autopaySettings.agreementCard"),
+    methods: methodsSaid.value,
     when: chargeOn.value === "due" ? t("autopaySettings.agreementDue") : t("autopaySettings.agreementIssued"),
   });
   return fee.value ? `${said}\n\n${fee.value}` : said;
 });
+
+// PayPal accounts: how autopay charges one, with PayPal's fee while Payments adds one; and how many customers' autopay
+// charges one now, which the server counts.
+const palHelp = computed(() => {
+  const named = business.value || t("autopaySettings.yourBusiness");
+  const paypal = feeOf("paypal_fee");
+  return paypal
+    ? t("autopaySettings.paypalHelp", { fee: paypal, business: named })
+    : t("autopaySettings.paypalHelpNoFee", { business: named });
+});
+const palCount = computed(() => form.paypal.value?.autopay ?? null);
 const agreement = computed({
   get: () => String(values.agreement ?? "") || ownAgreement.value,
   set: (s: string) => (values.agreement = s.trim() === ownAgreement.value ? "" : s),
@@ -421,6 +456,32 @@ function discard(): void {
               />
               <label class="form-check-label" :for="ids.banks">{{ t("autopaySettings.banksSwitch") }}</label>
             </div>
+          </SettingRow>
+          <SettingRow :title="t('autopaySettings.paypal')" :help="palHelp" data-test="paypal-accounts">
+            <span v-if="!form.paypal.value?.ready" class="text-body-secondary">{{
+              t("autopaySettings.paypalWaits")
+            }}</span>
+            <template v-else>
+              <span class="d-inline-flex align-items-center gap-2">
+                <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i
+                >{{ t("autopaySettings.charged") }}
+              </span>
+              <div class="small text-body-secondary mt-2">
+                <I18nT keypath="autopaySettings.paypalSaved" scope="global">
+                  <template #payments>
+                    <RouterLink :to="{ name: 'admin-settings-payments' }">{{
+                      t("autopaySettings.payments")
+                    }}</RouterLink>
+                  </template>
+                </I18nT>
+                <template v-if="palCount !== null">
+                  · {{ t("autopaySettings.paypalNow", { n: palCount }, palCount) }}</template
+                >
+              </div>
+            </template>
+            <template #source>
+              <span>{{ t("autopaySettings.paypalSource") }}</span>
+            </template>
           </SettingRow>
         </SettingsSection>
 

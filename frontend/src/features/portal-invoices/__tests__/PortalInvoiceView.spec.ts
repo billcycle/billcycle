@@ -788,6 +788,7 @@ const autopayOn: AutopayGlance = {
   method: { method: "card", brand: "visa", bank: "", last4: "4242" },
   charge_on: "issued",
   card_fee: { percent: 3, fixed: 0 },
+  paypal_fee: { percent: 0, fixed: 0 },
 };
 const ONLY = "Autopay pays your subscription invoices only, so this one waits for you to pay it.";
 const foot = () =>

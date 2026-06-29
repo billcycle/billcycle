@@ -21,14 +21,23 @@ export const paragraphs = (words: string): string[] =>
     .filter(Boolean);
 
 // Owed is a charge autopay is still to make for an invoice a subscription sent, as the words that tell of it take it:
-// what it charges, the card fee a card adds included; the method it charges; the day; the invoice; and the fee's
-// terms, "" when there is no fee.
+// what it charges, the fee a card or a PayPal account adds included; the method it charges; the day; the invoice; the
+// fee's terms, "" when there is no fee; and whether the fee is PayPal's.
 export interface Owed {
   amount: string;
   method: string;
   day: string;
   number: string;
   fee: string;
+  paypal: boolean;
+}
+
+// Fee is what autopay adds to a charge: the fee in minor units, its terms ("3%"), "" when there is none, and whether it
+// is PayPal's.
+export interface Fee {
+  fee: number;
+  terms: string;
+  paypal: boolean;
 }
 
 // useAutopayWords says autopay as the portal's subscription page and Turning autopay on say it: a saved method by its
@@ -40,6 +49,19 @@ export function useAutopayWords() {
   const payment = usePaymentWords();
 
   const method = (m: SavedMethod): string => payment.how(wayOf(m));
+
+  // feeOn is the fee autopay a adds to a charge of amount, in currency, to m: the card fee on a card, PayPal's on a
+  // PayPal account, and none on a bank account.
+  function feeOn(a: Autopay, m: SavedMethod, amount: number, currency: string): Fee {
+    const paypal = m.method === "paypal";
+    const terms = paypal ? a.paypal_fee : m.method === "card" ? a.card_fee : null;
+    const fee = terms ? cardFee(terms.percent, terms.fixed, amount) : 0;
+    return {
+      fee,
+      terms: terms && fee > 0 ? feeTerms(terms.percent, terms.fixed, currency, locale.value) : "",
+      paypal,
+    };
+  }
 
   // choice is what a day is called, and when (the day it charges the coming invoice, first for a subscription's first),
   // or nothing when no invoice is coming. today is the business's day, as the page was given it, whose year a day in
@@ -74,15 +96,16 @@ export function useAutopayWords() {
     if (!a || a.status !== "on" || !a.method || !sub.charge_itself || !p) {
       return null;
     }
-    const fee = a.method.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, p.amount) : 0;
+    const { fee, terms, paypal } = feeOn(a, a.method, p.amount, sub.currency);
     return {
       amount: money(p.amount + fee, sub.currency, locale.value),
       method: method(a.method),
       day: calendarDay(p.on, new Date(Number(today.slice(0, 4)), 0, 1)),
       number: p.invoice,
-      fee: fee > 0 ? feeTerms(a.card_fee.percent, a.card_fee.fixed, sub.currency, locale.value) : "",
+      fee: terms,
+      paypal,
     };
   }
 
-  return { method, choice, owed };
+  return { method, choice, owed, feeOn };
 }

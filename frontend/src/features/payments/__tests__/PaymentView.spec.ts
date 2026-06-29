@@ -578,6 +578,26 @@ describe("a payment paid online", () => {
     expect(wrapper!.find(".bc-tl li b").exists()).toBe(false);
   });
 
+  it("says since when autopay charges the PayPal account it came from, and who agreed, as drawn", async () => {
+    // Fake timers keep the date its year is left out of: this year's, as the page's clock has it.
+    vi.useFakeTimers({ now: new Date("2026-12-13T17:00:00Z"), toFake: ["Date"] });
+    const since = { how: "portal" as const, agreed_by: "Martha Quinn", agreed_at: "2026-12-03T15:21:00Z" };
+    await opened(paidWithPayPal({ autopay_since: since }));
+    expect(details()[1]).toEqual([
+      "Method",
+      "PayPalPaid from dana@harborpine.exampleSaved for autopay since, by Martha Quinn in the portal, Dec 3",
+    ]);
+    expect(card("Details").get("[data-test=autopay-since]").classes()).toEqual(
+      expect.arrayContaining(["d-block", "small", "text-body-secondary"]),
+    );
+    wrapper!.unmount();
+    // Turned on with a support code, it names the member of staff it was read back to.
+    await opened(paidWithPayPal({ autopay_since: { ...since, how: "support_code", agreed_by: "Sam Ortiz" } }));
+    expect(card("Details").get("[data-test=autopay-since]").text()).toBe(
+      "Saved for autopay since, by Sam Ortiz with a support code, Dec 3",
+    );
+  });
+
   it("is the money paid with PayPal, PayPal's fee on top, the account it came from and PayPal's capture, as drawn", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     const writeText = vi.fn(() => Promise.resolve());
@@ -1417,6 +1437,7 @@ describe("a bank payment", () => {
       trail: [bankStartedEntry([])],
       events: [],
       bank_emails: [],
+      autopay_since: null,
     });
     expect(said(wrapper!.get(".alert-info"))).toMatch(
       /INV-2026-0431 and INV-2026-0432 show it as clearing\. If the bank returns it, the invoices are due again and the customer is emailed\.$/,
@@ -1441,6 +1462,7 @@ describe("a bank payment", () => {
       trail: [answered("payments.returned", { code: "insufficient_funds", reason: why }), bankStartedEntry()],
       events: [],
       bank_emails: [bankEmail("bank_started", at(16, 40, 4)), bankEmail("bank_returned", at(9, 1, 7))],
+      autopay_since: null,
     });
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Failed");
     expect(wrapper!.find(".alert-info").exists()).toBe(false);
@@ -1500,6 +1522,7 @@ describe("a bank payment", () => {
       events: [],
       // The email that says so waits to go, and joins the trail once it has gone.
       bank_emails: [bankEmail("bank_returned", null)],
+      autopay_since: null,
     });
     expect(said(wrapper!.get(".alert-danger"))).toBe(
       "Returned. The bank gave no reason. INV-2026-0431 and INV-2026-0432 are due again, and Rosa Delgado was emailed.",
@@ -1553,6 +1576,7 @@ describe("a bank payment", () => {
         { ...bankEmail("bank_started", null), status: "failed", to: "old@ospreycharter.example" },
         bankEmail("bank_started", null),
       ],
+      autopay_since: null,
     });
     expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
       "Emailed Rosa Delgado and 1 other: received, pending until the bank clears it | Dec 4, 4:41 PM",
@@ -1566,6 +1590,7 @@ describe("a bank payment", () => {
       trail: [answered("payments.returned"), bankStartedEntry()],
       events: [],
       bank_emails: [bankEmail("bank_started", at(9, 1, 7)), bankEmail("bank_returned", at(9, 1, 7))],
+      autopay_since: null,
     });
     expect(trail().slice(0, 2)).toEqual([
       "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",

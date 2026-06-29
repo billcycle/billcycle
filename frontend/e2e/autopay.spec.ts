@@ -72,11 +72,12 @@ test("staff set how autopay charges on Settings › Autopay & retries, and it st
   await expect(
     page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Autopay & retries" }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("No payment provider is connected")).toHaveCount(0);
+  await expect(page.getByText("Neither Stripe nor PayPal is connected")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Let staff turn on autopay with a support code" })).toBeChecked();
-  // BillCycle's own words name the business, which the server the tests share may not have been given yet.
+  // BillCycle's own words name the business, which the server the tests share may not have been given yet, and a PayPal
+  // account, which the development server's stand-in for PayPal can save.
   await expect(page.getByRole("textbox", { name: "Autopay agreement" })).toHaveValue(
-    /^You let .* charge this card or bank account for each of your subscription invoices/,
+    /^You let .* charge this card(, bank account)? or PayPal account for each of your subscription invoices/,
   );
 
   await mine.change(page);

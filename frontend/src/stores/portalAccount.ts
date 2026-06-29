@@ -85,15 +85,18 @@ export interface PayOffer {
 }
 
 // AutopayGlance is as much of autopay (autopayResponse) as the account card says: whether it is on, off or waiting for a
-// method ("paused"); the card or bank account it charges; the day it charges each invoice, "issued" or "due"; and what
-// a card costs more, a percent and a fixed amount in minor units. The overview's steps for a new customer ask whether
-// any method is saved.
+// method ("paused"); the card, bank account or PayPal account it charges; the day it charges each invoice, "issued" or
+// "due"; and what a card costs more, a percent and a fixed amount in minor units, and a PayPal account. The overview's
+// steps for a new customer ask whether any method is saved, and the card waiting for a method names the kinds it may
+// charge.
 export interface AutopayGlance {
   status: string;
   methods?: { id: number }[];
+  kinds?: string[];
   method: { method: string; brand: string; bank: string; last4: string } | null;
   charge_on: string;
   card_fee: { percent: number; fixed: number };
+  paypal_fee: { percent: number; fixed: number };
 }
 
 // Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card and the overview say:

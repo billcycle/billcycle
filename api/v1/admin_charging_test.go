@@ -90,7 +90,7 @@ func TestChargingThroughTheAPI(t *testing.T) {
 	kept := decode[keptBody](t, rec)
 	if len(kept.Saved) != 1 || kept.Saved[0].ID != visa.ID || kept.Saved[0].SavedBy != "Maya Brooks" ||
 		kept.Saved[0].Brand != "visa" || kept.Provider != devpay.Name || !kept.Ready || kept.Currency != "USD" ||
-		!slices.Equal(kept.Methods, []string{models.MethodCard, models.MethodBankAccount}) ||
+		!slices.Equal(kept.Methods, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) ||
 		kept.CardFee.Percent != 3 || kept.Contact != "Maya Brooks" {
 		t.Fatalf("kept: %s", rec.Body)
 	}

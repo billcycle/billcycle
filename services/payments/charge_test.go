@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -182,6 +184,132 @@ func TestChargingASavedBankAccount(t *testing.T) {
 	}
 	if got := w.reread(t, later); got.Status != models.InvoicePaid {
 		t.Errorf("cleared, INV-2026-0435 is %s", got.Status)
+	}
+}
+
+// palAsks is PayPal's stand-in, keeping what it is asked to pay.
+type palAsks struct {
+	*devpaypal.Provider
+	asked *[]provider.Request
+}
+
+func (a palAsks) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
+	*a.asked = append(*a.asked, req)
+	return a.Provider.Pay(ctx, req)
+}
+
+// A customer's saved PayPal account is charged as their card is: PayPal is
+// asked with nobody there, from the account saved, for all that the invoice
+// owes and PayPal's fee. The payment is the staff member's who charged it,
+// paid from the account, and so are the try and the trail; the invoice is
+// paid, its receipt goes to the customer, and PayPal's event of the capture
+// makes nothing more of it.
+func TestChargingASavedPayPalAccount(t *testing.T) {
+	p := savingPal(t)
+	var asked []provider.Request
+	p.svc = p.service(t, p.cards, provider.NewSwitch(devpaypal.Name, palAsks{Provider: p.pal, asked: &asked}), payPage)
+	p.rules.v.Payments.PayPalSaving = true
+	m := p.saves(t, stay)
+
+	out, err := p.svc.Charge(t.Context(), sam, "INV-2026-0406", agreed(m.ID))
+	if err != nil || out.Payment == nil {
+		t.Fatalf("charge: %+v, %v", out, err)
+	}
+	// 3.5% of $2,337.30.
+	const fee = 8181
+	if got := out.Payment.Payment; got.Method != models.MethodPayPal || got.Amount != 233730 || got.Fee != fee ||
+		got.Status != models.PaymentSucceeded || got.RecordedBy != "Sam Ortiz" || got.PayerEmail != stay ||
+		got.Provider != devpaypal.Name || got.ProviderCharge == "" {
+		t.Errorf("charged %+v", got)
+	}
+	if len(asked) != 1 {
+		t.Fatalf("PayPal was asked %d times", len(asked))
+	}
+	if r := asked[0]; !r.OffSession || r.PaymentMethod != m.ProviderMethod || r.Customer != m.ProviderCustomer ||
+		r.Method != models.MethodPayPal || r.Amount != 233730+fee || r.Currency != "USD" ||
+		r.Description != "Invoice INV-2026-0406" || r.ReturnURL != "" {
+		t.Errorf("PayPal was asked %+v", r)
+	}
+	try, _ := p.tryOf(t, out.Try.Reference)
+	if try.Status != models.TrySucceeded || try.ChargedBy != "Sam Ortiz" || try.PayerEmail != stay ||
+		try.FeeRate != 3500 {
+		t.Errorf("the try is %+v", try)
+	}
+	if says := p.chargedEntry(t, payments.ActionPaidOnline); says["fee"] != float64(fee) ||
+		says["method"] != models.MethodPayPal {
+		t.Errorf("the trail says %v", says)
+	}
+	if got := p.numbered(t, "INV-2026-0406"); got.Status != models.InvoicePaid || got.AmountPaid != 233730 {
+		t.Errorf("INV-2026-0406 is %s, paid %d", got.Status, got.AmountPaid)
+	}
+	p.events(t)
+	if got := p.made(t); len(got) != 1 || got[0].Status != models.PaymentSucceeded {
+		t.Errorf("made %+v", got)
+	}
+	if got := p.templatesQueued(t); !slices.Equal(got, []string{mail.TemplateReceipt}) {
+		t.Errorf("emailed %q", got)
+	}
+}
+
+// A PayPal account is refused as a card is: PayPal declining its funding,
+// and PayPal wanting its payer to approve the payment, which nobody is there
+// to do, in PayPal's words; one taken off at PayPal as no longer saved; and
+// PayPal while Settings › Payments no longer offers it, or while PayPal
+// takes no payments. Nothing is charged, and the invoice still owes it all.
+func TestChargesOfPayPalRefused(t *testing.T) {
+	tests := []struct {
+		name, payer string
+		// meanwhile happens before the charge, to the account saved.
+		meanwhile func(t *testing.T, p *palWorld, m models.PaymentMethod)
+		status    int
+		code      apierr.Code
+		says      string
+		// declined is the code the refusal carries, "" for none.
+		declined string
+	}{
+		{"declined by PayPal", "declined@harborpine.example", nil,
+			http.StatusPaymentRequired, apierr.CodePaymentFailed, "PayPal declined the payment. Nothing was charged.",
+			"instrument_declined"},
+		{"the payer wanted", "action@harborpine.example", nil,
+			http.StatusPaymentRequired, apierr.CodePaymentFailed, "PayPal declined the payment. Nothing was charged.",
+			provider.CodeAuthenticationRequired},
+		{"taken off at PayPal", stay,
+			func(t *testing.T, p *palWorld, m models.PaymentMethod) {
+				if err := p.pal.RemoveMethod(t.Context(), m.ProviderMethod); err != nil {
+					t.Fatal(err)
+				}
+			},
+			http.StatusConflict, apierr.CodeConflict, "That PayPal account is no longer saved.", ""},
+		{"PayPal no longer offered", stay,
+			func(_ *testing.T, p *palWorld, _ models.PaymentMethod) { p.rules.v.Payments.OfferPayPal = false },
+			http.StatusUnprocessableEntity, apierr.CodeValidation, "Settings › Payments no longer offers PayPal.", ""},
+		{"PayPal taking no payments", stay,
+			func(t *testing.T, p *palWorld, _ models.PaymentMethod) {
+				p.svc = p.service(t, p.cards, provider.NewSwitch(devpaypal.Name, nil), payPage)
+			},
+			http.StatusServiceUnavailable, apierr.CodeUnavailable,
+			"Payments can't be taken online just now. Try again later.", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := savingPal(t)
+			m := p.saves(t, tt.payer)
+			if tt.meanwhile != nil {
+				tt.meanwhile(t, p, m)
+			}
+			_, err := p.svc.Charge(t.Context(), sam, "INV-2026-0406", agreed(m.ID))
+			e := refusedAs(t, err, tt.status, tt.code, tt.says)
+			if tt.declined != "" {
+				try, _ := p.tryOf(t, e.Details["reference"].(string))
+				if e.Details["code"] != tt.declined || try.Status != models.TryFailed || try.FailureCode != tt.declined ||
+					try.ChargedBy != "Sam Ortiz" {
+					t.Errorf("the refusal carries %v, the try is %+v", e.Details, try)
+				}
+			}
+			if got := p.numbered(t, "INV-2026-0406"); got.Status != models.InvoiceDue || len(p.made(t)) != 0 {
+				t.Errorf("INV-2026-0406 is %s, with %d payments", got.Status, len(p.made(t)))
+			}
+		})
 	}
 }
 

@@ -170,12 +170,19 @@
   "agreement": {
     "words": "You let {business} charge {method} for each of your subscription invoices {when}. You can turn this off at any time in the portal.",
     "either": "this card or bank account",
+    "cardOrPayPal": "this card or PayPal account",
+    "any": "this card, bank account or PayPal account",
     "card": "this card",
     "bank_account": "this bank account",
+    "paypal": "this PayPal account",
+    "paypalAccount": "the PayPal account {email}",
     "issued": "on the day it is issued",
     "due": "on its due date",
     "fee": "A {fee} card fee is added to each card payment.",
-    "feeBank": "A {fee} card fee is added to each card payment. A bank account has none."
+    "feeBank": "A {fee} card fee is added to each card payment. A bank account has none.",
+    "feePayPal": "A {fee} processing fee is added to each PayPal payment.",
+    "feeBoth": "A {fee} card fee is added to each card payment, and {paypal} to each PayPal payment.",
+    "feeBothBank": "A {fee} card fee is added to each card payment, and {paypal} to each PayPal payment. A bank account has none."
   },
   "cards": {
     "visa": "Visa",

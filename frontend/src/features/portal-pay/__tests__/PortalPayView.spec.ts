@@ -50,6 +50,7 @@ const harbor: ToPay = {
   paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
   least: 5000,
   saved: [],
+  paypal_saving: false,
 };
 
 const Page = { template: "<p>page</p>" };
@@ -845,6 +846,16 @@ describe("paying with PayPal", () => {
     useBusinessStore().facts!.name = "";
     await flushPromises();
     expect(said(w.get(".col-lg-5 .bc-secure"))).toBe("Paid through PayPal. Staff never see your PayPal password.");
+  });
+
+  it("says autopay can use a PayPal account added in Payment methods, while one can be and none is", async () => {
+    const w = await open({ ...withPayPal, paypal_saving: true });
+    await way(w, "PayPal").get("input").setValue();
+    const line = w.findAll(".col-lg-7 p.small").at(-1)!;
+    expect(line.text()).toBe(
+      "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account: to have autopay use it, add it in Payment methods.",
+    );
+    expect(line.get("a").attributes("href")).toBe("/payment-methods");
   });
 
   it("pays with PayPal by no token, then leaves for PayPal's page, waiting until the browser has gone", async () => {

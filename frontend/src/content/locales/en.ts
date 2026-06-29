@@ -310,8 +310,10 @@ export const en = {
     // the customer's contact for another card.
     tryCardAgain: "Try the card again now",
     tryBankAgain: "Try the bank account again now",
+    tryPayPalAgain: "Try the PayPal account again now",
     tryAgainSub: "{method} · {amount}",
     tryAgainFee: "{method} · {amount} with the card fee",
+    tryAgainPayPalFee: "{method} · {amount} with the PayPal fee",
     askCard: "Ask {contact} for a new card",
     askCardSub: "Emails a link to update the card in the portal",
     newInvoiceFor: "New invoice for {name}",
@@ -531,11 +533,14 @@ export const en = {
     autopayOn: "Autopay on · {method}",
     nextCharge: "Next charge {amount} on {day}",
     nextChargeFee: "Next charge {amount} on {day}, with the {fee} card fee",
+    // PayPal's, as drawn: "Next charge $269.10 on Jan 1, 2027, with the 3.5% PayPal fee".
+    nextChargePayPalFee: "Next charge {amount} on {day}, with the {fee} PayPal fee",
     autopayOff: "Autopay off",
     turnItOn: "Turn it on",
     turnOnToPay: "{turnOn} to pay your subscription automatically. | {turnOn} to pay your subscriptions automatically.",
     autopayPaused: "Autopay paused",
     chooseOne: "Choose a card or bank account",
+    chooseOnePayPal: "Choose a card, bank account or PayPal account",
     chooseToPay: "{choose} for it to pay your subscription again. | {choose} for it to pay your subscriptions again.",
     // Once every subscription autopay paid is cancelled, in place of the next charge: "No more charges: it ends Dec 31",
     // or of several, the day the last ends.
@@ -752,6 +757,9 @@ export const en = {
       anotherSub: "Pay from it on PayPal's own page",
       opens:
         "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
+      // While a PayPal account can be saved and none is, with Payment methods a link.
+      opensSave:
+        "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account: to have autopay use it, add it in {methods}.",
     },
     // The field's row while nothing is saved, beside PayPal's: a card or a bank account, typed in.
     field: {
@@ -957,6 +965,10 @@ export const en = {
     expiredPays: "Expired {expiry} · pays {pays}",
     bankPays: "US bank account · pays {pays}",
     paysLine: "Pays {pays}",
+    // Under the address of the PayPal account autopay charges, what it pays and its next charge, with PayPal's fee:
+    // "Pays Website & booking · next $269.10 on Jan 1, 2027, with the 3.5% fee".
+    payPalPays: "Pays {pays} · next {amount} on {day}",
+    payPalPaysFee: "Pays {pays} · next {amount} on {day}, with the {fee} fee",
     expired: "Expired",
     // A card that runs out at the end of this month or the next.
     expiresSoon: "Expires soon",
@@ -995,11 +1007,16 @@ export const en = {
     // card fees this year, 3% of each card payment. A bank account has no fee."
     skipFee: "Skip the card fee with a bank account",
     skipFeeSays: "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee.",
+    // The same while autopay charges a card or a PayPal account, and may charge a bank account.
+    skipFeeSaysAutopay:
+      "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee, and autopay can use it instead.",
     // The same for PayPal's fee, while it came to more than the card's: "You have paid $284.33 in PayPal fees this
     // year, 3.5% of each PayPal payment. A bank account has no fee."
     skipPayPalFee: "Skip the PayPal fee with a bank account",
     skipPayPalFeeSays:
       "You have paid {fees} in PayPal fees this year, {fee} of each PayPal payment. A bank account has no fee.",
+    skipPayPalFeeSaysAutopay:
+      "You have paid {fees} in PayPal fees this year, {fee} of each PayPal payment. A bank account has no fee, and autopay can use it instead.",
     addOne: "Add one",
     goodToKnow: "Good to know",
     notes: {
@@ -1066,6 +1083,7 @@ export const en = {
     moves: {
       card: "Autopay uses {method} now, and moves to this card.",
       bank_account: "Autopay uses {method} now, and moves to this bank account.",
+      paypal: "Autopay uses {method} now, and moves to this PayPal account.",
     },
     paysFrom: "Pays each invoice of {subscriptions} by itself, from {day}.",
     paysEach: "Pays each invoice of {subscriptions} by itself.",
@@ -1285,6 +1303,9 @@ export const en = {
       onceQuiet: "If a charge fails, the invoice waits for you to pay it.",
       fee: "A card adds the {terms} card fee, {amount} {per} here.",
       feeAlone: "A card adds the {terms} card fee.",
+      // Paying with a PayPal account (not drawn): "Your PayPal account adds the 3.5% PayPal fee, $33.25 a month here."
+      payPalFee: "Your PayPal account adds the {terms} PayPal fee, {amount} {per} here.",
+      payPalFeeAlone: "Your PayPal account adds the {terms} PayPal fee.",
       noBankFee: "A bank account has none.",
       addBank: "Add a bank account",
       // Paying with a bank account (not drawn).
@@ -1360,6 +1381,8 @@ export const en = {
       "One last charge: autopay charges {amount} to {method} on {day} for {number}, then stops charging it for this subscription.",
     lastChargeFee:
       "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} card fee, then stops charging it for this subscription.",
+    lastChargePayPalFee:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} PayPal fee, then stops charging it for this subscription.",
     youAreTold: "{business} is told, and you get an email saying so. You can keep it, any time until {day}.",
     youAreToldNoName: "You get an email saying so, and can keep it, any time until {day}.",
     why: "Why are you cancelling?",
@@ -1402,6 +1425,10 @@ export const en = {
     // Paused when the method it charged went: not drawn.
     paused: "Autopay is waiting for a method",
     pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // The same while autopay may charge a PayPal account, which may be the one that went: taken off in PayPal's own
+    // settings.
+    pausedSubPayPal:
+      "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each invoice.",
     // A subscription staff took off autopay: not drawn.
     excluded: "Autopay is off for this subscription",
     excludedSub:
@@ -1421,6 +1448,8 @@ export const en = {
     owedSub: "It will charge {amount} to {method} on {day}, for {number}. This subscription sends no more invoices.",
     owedSubFee:
       "It will charge {amount} to {method} on {day}, for {number}, with the {fee} card fee. This subscription sends no more invoices.",
+    owedSubPayPalFee:
+      "It will charge {amount} to {method} on {day}, for {number}, with the {fee} PayPal fee. This subscription sends no more invoices.",
     when: "When it charges",
     issued: "The day each invoice is issued",
     // "Its due date, 30 days later"; for invoices due on receipt, the same day.
@@ -1456,6 +1485,11 @@ export const en = {
       issued: "Autopay will charge {amount} to {method} the day it is issued, with the {fee} card fee.",
       due: "Autopay will charge {amount} to {method} on {day}, its due date, with the {fee} card fee.",
     },
+    // A PayPal account: "Autopay will charge $983.25 to PayPal the day it is issued, with the 3.5% PayPal fee."
+    willChargePayPalFee: {
+      issued: "Autopay will charge {amount} to {method} the day it is issued, with the {fee} PayPal fee.",
+      due: "Autopay will charge {amount} to {method} on {day}, its due date, with the {fee} PayPal fee.",
+    },
     dayChanged: {
       issued: "Autopay now charges each invoice the day it is issued.",
       due: "Autopay now charges each invoice on its due date.",
@@ -1481,6 +1515,11 @@ export const en = {
     newSub: "Saved by Stripe",
     newSubFee: "Saved by Stripe. A card adds the {fee} fee; a bank account has none",
     newSubCardFee: "Saved by Stripe. A card adds the {fee} fee",
+    // The way to save a PayPal account for autopay, on PayPal's own page, and under it who keeps it and what it costs:
+    // "Saved by PayPal, which asks you to agree. Adds the 3.5% fee".
+    newPayPal: "PayPal",
+    newPayPalSub: "Saved by PayPal, which asks you to agree",
+    newPayPalSubFee: "Saved by PayPal, which asks you to agree. Adds the {fee} fee",
     ways: "How to pay",
     savedFor: "Saved for autopay. Nothing is charged now.",
     nothingCharged: "Nothing is charged now.",
@@ -2407,6 +2446,9 @@ export const en = {
       // Removing the one autopay charges leaves autopay waiting: "Visa ••4242 is removed. Autopay waits until Dana chooses
       // another card or bank account."
       removedAutopay: "{method} is removed. Autopay waits until {who} chooses another card or bank account.",
+      // While the customer may save a PayPal account, or has.
+      removedAutopayPayPal:
+        "{method} is removed. Autopay waits until {who} chooses another card, bank account or PayPal account.",
       // The payment provider, by its name in a sentence.
       providers: {
         stripe: "Stripe",
@@ -2416,8 +2458,9 @@ export const en = {
       },
     },
     // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
-    // methods tab), the card or bank account it charges with who saved it, what it pays, and the next charge: "$978.50,
-    // Jan 1, 2027 · with the card fee". In Details: "Autopay charges :: On the issue date, Dana's choice".
+    // methods tab), the card, bank account or PayPal account it charges with who saved it, what it pays, and the next
+    // charge: "$978.50, Jan 1, 2027 · with the card fee". In Details: "Autopay charges :: On the issue date, Dana's
+    // choice".
     autopay: {
       title: "Autopay",
       onPortal: "On, turned on in the portal",
@@ -2427,7 +2470,9 @@ export const en = {
       cardLine: "Expires {expiry} · saved by {who}",
       bankLine: "US bank account · saved by {who}",
       savedLine: "Saved by {who}",
-      waits: "The card or bank account it charged is gone. It waits for {who} to choose another in the portal.",
+      // A PayPal account, by its address: "stay{'@'}blueheroninn.example · saved by Martha Quinn".
+      payPalLine: "{email} · saved by {who}",
+      waits: "The method it charged is gone. It waits for {who} to choose another in the portal.",
       pays: "Pays",
       paysNone: "None of their subscriptions",
       noSubscriptions: "No subscription yet",
@@ -2435,6 +2480,7 @@ export const en = {
       nextOn: "{amount}, {day}",
       nextOnFee: "{amount}, {day} {fee}",
       withFee: "· with the card fee",
+      withPayPalFee: "· with the PayPal fee",
       noneToCome: "None to come",
       charges: "Autopay charges",
       // The Payment methods tab: each method chipped by whether autopay charges it, and the Autopay card: on, paused or
@@ -2456,7 +2502,7 @@ export const en = {
       staffOffCode:
         "Staff can turn it off. Turning it back on takes {who}, in the portal, or a support code {who} reads back to staff.",
       pausedBody:
-        "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
+        "The method it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
       // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
       offOne: "{subscription}, {amount}, is emailed to {to} to pay.",
       offMany: "Their {n} subscriptions are emailed to {to} to pay.",
@@ -2482,10 +2528,15 @@ export const en = {
       formBackCode: "Staff can turn it off; turning it back on takes the customer, or a support code they read back.",
       formPaused: "Paused · waiting for another method",
       formPausedBody:
-        "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
+        "The method it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
       formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
       formOffCode:
         "Off until the customer turns it on in the portal, with a card or bank account they save there, or until staff turn it on with a support code the customer reads back.",
+      // The same while they can save a PayPal account for it, as drawn.
+      formOffPayPal:
+        "Off until the customer turns it on in the portal, with a card, bank account or PayPal account they save there.",
+      formOffCodePayPal:
+        "Off until the customer turns it on in the portal, with a card, bank account or PayPal account they save there, or until staff turn it on with a support code the customer reads back.",
       formTurnOff: "Turn off",
       sideOff: "Off",
       sidePaused: "Paused",
@@ -2498,6 +2549,9 @@ export const en = {
       // Nothing saved autopay can charge, so a code would have nothing to turn it on with.
       needsMethod:
         "To turn it on with a support code, they first save a card or bank account in the portal that autopay can charge.",
+      // While the customer may save a PayPal account.
+      needsMethodPayPal:
+        "To turn it on with a support code, they first save a card, bank account or PayPal account in the portal that autopay can charge.",
       turnOn: "Turn on with a support code",
       sendTitle: "Turn on autopay with a support code",
       // "For when Dr. Elena Park asks you to turn autopay on. The code BillCycle emails, read back to you, is Dr. Park's
@@ -2520,6 +2574,7 @@ export const en = {
       paysNone: "No subscription yet",
       withSaved: "{method}, saved in the portal",
       chargedFee: "{amount}, with the card fee",
+      chargedPayPalFee: "{amount}, with the PayPal fee",
       their: "their",
       noneDue: "None to come",
       logs: "Activity logs who turned it on, when, and that the code was used.",
@@ -2681,6 +2736,8 @@ export const en = {
         // Autopay turned on with a saved method, moved to another, its charge day changed, turned off, and paused
         // when the method it charged went: "Dana Whitlock turned on autopay with Visa ••4242".
         autopay_on: "{who} turned on autopay with {how}",
+        // With a PayPal account, as drawn: "Martha Quinn turned on autopay with their PayPal account".
+        autopay_on_paypal: "{who} turned on autopay with their PayPal account",
         autopay_moved: "{who} moved autopay to {how}",
         autopay_day: "{who} changed the day autopay charges {how}",
         autopay_off: "{who} turned off autopay",
@@ -3791,6 +3848,11 @@ export const en = {
       paidByAutopay: "Paid by autopay",
       paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
       paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
+      // One autopay charged to a PayPal account: "Paid by autopay on January 1, 2027: $950.00 and a $33.25 PayPal fee,
+      // with PayPal. The receipt went to stay{'@'}blueheroninn.example."
+      paidAlertAutopayPayPal: "{paid} on {date}: {amount}, with PayPal. The receipt went to {to}.",
+      paidAlertAutopayPayPalFee:
+        "{paid} on {date}: {amount} and a {fee} PayPal fee, with PayPal. The receipt went to {to}.",
       // Over one the customer paid with PayPal: "Paid online with PayPal on December 3, 2026: $600.00 and a $21.00
       // PayPal fee."
       paidOnlineWithPayPal: "Paid online with PayPal",
@@ -3811,13 +3873,17 @@ export const en = {
       downloadReceipt: "Download receipt",
       refund: "Refund",
       record: "Record a payment",
-      // Under Record a payment, for a role that may charge them: the customer's one saved card or bank account by its
-      // name, "Charge Visa ••4242"; or, with several, the kinds there are.
+      // Under Record a payment, for a role that may charge them: the customer's one saved card, bank account or PayPal
+      // account by its name, "Charge Visa ••4242", "Charge PayPal"; or, with several, the kinds there are.
       chargeWith: "Charge {method}",
       chargeSaved: {
         card: "Charge a saved card",
         bank_account: "Charge a saved bank account",
+        paypal: "Charge a saved PayPal account",
         both: "Charge a saved card or bank account",
+        cardPayPal: "Charge a saved card or PayPal account",
+        bankPayPal: "Charge a saved bank account or PayPal account",
+        all: "Charge a saved card, bank account or PayPal account",
       },
       // The payments towards it, each with what went to it, the day it came in, how and who recorded it, or that it was
       // paid online: "Dec 11, 2026 · Visa ••4242 · paid online", under "$950.00 + $28.50 card fee" when it paid this
@@ -3831,11 +3897,16 @@ export const en = {
       chargeOne: {
         card: "charge the saved card",
         bank_account: "charge the saved bank account",
+        paypal: "charge the saved PayPal account",
       },
       chargeSome: {
         card: "charge a saved card",
         bank_account: "charge a saved bank account",
+        paypal: "charge a saved PayPal account",
         both: "charge a saved card or bank account",
+        cardPayPal: "charge a saved card or PayPal account",
+        bankPayPal: "charge a saved bank account or PayPal account",
+        all: "charge a saved card, bank account or PayPal account",
       },
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
@@ -4917,6 +4988,10 @@ export const en = {
       method: "Method",
       // Under the method of one paid with PayPal, the account it came from: "Paid from stay@blueheroninn.example".
       paidFromAccount: "Paid from {email}",
+      // Under it, while autopay charges the account, since when and who agreed: "Saved for autopay since, by Martha
+      // Quinn in the portal, Dec 3", or, agreed with a support code, by the member of staff it was read back to.
+      autopaySince: "Saved for autopay since, by {who} in the portal, {day}",
+      autopaySinceCode: "Saved for autopay since, by {who} with a support code, {day}",
       when: "When",
       how: "How",
       reference: "Reference",
@@ -5161,14 +5236,19 @@ export const en = {
       // Once given back: "$50.00 of PAY-2026-0414 refunded."
       done: "{amount} of {number} refunded.",
     },
-    // Charging a customer's saved card or bank account for all that an invoice still owes, in a window over the
-    // invoice, with the customer's agreement: "Charge Visa ••4242", or with several saved, the kinds there are.
+    // Charging a customer's saved card, bank account or PayPal account for all that an invoice still owes, in a window
+    // over the invoice, with the customer's agreement: "Charge Visa ••4242", "Charge PayPal", or with several saved,
+    // the kinds there are.
     charge: {
       title: "Charge {method}",
       titleSome: {
         card: "Charge a saved card",
         bank_account: "Charge a saved bank account",
+        paypal: "Charge a saved PayPal account",
         both: "Charge a saved card or bank account",
+        cardPayPal: "Charge a saved card or PayPal account",
+        bankPayPal: "Charge a saved bank account or PayPal account",
+        all: "Charge a saved card, bank account or PayPal account",
       },
       // Why it may be charged, and only so: "Harbor & Pine Dental saved this card in the portal. It is charged for this
       // invoice only with their agreement."
@@ -5176,6 +5256,8 @@ export const en = {
         card: "{customer} saved this card in the portal. It is charged for this invoice only with their agreement.",
         bank_account:
           "{customer} saved this bank account in the portal. It is charged for this invoice only with their agreement.",
+        paypal:
+          "{customer} saved this PayPal account in the portal. It is charged for this invoice only with their agreement.",
         some: "{customer} saved these in the portal. One is charged for this invoice only with their agreement.",
       },
       // With several saved, one is chosen under "Charge", each by its name, a card with its expiry: "Visa ••4242 ·
@@ -5191,15 +5273,22 @@ export const en = {
       // Why the tick matters, by the payment provider that would be asked to charge.
       agreedHelp: {
         stripe: "Stripe treats a charge the customer did not agree to as unauthorized, and it can be disputed.",
+        paypal: "PayPal treats a charge the customer did not agree to as unauthorized, and it can be disputed.",
         other: "A charge the customer did not agree to is unauthorized, and it can be disputed.",
       },
       // A charge the bank declined, the first sentence in bold: "The card was declined. The bank said there isn't enough
       // money in it, and nothing was charged." What the bank said is by the payment provider's code, and a code these
       // words do not know is said as a plain decline. A bank that wants the payment approved wants the customer there to
-      // approve it, which a charge cannot be: they pay the invoice themselves.
+      // approve it, which a charge cannot be: they pay the invoice themselves. PayPal declining a PayPal account says so
+      // in PayPal's words, which have codes of their own.
       declined: {
         card: "The card was declined.",
         bank_account: "The bank declined this payment.",
+        paypal: "PayPal declined this payment.",
+        saidPayPal: {
+          authentication_required:
+            "PayPal wants {contact} to approve this payment themselves, and nothing was charged. They can pay the invoice in the portal.",
+        },
         said: {
           card_declined: "Nothing was charged.",
           insufficient_funds: "The bank said there isn't enough money in it, and nothing was charged.",
@@ -6168,10 +6257,11 @@ export const en = {
     savedSecret: "The secret is saved.",
     savedAnswer: "PayPal’s answer is saved.",
   },
-  // Settings › Autopay & retries: how a customer's saved card or bank account pays their subscriptions' invoices.
+  // Settings › Autopay & retries: how a customer's saved card, bank account or PayPal account pays their
+  // subscriptions' invoices.
   autopaySettings: {
     sub: "Who autopay charges, when, what happens when a charge fails, and cards that expire.",
-    noProvider: "No payment provider is connected, so autopay can't charge anyone yet.",
+    noProvider: "Neither Stripe nor PayPal is connected, so autopay can't charge anyone yet.",
     noProviderMore:
       "Subscriptions' invoices are still issued and emailed, for customers to pay by hand. These rules can be set now, and apply once a provider is connected.",
     connect: "Connect a provider",
@@ -6181,10 +6271,10 @@ export const en = {
     onNowCount: "{n} of {of} active subscriptions | {n} of {of} active subscription | {n} of {of} active subscriptions",
     onNowShare: "{share} of them",
     seeThem: "See them",
-    onNowNone: "No one yet: customers save a card or bank account once a provider is connected.",
+    onNowNone: "No one yet: customers save a card, bank account or PayPal account once a provider is connected.",
     onNowSource: "Counted from the subscriptions",
     whoSub:
-      "Autopay pays a subscription's invoices from a saved card or bank account, and only for customers who turned it on, or approved it.",
+      "Autopay pays a subscription's invoices from a saved card, bank account or PayPal account, and only for customers who turned it on, or approved it.",
     staff: "Staff turning it on",
     staffHelp:
       "Only with the customer's approval. BillCycle emails the customer a random 6-digit support code, good for 30 minutes, and the customer reads it back to staff.",
@@ -6198,22 +6288,42 @@ export const en = {
     agreementLabel: "Autopay agreement",
     ownAgreement: "BillCycle's wording",
     // BillCycle's own words for the agreement, as the portal shows them to a customer turning autopay on, which
-    // follow the business's name, what autopay charges, when, and the card fee: "You let Fjord Works charge this card
-    // or bank account for each of your subscription invoices on the day it is issued. You can turn this off at any
-    // time in the portal." and, a paragraph of its own, "A 3% card fee is added to each card payment. A bank account
-    // has none."
+    // follow the business's name, what autopay charges, when, and the fees: "You let Fjord Works charge this card,
+    // bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn
+    // this off at any time in the portal." and, a paragraph of its own, "A 3% card fee is added to each card payment,
+    // and 3.5% to each PayPal payment. A bank account has none."
     agreementWords:
       "You let {business} charge this {methods} for each of your subscription invoices {when}. You can turn this off at any time in the portal.",
     agreementCard: "card",
     agreementCardOrBank: "card or bank account",
+    agreementCardOrPayPal: "card or PayPal account",
+    agreementAny: "card, bank account or PayPal account",
     agreementIssued: "on the day it is issued",
     agreementDue: "on its due date",
     agreementFee: "A {fee} card fee is added to each card payment.",
     agreementFeeBank: "A {fee} card fee is added to each card payment. A bank account has none.",
+    agreementFeePayPal: "A {fee} processing fee is added to each PayPal payment.",
+    agreementFeeBoth: "A {fee} card fee is added to each card payment, and {paypal} to each PayPal payment.",
+    agreementFeeBothBank:
+      "A {fee} card fee is added to each card payment, and {paypal} to each PayPal payment. A bank account has none.",
     banks: "Bank accounts",
     banksHelp:
       "A bank charge takes about four business days to clear, and the invoice shows it as clearing until then.",
     banksSwitch: "Charge bank accounts too",
+    // PayPal accounts: "Charged", then "Customers save one when Payments allows it · 2 customers now", Payments a link
+    // to its page; before PayPal is connected, that it waits for it.
+    paypal: "PayPal accounts",
+    paypalHelp:
+      "A saved PayPal account is charged through PayPal, at once, as a card is, with PayPal's {fee} fee. If the customer removes {business} in their PayPal settings, autopay pauses and they are emailed.",
+    paypalHelpNoFee:
+      "A saved PayPal account is charged through PayPal, at once, as a card is. If the customer removes {business} in their PayPal settings, autopay pauses and they are emailed.",
+    yourBusiness: "your business",
+    paypalWaits: "Once PayPal is connected",
+    charged: "Charged",
+    paypalSaved: "Customers save one when {payments} allows it",
+    payments: "Payments",
+    paypalNow: "{n} customers now | {n} customer now | {n} customers now",
+    paypalSource: "Follows Saved PayPal accounts, in Payments",
     when: "When it charges",
     chargeOn: "When to charge",
     chargeOns: {
@@ -6414,6 +6524,7 @@ export const en = {
       autopay_before: "Before an autopay charge",
       autopay_failed: "Autopay failed",
       autopay_new_card: "New card asked for",
+      autopay_removed: "PayPal account removed",
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       credit_note: "Credit note",
@@ -6490,6 +6601,7 @@ export const en = {
       autopay_before: "An email before an autopay charge could not be delivered.",
       autopay_failed: "An email saying autopay failed could not be delivered.",
       autopay_new_card: "An email asking for another card could not be delivered.",
+      autopay_removed: "An email saying autopay paused, as a PayPal account was removed, could not be delivered.",
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       credit_note: "A credit note could not be delivered.",
@@ -6977,6 +7089,8 @@ export const en = {
         // A customer's autopay: turned on, moved to another method, its charge day changed, turned off, and paused
         // when the method it charged went. The quiet line names the method.
         autopay_on: "turned on autopay for {customer}",
+        // With a PayPal account, as drawn, the quiet line giving its address.
+        autopay_on_paypal: "turned on autopay for {customer} with their PayPal account",
         autopay_moved: "moved autopay to another method for {customer}",
         autopay_day: "changed the day autopay charges {customer}",
         autopay_off: "turned off autopay for {customer}",

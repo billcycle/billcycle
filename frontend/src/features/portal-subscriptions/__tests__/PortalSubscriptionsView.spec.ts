@@ -329,6 +329,22 @@ describe("the portal's subscriptions", () => {
       );
       expect((await fee({ card_fee: { percent: 0, fixed: 0 } })).exists()).toBe(false);
       expect(how(wrapper!)).toEqual([drawn[0], drawn[1], drawn[3]]);
+      // A PayPal account adds PayPal's fee, and a bank account none; with no PayPal fee, nothing is said of one.
+      const stay: SavedMethod = { ...visa, id: 12, method: "paypal", brand: "", last4: "", email: "stay@example.com" };
+      const pal = { method: stay, methods: [stay], paypal_fee: { percent: 3.5, fixed: 0 } };
+      expect((await fee(pal)).text()).toBe(
+        "Your PayPal account adds the 3.5% PayPal fee, $33.25 a month here. A bank account has none. Add a bank account",
+      );
+      expect(how(wrapper!)[0]).toContain("autopay pays it with PayPal that day");
+      expect((await fee({ ...pal, kinds: ["card", "paypal"] })).text()).toBe(
+        "Your PayPal account adds the 3.5% PayPal fee, $33.25 a month here.",
+      );
+      expect((await fee({ ...pal, paypal_fee: { percent: 0, fixed: 0 } })).exists()).toBe(false);
+      wrapper!.unmount();
+      wrapper = await open([care, hosting], { "GET /portal/autopay": { ...autopayOn, ...pal } });
+      expect(wrapper.get('[data-test="how-fee"]').text()).toBe(
+        "Your PayPal account adds the 3.5% PayPal fee. A bank account has none. Add a bank account",
+      );
     });
 
     it("is not there while autopay pays none of the subscriptions", async () => {

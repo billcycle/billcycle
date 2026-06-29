@@ -1031,7 +1031,7 @@ describe("a PayPal account", () => {
       "Then you come back here. PayPal keeps the account; Fjord Works sees only its address.",
     );
     expect(palWindow().find(".modal-body .bi-box-arrow-up-right").exists()).toBe(true);
-    // Autopay charges no PayPal account yet, so there is no switch, and Cancel is all the footer has.
+    // Autopay may charge no PayPal account here, so there is no switch, and Cancel is all the footer has.
     expect(palWindow().find('input[role="switch"]').exists()).toBe(false);
     expect(
       palWindow()
@@ -1179,5 +1179,188 @@ describe("a PayPal account", () => {
     await button(offered, "Add a PayPal account").trigger("click");
     await flushPromises();
     expect(palWindow().classes()).not.toContain("show");
+  });
+});
+
+// Blue Heron's autopay, off, which may charge a PayPal account too, in words that name PayPal's 3.5% fee; and on with
+// their PayPal account once it is saved. paying has Website care for it to pay, from January 1.
+const palSaid = (when: string): string =>
+  `You let Fjord Works charge this PayPal account for each of your subscription invoices ${when}. You can turn this off at any time in the portal.` +
+  "\n\nA 3.5% processing fee is added to each PayPal payment.";
+const palWords = { issued: palSaid("on the day it is issued"), due: palSaid("on its due date") };
+const heronOff: Autopay = {
+  ...autopayOff,
+  kinds: ["card", "paypal", "bank_account"],
+  paypal_fee: { percent: 3.5, fixed: 0 },
+  words: { ...autopayOff.words, paypal: palWords },
+};
+const heronOn: Autopay = { ...heronOff, status: "on", method: stay, methods: [stay] };
+const palSwitch = () => palWindow().find<HTMLInputElement>('input[role="switch"]');
+const palAgreeing = () => said(palWindow().get('[data-test="agree"]'));
+
+describe("a PayPal account for autopay", () => {
+  it("is offered for autopay in PayPal's window, as the drawing's, and agreed to before PayPal's page", async () => {
+    const w = await open(blueHeron, { [AUTOPAY]: heronOff, ...paying, [SAVE]: opensPayPal });
+    await addPayPal(w);
+    expect(palSwitch().element.checked).toBe(true);
+    expect(said(palWindow().get(".form-switch"))).toBe(
+      "Use it for autopay Pays each invoice of Website care by itself, from January 1, 2027.",
+    );
+    expect(
+      palWindow()
+        .get("fieldset")
+        .findAll(".form-check")
+        .map((c) => said(c)),
+    ).toEqual(["The day each invoice is issued · next Jan 1, 2027", "Its due date, 15 days later · next Jan 16, 2027"]);
+    expect(palAgreeing()).toBe(`What you agree to ${flat(palWords.issued)}`);
+    // What it says, then the switch, When it charges and what is agreed to, and PayPal's button last.
+    expect(
+      [...palWindow().get(".modal-body").element.children].map((e) =>
+        e.matches("p")
+          ? "p"
+          : e.querySelector(".form-switch")
+            ? "autopay"
+            : e.querySelector(".bc-portal-paypal")
+              ? "button"
+              : "?",
+      ),
+    ).toEqual(["p", "autopay", "button", "p"]);
+    await palWindow().get("fieldset").findAll("input")[1]!.setValue(true);
+    expect(palAgreeing()).toBe(`What you agree to ${flat(palWords.due)}`);
+    expect(
+      palWindow()
+        .findAll(".modal-footer button")
+        .map((b) => said(b)),
+    ).toEqual(["Cancel"]);
+
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      method: "paypal",
+      token: "",
+      replaces: 0,
+      autopay: { charge_on: "due", words: palWords.due },
+    });
+    expect(leaveFor).toHaveBeenCalledWith(PAYPAL_PAGE);
+  });
+
+  it("is saved without autopay when the switch is off", async () => {
+    const w = await open(blueHeron, { [AUTOPAY]: heronOff, ...paying, [SAVE]: opensPayPal });
+    await addPayPal(w);
+    await palSwitch().setValue(false);
+    expect(palWindow().find('[data-test="agree"]').exists()).toBe(false);
+    expect(palWindow().find("fieldset").exists()).toBe(false);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ method: "paypal", token: "", replaces: 0 });
+    // Opened again, it is on again, as it was first.
+    w.unmount();
+    const again = await open(blueHeron, { [AUTOPAY]: heronOff, ...paying });
+    await addPayPal(again);
+    expect(palSwitch().element.checked).toBe(true);
+  });
+
+  it("moves autopay to it from the card autopay charges, on the day autopay keeps", async () => {
+    const onCard: Autopay = { ...heronOff, status: "on", method: visa, methods: [visa], charge_on: "due" };
+    const w = await open({ ...blueHeron, saved: [visa] }, { [AUTOPAY]: onCard, ...paying, [SAVE]: opensPayPal });
+    await addPayPal(w);
+    expect(said(palWindow().get(".form-switch"))).toBe(
+      "Use it for autopay Autopay uses Visa ••4242 now, and moves to this PayPal account.",
+    );
+    expect(palWindow().find("fieldset").exists()).toBe(false);
+    expect(palWindow().get('[data-test="agree"]').classes()).toContain("mt-2");
+    expect(palAgreeing()).toBe(`What you agree to ${flat(palWords.due)}`);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "due", words: palWords.due } });
+  });
+
+  it("offers no switch while autopay may charge no PayPal account, nor while staff view the portal", async () => {
+    let w = await open(blueHeron, { ...paying });
+    await addPayPal(w);
+    expect(palSwitch().exists()).toBe(false);
+    w.unmount();
+    usePortalSessionStore().me = viewed;
+    w = await open(blueHeron, { [AUTOPAY]: heronOff, ...paying });
+    expect(button(w, "Add a PayPal account").attributes("disabled")).toBeDefined();
+  });
+
+  it("says autopay charges the account once the customer is back from PayPal with it saved", async () => {
+    let reads = 0;
+    let autos = 0;
+    const methods = () => json(reads++ === 0 ? blueHeron : { ...blueHeron, saved: [stay] });
+    const autopay = () => json(autos++ === 0 ? heronOff : heronOn);
+    await open(methods, { [AUTOPAY]: autopay, ...paying, [PAL_SETUP]: stay }, BACK);
+    expect(toasts()).toEqual([["success", "Your PayPal account is saved. Autopay charges it from now on."]]);
+    // The account card beside the page reads autopay again, as the page does.
+    expect(asked(fetchMock)).toEqual([...READ, PAL_SETUP, ...READ, AUTOPAY, SUBS]);
+  });
+
+  it("says what the account autopay charges pays and its next charge, with PayPal's fee, and keeps it", async () => {
+    let w = await open({ ...blueHeron, saved: [stay] }, { [AUTOPAY]: heronOn, ...paying });
+    expect(rows(w)).toEqual([
+      "PayPal Autopay stay@blueheroninn.example · saved Dec 3 Pays Website care · next $983.25 on Jan 1, 2027, with the 3.5% fee Remove",
+    ]);
+    expect(button(w, "Remove PayPal").attributes()).toMatchObject({
+      disabled: "",
+      title: "Autopay uses this PayPal account. Move autopay to another method first.",
+    });
+    // PayPal's fees came to more than the card's, and autopay could charge a bank account instead.
+    expect(said(w.findAll(".card")[1]!)).toBe(
+      "Skip the PayPal fee with a bank account You have paid $284.33 in PayPal fees this year, 3.5% of each PayPal payment. A bank account has no fee, and autopay can use it instead. Add one",
+    );
+    w.unmount();
+    // On the due date, and without a fee while PayPal has none, which leaves the card's nudge.
+    w = await open(
+      { ...blueHeron, saved: [stay], paypal_fee: { percent: 0, fixed: 0 } },
+      { [AUTOPAY]: { ...heronOn, charge_on: "due", paypal_fee: { percent: 0, fixed: 0 } }, ...paying },
+    );
+    expect(rows(w)[0]).toContain("Pays Website care · next $950.00 on Jan 16, 2027 Remove");
+    expect(said(w.findAll(".card")[1]!)).toBe(
+      "Skip the card fee with a bank account You have paid $128.84 in card fees this year, 3% of each card payment. A bank account has no fee, and autopay can use it instead. Add one",
+    );
+    w.unmount();
+    // With no invoice coming it says what it pays; with nothing to pay, nothing more; and while autopay may charge no
+    // bank account, the nudge says nothing of autopay.
+    w = await open(
+      { ...blueHeron, saved: [stay] },
+      {
+        [AUTOPAY]: { ...heronOn, kinds: ["card", "paypal"] },
+        [SUBS]: { subscriptions: [{ ...care, next: null }], today },
+      },
+    );
+    expect(rows(w)[0]).toBe("PayPal Autopay stay@blueheroninn.example · saved Dec 3 Pays Website care Remove");
+    expect(said(w.findAll(".card")[1]!)).toContain("A bank account has no fee. Add one");
+    w.unmount();
+    w = await open({ ...blueHeron, saved: [stay] }, { [AUTOPAY]: heronOn });
+    expect(rows(w)[0]).toBe("PayPal Autopay stay@blueheroninn.example · saved Dec 3 Remove");
+  });
+
+  it("reads the page again when the words agreed to changed, to show them as they are now", async () => {
+    let autos = 0;
+    const changed = { ...palWords, issued: "I agree to be charged." };
+    const autopay = () =>
+      json(autos++ === 0 ? heronOff : { ...heronOff, words: { ...heronOff.words, paypal: changed } });
+    const w = await open(blueHeron, {
+      [AUTOPAY]: autopay,
+      ...paying,
+      [SAVE]: refusal(
+        409,
+        "words_changed",
+        "What you agree to has changed. Read it again before you turn autopay on.",
+        {
+          words: "I agree to be charged.",
+        },
+      ),
+    });
+    await addPayPal(w);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(said(palWindow().get(".alert-danger.small"))).toBe(
+      "What you agree to has changed. Read it again before you turn autopay on.",
+    );
+    expect(asked(fetchMock).slice(-4)).toEqual([SAVE, ...READ]);
+    expect(palAgreeing()).toBe("What you agree to I agree to be charged.");
+    expect(leaveFor).not.toHaveBeenCalled();
   });
 });

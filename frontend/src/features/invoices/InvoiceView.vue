@@ -52,7 +52,7 @@ import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useTriesWords } from "@/features/payments/composables/useTriesWords";
-import { expired, wayOf } from "@/features/portal-pay/saved";
+import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
@@ -259,14 +259,14 @@ async function recorded(p: Payment): Promise<void> {
   await invoice.load();
 }
 
-// ---- charging a saved card or bank account
-// For a role that may charge them, the customer's saved cards and bank accounts are read with an open invoice. Those
-// Settings › Payments offers, a card not expired, are offered under Record a payment while the payment provider takes
-// payments, by name when there is one ("Charge Visa ••4242"), and charged in a window over the invoice for what it
-// still asks for: its balance, less what bank payments still clearing bring it, which is not asked for again. A saved
-// PayPal account is never offered, as only its customer pays with it, and the ways a saved one may be charged by never
-// include PayPal. Not read, nothing is offered, and a payment can be recorded all the same. A read overtaken by
-// another, for another invoice, is let go.
+// ---- charging a saved card, bank account or PayPal account
+// For a role that may charge them, the customer's saved cards, bank accounts and PayPal account are read with an open
+// invoice. Those Settings › Payments offers, a card not expired, are offered under Record a payment while the payment
+// provider that keeps them takes payments, by name when there is one ("Charge Visa ••4242", "Charge PayPal"), and
+// charged in a window over the invoice for what it still asks for: its balance, less what bank payments still clearing
+// bring it, which is not asked for again. The ways a saved one may be charged by include PayPal only while PayPal takes
+// payments. Not read, nothing is offered, and a payment can be recorded all the same. A read overtaken by another, for
+// another invoice, is let go.
 const kept = ref<Kept | null>(null);
 let reads = 0;
 watch(
@@ -291,16 +291,16 @@ watch(
 const payable = computed(() => Math.max((inv.value?.balance ?? 0) - (inv.value?.clearing ?? 0), 0));
 const chargeable = computed<KeptMethod[]>(() => {
   const k = kept.value;
-  return k?.ready && payable.value > 0
-    ? k.saved.filter((m) => k.methods.some((w) => w === m.method) && !expired(m))
+  return k && payable.value > 0
+    ? k.saved.filter((m) => (k.ready || m.method === "paypal") && k.methods.some((w) => w === m.method) && !expired(m))
     : [];
 });
 const onlyChargeable = computed(() => (chargeable.value.length === 1 ? chargeable.value[0]! : null));
-const chargeKinds = computed(() => {
-  const card = chargeable.value.some((m) => m.method === "card");
-  const bank = chargeable.value.some((m) => m.method === "bank_account");
-  return card && bank ? "both" : card ? "card" : "bank_account";
-});
+const chargeKinds = computed(() => kindsOf(chargeable.value));
+// The button's icon: a bank's or PayPal's for those alone, a card's for the rest.
+const chargeIcon = computed(() =>
+  chargeKinds.value === "bank_account" ? "bi-bank" : chargeKinds.value === "paypal" ? "bi-paypal" : "bi-credit-card",
+);
 const chargeButton = computed(() =>
   onlyChargeable.value
     ? t("invoices.view.chargeWith", { method: payWords.how(wayOf(onlyChargeable.value)) })
@@ -576,8 +576,10 @@ const paidAlert = computed(() => {
     };
   }
   if (only?.autopay) {
+    // A PayPal account autopay charged has no card to name, and its fee is PayPal's.
+    const pal = only.method === "paypal" ? "PayPal" : "";
     return {
-      keypath: only.fee > 0 ? "invoices.view.paidAlertAutopayFee" : "invoices.view.paidAlertAutopay",
+      keypath: only.fee > 0 ? `invoices.view.paidAlertAutopay${pal}Fee` : `invoices.view.paidAlertAutopay${pal}`,
       paid: t("invoices.view.paidByAutopay"),
       date,
       amount: amount(only.amount),
@@ -834,12 +836,7 @@ function wasVoided(s: Sent): void {
                 class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                 @click="charging = true"
               >
-                <i
-                  class="bi"
-                  :class="chargeKinds === 'bank_account' ? 'bi-bank' : 'bi-credit-card'"
-                  aria-hidden="true"
-                ></i
-                >{{ chargeButton }}
+                <i class="bi" :class="chargeIcon" aria-hidden="true"></i>{{ chargeButton }}
               </button>
               <button
                 v-if="canSend"

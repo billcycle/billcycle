@@ -12,7 +12,9 @@ import {
   autopayByCode,
   autopayOff,
   bankKept,
+  byCode,
   kept,
+  palKept,
   paymentPage,
   staffAutopay,
   visaKept,
@@ -167,6 +169,17 @@ describe("a customer's autopay on their Overview", () => {
         "$978.50, Jan 1, 2027 · with the card fee",
       ],
       [
+        "a PayPal account, by its address, with PayPal's fee",
+        {
+          method: palKept,
+          next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 3325, amount: 98325, currency: "USD" },
+        },
+        "On, turned on in the portal",
+        "office@harborpine.example · saved by Dana Whitlock",
+        "Managed IT & website care",
+        "$983.25, Jan 1, 2027 · with the PayPal fee",
+      ],
+      [
         "none of theirs, with nothing to come",
         { subscriptions: [autopaid(1, { charges: false })], next: null },
         "On, turned on in the portal",
@@ -219,7 +232,7 @@ describe("a customer's autopay on their Overview", () => {
     expect(a.get(".bc-sub").text()).toBe("Paused, waiting for another method");
     expect(a.find(".bc-brand").exists()).toBe(false);
     expect(a.get(".card-body p").text()).toBe(
-      "The card or bank account it charged is gone. It waits for Dana to choose another in the portal.",
+      "The method it charged is gone. It waits for Dana to choose another in the portal.",
     );
     expect(a.findAll(".bc-row-line").map((l) => l.get("span").text())).toEqual(["Pays"]);
     expect(detail("Autopay charges")).toBe("On the issue date, Dana's choice");
@@ -326,6 +339,24 @@ describe("a customer's autopay on their Payment methods tab", () => {
     expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is paused");
   });
 
+  it("says autopay waits for a PayPal account too while the customer may save one", async () => {
+    await open(METHODS, charger, {
+      "GET /admin/payments/methods/harbor-pine-dental": kept({ saved: [palKept, visaKept], paypal: true }),
+      [`GET ${AUTOPAY}`]: staffAutopay({ method: palKept }),
+    });
+    answer(fetchMock, {
+      ...answers(),
+      "GET /admin/payments/methods/harbor-pine-dental": kept({ saved: [visaKept], paypal: true }),
+      [`GET ${AUTOPAY}`]: staffAutopay({ status: "paused", method: null }),
+      "DELETE /admin/payments/methods/harbor-pine-dental/11": () => new Response(null, { status: 204 }),
+    });
+    await rows()[0]!.get("button").trigger("click");
+    await flushPromises();
+    expect(useToastsStore().items.map((t) => t.message)).toEqual([
+      "PayPal is removed. Autopay waits until Dana chooses another card, bank account or PayPal account.",
+    ]);
+  });
+
   it("says what it charges and how it was agreed to, that it is paused, or how each invoice is paid while it is off", async () => {
     const two = [autopaid(1), autopaid(2, { name: "Backups" })];
     const cases: [string, Partial<StaffAutopay>, string, string, boolean][] = [
@@ -356,7 +387,7 @@ describe("a customer's autopay on their Payment methods tab", () => {
         "paused",
         { status: "paused", method: null },
         "Autopay is paused",
-        "The card or bank account it charged is gone, so it waits for Dana to choose another in the portal. Until " +
+        "The method it charged is gone, so it waits for Dana to choose another in the portal. Until " +
           "then, each invoice is emailed to pay.",
         true,
       ],
@@ -565,12 +596,22 @@ describe("turning a customer's autopay on with a support code", () => {
     expect(autopayCard().get("button.btn-primary").text()).toBe("Turn on with a support code");
     wrapper!.unmount();
 
-    // Nothing saved autopay can charge: it says one is needed first.
+    // Nothing saved autopay can charge: it says one is needed first, a PayPal account among them while the customer
+    // may save one.
     await open(METHODS, turner, { [`GET ${AUTOPAY}`]: autopayByCode({ by_code: null }) });
     expect(autopayCard().findAll("p")[1]!.text()).toBe(
       "To turn it on with a support code, they first save a card or bank account in the portal that autopay can charge.",
     );
     expect(autopayCard().find("button").exists()).toBe(false);
+    wrapper!.unmount();
+    await open(METHODS, turner, {
+      [`GET ${AUTOPAY}`]: autopayByCode({ by_code: null }),
+      "GET /admin/payments/methods/harbor-pine-dental": kept({ paypal: true }),
+    });
+    expect(autopayCard().findAll("p")[1]!.text()).toBe(
+      "To turn it on with a support code, they first save a card, bank account or PayPal account in the portal that " +
+        "autopay can charge.",
+    );
     wrapper!.unmount();
 
     // A role that may not, or Settings not letting staff, has neither.
@@ -584,6 +625,15 @@ describe("turning a customer's autopay on with a support code", () => {
       wrapper!.unmount();
     }
     wrapper = null;
+  });
+
+  it("says PayPal's fee on the first charge to a PayPal account", async () => {
+    const pal = byCode({ method: palKept, next: { ...byCode().next!, fee: 3325, amount: 98325 } });
+    await open(METHODS, turner, { [`GET ${AUTOPAY}`]: autopayByCode({ by_code: pal }) });
+    const shown = once("shown.bs.modal");
+    await autopayCard().get("button.btn-primary").trigger("click");
+    await shown;
+    expect(facts()).toContain("Charged … $983.25, with the PayPal fee");
   });
 
   it("sends the code, says a wrong one, and turns autopay on with the right one", async () => {

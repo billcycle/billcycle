@@ -51,6 +51,11 @@ type Found struct {
 	// dashboard.
 	DashboardURL string
 	Failure      string
+	// AutopaySince is the agreement autopay charges the PayPal account the
+	// payment came from under, while it does, which says since when the
+	// account is saved for autopay, and who agreed; nil for any other
+	// payment.
+	AutopaySince *models.AutopayAgreement
 }
 
 // Paid is how much of a payment went to one invoice: as it came in, or, for
@@ -139,7 +144,34 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 		return nil, err
 	}
 	out.Failure = why[p.ID]
+	if out.AutopaySince, err = autopaySince(ctx, tx, p, out.Customer); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// autopaySince is the agreement customer c's autopay charges the PayPal
+// account p came from under, read through tx, or nil when p came from none,
+// or from one autopay does not charge now. A payment keeps the account's
+// address, not the saved account, and a customer saves one PayPal account at
+// most, so the address is what says it is the one autopay charges.
+func autopaySince(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer) (*models.AutopayAgreement, error) {
+	if p.Method != models.MethodPayPal || p.PayerEmail == "" || c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+		return nil, nil
+	}
+	var agreed []models.AutopayAgreement
+	if err := tx.WithContext(ctx).Model(&models.AutopayAgreement{}).
+		Joins("JOIN payment_methods ON payment_methods.id = autopay_agreements.method_id").
+		Where("autopay_agreements.customer_id = ? AND autopay_agreements.method_id = ? AND "+
+			"autopay_agreements.ended_at IS NULL AND payment_methods.kind = ? AND payment_methods.payer_email = ?",
+			c.ID, *c.AutopayMethodID, models.MethodPayPal, p.PayerEmail).
+		Order("autopay_agreements.agreed_at DESC, autopay_agreements.id DESC").Limit(1).Find(&agreed).Error; err != nil {
+		return nil, fmt.Errorf("find the agreement autopay charges the PayPal account under: %w", err)
+	}
+	if len(agreed) == 0 {
+		return nil, nil
+	}
+	return &agreed[0], nil
 }
 
 // pageAt is p's own page at the provider that took it, from: its charge's,

@@ -48,8 +48,9 @@ export interface SavedMethod {
 // payments now, which it is, and what its card field opens with ("" for the development stand-in's own); what the
 // customer owes, in their currency, and the open invoices it comes from, soonest due first, the order a part payment
 // fills them in; the ways they may pay, PayPal among them only while PayPal takes payments, whatever ready says; the
-// card fee and PayPal's; the least they may pay, 0 when they pay all of it; and the cards, bank accounts and PayPal
-// account they saved that can pay it, the newest first.
+// card fee and PayPal's; the least they may pay, 0 when they pay all of it; the cards, bank accounts and PayPal
+// account they saved that can pay it, the newest first; and whether they can save a PayPal account in Payment methods,
+// for autopay to charge (paypal_saving).
 export interface ToPay {
   ready: boolean;
   provider: string;
@@ -62,6 +63,7 @@ export interface ToPay {
   paypal_fee: CardFee;
   least: number;
   saved: SavedMethod[];
+  paypal_saving: boolean;
 }
 
 // getPay reads what the signed-in customer can pay online.

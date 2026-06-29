@@ -1,5 +1,5 @@
-{{define "subject"}}Please update the {{if .Params.bank}}bank account{{else}}card{{end}} autopay charges{{end}}
-{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{end}}Please update your {{$what}}.
+{{define "subject"}}Please update the {{if .Params.bank}}bank account{{else if index .Params "paypal"}}PayPal account{{else}}card{{end}} autopay charges{{end}}
+{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{else if index .Params "paypal"}}{{$what = "PayPal account"}}{{end}}Please update your {{$what}}.
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 

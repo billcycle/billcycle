@@ -16,7 +16,7 @@ import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/comp
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
 import { daysApart, fromToday, longDay } from "@/utils/dates";
-import { cardFee, feeTerms } from "@/utils/fees";
+import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
 
 // The customer's subscriptions in the portal, as the drawing's portal-subscriptions has them in layout B: a card for
@@ -147,8 +147,12 @@ function failing(a: Autopay): string {
 
 // fee is the third line, while a card costs a fee: what it adds, on the one subscription's next invoice when there is
 // one; or, paying by bank account, that it adds none. bank is whether to say a bank account has none, with the link
-// that adds one, while autopay may charge one and pays with a card.
+// that adds one, while autopay may charge one and pays with a card, or with a PayPal account, whose fee it says while
+// PayPal has one.
 function fee(a: Autopay, one: PortalSubscription | null): { said: string; bank: boolean } | null {
+  if (a.method?.method === "paypal") {
+    return payPalFeeLine(a, one);
+  }
   const { percent, fixed } = a.card_fee;
   if (percent <= 0 && fixed <= 0) {
     return null;
@@ -163,6 +167,22 @@ function fee(a: Autopay, one: PortalSubscription | null): { said: string; bank: 
   }
   const amount = words.amount(cardFee(percent, fixed, one.next.total), one.currency);
   return { said: t("portalSubscriptions.how.fee", { terms, amount, per: subWords.per(one) }), bank };
+}
+
+// payPalFeeLine is fee's line for a PayPal account: what PayPal's fee adds, on the one subscription's next invoice when
+// there is one.
+function payPalFeeLine(a: Autopay, one: PortalSubscription | null): { said: string; bank: boolean } | null {
+  const { percent, fixed } = a.paypal_fee;
+  if (percent <= 0 && fixed <= 0) {
+    return null;
+  }
+  const terms = feeTerms(percent, fixed, one?.currency ?? a.currency, locale.value);
+  const bank = a.kinds.includes("bank_account");
+  if (!one?.next) {
+    return { said: t("portalSubscriptions.how.payPalFeeAlone", { terms }), bank };
+  }
+  const amount = words.amount(payPalFee(percent, fixed, one.next.total), one.currency);
+  return { said: t("portalSubscriptions.how.payPalFee", { terms, amount, per: subWords.per(one) }), bank };
 }
 
 // how is How autopay works, while autopay pays a subscription with a method; null otherwise.

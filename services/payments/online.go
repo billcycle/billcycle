@@ -174,6 +174,11 @@ type ToPay struct {
 	// offered for an invoice's link (ToPayInvoice), which anybody it was
 	// forwarded to opens.
 	Saved []models.PaymentMethod
+	// PayPalSaving says the customer can save a PayPal account in Payment
+	// methods, for autopay to charge, as the Pay page tells them beside
+	// PayPal's button: paying with one saves nothing. Never for an invoice's
+	// link.
+	PayPalSaving bool
 }
 
 // Usable are the ways in t.Methods that can be paid by now: a card and a bank
@@ -272,6 +277,7 @@ func FeeTermsFor(p settings.Payments, method string) (rate int, fixed int64) {
 // not a provider takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
 	out := s.payable(s.currencyOf(c))
+	out.PayPalSaving = s.canSavePayPal(out.Currency)
 	saved, err := s.Methods(ctx, c.ID)
 	if err != nil {
 		return nil, err

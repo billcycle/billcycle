@@ -1,5 +1,5 @@
-{{define "subject"}}Please update the {{if .Params.bank}}bank account{{else}}card{{end}} autopay charges{{end}}
-{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{end}}
+{{define "subject"}}Please update the {{if .Params.bank}}bank account{{else if index .Params "paypal"}}PayPal account{{else}}card{{end}} autopay charges{{end}}
+{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{else if index .Params "paypal"}}{{$what = "PayPal account"}}{{end}}
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Please update your {{$what}}.</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Autopay could not charge {{.Params.method}} for invoice {{.Params.number}}{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} Add another card or bank account in your account, and choose it for autopay.{{if .Params.next}} We try again on {{.Params.next}}.{{end}}</p>

@@ -15,10 +15,12 @@ package v1_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -59,10 +61,12 @@ func devMethodEvents(id uint64) string {
 // offers it with PayPal's fee: PayPal's page opens, shows who asks, and sends
 // them back told which saving it was; finishing it lists the account with
 // its address, the same account asked again. It pays an invoice at once
-// from the Pay page, which offers it; staff see it with its address, kept
-// by PayPal's stand-in, and are told that one can be saved; Payment events
-// names its address beside PayPal's events of it; and taken off in PayPal's
-// own settings, by the stand-in's dashboard, it is no longer listed.
+// from the Pay page, which offers it, saying one can be saved for autopay;
+// staff see it with its address, kept by PayPal's stand-in, are told that
+// one can be saved, and charge it for another invoice with PayPal's fee;
+// Payment events names its address beside PayPal's events of it; and taken
+// off in PayPal's own settings, by the stand-in's dashboard, it is no longer
+// listed.
 func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -130,8 +134,9 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/pay", cookie: kestrel})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[struct {
-		Saved []palSavedBody `json:"saved"`
-	}](t, rec); len(got.Saved) != 1 || got.Saved[0] != saved {
+		Saved        []palSavedBody `json:"saved"`
+		PayPalSaving bool           `json:"paypal_saving"`
+	}](t, rec); len(got.Saved) != 1 || got.Saved[0] != saved || !got.PayPalSaving {
 		t.Fatalf("Pay offers %s", rec.Body)
 	}
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
@@ -152,10 +157,22 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 			palSavedBody
 			Provider string `json:"provider"`
 		} `json:"saved"`
+		Methods   []string `json:"methods"`
+		PayPalFee struct {
+			Percent float64 `json:"percent"`
+		} `json:"paypal_fee"`
 		PayPal bool `json:"paypal"`
 	}](t, rec); len(got.Saved) != 1 || got.Saved[0].palSavedBody != saved || got.Saved[0].Provider != devpaypal.Name ||
-		!got.PayPal {
+		!got.PayPal || !slices.Contains(got.Methods, models.MethodPayPal) || got.PayPalFee.Percent != 3.5 {
 		t.Errorf("staff see %s", rec.Body)
+	}
+	another := sentDraft(t, a, sam)
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,
+		body: map[string]any{"invoice": another.Number, "method": saved.ID, "agreed": true}})
+	expect(t, rec, http.StatusCreated, "")
+	if got := decode[chargedBody](t, rec).Payment; got == nil || got.Method != models.MethodPayPal ||
+		got.RecordedBy != "Sam Ortiz" || got.Fee != (another.Balance*350+5_000)/10_000 {
+		t.Errorf("staff charged it: %s", rec.Body)
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: devTries, cookie: sam}), http.StatusOK, "")
@@ -182,6 +199,92 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 		body: map[string]any{"kind": "remove"}}), http.StatusNoContent, "")
 	if got := methods(); len(got.Saved) != 0 {
 		t.Errorf("after PayPal removed it: %+v", got)
+	}
+}
+
+// A customer turning autopay on with PayPal from their subscription's page
+// saves their PayPal account for it: PayPal's page sends them back to the
+// subscription, and finishing the saving there turns autopay on with the
+// account, in the words they were shown, which pays the subscription. A
+// subscription that is not theirs is not found, and nothing is saved.
+func TestSavingAPayPalAccountForAutopayFromASubscription(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.palIntake()
+	kestrel := a.kestrelSignedIn()
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(2))})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	words := decode[autopayBody](t, rec).Words[models.MethodPayPal][models.ChargeOnIssued]
+	if !strings.Contains(words, "this PayPal account") {
+		t.Fatalf("the words for PayPal: %q", words)
+	}
+	saving := func(sub uint64) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: methodsPath, cookie: kestrel, body: map[string]any{
+			"method": models.MethodPayPal, "subscription": sub,
+			"autopay": map[string]any{"charge_on": models.ChargeOnIssued, "words": words},
+		}})
+	}
+	expect(t, saving(made.ID+100), http.StatusNotFound, "not_found")
+
+	rec = saving(made.ID)
+	expect(t, rec, http.StatusPaymentRequired, "payment_requires_action")
+	e := decode[errorBody](t, rec)
+	approve, _ := e.Details["approve_url"].(string)
+	ref, _ := e.Details["setup"].(string)
+	back := a.answer(strings.TrimPrefix(approve, "http://localhost:8080"+devpaypal.PagePath), devpaypal.AnswerApprove,
+		"maya@kestrel.example")
+	if back.Path != "/subscriptions/"+strconv.FormatUint(made.ID, 10) || back.Query().Get("saving") != ref {
+		t.Fatalf("sent back to %s", back)
+	}
+	rec = a.do(request{method: http.MethodPost, path: methodsPath + "/setups/" + ref, cookie: kestrel,
+		body: map[string]any{}})
+	expect(t, rec, http.StatusOK, "")
+	saved := decode[palSavedBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if on := decode[autopayBody](t, rec); on.Status != models.AutopayOn || on.Method == nil ||
+		on.Method.ID != saved.ID || on.Agreement == nil || on.Agreement.Words != words || on.Agreement.Method != "PayPal" {
+		t.Fatalf("autopay: %s", rec.Body)
+	}
+	if got := decode[chargedSubscriptionBody](t, a.do(request{method: http.MethodGet,
+		path: "/api/v1/admin/subscriptions/" + strconv.FormatUint(made.ID, 10), cookie: sam})); !got.ChargeItself ||
+		got.Charges == nil || got.Charges.Method == nil || got.Charges.Method.Method != models.MethodPayPal {
+		t.Errorf("the subscription: %+v", got)
+	}
+	// Autopay & retries counts them among the customers autopay charges a
+	// PayPal account.
+	if got := decode[struct {
+		PayPal paypalInfo `json:"paypal"`
+	}](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); got.PayPal.Autopay == nil ||
+		*got.PayPal.Autopay != 1 {
+		t.Errorf("autopay charges %v PayPal accounts", got.PayPal.Autopay)
+	}
+
+	// A payment from the account says, on its page, since when autopay
+	// charges it, and who agreed, in the portal.
+	another := sentDraft(t, a, sam)
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,
+		body: map[string]any{"invoice": another.Number, "method": saved.ID, "agreed": true}})
+	expect(t, rec, http.StatusCreated, "")
+	charged := decode[chargedBody](t, rec).Payment
+	if charged == nil {
+		t.Fatalf("staff charged it: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + charged.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		AutopaySince *struct {
+			How      string    `json:"how"`
+			AgreedBy string    `json:"agreed_by"`
+			AgreedAt time.Time `json:"agreed_at"`
+		} `json:"autopay_since"`
+	}](t, rec).AutopaySince; got == nil || got.How != models.AgreedInPortal || got.AgreedBy != "Maya Brooks" ||
+		got.AgreedAt.IsZero() {
+		t.Errorf("the payment's page: %s", rec.Body)
 	}
 }
 

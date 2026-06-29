@@ -6,12 +6,18 @@ import type { ChargeOn } from "@/features/portal-autopay/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { callName } from "@/utils/names";
 
-// Charged is the card or bank account autopay charges, as far as a page names it: the saved method staff see, or the
-// one a subscription is sent with.
+// Charged is the card, bank account or PayPal account autopay charges, as far as a page names it: the saved method staff
+// see, or the one a subscription is sent with.
 export type Charged = Pick<SavedMethod, "method" | "brand" | "bank" | "last4">;
 
-// useAutopayWords says a customer's autopay as staff's pages write it: the card or bank account it charges ("Visa
-// ••4242"); how a sentence calls the customer once it has named them, by their contact's name ("Dana", "Dr. Park"), or
+// chargedIcon is the Bootstrap icon a chip marks what autopay charges with, as drawn: a bank for a bank account, PayPal's
+// mark for a PayPal account, and a card for a card.
+export function chargedIcon(m: Pick<Charged, "method">): string {
+  return m.method === "bank_account" ? "bank" : m.method === "paypal" ? "paypal" : "credit-card";
+}
+
+// useAutopayWords says a customer's autopay as staff's pages write it: the card, bank account or PayPal account it
+// charges ("Visa ••4242", "PayPal"); how a sentence calls the customer once it has named them, by their contact's name ("Dana", "Dr. Park"), or
 // by the customer's own when they name no contact, and whose choice the day is ("Dana's"); and the day it charges each
 // invoice, inside a sentence ("on the issue date, Dana's choice") or starting one ("On the issue date, Dana's choice"),
 // or the day an Admin fixed for everyone in Settings › Autopay, whoever's choice it would be.

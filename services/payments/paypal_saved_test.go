@@ -205,8 +205,8 @@ func TestAPayPalAccountSavedElsewhere(t *testing.T) {
 // What a PayPal account is not saved for, before PayPal is asked: PayPal not
 // taking payments, or no Payment methods page to come back to; PayPal not
 // offered, or not for what the customer is billed in; saving turned off, or
-// PayPal not letting the business save accounts; replacing one, or autopay,
-// which charges no PayPal account; and a second account.
+// PayPal not letting the business save accounts; replacing one, or autopay
+// in words that are not the business's; and a second account.
 func TestSavingAPayPalAccountRefused(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -248,9 +248,10 @@ func TestSavingAPayPalAccountRefused(t *testing.T) {
 		{"replacing one", func(p *palWorld) *payments.Service { return p.svc }, payments.MethodChoice{Replaces: 9},
 			http.StatusUnprocessableEntity, apierr.CodeValidation,
 			"A PayPal account isn't replaced. Remove it, then add another."},
-		{"for autopay", func(p *palWorld) *payments.Service { return p.svc },
+		{"for autopay, in words not the business's", func(p *palWorld) *payments.Service { return p.svc },
 			payments.MethodChoice{Autopay: &payments.AutopayChoice{ChargeOn: models.ChargeOnIssued}},
-			http.StatusUnprocessableEntity, apierr.CodeValidation, "Autopay charges only a card."},
+			http.StatusConflict, apierr.CodeWordsChanged,
+			"What you agree to has changed. Read it again before you turn autopay on."},
 		{"a second account", func(p *palWorld) *payments.Service {
 			p.saves(t, stay)
 			return p.svc
@@ -538,8 +539,9 @@ func TestPayPalAccountRemoved(t *testing.T) {
 
 // Payment methods offers a PayPal account to save, with PayPal's fee, while
 // one can be saved, and says what was paid in each fee this year; staff are
-// told whether one can be saved, and see the one saved, which is theirs to
-// remove, not to charge.
+// told whether one can be saved, and see the one saved, with PayPal among
+// the ways a saved one is charged by while PayPal takes payments, saving or
+// not.
 func TestSavingPayPalOffered(t *testing.T) {
 	p := savingPal(t)
 	saving, err := p.svc.Saving(t.Context(), p.harbor)
@@ -562,22 +564,24 @@ func TestSavingPayPalOffered(t *testing.T) {
 		t.Errorf("Saving after paying = %+v, %v", saving, err)
 	}
 	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || !kept.PayPal || len(kept.Saved) != 1 ||
-		strings.Join(kept.Offer.Methods, ",") != "card,bank_account" {
+		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" || kept.Offer.PayPalFeePercent != 3.5 {
 		t.Errorf("Kept = %+v, %v", kept, err)
 	}
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || !pay.PayPalSaving {
+		t.Errorf("ToPay = %+v, %v, want PayPal accounts saved", pay, err)
+	}
 	p.rules.v.Payments.PayPalSaving = false
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || pay.PayPalSaving {
+		t.Errorf("ToPay with saving off = %+v, %v", pay, err)
+	}
 	if saving, err := p.svc.Saving(t.Context(), p.harbor); err != nil ||
 		strings.Join(saving.Offer.Methods, ",") != "card,bank_account" || len(saving.Saved) != 1 {
 		t.Errorf("Saving with saving off = %+v, %v", saving, err)
 	}
-	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || kept.PayPal || len(kept.Saved) != 1 {
+	if kept, err := p.svc.Kept(t.Context(), p.harbor.Slug); err != nil || kept.PayPal || len(kept.Saved) != 1 ||
+		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" {
 		t.Errorf("Kept with saving off = %+v, %v", kept, err)
 	}
-
-	later := p.invoice(t, p.harbor, "INV-2026-0440", 9900, "2027-01-20")
-	_, err = p.svc.Charge(t.Context(), sam, *later.Number, payments.ChargeChoice{Method: m.ID, Agreed: true})
-	refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation,
-		"Only the customer pays with their PayPal account, in the portal.")
 }
 
 // palFaults is PayPal's stand-in, answering or failing where a test says.

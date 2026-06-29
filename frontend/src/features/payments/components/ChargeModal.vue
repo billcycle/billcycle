@@ -7,21 +7,21 @@ import { errorMessage, isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { charge, type Charged, type Kept, type KeptMethod } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { expiry, wayOf } from "@/features/portal-pay/saved";
-import { cardFee, feeTerms } from "@/utils/fees";
+import { expiry, kindsOf, wayOf } from "@/features/portal-pay/saved";
+import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { money } from "@/utils/money";
 
-// Charging a customer's saved card or bank account for all that an invoice still owes, in the drawing's window over
-// it: why it may be charged, and only with the customer's agreement; what the invoice owes, the card fee on top for a
-// card, and what is charged now; and the tick that the customer agreed, which the button waits for. A bank account
-// has no fee, and its payment takes days to clear, which the window says. With several saved, one is chosen, the
-// first unless another is.
+// Charging a customer's saved card, bank account or PayPal account for all that an invoice still owes, in the
+// drawing's window over it: why it may be charged, and only with the customer's agreement; what the invoice owes, the
+// fee on top for a card or a PayPal account ("PayPal processing fee, 3.5%"), and what is charged now; and the tick that
+// the customer agreed, which the button waits for. A bank account has no fee, and its payment takes days to clear,
+// which the window says. With several saved, one is chosen, the first unless another is.
 //
-// A card the bank declined is said plainly, as the portal says it, by the payment provider's code, and the window stays
-// open for another to be chosen, or for it to be closed; a bank that wants the customer to approve the payment wants
-// them there, which a charge cannot be, so they are pointed to the portal. What else the server refuses (the invoice
-// paid meanwhile, the card taken off) is said in its words. Once charged, the window closes, and only then says so
-// (charged), with what the charge made and what it was made to.
+// A card the bank declined is said plainly, as the portal says it, by the payment provider's code, and so is a PayPal
+// account PayPal declined; the window stays open for another to be chosen, or for it to be closed. A bank or PayPal
+// that wants the customer to approve the payment wants them there, which a charge cannot be, so they are pointed to
+// the portal. What else the server refuses (the invoice paid meanwhile, the card taken off) is said in its words. Once
+// charged, the window closes, and only then says so (charged), with what the charge made and what it was made to.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{
   number: string;
@@ -31,9 +31,10 @@ const props = defineProps<{
   // bring it.
   payable: number;
   currency: string;
-  // The customer's saved cards and bank accounts as staff see them, with the card fee and whom to ask.
+  // The customer's saved cards, bank accounts and PayPal account as staff see them, with the fees and whom to ask.
   kept: Kept;
-  // Those it can charge: offered by Settings › Payments, a card not expired. Never empty while it is open.
+  // Those it can charge: offered by Settings › Payments, through a provider taking payments, a card not expired. Never
+  // empty while it is open.
   methods: KeptMethod[];
 }>();
 const emit = defineEmits<{ charged: [charged: Charged, method: KeptMethod] }>();
@@ -54,16 +55,11 @@ const chosen = computed(() => props.methods.find((m) => m.id === chosenID.value)
 const named = (m: KeptMethod): string => words.how(wayOf(m));
 const amount = (minor: number): string => money(minor, props.currency, locale.value);
 
-// The kinds saved, as the title and the text say them when there are several.
-const kinds = computed(() => {
-  const card = props.methods.some((m) => m.method === "card");
-  const bank = props.methods.some((m) => m.method === "bank_account");
-  return card && bank ? "both" : card ? "card" : "bank_account";
-});
+// The kinds saved, as the title says them when there are several.
 const title = computed(() =>
   props.methods.length === 1 && chosen.value
     ? t("payments.charge.title", { method: named(chosen.value) })
-    : t(`payments.charge.titleSome.${kinds.value}`),
+    : t(`payments.charge.titleSome.${kindsOf(props.methods)}`),
 );
 const saidSaved = computed(() =>
   props.methods.length === 1 && chosen.value
@@ -75,24 +71,39 @@ const label = (m: KeptMethod): string => {
   return date ? t("payments.charge.expires", { method: named(m), date }) : named(m);
 };
 
-// A card adds the fee Settings › Payments sets for one, worked out as the server works it out; a bank account none.
-const fee = computed(() =>
-  chosen.value?.method === "card" ? cardFee(props.kept.card_fee.percent, props.kept.card_fee.fixed, props.payable) : 0,
-);
-const feeLine = computed(() =>
-  t("payments.view.cardFee", {
-    terms: feeTerms(props.kept.card_fee.percent, props.kept.card_fee.fixed, props.currency, locale.value),
-  }),
-);
+// A card and a PayPal account add the fee Settings › Payments sets for each, worked out as the server works it out, and
+// named by whose it is; a bank account none.
+const paidByPayPal = computed(() => chosen.value?.method === "paypal");
+const fee = computed(() => {
+  switch (chosen.value?.method) {
+    case "card":
+      return cardFee(props.kept.card_fee.percent, props.kept.card_fee.fixed, props.payable);
+    case "paypal":
+      return payPalFee(props.kept.paypal_fee.percent, props.kept.paypal_fee.fixed, props.payable);
+    default:
+      return 0;
+  }
+});
+const feeLine = computed(() => {
+  const { percent, fixed } = paidByPayPal.value ? props.kept.paypal_fee : props.kept.card_fee;
+  return t(paidByPayPal.value ? "payments.view.payPalFee" : "payments.view.cardFee", {
+    terms: feeTerms(percent, fixed, props.currency, locale.value),
+  });
+});
 const total = computed(() => props.payable + fee.value);
-const help = computed(() =>
-  props.kept.provider === "stripe" ? t("payments.charge.agreedHelp.stripe") : t("payments.charge.agreedHelp.other"),
-);
+// Why the tick matters, in the words of the provider that keeps the one chosen: PayPal keeps a PayPal account, and its
+// development stand-in is no provider's.
+const help = computed(() => {
+  const provider = paidByPayPal.value ? (chosen.value?.provider ?? "") : props.kept.provider;
+  return te(`payments.charge.agreedHelp.${provider}`)
+    ? t(`payments.charge.agreedHelp.${provider}`)
+    : t("payments.charge.agreedHelp.other");
+});
 const said = computed(() => {
   const code = declined.value?.code ?? "";
-  const key = te(`payments.charge.declined.said.${code}`)
-    ? `payments.charge.declined.said.${code}`
-    : "payments.charge.declined.said.card_declined";
+  const words =
+    declined.value?.kind === "paypal" ? "payments.charge.declined.saidPayPal" : "payments.charge.declined.said";
+  const key = te(`${words}.${code}`) ? `${words}.${code}` : "payments.charge.declined.said.card_declined";
   return t(key, { contact: props.kept.contact });
 });
 
