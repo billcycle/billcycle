@@ -1034,6 +1034,7 @@ export const en = {
         "A card, bank account or PayPal account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
       autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
       bank: "A bank account is checked once with your bank, and then has no fee.",
+      bankChecked: "A bank account is checked once with your bank.",
       // How a PayPal account is saved, with the fee added to each payment with it, "3.5%", while there is one: the
       // business's fee, as Settings › Payments words it, not PayPal's.
       payPal:

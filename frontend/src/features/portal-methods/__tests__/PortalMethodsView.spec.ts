@@ -1004,6 +1004,12 @@ describe("a PayPal account", () => {
     );
   });
 
+  it("says a bank account is checked once, and nothing of its having no fee, while neither a card nor PayPal costs one", async () => {
+    const w = await open({ ...blueHeron, card_fee: { percent: 0, fixed: 0 }, paypal_fee: { percent: 0, fixed: 0 } });
+    expect(notes(w)[3]).toBe("A bank account is checked once with your bank.");
+    expect(w.text()).not.toContain("no fee");
+  });
+
   it("says the fee without the business's name before it has one, and the business's otherwise", async () => {
     const w = await open(blueHeron);
     useBusinessStore().facts!.name = "";

@@ -590,6 +590,7 @@ onMounted(async () => {
     <MethodNotes
       :business="bizName"
       :bank="offered.includes('bank_account')"
+      :fees="feeOn || palFeeSaid !== ''"
       :paypal="withPayPal"
       :paypal-fee="palFeeSaid"
     />

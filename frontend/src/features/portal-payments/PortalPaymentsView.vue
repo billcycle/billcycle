@@ -27,7 +27,8 @@ import { money } from "@/utils/money";
 // By autopay is for a customer autopay has a part in: on, paused for want of a card or bank account, which it says, or
 // off having made a payment this year, which it says too; the others are not drawn, and have no figure for it. Card
 // fees is for a customer who paid any this year, the business adding none being a figure of nothing; its link is there
-// while a bank account can be added, and autopay does not charge one already.
+// while a bank account can be added, autopay does not charge one already, and a card still costs them a fee, which it
+// does not once their fees are waived.
 //
 // A customer with account credit has the drawing's Credit card above the payments: how much, where it came from, and
 // what using it on their invoice owed that is due first would do, with the button that does it. The drawing draws
@@ -88,19 +89,25 @@ const byAutopay = computed(() => {
 });
 
 // Card fees: what they came to this year in the customer's own currency, and a line for each other one, as the paid
-// figure has; null while none were paid. bank is whether to link to adding a bank account, which has none.
+// figure has; null while none were paid. bank is whether to link to adding a bank account, which has none, while a
+// card costs a fee.
 const fees = computed(() => {
   const [first, ...rest] = paying.value!.fees_this_year;
   if (!first || (first.amount <= 0 && rest.length === 0)) {
     return null;
   }
   const a = account.autopay;
+  const fee = account.offer?.card_fee;
   return {
     label: t("portalPayments.cardFees"),
     icon: "credit-card",
     value: money(first.amount, first.currency, locale.value),
     extra: rest.map((s) => `+ ${money(s.amount, s.currency, locale.value)}`),
-    bank: !!account.offer?.methods.includes("bank_account") && a?.method?.method !== "bank_account",
+    bank:
+      !!account.offer?.methods.includes("bank_account") &&
+      a?.method?.method !== "bank_account" &&
+      !!fee &&
+      (fee.percent > 0 || fee.fixed > 0),
   };
 });
 
