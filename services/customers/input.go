@@ -61,6 +61,10 @@ type Input struct {
 	// theirs out of them. Nil leaves a customer's as it is, and puts a new
 	// one in.
 	LateFees *bool
+	// Fees adds the processing fees Settings › Payments sets to the
+	// customer's payments online, or waives them. Nil leaves a customer's
+	// as it is, and adds them for a new one.
+	Fees *bool
 	// Invite emails the contact of a customer being added a link to sign in
 	// to the portal, as the new customer form's switch asks. A change
 	// ignores it: the customer's form sends a sign-in link instead.
@@ -160,6 +164,9 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	}
 	if in.LateFees != nil {
 		c.LateFeesOff = !*in.LateFees
+	}
+	if in.Fees != nil {
+		c.FeesOff = !*in.Fees
 	}
 	return nil
 }

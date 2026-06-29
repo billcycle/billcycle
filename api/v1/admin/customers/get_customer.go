@@ -19,8 +19,9 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getCustomer is one customer, by slug, with what they pay in tax today and
-// what fixes their currency.
+// getCustomer is one customer, by slug, with what they pay in tax today, what
+// fixes their currency, and whether Settings adds late fees and processing
+// fees now.
 func (h *Handler) getCustomer(c *gin.Context) {
 	found, err := h.customers.Get(c.Request.Context(), c.Param("slug"))
 	if err != nil {
@@ -36,7 +37,7 @@ func (h *Handler) getCustomer(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	adds := h.customers.AddsFees()
-	out.AddsFees = &adds
+	adds, processing := h.customers.AddsFees(), h.customers.AddsProcessingFees()
+	out.AddsFees, out.ProcessingFees = &adds, &processing
 	response.OK(c, out)
 }

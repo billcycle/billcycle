@@ -367,6 +367,7 @@ func changed(before, after *models.Customer) []string {
 		{"tax_exempt", before.TaxExempt == after.TaxExempt},
 		{"exemption_certificate", before.ExemptionCertificate == after.ExemptionCertificate &&
 			before.ExemptionExpires == after.ExemptionExpires},
+		{"fees", before.FeesOff == after.FeesOff},
 		{"reminders", before.RemindersOff == after.RemindersOff},
 		{"late_fees", before.LateFeesOff == after.LateFeesOff},
 		{"quotes", before.QuotesOff == after.QuotesOff},

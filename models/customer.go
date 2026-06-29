@@ -169,6 +169,13 @@ type Customer struct {
 	// is theirs as Quotes is, and leaves the addresses their invoices go to
 	// as they are (ReceiptsTo).
 	ReceiptsOff bool `gorm:"column:receipts_off;not null;default:false"`
+	// FeesOff waives the processing fees for the customer: no payment of
+	// theirs by card or from a PayPal account costs them more, whatever
+	// Settings › Payments sets, and nothing they are shown or sent speaks of
+	// a fee. A bank payment never has one either way. It is staff's alone to
+	// turn off, as LateFeesOff is, and says what is turned off for the
+	// reason RemindersOff does.
+	FeesOff bool `gorm:"column:fees_off;not null;default:false"`
 }
 
 // The states a customer's autopay is in (Customer.Autopay). Paused is on, but

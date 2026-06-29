@@ -90,6 +90,11 @@ type customerRequest struct {
 	// leaves them out of late fees; left out of the body, a customer's
 	// stays as it is and a new one takes them.
 	LateFees *bool `json:"late_fees"`
+	// Fees adds the processing fees Settings › Payments sets to the
+	// customer's payments online, by card or from a PayPal account, or
+	// waives them; left out of the body, a customer's stays as it is and a
+	// new one pays them.
+	Fees *bool `json:"fees"`
 	// Invite emails a new customer's contact a link to sign in to the
 	// portal, as the form's switch asks; left out, nobody is emailed. A
 	// change ignores it.
@@ -105,7 +110,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders, LateFees: r.LateFees, Invite: r.Invite,
+		Reminders: r.Reminders, LateFees: r.LateFees, Fees: r.Fees, Invite: r.Invite,
 	}
 }
 
@@ -143,6 +148,10 @@ type customerResponse struct {
 	// sent under; false when they have been left out.
 	Reminders bool `json:"reminders"`
 	LateFees  bool `json:"late_fees"`
+	// Fees is whether their payments online by card or from a PayPal
+	// account take the processing fees Settings › Payments sets; false once
+	// the fees are waived for them.
+	Fees bool `json:"fees"`
 	// Portal is how their contact gets into the portal.
 	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
@@ -155,6 +164,10 @@ type customerResponse struct {
 	// AddsFees is whether Settings › Late fees adds late fees now, on their
 	// own page only, as Tax is, which says LateFees only while it does.
 	AddsFees *bool `json:"adds_fees,omitempty"`
+	// ProcessingFees is whether Settings › Payments adds a processing fee to
+	// a payment online now, on their own page only, as AddsFees is, which
+	// says Fees only while it does.
+	ProcessingFees *bool `json:"processing_fees,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`
@@ -187,7 +200,7 @@ func newCustomerResponse(c *models.Customer) customerResponse {
 		Phone: c.Phone, TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City,
 		Region: c.Region, Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
-		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff,
+		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff, Fees: !c.FeesOff,
 		Portal: newPortalResponse(c),
 		Since:  c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
@@ -516,6 +529,28 @@ type choicesResponse struct {
 	// switch is not offered.
 	Reminders remindersResponse  `json:"reminders"`
 	LateFee   *sheet.LateFeeRule `json:"late_fee"`
+	// CardFee and PayPalFee are the processing fees Settings › Payments
+	// adds to a payment online by card and from a PayPal account, which the
+	// form says beside the switch that waives them for a customer; each
+	// null while that way is not offered or costs nothing more, and while
+	// both are, the switch is not offered.
+	CardFee   *feeResponse `json:"card_fee"`
+	PayPalFee *feeResponse `json:"paypal_fee"`
+}
+
+// feeResponse is a processing fee: a percent of what is paid, and a fixed
+// part more, in minor units of the customer's currency.
+type feeResponse struct {
+	Percent float64 `json:"percent"`
+	Fixed   int64   `json:"fixed"`
+}
+
+// newFeeResponse is fee as the form reads it, or null for none.
+func newFeeResponse(fee *custsvc.Fee) *feeResponse {
+	if fee == nil {
+		return nil
+	}
+	return &feeResponse{Percent: fee.Percent, Fixed: fee.Fixed}
 }
 
 // viewResponse is staff's view of the portal, started: when it ends, as
