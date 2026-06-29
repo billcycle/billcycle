@@ -608,6 +608,16 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	if strings.Contains(plain.Text, "cleared") || strings.Contains(plain.HTML, "carry no fee") {
 		t.Errorf("a check's receipt says %q", plain.Text)
 	}
+	// A customer whose fees are waived is told nothing of fees.
+	params["fees_off"] = true
+	waived, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(waived.Text, "Paid: Dec 8, 2026, cleared Dec 14\n") || strings.Contains(waived.Text, "fee") ||
+		strings.Contains(waived.HTML, "fee") {
+		t.Errorf("the receipt of a customer whose fees are waived says %q", waived.Text)
+	}
 }
 
 // A receipt for a payment that came to more than its invoices owed says what

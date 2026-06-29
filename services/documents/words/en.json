@@ -133,6 +133,7 @@
     },
     "paidFromAccount": "Paid with PayPal on {date}, from the PayPal account {payer}.",
     "clearedFrom": "Paid from {how} on {date}, and cleared by your bank on {cleared}. Bank payments carry no fee.",
+    "clearedFromPlain": "Paid from {how} on {date}, and cleared by your bank on {cleared}.",
     "reference": "Reference",
     "provider": {
       "stripe": "Stripe payment {id}",

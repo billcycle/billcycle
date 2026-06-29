@@ -24,7 +24,7 @@ To be given back: {{.}}
 
 View receipt:
 {{.Params.link}}
-{{- if index .Params "cleared"}}
+{{- if and (index .Params "cleared") (not (index .Params "fees_off"))}}
 
 Bank payments carry no fee.{{end}}
 

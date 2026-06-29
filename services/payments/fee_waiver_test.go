@@ -121,9 +121,21 @@ func TestAWaivedCustomerPaysNoFee(t *testing.T) {
 	if err != nil || out.Payment == nil {
 		t.Fatalf("Returned = %+v, %v", out, err)
 	}
-	if pay := out.Payment.Payment; pay.Method != models.MethodPayPal || pay.Amount != 195750 || pay.Fee != 0 ||
-		pay.FeeRate != 0 {
+	pay := out.Payment.Payment
+	if pay.Method != models.MethodPayPal || pay.Amount != 195750 || pay.Fee != 0 || pay.FeeRate != 0 {
 		t.Errorf("paid with PayPal %+v", pay)
+	}
+	// Its receipt, and the email it goes with, say nothing of a fee.
+	for _, m := range p.mailsOf(t, mail.TemplateReceipt) {
+		if m.Params["fees_off"] != true {
+			t.Errorf("the receipt's email says %v", m.Params)
+		}
+	}
+	if _, err := p.svc.Receipt(t.Context(), pay.Number); err != nil {
+		t.Fatal(err)
+	}
+	if drawn := p.paper.drawn; len(drawn) == 0 || !drawn[len(drawn)-1].FeesOff {
+		t.Errorf("the receipt was drawn as %+v", drawn)
 	}
 
 	visa := p.save(t, p.svc, p.harbor, models.MethodCard, card(cardPays))

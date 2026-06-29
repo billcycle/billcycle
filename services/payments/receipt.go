@@ -200,6 +200,11 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
 			params["cleared"] = utils.MonthDay(p.ClearedOn)
 		}
+		// A customer whose fees are waived is told nothing of fees, not
+		// even that a bank payment carries none, as their receipt says.
+		if c.FeesOff {
+			params["fees_off"] = true
+		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,
 			Document:  &mailer.Document{Kind: models.LinkReceipt, ID: p.ID, AttachPDF: v.Invoicing.AttachPDF},
@@ -244,7 +249,9 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		return nil, err
 	}
 	v := s.settings.Current()
-	r := documents.Receipt{Business: v.General.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p}
+	r := documents.Receipt{
+		Business: v.General.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p, FeesOff: c.FeesOff,
+	}
 	for _, x := range paid {
 		r.Lines = append(r.Lines, documents.ReceiptLine{
 			Number: numberOf(x.Invoice), Title: titles[x.Invoice.ID], Total: x.Invoice.Total, Paid: x.Amount,
