@@ -67,6 +67,11 @@ services:
   dev-mysql:
     profiles: [dev]
     image: mysql:8.4
+    # MySQL keeps a binary log by default, for replication and for recovery
+    # to a point in time, which a database thrown away between runs never
+    # needs. On the tmpfs it grew with every run of the suite until the
+    # disk was full and the tests failed.
+    command: ["--disable-log-bin"]
     environment:
       MYSQL_DATABASE: billcycle
       MYSQL_USER: billcycle
