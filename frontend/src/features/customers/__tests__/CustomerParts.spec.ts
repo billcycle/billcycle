@@ -509,6 +509,24 @@ describe("a customer's details", () => {
     expect(around(details({ ...harbor, adds_fees: false }))).toEqual([["Reminders", "On"]]);
   });
 
+  it("say a waiver of the processing fees after the language, only while Settings › Payments adds a fee", () => {
+    const rows = (customer: Customer): string[] =>
+      mount(CustomerDetails, { props: { customer, canEdit: false }, global: { plugins: [makeRouter()] } })
+        .findAll("dt")
+        .map((dt) => dt.text());
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: { ...harbor, fees: false, processing_fees: true }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    const dt = wrapper.findAll("dt").map((d) => d.text());
+    const at = dt.indexOf("Processing fee");
+    expect(dt[at - 1]).toBe("Language");
+    expect(wrapper.findAll("dd")[at]!.text()).toBe("Waived");
+    expect(rows({ ...harbor, fees: true, processing_fees: true })).not.toContain("Processing fee");
+    expect(rows({ ...harbor, fees: false, processing_fees: false })).not.toContain("Processing fee");
+    expect(rows({ ...harbor, fees: false })).not.toContain("Processing fee");
+  });
+
   it("say a currency and a language the words have no name for by their codes", () => {
     const wrapper = mount(CustomerDetails, {
       props: { customer: { ...juniper, currency: "XTS", language: "tlh", country: "ZZ" }, canEdit: false },

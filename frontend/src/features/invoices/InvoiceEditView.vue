@@ -191,7 +191,7 @@ const currency = computed(
 );
 // How the sheet says the draft can be paid online, as it would once sent in its currency: a bank account pays only in
 // the one currency bank payments are taken in, PayPal is not offered in the few it refuses, and with no way left, the
-// sheet says how to pay by check.
+// sheet says how to pay by check. A customer whose processing fees are waived is sent it with no fee.
 const paying = computed(() => {
   const ch = choices.data.value;
   if (!ch?.paying) {
@@ -202,7 +202,13 @@ const paying = computed(() => {
       (m !== "bank_account" || currency.value === ch.bank_currency) &&
       (m !== "paypal" || !ch.paypal_refuses.includes(currency.value)),
   );
-  return methods.length > 0 ? { ...ch.paying, methods } : null;
+  if (methods.length === 0) {
+    return null;
+  }
+  const waived = chosen.value?.fees === false;
+  return waived
+    ? { ...ch.paying, methods, fee_percent: 0, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 }
+    : { ...ch.paying, methods };
 });
 const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));
 const dueShown = computed(() => form.dueOn || dueFollows.value);

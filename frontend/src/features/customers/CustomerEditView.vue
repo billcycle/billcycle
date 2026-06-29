@@ -23,6 +23,7 @@ import {
   type Clash,
   type Customer,
   type CustomerForm,
+  type ProcessingFee,
 } from "@/features/customers/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -40,6 +41,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
+import { feeTerms } from "@/utils/fees";
 
 // Adding a customer, at /customers/new, or changing one, at /customers/{slug}/edit: who they are and how they are
 // billed, with what saving does beside it. Only the name and the email are needed. A name or an email another customer
@@ -48,16 +50,18 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // The drawing's address is one box; here it is the parts the portal's form has (street, its second line, town, state
 // or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
 // would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
-// changes, or Exempt, with the certificate's number and the last day it holds. Reminders can be turned off for the
-// customer alone, under when they go as Settings › Late fees sets them, and so can late fees while it adds them, under
-// its rule, in the customer's currency, which their invoices take the fees in. The card is the drawing's "Reminders and
-// late fees" then, and "Reminders" while there are none to turn off, as their switch is hidden.
+// changes, or Exempt, with the certificate's number and the last day it holds. The processing fee can be waived for
+// the customer alone while Settings › Payments adds one, its switch saying the fees in numbers, a card's and PayPal's,
+// as the pages name them; it is hidden while no fee is added, as there is nothing to waive. Reminders can be turned off
+// for the customer alone, under when they go as Settings › Late fees sets them, and so can late fees while it adds
+// them, under its rule, in the customer's currency, which their invoices take the fees in. The card is the drawing's
+// "Reminders and late fees" then, and "Reminders" while there are none to turn off, as their switch is hidden.
 //
 // Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off; a saved
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
-// one now. The drawing's line to the People tab joins with the people a customer can add. The processing fee, autopay
-// and custom fields join the form as each is built, and so does the balance in the side card.
-const { t, te } = useI18n();
+// one now. The drawing's line to the People tab joins with the people a customer can add. Custom fields join the form
+// as they are built, and so does the balance in the side card.
+const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -103,6 +107,8 @@ const ids = {
   remindersHelp: useId(),
   lateFees: useId(),
   lateFeesHelp: useId(),
+  fees: useId(),
+  feesHelp: useId(),
   invite: useId(),
   inviteHelp: useId(),
 };
@@ -131,6 +137,7 @@ const blank = () => ({
   expires: "",
   reminders: true,
   lateFees: true,
+  fees: true,
   invite: true,
 });
 const form = reactive(blank());
@@ -193,6 +200,7 @@ function fill(x: Customer): void {
     expires: x.exemption_expires,
     reminders: x.reminders,
     lateFees: x.late_fees,
+    fees: x.fees,
   });
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
@@ -418,6 +426,15 @@ const remindersHelp = computed(() => {
 // The late fee's rule while Settings › Late fees adds them, for the help under its switch, in the customer's currency.
 const feeRule = computed(() => o.value?.late_fee ?? null);
 const feeCurrency = computed(() => form.currency || o.value?.currency || "USD");
+// The processing fees Settings › Payments adds, for the switch that waives them, as drawn: "3% by card, 3.5% by PayPal",
+// each in its terms as the pages name them, in the customer's currency, which a fixed part is in; "" while it adds
+// none, when the switch is hidden.
+const processingFees = computed(() => {
+  const terms = (f: ProcessingFee) => feeTerms(f.percent, f.fixed, feeCurrency.value, locale.value);
+  const card = o.value?.card_fee ? t("customers.processingFee.card", { terms: terms(o.value.card_fee) }) : "";
+  const paypal = o.value?.paypal_fee ? t("customers.processingFee.paypal", { terms: terms(o.value.paypal_fee) }) : "";
+  return card && paypal ? t("customers.processingFee.both", { card, paypal }) : card || paypal;
+});
 // Whose rates they are, as a list says where a customer is ("Portland, ME"), or the state's name with no town typed.
 const taxPlace = computed(() => {
   const region = taxWords.regionCode(form.country, form.region);
@@ -476,6 +493,7 @@ function sent(): CustomerForm {
     exemption_expires: form.expires,
     reminders: form.reminders,
     late_fees: form.lateFees,
+    fees: form.fees,
     // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
     invite: editing.value ? undefined : form.invite,
   };
@@ -951,6 +969,22 @@ function turnedOff(now: StaffAutopay): void {
                   <div :id="ids.expiresHelp" class="form-text">{{ t("customers.expiresHelp") }}</div>
                 </div>
               </template>
+              <div v-if="processingFees" class="col-12">
+                <div class="form-check form-switch">
+                  <input
+                    :id="ids.fees"
+                    v-model="form.fees"
+                    class="form-check-input"
+                    type="checkbox"
+                    role="switch"
+                    :aria-describedby="ids.feesHelp"
+                  />
+                  <label class="form-check-label" :for="ids.fees">
+                    {{ t("customers.processingFee.add", { fees: processingFees }) }}
+                  </label>
+                  <div :id="ids.feesHelp" class="form-text mt-0">{{ t("customers.processingFee.help") }}</div>
+                </div>
+              </div>
               <div class="col-12">
                 <div class="form-label">{{ t("customers.autopay.form") }}</div>
                 <div v-if="autopay.error.value" class="alert alert-danger mb-0" role="alert">

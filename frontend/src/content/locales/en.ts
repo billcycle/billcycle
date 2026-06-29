@@ -2810,6 +2810,7 @@ export const en = {
       exemption_certificate: "exemption certificate",
       reminders: "reminders",
       late_fees: "late fees",
+      fees: "processing fee",
       quotes: "quote emails",
       receipts: "receipt emails",
     },
@@ -2872,6 +2873,17 @@ export const en = {
     certificatePlaceholder: "As the certificate gives it",
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
+    // The switch that waives the processing fees, while Settings › Payments adds any, as drawn: "Add the processing fee
+    // when they pay online: 3% by card, 3.5% by PayPal". On their page, the waiver.
+    processingFee: {
+      add: "Add the processing fee when they pay online: {fees}",
+      card: "{terms} by card",
+      paypal: "{terms} by PayPal",
+      both: "{card}, {paypal}",
+      help: "Turn off to waive it for this customer. A bank payment never has one.",
+      row: "Processing fee",
+      waived: "Waived",
+    },
     // The form's Reminders card, and when they go as Settings › Late fees sets them, by the days after the due date:
     // "Before the due date, and 3, 7 and 14 days after it, as Settings › Late fees sets them."
     remindersCard: "Reminders",

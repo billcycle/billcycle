@@ -13,10 +13,13 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
-// who is exempt, their certificate. Then whether they are in reminders, and, as drawn, in late fees, said only while
-// Settings adds them, as being left out changes nothing until it does; and how far their contact has come into the
-// portal (their last visit, or since when they were invited). While their autopay is on or paused, the day it charges
-// each invoice is among them, as drawn: "On the issue date, Dana's choice". Custom fields join with theirs.
+// who is exempt, their certificate. A customer whose processing fees are waived has it said after their language,
+// where the form's switch sits among how they are billed, while Settings › Payments adds a fee: the drawing has no row
+// for it, and a customer paying the fees as everybody does needs none. Then whether they are in reminders, and, as
+// drawn, in late fees, said only while Settings adds them, as being left out changes nothing until it does; and how far
+// their contact has come into the portal (their last visit, or since when they were invited). While their autopay is
+// on or paused, the day it charges each invoice is among them, as drawn: "On the issue date, Dana's choice". Custom
+// fields join with theirs.
 const props = withDefaults(defineProps<{ customer: Customer; canEdit: boolean; autopay?: StaffAutopay | null }>(), {
   autopay: null,
 });
@@ -97,6 +100,10 @@ const taxFrom = computed(() => {
         <dd>{{ words.currency(customer.currency) }}</dd>
         <dt>{{ t("customers.language") }}</dt>
         <dd>{{ words.language(customer.language) }}</dd>
+        <template v-if="customer.processing_fees && !customer.fees">
+          <dt>{{ t("customers.processingFee.row") }}</dt>
+          <dd data-test="fees-waived">{{ t("customers.processingFee.waived") }}</dd>
+        </template>
         <template v-if="charges">
           <dt>{{ t("customers.autopay.charges") }}</dt>
           <dd>{{ charges }}</dd>
