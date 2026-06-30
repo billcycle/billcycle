@@ -66,6 +66,8 @@ type standingBody struct {
 		DueOn    string `json:"due_on"`
 		Currency string `json:"currency"`
 		Total    int64  `json:"total"`
+		Balance  int64  `json:"balance"`
+		Clearing int64  `json:"clearing"`
 	} `json:"open"`
 	NextDue string `json:"next_due"`
 	Overdue int    `json:"overdue"`
@@ -160,7 +162,8 @@ func TestBalancesThroughTheAPI(t *testing.T) {
 	// and the one after it is the next due.
 	if o := acc.Open; o[0].Number != late.Number || o[0].Status != "overdue" || o[0].DueOn != lateOn ||
 		o[1].Number != due.Number || o[1].Status != "due" || acc.NextDue != o[1].DueOn || o[1].Total != due.Total ||
-		o[1].Currency != "USD" || o[1].Title == "" || o[1].IssuedOn == "" {
+		o[1].Balance != due.Total || o[1].Clearing != 0 || o[1].Currency != "USD" || o[1].Title == "" ||
+		o[1].IssuedOn == "" {
 		t.Errorf("the open invoices: %+v, next due %q", acc.Open, acc.NextDue)
 	}
 	if h := acc.History; h.To != today || len(h.Steps) == 0 || h.Steps[len(h.Steps)-1].Balance != due.Total+late.Total {

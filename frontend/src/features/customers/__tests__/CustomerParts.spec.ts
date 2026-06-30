@@ -354,6 +354,37 @@ describe("a customer's open invoices", () => {
     expect(router.currentRoute.value.params.number).toBe("INV-2026-0003");
   });
 
+  it("says what is still owed of each once payments have paid some, Part paid while not late, and a bank payment clearing", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const [late, due] = harborAccount.open;
+    const account = {
+      ...harborAccount,
+      open: [
+        { ...late!, balance: 20000 },
+        { ...due!, balance: 140750 },
+        { ...due!, number: "INV-2026-0004", balance: 50000, clearing: 50000, total: 50000 },
+      ],
+    };
+    const wrapper = mount(CustomerOpenInvoices, {
+      props: { slug: harbor.slug, account },
+      global: { plugins: [makeRouter()] },
+    });
+    vi.useRealTimers();
+    const rows = wrapper.findAll("tbody tr").map((r) => r.findAll("td"));
+    expect(rows.map((cells) => cells[3]!.text())).toEqual(["$200.00", "$1,407.50", "$500.00"]);
+    // One late stays Overdue however much of it is paid; one due and part paid is badged so.
+    expect(rows.map((cells) => cells[4]!.text())).toEqual(["Overdue", "Part paid", "Due"]);
+    expect(rows[1]![4]!.get(".bc-badge").attributes("data-status")).toBe("due");
+    // The one a bank payment is clearing towards says so, in blue, where how far its due day is would be.
+    expect(rows.map((cells) => cells[2]!.get(".bc-cell-sub").text())).toEqual([
+      "3 weeks ago",
+      "in 4 weeks",
+      "Payment clearing",
+    ]);
+    expect(rows[2]![2]!.get(".bc-cell-sub").classes()).toContain("text-primary");
+    expect(rows[1]![2]!.get(".bc-cell-sub").classes()).not.toContain("text-primary");
+  });
+
   it("leaves a click on the number to the link", async () => {
     const router = makeRouter();
     const push = vi.spyOn(router, "push");

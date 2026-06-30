@@ -213,6 +213,15 @@ test("a check recorded on Record a payment pays a customer's oldest invoice in f
   await expect(owing).toContainText("Balance due");
   await expect(owing.locator(".bc-figure")).toHaveText("$2,107.50");
 
+  // The customer's page has it alone open, by what is left of it rather than what it came to, Part paid.
+  await page.goto(`/admin/customers/${osprey.slug}`);
+  await expect(page.locator(".card").filter({ hasText: "Balance due" }).locator(".bc-figure")).toHaveText("$2,107.50");
+  const stillOpen = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Open invoices" }) });
+  await expect(stillOpen.locator("tbody tr")).toHaveCount(1);
+  await expect(stillOpen.locator("tbody tr")).toContainText(due);
+  await expect(stillOpen.locator("tbody td.bc-money")).toHaveText("$2,107.50");
+  await expect(stillOpen.locator("tbody .bc-badge")).toHaveText("Part paid");
+
   // Payments lists it, found by its reference.
   await page.goto("/admin/payments");
   await page.getByRole("searchbox").fill("3134");

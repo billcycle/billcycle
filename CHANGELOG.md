@@ -239,6 +239,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Autopay can charge a saved PayPal account, with PayPal's fee. Removing the business in PayPal's own settings pauses autopay, and the customer is emailed.
 * [FEATURE] A payment shows what Stripe or PayPal kept of it, and Payments the processing fees collected and what the providers kept.
 * [FEATURE] A customer's processing fees can be waived, in Edit customer.
+* [BUGFIX] A customer's Open invoices card shows under Balance what is still owed of each invoice, not what it came to, badges one part paid Part paid, and says when a bank payment is clearing towards one.
 
 ## 0.1.0 / 2026-12-07
 
