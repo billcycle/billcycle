@@ -240,6 +240,7 @@ release notes from pull request labels, not here.
 * [FEATURE] A payment shows what Stripe or PayPal kept of it, and Payments the processing fees collected and what the providers kept.
 * [FEATURE] A customer's processing fees can be waived, in Edit customer.
 * [BUGFIX] A customer's Open invoices card shows under Balance what is still owed of each invoice, not what it came to, badges one part paid Part paid, and says when a bank payment is clearing towards one.
+* [ENHANCEMENT] A refund Stripe won't make says why in the refund window, as one PayPal won't make does: the payment is disputed, the Stripe balance is too low, or the card has expired or was reported lost. It was an error of the server's own.
 
 ## 0.1.0 / 2026-12-07
 
