@@ -613,6 +613,29 @@ describe("a new customer's first invoice", () => {
     }
   });
 
+  it("names a PayPal account among the methods while one can be saved", async () => {
+    answer(fetchMock, {
+      "GET /portal/payments": { ...paying, payments: [] },
+      "GET /portal/quotes": quotes(),
+      "GET /portal/account": details("12 Maple Street"),
+    });
+    const account = usePortalAccountStore();
+    account.billing = billing(maple);
+    for (const [kinds, said] of [
+      [
+        ["card", "bank_account", "paypal"],
+        "A card or bank account, kept by Stripe, or a PayPal account. Nothing is charged now.",
+      ],
+      [["card", "bank_account"], "A card or bank account, kept by Stripe. Nothing is charged now."],
+    ] as const) {
+      account.autopay = { ...glance("off"), kinds: [...kinds] };
+      const w = open(fresh);
+      await flushPromises();
+      expect(steps(w)[0]).toEqual(["Add a payment method", said, "Add /payment-methods"]);
+      w.unmount();
+    }
+  });
+
   it("leaves the company details to check without an address, or when they cannot be read", async () => {
     const account = usePortalAccountStore();
     account.billing = billing({ ...maple, charge_itself: false });

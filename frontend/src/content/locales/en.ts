@@ -599,6 +599,8 @@ export const en = {
     stepDone: "Done",
     methodStep: "Add a payment method",
     methodStepSub: "A card or bank account, kept by Stripe. Nothing is charged now.",
+    // While a PayPal account can be saved too.
+    methodStepSubPayPal: "A card or bank account, kept by Stripe, or a PayPal account. Nothing is charged now.",
     methodStepGo: "Add",
     autopayStep: "Pay your subscription automatically",
     // "Website care, $79.00 a month from January 1, 2027."
