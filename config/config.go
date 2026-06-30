@@ -90,10 +90,10 @@ type AppConfig struct {
 	// development. Production refuses MailLog.
 	MailSender string
 
-	// BillingProvider is who takes payments online: ProviderStripe, once
-	// Settings › Payments has its keys, or ProviderDev, the development
-	// stand-in for Stripe, which moves no money. Production refuses
-	// ProviderDev.
+	// BillingProvider is who takes payments online: ProviderStripe, Stripe
+	// once Settings › Payments has its keys, and PayPal beside it once
+	// PayPal is connected there; or ProviderDev, the development stand-ins
+	// for both, which move no money. Production refuses ProviderDev.
 	BillingProvider string
 }
 
