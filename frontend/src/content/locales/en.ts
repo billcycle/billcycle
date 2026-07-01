@@ -1814,6 +1814,11 @@ export const en = {
     // With one currency for everyone: "Fjord Works bills everyone in US dollars."
     currencyOne: "{business} bills everyone in {currency}.",
     currencyOneNoName: "Everyone is billed in {currency}.",
+    // After it, what pays in another currency, of the ways the customer can pay online now.
+    convertsCardPayPal:
+      "A card or PayPal account in another currency still pays; your bank or PayPal converts it, at its own rate.",
+    convertsCard: "A card in another currency still pays; your bank converts it, at its own rate.",
+    convertsPayPal: "A PayPal account in another currency still pays; PayPal converts it, at its own rate.",
     currencyChoose:
       "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
     currencyChooseNoName:

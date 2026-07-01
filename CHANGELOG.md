@@ -242,6 +242,7 @@ release notes from pull request labels, not here.
 * [BUGFIX] A customer's Open invoices card shows under Balance what is still owed of each invoice, not what it came to, badges one part paid Part paid, and says when a bank payment is clearing towards one.
 * [ENHANCEMENT] A refund Stripe won't make says why in the refund window, as one PayPal won't make does: the payment is disputed, the Stripe balance is too low, or the card has expired or was reported lost. It was an error of the server's own.
 * [ENHANCEMENT] The portal's first steps for a new customer name a PayPal account among the payment methods to add, while one can be saved.
+* [ENHANCEMENT] With one currency for everyone, the portal's Company details says a card or PayPal account in another currency still pays, converted by the customer's bank or PayPal, naming each while the customer can pay with it.
 
 ## 0.1.0 / 2026-12-07
 

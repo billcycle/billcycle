@@ -17,6 +17,7 @@ import {
   type CompanyCard,
 } from "@/features/portal-account/api";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { timeOfDay } from "@/utils/dates";
@@ -26,6 +27,10 @@ import { timeOfDay } from "@/utils/dates";
 // the addresses every invoice goes to, each taken off with Remove (the last stays) and another added with Add, then the
 // language and the currency they are written to and billed in. Each of those is saved as it is made.
 //
+// With one currency for everyone, the currency says that a card or a PayPal account in another still pays, converted
+// by the customer's bank or PayPal, as drawn, naming each only while the customer can pay with it online now, as the
+// frame's account card has it (the Pay page's answer), and saying nothing of either while they can pay with neither.
+//
 // The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
 // are more. The currency is chosen here only when the business lets customers choose, and only before their first
 // invoice; with one for everyone it says so. Who each address belongs to, and People, which sets what else each person
@@ -34,6 +39,7 @@ import { timeOfDay } from "@/utils/dates";
 const { t, te } = useI18n();
 const words = useCustomerWords();
 const business = useBusinessStore();
+const standing = usePortalAccountStore();
 const session = usePortalSessionStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
@@ -238,10 +244,18 @@ const canChoose = computed(() => account.value!.choose && !account.value!.billed
 const currencies = computed(() => (canChoose.value ? account.value!.currencies : [account.value!.currency]));
 // Currencies by their name for many of them, "US dollars", or their code when the words have no name.
 const inPlural = (code: string): string => (te(`currencies.${code}`) ? t(`currencies.${code}`, 2) : code);
+// converts is what pays in another currency, of the ways the customer can pay online now, and "" for neither.
+const converts = computed(() => {
+  const card = standing.ways.includes("card");
+  if (standing.ways.includes("paypal")) {
+    return card ? t("portalAccount.convertsCardPayPal") : t("portalAccount.convertsPayPal");
+  }
+  return card ? t("portalAccount.convertsCard") : "";
+});
 const currencyHelp = computed(() => {
   const a = account.value!;
   if (!a.choose) {
-    return said("currencyOne", { currency: inPlural(a.currency) });
+    return [said("currencyOne", { currency: inPlural(a.currency) }), converts.value].filter(Boolean).join(" ");
   }
   return a.billed ? t("portalAccount.currencyFixed") : said("currencyChoose");
 });

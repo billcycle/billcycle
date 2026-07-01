@@ -8,6 +8,7 @@ import { json } from "@/__tests__/staff";
 import type { Account } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -404,6 +405,41 @@ describe("language and currency", () => {
     expect(currency.attributes("disabled")).toBeDefined();
     expect(currency.findAll("option").map((o) => o.text())).toEqual(["US dollar (USD)"]);
     expect(w.get("#pa-currency-help").text()).toBe("Fjord Works bills everyone in US dollars.");
+  });
+
+  it("says a card or a PayPal account in another currency still pays, each while the customer can pay with it", async () => {
+    const offer = (ready: boolean, methods: string[]): PayOffer => ({
+      ready,
+      currency: "USD",
+      owed: 0,
+      invoices: [],
+      methods,
+      card_fee: { percent: 0, fixed: 0 },
+      paypal_fee: { percent: 0, fixed: 0 },
+      least: 0,
+    });
+    const cases: [PayOffer, string][] = [
+      [
+        offer(true, ["card", "bank_account", "paypal"]),
+        "Fjord Works bills everyone in US dollars. A card or PayPal account in another currency still pays; your bank or PayPal converts it, at its own rate.",
+      ],
+      [
+        offer(true, ["card", "bank_account"]),
+        "Fjord Works bills everyone in US dollars. A card in another currency still pays; your bank converts it, at its own rate.",
+      ],
+      [
+        offer(false, ["card", "paypal"]),
+        "Fjord Works bills everyone in US dollars. A PayPal account in another currency still pays; PayPal converts it, at its own rate.",
+      ],
+      [offer(false, ["card"]), "Fjord Works bills everyone in US dollars."],
+    ];
+    for (const [pay, said] of cases) {
+      usePortalAccountStore().offer = pay;
+      const w = await open();
+      expect(w.get("#pa-currency-help").text()).toBe(said);
+      w.unmount();
+      wrapper = null;
+    }
   });
 
   it("says a currency it has no name for by its code, and no business by name before it has one", async () => {
