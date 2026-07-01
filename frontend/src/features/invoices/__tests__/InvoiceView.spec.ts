@@ -2090,6 +2090,29 @@ describe("an invoice autopay could not charge", () => {
     expect(notice().get(".flex-grow-1").text()).toBe("Autopay was declined once: There is no try left to make.");
   });
 
+  it("says it emailed the customer to update the PayPal account autopay could not charge, by its address", async () => {
+    const pal = {
+      method: "paypal" as const,
+      card: "",
+      last4: "",
+      payer_email: "office@harborpine.example",
+      reason: "The instrument presented was declined.",
+    };
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({ [TRIES]: retryingAutopay({ tries: [declinedTry(1, 2, pal)], method: palKept }) }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay was declined once: The instrument presented was declined. BillCycle tries again on December 9, 2026, and emailed Dana Whitlock to update PayPal (office@harborpine.example).",
+    );
+    expect(
+      autopayCard()
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Try now", "Ask to update PayPal"]);
+  });
+
   it.each([
     [
       "kept due, autopay paused",

@@ -316,6 +316,12 @@ export const en = {
     tryAgainPayPalFee: "{method} · {amount} with the PayPal fee",
     askCard: "Ask {contact} for a new card",
     askCardSub: "Emails a link to update the card in the portal",
+    // The same for a bank account, and for a PayPal account, named as the emails name it: "Ask Dana to update PayPal
+    // (dana@harborpine.example)".
+    askBank: "Ask {contact} for another bank account",
+    askBankSub: "Emails a link to update the bank account in the portal",
+    askPayPal: "Ask {contact} to update {what}",
+    askPayPalSub: "Emails a link to choose another method in the portal",
     newInvoiceFor: "New invoice for {name}",
     paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",
@@ -4003,6 +4009,7 @@ export const en = {
         gaveUpUncollectible: "Autopay stopped after its last try was declined: the invoice is marked uncollectible",
         asked: "{who} asked {to} for a new card",
         askedBank: "{who} asked {to} for another bank account",
+        askedPayPal: "{who} asked {to} to update PayPal",
       },
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
@@ -4114,17 +4121,24 @@ export const en = {
     whose: "{customer}'s {issued} invoice was declined {times}",
     the: "The {issued} invoice was declined {times}",
     invoice: "Autopay was declined {times}",
+    // What the customer is asked to update, inside a sentence, as the emails that say autopay failed name it: the card,
+    // the bank account, or a PayPal account by its address, "PayPal (stay@blueheroninn.example)", or "PayPal" when
+    // PayPal did not say it.
+    theCard: "the card",
+    theBank: "the bank account",
+    payPalAt: "PayPal ({email})",
+    payPal: "PayPal",
     // What comes next, as the list's notice says it, with the try after next when there is one, and whether the
-    // customer's contact was asked to update the card.
+    // customer's contact was asked to update the card: "… Dana has been asked to update the card."
     again: "BillCycle tries again on {next}.",
     againThen: "BillCycle tries again on {next}, then on {then}.",
-    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update the card.",
-    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update the card.",
+    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update {what}.",
+    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update {what}.",
     // A subscription's page.
     nextIs: "The next try is {next}.",
-    nextIsAsked: "The next try is {next}, and {contact} has been asked to update the card.",
+    nextIsAsked: "The next try is {next}, and {contact} has been asked to update {what}.",
     // The invoice's page.
-    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update the card.",
+    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update {what}.",
     noneLeft: "There is no try left to make.",
     // Once the last try was declined, as the invoice's page says it: "Autopay was declined 4 times: Your card has
     // insufficient funds. That was the last try, so the invoice stays due, and autopay is paused for Atlas Fabrication
@@ -4132,9 +4146,14 @@ export const en = {
     gaveUpKept: "That was the last try, so the invoice stays due.",
     gaveUpUncollectible: "That was the last try, so the invoice is marked uncollectible.",
     gaveUpKeptPaused:
-      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update the card.",
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update {what}.",
     gaveUpUncollectiblePaused:
-      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update the card.",
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update {what}.",
+    // A PayPal account's last try, as PayPal's emails say what starts autopay again.
+    gaveUpKeptPausedPayPal:
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they choose another method for it.",
+    gaveUpUncollectiblePausedPayPal:
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they choose another method for it.",
     // The tries card: its title on the invoice's page and on a subscription's, the card or bank account autopay charges
     // ("Mastercard ••5100 · expires 01/27"), and its timeline, the next try first.
     title: "Autopay",
@@ -4154,15 +4173,23 @@ export const en = {
     thenMore:
       "Then on {then}, and {n} more after it. | Then on {then}, and one more after it. | Then on {then}, and {n} more after it.",
     // What comes after the last, as a subscription's page says it.
-    afterThatKept: "After that the invoice stays due and autopay is paused until the card is updated.",
+    afterThatKept: "After that the invoice stays due and autopay is paused until {what} is updated.",
     afterThatUncollectible:
-      "After that the invoice is marked uncollectible and autopay is paused until the card is updated.",
+      "After that the invoice is marked uncollectible and autopay is paused until {what} is updated.",
+    afterThatKeptPayPal:
+      "After that the invoice stays due and autopay is paused until another method is chosen for it.",
+    afterThatUncollectiblePayPal:
+      "After that the invoice is marked uncollectible and autopay is paused until another method is chosen for it.",
     // Autopay turned off or paused before its next try, which leaves the invoice to be paid by hand.
     stoppedNote: "Autopay stopped before its next try, so the invoice is paid by hand.",
     afterKept:
-      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update the card.",
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update {what}.",
     afterUncollectible:
-      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update the card.",
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update {what}.",
+    afterKeptPayPal:
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they choose another method for it.",
+    afterUncollectiblePayPal:
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they choose another method for it.",
     // A try's place among them, in words while there are few, as the drawing has it: "the third of 4", "After the
     // fourth try fails". Past these, it is numbered as a day of the month is: "the 11th".
     nth: {
@@ -4179,8 +4206,14 @@ export const en = {
     },
     changeThis: "Change this",
     tryNow: "Try now",
+    // Asking for another, by what autopay could not charge, and its toast: "Stay at Blue Heron was emailed to update
+    // PayPal (stay@blueheroninn.example)."
     askForCard: "Ask for a new card",
+    askForBank: "Ask for another bank account",
+    askForPayPal: "Ask to update PayPal",
     askedToast: "{contact} was emailed for a new card.",
+    askedToastBank: "{contact} was emailed for another bank account.",
+    askedToastPayPal: "{contact} was emailed to update {what}.",
     // Try now, with the payment provider still at it.
     workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
     open: "Open",

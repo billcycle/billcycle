@@ -142,13 +142,8 @@ const comes = computed(() => {
           })
         : t("autopayTries.noneLeft");
     case "kept_due":
-      return d.paused
-        ? t("autopayTries.gaveUpKeptPaused", { customer: d.customer.name })
-        : t("autopayTries.gaveUpKept");
     case "uncollectible":
-      return d.paused
-        ? t("autopayTries.gaveUpUncollectiblePaused", { customer: d.customer.name })
-        : t("autopayTries.gaveUpUncollectible");
+      return triesWords.gaveUp(d.state, d.paused, d.customer.name, d);
     case "stopped":
       return t("autopayTries.stoppedNote");
     default:
@@ -238,9 +233,9 @@ const emailed = (who: string): string =>
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
           data-test="ask-for-card"
           :disabled="busy"
-          @click="asking.run(tr.contact || tr.customer.name)"
+          @click="asking.run(tr.contact || tr.customer.name, tr)"
         >
-          <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("autopayTries.askForCard") }}
+          <i class="bi bi-envelope" aria-hidden="true"></i>{{ triesWords.askFor(tr) }}
         </button>
       </template>
     </PageHead>

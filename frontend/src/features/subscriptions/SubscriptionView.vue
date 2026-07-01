@@ -410,7 +410,8 @@ async function reread(): Promise<void> {
 }
 const { trying, asking } = useAutopayActions(() => retryingOf.value, reread);
 const canCharge = computed(() => session.can("payments.charge"));
-const askForCard = (): Promise<boolean> => asking.run(tried.value?.contact || sub.value?.customer.name || "");
+const askForCard = (): Promise<boolean> =>
+  asking.run(tried.value?.contact || sub.value?.customer.name || "", triesWords.failed(tried.value));
 // The notice's words, as drawn: "The Dec 1 invoice was declined twice: Your card has insufficient funds. The next try
 // is December 9, 2026, and Dana Whitlock has been asked to update the card." The bank's words and whether the customer
 // was asked come with the tries.
@@ -424,7 +425,7 @@ const failingNotice = computed(() => {
   const comes = !r.next
     ? t("autopayTries.noneLeft")
     : a?.asked
-      ? t("autopayTries.nextIsAsked", { next: longDay(r.next), contact })
+      ? t("autopayTries.nextIsAsked", { next: longDay(r.next), contact, what: triesWords.what(triesWords.failed(a)) })
       : t("autopayTries.nextIs", { next: longDay(r.next) });
   return {
     lead: t("autopayTries.the", { issued: calendarDay(r.issued_on), times: triesWords.times(r.tries) }),

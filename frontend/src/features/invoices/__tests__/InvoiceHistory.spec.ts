@@ -395,7 +395,7 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
-  it("says autopay stopped after its last try, by what became of the invoice, and who asked for a new card", () => {
+  it("says autopay stopped after its last try, by what became of the invoice, and who asked for another method", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     expect(
       said([
@@ -403,6 +403,7 @@ describe("what happened to an invoice", () => {
         entry("payments.autopay_gave_up", { state: "kept_due", paused: false }, 8, system),
         entry("payments.autopay_asked", { method: "bank_account", to: "dana@harborpine.example" }, 7),
         entry("payments.autopay_asked", { method: "card", to: "dana@harborpine.example" }, 6),
+        entry("payments.autopay_asked", { method: "paypal", to: "dana@harborpine.example" }, 5),
       ]),
     ).toEqual([
       [
@@ -413,6 +414,7 @@ describe("what happened to an invoice", () => {
       ["Autopay stopped after its last try was declined: the invoice stays due", "Today, 9:30 AM", "danger"],
       ["Sam Ortiz asked dana@harborpine.example for another bank account", "Yesterday, 9:30 AM", "accent"],
       ["Sam Ortiz asked dana@harborpine.example for a new card", "Dec 6, 9:30 AM", "accent"],
+      ["Sam Ortiz asked dana@harborpine.example to update PayPal", "Dec 5, 9:30 AM", "accent"],
     ]);
   });
 

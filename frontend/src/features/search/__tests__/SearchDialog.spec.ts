@@ -6,7 +6,14 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import { charged, paymentPage, retryingAutopay } from "@/features/payments/__tests__/payments";
+import {
+  bankKept,
+  charged,
+  declinedTry,
+  palKept,
+  paymentPage,
+  retryingAutopay,
+} from "@/features/payments/__tests__/payments";
 import type {
   CustomerHit,
   Found,
@@ -1037,6 +1044,38 @@ describe("searching", () => {
       expect(asked(fetchMock)).toContain(ASK);
       expect(toasts()).toEqual(["Harbor & Pine Dental was emailed for a new card."]);
       expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
+    });
+
+    it("asks to update a PayPal account it declined, named by its address, and for another bank account", async () => {
+      const pal = { method: "paypal" as const, card: "", last4: "", payer_email: "office@harborpine.example" };
+      await open(
+        charger,
+        at(retrying, {
+          [TRIES]: { ...tried, tries: [declinedTry(1, 2, pal)], method: palKept },
+          [ASK]: () => new Response(null, { status: 204 }),
+        }),
+      );
+      await type("0434");
+      expect(doing()[1]).toEqual([
+        "Ask Dana Whitlock to update PayPal (office@harborpine.example)",
+        "Emails a link to choose another method in the portal",
+        "bi-envelope",
+      ]);
+      await rows().at(-1)!.trigger("click");
+      await flushPromises();
+      expect(toasts()).toEqual(["Dana Whitlock was emailed to update PayPal (office@harborpine.example)."]);
+      wrapper!.unmount();
+      wrapper = null;
+      document.body.innerHTML = "";
+
+      const bank = { method: "bank_account" as const, card: "", bank: "Ledyard Bank", last4: "3307" };
+      await open(charger, at(retrying, { [TRIES]: { ...tried, tries: [declinedTry(1, 2, bank)], method: bankKept } }));
+      await type("0434");
+      expect(doing()[1]).toEqual([
+        "Ask Dana Whitlock for another bank account",
+        "Emails a link to update the bank account in the portal",
+        "bi-envelope",
+      ]);
     });
 
     it("says what a bank account is charged without a fee, offers only asking once tries are over or to one who asks", async () => {

@@ -483,9 +483,9 @@ export interface Charged {
 }
 
 // AutopayTry is a try autopay made at an invoice (autopayTryResponse): its number there, from 1, when it was made and
-// what came of it; what it charged, the card fee with it, in minor units of currency; the card or bank account it
-// charged; the bank's code and words for one it declined; who tried it now, "" for autopay itself; and the payment one
-// that went through made.
+// what came of it; what it charged, the card fee with it, in minor units of currency; the card, bank account or PayPal
+// account it charged; the bank's code and words for one it declined; who tried it now, "" for autopay itself; the
+// payment one that went through made; and a PayPal account's address, "" for a card or a bank account.
 export interface AutopayTry {
   attempt: number;
   at: string;
@@ -501,6 +501,7 @@ export interface AutopayTry {
   reason: string;
   by: string;
   payment: string;
+  payer_email: string;
 }
 
 // AutopayState is where autopay is with an invoice: "" for one it never charged.

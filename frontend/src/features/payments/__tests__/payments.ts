@@ -677,6 +677,7 @@ export function declinedTry(attempt: number, day: number, more: Partial<AutopayT
     reason: "Your card has insufficient funds.",
     by: "",
     payment: "",
+    payer_email: "",
     ...more,
   };
 }

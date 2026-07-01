@@ -311,6 +311,31 @@ describe("a try autopay made that the bank declined", () => {
     expect(toasts()).toEqual(["Harbor & Pine Dental was emailed for a new card."]);
   });
 
+  it("asks for a PayPal account it declined to be updated, naming it by its address, and says another method starts autopay again", async () => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [ASK]: () => new Response(null, { status: 204 }),
+      [TRY]: declinedTryPage({
+        method: "paypal",
+        card: "",
+        last4: "",
+        payer_email: "office@harborpine.example",
+        provider: "paypal",
+        charged: null,
+        state: "kept_due",
+        paused: true,
+        next: "",
+        said: "",
+      }),
+    });
+    expect(notice().text()).toContain(
+      "That was the last try, so the invoice stays due, and autopay is paused for Harbor & Pine Dental until they choose another method for it.",
+    );
+    expect(buttons()).toEqual(["Ask to update PayPal"]);
+    await wrapper!.get("[data-test=ask-for-card]").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["Dana Whitlock was emailed to update PayPal (office@harborpine.example)."]);
+  });
+
   it("is the not-found page, at the address asked for, for a try that is not there", async () => {
     const router = await open("/payments/tries/INV-2026-0004/9?from=list", biller, {
       "GET /admin/payments/tries/INV-2026-0004/9": () =>

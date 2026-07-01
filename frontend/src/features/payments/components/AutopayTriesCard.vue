@@ -82,9 +82,7 @@ const note = computed(() => {
   if (props.variant === "invoice") {
     return words.after(a.value);
   }
-  const after = t(
-    a.value.after_last === "uncollectible" ? "autopayTries.afterThatUncollectible" : "autopayTries.afterThatKept",
-  );
+  const after = words.afterThat(a.value);
   if (!props.then) {
     return after;
   }
@@ -137,7 +135,7 @@ const mayAsk = computed(
           :disabled="askBusy"
           @click="emit('ask')"
         >
-          <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("autopayTries.askForCard") }}
+          <i class="bi bi-envelope" aria-hidden="true"></i>{{ words.askFor(words.failed(a)) }}
         </button>
       </div>
       <div v-if="error" class="text-danger small mt-2" role="alert">{{ error }}</div>

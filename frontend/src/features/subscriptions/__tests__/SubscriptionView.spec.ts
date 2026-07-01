@@ -1435,6 +1435,23 @@ describe("a subscription autopay is failing for", () => {
   const notice = () => wrapper!.get('[data-test="failing-notice"]');
   const triesCard = () => card("Tries for INV-2026-0412");
 
+  it("says the contact was asked to update the PayPal account autopay could not charge, by its address", async () => {
+    const pal = { method: "paypal" as const, card: "", last4: "", payer_email: "office@harborpine.example" };
+    await open(
+      "/subscriptions/7",
+      { [ONE]: failing(), [TRIES]: { ...tries, tries: [declinedTry(1, 1, pal), declinedTry(2, 4, pal)] } },
+      biller,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "The Dec 1 invoice was declined twice: Your card has insufficient funds. The next try is December 9, 2026, and Dana Whitlock has been asked to update PayPal (office@harborpine.example).",
+    );
+    expect(
+      triesCard()
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Try now", "Ask to update PayPal"]);
+  });
+
   it("is badged Retrying, says why over the page with Try now, and shows the tries before its invoices, as drawn", async () => {
     await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
     expect(asked(fetchMock)).toContain(TRIES);

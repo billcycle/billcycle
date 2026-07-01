@@ -445,12 +445,13 @@ const autopayActions = useAutopayActions(
 );
 const trying = autopayActions.trying;
 const asking = autopayActions.asking;
-const askForCard = (): Promise<boolean> => asking.run(tried.value?.contact || inv.value?.customer.name || "");
+const askForCard = (): Promise<boolean> =>
+  asking.run(tried.value?.contact || inv.value?.customer.name || "", triesWords.failed(tried.value));
 
 // The notice over an invoice autopay was declined at, while it is owed: how often the bank declined, and why, by the
-// latest it declined; then when autopay tries again, and whether the customer was emailed to update the card, as
-// Settings › Autopay & retries says now; or what the last try left: the invoice kept due or marked uncollectible, and
-// the customer's autopay paused, while it still is.
+// latest it declined; then when autopay tries again, and whether the customer was emailed to update the card, the bank
+// account or the PayPal account it declined, as Settings › Autopay & retries says now; or what the last try left: the
+// invoice kept due or marked uncollectible, and the customer's autopay paused, while it still is.
 const autopayNotice = computed(() => {
   const a = tried.value;
   const declined = a?.tries.filter((tr) => tr.status === "failed") ?? [];
@@ -458,19 +459,16 @@ const autopayNotice = computed(() => {
     return null;
   }
   let comes: string;
+  const failed = triesWords.failed(a);
   if (a.state === "retrying") {
     const next = a.next ? longDay(a.next) : "";
     comes = !next
       ? t("autopayTries.noneLeft")
       : a.asked
-        ? t("autopayTries.againEmailed", { next, contact: a.contact || a.customer.name })
+        ? t("autopayTries.againEmailed", { next, contact: a.contact || a.customer.name, what: triesWords.what(failed) })
         : t("autopayTries.again", { next });
-  } else if (a.state === "kept_due") {
-    comes = a.paused ? t("autopayTries.gaveUpKeptPaused", { customer: a.customer.name }) : t("autopayTries.gaveUpKept");
-  } else if (a.state === "uncollectible") {
-    comes = a.paused
-      ? t("autopayTries.gaveUpUncollectiblePaused", { customer: a.customer.name })
-      : t("autopayTries.gaveUpUncollectible");
+  } else if (a.state === "kept_due" || a.state === "uncollectible") {
+    comes = triesWords.gaveUp(a.state, a.paused, a.customer.name, failed);
   } else {
     return null;
   }
