@@ -812,6 +812,12 @@ type linkResponse struct {
 	SentTo string `json:"sent_to"`
 }
 
+// askedResponse is where an ask for a payment method went: the account
+// owner's address, for the page to say.
+type askedResponse struct {
+	SentTo string `json:"sent_to"`
+}
+
 // agreementResponse is the agreement autopay charges under: how it was given
 // (portal, or support_code), by whom, and when.
 type agreementResponse struct {

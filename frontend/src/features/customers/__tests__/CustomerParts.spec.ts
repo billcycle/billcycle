@@ -822,6 +822,17 @@ describe("what happened with a customer", () => {
     expect(items[0]!.get("b").text()).toBe("BillCycle");
   });
 
+  it("says who asked the contact to add a payment method, and at which address", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: { entries: [entry(1, "payments.method_asked", { details: { to: "office@granitepeak.example" } })] },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "Sam Ortiz asked the contact to add a payment method, at office@granitepeak.example",
+    );
+    expect(li.classes()).toEqual(["accent"]);
+  });
+
   it("says BillCycle reminded the contact that a saved card is about to expire, by the card, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

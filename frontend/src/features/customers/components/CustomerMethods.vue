@@ -9,7 +9,7 @@ import { useAction } from "@/composables/useAction";
 import type { Customer } from "@/features/customers/api";
 import SupportCodeModal from "@/features/customers/components/SupportCodeModal.vue";
 import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
-import { type Kept, type KeptMethod, removeKept, type StaffAutopay } from "@/features/payments/api";
+import { askForMethod, type Kept, type KeptMethod, removeKept, type StaffAutopay } from "@/features/payments/api";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -32,7 +32,12 @@ import { useToastsStore } from "@/stores/toasts";
 // turn it off, which a window asks first, and the page is handed autopay as it left it (autopay). Off, while Settings
 // let staff, a role that may turn it on (turnOn) is told how, and Turn on with a support code opens the window that
 // sends the code and takes it, which the editor's link opens too (the page's ?code); without a saved method autopay
-// can charge, it says one is needed first. The drawing's Ask for a method joins with asking for one by email.
+// can charge, it says one is needed first.
+//
+// Ask for a method, in the first card's head as drawn, emails the customer's account owner to add one in the portal,
+// as Ask for a new card does for an invoice autopay could not charge, and toasts where it went. It is offered to the
+// roles that may ask for a new card (turnOn), while the customer is not archived, and can add one there: a card or a
+// bank account while the payment provider takes them, or a PayPal account while one can be saved and none is.
 const props = defineProps<{
   customer: Customer;
   kept: Kept;
@@ -74,6 +79,18 @@ const sub = computed(() =>
     ? t("customers.methods.subPayPal")
     : t("customers.methods.sub"),
 );
+
+// Whether the customer's account owner may be asked for a method: one the customer can add in the portal now.
+const asks = computed(() => {
+  const k = props.kept;
+  const addsCards = k.ready && k.methods.some((m) => m === "card" || m === "bank_account");
+  const addsPayPal = k.paypal && !k.saved.some((m) => m.method === "paypal");
+  return props.turnOn && !props.customer.archived_at && (addsCards || addsPayPal);
+});
+const ask = useAction(async () => {
+  const sent = await askForMethod(props.customer.slug);
+  toasts.success(t("customers.methods.asked", { to: sent.sent_to }));
+});
 
 // charging is whether autopay charges m, which, removed, leaves autopay waiting for another.
 const charging = (m: KeptMethod): boolean => props.autopay?.status === "on" && props.autopay.method?.id === m.id;
@@ -181,7 +198,19 @@ watch(
           <h2>{{ t("customers.paymentMethods") }}</h2>
           <p class="bc-sub">{{ sub }}</p>
         </div>
+        <div v-if="asks" class="bc-acts">
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
+            :disabled="ask.busy.value"
+            @click="ask.run()"
+          >
+            <span v-if="ask.busy.value" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else class="bi bi-envelope" aria-hidden="true"></i>{{ t("customers.methods.ask") }}
+          </button>
+        </div>
       </div>
+      <div v-if="ask.error.value" class="alert alert-danger m-3 mb-0" role="alert">{{ ask.error.value }}</div>
       <div v-if="remove.error.value" class="alert alert-danger m-3 mb-0" role="alert">{{ remove.error.value }}</div>
       <ul v-if="kept.saved.length > 0" class="list-group list-group-flush">
         <li v-for="m in kept.saved" :key="m.id" class="list-group-item d-flex flex-wrap align-items-center gap-3 py-3">

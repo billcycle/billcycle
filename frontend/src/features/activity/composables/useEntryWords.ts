@@ -109,6 +109,7 @@ const TONES: Record<string, string> = {
   "payments.autopay_paused": "warn",
   "payments.code_sent": "accent",
   "payments.expiry_reminded": "warn",
+  "payments.method_asked": "accent",
   "payments.credit_applied": "ok",
   "payments.kept_as_credit": "ok",
   "payments.autopay_declined": "danger",
@@ -639,8 +640,9 @@ export function useEntryWords() {
         }
         break;
       }
-      // A support code sent for autopay: the account owner's address it went to.
+      // A support code sent for autopay, and a payment method asked for: the account owner's address it went to.
       case "payments.code_sent":
+      case "payments.method_asked":
         if (text(d.to)) {
           parts.push(t("activity.detail.sent", { to: text(d.to) }));
         }

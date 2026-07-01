@@ -1,0 +1,11 @@
+{{define "subject"}}Please add a payment method{{end}}
+{{define "content"}}{{$what := "a PayPal account"}}{{if and .Params.card .Params.bank .Params.paypal}}{{$what = "a card, bank account or PayPal account"}}{{else if and .Params.card .Params.bank}}{{$what = "a card or bank account"}}{{else if and .Params.card .Params.paypal}}{{$what = "a card or PayPal account"}}{{else if and .Params.bank .Params.paypal}}{{$what = "a bank account or PayPal account"}}{{else if .Params.card}}{{$what = "a card"}}{{else if .Params.bank}}{{$what = "a bank account"}}{{end}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Please add a payment method.</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">Please add {{$what}} to your {{or .Business.Name "BillCycle"}} billing account, to pay with. Nothing is charged when you add it.</p>
+{{template "button" (btn .Params.methods "Add a payment method")}}
+{{if .Params.card}}<p style="margin:16px 0 0 0;">Card details go straight to the payment provider: {{or .Business.Name "BillCycle"}} never sees a full card number.</p>
+{{end}}<p style="margin:16px 0 0 0;">{{.Params.by}} asked us to send this. If you have a question, reply to this email.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}.{{end}}

@@ -245,6 +245,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] With one currency for everyone, the portal's Company details says a card or PayPal account in another currency still pays, converted by the customer's bank or PayPal, naming each while the customer can pay with it.
 * [ENHANCEMENT] A subscription autopay paused, and the subscription and invoice editors, name a PayPal account among the methods the customer can choose to start autopay again, while they can save one.
 * [ENHANCEMENT] When autopay could not charge a PayPal account or a bank account, Ask for a new card, its toast, Search's ask, the tries' notices and the invoice's history ask for that one instead of a card, naming a PayPal account by its address as the emails do.
+* [FEATURE] Ask for a method, on a customer's Payment methods tab, emails their account owner a link to Payment methods in the portal, naming the ways they can add now; Activity says who asked.
 
 ## 0.1.0 / 2026-12-07
 

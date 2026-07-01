@@ -465,6 +465,17 @@ export function getKept(customer: string, signal?: AbortSignal): Promise<Kept> {
   return call<Kept>("GET", `/admin/payments/methods/${encodeURIComponent(customer)}`, undefined, signal);
 }
 
+// MethodAsked is where an ask for a payment method went: the account owner's address (askedResponse).
+export interface MethodAsked {
+  sent_to: string;
+}
+
+// askForMethod emails the account owner of the customer whose slug is given, asking them to add a payment method in
+// the portal: Ask for a method.
+export function askForMethod(customer: string): Promise<MethodAsked> {
+  return call<MethodAsked>("POST", `/admin/payments/methods/${encodeURIComponent(customer)}/requests`);
+}
+
 // Charging is a charge to a customer's saved card, bank account or PayPal account (chargeRequest): the invoice, all of
 // whose balance it pays, the saved method's ID, and whether staff ticked that the customer agreed to it.
 export interface Charging {

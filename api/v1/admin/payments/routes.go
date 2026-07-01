@@ -31,7 +31,8 @@ import "github.com/gin-gonic/gin"
 // its number there, and where autopay is with an invoice; charge may make an
 // invoice's next try now, as it may charge what autopay does; and turnOn may
 // ask the customer for a new card, as it may send them the link to turn
-// autopay on.
+// autopay on, and ask them for a payment method from their page, for no
+// invoice in particular.
 //
 // A payment is under its number, which always has a digit in it, so it is
 // never one of the words beside it here.
@@ -60,4 +61,5 @@ func RegisterRoutes(see, record, refund, charge, turnOn *gin.RouterGroup, h *Han
 	turnOn.POST("/payments/autopay/:customer/links", h.postAutopayLink)
 	turnOn.PUT("/payments/autopay/:customer", h.putAutopay)
 	turnOn.POST("/payments/tries/:invoice/card-requests", h.postCardRequest)
+	turnOn.POST("/payments/methods/:customer/requests", h.postMethodRequest)
 }

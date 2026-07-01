@@ -1458,6 +1458,12 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a payment method asked for, at the account owner's address",
+      entry(1, "payments.method_asked", { customer: harbor, details: { to: "office@harborpine.example" } }),
+      "asked Harbor & Pine Dental’s contact to add a payment method",
+      "Sent to office@harborpine.example",
+    ],
+    [
       "a reminder that a saved card is about to expire, by the card and where it went",
       entry(1, "payments.expiry_reminded", {
         customer: harbor,
@@ -2159,6 +2165,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.autopay_paused"))).toBe("warn");
     expect(entryTone(entry(1, "payments.code_sent"))).toBe("accent");
     expect(entryTone(entry(1, "payments.expiry_reminded"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.method_asked"))).toBe("accent");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
     expect(entryTone(entry(1, "payments.autopay_declined"))).toBe("danger");
     expect(entryTone(entry(1, "payments.autopay_asked"))).toBe("accent");

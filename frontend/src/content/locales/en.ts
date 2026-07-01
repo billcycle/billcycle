@@ -2453,6 +2453,9 @@ export const en = {
       payPalLine: "{email} · saved by {who} in the portal · kept by {provider}",
       expired: "Expired",
       none: "Nothing saved yet.",
+      // Ask for a method, as drawn, which emails the customer's account owner to add one in the portal, and its toast.
+      ask: "Ask for a method",
+      asked: "An email asking for a payment method is on its way to {to}.",
       remove: "Remove",
       // Remove as a screen reader hears it, beside each of several: "Remove Visa ••4242".
       removeThis: "Remove {method}",
@@ -2762,6 +2765,9 @@ export const en = {
         // The email that asks for the new card before a saved one runs out, which BillCycle sends: "BillCycle
         // reminded the contact that Visa ••1881 is about to expire, at office@granitepeak.example".
         expiry_reminded: "{who} reminded the contact that {how} is about to expire, at {to}",
+        // Ask for a method, from the customer's Payment methods tab: "Sam Ortiz asked the contact to add a payment
+        // method, at frontdesk{'@'}juniperridge.example".
+        method_asked: "{who} asked the contact to add a payment method, at {to}",
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
@@ -6610,6 +6616,7 @@ export const en = {
       autopay_before: "Before an autopay charge",
       autopay_failed: "Autopay failed",
       autopay_new_card: "New card asked for",
+      method_request: "Payment method asked for",
       autopay_removed: "PayPal account removed",
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
@@ -6642,9 +6649,9 @@ export const en = {
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
     // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
     // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, ask for the new
-    // card before a saved one runs out, or are those of its charges: before one, after a try the bank declined, asking
-    // for another card, and telling staff it stopped; its sign-in links are those asked for or sent by staff, and the
-    // portal's invitations.
+    // card before a saved one runs out or for a payment method staff asked for, or are those of its charges: before
+    // one, after a try the bank declined, asking for another card, and telling staff it stopped; its sign-in links are
+    // those asked for or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -6687,6 +6694,7 @@ export const en = {
       autopay_before: "An email before an autopay charge could not be delivered.",
       autopay_failed: "An email saying autopay failed could not be delivered.",
       autopay_new_card: "An email asking for another card could not be delivered.",
+      method_request: "An email asking for a payment method could not be delivered.",
       autopay_removed: "An email saying autopay paused, as a PayPal account was removed, could not be delivered.",
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
@@ -7185,6 +7193,8 @@ export const en = {
         code_sent: "sent a support code to {customer} to turn on autopay",
         // The email that asks a customer's contact for the new card before a saved one runs out.
         expiry_reminded: "reminded {customer}’s contact that a saved card is about to expire",
+        // Ask for a method, emailed to a customer's contact from their Payment methods tab.
+        method_asked: "asked {customer}’s contact to add a payment method",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.
