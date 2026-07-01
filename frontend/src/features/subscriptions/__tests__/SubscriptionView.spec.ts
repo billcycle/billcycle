@@ -6,7 +6,14 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor } from "@/features/customers/__tests__/customers";
-import { bankKept, chargedVisa, declinedTry, retryingAutopay, visaKept } from "@/features/payments/__tests__/payments";
+import {
+  autopayOff,
+  bankKept,
+  chargedVisa,
+  declinedTry,
+  retryingAutopay,
+  visaKept,
+} from "@/features/payments/__tests__/payments";
 import type { Charged } from "@/features/payments/api";
 import type { Charges, HistoryEntry, Told } from "@/features/subscriptions/api";
 import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
@@ -1283,6 +1290,39 @@ describe("a subscription autopay paused after its last try", () => {
       "No run until it resumesIt resumes once Harbor & Pine Dental chooses another card or bank account for autopay, or when you resume it.",
     );
     expect(actions()).toEqual(["Resume", "Edit", "End"]);
+  });
+
+  it("names a PayPal account among the ways the customer can choose, while they can save one", async () => {
+    const AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
+    await open("/subscriptions/7", {
+      [ONE]: pausedForGood(),
+      [AUTOPAY]: autopayOff({ status: "paused", kinds: ["card", "bank_account", "paypal"] }),
+    });
+    expect(wrapper!.get('[data-test="paused-notice"] .flex-grow-1').text()).toBe(
+      "Paused after autopay's last try was declined. BillCycle paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once Harbor & Pine Dental chooses another card, bank account or PayPal account for autopay.",
+    );
+    expect(next().text()).toBe(
+      "No run until it resumesIt resumes once Harbor & Pine Dental chooses another card, bank account or PayPal account for autopay, or when you resume it.",
+    );
+    expect(asked(fetchMock)).toContain(AUTOPAY);
+
+    // Without PayPal to save, the card and the bank account alone, as when autopay cannot be read.
+    wrapper!.unmount();
+    await open("/subscriptions/7", {
+      [ONE]: pausedForGood(),
+      [AUTOPAY]: autopayOff({ status: "paused", kinds: ["card", "bank_account"] }),
+    });
+    expect(next().text()).toBe(
+      "No run until it resumesIt resumes once Harbor & Pine Dental chooses another card or bank account for autopay, or when you resume it.",
+    );
+
+    // One paused by staff until a day asks nothing of autopay.
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2026-12-15", paused_by: "Sam Ortiz" }),
+    });
+    expect(asked(fetchMock)).not.toContain(AUTOPAY);
   });
 
   it("tells in its history the pause autopay made, autopay's tries at its invoices, and a run autopay paid", async () => {

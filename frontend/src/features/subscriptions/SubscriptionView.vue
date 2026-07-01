@@ -12,7 +12,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { getInvoiceTries, type InvoiceAutopay } from "@/features/payments/api";
+import { getAutopay, getInvoiceTries, type InvoiceAutopay } from "@/features/payments/api";
 import AutopayTriesCard from "@/features/payments/components/AutopayTriesCard.vue";
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
@@ -65,8 +65,8 @@ import { startSentence, upperFirst } from "@/utils/words";
 // Try now and Ask for a new card. Its history has each try the bank declined, in red, and a run autopay paid says so.
 //
 // One autopay paused after its last try at an invoice has no day it runs again from (not drawn): the notice over it
-// says so, and that it starts again once the customer chooses another card or bank account for autopay, with Resume
-// now; What happens next says no run comes until then.
+// says so, and that it starts again once the customer chooses another card or bank account for autopay, or PayPal
+// account while they can save one, with Resume now; What happens next says no run comes until then.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -338,6 +338,33 @@ const byOwner = computed(() => {
   return x !== null && customer.value !== null && customer.value.contact !== "" && x.by === customer.value.contact;
 });
 const toMessage = (m: Told) => ({ name: "admin-email-message", params: { id: String(m.id) } });
+
+// ---- autopay waiting for another method
+// While autopay paused it for want of a method, the customer's autopay is read for the ways they can save one, which
+// name a PayPal account only while they can save one; not read yet, or not at all, the ways are the card and the bank
+// account. A read of a customer the page no longer waits on is let go.
+const waitsOn = computed(() =>
+  sub.value?.status === "paused" && !sub.value.paused_until ? sub.value.customer.slug : "",
+);
+const payPalToo = ref(false);
+watch(
+  waitsOn,
+  async (slug) => {
+    payPalToo.value = false;
+    if (!slug) {
+      return;
+    }
+    try {
+      const a = await getAutopay(slug);
+      if (waitsOn.value === slug) {
+        payPalToo.value = a.kinds.includes("paypal");
+      }
+    } catch {
+      // The card and the bank account are named, as they always can be saved.
+    }
+  },
+  { immediate: true },
+);
 
 // ---- autopay failing for it
 // The tries at the invoice autopay is retrying for it are read with it; not read, there is no card, and the notice says
@@ -804,7 +831,11 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       </div>
       <div v-else class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.pausedAutopayHead") }}</b>
-        {{ t("subscriptions.view.pausedAutopayBody", { who: sub.paused_by, customer: sub.customer.name }) }}
+        {{
+          payPalToo
+            ? t("subscriptions.view.pausedAutopayBodyPayPal", { who: sub.paused_by, customer: sub.customer.name })
+            : t("subscriptions.view.pausedAutopayBody", { who: sub.paused_by, customer: sub.customer.name })
+        }}
       </div>
       <div v-if="canAct" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="resuming" @click="resume">
@@ -890,7 +921,11 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
             <template v-else-if="sub.status === 'paused'">
               <div class="fw-semibold">{{ t("subscriptions.view.noRunPaused") }}</div>
               <div class="small text-body-secondary">
-                {{ t("subscriptions.view.noRunPausedSub", { customer: sub.customer.name }) }}
+                {{
+                  payPalToo
+                    ? t("subscriptions.view.noRunPausedSubPayPal", { customer: sub.customer.name })
+                    : t("subscriptions.view.noRunPausedSub", { customer: sub.customer.name })
+                }}
               </div>
             </template>
             <template v-else>

@@ -3715,6 +3715,8 @@ export const en = {
       off: "{name} does not pay by autopay: they pay this invoice from the email or the portal.",
       paused:
         "Autopay is paused for {name} until they choose another card or bank account: they pay this invoice from the email or the portal.",
+      pausedPayPal:
+        "Autopay is paused for {name} until they choose another card, bank account or PayPal account: they pay this invoice from the email or the portal.",
     },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
@@ -4401,6 +4403,8 @@ export const en = {
       retryDays: "{list} days | {list} day | {list} days",
       notRetried: "A declined charge is not tried again.",
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
+      chargePausedPayPal:
+        "Autopay is paused: it waits for {who} to choose another card, bank account or PayPal account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
       // While Settings let staff turn autopay on with a support code, which opens the customer's Payment methods.
@@ -4479,6 +4483,9 @@ export const en = {
       noRunPaused: "No run until it resumes",
       noRunPausedSub:
         "It resumes once {customer} chooses another card or bank account for autopay, or when you resume it.",
+      // While the customer can save a PayPal account for autopay.
+      noRunPausedSubPayPal:
+        "It resumes once {customer} chooses another card, bank account or PayPal account for autopay, or when you resume it.",
       invoices: "The invoices it issued",
       // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
       thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
@@ -4581,6 +4588,8 @@ export const en = {
       pausedAutopayHead: "Paused after autopay's last try was declined.",
       pausedAutopayBody:
         "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card or bank account for autopay.",
+      pausedAutopayBodyPayPal:
+        "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card, bank account or PayPal account for autopay.",
       resumeNow: "Resume now",
       resumed: "It runs again. The next invoice is on {day}.",
       resumedEnded: "It had no run left, and has ended.",
