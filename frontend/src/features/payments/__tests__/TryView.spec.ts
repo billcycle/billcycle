@@ -192,6 +192,27 @@ describe("a try autopay made that the bank declined", () => {
     expect(lines()).toEqual(["Toward invoices$1,038.69", "PayPal processing fee, 3.5%$36.35", "Moved$0.00"]);
   });
 
+  // PayPal declined it, not a bank, as the email that told the customer says.
+  it.each([
+    [
+      "with its code",
+      { reason: "The instrument was declined.", code: "INSTRUMENT_DECLINED" },
+      "No money moved. PayPal said: The instrument was declined (INSTRUMENT_DECLINED).",
+    ],
+    [
+      "without a code",
+      { reason: "The instrument was declined.", code: "" },
+      "No money moved. PayPal said: The instrument was declined.",
+    ],
+    ["with no reason", { reason: "", code: "instrument_declined" }, "No money moved. PayPal gave no reason."],
+  ])("says what PayPal said of a try made with PayPal, %s", async (_, said, words) => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY]: declinedTryPage({ method: "paypal", card: "", last4: "", provider: "paypal", charged: null, ...said }),
+    });
+    expect(notice().text().slice(0, words.length)).toBe(words);
+    expect(notice().text()).not.toContain("bank");
+  });
+
   it.each([
     [
       "kept due, autopay paused",

@@ -1270,6 +1270,32 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
   });
 
+  it("names PayPal for autopay's try PayPal declined, and asks for what autopay could not charge, as the emails do", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const payPal = { number: "INV-2026-0419", amount: 26910, currency: "USD", method: "paypal" };
+    const bank = { number: "INV-2026-0431", amount: 95000, currency: "USD", method: "bank_account" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(4, "payments.autopay_declined", { ...system, details: payPal }),
+          entry(3, "payments.autopay_asked", { details: { ...payPal, to: "stay@blueheroninn.example" } }),
+          entry(2, "payments.autopay_declined", { ...system, details: bank }),
+          entry(1, "payments.autopay_asked", { details: { ...bank, to: "stay@blueheroninn.example" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle charged INV-2026-0419 by autopay, and PayPal declined it",
+      "Sam Ortiz asked the customer to update PayPal for INV-2026-0419",
+      "BillCycle charged INV-2026-0431 by autopay, and the bank declined it",
+      "Sam Ortiz asked the customer for another bank account for INV-2026-0431",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "accent", "danger", "accent"]);
+  });
+
   it("names each switch a change turned, late fees and receipts among them", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

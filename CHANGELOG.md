@@ -247,6 +247,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] When autopay could not charge a PayPal account or a bank account, Ask for a new card, its toast, Search's ask, the tries' notices and the invoice's history ask for that one instead of a card, naming a PayPal account by its address as the emails do.
 * [FEATURE] Ask for a method, on a customer's Payment methods tab, emails their account owner a link to Payment methods in the portal, naming the ways they can add now; Activity says who asked.
 * [BUGFIX] A payment made from an invoice's emailed link says so in its trail, where it said it was paid in the portal.
+* [ENHANCEMENT] A declined autopay try at a PayPal account says PayPal declined it, on its page, in Activity and in the customer's trail, which also say when staff asked for that PayPal account to be updated, or for another bank account, rather than another card.
 
 ## 0.1.0 / 2026-12-07
 

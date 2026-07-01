@@ -2781,6 +2781,11 @@ export const en = {
         autopay_gave_up: "{who} stopped trying {number} by autopay after the last try was declined",
         autopay_paused_declined: "{who} paused autopay after the last try at {number} was declined",
         autopay_asked: "{who} asked the customer for another card for {number}",
+        // A PayPal account PayPal declined, and asking for another bank account, or for the PayPal account to be
+        // updated, as the emails name them.
+        autopay_declinedPayPal: "{who} charged {number} by autopay, and PayPal declined it",
+        autopay_askedBank: "{who} asked the customer for another bank account for {number}",
+        autopay_askedPayPal: "{who} asked the customer to update PayPal for {number}",
       },
       // A subscription of theirs, named as the entry recorded it: "Sam Ortiz made the subscription Managed IT". A day
       // is the one the action names: the day a pause lasts until, the run skipped, the last day it runs on, or the run
@@ -5182,6 +5187,10 @@ export const en = {
       noMoney: "No money moved.",
       said: "The bank said: {reason} ({code}).",
       saidNoCode: "The bank said: {reason}.",
+      // A PayPal account's try, as the email that told the customer says PayPal declined it: "PayPal gave no reason."
+      saidPayPal: "PayPal said: {reason} ({code}).",
+      saidPayPalNoCode: "PayPal said: {reason}.",
+      noWhyPayPal: "PayPal gave no reason.",
       nextTry: "The next try is {next}, the {nth} of {of}.",
       // An invoice paid or voided since the try.
       paidSince: "{invoice} has been paid since.",
@@ -7173,6 +7182,11 @@ export const en = {
         autopay_declined: "charged invoice {number} for {customer} by autopay, and the bank declined it",
         autopay_gave_up: "stopped trying invoice {number} for {customer} by autopay after the last try was declined",
         autopay_asked: "asked {customer} for another card for invoice {number}",
+        // A PayPal account PayPal declined, and asking for another bank account, or for the PayPal account to be
+        // updated, as the emails name them.
+        autopay_declinedPayPal: "charged invoice {number} for {customer} by autopay, and PayPal declined it",
+        autopay_askedBank: "asked {customer} for another bank account for invoice {number}",
+        autopay_askedPayPal: "asked {customer} to update PayPal for invoice {number}",
         autopay_paused_declined: "paused autopay for {customer} after the last try at invoice {number} was declined",
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",

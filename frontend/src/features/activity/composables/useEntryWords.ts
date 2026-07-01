@@ -248,6 +248,17 @@ export function useEntryWords() {
     if (e.action === "subscriptions.paused" && text(e.details.autopay)) {
       return "activity.entries.subscriptions.pausedByAutopay";
     }
+    // Autopay's try at a PayPal account PayPal declined, not a bank, and asking for that account to be updated, or for
+    // another bank account, are named as the emails name them.
+    if (e.action === "payments.autopay_declined" && e.details.method === "paypal") {
+      return "activity.entries.payments.autopay_declinedPayPal";
+    }
+    if (e.action === "payments.autopay_asked" && e.details.method === "paypal") {
+      return "activity.entries.payments.autopay_askedPayPal";
+    }
+    if (e.action === "payments.autopay_asked" && e.details.method === "bank_account") {
+      return "activity.entries.payments.autopay_askedBank";
+    }
     // Autopay turned on with a PayPal account says so, as drawn, and the quiet line gives the account's address.
     if (e.action === "payments.autopay_on" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_on_paypal";

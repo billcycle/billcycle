@@ -1010,9 +1010,34 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an autopay try PayPal declined, naming PayPal rather than a bank",
+      entry(1, "payments.autopay_declined", {
+        ...bySystem,
+        customer: harbor,
+        details: { number: "INV-2026-0434", customer: "Harbor & Pine Dental", method: "paypal", attempt: 1 },
+      }),
+      "charged invoice INV-2026-0434 for Harbor & Pine Dental by autopay, and PayPal declined it",
+      "",
+    ],
+    [
       "staff asking for another card",
       entry(1, "payments.autopay_asked", { customer: harbor, details: { number: "INV-2026-0434" } }),
       "asked Harbor & Pine Dental for another card for invoice INV-2026-0434",
+      "",
+    ],
+    [
+      "staff asking for another bank account",
+      entry(1, "payments.autopay_asked", {
+        customer: harbor,
+        details: { number: "INV-2026-0434", method: "bank_account" },
+      }),
+      "asked Harbor & Pine Dental for another bank account for invoice INV-2026-0434",
+      "",
+    ],
+    [
+      "staff asking for a PayPal account autopay could not charge to be updated",
+      entry(1, "payments.autopay_asked", { customer: harbor, details: { number: "INV-2026-0434", method: "paypal" } }),
+      "asked Harbor & Pine Dental to update PayPal for invoice INV-2026-0434",
       "",
     ],
     [
