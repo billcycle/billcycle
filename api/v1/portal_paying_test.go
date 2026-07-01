@@ -181,7 +181,8 @@ func TestPayingFromABankAccountInThePortal(t *testing.T) {
 // A signed-in customer pays an invoice online by card: the payment is made,
 // numbered, with the fee Settings › Payments sets on top, worked out by the
 // server; the page after paying shows what it paid, how, and where its
-// receipt went; and asking after it again answers the same.
+// receipt went; asking after it again answers the same; and its trail says
+// it was paid in the portal.
 func TestPayingOnlineInThePortal(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -222,6 +223,12 @@ func TestPayingOnlineInThePortal(t *testing.T) {
 	}
 	if n := a.rows(&models.Payment{}); n != 1 {
 		t.Fatalf("%d payments, want the one", n)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + tried.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if p := decode[paymentBody](t, rec); len(p.Trail) == 0 || p.Trail[len(p.Trail)-1].Action != "payments.paid_online" ||
+		p.Trail[len(p.Trail)-1].Details["through"] != models.TryThroughPortal {
+		t.Errorf("its trail: %+v", p.Trail)
 	}
 }
 

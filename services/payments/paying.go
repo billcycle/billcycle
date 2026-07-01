@@ -57,6 +57,10 @@ type OnlineChoice struct {
 	// From is the address the card came from, which a card declined counts
 	// against (tooManyDeclined); "" counts it against the customer alone.
 	From string
+	// Through is where the customer pays from: an invoice's emailed link
+	// (models.TryThroughLink) or the portal (models.TryThroughPortal), which
+	// the try keeps for the trail of the payment it becomes to say.
+	Through string
 }
 
 // Outcome is what came of a try at paying online: the try as it stands, and
@@ -111,7 +115,7 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	if err := s.tooManyDeclined(in.From, c); err != nil {
 		return nil, err
 	}
-	try, numbers, err := s.start(ctx, c, in.Choice, nil)
+	try, numbers, err := s.start(ctx, c, in.Choice, nil, in.Through)
 	if err != nil {
 		return nil, err
 	}
@@ -574,6 +578,7 @@ type making struct {
 	shares  []Apply
 	now     time.Time
 	charged bool
+	through string
 }
 
 // made writes the payment of try with status, through tx, as the provider
@@ -613,7 +618,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		PayerEmail: try.PayerEmail, ProviderCharge: utils.Truncate(res.ChargeID, 255),
 	}
 	m.p.ProviderFee, m.p.ProviderFeeCurrency = keptOf(*try, res)
-	m.charged = try.ChargedBy != ""
+	m.charged, m.through = try.ChargedBy != "", try.Through
 	if res.Card != nil {
 		m.p.CardBrand, m.p.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
 	}
@@ -634,10 +639,11 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 // detailsOf is what the trail says of the payment m made, given what it
 // says of each invoice: the payment, whose it is, its money and what it was
 // paid with, whether staff charged it rather than the customer paying it,
-// whether autopay did, and what of it went to no invoice, which stays on the
-// payment as the customer's account credit (models.Payment.Unapplied). Money
-// that went to none is logged too, as it means an invoice was paid twice
-// over.
+// whether autopay did, where the customer paid from (through: an invoice's
+// emailed link or the portal), and what of it went to no invoice, which
+// stays on the payment as the customer's account credit
+// (models.Payment.Unapplied). Money that went to none is logged too, as it
+// means an invoice was paid twice over.
 func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any {
 	applied := sumOf(m.shares)
 	out := map[string]any{
@@ -649,6 +655,9 @@ func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any 
 	}
 	if m.p.Autopay {
 		out["autopay"] = true
+	}
+	if m.through != "" {
+		out["through"] = m.through
 	}
 	if applied < m.p.Amount {
 		out["unapplied"] = m.p.Amount - applied

@@ -136,7 +136,7 @@ func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in 
 	if pay := s.settings.Current().Payments; !offers(pay, m.Kind) {
 		return nil, invalid("method", "Settings › Payments no longer offers %s.", offeredWord(m.Kind))
 	}
-	try, numbers, err := s.start(ctx, c, Choice{Invoices: []string{*inv.Number}, Method: m.Kind}, &by)
+	try, numbers, err := s.start(ctx, c, Choice{Invoices: []string{*inv.Number}, Method: m.Kind}, &by, "")
 	if err != nil {
 		return nil, err
 	}

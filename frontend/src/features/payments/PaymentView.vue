@@ -434,9 +434,9 @@ const wayOf = (e: TrailEntry): string =>
     bank: String(e.details.bank ?? ""),
     last4: String(e.details.last4 ?? ""),
   });
-// The words of one paid online by who paid it: what they paid, with which card, or from which bank; of one staff
-// charged: what they charged, and for what; or of one autopay charged by itself, as the drawing's: what it charged, and
-// for what.
+// The words of one paid online by who paid it: what they paid, with which card, or from which bank, and where from; of
+// one staff charged: what they charged, and for what; or of one autopay charged by itself, as the drawing's: what it
+// charged, and for what.
 function paidKeypath(e: TrailEntry): string {
   // Staff charged the customer's saved card or bank account with it, with their agreement, or tried autopay now.
   if (e.details.charged === true) {
@@ -446,7 +446,16 @@ function paidKeypath(e: TrailEntry): string {
     return invoicesOf(e).length ? "payments.view.autopayEntry" : "payments.view.autopayNothing";
   }
   const started = e.action === "payments.bank_started";
-  if (invoicesOf(e).length) {
+  const some = invoicesOf(e).length > 0;
+  // One paid from an invoice's emailed link says so, as the drawing's does; one paid in the portal, or before the
+  // trail kept where it was paid from, says it was paid in the portal.
+  if (e.details.through === "link") {
+    if (started) {
+      return some ? "payments.view.bankStartedLinkEntry" : "payments.view.bankStartedLinkNothing";
+    }
+    return some ? "payments.view.paidOnlineLinkEntry" : "payments.view.paidOnlineLinkNothing";
+  }
+  if (some) {
     return started ? "payments.view.bankStartedEntry" : "payments.view.paidOnlineEntry";
   }
   return started ? "payments.view.bankStartedNothing" : "payments.view.paidOnlineNothing";

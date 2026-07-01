@@ -45,13 +45,15 @@ const (
 // shared out among them in the order given, each up to what can be paid of
 // it, and asks the stand-in of prov for it, from account: what Start and
 // PayOnline do once bank accounts are offered, which until then they refuse.
-// It is the try, and what the stand-in answered, before either is landed.
+// The customer pays from an invoice's emailed link. It is the try, and what
+// the stand-in answered, before either is landed.
 func (w *world) byBank(t *testing.T, prov online, c models.Customer, amount int64, invs ...models.Invoice,
 ) (models.PaymentTry, provider.Result) {
 	t.Helper()
 	try := models.PaymentTry{
 		Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: models.MethodBankAccount,
 		Amount: amount, Currency: "USD", Provider: prov.name, CreatedAt: w.clock, UpdatedAt: w.clock,
+		Through: models.TryThroughLink,
 	}
 	if err := w.db.Create(&try).Error; err != nil {
 		t.Fatal(err)
@@ -155,7 +157,7 @@ func TestABankPaymentStarts(t *testing.T) {
 			want := map[string]any{
 				"number": "PAY-2026-0001", "customer": "Harbor Pine Dental", "amount": float64(233730 + 195750),
 				"currency": "USD", "method": "bank_account", "bank": "TEST BANK", "last4": "6789",
-				"clears_on": "2026-12-14",
+				"clears_on": "2026-12-14", "through": models.TryThroughLink,
 				"invoices": []any{
 					map[string]any{"number": "INV-2026-0406", "amount": float64(233730)},
 					map[string]any{"number": "INV-2026-0435", "amount": float64(195750)},

@@ -8,17 +8,18 @@ import { ADDRESS, ADMIN } from "./server";
 // Stripe's are. A customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank
 // declines says so, a card whose bank wants the payment approved opens the bank's window, and approved, the page after
 // paying says what was paid, and where its receipt went. Whoever has an invoice's emailed link pays it there, without
-// signing in, and keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with
-// the card fee kept, then the rest with the fee, after which the invoice is due again. A payment from a bank account
-// is on its way until the bank answers, which the development server says when asked: cleared, the receipt comes and
-// the invoice is paid; returned, the invoice is due again, and the customer is told. A card or bank account saved in
-// Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. Staff
-// charge a saved card for an invoice from its page, with the customer's agreement, and remove one from the customer's
-// page, where they also ask a customer with none saved for a method, which emails the customer their Payment methods to
-// add one at. A customer with account credit uses it on an invoice from Payments, whose page then says credit paid it.
-// One server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other
-// test uses; every test sets the same 3% card fee, which no other spec reads. PayPal is offered beside a card and a
-// bank account, with no fee, as BillCycle's own settings have it, which no test changes on that server.
+// signing in, and keeps its receipt, and the payment's trail says it was paid from the link. Staff see the payment
+// named by its card, and give it back to the card: part with the card fee kept, then the rest with the fee, after which
+// the invoice is due again. A payment from a bank account is on its way until the bank answers, which the development
+// server says when asked: cleared, the receipt comes and the invoice is paid; returned, the invoice is due again, and
+// the customer is told. A card or bank account saved in Payment methods pays on Pay with nothing typed; a card is
+// replaced through the bank's window, and removed. Staff charge a saved card for an invoice from its page, with the
+// customer's agreement, and remove one from the customer's page, where they also ask a customer with none saved for a
+// method, which emails the customer their Payment methods to add one at. A customer with account credit uses it on an
+// invoice from Payments, whose page then says credit paid it. One server serves every test in both browsers
+// (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test sets the same 3% card
+// fee, which no other spec reads. PayPal is offered beside a card and a bank account, with no fee, as BillCycle's own
+// settings have it, which no test changes on that server.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -267,6 +268,17 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download receipt" }).click();
   expect((await download).suggestedFilename()).toMatch(/^RCT-\d{4}-\d{4} .+\.pdf$/);
+
+  // The payment's trail says it was paid from the emailed link, not in the portal.
+  const api = await staff();
+  const listed = await api.get(`/api/v1/admin/payments?customer=${customers.get(who.email)}&when=any-time`);
+  const [paid] = ((await listed.json()) as { items: { number: string }[] }).items;
+  await api.dispose();
+  await page.goto(`/admin/payments/${paid!.number}`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator(".bc-tl")).toContainText(`paid ${number} with Visa ••4242, from the emailed link`);
 });
 
 test("a customer pays an invoice from a bank account on Pay, which is on its way until the bank clears it", async ({

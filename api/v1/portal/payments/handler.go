@@ -27,6 +27,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/billcycle/billcycle/models"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
 
@@ -200,11 +201,11 @@ type payRequest struct {
 }
 
 // choice is what r pays, sent from the address from, which a card declined
-// counts against.
+// counts against, in the portal.
 func (r payRequest) choice(from string) paysvc.OnlineChoice {
 	return paysvc.OnlineChoice{
 		Choice: paysvc.Choice{Invoices: r.Invoices, Amount: r.Amount, Method: r.Method},
-		Token:  r.Token, Saved: r.Saved, From: from,
+		Token:  r.Token, Saved: r.Saved, From: from, Through: models.TryThroughPortal,
 	}
 }
 

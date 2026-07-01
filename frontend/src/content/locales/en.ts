@@ -5117,6 +5117,9 @@ export const en = {
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
       paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
+      // From an invoice's emailed link, as drawn: "Martha Quinn paid INV-2026-0433 with PayPal, from the emailed link".
+      paidOnlineLinkEntry: "{who} paid {invoices} with {card}, from the emailed link",
+      paidOnlineLinkNothing: "{who} paid {amount} with {card}, from the emailed link",
       // One staff charged to the customer's saved card or bank account: "Sam Ortiz charged Visa ••4242 for
       // INV-2026-0406", or what was charged, when none of it went to an invoice.
       chargedEntry: "{who} charged {card} for {invoices}",
@@ -5134,6 +5137,10 @@ export const en = {
       // has insufficient funds".
       bankStartedEntry: "{who} paid {invoices} from {bank} in the portal",
       bankStartedNothing: "{who} paid {amount} from {bank} in the portal",
+      // From an invoice's emailed link: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307, from the emailed
+      // link".
+      bankStartedLinkEntry: "{who} paid {invoices} from {bank}, from the emailed link",
+      bankStartedLinkNothing: "{who} paid {amount} from {bank}, from the emailed link",
       expected: "Expected to clear",
       clearedEntry: "Cleared: the bank confirmed it",
       returnedEntry: "The bank returned it: {why}",
