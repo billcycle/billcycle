@@ -3848,6 +3848,8 @@ export const en = {
       copy: "Copy link",
       copied: "Copied",
       linkAbout: "Opens this invoice only, without signing in. Safe to forward.",
+      // As drawn, while it can be paid online.
+      linkAboutPay: "Opens this invoice only, to view, download and pay. Safe to forward.",
       // When every link to it has run out: links last 90 days.
       noLink: "Its links work for 90 days, and every one has run out.",
       makeLink: "Make a new link",

@@ -196,7 +196,9 @@ const dueLine = computed(() => {
 });
 
 // The link as the drawing shows it: without its scheme, which a browser adds by itself, and free to break after the
-// site's address, so that a long one breaks where it reads well.
+// site's address, so that a long one breaks where it reads well. Under it, what it opens: as drawn, to view, download
+// and pay, while the invoice says it can be paid online (its sheet's note on paying), and otherwise that it opens
+// without signing in.
 const shownLink = computed(() => {
   const bare = (inv.value?.staff_link ?? "").replace(/^https?:\/\//, "");
   const cut = bare.indexOf("/") + 1 || bare.length;
@@ -882,7 +884,9 @@ function wasVoided(s: Sent): void {
                   <span v-if="copied">{{ t("invoices.view.copied") }}</span>
                 </button>
               </div>
-              <p class="small text-body-secondary mt-2 mb-0">{{ t("invoices.view.linkAbout") }}</p>
+              <p class="small text-body-secondary mt-2 mb-0">
+                {{ inv.sent_as.paying ? t("invoices.view.linkAboutPay") : t("invoices.view.linkAbout") }}
+              </p>
             </template>
             <template v-else>
               <p class="small text-body-secondary" :class="canSend ? 'mb-2' : 'mb-0'">

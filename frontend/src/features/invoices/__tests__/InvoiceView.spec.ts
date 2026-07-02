@@ -332,6 +332,10 @@ describe("an invoice sent", () => {
       "PayingPay online at billing.fjordworks.example: card (a 2.9% + $0.30 processing fee is added). " +
         "Checks to Fjord Works LLC, at the address above.",
     );
+    // Its link opens it to be paid as well, as drawn.
+    expect(summary().get(".bc-code + p").text()).toBe(
+      "Opens this invoice only, to view, download and pay. Safe to forward.",
+    );
   });
 
   it("names its customer alone when it is for nothing in particular", async () => {
