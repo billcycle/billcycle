@@ -17,6 +17,7 @@ import { getInvoiceTries, getPayments, type InvoiceAutopay, type Sum } from "@/f
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords, type Failed } from "@/features/payments/composables/useTriesWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import {
   opened,
@@ -82,6 +83,7 @@ const payWords = usePaymentWords();
 const quoteWords = useQuoteWords();
 const subWords = useSubscriptionWords();
 const autopayWords = useAutopayWords();
+const triesWords = useTriesWords();
 const toasts = useToastsStore();
 const listId = useId();
 
@@ -426,7 +428,7 @@ function declinedOf(f: Found): InvoiceHit | null {
 // declinedRows are what Do something offers about the invoice declinedOf finds, once its tries are read, as the
 // drawing's: Try now while autopay is retrying it and has a card, bank account or PayPal account to charge, with what
 // it charges and the fee the method adds; and Ask for a new card, which emails the customer's contact, or the customer
-// when they name none.
+// when they name none, worded for what autopay could not charge (asks).
 function declinedRows(f: Found): Row[] {
   const inv = declinedOf(f);
   const a = declined.value;
@@ -460,16 +462,30 @@ function declinedRows(f: Found): Row[] {
   }
   if (DECLINED.includes(a.state) && session.can("autopay.turn_on")) {
     const contact = a.contact || a.customer.name;
+    const failed = triesWords.failed(a);
     rows.push({
       kind: "line",
       id: `${listId}-d-ask`,
-      act: () => void askFor(a.invoice, contact),
+      act: () => void askFor(a.invoice, contact, failed),
       icon: "envelope",
-      words: t("search.askCard", { contact }),
-      sub: t("search.askCardSub"),
+      ...asks(contact, failed),
     });
   }
   return rows;
+}
+
+// asks is what the row that asks for another says, by what autopay could not charge: a new card, as drawn, another bank
+// account, or that the PayPal account, named by its address as the emails name it, be updated.
+function asks(contact: string, failed: Failed): { words: string; sub: string } {
+  if (failed.method === "paypal") {
+    return {
+      words: t("search.askPayPal", { contact, what: triesWords.what(failed) }),
+      sub: t("search.askPayPalSub"),
+    };
+  }
+  return failed.method === "bank_account"
+    ? { words: t("search.askBank", { contact }), sub: t("search.askBankSub") }
+    : { words: t("search.askCard", { contact }), sub: t("search.askCardSub") };
 }
 
 // Where autopay is with the invoice declinedOf finds is read as it is found, once while the same one is found as more
@@ -512,9 +528,9 @@ async function tryAgain(number: string): Promise<void> {
     toasts.error(autopayActions.trying.error.value);
   }
 }
-async function askFor(number: string, contact: string): Promise<void> {
+async function askFor(number: string, contact: string, failed: Failed): Promise<void> {
   acting.value = number;
-  if (!(await autopayActions.asking.run(contact))) {
+  if (!(await autopayActions.asking.run(contact, failed))) {
     toasts.error(autopayActions.asking.error.value);
   }
 }

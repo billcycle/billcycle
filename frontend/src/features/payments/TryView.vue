@@ -24,15 +24,16 @@ import { startSentence } from "@/utils/words";
 
 // One of autopay's tries the bank declined, at /payments/tries/{invoice}/{attempt}, as the drawing's failed try:
 // "Autopay try 2 «Failed»", whose it is, the day it was made and the invoice it was at, under Payments › Try 2, which
-// leads back to the Failed tab. Over the page, in red, that no money moved, what the bank said and its code, and, for
-// the latest try at an invoice still due, what comes next: the next try and its place among them ("the third of 4"),
-// that none is left, or what became of the invoice after the last, as Settings › Autopay & retries had it; an invoice
-// paid or voided since says so instead. On the left what it tried to charge, to which card, with the card fee on top,
-// and that it moved nothing; and the invoice it was for, which opens it. On the right its details, with the card's
-// expiry while the card is still saved, how it was made (by autopay itself, or tried now by staff), and the bank's code
-// by the payment provider's name; then its trail, the latest first: the next try, while this is the latest, the email
-// that told the customer it failed, with the day it said autopay would try again, and what the provider said of it,
-// each event leading to Payment events for a role that may read them.
+// leads back to the Failed tab. Over the page, in red, that no money moved, what the bank said and its code (PayPal for
+// a PayPal account, as the email that told the customer says it declined), and, for the latest try at an invoice still
+// due, what comes next: the next try and its place among them ("the third of 4"), that none is left, or what became of
+// the invoice after the last, as Settings › Autopay & retries had it; an invoice paid or voided since says so instead.
+// On the left what it tried to charge, to which card, with the card fee on top, and that it moved nothing; and the
+// invoice it was for, which opens it. On the right its details, with the card's expiry while the card is still saved,
+// how it was made (by autopay itself, or tried now by staff), and the bank's code by the payment provider's name; then
+// its trail, the latest first: the next try, while this is the latest, the email that told the customer it failed, with
+// the day it said autopay would try again, and what the provider said of it, each event leading to Payment events for a
+// role that may read them.
 //
 // Try now makes the invoice's next try at once, for a role that may charge, while autopay is retrying it; Ask for a new
 // card emails the customer for another, for a role that may turn autopay on, while the invoice is due and autopay was
@@ -107,11 +108,18 @@ const how = computed(() =>
 );
 const providerName = computed(() => eventWords.provider(tr.value?.provider ?? ""));
 
-// What the bank said, its sentence's stop left off for the code after it.
+// What the bank said, its sentence's stop left off for the code after it; PayPal's words for a PayPal account's try, as
+// the email that told the customer says PayPal declined it.
 const reason = computed(() => (tr.value?.reason ?? "").trim().replace(/[.!]+$/, ""));
 const said = computed(() => {
+  const payPal = tr.value?.method === "paypal";
   if (!tr.value || !reason.value) {
-    return t("payments.view.returnedNoWhy");
+    return payPal ? t("payments.tryView.noWhyPayPal") : t("payments.view.returnedNoWhy");
+  }
+  if (payPal) {
+    return tr.value.code
+      ? t("payments.tryView.saidPayPal", { reason: reason.value, code: tr.value.code })
+      : t("payments.tryView.saidPayPalNoCode", { reason: reason.value });
   }
   return tr.value.code
     ? t("payments.tryView.said", { reason: reason.value, code: tr.value.code })
@@ -142,13 +150,8 @@ const comes = computed(() => {
           })
         : t("autopayTries.noneLeft");
     case "kept_due":
-      return d.paused
-        ? t("autopayTries.gaveUpKeptPaused", { customer: d.customer.name })
-        : t("autopayTries.gaveUpKept");
     case "uncollectible":
-      return d.paused
-        ? t("autopayTries.gaveUpUncollectiblePaused", { customer: d.customer.name })
-        : t("autopayTries.gaveUpUncollectible");
+      return triesWords.gaveUp(d.state, d.paused, d.customer.name, d);
     case "stopped":
       return t("autopayTries.stoppedNote");
     default:
@@ -238,9 +241,9 @@ const emailed = (who: string): string =>
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
           data-test="ask-for-card"
           :disabled="busy"
-          @click="asking.run(tr.contact || tr.customer.name)"
+          @click="asking.run(tr.contact || tr.customer.name, tr)"
         >
-          <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("autopayTries.askForCard") }}
+          <i class="bi bi-envelope" aria-hidden="true"></i>{{ triesWords.askFor(tr) }}
         </button>
       </template>
     </PageHead>

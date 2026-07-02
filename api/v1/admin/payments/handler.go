@@ -812,6 +812,12 @@ type linkResponse struct {
 	SentTo string `json:"sent_to"`
 }
 
+// askedResponse is where an ask for a payment method went: the account
+// owner's address, for the page to say.
+type askedResponse struct {
+	SentTo string `json:"sent_to"`
+}
+
 // agreementResponse is the agreement autopay charges under: how it was given
 // (portal, or support_code), by whom, and when.
 type agreementResponse struct {
@@ -944,13 +950,16 @@ type autopayTryResponse struct {
 	Reason   string    `json:"reason"`
 	By       string    `json:"by"`
 	Payment  string    `json:"payment"`
+	// PayerEmail is the PayPal account's address, by which pages name the
+	// account as the emails do, "" for a card or a bank account.
+	PayerEmail string `json:"payer_email"`
 }
 
 func newAutopayTryResponse(t paysvc.AutopayTry) autopayTryResponse {
 	return autopayTryResponse{
 		Attempt: t.Attempt, At: t.At, Status: t.Status, Amount: t.Amount, Fee: t.Fee, Currency: t.Currency,
 		Method: t.Method, Card: t.CardBrand, Bank: t.BankName, Last4: t.Last4, Code: t.Code, Reason: t.Reason,
-		By: t.By, Payment: t.Payment,
+		By: t.By, Payment: t.Payment, PayerEmail: t.PayerEmail,
 	}
 }
 

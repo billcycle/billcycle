@@ -17,23 +17,30 @@ import {
   type CompanyCard,
 } from "@/features/portal-account/api";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import { timeOfDay } from "@/utils/dates";
+import { longDay, timeOfDay } from "@/utils/dates";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
 // as an invoice prints it, as it is typed, and saves with the card's foot, which counts what is not saved yet. Under it,
 // the addresses every invoice goes to, each taken off with Remove (the last stays) and another added with Add, then the
 // language and the currency they are written to and billed in. Each of those is saved as it is made.
 //
+// With one currency for everyone, the currency says that a card or a PayPal account in another still pays, converted
+// by the customer's bank or PayPal, as drawn, naming each only while the customer can pay with it online now, as the
+// frame's account card has it (the Pay page's answer), and saying nothing of either while they can pay with neither.
+//
 // The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
 // are more. The currency is chosen here only when the business lets customers choose, and only before their first
-// invoice; with one for everyone it says so. Who each address belongs to, and People, which sets what else each person
-// gets, wait for People. The box prints the address as invoices do: its second line under the street, and the country.
-// Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change.
+// invoice, whose day it names, as drawn, once a subscription's is coming, as the frame's subscriptions have it; with
+// one for everyone it says so. Who each address belongs to, and People, which sets what else each person gets, wait for
+// People. The box prints the address as invoices do: its second line under the street, and the country. Staff viewing
+// the portal as the contact sees it find every control off, as the server would refuse the change.
 const { t, te } = useI18n();
 const words = useCustomerWords();
 const business = useBusinessStore();
+const standing = usePortalAccountStore();
 const session = usePortalSessionStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
@@ -238,12 +245,26 @@ const canChoose = computed(() => account.value!.choose && !account.value!.billed
 const currencies = computed(() => (canChoose.value ? account.value!.currencies : [account.value!.currency]));
 // Currencies by their name for many of them, "US dollars", or their code when the words have no name.
 const inPlural = (code: string): string => (te(`currencies.${code}`) ? t(`currencies.${code}`, 2) : code);
+// converts is what pays in another currency, of the ways the customer can pay online now, and "" for neither.
+const converts = computed(() => {
+  const card = standing.ways.includes("card");
+  if (standing.ways.includes("paypal")) {
+    return card ? t("portalAccount.convertsCardPayPal") : t("portalAccount.convertsPayPal");
+  }
+  return card ? t("portalAccount.convertsCard") : "";
+});
+// first is the day the first invoice comes, while it is still to come, and "" when no subscription has it coming: the
+// frame's subscriptions say which comes first.
+const first = computed(() => standing.coming?.next?.on ?? "");
 const currencyHelp = computed(() => {
   const a = account.value!;
   if (!a.choose) {
-    return said("currencyOne", { currency: inPlural(a.currency) });
+    return [said("currencyOne", { currency: inPlural(a.currency) }), converts.value].filter(Boolean).join(" ");
   }
-  return a.billed ? t("portalAccount.currencyFixed") : said("currencyChoose");
+  if (a.billed) {
+    return t("portalAccount.currencyFixed");
+  }
+  return first.value ? said("currencyChooseOn", { day: longDay(first.value) }) : said("currencyChoose");
 });
 </script>
 

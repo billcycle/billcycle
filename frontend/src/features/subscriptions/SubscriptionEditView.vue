@@ -320,7 +320,10 @@ const chargeHelp = computed(() => {
     });
   }
   if (!a.method) {
-    return t("subscriptions.editor.chargePaused", { who });
+    // A PayPal account is named among the ways only while the customer can save one.
+    return a.kinds.includes("paypal")
+      ? t("subscriptions.editor.chargePausedPayPal", { who })
+      : t("subscriptions.editor.chargePaused", { who });
   }
   const said = {
     // The editor calls the day the customer's choice, as the drawing's help does, where the customer's page names them.

@@ -157,9 +157,10 @@ func approving(t *testing.T, w *world, prov online, svc *payments.Service, harbo
 
 // A payment whose page went away before it heard back from the bank is
 // landed by its events, as the customer's return would have landed it: it
-// becomes a payment, with its receipt, and the trail says the customer paid.
-// However a late return and the events race, it lands once, and both have
-// it. Each event is processed, once, with whose it is, its money and its card.
+// becomes a payment, with its receipt, and the trail says the customer paid,
+// and where from, as the try kept it. However a late return and the events
+// race, it lands once, and both have it. Each event is processed, once, with
+// whose it is, its money and its card.
 func TestAPaymentWhosePageWentAwayIsLandedByItsEvents(t *testing.T) {
 	w := newWorld(t)
 	harbor, _, _ := harborOwes(t, w)
@@ -167,6 +168,9 @@ func TestAPaymentWhosePageWentAwayIsLandedByItsEvents(t *testing.T) {
 	box := catching(prov)
 	svc := paying(t, w, prov)
 	try := approving(t, w, prov, svc, harbor, true)
+	if err := w.db.Model(&try).Update("came_through", models.TryThroughLink).Error; err != nil {
+		t.Fatal(err)
+	}
 	box.takeIn(t, prov, svc, "payment_intent.requires_action")
 	box.takeIn(t, prov, svc, "payment_intent.succeeded")
 
@@ -189,7 +193,7 @@ func TestAPaymentWhosePageWentAwayIsLandedByItsEvents(t *testing.T) {
 	}
 	p := made[0]
 	if trail := w.trailOf(t, payments.ActionPaidOnline); len(trail) != 1 || trail[0].ActorKind != models.ActorCustomer ||
-		len(w.outbox(t)) != 1 {
+		detailsOf(t, trail[0])["through"] != models.TryThroughLink || len(w.outbox(t)) != 1 {
 		t.Errorf("the trail says %+v, with %d emails", trail, len(w.outbox(t)))
 	}
 	for _, e := range w.events(t) {

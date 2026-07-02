@@ -337,10 +337,22 @@ type PaymentTry struct {
 	// accounts go by one (Payment.PayerEmail): a try that never becomes a
 	// payment still says whose account it was. "" until the provider says.
 	PayerEmail string `gorm:"column:payer_email;size:255;not null;default:''"`
+	// Through is where the customer paid from, for a try they made, one of
+	// the TryThrough ways, which the trail of the payment it becomes says;
+	// "" for one staff charged, autopay's, and one made before it was kept.
+	Through string `gorm:"column:came_through;size:16;not null;default:''"`
 }
 
 // TableName is the payment_tries table.
 func (PaymentTry) TableName() string { return "payment_tries" }
+
+// Where a customer paid from (PaymentTry.Through), as a quote's answer
+// came: an invoice's emailed link, from whoever held it, or the portal,
+// from the person signed in.
+const (
+	TryThroughLink   = "link"
+	TryThroughPortal = "portal"
+)
 
 // Gross is what the try asks the customer for in all: what goes to
 // invoices, and the processing fee on top.

@@ -316,6 +316,12 @@ export const en = {
     tryAgainPayPalFee: "{method} · {amount} with the PayPal fee",
     askCard: "Ask {contact} for a new card",
     askCardSub: "Emails a link to update the card in the portal",
+    // The same for a bank account, and for a PayPal account, named as the emails name it: "Ask Dana to update PayPal
+    // (dana@harborpine.example)".
+    askBank: "Ask {contact} for another bank account",
+    askBankSub: "Emails a link to update the bank account in the portal",
+    askPayPal: "Ask {contact} to update {what}",
+    askPayPalSub: "Emails a link to choose another method in the portal",
     newInvoiceFor: "New invoice for {name}",
     paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",
@@ -599,6 +605,8 @@ export const en = {
     stepDone: "Done",
     methodStep: "Add a payment method",
     methodStepSub: "A card or bank account, kept by Stripe. Nothing is charged now.",
+    // While a PayPal account can be saved too.
+    methodStepSubPayPal: "A card or bank account, kept by Stripe, or a PayPal account. Nothing is charged now.",
     methodStepGo: "Add",
     autopayStep: "Pay your subscription automatically",
     // "Website care, $79.00 a month from January 1, 2027."
@@ -1807,15 +1815,26 @@ export const en = {
     added: "Invoices go to {email} too from now on.",
     removed: "Invoices no longer go to {email}.",
     language: "Language",
-    languageHelp: "Your invoices and emails are written in it.",
+    languageHelp: "Your invoices, quotes, receipts and emails are written in it.",
     currency: "Currency",
     // With one currency for everyone: "Fjord Works bills everyone in US dollars."
     currencyOne: "{business} bills everyone in {currency}.",
     currencyOneNoName: "Everyone is billed in {currency}.",
+    // After it, what pays in another currency, of the ways the customer can pay online now.
+    convertsCardPayPal:
+      "A card or PayPal account in another currency still pays; your bank or PayPal converts it, at its own rate.",
+    convertsCard: "A card in another currency still pays; your bank converts it, at its own rate.",
+    convertsPayPal: "A PayPal account in another currency still pays; PayPal converts it, at its own rate.",
+    // When customers choose, until the first invoice, with its day once a subscription's is coming: "Choose before your
+    // first invoice, on January 1, 2027; after that it stays."
     currencyChoose:
       "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
     currencyChooseNoName:
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice; after that it stays.",
+    currencyChooseOn:
+      "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
+    currencyChooseOnNoName:
+      "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
     currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
   },
@@ -2440,6 +2459,9 @@ export const en = {
       payPalLine: "{email} · saved by {who} in the portal · kept by {provider}",
       expired: "Expired",
       none: "Nothing saved yet.",
+      // Ask for a method, as drawn, which emails the customer's account owner to add one in the portal, and its toast.
+      ask: "Ask for a method",
+      asked: "An email asking for a payment method is on its way to {to}.",
       remove: "Remove",
       // Remove as a screen reader hears it, beside each of several: "Remove Visa ••4242".
       removeThis: "Remove {method}",
@@ -2749,6 +2771,9 @@ export const en = {
         // The email that asks for the new card before a saved one runs out, which BillCycle sends: "BillCycle
         // reminded the contact that Visa ••1881 is about to expire, at office@granitepeak.example".
         expiry_reminded: "{who} reminded the contact that {how} is about to expire, at {to}",
+        // Ask for a method, from the customer's Payment methods tab: "Sam Ortiz asked the contact to add a payment
+        // method, at frontdesk{'@'}juniperridge.example".
+        method_asked: "{who} asked the contact to add a payment method, at {to}",
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
@@ -2762,6 +2787,11 @@ export const en = {
         autopay_gave_up: "{who} stopped trying {number} by autopay after the last try was declined",
         autopay_paused_declined: "{who} paused autopay after the last try at {number} was declined",
         autopay_asked: "{who} asked the customer for another card for {number}",
+        // A PayPal account PayPal declined, and asking for another bank account, or for the PayPal account to be
+        // updated, as the emails name them.
+        autopay_declinedPayPal: "{who} charged {number} by autopay, and PayPal declined it",
+        autopay_askedBank: "{who} asked the customer for another bank account for {number}",
+        autopay_askedPayPal: "{who} asked the customer to update PayPal for {number}",
       },
       // A subscription of theirs, named as the entry recorded it: "Sam Ortiz made the subscription Managed IT". A day
       // is the one the action names: the day a pause lasts until, the run skipped, the last day it runs on, or the run
@@ -3708,6 +3738,8 @@ export const en = {
       off: "{name} does not pay by autopay: they pay this invoice from the email or the portal.",
       paused:
         "Autopay is paused for {name} until they choose another card or bank account: they pay this invoice from the email or the portal.",
+      pausedPayPal:
+        "Autopay is paused for {name} until they choose another card, bank account or PayPal account: they pay this invoice from the email or the portal.",
     },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
@@ -3822,6 +3854,8 @@ export const en = {
       copy: "Copy link",
       copied: "Copied",
       linkAbout: "Opens this invoice only, without signing in. Safe to forward.",
+      // As drawn, while it can be paid online.
+      linkAboutPay: "Opens this invoice only, to view, download and pay. Safe to forward.",
       // When every link to it has run out: links last 90 days.
       noLink: "Its links work for 90 days, and every one has run out.",
       makeLink: "Make a new link",
@@ -3994,6 +4028,7 @@ export const en = {
         gaveUpUncollectible: "Autopay stopped after its last try was declined: the invoice is marked uncollectible",
         asked: "{who} asked {to} for a new card",
         askedBank: "{who} asked {to} for another bank account",
+        askedPayPal: "{who} asked {to} to update PayPal",
       },
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
@@ -4105,17 +4140,24 @@ export const en = {
     whose: "{customer}'s {issued} invoice was declined {times}",
     the: "The {issued} invoice was declined {times}",
     invoice: "Autopay was declined {times}",
+    // What the customer is asked to update, inside a sentence, as the emails that say autopay failed name it: the card,
+    // the bank account, or a PayPal account by its address, "PayPal (stay@blueheroninn.example)", or "PayPal" when
+    // PayPal did not say it.
+    theCard: "the card",
+    theBank: "the bank account",
+    payPalAt: "PayPal ({email})",
+    payPal: "PayPal",
     // What comes next, as the list's notice says it, with the try after next when there is one, and whether the
-    // customer's contact was asked to update the card.
+    // customer's contact was asked to update the card: "… Dana has been asked to update the card."
     again: "BillCycle tries again on {next}.",
     againThen: "BillCycle tries again on {next}, then on {then}.",
-    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update the card.",
-    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update the card.",
+    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update {what}.",
+    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update {what}.",
     // A subscription's page.
     nextIs: "The next try is {next}.",
-    nextIsAsked: "The next try is {next}, and {contact} has been asked to update the card.",
+    nextIsAsked: "The next try is {next}, and {contact} has been asked to update {what}.",
     // The invoice's page.
-    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update the card.",
+    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update {what}.",
     noneLeft: "There is no try left to make.",
     // Once the last try was declined, as the invoice's page says it: "Autopay was declined 4 times: Your card has
     // insufficient funds. That was the last try, so the invoice stays due, and autopay is paused for Atlas Fabrication
@@ -4123,9 +4165,14 @@ export const en = {
     gaveUpKept: "That was the last try, so the invoice stays due.",
     gaveUpUncollectible: "That was the last try, so the invoice is marked uncollectible.",
     gaveUpKeptPaused:
-      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update the card.",
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update {what}.",
     gaveUpUncollectiblePaused:
-      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update the card.",
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update {what}.",
+    // A PayPal account's last try, as PayPal's emails say what starts autopay again.
+    gaveUpKeptPausedPayPal:
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they choose another method for it.",
+    gaveUpUncollectiblePausedPayPal:
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they choose another method for it.",
     // The tries card: its title on the invoice's page and on a subscription's, the card or bank account autopay charges
     // ("Mastercard ••5100 · expires 01/27"), and its timeline, the next try first.
     title: "Autopay",
@@ -4145,15 +4192,23 @@ export const en = {
     thenMore:
       "Then on {then}, and {n} more after it. | Then on {then}, and one more after it. | Then on {then}, and {n} more after it.",
     // What comes after the last, as a subscription's page says it.
-    afterThatKept: "After that the invoice stays due and autopay is paused until the card is updated.",
+    afterThatKept: "After that the invoice stays due and autopay is paused until {what} is updated.",
     afterThatUncollectible:
-      "After that the invoice is marked uncollectible and autopay is paused until the card is updated.",
+      "After that the invoice is marked uncollectible and autopay is paused until {what} is updated.",
+    afterThatKeptPayPal:
+      "After that the invoice stays due and autopay is paused until another method is chosen for it.",
+    afterThatUncollectiblePayPal:
+      "After that the invoice is marked uncollectible and autopay is paused until another method is chosen for it.",
     // Autopay turned off or paused before its next try, which leaves the invoice to be paid by hand.
     stoppedNote: "Autopay stopped before its next try, so the invoice is paid by hand.",
     afterKept:
-      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update the card.",
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update {what}.",
     afterUncollectible:
-      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update the card.",
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update {what}.",
+    afterKeptPayPal:
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they choose another method for it.",
+    afterUncollectiblePayPal:
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they choose another method for it.",
     // A try's place among them, in words while there are few, as the drawing has it: "the third of 4", "After the
     // fourth try fails". Past these, it is numbered as a day of the month is: "the 11th".
     nth: {
@@ -4170,8 +4225,14 @@ export const en = {
     },
     changeThis: "Change this",
     tryNow: "Try now",
+    // Asking for another, by what autopay could not charge, and its toast: "Stay at Blue Heron was emailed to update
+    // PayPal (stay@blueheroninn.example)."
     askForCard: "Ask for a new card",
+    askForBank: "Ask for another bank account",
+    askForPayPal: "Ask to update PayPal",
     askedToast: "{contact} was emailed for a new card.",
+    askedToastBank: "{contact} was emailed for another bank account.",
+    askedToastPayPal: "{contact} was emailed to update {what}.",
     // Try now, with the payment provider still at it.
     workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
     open: "Open",
@@ -4394,6 +4455,8 @@ export const en = {
       retryDays: "{list} days | {list} day | {list} days",
       notRetried: "A declined charge is not tried again.",
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
+      chargePausedPayPal:
+        "Autopay is paused: it waits for {who} to choose another card, bank account or PayPal account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
       // While Settings let staff turn autopay on with a support code, which opens the customer's Payment methods.
@@ -4472,6 +4535,9 @@ export const en = {
       noRunPaused: "No run until it resumes",
       noRunPausedSub:
         "It resumes once {customer} chooses another card or bank account for autopay, or when you resume it.",
+      // While the customer can save a PayPal account for autopay.
+      noRunPausedSubPayPal:
+        "It resumes once {customer} chooses another card, bank account or PayPal account for autopay, or when you resume it.",
       invoices: "The invoices it issued",
       // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
       thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
@@ -4574,6 +4640,8 @@ export const en = {
       pausedAutopayHead: "Paused after autopay's last try was declined.",
       pausedAutopayBody:
         "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card or bank account for autopay.",
+      pausedAutopayBodyPayPal:
+        "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card, bank account or PayPal account for autopay.",
       resumeNow: "Resume now",
       resumed: "It runs again. The next invoice is on {day}.",
       resumedEnded: "It had no run left, and has ended.",
@@ -5062,6 +5130,9 @@ export const en = {
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
       paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
+      // From an invoice's emailed link, as drawn: "Martha Quinn paid INV-2026-0433 with PayPal, from the emailed link".
+      paidOnlineLinkEntry: "{who} paid {invoices} with {card}, from the emailed link",
+      paidOnlineLinkNothing: "{who} paid {amount} with {card}, from the emailed link",
       // One staff charged to the customer's saved card or bank account: "Sam Ortiz charged Visa ••4242 for
       // INV-2026-0406", or what was charged, when none of it went to an invoice.
       chargedEntry: "{who} charged {card} for {invoices}",
@@ -5079,6 +5150,10 @@ export const en = {
       // has insufficient funds".
       bankStartedEntry: "{who} paid {invoices} from {bank} in the portal",
       bankStartedNothing: "{who} paid {amount} from {bank} in the portal",
+      // From an invoice's emailed link: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307, from the emailed
+      // link".
+      bankStartedLinkEntry: "{who} paid {invoices} from {bank}, from the emailed link",
+      bankStartedLinkNothing: "{who} paid {amount} from {bank}, from the emailed link",
       expected: "Expected to clear",
       clearedEntry: "Cleared: the bank confirmed it",
       returnedEntry: "The bank returned it: {why}",
@@ -5120,6 +5195,10 @@ export const en = {
       noMoney: "No money moved.",
       said: "The bank said: {reason} ({code}).",
       saidNoCode: "The bank said: {reason}.",
+      // A PayPal account's try, as the email that told the customer says PayPal declined it: "PayPal gave no reason."
+      saidPayPal: "PayPal said: {reason} ({code}).",
+      saidPayPalNoCode: "PayPal said: {reason}.",
+      noWhyPayPal: "PayPal gave no reason.",
       nextTry: "The next try is {next}, the {nth} of {of}.",
       // An invoice paid or voided since the try.
       paidSince: "{invoice} has been paid since.",
@@ -6561,6 +6640,7 @@ export const en = {
       autopay_before: "Before an autopay charge",
       autopay_failed: "Autopay failed",
       autopay_new_card: "New card asked for",
+      method_request: "Payment method asked for",
       autopay_removed: "PayPal account removed",
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
@@ -6593,9 +6673,9 @@ export const en = {
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
     // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
     // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, ask for the new
-    // card before a saved one runs out, or are those of its charges: before one, after a try the bank declined, asking
-    // for another card, and telling staff it stopped; its sign-in links are those asked for or sent by staff, and the
-    // portal's invitations.
+    // card before a saved one runs out or for a payment method staff asked for, or are those of its charges: before
+    // one, after a try the bank declined, asking for another card, and telling staff it stopped; its sign-in links are
+    // those asked for or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -6638,6 +6718,7 @@ export const en = {
       autopay_before: "An email before an autopay charge could not be delivered.",
       autopay_failed: "An email saying autopay failed could not be delivered.",
       autopay_new_card: "An email asking for another card could not be delivered.",
+      method_request: "An email asking for a payment method could not be delivered.",
       autopay_removed: "An email saying autopay paused, as a PayPal account was removed, could not be delivered.",
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
@@ -7109,6 +7190,11 @@ export const en = {
         autopay_declined: "charged invoice {number} for {customer} by autopay, and the bank declined it",
         autopay_gave_up: "stopped trying invoice {number} for {customer} by autopay after the last try was declined",
         autopay_asked: "asked {customer} for another card for invoice {number}",
+        // A PayPal account PayPal declined, and asking for another bank account, or for the PayPal account to be
+        // updated, as the emails name them.
+        autopay_declinedPayPal: "charged invoice {number} for {customer} by autopay, and PayPal declined it",
+        autopay_askedBank: "asked {customer} for another bank account for invoice {number}",
+        autopay_askedPayPal: "asked {customer} to update PayPal for invoice {number}",
         autopay_paused_declined: "paused autopay for {customer} after the last try at invoice {number} was declined",
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
@@ -7136,6 +7222,8 @@ export const en = {
         code_sent: "sent a support code to {customer} to turn on autopay",
         // The email that asks a customer's contact for the new card before a saved one runs out.
         expiry_reminded: "reminded {customer}’s contact that a saved card is about to expire",
+        // Ask for a method, emailed to a customer's contact from their Payment methods tab.
+        method_asked: "asked {customer}’s contact to add a payment method",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.

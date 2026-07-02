@@ -369,14 +369,20 @@ const tickLabel = computed(() =>
 );
 // Whose agreement the tick needs, by the name a sentence calls the contact by.
 const agreer = computed(() => (chosen.value ? autopayWords.who(chosen.value.contact, chosen.value.name) : ""));
-// What the card says while autopay charges no method for the customer: off, or paused for want of one.
+// What the card says while autopay charges no method for the customer: off, or paused for want of one, naming a PayPal
+// account among the ways only while the customer can save one.
 const notOn = computed(() => {
   const a = autopay.value;
   const name = chosen.value?.name ?? "";
   if (!a || charging.value) {
     return "";
   }
-  return a.status === "paused" ? t("invoices.autopay.paused", { name }) : t("invoices.autopay.off", { name });
+  if (a.status !== "paused") {
+    return t("invoices.autopay.off", { name });
+  }
+  return a.kinds.includes("paypal")
+    ? t("invoices.autopay.pausedPayPal", { name })
+    : t("invoices.autopay.paused", { name });
 });
 // What the draft is sent with: the tick while it is offered, off once autopay is read and does not offer it, and left
 // out while it is not read, which keeps the draft's as it is.

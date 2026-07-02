@@ -58,6 +58,10 @@ var samples = map[string]map[string]any{
 		"number": "INV-2026-0434", "amount": "$1,250.00", "reason": "Your card has insufficient funds.",
 		"next": "Tuesday, December 15", "by": "Sam Ortiz", "methods": "https://billing.fjord.example/payment-methods",
 	},
+	TemplateMethodRequest: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "card": true, "bank": true, "paypal": true,
+		"by": "Sam Ortiz", "methods": "https://billing.fjord.example/payment-methods",
+	},
 	TemplateAutopayRemoved: {
 		"customer": "Blue Heron Inn", "first": "Martha", "email": "stay@blueheroninn.example",
 		"invoices": []map[string]any{
@@ -1842,7 +1846,8 @@ func with(template string, set map[string]any) map[string]any {
 // Autopay's emails say what it charges, or tried to, to which card or bank
 // account, and what comes next: before a charge, for an invoice or a run to
 // come, which has none to open; after a declined try, with the tries left or
-// none; when staff ask for another card; and to staff, when it stops.
+// none; when staff ask for another card, or from the customer's page for a
+// payment method of the kinds they can add; and to staff, when it stops.
 func TestAutopayEmails(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	tests := []struct {
@@ -1945,6 +1950,33 @@ func TestAutopayEmails(t *testing.T) {
 			[]string{"Please update your PayPal account.", "Autopay could not charge PayPal " +
 				"(stay@blueheroninn.example) for invoice INV-2026-0434."},
 			nil},
+		{"asking for a payment method", TemplateMethodRequest, samples[TemplateMethodRequest],
+			"Please add a payment method",
+			[]string{"Please add a payment method.", "Hi Dana,", "Please add a card, bank account or PayPal account " +
+				"to your Fjord Works billing account, to pay with. Nothing is charged when you add it.",
+				"Add a payment method", "https://billing.fjord.example/payment-methods",
+				"Card details go straight to the payment provider: Fjord Works never sees a full card number.",
+				"Sam Ortiz asked us to send this.",
+				"You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at "},
+			[]string{"autopay", "Autopay"}},
+		{"asking for a card or bank account", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"paypal": false}), "Please add a payment method",
+			[]string{"Please add a card or bank account to your", "Card details go straight"}, []string{"PayPal"}},
+		{"asking for a card or PayPal account", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"bank": false}), "Please add a payment method",
+			[]string{"Please add a card or PayPal account to your"}, []string{"bank account"}},
+		{"asking for a bank account or PayPal account", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"card": false, "first": ""}), "Please add a payment method",
+			[]string{"Hello,", "Please add a bank account or PayPal account to your"}, []string{"Card details", "a card"}},
+		{"asking for a card alone", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"bank": false, "paypal": false}), "Please add a payment method",
+			[]string{"Please add a card to your", "Card details go straight"}, []string{"bank account", "PayPal"}},
+		{"asking for a bank account alone", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"card": false, "paypal": false}), "Please add a payment method",
+			[]string{"Please add a bank account to your"}, []string{"Card details", "PayPal"}},
+		{"asking for a PayPal account alone", TemplateMethodRequest,
+			with(TemplateMethodRequest, map[string]any{"card": false, "bank": false}), "Please add a payment method",
+			[]string{"Please add a PayPal account to your"}, []string{"Card details", "bank account"}},
 		{"a PayPal account removed at PayPal", TemplateAutopayRemoved, samples[TemplateAutopayRemoved],
 			"Autopay is paused: your PayPal account was removed",
 			[]string{"Autopay is paused.", "Hi Martha,", "Your PayPal account stay@blueheroninn.example was removed " +

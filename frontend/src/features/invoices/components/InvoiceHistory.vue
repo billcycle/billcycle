@@ -171,6 +171,18 @@ function tried(e: HistoryEntry): string {
   return t(reason ? "autopayTries.triedBy" : "autopayTries.triedByBare", { result, who: e.actor_name });
 }
 
+// asked is staff asking the customer for another, by what autopay could not charge: a new card, another bank account,
+// or that the PayPal account be updated.
+function asked(e: HistoryEntry): string {
+  const said = { who: e.actor_name, to: text(e.details.to) };
+  if (e.details.method === "paypal") {
+    return t("invoices.history.autopay.askedPayPal", said);
+  }
+  return e.details.method === "bank_account"
+    ? t("invoices.history.autopay.askedBank", said)
+    : t("invoices.history.autopay.asked", said);
+}
+
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
   const charged = e.details.charged === true;
@@ -186,10 +198,7 @@ function said(e: HistoryEntry): string {
         ? t("invoices.history.autopay.gaveUpUncollectible")
         : t("invoices.history.autopay.gaveUpKept");
     case "payments.autopay_asked":
-      return t(
-        e.details.method === "bank_account" ? "invoices.history.autopay.askedBank" : "invoices.history.autopay.asked",
-        { who: e.actor_name, to: text(e.details.to) },
-      );
+      return asked(e);
     case "invoices.late_fee_added":
     case "invoices.late_fee_removed":
       return fee(e);

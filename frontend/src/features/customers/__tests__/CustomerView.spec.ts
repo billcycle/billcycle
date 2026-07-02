@@ -1185,6 +1185,72 @@ describe("a customer's payment methods", () => {
     expect(wrapper!.get(".card p.text-body-secondary").text()).toBe("Nothing saved yet.");
   });
 
+  describe("Ask for a method", () => {
+    // A member of Billing, who may turn autopay on, and so ask for a new card or a method.
+    const asker: Staff = { ...charger, permissions: [...charger.permissions, "autopay.turn_on"] };
+    const ASK = "POST /admin/payments/methods/harbor-pine-dental/requests";
+    const button = () => wrapper!.find<HTMLButtonElement>(".card .card-header .bc-acts button");
+    const stay = { ...visaKept, id: 12, method: "paypal" as const, brand: "", last4: "", provider: "paypal" };
+
+    it("emails the account owner, as drawn, for a role that may turn autopay on, and toasts where it went", async () => {
+      await open(METHODS, asker, { [ASK]: () => json({ sent_to: "dana@harborpine.example" }, 201) });
+      expect(button().text()).toBe("Ask for a method");
+      expect(button().classes()).toEqual([
+        "btn",
+        "btn-outline-secondary",
+        "btn-sm",
+        "d-inline-flex",
+        "align-items-center",
+        "gap-2",
+      ]);
+      expect(button().find("i.bi-envelope").exists()).toBe(true);
+      fetchMock.mockClear();
+      await button().trigger("click");
+      await flushPromises();
+      expect(asked(fetchMock)).toEqual([ASK]);
+      expect(useToastsStore().items.map((t) => t.message)).toEqual([
+        "An email asking for a payment method is on its way to dana@harborpine.example.",
+      ]);
+      expect(button().element.disabled).toBe(false);
+    });
+
+    it("spins while it asks, and says when the ask is refused", async () => {
+      let release: (r: Response) => void = () => {};
+      await open(METHODS, asker, {
+        [ASK]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+      });
+      await button().trigger("click");
+      await flushPromises();
+      expect(button().element.disabled).toBe(true);
+      expect(button().find(".spinner-border").exists()).toBe(true);
+      expect(button().find("i.bi-envelope").exists()).toBe(false);
+      release(json({ error: "Harbor & Pine Dental has no email address to ask at.", code: "no_owner_address" }, 409));
+      await flushPromises();
+      expect(wrapper!.get(".card .alert-danger").text()).toBe("Harbor & Pine Dental has no email address to ask at.");
+      expect(button().element.disabled).toBe(false);
+      expect(useToastsStore().items).toEqual([]);
+    });
+
+    it("is offered while the customer can add a method in the portal, to a role that may ask, unless they are archived", async () => {
+      const offered = async (me: Staff, more: Answers): Promise<boolean> => {
+        await open(METHODS, me, more);
+        const there = button().exists();
+        wrapper!.unmount();
+        return there;
+      };
+      expect(await offered(charger, {})).toBe(false);
+      expect(await offered(asker, { [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" } })).toBe(
+        false,
+      );
+      // A card or bank account is added while the payment provider takes them, and a PayPal account while one may
+      // be saved and none is.
+      expect(await offered(asker, { [KEPT]: kept({ ready: false }) })).toBe(false);
+      expect(await offered(asker, { [KEPT]: kept({ methods: [], paypal: true, saved: [stay] }) })).toBe(false);
+      expect(await offered(asker, { [KEPT]: kept({ ready: false, paypal: true }) })).toBe(true);
+      expect(await offered(asker, { [KEPT]: kept({ methods: ["bank_account"] }) })).toBe(true);
+    });
+  });
+
   it("says when they could not be read", async () => {
     await open(METHODS, charger, {
       [KEPT]: () => json({ error: "Something went wrong.", code: "internal" }, 500),

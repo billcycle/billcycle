@@ -442,9 +442,10 @@ describe("Emails", () => {
     ]);
   });
 
-  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists support codes by themselves", async () => {
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, those of its charges, and the ask for a payment method, and lists support codes by themselves", async () => {
     serve(
       page([
+        email(17, { template: "method_request", subject: "Please add a payment method" }),
         email(16, { template: "autopay_removed", subject: "Autopay is paused: your PayPal account was removed" }),
         email(15, { template: "autopay_stopped", subject: "Autopay stopped for Harbor Pine Dental" }),
         email(14, { template: "autopay_new_card", subject: "Please update the card autopay charges" }),
@@ -458,6 +459,7 @@ describe("Emails", () => {
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "Payment method asked for · Dec 2, 9:12 AM",
       "PayPal account removed · Dec 2, 9:12 AM",
       "Autopay stopped · Dec 2, 9:12 AM",
       "New card asked for · Dec 2, 9:12 AM",
@@ -478,6 +480,7 @@ describe("Emails", () => {
       "autopay_failed",
       "autopay_new_card",
       "autopay_removed",
+      "method_request",
     ]);
     await w.get('select[aria-label="Kind"]').setValue("support_codes");
     await flushPromises();

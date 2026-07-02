@@ -476,6 +476,11 @@ func TestAutopayDeclinedByPayPal(t *testing.T) {
 				tries[0].PayerEmail != tt.payer || tries[0].Fee != 4375 {
 				t.Errorf("tries %+v", tries)
 			}
+			// Staff's pages are given the account's address, to name it by.
+			if a, err := p.svc.InvoiceAutopay(t.Context(), "INV-2026-0434"); err != nil || len(a.Tries) != 1 ||
+				a.Tries[0].Method != models.MethodPayPal || a.Tries[0].PayerEmail != tt.payer {
+				t.Errorf("staff are shown %+v, %v", a, err)
+			}
 			failed := p.mailsOf(t, mail.TemplateAutopayFailed)
 			if len(failed) != 1 || failed[0].Params["fee"] != "$43.75" || failed[0].Params["fee_terms"] != "3.5%" ||
 				failed[0].Params["paypal"] != true || failed[0].Params["bank"] != false ||

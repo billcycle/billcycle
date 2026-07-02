@@ -93,19 +93,21 @@ func (w *world) declinedWith(t *testing.T, err error, status int, code apierr.Co
 
 // A card that goes through becomes a payment, numbered, of what the try was
 // for and its fee, worked out by the server: the invoices it pays are paid
-// soonest due first, the trail says who paid it, and the receipt goes to
+// soonest due first, the trail says who paid it and where from, the portal or
+// an invoice's emailed link, as the try keeps it, and the receipt goes to
 // every address the customer's invoices go to, naming the card.
 func TestPayingOnline(t *testing.T) {
 	tests := []struct {
-		name   string
-		amount int64
-		paid   map[string]int64
-		status map[string]string
+		name    string
+		amount  int64
+		through string
+		paid    map[string]int64
+		status  map[string]string
 	}{
-		{"all of both", 0,
+		{"all of both", 0, models.TryThroughPortal,
 			map[string]int64{"INV-2026-0406": 233730, "INV-2026-0435": 195750},
 			map[string]string{"INV-2026-0406": models.InvoicePaid, "INV-2026-0435": models.InvoicePaid}},
-		{"a part, the sooner due first", 250000,
+		{"a part, the sooner due first", 250000, models.TryThroughLink,
 			map[string]int64{"INV-2026-0406": 233730, "INV-2026-0435": 16270},
 			map[string]string{"INV-2026-0406": models.InvoicePaid, "INV-2026-0435": models.InvoiceDue}},
 	}
@@ -116,7 +118,9 @@ func TestPayingOnline(t *testing.T) {
 			prov := stand()
 			svc := paying(t, w, prov)
 			by := audit.Contact(harbor)
-			out, err := svc.PayOnline(t.Context(), by, harbor, both(cardPays, tt.amount))
+			choice := both(cardPays, tt.amount)
+			choice.Through = tt.through
+			out, err := svc.PayOnline(t.Context(), by, harbor, choice)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,7 +148,8 @@ func TestPayingOnline(t *testing.T) {
 			}
 			try, _ := w.tryOf(t, out.Try.Reference)
 			if try.Status != models.TrySucceeded || try.PaymentID == nil || *try.PaymentID != p.ID ||
-				try.ProviderPayment != p.ProviderPayment || out.Try.Status != models.TrySucceeded {
+				try.ProviderPayment != p.ProviderPayment || out.Try.Status != models.TrySucceeded ||
+				try.Through != tt.through {
 				t.Errorf("the try is %+v", try)
 			}
 			for _, inv := range []models.Invoice{sooner, later} {
@@ -168,7 +173,8 @@ func TestPayingOnline(t *testing.T) {
 				t.Fatal(err)
 			}
 			if details["number"] != "PAY-2026-0001" || details["method"] != models.MethodCard || details["card"] != "visa" ||
-				details["last4"] != "4242" || details["fee"] != float64(fee) || details["unapplied"] != nil {
+				details["last4"] != "4242" || details["fee"] != float64(fee) || details["unapplied"] != nil ||
+				details["through"] != tt.through {
 				t.Errorf("the trail says %v", details)
 			}
 

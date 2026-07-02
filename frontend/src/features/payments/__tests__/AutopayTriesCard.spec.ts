@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { sam } from "@/__tests__/staff";
 import type { InvoiceAutopay } from "@/features/payments/api";
 import AutopayTriesCard from "@/features/payments/components/AutopayTriesCard.vue";
-import { bankKept, declinedTry, retryingAutopay } from "@/features/payments/__tests__/payments";
+import { bankKept, declinedTry, palKept, retryingAutopay } from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
 let wrapper: VueWrapper | null = null;
@@ -154,6 +154,34 @@ describe("autopay's tries at an invoice", () => {
     expect(tryNow!.attributes("disabled")).toBeDefined();
     expect(ask!.attributes("disabled")).toBeUndefined();
     expect(wrapper!.get('[role="alert"]').text()).toBe("The bank declined the card.");
+  });
+});
+
+describe("autopay's tries at a PayPal account", () => {
+  const pal = { method: "paypal" as const, card: "", last4: "", payer_email: "office@harborpine.example" };
+  const declined = retryingAutopay({ tries: [declinedTry(1, 2, pal), declinedTry(2, 7, pal)], method: palKept });
+
+  it("asks for the PayPal account to be updated, and says another method starts autopay again", async () => {
+    await open(declined);
+    expect(buttons()).toEqual(["Try now", "Ask to update PayPal"]);
+    expect(wrapper!.get("p.small").text()).toContain(
+      "After the fourth try fails, the invoice stays due and autopay is paused for Harbor & Pine Dental until they choose another method for it.",
+    );
+
+    wrapper!.unmount();
+    await open(declined, { variant: "subscription", then: "2026-12-16" });
+    expect(wrapper!.get("p.small").text()).toBe(
+      "Then on Dec 16, the last try. After that the invoice stays due and autopay is paused until another method is chosen for it.",
+    );
+  });
+
+  it("asks for another bank account when a bank account was declined", async () => {
+    const bank = { method: "bank_account" as const, card: "", bank: "Ledyard Bank", last4: "3307" };
+    await open(retryingAutopay({ tries: [declinedTry(1, 2, bank)], method: bankKept }), {
+      variant: "subscription",
+    });
+    expect(buttons()).toEqual(["Try now", "Ask for another bank account"]);
+    expect(wrapper!.get("p.small").text()).toContain("autopay is paused until the bank account is updated.");
   });
 });
 

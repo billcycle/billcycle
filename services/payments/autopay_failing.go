@@ -31,8 +31,9 @@ import (
 
 // AutopayTry is a try autopay made at an invoice, as staff's pages show it:
 // its number there, from 1, when it was made, what came of it, what it
-// charged or asked for, the card fee with it, to which card or bank account,
-// what the bank said of one declined, who tried it now, "" for autopay
+// charged or asked for, the card fee with it, to which card, bank account or
+// PayPal account, by its address for a PayPal account, as the emails name
+// it, what the bank said of one declined, who tried it now, "" for autopay
 // itself, and the payment one that went through made.
 type AutopayTry struct {
 	Attempt   int
@@ -49,6 +50,9 @@ type AutopayTry struct {
 	Reason    string
 	By        string
 	Payment   string
+	// PayerEmail is the PayPal account's address, "" for a card or a bank
+	// account, and for a PayPal account PayPal did not say it of.
+	PayerEmail string
 }
 
 // InvoiceAutopay is where autopay is with an invoice, for its Autopay card:
@@ -160,7 +164,7 @@ func autopayTryOf(t models.PaymentTry, made map[uint64]string) AutopayTry {
 	out := AutopayTry{
 		Attempt: t.Attempt, At: t.CreatedAt, Status: t.Status, Amount: t.Gross(), Fee: t.Fee, Currency: t.Currency,
 		Method: t.Method, CardBrand: t.CardBrand, BankName: t.BankName, Last4: t.Last4, Code: t.FailureCode,
-		Reason: t.FailureMessage, By: t.ChargedBy,
+		Reason: t.FailureMessage, By: t.ChargedBy, PayerEmail: t.PayerEmail,
 	}
 	if t.PaymentID != nil {
 		out.Payment = made[*t.PaymentID]

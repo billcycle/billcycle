@@ -799,6 +799,13 @@ describe("charging a subscription by itself", () => {
         "Autopay is paused: it waits for Dana to choose another card or bank account in the portal.",
         "Emailed to Dana Whitfield, due Jan 16, 2027",
       ],
+      [
+        "paused, while a PayPal account can be saved",
+        { status: "paused", method: null, kinds: ["card", "bank_account", "paypal"] },
+        "Charge by itself",
+        "Autopay is paused: it waits for Dana to choose another card, bank account or PayPal account in the portal.",
+        "Emailed to Dana Whitfield, due Jan 16, 2027",
+      ],
     ];
     for (const [name, more, label, said, run] of cases) {
       await open("/subscriptions/new", {

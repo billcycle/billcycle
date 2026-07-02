@@ -216,6 +216,11 @@ const (
 	// bank, paypal, number, amount, reason, next (the next try's day, or
 	// empty), by (who asked) and methods.
 	TemplateAutopayNewCard = "autopay_new_card"
+	// TemplateMethodRequest asks a customer's account owner, as staff
+	// asked, to add a payment method in the portal, for no invoice in
+	// particular: params customer, first, card, bank and paypal (whether
+	// each can be added now), by (who asked) and methods.
+	TemplateMethodRequest = "method_request"
 	// TemplateAutopayRemoved tells a customer autopay is paused, as the
 	// PayPal account it charged was removed in PayPal's own settings: params
 	// customer, first, email (the account's address), invoices (those
@@ -295,7 +300,7 @@ const TemplateQuoteDecided = "quote_decided"
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
-	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayStopped,
+	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateMethodRequest, TemplateAutopayStopped,
 	TemplateAutopayRemoved, TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,

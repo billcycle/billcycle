@@ -444,7 +444,9 @@ type accountResponse struct {
 }
 
 // openResponse is an open invoice as the customer's page lists it: due, or
-// overdue once its due day has gone by.
+// overdue once its due day has gone by; what it came to; what is still owed
+// of it once payments have paid some, which its Balance shows; and what of
+// that bank payments still clearing bring, as the portal's overview has it.
 type openResponse struct {
 	Number   string `json:"number"`
 	Title    string `json:"title"`
@@ -453,6 +455,8 @@ type openResponse struct {
 	DueOn    string `json:"due_on"`
 	Currency string `json:"currency"`
 	Total    int64  `json:"total"`
+	Balance  int64  `json:"balance"`
+	Clearing int64  `json:"clearing"`
 }
 
 // historyResponse is the balance over the last year, in the customer's own
@@ -489,7 +493,7 @@ func newAccountResponse(a *invsvc.Account) accountResponse {
 		}
 		out.Open = append(out.Open, openResponse{
 			Number: *inv.Number, Title: inv.Title, Status: status, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
-			Currency: inv.Currency, Total: inv.Total,
+			Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
 		})
 	}
 	for _, st := range a.History.Steps {

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,6 +121,10 @@ func TestPayingAnInvoiceByItsLink(t *testing.T) {
 	}
 	if paid.ActorKind != models.ActorCustomer || paid.ActorName != "Maya Brooks" {
 		t.Errorf("paid by %s %q, want the customer by the name the link was sent to", paid.ActorKind, paid.ActorName)
+	}
+	// The trail says it was paid from the emailed link, not in the portal.
+	if !strings.Contains(paid.Details, `"through":"link"`) {
+		t.Errorf("the trail says %s", paid.Details)
 	}
 
 	got = a.opened(token)

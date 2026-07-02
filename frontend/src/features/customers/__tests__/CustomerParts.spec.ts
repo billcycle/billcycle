@@ -354,6 +354,37 @@ describe("a customer's open invoices", () => {
     expect(router.currentRoute.value.params.number).toBe("INV-2026-0003");
   });
 
+  it("says what is still owed of each once payments have paid some, Part paid while not late, and a bank payment clearing", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const [late, due] = harborAccount.open;
+    const account = {
+      ...harborAccount,
+      open: [
+        { ...late!, balance: 20000 },
+        { ...due!, balance: 140750 },
+        { ...due!, number: "INV-2026-0004", balance: 50000, clearing: 50000, total: 50000 },
+      ],
+    };
+    const wrapper = mount(CustomerOpenInvoices, {
+      props: { slug: harbor.slug, account },
+      global: { plugins: [makeRouter()] },
+    });
+    vi.useRealTimers();
+    const rows = wrapper.findAll("tbody tr").map((r) => r.findAll("td"));
+    expect(rows.map((cells) => cells[3]!.text())).toEqual(["$200.00", "$1,407.50", "$500.00"]);
+    // One late stays Overdue however much of it is paid; one due and part paid is badged so.
+    expect(rows.map((cells) => cells[4]!.text())).toEqual(["Overdue", "Part paid", "Due"]);
+    expect(rows[1]![4]!.get(".bc-badge").attributes("data-status")).toBe("due");
+    // The one a bank payment is clearing towards says so, in blue, where how far its due day is would be.
+    expect(rows.map((cells) => cells[2]!.get(".bc-cell-sub").text())).toEqual([
+      "3 weeks ago",
+      "in 4 weeks",
+      "Payment clearing",
+    ]);
+    expect(rows[2]![2]!.get(".bc-cell-sub").classes()).toContain("text-primary");
+    expect(rows[1]![2]!.get(".bc-cell-sub").classes()).not.toContain("text-primary");
+  });
+
   it("leaves a click on the number to the link", async () => {
     const router = makeRouter();
     const push = vi.spyOn(router, "push");
@@ -791,6 +822,17 @@ describe("what happened with a customer", () => {
     expect(items[0]!.get("b").text()).toBe("BillCycle");
   });
 
+  it("says who asked the contact to add a payment method, and at which address", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: { entries: [entry(1, "payments.method_asked", { details: { to: "office@granitepeak.example" } })] },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "Sam Ortiz asked the contact to add a payment method, at office@granitepeak.example",
+    );
+    expect(li.classes()).toEqual(["accent"]);
+  });
+
   it("says BillCycle reminded the contact that a saved card is about to expire, by the card, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {
@@ -1226,6 +1268,32 @@ describe("what happened with a customer", () => {
       "Sam Ortiz asked the customer for another card for INV-2026-0388",
     ]);
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
+  });
+
+  it("names PayPal for autopay's try PayPal declined, and asks for what autopay could not charge, as the emails do", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const payPal = { number: "INV-2026-0419", amount: 26910, currency: "USD", method: "paypal" };
+    const bank = { number: "INV-2026-0431", amount: 95000, currency: "USD", method: "bank_account" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(4, "payments.autopay_declined", { ...system, details: payPal }),
+          entry(3, "payments.autopay_asked", { details: { ...payPal, to: "stay@blueheroninn.example" } }),
+          entry(2, "payments.autopay_declined", { ...system, details: bank }),
+          entry(1, "payments.autopay_asked", { details: { ...bank, to: "stay@blueheroninn.example" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle charged INV-2026-0419 by autopay, and PayPal declined it",
+      "Sam Ortiz asked the customer to update PayPal for INV-2026-0419",
+      "BillCycle charged INV-2026-0431 by autopay, and the bank declined it",
+      "Sam Ortiz asked the customer for another bank account for INV-2026-0431",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "accent", "danger", "accent"]);
   });
 
   it("names each switch a change turned, late fees and receipts among them", () => {

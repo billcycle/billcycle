@@ -232,7 +232,9 @@ const failingNotice = computed(() => {
       issued: calendarDay(s.issued_on),
       times: tries.times(s.tries),
     }),
-    rest: [reason, tries.comesNext(s.next, s.then, a.contact || s.customer, a.asked)].filter(Boolean).join(" "),
+    rest: [reason, tries.comesNext(s.next, s.then, a.contact || s.customer, a.asked, tries.failed(a))]
+      .filter(Boolean)
+      .join(" "),
     to: of
       ? { name: "admin-subscription", params: { id: String(of.id) } }
       : { name: "admin-invoice", params: { number: s.invoice } },

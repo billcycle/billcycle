@@ -8,16 +8,18 @@ import { ADDRESS, ADMIN } from "./server";
 // Stripe's are. A customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank
 // declines says so, a card whose bank wants the payment approved opens the bank's window, and approved, the page after
 // paying says what was paid, and where its receipt went. Whoever has an invoice's emailed link pays it there, without
-// signing in, and keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with
-// the card fee kept, then the rest with the fee, after which the invoice is due again. A payment from a bank account
-// is on its way until the bank answers, which the development server says when asked: cleared, the receipt comes and
-// the invoice is paid; returned, the invoice is due again, and the customer is told. A card or bank account saved in
-// Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. Staff
-// charge a saved card for an invoice from its page, with the customer's agreement, and remove one from the customer's
-// page. A customer with account credit uses it on an invoice from Payments, whose page then says credit paid it. One
-// server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test
-// uses; every test sets the same 3% card fee, which no other spec reads. PayPal is offered beside a card and a bank
-// account, with no fee, as BillCycle's own settings have it, which no test changes on that server.
+// signing in, and keeps its receipt, and the payment's trail says it was paid from the link. Staff see the payment
+// named by its card, and give it back to the card: part with the card fee kept, then the rest with the fee, after which
+// the invoice is due again. A payment from a bank account is on its way until the bank answers, which the development
+// server says when asked: cleared, the receipt comes and the invoice is paid; returned, the invoice is due again, and
+// the customer is told. A card or bank account saved in Payment methods pays on Pay with nothing typed; a card is
+// replaced through the bank's window, and removed. Staff charge a saved card for an invoice from its page, with the
+// customer's agreement, and remove one from the customer's page, where they also ask a customer with none saved for a
+// method, which emails the customer their Payment methods to add one at. A customer with account credit uses it on an
+// invoice from Payments, whose page then says credit paid it. One server serves every test in both browsers
+// (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test sets the same 3% card
+// fee, which no other spec reads. PayPal is offered beside a card and a bank account, with no fee, as BillCycle's own
+// settings have it, which no test changes on that server.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -266,6 +268,17 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download receipt" }).click();
   expect((await download).suggestedFilename()).toMatch(/^RCT-\d{4}-\d{4} .+\.pdf$/);
+
+  // The payment's trail says it was paid from the emailed link, not in the portal.
+  const api = await staff();
+  const listed = await api.get(`/api/v1/admin/payments?customer=${customers.get(who.email)}&when=any-time`);
+  const [paid] = ((await listed.json()) as { items: { number: string }[] }).items;
+  await api.dispose();
+  await page.goto(`/admin/payments/${paid!.number}`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator(".bc-tl")).toContainText(`paid ${number} with Visa ••4242, from the emailed link`);
 });
 
 test("a customer pays an invoice from a bank account on Pay, which is on its way until the bank clears it", async ({
@@ -582,6 +595,42 @@ test("staff charge a saved card for an invoice with the customer's agreement, af
   await page.goto("/payment-methods");
   await expect(page.locator(".bc-method")).toHaveCount(1);
   await expect(page.locator(".bc-method")).toContainText("Visa ••4242");
+});
+
+test("staff ask a customer with nothing saved for a payment method, which emails them where to add one", async ({
+  page,
+}) => {
+  const harbor = mine("asked");
+  await owing(harbor, "Managed IT, March", 50_000);
+  const slug = customers.get(harbor.email)!;
+
+  // Staff sign in on the customer's Payment methods tab, where nothing is saved yet, and ask for a method, as drawn.
+  await page.goto(`/admin/customers/${slug}/payment-methods`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const methods = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Payment methods" }) });
+  await expect(methods).toContainText("Nothing saved yet.");
+  await methods.getByRole("button", { name: "Ask for a method" }).click();
+  await expect(page.getByText(`An email asking for a payment method is on its way to ${harbor.email}.`)).toBeVisible();
+
+  // The email asks for any of the ways the customer can add, PayPal among them, with their Payment methods to add one
+  // at, and says who asked; the customer's activity says so too.
+  const asked = await emailTitled(harbor.email, "Please add a payment method");
+  expect(asked.text).toContain("Please add a card, bank account or PayPal account to your");
+  expect(asked.text).toContain(`${ADMIN.name} asked us to send this.`);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/payment-methods\\b`).exec(asked.text);
+  expect(link, "a link to Payment methods in the email").not.toBeNull();
+  await page.goto(`/admin/customers/${slug}`);
+  await expect(page.locator(".bc-tl")).toContainText(
+    `${ADMIN.name} asked the contact to add a payment method, at ${harbor.email}`,
+  );
+
+  // Signed in, the customer follows it to Payment methods, which offers to add one.
+  await signIn(page, harbor.email);
+  await page.goto(link![0]);
+  await expect(page.getByRole("heading", { name: "Payment methods", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a card" })).toBeVisible();
 });
 
 test("a customer uses their account credit on an invoice from Payments, whose page then says credit paid it", async ({

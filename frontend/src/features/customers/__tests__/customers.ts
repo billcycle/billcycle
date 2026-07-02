@@ -93,6 +93,8 @@ export const harborAccount: Account = {
       due_on: "2026-11-20",
       currency: "USD",
       total: 120000,
+      balance: 120000,
+      clearing: 0,
     },
     {
       number: "INV-2026-0003",
@@ -102,6 +104,8 @@ export const harborAccount: Account = {
       due_on: "2027-01-07",
       currency: "USD",
       total: 240750,
+      balance: 240750,
+      clearing: 0,
     },
   ],
   next_due: "2027-01-07",

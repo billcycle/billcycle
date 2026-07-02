@@ -344,6 +344,11 @@ func declinedPayment(se *sdk.Error) provider.Result {
 // Refund gives back an amount of a payment, or all that is left of it. It
 // is idempotent on BillCycle's refund, so a request sent again gives nothing
 // back twice.
+//
+// A payment refunded in full already, or with less left than asked for, is
+// provider.ErrNothingToRefund. Any other refund Stripe documents refusing,
+// such as one of a disputed payment, and one Stripe took and could not make
+// at once, is a provider.RefusedError saying why, for staff to read.
 func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
 	switch {
 	case req.Reference == "":
@@ -371,14 +376,72 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 		if se, ok := nothingLeft(err, req.Amount); ok {
 			return provider.Refund{}, fmt.Errorf("refund payment %s: %w: %s", req.PaymentID, provider.ErrNothingToRefund, describe(se))
 		}
+		if se, why, ok := refusedRefund(err); ok {
+			return provider.Refund{}, &provider.RefusedError{
+				Why: why, Err: fmt.Errorf("refund payment %s: %s", req.PaymentID, describe(se)),
+			}
+		}
 		return provider.Refund{}, wrap("refund payment "+req.PaymentID, err)
 	}
 	if r.Status == sdk.RefundStatusFailed || r.Status == sdk.RefundStatusCanceled {
 		// Stripe took the request and could not return the money, which
-		// it says straight away only when the card is gone for good.
-		return provider.Refund{}, fmt.Errorf("refund payment %s: refund %s is %s", req.PaymentID, r.ID, r.Status)
+		// it says straight away only when the card is gone for good. Nothing
+		// went back, and staff are told why.
+		return provider.Refund{}, &provider.RefusedError{
+			Why: refundFailed(r.FailureReason),
+			Err: fmt.Errorf("refund payment %s: refund %s is %s: %s", req.PaymentID, r.ID, r.Status, r.FailureReason),
+		}
 	}
 	return provider.Refund{ID: r.ID, Amount: r.Amount, Currency: string(r.Currency)}, nil
+}
+
+// refusedRefund returns Stripe's answer, and why in a sentence for staff,
+// when Stripe refused a refund for a reason of its own that its error codes
+// document for refunds, other than there being nothing left to give back:
+// the payment being disputed, the business's Stripe balance being too low to
+// cover it, or the payment being one Stripe can't refund. Any other refusal
+// is a request this service should not have made, and stays its own error.
+func refusedRefund(err error) (*sdk.Error, string, bool) {
+	var se *sdk.Error
+	if !errors.As(err, &se) {
+		return nil, "", false
+	}
+	switch se.Code {
+	case sdk.ErrorCodeChargeDisputed, sdk.ErrorCodeRefundDisputedPayment:
+		return se, "The customer disputed it with their bank, and Stripe doesn't refund a disputed payment: " +
+			"answer the dispute in Stripe instead.", true
+	case sdk.ErrorCodeBalanceInsufficient:
+		return se, lowBalance, true
+	case sdk.ErrorCodeChargeNotRefundable:
+		// Stripe's message says why, as for one too old to give back.
+		if msg := redact(se.Msg); msg != "" {
+			return se, msg, true
+		}
+		return se, "Stripe says it can't be refunded.", true
+	}
+	return nil, "", false
+}
+
+// lowBalance is why Stripe won't give money back that the business's Stripe
+// balance does not hold: it holds a card's refund until it does, and
+// refuses the rest.
+const lowBalance = "The business's Stripe balance is too low to cover it. Try again once payments have come in, " +
+	"or add funds to the balance in Stripe."
+
+// refundFailed is why a refund Stripe took could not give the money back, by
+// the reason Stripe gave, as a sentence for staff.
+func refundFailed(reason sdk.RefundFailureReason) string {
+	switch reason {
+	case sdk.RefundFailureReasonExpiredOrCanceledCard:
+		return "The card it was paid with has expired or been cancelled, so the money can't go back to it."
+	case sdk.RefundFailureReasonLostOrStolenCard:
+		return "The card it was paid with was reported lost or stolen, so the money can't go back to it."
+	case "insufficient_funds":
+		return lowBalance
+	case "declined":
+		return "The bank the money would go back to turned the refund down."
+	}
+	return "Stripe couldn't give the money back, and didn't say why."
 }
 
 // nothingLeft returns Stripe's answer when it refused a refund because the

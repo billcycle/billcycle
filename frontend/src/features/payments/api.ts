@@ -465,6 +465,17 @@ export function getKept(customer: string, signal?: AbortSignal): Promise<Kept> {
   return call<Kept>("GET", `/admin/payments/methods/${encodeURIComponent(customer)}`, undefined, signal);
 }
 
+// MethodAsked is where an ask for a payment method went: the account owner's address (askedResponse).
+export interface MethodAsked {
+  sent_to: string;
+}
+
+// askForMethod emails the account owner of the customer whose slug is given, asking them to add a payment method in
+// the portal: Ask for a method.
+export function askForMethod(customer: string): Promise<MethodAsked> {
+  return call<MethodAsked>("POST", `/admin/payments/methods/${encodeURIComponent(customer)}/requests`);
+}
+
 // Charging is a charge to a customer's saved card, bank account or PayPal account (chargeRequest): the invoice, all of
 // whose balance it pays, the saved method's ID, and whether staff ticked that the customer agreed to it.
 export interface Charging {
@@ -483,9 +494,9 @@ export interface Charged {
 }
 
 // AutopayTry is a try autopay made at an invoice (autopayTryResponse): its number there, from 1, when it was made and
-// what came of it; what it charged, the card fee with it, in minor units of currency; the card or bank account it
-// charged; the bank's code and words for one it declined; who tried it now, "" for autopay itself; and the payment one
-// that went through made.
+// what came of it; what it charged, the card fee with it, in minor units of currency; the card, bank account or PayPal
+// account it charged; the bank's code and words for one it declined; who tried it now, "" for autopay itself; the
+// payment one that went through made; and a PayPal account's address, "" for a card or a bank account.
 export interface AutopayTry {
   attempt: number;
   at: string;
@@ -501,6 +512,7 @@ export interface AutopayTry {
   reason: string;
   by: string;
   payment: string;
+  payer_email: string;
 }
 
 // AutopayState is where autopay is with an invoice: "" for one it never charged.

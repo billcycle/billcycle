@@ -57,7 +57,7 @@ type Choice struct {
 // is written when anything is refused, nor while the provider the way to pay
 // goes through takes no payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
-	try, _, err := s.start(ctx, c, in, nil)
+	try, _, err := s.start(ctx, c, in, nil, "")
 	return try, err
 }
 
@@ -65,8 +65,9 @@ func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (mode
 // for, the soonest due first: what the provider is told it is for. staff is
 // the member of staff who charges the customer's saved card or bank account
 // with it, which the try keeps (models.PaymentTry.ChargedBy); nil for a try
-// the customer makes.
-func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff *audit.Actor,
+// the customer makes. through is where the customer pays from, which the try
+// keeps too (models.PaymentTry.Through); "" when staff charge it.
+func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff *audit.Actor, through string,
 ) (models.PaymentTry, []string, error) {
 	var try models.PaymentTry
 	var numbers []string
@@ -123,7 +124,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 		try = models.PaymentTry{
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
 			Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: open[0].Currency,
-			Provider: online.Name(), CreatedAt: now, UpdatedAt: now,
+			Provider: online.Name(), CreatedAt: now, UpdatedAt: now, Through: through,
 		}
 		if staff != nil {
 			try.ChargedBy, try.ChargedByID = utils.Truncate(staff.Name, 255), staff.ID

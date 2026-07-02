@@ -279,7 +279,8 @@ export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise
 }
 
 // OpenInvoice is an invoice open, as a customer's page lists it (openResponse): due, or overdue once its due day has
-// gone by.
+// gone by; what it came to; what is still owed of it once payments have paid some; and what of that bank payments
+// still clearing bring.
 export interface OpenInvoice {
   number: string;
   title: string;
@@ -288,6 +289,8 @@ export interface OpenInvoice {
   due_on: string;
   currency: string;
   total: number;
+  balance: number;
+  clearing: number;
 }
 
 // Account is where a customer stands (accountResponse). today is the business's day, which says what is late. currency

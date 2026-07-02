@@ -1824,6 +1824,16 @@ describe("the editor's Autopay card", () => {
     expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ autopay: false });
   });
 
+  it("names a PayPal account among the ways a paused autopay waits for, while one can be saved", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, autopay: true },
+      [HARBOR_AUTOPAY]: staffAutopay({ status: "paused", method: null, kinds: ["card", "bank_account", "paypal"] }),
+    });
+    expect(body().text()).toBe(
+      "Autopay is paused for Harbor & Pine Dental until they choose another card, bank account or PayPal account: they pay this invoice from the email or the portal.",
+    );
+  });
+
   it("keeps the draft's tick as it is while the customer's autopay cannot be read, and says why", async () => {
     await open("/invoices/drafts/4", {
       [`GET ${DRAFT}`]: { ...draft, autopay: true },

@@ -50,9 +50,10 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 //
 // A customer not yet invoiced whose subscription's first invoice is coming has the drawing's portal-home:new: when it
 // comes, and what it bills, with the setup from the quote they approved; the steps that make it easy, each with the way
-// to it, or Done: a payment method saved; autopay on for the subscription, whose Turn on opens Turning autopay on; and
-// their company details' name and address filled in, as Company details keeps them. Beside the invoices, the Quotes
-// card names the quotes that made their subscriptions, who approved each and when, each opening its page.
+// to it, or Done: a payment method saved, a PayPal account named among them while one can be saved; autopay on for the
+// subscription, whose Turn on opens Turning autopay on; and their company details' name and address filled in, as
+// Company details keeps them. Beside the invoices, the Quotes card names the quotes that made their subscriptions, who
+// approved each and when, each opening its page.
 //
 // What waits on later work is left out: the step that adds people, with the People page.
 const session = usePortalSessionStore();
@@ -155,7 +156,9 @@ const steps = computed((): Step[] => {
       key: "method",
       icon: "credit-card",
       title: t("portalHome.methodStep"),
-      sub: t("portalHome.methodStepSub"),
+      sub: account.autopay?.kinds?.includes("paypal")
+        ? t("portalHome.methodStepSubPayPal")
+        : t("portalHome.methodStepSub"),
       done: (account.autopay?.methods ?? []).length > 0,
       to: { name: "portal-methods" },
       go: t("portalHome.methodStepGo"),

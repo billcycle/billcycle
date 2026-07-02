@@ -27,6 +27,7 @@ import (
 	"slices"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
@@ -156,7 +157,7 @@ func (r payRequest) choice(p *invsvc.Payer, from string) paysvc.OnlineChoice {
 	}
 	return paysvc.OnlineChoice{
 		Choice: paysvc.Choice{Invoices: []string{number}, Amount: r.Amount, Method: r.Method},
-		Token:  r.Token, ReturnTo: p.Page, From: from,
+		Token:  r.Token, ReturnTo: p.Page, From: from, Through: models.TryThroughLink,
 	}
 }
 

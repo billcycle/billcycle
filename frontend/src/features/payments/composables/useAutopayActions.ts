@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // What staff do about an invoice autopay could not charge, wherever its tries are shown: Try now, which makes the next
-// try at once rather than on its day, and Ask for a new card, which emails the customer for another. The page that
-// shows them owns the two, so that the button in its notice and the one on its card are one action, busy together.
+// try at once rather than on its day, and Ask for a new card, which emails the customer for another, or to update the
+// bank account or PayPal account autopay could not charge. The page that shows them owns the two, so that the button
+// in its notice and the one on its card are one action, busy together.
 
 import { useI18n } from "vue-i18n";
 
 import { useAction } from "@/composables/useAction";
 import { askForCard, tryNow } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords, type Failed } from "@/features/payments/composables/useTriesWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useToastsStore } from "@/stores/toasts";
@@ -22,6 +24,7 @@ export function useAutopayActions(invoice: () => string, changed: () => Promise<
   const session = useAdminSessionStore();
   const failing = useFailingAutopayStore();
   const payWords = usePaymentWords();
+  const triesWords = useTriesWords();
 
   async function after(): Promise<void> {
     if (session.can("customers.read")) {
@@ -48,10 +51,10 @@ export function useAutopayActions(invoice: () => string, changed: () => Promise<
     }
   });
 
-  // contact is who the email goes to, by name, for the toast to say so.
-  const asking = useAction(async (contact: string) => {
+  // contact is who the email goes to, by name, and failed what autopay could not charge, for the toast to say so.
+  const asking = useAction(async (contact: string, failed: Failed) => {
     await askForCard(invoice());
-    toasts.success(t("autopayTries.askedToast", { contact }));
+    toasts.success(triesWords.asked(contact, failed));
     await changed();
   });
 

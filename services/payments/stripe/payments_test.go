@@ -15,6 +15,7 @@ package stripe_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -533,14 +534,6 @@ func TestRefund(t *testing.T) {
 			}
 		})
 	}
-	t.Run("one that failed straight away", func(t *testing.T) {
-		p, f := newProvider(t, "")
-		f.on(http.MethodPost, "/v1/refunds", answer(map[string]any{"id": "re_3", "object": "refund", "amount": 1499,
-			"currency": "usd", "status": "failed"}))
-		if _, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"}); err == nil {
-			t.Fatal("a failed refund read as made")
-		}
-	})
 	// Requests that cannot be right are refused before anything is sent.
 	for name, req := range map[string]provider.RefundRequest{
 		"no reference":             {PaymentID: "pi_1"},
@@ -554,6 +547,85 @@ func TestRefund(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A refund Stripe won't make for a reason it documents, other than there
+// being nothing left, is a refusal that says why in a sentence for staff,
+// whether Stripe refused the request or took it and could not give the
+// money back at once; what Stripe answered stays in the error, for the log.
+// A request Stripe can't read stays this service's own mistake.
+func TestRefundRefused(t *testing.T) {
+	refundOf := func(status, reason string) func(url.Values) (int, any) {
+		r := map[string]any{"id": "re_3", "object": "refund", "amount": 1499, "currency": "usd", "status": status}
+		if reason != "" {
+			r["failure_reason"] = reason
+		}
+		return answer(r)
+	}
+	low := "The business's Stripe balance is too low to cover it. Try again once payments have come in, " +
+		"or add funds to the balance in Stripe."
+	tests := []struct {
+		name   string
+		answer func(url.Values) (int, any)
+		why    string
+		logged string
+	}{
+		{"a payment charged back", stripeError(http.StatusBadRequest, "invalid_request_error", "charge_disputed",
+			"Charge ch_1 has been charged back; cannot issue a refund.", nil),
+			"The customer disputed it with their bank, and Stripe doesn't refund a disputed payment: " +
+				"answer the dispute in Stripe instead.", "charge_disputed"},
+		{"a payment disputed", stripeError(http.StatusBadRequest, "invalid_request_error", "refund_disputed_payment",
+			"You can't refund a disputed payment.", nil),
+			"The customer disputed it with their bank, and Stripe doesn't refund a disputed payment: " +
+				"answer the dispute in Stripe instead.", "refund_disputed_payment"},
+		{"a balance too low", stripeError(http.StatusBadRequest, "invalid_request_error", "balance_insufficient",
+			"Insufficient funds in Stripe account.", nil), low, "balance_insufficient"},
+		{"one Stripe can't refund, in its words", stripeError(http.StatusBadRequest, "invalid_request_error",
+			"charge_not_refundable", "This charge for billing@kestrel.example is too old to refund.", nil),
+			"This charge for [address] is too old to refund.", "charge_not_refundable"},
+		{"one Stripe can't refund, without a word", stripeError(http.StatusBadRequest, "invalid_request_error",
+			"charge_not_refundable", "", nil), "Stripe says it can't be refunded.", "charge_not_refundable"},
+		{"a card gone", refundOf("failed", "expired_or_canceled_card"),
+			"The card it was paid with has expired or been cancelled, so the money can't go back to it.",
+			"re_3 is failed: expired_or_canceled_card"},
+		{"a card lost", refundOf("failed", "lost_or_stolen_card"),
+			"The card it was paid with was reported lost or stolen, so the money can't go back to it.",
+			"lost_or_stolen_card"},
+		{"a refund the balance can't cover", refundOf("failed", "insufficient_funds"), low, "insufficient_funds"},
+		{"a refund the bank declined", refundOf("failed", "declined"),
+			"The bank the money would go back to turned the refund down.", "declined"},
+		{"a refund failed for no reason given", refundOf("failed", "unknown"),
+			"Stripe couldn't give the money back, and didn't say why.", "unknown"},
+		{"a refund cancelled", refundOf("canceled", ""),
+			"Stripe couldn't give the money back, and didn't say why.", "re_3 is canceled"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodPost, "/v1/refunds", tt.answer)
+			_, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"})
+			var refused *provider.RefusedError
+			if !errors.As(err, &refused) || refused.Why != tt.why {
+				t.Fatalf("Refund = %v; want a refusal saying %q", err, tt.why)
+			}
+			if !strings.Contains(err.Error(), tt.logged) || strings.Contains(err.Error(), "billing@kestrel.example") {
+				t.Errorf("the error to log: %v; want it to name %q, and no address", err, tt.logged)
+			}
+			if errors.Is(err, provider.ErrNothingToRefund) || errors.Is(err, provider.ErrUnavailable) {
+				t.Errorf("a refusal read as another answer: %v", err)
+			}
+		})
+	}
+	t.Run("a request Stripe can't read", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		f.on(http.MethodPost, "/v1/refunds", stripeError(http.StatusBadRequest, "invalid_request_error",
+			"parameter_unknown", "Received unknown parameter: colour", map[string]any{"param": "colour"}))
+		_, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"})
+		var refused *provider.RefusedError
+		if err == nil || errors.As(err, &refused) || errors.Is(err, provider.ErrNothingToRefund) {
+			t.Fatalf("Refund = %v; want the service's own error", err)
+		}
+	})
 }
 
 func TestCharge(t *testing.T) {

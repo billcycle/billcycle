@@ -167,6 +167,9 @@ var actions = map[string]string{
 	// turn their autopay on, kept beside it.
 	payments.ActionCodeSent:       AreaPayments,
 	payments.ActionExpiryReminded: AreaPayments,
+	// Staff asking the customer for a payment method, from their page, is
+	// kept with the methods they save.
+	payments.ActionMethodAsked: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,

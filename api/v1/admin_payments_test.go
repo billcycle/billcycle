@@ -333,6 +333,14 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 		len(got.Owed) != 1 || got.Owed[0].Total != second.Total-10000 {
 		t.Fatalf("the portal's overview: %s", rec.Body)
 	}
+	// And so does the customer's page, whose Balance is what is left of it,
+	// not what it came to.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law/account", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[standingBody](t, rec); len(got.Open) != 1 || got.Open[0].Number != second.Number ||
+		got.Open[0].Total != second.Total || got.Open[0].Balance != second.Total-10000 || got.Open[0].Clearing != 0 {
+		t.Fatalf("the customer's page: %s", rec.Body)
+	}
 }
 
 // A Viewer and Staff see the payments but record none, nor see what
@@ -817,6 +825,12 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[sentBody](t, rec); got.Clearing != 50000 || got.Balance != inv.Total {
 		t.Errorf("its page: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law/account", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[standingBody](t, rec); len(got.Open) != 1 || got.Open[0].Clearing != 50000 ||
+		got.Open[0].Balance != inv.Total {
+		t.Errorf("the customer's page: %s", rec.Body)
 	}
 
 	// Each one's page says the same, with whom the customer's emails go to,

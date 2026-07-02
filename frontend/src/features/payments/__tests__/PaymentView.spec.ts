@@ -730,6 +730,25 @@ describe("a payment paid online", () => {
     expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
   });
 
+  it("says in its trail that one paid from an invoice's emailed link was paid from it, as drawn", async () => {
+    const fromLink = (invoices?: unknown): TrailEntry => {
+      const e = paidOnlineEntry(invoices);
+      return { ...e, details: { ...e.details, through: "link" } };
+    };
+    await opened(paidOnline({ trail: [fromLink()] }));
+    expect(trail()).toEqual([
+      "Dana Whitlock paid INV-2026-0407 with Visa ••4242, from the emailed link | Dec 1, 6:01 AM",
+    ]);
+    wrapper!.unmount();
+    await opened(paidOnline({ trail: [fromLink([])] }));
+    expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242, from the emailed link | Dec 1, 6:01 AM"]);
+    wrapper!.unmount();
+    // One paid in the portal says so, as one paid before the trail kept where it was paid from does.
+    const inPortal = paidOnlineEntry();
+    await opened(paidOnline({ trail: [{ ...inPortal, details: { ...inPortal.details, through: "portal" } }] }));
+    expect(trail()).toEqual(["Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
+  });
+
   it("says who charged one to the customer's saved card, and in its trail what they charged it for", async () => {
     await opened(chargedVisa());
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 8, 2026 · Charged by Sam Ortiz");
@@ -1573,6 +1592,22 @@ describe("a bank payment", () => {
     );
     // An entry that wrote down no invoice says what was paid.
     expect(trail()[1]).toBe("Rosa Delgado paid $650.00 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM");
+  });
+
+  it("says in its trail that one started from an invoice's emailed link was paid from it", async () => {
+    const fromLink = (invoices?: unknown): TrailEntry => {
+      const e = bankStartedEntry(invoices);
+      return { ...e, details: { ...e.details, through: "link" } };
+    };
+    await opened({ trail: [fromLink()] });
+    expect(trail()).toContain(
+      "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307, from the emailed link | Dec 4, 4:38 PM",
+    );
+    wrapper!.unmount();
+    await opened({ paid: [], trail: [fromLink([])] });
+    expect(trail()).toContain(
+      "Rosa Delgado paid $650.00 from Ledyard Bank ••3307, from the emailed link | Dec 4, 4:38 PM",
+    );
   });
 
   it("says only how long clearing takes while it is clearing towards no invoice", async () => {

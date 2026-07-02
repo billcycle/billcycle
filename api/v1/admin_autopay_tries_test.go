@@ -33,14 +33,16 @@ const triesPath = "/api/v1/admin/payments/tries"
 
 // autopayTryBody is a try autopay made at an invoice.
 type autopayTryBody struct {
-	Attempt int    `json:"attempt"`
-	Status  string `json:"status"`
-	Amount  int64  `json:"amount"`
-	Card    string `json:"card"`
-	Last4   string `json:"last4"`
-	Code    string `json:"code"`
-	Reason  string `json:"reason"`
-	By      string `json:"by"`
+	Attempt    int    `json:"attempt"`
+	Status     string `json:"status"`
+	Amount     int64  `json:"amount"`
+	Method     string `json:"method"`
+	Card       string `json:"card"`
+	Last4      string `json:"last4"`
+	Code       string `json:"code"`
+	Reason     string `json:"reason"`
+	By         string `json:"by"`
+	PayerEmail string `json:"payer_email"`
 }
 
 // failedTryBody is a try of autopay's the bank declined, as Payments'
@@ -225,8 +227,23 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 		second.Emails[0].Name != second.Contact || second.Events == nil {
 		t.Errorf("the second try's page: %+v", second)
 	}
-	if first := declined(1); first.Latest || first.Next != "" || first.Said == "" || first.By != "" {
+	if first := declined(1); first.Latest || first.Next != "" || first.Said == "" || first.By != "" ||
+		first.Method != models.MethodCard || first.PayerEmail != "" {
 		t.Errorf("the first try's page: %+v", first)
+	}
+	// A try at a PayPal account names the account by its address, which the
+	// pages name it by, as the emails do.
+	if err := a.db.Model(&models.PaymentTry{}).Where("autopay = ? AND attempt = ?", true, 1).Updates(map[string]any{
+		"method": models.MethodPayPal, "card_brand": "", "last4": "", "payer_email": "pay@kestrel.example",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if first := declined(1); first.Method != models.MethodPayPal || first.PayerEmail != "pay@kestrel.example" {
+		t.Errorf("a PayPal account's try's page: %+v", first)
+	}
+	if got := autopay(); len(got.Tries) != 2 || got.Tries[0].PayerEmail != "pay@kestrel.example" ||
+		got.Tries[1].PayerEmail != "" {
+		t.Errorf("the tries with a PayPal account's: %+v", got.Tries)
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: invoicePath + "/card-requests", cookie: sam}),

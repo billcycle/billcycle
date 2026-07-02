@@ -239,6 +239,18 @@ release notes from pull request labels, not here.
 * [FEATURE] Autopay can charge a saved PayPal account, with PayPal's fee. Removing the business in PayPal's own settings pauses autopay, and the customer is emailed.
 * [FEATURE] A payment shows what Stripe or PayPal kept of it, and Payments the processing fees collected and what the providers kept.
 * [FEATURE] A customer's processing fees can be waived, in Edit customer.
+* [BUGFIX] A customer's Open invoices card shows under Balance what is still owed of each invoice, not what it came to, badges one part paid Part paid, and says when a bank payment is clearing towards one.
+* [ENHANCEMENT] A refund Stripe won't make says why in the refund window, as one PayPal won't make does: the payment is disputed, the Stripe balance is too low, or the card has expired or was reported lost. It was an error of the server's own.
+* [ENHANCEMENT] The portal's first steps for a new customer name a PayPal account among the payment methods to add, while one can be saved.
+* [ENHANCEMENT] With one currency for everyone, the portal's Company details says a card or PayPal account in another currency still pays, converted by the customer's bank or PayPal, naming each while the customer can pay with it.
+* [ENHANCEMENT] A subscription autopay paused, and the subscription and invoice editors, name a PayPal account among the methods the customer can choose to start autopay again, while they can save one.
+* [ENHANCEMENT] When autopay could not charge a PayPal account or a bank account, Ask for a new card, its toast, Search's ask, the tries' notices and the invoice's history ask for that one instead of a card, naming a PayPal account by its address as the emails do.
+* [FEATURE] Ask for a method, on a customer's Payment methods tab, emails their account owner a link to Payment methods in the portal, naming the ways they can add now; Activity says who asked.
+* [BUGFIX] A payment made from an invoice's emailed link says so in its trail, where it said it was paid in the portal.
+* [ENHANCEMENT] A declined autopay try at a PayPal account says PayPal declined it, on its page, in Activity and in the customer's trail, which also say when staff asked for that PayPal account to be updated, or for another bank account, rather than another card.
+* [ENHANCEMENT] Company details in the portal says quotes and receipts are written in the language chosen there too, as drawn.
+* [ENHANCEMENT] An invoice's page says its link opens it to view, download and pay, as drawn, while it can be paid online.
+* [ENHANCEMENT] When customers choose their currency, the portal's Company details names the day their first invoice comes, as drawn, once a subscription has it coming.
 
 ## 0.1.0 / 2026-12-07
 
