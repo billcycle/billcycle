@@ -1815,7 +1815,7 @@ export const en = {
     added: "Invoices go to {email} too from now on.",
     removed: "Invoices no longer go to {email}.",
     language: "Language",
-    languageHelp: "Your invoices and emails are written in it.",
+    languageHelp: "Your invoices, quotes, receipts and emails are written in it.",
     currency: "Currency",
     // With one currency for everyone: "Fjord Works bills everyone in US dollars."
     currencyOne: "{business} bills everyone in {currency}.",

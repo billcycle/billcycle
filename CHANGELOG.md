@@ -248,6 +248,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Ask for a method, on a customer's Payment methods tab, emails their account owner a link to Payment methods in the portal, naming the ways they can add now; Activity says who asked.
 * [BUGFIX] A payment made from an invoice's emailed link says so in its trail, where it said it was paid in the portal.
 * [ENHANCEMENT] A declined autopay try at a PayPal account says PayPal declined it, on its page, in Activity and in the customer's trail, which also say when staff asked for that PayPal account to be updated, or for another bank account, rather than another card.
+* [ENHANCEMENT] Company details in the portal says quotes and receipts are written in the language chosen there too, as drawn.
 
 ## 0.1.0 / 2026-12-07
 

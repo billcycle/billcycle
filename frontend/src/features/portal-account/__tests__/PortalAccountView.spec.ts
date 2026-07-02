@@ -400,7 +400,7 @@ describe("language and currency", () => {
     const language = w.get<HTMLSelectElement>("#pa-language");
     expect(language.attributes("disabled")).toBeUndefined();
     expect(language.findAll("option").map((o) => o.text())).toEqual(["English"]);
-    expect(w.get("#pa-language-help").text()).toBe("Your invoices and emails are written in it.");
+    expect(w.get("#pa-language-help").text()).toBe("Your invoices, quotes, receipts and emails are written in it.");
     const currency = w.get<HTMLSelectElement>("#pa-currency");
     expect(currency.attributes("disabled")).toBeDefined();
     expect(currency.findAll("option").map((o) => o.text())).toEqual(["US dollar (USD)"]);
