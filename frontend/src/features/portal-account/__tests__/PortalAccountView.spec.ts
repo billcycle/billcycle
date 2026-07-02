@@ -8,7 +8,7 @@ import { json } from "@/__tests__/staff";
 import type { Account } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
 import { useBusinessStore } from "@/stores/business";
-import { usePortalAccountStore, type PayOffer } from "@/stores/portalAccount";
+import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -44,6 +44,27 @@ const harbor: Account = {
   choose: false,
   billed: true,
   updated_at: "2026-12-01T15:00:00Z",
+};
+
+// coming is what the frame was told of the subscriptions of a customer not billed yet: Website care, whose first invoice
+// comes on January 1, listed after Hosting, whose first comes on February 1.
+const care: Billing["subscriptions"][number] = {
+  id: 8,
+  name: "Website care",
+  status: "scheduled",
+  charge_itself: false,
+  currency: "USD",
+  amount: 7900,
+  every_count: 1,
+  every_unit: "months",
+  next: { on: "2027-01-01", due_on: "2027-01-16", total: 67900 },
+};
+const coming: Billing = {
+  subscriptions: [
+    { ...care, id: 9, name: "Hosting", next: { on: "2027-02-01", due_on: "2027-02-16", total: 2500 } },
+    care,
+  ],
+  today: "2026-12-06",
 };
 
 const refused = (message: string, field?: string, status = 422): (() => Response) => {
@@ -463,6 +484,28 @@ describe("language and currency", () => {
     expect(toasts()).toEqual(["You are billed in Canadian dollar (CAD) from now on."]);
   });
 
+  it("names the day the first invoice comes, once a subscription has it coming, as drawn", async () => {
+    const choosing = { ...harbor, choose: true, billed: false, currencies: ["USD", "CAD"] };
+    const cases: [string, string][] = [
+      [
+        "Fjord Works",
+        "You are billed and pay in it, at prices Fjord Works sets in it; nothing is converted. Choose before your first invoice, on January 1, 2027; after that it stays.",
+      ],
+      [
+        "",
+        "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice, on January 1, 2027; after that it stays.",
+      ],
+    ];
+    for (const [name, help] of cases) {
+      // The frame's subscriptions: the first invoice comes from the one whose next invoice comes first.
+      usePortalAccountStore().billing = coming;
+      const w = await open(choosing, {}, name);
+      expect(w.get("#pa-currency-help").text()).toBe(help);
+      w.unmount();
+      wrapper = null;
+    }
+  });
+
   it("puts the currency back when the choice is refused", async () => {
     const choosing = { ...harbor, choose: true, billed: false, currencies: ["USD", "CAD"] };
     const w = await open(
@@ -485,7 +528,8 @@ describe("language and currency", () => {
     );
   });
 
-  it("keeps the currency once they have been billed or have paid", async () => {
+  it("keeps the currency once they have been billed or have paid, whatever is coming", async () => {
+    usePortalAccountStore().billing = coming;
     const w = await open({ ...harbor, choose: true, billed: true, currencies: ["USD", "CAD"] });
     const currency = w.get<HTMLSelectElement>("#pa-currency");
     expect(currency.attributes("disabled")).toBeDefined();

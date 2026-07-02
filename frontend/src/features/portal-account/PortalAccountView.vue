@@ -20,7 +20,7 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import { timeOfDay } from "@/utils/dates";
+import { longDay, timeOfDay } from "@/utils/dates";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
 // as an invoice prints it, as it is typed, and saves with the card's foot, which counts what is not saved yet. Under it,
@@ -33,9 +33,10 @@ import { timeOfDay } from "@/utils/dates";
 //
 // The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
 // are more. The currency is chosen here only when the business lets customers choose, and only before their first
-// invoice; with one for everyone it says so. Who each address belongs to, and People, which sets what else each person
-// gets, wait for People. The box prints the address as invoices do: its second line under the street, and the country.
-// Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change.
+// invoice, whose day it names, as drawn, once a subscription's is coming, as the frame's subscriptions have it; with
+// one for everyone it says so. Who each address belongs to, and People, which sets what else each person gets, wait for
+// People. The box prints the address as invoices do: its second line under the street, and the country. Staff viewing
+// the portal as the contact sees it find every control off, as the server would refuse the change.
 const { t, te } = useI18n();
 const words = useCustomerWords();
 const business = useBusinessStore();
@@ -252,12 +253,18 @@ const converts = computed(() => {
   }
   return card ? t("portalAccount.convertsCard") : "";
 });
+// first is the day the first invoice comes, while it is still to come, and "" when no subscription has it coming: the
+// frame's subscriptions say which comes first.
+const first = computed(() => standing.coming?.next?.on ?? "");
 const currencyHelp = computed(() => {
   const a = account.value!;
   if (!a.choose) {
     return [said("currencyOne", { currency: inPlural(a.currency) }), converts.value].filter(Boolean).join(" ");
   }
-  return a.billed ? t("portalAccount.currencyFixed") : said("currencyChoose");
+  if (a.billed) {
+    return t("portalAccount.currencyFixed");
+  }
+  return first.value ? said("currencyChooseOn", { day: longDay(first.value) }) : said("currencyChoose");
 });
 </script>
 

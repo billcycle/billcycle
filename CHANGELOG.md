@@ -250,6 +250,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A declined autopay try at a PayPal account says PayPal declined it, on its page, in Activity and in the customer's trail, which also say when staff asked for that PayPal account to be updated, or for another bank account, rather than another card.
 * [ENHANCEMENT] Company details in the portal says quotes and receipts are written in the language chosen there too, as drawn.
 * [ENHANCEMENT] An invoice's page says its link opens it to view, download and pay, as drawn, while it can be paid online.
+* [ENHANCEMENT] When customers choose their currency, the portal's Company details names the day their first invoice comes, as drawn, once a subscription has it coming.
 
 ## 0.1.0 / 2026-12-07
 

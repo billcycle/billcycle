@@ -1825,10 +1825,16 @@ export const en = {
       "A card or PayPal account in another currency still pays; your bank or PayPal converts it, at its own rate.",
     convertsCard: "A card in another currency still pays; your bank converts it, at its own rate.",
     convertsPayPal: "A PayPal account in another currency still pays; PayPal converts it, at its own rate.",
+    // When customers choose, until the first invoice, with its day once a subscription's is coming: "Choose before your
+    // first invoice, on January 1, 2027; after that it stays."
     currencyChoose:
       "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
     currencyChooseNoName:
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice; after that it stays.",
+    currencyChooseOn:
+      "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
+    currencyChooseOnNoName:
+      "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
     currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
   },
