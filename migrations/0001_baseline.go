@@ -48,6 +48,11 @@ func baselineTables() []any {
 		// (services/customers).
 		&models.Customer{},
 		&models.CustomerNote{},
+		// Fields of the business's own on customers, invoices, quotes and
+		// payments, and what each record holds in them
+		// (services/customfields).
+		&models.CustomField{},
+		&models.CustomValue{},
 		// Sales tax: the states the business collects it in, each state's
 		// rates over time and the rates its towns add, and the named rates of
 		// the one-rate way (services/taxes).
