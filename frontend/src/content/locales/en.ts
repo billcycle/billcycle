@@ -7115,6 +7115,10 @@ export const en = {
       },
       settings: {
         changed: "changed the {settings}",
+        // A custom field is named as it was saved: "added the custom field “PO number”".
+        field_added: "added the custom field “{name}”",
+        field_changed: "changed the custom field “{name}”",
+        field_removed: "removed the custom field “{name}”",
       },
       mail: {
         tested: "sent a test email",
