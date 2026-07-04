@@ -51,6 +51,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -384,6 +385,11 @@ func runContext(ctx context.Context) error {
 	// settings as they stand when each is added.
 	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService}, log)
 
+	// The business's own fields, as Settings › Custom fields keeps them.
+	// What each record holds in them is kept by the record's own service,
+	// in its transaction.
+	customFieldService := customfields.New(gdb, customfields.Options{}, log)
+
 	// Sales tax, as Settings › Taxes sets it: what a customer pays, by
 	// where they are or at one rate, from the settings as they stand.
 	taxService := taxes.New(gdb, store, taxes.Options{}, log)
@@ -559,6 +565,7 @@ func runContext(ctx context.Context) error {
 		Status:        serverStatus,
 		Home:          homeService,
 		Customers:     customerService,
+		CustomFields:  customFieldService,
 		Activity:      activityService,
 		Taxes:         taxService,
 		Products:      productService,

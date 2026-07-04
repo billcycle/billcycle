@@ -65,6 +65,7 @@ func newRouter(t *testing.T) *gin.Engine {
 // see in review, including which tier it was registered on.
 func TestRouteTable(t *testing.T) {
 	want := []string{
+		"DELETE /api/v1/admin/custom-fields/:id",
 		"DELETE /api/v1/admin/customers/:slug/archive",
 		"DELETE /api/v1/admin/invoices/:number/late-fees/:fee",
 		"DELETE /api/v1/admin/invoices/drafts/:id",
@@ -95,6 +96,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/credit-notes/:number",
 		"GET /api/v1/admin/credit-notes/:number/pdf",
 		"GET /api/v1/admin/credit-notes/credit",
+		"GET /api/v1/admin/custom-fields",
 		"GET /api/v1/admin/customers",
 		"GET /api/v1/admin/customers/:slug",
 		"GET /api/v1/admin/customers/:slug/account",
@@ -209,6 +211,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/credit-notes/:number/send",
 		"POST /api/v1/admin/credit-notes/refunded",
 		"POST /api/v1/admin/credit-notes/work-out",
+		"POST /api/v1/admin/custom-fields",
 		"POST /api/v1/admin/customers",
 		"POST /api/v1/admin/customers/:slug/notes",
 		"POST /api/v1/admin/customers/:slug/sign-in-links",
@@ -291,6 +294,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/webhooks/:provider",
 		"PUT /api/v1/admin/counters/:kind",
 		"PUT /api/v1/admin/credit-notes/:number/void",
+		"PUT /api/v1/admin/custom-fields/:id",
 		"PUT /api/v1/admin/customers/:slug",
 		"PUT /api/v1/admin/customers/:slug/archive",
 		"PUT /api/v1/admin/emails/:id/handled",

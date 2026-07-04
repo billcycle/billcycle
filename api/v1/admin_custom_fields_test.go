@@ -1,0 +1,357 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"testing"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+type customFieldBody struct {
+	ID            uint64   `json:"id"`
+	On            string   `json:"on"`
+	Kind          string   `json:"kind"`
+	Name          string   `json:"name"`
+	Var           string   `json:"var"`
+	Choices       []string `json:"choices"`
+	OnPDF         bool     `json:"on_pdf"`
+	InPortal      bool     `json:"in_portal"`
+	InEmails      bool     `json:"in_emails"`
+	CustomerEdits bool     `json:"customer_edits"`
+	Required      bool     `json:"required"`
+	RequiredWhen  string   `json:"required_when"`
+	AddedBy       string   `json:"added_by"`
+	AddedAt       string   `json:"added_at"`
+	Values        int64    `json:"values"`
+}
+
+type customFieldsBody struct {
+	Items []customFieldBody `json:"items"`
+}
+
+// drawnFields are the drawing's fields, as the window sends each, in the
+// order they were added there: the invoice's PO number is required while
+// the customer's PO required is yes.
+func drawnFields() []map[string]any {
+	return []map[string]any{
+		{"on": "invoice", "kind": "text", "name": "PO number", "on_pdf": true, "in_portal": true, "in_emails": true},
+		{"on": "customer", "kind": "yes_no", "name": "PO required"},
+		{"on": "customer", "kind": "one_of", "name": "Account manager",
+			"choices": []string{"Alex Rivera", "Sam Ortiz", "Priya Nair"}},
+		{"on": "customer", "kind": "date", "name": "Contract renews"},
+		{"on": "quote", "kind": "date", "name": "Wanted by", "on_pdf": true, "in_portal": true},
+		{"on": "payment", "kind": "text", "name": "Deposit slip"},
+	}
+}
+
+// addFields adds each of fields as cookie's, and answers the list as the
+// last left it.
+func (a *api) addFields(cookie *http.Cookie, fields ...map[string]any) customFieldsBody {
+	a.t.Helper()
+	var out customFieldsBody
+	for _, f := range fields {
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/custom-fields", cookie: cookie, body: f})
+		expect(a.t, rec, http.StatusCreated, "")
+		out = decode[customFieldsBody](a.t, rec)
+	}
+	return out
+}
+
+func (a *api) customFields(cookie *http.Cookie) customFieldsBody {
+	a.t.Helper()
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/custom-fields", cookie: cookie})
+	expect(a.t, rec, http.StatusOK, "")
+	return decode[customFieldsBody](a.t, rec)
+}
+
+// vars are the fields' variables, as a template writes them, in the list's
+// order.
+func (b customFieldsBody) vars() []string {
+	out := []string{}
+	for _, f := range b.Items {
+		out = append(out, fmt.Sprintf("{{%s.%s}}", f.On, f.Var))
+	}
+	return out
+}
+
+// field is the listed field with the variable v.
+func (b customFieldsBody) field(t *testing.T, v string) customFieldBody {
+	t.Helper()
+	at := slices.IndexFunc(b.Items, func(f customFieldBody) bool { return f.Var == v })
+	if at < 0 {
+		t.Fatalf("no field %s in %+v", v, b.Items)
+	}
+	return b.Items[at]
+}
+
+// The drawing's fields are added, listed by record with their variables,
+// changed and removed through the API, each step in the trail under
+// Settings.
+func TestCustomFieldsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	if got := a.customFields(sam); got.Items == nil || len(got.Items) != 0 {
+		t.Fatalf("before any field: %+v", got)
+	}
+
+	got := a.addFields(sam, drawnFields()...)
+	if want := []string{
+		"{{customer.po_required}}", "{{customer.account_manager}}", "{{customer.contract_renews}}",
+		"{{invoice.po_number}}", "{{quote.wanted_by}}", "{{payment.deposit_slip}}",
+	}; !slices.Equal(got.vars(), want) {
+		t.Fatalf("listed %q, want %q", got.vars(), want)
+	}
+	manager := got.field(t, "account_manager")
+	if manager.Kind != "one_of" || !slices.Equal(manager.Choices, []string{"Alex Rivera", "Sam Ortiz", "Priya Nair"}) ||
+		manager.AddedBy != "Sam Ortiz" || manager.AddedAt == "" || manager.OnPDF || manager.Required || manager.Values != 0 {
+		t.Fatalf("the account manager %+v", manager)
+	}
+	if po := got.field(t, "po_number"); po.Choices == nil || len(po.Choices) != 0 || !po.OnPDF || !po.InPortal ||
+		!po.InEmails || po.Required {
+		t.Fatalf("the PO number %+v", po)
+	}
+
+	// The PO number made required while the customer's PO required is yes;
+	// its record, type and variable stay whatever is sent.
+	po := got.field(t, "po_number")
+	path := fmt.Sprintf("/api/v1/admin/custom-fields/%d", po.ID)
+	rec := a.do(request{method: http.MethodPut, path: path, cookie: sam, body: map[string]any{
+		"on": "quote", "kind": "number", "name": "Purchase order number", "on_pdf": true, "in_portal": true,
+		"in_emails": true, "required": true, "required_when": "po_required",
+	}})
+	expect(t, rec, http.StatusOK, "")
+	po = decode[customFieldsBody](t, rec).field(t, "po_number")
+	if po.On != "invoice" || po.Kind != "text" || po.Name != "Purchase order number" || !po.Required ||
+		po.RequiredWhen != "po_required" {
+		t.Fatalf("changed %+v", po)
+	}
+
+	// A second field on customers called the same, whatever its case, is
+	// refused under the name, naming the first.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/custom-fields", cookie: sam,
+		body: map[string]any{"on": "customer", "kind": "text", "name": "account  MANAGER"}})
+	expect(t, rec, http.StatusConflict, "conflict")
+	if refused := decode[errorBody](t, rec); refused.Error != "Another field on customers is called that." ||
+		refused.Details["field"] != "name" || refused.Details["id"] != float64(manager.ID) {
+		t.Fatalf("the second %s", rec.Body)
+	}
+
+	// PO required stays while the PO number is required by it.
+	required := fmt.Sprintf("/api/v1/admin/custom-fields/%d", got.field(t, "po_required").ID)
+	rec = a.do(request{method: http.MethodDelete, path: required, cookie: sam})
+	expect(t, rec, http.StatusConflict, "conflict")
+	if refused := decode[errorBody](t, rec); refused.Error !=
+		"Purchase order number is required while PO required is yes. Change that first." ||
+		refused.Details["field"] != "required_when" {
+		t.Fatalf("removing PO required %s", rec.Body)
+	}
+
+	// Removed, the account manager goes from the list.
+	rec = a.do(request{method: http.MethodDelete, path: fmt.Sprintf("/api/v1/admin/custom-fields/%d", manager.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if left := decode[customFieldsBody](t, rec); len(left.Items) != 5 ||
+		slices.Contains(left.vars(), "{{customer.account_manager}}") {
+		t.Fatalf("after removing %+v", left)
+	}
+
+	// Each step is on the Activity page, under Settings.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/activity?area=settings", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	trail := decode[struct {
+		Items []struct {
+			Action  string         `json:"action"`
+			Details map[string]any `json:"details"`
+		} `json:"items"`
+	}](t, rec)
+	var actions []string
+	for _, e := range trail.Items {
+		actions = append(actions, e.Action)
+	}
+	if want := []string{
+		"settings.field_removed", "settings.field_changed", "settings.field_added", "settings.field_added",
+		"settings.field_added", "settings.field_added", "settings.field_added", "settings.field_added",
+	}; !slices.Equal(actions, want) {
+		t.Fatalf("the trail %q, want %q", actions, want)
+	}
+	if d := trail.Items[1].Details; d["name"] != "Purchase order number" || d["var"] != "po_number" ||
+		fmt.Sprint(d["fields"]) != "[name required]" {
+		t.Fatalf("the change %+v", d)
+	}
+}
+
+// Everybody who reads customers lists the fields, which their forms ask;
+// only those whose role changes Settings › Custom fields (Admin and
+// Billing) add, change and remove them; nobody signed out reaches any of
+// it.
+func TestWhoReachesTheCustomFields(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
+	a.member("pnguyen", "Pat Nguyen", models.RoleBilling, patPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	listed := a.addFields(sam, drawnFields()...)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	pat := a.signIn("pnguyen", patPassword, computerUA)
+	list := "/api/v1/admin/custom-fields"
+	one := fmt.Sprintf("%s/%d", list, listed.field(t, "deposit_slip").ID)
+	another := map[string]any{"on": "payment", "kind": "text", "name": "Batch"}
+	slip := map[string]any{"on": "payment", "kind": "text", "name": "Deposit slip number"}
+
+	tests := []struct {
+		name   string
+		cookie *http.Cookie
+		req    request
+		status int
+	}{
+		{"a Viewer lists them", kim, request{method: http.MethodGet, path: list}, http.StatusOK},
+		{"a Viewer adds one", kim, request{method: http.MethodPost, path: list, body: another}, http.StatusForbidden},
+		{"a Viewer changes one", kim, request{method: http.MethodPut, path: one, body: slip}, http.StatusForbidden},
+		{"a Viewer removes one", kim, request{method: http.MethodDelete, path: one}, http.StatusForbidden},
+		{"Staff list them", lee, request{method: http.MethodGet, path: list}, http.StatusOK},
+		{"Staff add one", lee, request{method: http.MethodPost, path: list, body: another}, http.StatusForbidden},
+		{"Staff change one", lee, request{method: http.MethodPut, path: one, body: slip}, http.StatusForbidden},
+		{"Staff remove one", lee, request{method: http.MethodDelete, path: one}, http.StatusForbidden},
+		{"Billing add one", pat, request{method: http.MethodPost, path: list, body: another}, http.StatusCreated},
+		{"Billing change one", pat, request{method: http.MethodPut, path: one, body: slip}, http.StatusOK},
+		{"Billing remove one", pat, request{method: http.MethodDelete, path: one}, http.StatusOK},
+		{"nobody lists them", nil, request{method: http.MethodGet, path: list}, http.StatusUnauthorized},
+		{"nobody adds one", nil, request{method: http.MethodPost, path: list, body: another}, http.StatusUnauthorized},
+		{"nobody removes one", nil, request{method: http.MethodDelete, path: one}, http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.req.cookie = tt.cookie
+			expect(t, a.do(tt.req), tt.status, "")
+		})
+	}
+}
+
+// What cannot be read is refused before anything is done: a body that is
+// not the window, a record or a type there is none of, a list with no
+// choices, an address that is not a field's, and a field nobody added.
+func TestTheCustomFieldsRefuseWhatTheyCannotRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	listed := a.addFields(sam, drawnFields()...)
+	entries := a.rows(&models.Activity{})
+	list := "/api/v1/admin/custom-fields"
+	one := fmt.Sprintf("%s/%d", list, listed.field(t, "account_manager").ID)
+
+	tests := []struct {
+		name   string
+		req    request
+		status int
+		code   string
+		field  string
+	}{
+		{"a field that is not an object", request{method: http.MethodPost, path: list, body: "PO number"},
+			http.StatusUnprocessableEntity, "validation_failed", ""},
+		{"a change that is not an object", request{method: http.MethodPut, path: one, body: []string{"Account lead"}},
+			http.StatusUnprocessableEntity, "validation_failed", ""},
+		{"a record there is none of", request{method: http.MethodPost, path: list,
+			body: map[string]any{"on": "project", "kind": "text", "name": "Phase"}}, http.StatusUnprocessableEntity,
+			"validation_failed", "on"},
+		{"a type there is none of", request{method: http.MethodPost, path: list,
+			body: map[string]any{"on": "invoice", "kind": "money", "name": "Budget"}}, http.StatusUnprocessableEntity,
+			"validation_failed", "kind"},
+		{"a list with no choices", request{method: http.MethodPut, path: one,
+			body: map[string]any{"name": "Account manager", "choices": []string{" "}}}, http.StatusUnprocessableEntity,
+			"validation_failed", "choices"},
+		{"required by a field that is not yes or no", request{method: http.MethodPost, path: list,
+			body: map[string]any{"on": "invoice", "kind": "text", "name": "Cost centre", "required": true,
+				"required_when": "account_manager"}}, http.StatusUnprocessableEntity, "validation_failed", "required_when"},
+		{"an address that is not a field's", request{method: http.MethodPut, path: list + "/manager",
+			body: map[string]any{"name": "Account lead"}}, http.StatusBadRequest, "bad_request", ""},
+		{"changing nothing", request{method: http.MethodPut, path: list + "/999",
+			body: map[string]any{"name": "Account lead"}}, http.StatusNotFound, "not_found", ""},
+		{"removing nothing", request{method: http.MethodDelete, path: list + "/999"}, http.StatusNotFound,
+			"not_found", ""},
+		{"removing what is not a field's", request{method: http.MethodDelete, path: list + "/0"},
+			http.StatusBadRequest, "bad_request", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.req.cookie = sam
+			rec := a.do(tt.req)
+			expect(t, rec, tt.status, tt.code)
+			if got := decode[errorBody](t, rec).Details["field"]; tt.field != "" && got != tt.field {
+				t.Fatalf("refused under %v, want %s: %s", got, tt.field, rec.Body)
+			}
+		})
+	}
+	if got := a.customFields(sam); !slices.Equal(got.vars(), listed.vars()) ||
+		got.field(t, "account_manager").Name != "Account manager" {
+		t.Fatalf("the fields after the refusals: %+v", got)
+	}
+	if now := a.rows(&models.Activity{}); now != entries {
+		t.Fatalf("%d entries on the trail, want %d", now, entries)
+	}
+}
+
+// Each change to a field is made whole or not at all: a database that fails
+// partway answers 500 and leaves the fields and the trail as they were.
+// Reading fails as plainly.
+func TestCustomFieldsWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	listed := a.addFields(sam, drawnFields()...)
+	entries := a.rows(&models.Activity{})
+	list := "/api/v1/admin/custom-fields"
+	one := fmt.Sprintf("%s/%d", list, listed.field(t, "deposit_slip").ID)
+
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"listing them", request{method: http.MethodGet, path: list},
+			testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}},
+		{"adding one", request{method: http.MethodPost, path: list,
+			body: map[string]any{"on": "payment", "kind": "text", "name": "Batch"}}, trail},
+		// The list a change answers with is read once the change is made:
+		// failing to read it fails the answer, not the change.
+		{"listing them after adding one", request{method: http.MethodPost, path: list,
+			body: map[string]any{"on": "payment", "kind": "text", "name": "Batch"}},
+			testsupport.Fault{Op: testsupport.Query, Table: "custom_values"}},
+		{"changing one", request{method: http.MethodPut, path: one,
+			body: map[string]any{"name": "Deposit slip number"}}, trail},
+		{"removing one", request{method: http.MethodDelete, path: one}, trail},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			tt.req.cookie = sam
+			failed(t, a.do(tt.req))
+		})
+	}
+	// The field added before the list failed to be read stays added: the
+	// change was made, and only its answer failed.
+	if got := a.customFields(sam); len(got.Items) != 7 || got.field(t, "deposit_slip").Name != "Deposit slip" {
+		t.Fatalf("the fields after the failures: %+v", got)
+	}
+	if now := a.rows(&models.Activity{}); now != entries+1 {
+		t.Fatalf("%d entries on the trail, want %d", now, entries+1)
+	}
+}

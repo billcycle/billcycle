@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -207,7 +208,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people,
-		Activity: activity.New(gdb), Taxes: taxEngine,
+		CustomFields: customfields.New(gdb, customfields.Options{}, log),
+		Activity:     activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
 		Counters:      counts,
 		Invoices:      bills,

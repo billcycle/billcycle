@@ -29,6 +29,7 @@ import (
 	admincounters "github.com/billcycle/billcycle/api/v1/admin/counters"
 	admincreditnotes "github.com/billcycle/billcycle/api/v1/admin/creditnotes"
 	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
+	admincustomfields "github.com/billcycle/billcycle/api/v1/admin/customfields"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
@@ -70,6 +71,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -110,6 +112,9 @@ type Deps struct {
 	Home *home.Service
 	// Customers are the business's customers, and the notes staff keep.
 	Customers *customers.Service
+	// CustomFields are the business's own fields, which Settings › Custom
+	// fields keeps and every form that has them reads.
+	CustomFields *customfields.Service
 	// Activity reads the trail of who did what.
 	Activity *activity.Service
 	// Taxes keeps sales tax as Settings › Taxes sets it, and works out what
@@ -224,6 +229,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, d.Subscriptions,
 			cookies))
+	admincustomfields.RegisterRoutes(can(staff.SeeCustomers), can(staff.BillingSettings),
+		admincustomfields.NewHandler(d.CustomFields))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
 	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
 		admintaxes.NewHandler(d.Taxes))
