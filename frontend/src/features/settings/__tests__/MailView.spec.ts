@@ -110,6 +110,7 @@ async function open(me: Staff = admin, settings = view()) {
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
+      { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },

@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+// Custom fields as every page that has them says them: a field's type and where it shows, as Settings › Custom fields
+// lists them, and what a record holds in one, as a form takes it and a card shows it. It is here, below the features,
+// so that the inputs and the list the admin forms and the portal's Company details share (components/
+// CustomFieldInputs.vue, components/CustomFieldList.vue) say a field as Settings does. A field itself, as the API
+// answers it, is written beside its call (features/custom-fields/api.ts); what is here takes the parts of it it needs.
+
+import { t } from "@/i18n";
+import { dayAndYear } from "@/utils/dates";
+
+// The records a field can be on, in the order the list groups them and the window offers them; and the types, in the
+// window's order (services/customfields.Records and Kinds).
+export const RECORDS = ["customer", "invoice", "quote", "payment"] as const;
+export type FieldOn = (typeof RECORDS)[number];
+export const KINDS = ["text", "number", "date", "yes_no", "one_of", "several_of"] as const;
+export type FieldKind = (typeof KINDS)[number];
+
+// FieldShape is what a form needs of a field to ask for it: its variable, which its value travels by, its name and
+// type, the choices of a list, and whether it is required, always or while the customer's yes-or-no field with the
+// variable required_when is yes.
+export interface FieldShape {
+  var: string;
+  name: string;
+  kind: FieldKind;
+  choices: string[];
+  required: boolean;
+  required_when: string;
+}
+
+// FieldValue is what a record holds in a field as the API sends it both ways: text, or for several of a list the list of
+// its choices. A field holding nothing is left out of a record's values; a form sends "" or [] to empty one.
+export type FieldValue = string | string[];
+export type FieldValues = Record<string, FieldValue>;
+
+// varName is the second half of a field's variable, made from its name as the window shows it while it is typed, as the
+// server makes it (services/customfields.VarName): lower-cased, each run of anything but a letter or a digit from a to
+// z one underscore, none at either end, and 64 characters at most.
+export function varName(name: string): string {
+  const v = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return v.length > 64 ? v.slice(0, 64).replace(/_+$/, "") : v;
+}
+
+// listed says whether a type offers choices: one of a list, and several of a list.
+export const listed = (kind: string): boolean => kind === "one_of" || kind === "several_of";
+
+// kindWords is a field's type as the list says it under its name: "Yes or no", "Date", and a list with its choices,
+// "One of: Alex Rivera, Sam Ortiz, Priya Nair".
+export function kindWords(f: { kind: string; choices: string[] }): string {
+  const choices = f.choices.join(", ");
+  switch (f.kind) {
+    case "one_of":
+      return t("customFields.oneOf", { choices });
+    case "several_of":
+      return t("customFields.severalOf", { choices });
+    default:
+      return t(`customFields.kinds.${f.kind}`);
+  }
+}
+
+// showsWords is where a field shows beyond admin, as the list's Shows column says it: "Staff only", "PDF and portal",
+// "PDF, portal and emails".
+export function showsWords(f: { on_pdf: boolean; in_portal: boolean; in_emails: boolean }): string {
+  const places = [
+    ...(f.on_pdf ? [t("customFields.places.pdf")] : []),
+    ...(f.in_portal ? [t("customFields.places.portal")] : []),
+    ...(f.in_emails ? [t("customFields.places.emails")] : []),
+  ];
+  let said: string;
+  switch (places.length) {
+    case 0:
+      return t("customFields.staffOnly");
+    case 1:
+      said = places[0]!;
+      break;
+    case 2:
+      said = t("customFields.two", { a: places[0], b: places[1] });
+      break;
+    default:
+      said = t("customFields.three", { a: places[0], b: places[1], c: places[2] });
+  }
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+// shownValue is what a record holds in a field as a page shows it: yes or no in words, no until it is yes; a date as the
+// pages write one with its year, "Apr 11, 2027"; several choices joined by commas; and a field that holds nothing,
+// "Not set".
+export function shownValue(f: { kind: string }, value: FieldValue | undefined): string {
+  if (f.kind === "yes_no") {
+    return value === "yes" ? t("customFields.yes") : t("customFields.no");
+  }
+  if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
+    return t("customFields.notSet");
+  }
+  if (Array.isArray(value)) {
+    return value.join(", ");
+  }
+  return f.kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? dayAndYear(value) : value;
+}
+
+// requiredFor says whether a form must have f filled in for a record whose customer holds theirs: f is required always,
+// or while the customer's yes-or-no field it names holds yes. A yes-or-no field is always answered, so never wants one.
+export function requiredFor(f: FieldShape, theirs: FieldValues): boolean {
+  if (!f.required || f.kind === "yes_no") {
+    return false;
+  }
+  return f.required_when === "" || theirs[f.required_when] === "yes";
+}

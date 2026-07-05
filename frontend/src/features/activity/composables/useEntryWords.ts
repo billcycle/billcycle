@@ -891,6 +891,9 @@ export function useEntryWords() {
     if (e.action.startsWith("counters.")) {
       return page("admin-settings-invoicing", section("invoicing"));
     }
+    if (e.action.startsWith("settings.field_")) {
+      return page("admin-settings-custom-fields", section("custom_fields"));
+    }
     if (TEAM.has(e.action) && e.actor_kind === "staff" && e.details.via !== "setup") {
       return page("admin-settings-team", section("team"));
     }
