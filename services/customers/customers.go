@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -54,10 +55,23 @@ func (s *Service) Check(ctx context.Context, name, email string, except uint64) 
 	return clashes(ctx, s.db, utils.FoldName(name), utils.FoldEmail(strings.TrimSpace(email)), except)
 }
 
+// Fields is what the customer with id holds in the business's own fields
+// (Settings › Custom fields), as their form shows it, by variable
+// (customfields.Form).
+func (s *Service) Fields(ctx context.Context, id uint64) (map[string]any, error) {
+	held, err := customfields.Holding(ctx, s.db, models.FieldOnCustomer, id)
+	if err != nil {
+		return nil, err
+	}
+	return customfields.Form(held), nil
+}
+
 // Add adds a customer, with nothing billed yet, and invites its contact to
 // the portal when in asks, in the same transaction: a customer said to be
 // invited always was, and one whose invitation could not be queued is not
-// added either, for the form to be saved again.
+// added either, for the form to be saved again. What they hold in the
+// business's own fields is kept with them, and a customer without a field
+// required of them is not added.
 func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Customer, error) {
 	now := s.now()
 	c := &models.Customer{AddedBy: by.Name, Since: s.today(now), CreatedAt: now, UpdatedAt: now}
@@ -81,6 +95,12 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 			}
 			return fmt.Errorf("add the customer: %w", err)
 		}
+		if _, err := customfields.Set(ctx, tx, models.FieldOnCustomer, c.ID, in.Fields, now); err != nil {
+			return err
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnCustomer, c.ID, *c); err != nil {
+			return err
+		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionAdded, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
 		}); err != nil {
@@ -102,9 +122,11 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 }
 
 // Change saves the form over the customer whose address name is slug. The
-// trail names the fields that changed, and nothing is written when none did.
-// The currency they are billed in stays once anything fixes it (Fixed), as it
-// does when they choose it in the portal.
+// trail names the fields that changed, the business's own by their names,
+// and nothing is written when none did. The currency they are billed in
+// stays once anything fixes it (Fixed), as it does when they choose it in
+// the portal. A field required of them that holds nothing refuses the form
+// until it is filled in, as the form marks it.
 func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -117,7 +139,15 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		if err := s.fill(c, in, false); err != nil {
 			return err
 		}
-		fields := changed(&before, c)
+		now := s.now()
+		own, err := customfields.Set(ctx, tx, models.FieldOnCustomer, c.ID, in.Fields, now)
+		if err != nil {
+			return err
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnCustomer, c.ID, *c); err != nil {
+			return err
+		}
+		fields := append(changed(&before, c), own...)
 		if len(fields) == 0 {
 			return nil
 		}
@@ -140,7 +170,6 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 				return conflict(found)
 			}
 		}
-		now := s.now()
 		c.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {

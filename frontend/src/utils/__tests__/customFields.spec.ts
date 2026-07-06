@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { kindWords, requiredFor, showsWords, shownValue, varName, type FieldShape } from "@/utils/customFields";
+import {
+  kindWords,
+  needsWords,
+  requiredFor,
+  showsWords,
+  shownValue,
+  varName,
+  type FieldShape,
+} from "@/utils/customFields";
 
 describe("varName", () => {
   // The server's own cases (services/customfields.TestVarName): the window shows what the server will make.
@@ -82,5 +90,41 @@ describe("requiredFor", () => {
     expect(requiredFor(field({ required_when: "po_required" }), {})).toBe(false);
     expect(requiredFor(field({ required_when: "po_required" }), { po_required: "yes" })).toBe(true);
     expect(requiredFor(field({ kind: "yes_no" }), {})).toBe(false);
+  });
+});
+
+describe("needsWords", () => {
+  const needing = (on: "customer" | "invoice" | "quote" | "payment", name: string, more = {}) => ({
+    on,
+    name,
+    required: true,
+    required_when: "po_required",
+    ...more,
+  });
+
+  it("says what a yes makes required, a sentence each, as drawn under PO required", () => {
+    expect(needsWords({ var: "po_required" }, [needing("invoice", "PO number")])).toBe(
+      "When yes, an invoice cannot be sent without a PO number.",
+    );
+    expect(
+      needsWords({ var: "po_required" }, [
+        needing("customer", "Approver"),
+        needing("quote", "PO number"),
+        needing("payment", "Deposit slip"),
+      ]),
+    ).toBe(
+      "When yes, the customer cannot be saved without an Approver. When yes, a quote cannot be sent without a PO " +
+        "number. When yes, a payment cannot be recorded without a Deposit slip.",
+    );
+  });
+
+  it("says nothing for a field nothing is required by", () => {
+    expect(
+      needsWords({ var: "po_required" }, [
+        needing("invoice", "PO number", { required: false }),
+        needing("invoice", "Cost centre", { required_when: "" }),
+        needing("invoice", "Batch", { required_when: "approved" }),
+      ]),
+    ).toBe("");
   });
 });

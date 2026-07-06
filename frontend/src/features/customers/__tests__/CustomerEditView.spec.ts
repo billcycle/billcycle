@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
 import type { Clash, Customer } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
@@ -47,6 +48,7 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place" },
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
+  "GET /admin/custom-fields": { items: [] },
   ...more,
 });
 
@@ -171,6 +173,7 @@ describe("the form for a new customer", () => {
       late_fees: true,
       fees: true,
       invite: true,
+      fields: {},
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
@@ -1194,5 +1197,115 @@ describe("the form's autopay", () => {
     await open(EDIT, charger, { [AUTOPAY]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
     expect(section().get(".alert-danger").text()).toBe("Something went wrong.");
     expect(lines()).toEqual(["Customer sinceDec 2026"]);
+  });
+});
+
+describe("the form's custom fields", () => {
+  const theirs = { ...harbor, fields: { account_manager: "Priya Nair", contract_renews: "2027-04-11" } };
+  const card = () => wrapper!.get('[data-test="custom-fields"]');
+
+  it("asks for them in a card of their own after Billing, as drawn, filled in with what the customer holds", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/custom-fields": { items: drawn() },
+      [`GET ${HARBOR}`]: theirs,
+    });
+    const cards = wrapper!.findAll("form > .card h2").map((h) => h.text());
+    expect(cards.indexOf("Custom fields")).toBe(cards.indexOf("Billing") + 1);
+    expect(card().get(".bc-sub").text()).toBe("The fields set in Settings › Custom fields.");
+    expect(card().get(".bc-sub a").attributes("href")).toBe("/settings/custom-fields");
+    // Those on customers alone, in the list's order.
+    expect(
+      card()
+        .findAll(".form-label")
+        .map((l) => l.text().replace(/\s+/g, " ")),
+    ).toEqual(["PO required", "Account manager", "Contract renews (optional)"]);
+    expect(field("PO required").element.value).toBe("no");
+    expect(under("PO required")).toBe("When yes, an invoice cannot be sent without a PO number.");
+    expect(field("Account manager").element.value).toBe("Priya Nair");
+    expect(options("Account manager")).toEqual(["Not set", "Alex Rivera", "Sam Ortiz", "Priya Nair"]);
+    expect(field("Contract renews").element.value).toBe("2027-04-11");
+  });
+
+  it("sends every field, an empty one as nothing, and says under one what the server refused in it", async () => {
+    let refusal: unknown = { error: "", code: "validation_failed", details: {} };
+    const router = await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/custom-fields": { items: drawn() },
+      [`GET ${HARBOR}`]: theirs,
+      [`PUT ${HARBOR}`]: () => (refusal ? json(refusal, 422) : json(harbor)),
+    });
+    await field("PO required").setValue("yes");
+    await field("Contract renews").setValue("");
+    refusal = {
+      error: "Contract renews takes a date, as YYYY-MM-DD.",
+      code: "validation_failed",
+      details: { field: "fields.contract_renews" },
+    };
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, `PUT ${HARBOR}`) as { fields: unknown }).fields).toEqual({
+      po_required: "yes",
+      account_manager: "Priya Nair",
+      contract_renews: "",
+    });
+    expect(under("Contract renews")).toBe("Contract renews takes a date, as YYYY-MM-DD.");
+    expect(field("Contract renews").classes()).toContain("is-invalid");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+
+    // A field the form does not have is said over it.
+    refusal = {
+      error: "Cost centre is required.",
+      code: "validation_failed",
+      details: { field: "fields.cost_centre" },
+    };
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper!.get(".alert-danger").text()).toBe("Cost centre is required.");
+
+    refusal = null;
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+  });
+
+  it("starts a new customer with nothing in them, and marks one required of every customer", async () => {
+    const costCentre = { ...poNumber, id: 7, on: "customer" as const, name: "Cost centre", var: "cost_centre" };
+    await open("/customers/new", admin, {
+      "GET /admin/custom-fields": { items: [...drawn(), { ...costCentre, required_when: "" }] },
+      "POST /admin/customers": harbor,
+    });
+    expect(field("PO required").element.value).toBe("no");
+    expect(field("Account manager").element.value).toBe("");
+    expect(field("Contract renews").element.value).toBe("");
+    expect(card().findAll(".form-label").at(-1)!.text().replace(/\s+/g, " ")).toBe("Cost centre *");
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Email").setValue("billing@harborpine.example");
+    await field("Cost centre").setValue("Dental");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, "POST /admin/customers") as { fields: unknown }).fields).toEqual({
+      po_required: "",
+      account_manager: "",
+      contract_renews: "",
+      cost_centre: "Dental",
+    });
+  });
+
+  it("has no card while customers have none, and names the settings without a link for a role that cannot", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/custom-fields": { items: [poNumber, depositSlip] },
+    });
+    expect(wrapper!.find('[data-test="custom-fields"]').exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/edit", staff, { "GET /admin/custom-fields": { items: drawn() } });
+    expect(card().get(".bc-sub").text()).toBe("The fields set in Settings › Custom fields.");
+    expect(card().find(".bc-sub a").exists()).toBe(false);
+  });
+
+  it("is not drawn while the fields cannot be read, saying why", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/custom-fields": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 });

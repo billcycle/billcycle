@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -354,4 +355,81 @@ func TestCustomFieldsWhenTheDatabaseFails(t *testing.T) {
 	if now := a.rows(&models.Activity{}); now != entries+1 {
 		t.Fatalf("%d entries on the trail, want %d", now, entries+1)
 	}
+}
+
+// A customer's fields travel in their own body: the form sends them by
+// variable, their page reads them back, and the trail names those a change
+// changed; a value a field does not take is refused under it, and a page
+// whose fields cannot be read is not drawn without them.
+func TestACustomersFieldsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	a.addFields(sam, append(drawnFields(), map[string]any{
+		"on": "customer", "kind": "several_of", "name": "Services", "choices": []string{"Cleaning", "Whitening", "Implants"},
+	})...)
+	type fieldsBody struct {
+		Slug   string         `json:"slug"`
+		Fields map[string]any `json:"fields"`
+	}
+
+	body := harborPine()
+	body["fields"] = map[string]any{
+		"account_manager": "Priya Nair", "contract_renews": "2027-04-11", "services": []string{"Implants", "Cleaning"},
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	added := decode[fieldsBody](t, rec)
+	path := "/api/v1/admin/customers/" + added.Slug
+	read := func() string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		b, _ := json.Marshal(decode[fieldsBody](t, rec).Fields)
+		return string(b)
+	}
+	if added.Fields != nil {
+		t.Errorf("the answer to the form holds the fields %v, which the page reads again", added.Fields)
+	}
+	if got, want := read(), `{"account_manager":"Priya Nair","contract_renews":"2027-04-11",`+
+		`"services":["Cleaning","Implants"]}`; got != want {
+		t.Fatalf("read %s, want %s", got, want)
+	}
+
+	body["fields"] = map[string]any{"po_required": "yes", "services": []string{}}
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body}), http.StatusOK, "")
+	if got, want := read(), `{"account_manager":"Priya Nair","contract_renews":"2027-04-11","po_required":"yes"}`; got !=
+		want {
+		t.Fatalf("after the change %s, want %s", got, want)
+	}
+	rec = a.do(request{method: http.MethodGet, path: path + "/activity", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if trail := decode[struct {
+		Items []entryBody `json:"items"`
+	}](t, rec); len(trail.Items) == 0 || fmt.Sprint(trail.Items[0].Details["fields"]) != "[PO required Services]" {
+		t.Fatalf("the trail %+v", trail.Items)
+	}
+
+	tests := []struct {
+		name   string
+		fields any
+		field  string
+	}{
+		{"a date that is not one", map[string]any{"contract_renews": "April"}, "fields.contract_renews"},
+		{"choices that are not a list", map[string]any{"services": "Cleaning"}, "fields.services"},
+		{"fields that are not an object", []string{"Priya Nair"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body["fields"] = tt.fields
+			rec := a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body})
+			expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+			if got := decode[errorBody](t, rec).Details["field"]; tt.field != "" && got != tt.field {
+				t.Fatalf("refused under %v, want %s: %s", got, tt.field, rec.Body)
+			}
+		})
+	}
+
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"})
+	failed(t, a.do(request{method: http.MethodGet, path: path, cookie: sam}))
 }

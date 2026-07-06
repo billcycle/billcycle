@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	portalsvc "github.com/billcycle/billcycle/services/portal"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
@@ -99,6 +100,10 @@ type customerRequest struct {
 	// portal, as the form's switch asks; left out, nobody is emailed. A
 	// change ignores it.
 	Invite bool `json:"invite"`
+	// Fields are what they hold in the business's own fields, by variable:
+	// text, or for several of a list a list of its choices. A field left
+	// out keeps what it holds, and a refusal names one as fields.<var>.
+	Fields customfields.Entered `json:"fields"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -110,7 +115,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders, LateFees: r.LateFees, Fees: r.Fees, Invite: r.Invite,
+		Reminders: r.Reminders, LateFees: r.LateFees, Fees: r.Fees, Invite: r.Invite, Fields: r.Fields,
 	}
 }
 
@@ -168,6 +173,10 @@ type customerResponse struct {
 	// a payment online now, on their own page only, as AddsFees is, which
 	// says Fees only while it does.
 	ProcessingFees *bool `json:"processing_fees,omitempty"`
+	// Fields are what they hold in the business's own fields, by variable,
+	// on their own page only, as Tax is: text, or for several of a list a
+	// list of its choices. A field holding nothing is left out.
+	Fields map[string]any `json:"fields,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`

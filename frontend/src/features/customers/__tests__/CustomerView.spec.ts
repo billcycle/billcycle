@@ -7,6 +7,7 @@ import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import { kept as keptNote, noteList, used as usedNote } from "@/features/credit-notes/__tests__/creditNotes";
+import { drawn } from "@/features/custom-fields/__tests__/fields";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft, listedOverdue } from "@/features/invoices/__tests__/invoices";
 import {
@@ -97,6 +98,7 @@ const answers = (more: Answers = {}): Answers => ({
   [KEPT]: kept(),
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
+  "GET /admin/custom-fields": { items: [] },
   "GET /admin/credit-notes": noteList([]),
   ...more,
 });
@@ -220,10 +222,37 @@ describe("a customer's page", () => {
       `GET ${INVOICES}`,
       `GET ${QUOTES}`,
       `GET ${PAYMENTS}`,
+      "GET /admin/custom-fields",
     ]);
     expect(wrapper!.find(".bc-tl").exists()).toBe(false);
     expect(wrapper!.get(".col-xl-8 .bc-label").text()).toBe("Balance due");
     expect(wrapper!.findAll(".col-xl-4 h2").map((h) => h.text())).toEqual(["Details"]);
+  });
+
+  it("says what they hold in the business's own fields under who their invoices go to, as drawn", async () => {
+    await open("/customers/harbor-pine-dental", admin, {
+      "GET /admin/custom-fields": { items: drawn() },
+      [`GET ${HARBOR}`]: { ...harbor, fields: { account_manager: "Priya Nair", contract_renews: "2027-04-11" } },
+    });
+    const list = wrapper!.get('.col-xl-4 [data-test="custom-fields"]');
+    expect(list.element.previousElementSibling!.textContent).toBe("Custom fields");
+    expect(list.element.previousElementSibling!.previousElementSibling!.tagName).toBe("HR");
+    // Those on customers alone, in the list's order.
+    expect(list.findAll("dt").map((d) => d.text())).toEqual(["PO required", "Account manager", "Contract renews"]);
+    expect(list.findAll("dd").map((d) => d.text())).toEqual(["No", "Priya Nair", "Apr 11, 2027"]);
+  });
+
+  it("says nothing of the business's own fields while there are none, and says when they could not be read", async () => {
+    await open("/customers/harbor-pine-dental");
+    expect(wrapper!.find('[data-test="custom-fields"]').exists()).toBe(false);
+    expect(wrapper!.get(".col-xl-4").text()).not.toContain("Custom fields");
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental", admin, {
+      "GET /admin/custom-fields": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".col-xl-4 .alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
   });
 
   it("leaves the open invoices out while none is, and says when where they stand could not be read", async () => {

@@ -100,6 +100,20 @@ export function shownValue(f: { kind: string }, value: FieldValue | undefined): 
   return f.kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? dayAndYear(value) : value;
 }
 
+// needsWords is what a customer's yes-or-no field f makes required while it is yes, as their form says under it: a
+// sentence for each field, of all, required by it, "When yes, an invoice cannot be sent without a PO number.", and ""
+// when none is.
+export function needsWords(
+  f: { var: string },
+  all: { on: FieldOn; name: string; required: boolean; required_when: string }[],
+): string {
+  const article = (name: string): string => (/^[aeiou]/i.test(name) ? t("customFields.an") : t("customFields.a"));
+  return all
+    .filter((d) => d.required && d.required_when === f.var)
+    .map((d) => t(`customFields.needs.${d.on}`, { a: article(d.name), name: d.name }))
+    .join(" ");
+}
+
 // requiredFor says whether a form must have f filled in for a record whose customer holds theirs: f is required always,
 // or while the customer's yes-or-no field it names holds yes. A yes-or-no field is always answered, so never wants one.
 export function requiredFor(f: FieldShape, theirs: FieldValues): boolean {

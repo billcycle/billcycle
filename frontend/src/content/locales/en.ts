@@ -6703,6 +6703,21 @@ export const en = {
     notSet: "Not set",
     yes: "Yes",
     no: "No",
+    // A form's fields: beside one that may be left empty; the card that holds a customer's, under where they are set;
+    // and under a yes-or-no field of the customer's that another field is required by while it is yes, a sentence for
+    // each such field, with "a" or "an" before its name.
+    optional: "(optional)",
+    card: "Custom fields",
+    cardSub: "The fields set in {settings}.",
+    settings: "Settings › Custom fields",
+    needs: {
+      customer: "When yes, the customer cannot be saved without {a} {name}.",
+      invoice: "When yes, an invoice cannot be sent without {a} {name}.",
+      quote: "When yes, a quote cannot be sent without {a} {name}.",
+      payment: "When yes, a payment cannot be recorded without {a} {name}.",
+    },
+    a: "a",
+    an: "an",
   },
   // The foot of a list too long for one page.
   pager: {

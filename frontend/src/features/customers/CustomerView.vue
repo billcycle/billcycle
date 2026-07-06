@@ -27,6 +27,7 @@ import CustomerRecentPayments from "@/features/customers/components/CustomerRece
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
 import CustomerWaitingQuote from "@/features/customers/components/CustomerWaitingQuote.vue";
 import { getCreditNotes } from "@/features/credit-notes/api";
+import { getCustomFields } from "@/features/custom-fields/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
@@ -169,6 +170,10 @@ const lately = useLoad(() =>
 // Overview, Details and the Payment methods tab.
 const kept = useLoad(() => getKept(slug.value));
 const autopay = useLoad(() => getAutopay(slug.value));
+// The business's own fields on customers, for Details, which shows what the customer holds in each: read once, after
+// the customer, as every customer has the same.
+const customFields = useLoad(() => getCustomFields());
+const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "customer"));
 // Their account credit, for the Credit tab, which has no count, and the credit notes issued to them, a page at a time,
 // from the first page for each customer.
 const credit = useLoad(() => getCredit(slug.value));
@@ -233,6 +238,8 @@ watch(
   },
   { immediate: true },
 );
+
+void customFields.load();
 
 usePageTitle(() => c.value?.name ?? "");
 
@@ -532,7 +539,10 @@ function noted(): void {
           :customer="c"
           :autopay="autopay.data.value"
         />
-        <CustomerDetails :customer="c" :can-edit="canEdit" :autopay="autopay.data.value" />
+        <CustomerDetails :customer="c" :can-edit="canEdit" :autopay="autopay.data.value" :fields="ownFields" />
+        <div v-if="customFields.error.value" class="alert alert-danger mb-0" role="alert">
+          {{ customFields.error.value }}
+        </div>
         <div v-if="canSeeActivity" class="card">
           <div class="card-header">
             <div class="min-w-0">

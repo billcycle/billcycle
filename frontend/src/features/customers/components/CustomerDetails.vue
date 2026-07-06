@@ -4,11 +4,13 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
+import CustomFieldList from "@/components/CustomFieldList.vue";
 import type { Customer } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { StaffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import type { FieldShape } from "@/utils/customFields";
 
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
@@ -18,11 +20,13 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // for it, and a customer paying the fees as everybody does needs none. Then whether they are in reminders, and, as
 // drawn, in late fees, said only while Settings adds them, as being left out changes nothing until it does; and how far
 // their contact has come into the portal (their last visit, or since when they were invited). While their autopay is
-// on or paused, the day it charges each invoice is among them, as drawn: "On the issue date, Dana's choice". Custom
-// fields join with theirs.
-const props = withDefaults(defineProps<{ customer: Customer; canEdit: boolean; autopay?: StaffAutopay | null }>(), {
-  autopay: null,
-});
+// on or paused, the day it charges each invoice is among them, as drawn: "On the issue date, Dana's choice". Last, under
+// who their invoices go to, what they hold in the business's own fields on customers (fields), every one in their
+// order, as drawn, while there are any.
+const props = withDefaults(
+  defineProps<{ customer: Customer; canEdit: boolean; autopay?: StaffAutopay | null; fields?: FieldShape[] }>(),
+  { autopay: null, fields: () => [] },
+);
 const { t } = useI18n();
 const words = useCustomerWords();
 const tax = useTaxWords();
@@ -122,6 +126,11 @@ const taxFrom = computed(() => {
       <div class="small">
         <span v-for="to in customer.send_to" :key="to" class="d-block text-break">{{ to }}</span>
       </div>
+      <template v-if="fields.length > 0">
+        <hr />
+        <div class="bc-label mb-2">{{ t("customFields.card") }}</div>
+        <CustomFieldList :fields="fields" :values="customer.fields ?? {}" data-test="custom-fields" />
+      </template>
     </div>
   </div>
 </template>

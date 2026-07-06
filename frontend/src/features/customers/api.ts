@@ -7,6 +7,7 @@ import type { SavedMethod } from "@/features/portal-pay/api";
 import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Tax } from "@/features/taxes/api";
 import type { BalanceHistory } from "@/stores/portalAccount";
+import type { FieldValues } from "@/utils/customFields";
 
 // Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
 // changes once given.
@@ -66,6 +67,9 @@ export interface Customer {
   // Whether Settings › Payments adds a processing fee now, by card or with PayPal, on a customer read alone; a waiver
   // (fees) is said only while it does.
   processing_fees?: boolean;
+  // What they hold in the business's own fields, by variable, on a customer read alone, as tax is: a field holding
+  // nothing is left out.
+  fields?: FieldValues;
 }
 
 // PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in
@@ -110,6 +114,9 @@ export interface CustomerForm {
   fees?: boolean;
   // Emails a new customer's contact a link to sign in to the portal; a change leaves it out.
   invite?: boolean;
+  // What they hold in the business's own fields, by variable: "" or [] empties one, and one left out keeps what it
+  // holds.
+  fields?: FieldValues;
 }
 
 // Owed is what invoices come to in one currency, in its minor units (owedResponse).
