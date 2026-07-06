@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +274,47 @@ func TestAScheduledSendWithoutARequiredField(t *testing.T) {
 	}
 }
 
+// A sent invoice's page says which of the business's own fields a payment
+// towards it must hold, from its customer, for the window that records one
+// to ask for them: each required always, and each required while the
+// customer's PO required is yes, only then. One that may be left empty is
+// not asked for there.
+func TestWhatAPaymentTowardsItMustHold(t *testing.T) {
+	w := newWorld(t)
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	fields := w.ownFields(t)
+	for _, in := range []customfields.Input{
+		{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Deposit slip"},
+		{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Cheque batch", Required: true},
+		{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Buyer", Required: true, RequiredWhen: "po_required"},
+	} {
+		if _, err := fields.Add(t.Context(), sam, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := w.kestrel(t)
+	sent := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
+	names := func(s *invoices.Sent) []string {
+		out := []string{}
+		for _, f := range s.PaymentFields {
+			out = append(out, f.Name)
+		}
+		return out
+	}
+	if got := names(sent); !slices.Equal(got, []string{"Cheque batch"}) {
+		t.Errorf("asks for %q, want the cheque batch alone", got)
+	}
+	w.hold(t, c, map[string]any{"po_required": "yes"})
+	again, err := w.svc.Sent(t.Context(), *sent.Invoice.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(again); !slices.Equal(got, []string{"Cheque batch", "Buyer"}) {
+		t.Errorf("with PO required, asks for %q, want the buyer too", got)
+	}
+}
+
 // Each statement the fields add to making, changing, reading, deleting,
 // scheduling and sending a draft, failed in turn, is an error that says what
 // was being done, and leaves the invoices, their values and the trail as
@@ -332,6 +374,7 @@ func TestEveryStatementOfADraftsFieldsThatFailsChangesNothing(t *testing.T) {
 		{"send: whose yes requires it", q("custom_fields", 1), send, "read the custom fields on customers"},
 		{"send: what it holds", q("custom_fields", 2), send, "read the custom fields on invoices"},
 		{"send: what the customer holds", q("custom_fields", 3), send, "read the custom fields on customers"},
+		{"send: what a payment must hold", q("custom_fields", 4), send, "read the custom fields on payments"},
 		{"schedule: what is required", q("custom_fields", 0), schedule, "read the custom fields on invoices"},
 	}
 	for _, tt := range tests {

@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import CustomFieldList from "@/components/CustomFieldList.vue";
-import type { SentField } from "@/features/invoices/api";
+import type { SentField } from "@/utils/customFields";
 
 // The business's own fields a document kept for staff alone, which its sheet does not print, in a card beside the
 // sheet on its page: each name beside what it held, as a customer's Details card lists theirs. The page draws it while

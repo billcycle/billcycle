@@ -194,6 +194,40 @@ func Missing(ctx context.Context, tx *gorm.DB, on string, id uint64, c models.Cu
 	return nil
 }
 
+// Asked are the fields on records of kind on that one of customer c's must
+// hold, in their order, as Missing refuses one without them: each required
+// always, and each required while c holds yes in a field of theirs, which c
+// does. A yes-or-no field is never asked, as it always holds an answer. A
+// form that asks for no other field asks for these, so that what it records
+// is not refused for a field it never showed: a payment recorded in the
+// window over one invoice.
+func Asked(ctx context.Context, tx *gorm.DB, on string, c models.Customer) ([]models.CustomField, error) {
+	fields, err := Fields(ctx, tx, on)
+	if err != nil {
+		return nil, err
+	}
+	out := []models.CustomField{}
+	var theirs []Held
+	for _, f := range fields {
+		if !f.Required || f.Kind == models.FieldYesNo {
+			continue
+		}
+		if f.RequiredWhenID != nil {
+			if theirs == nil {
+				if theirs, err = Holding(ctx, tx, models.FieldOnCustomer, c.ID); err != nil {
+					return nil, err
+				}
+			}
+			at := slices.IndexFunc(theirs, func(t Held) bool { return t.ID == *f.RequiredWhenID })
+			if at < 0 || theirs[at].Value != models.FieldYes {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
 // Frozen is what a document of kind on, with id, sent now to c keeps of its
 // custom fields (models.SentAs): its own that hold something, staff's alone
 // among them, and c's that a customer is shown and hold something, each in

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -571,4 +572,66 @@ func TestADocumentsFieldsThroughTheAPI(t *testing.T) {
 			t.Errorf("the link's page: %s, want %s", got, want)
 		}
 	})
+}
+
+// A payment recorded through the API keeps what it holds in the fields on
+// payments, which its page lists, every field in its order; one without a
+// field required of it is refused under that field. A sent invoice's page
+// says which fields a payment towards it must hold, for its window to ask.
+func TestAPaymentsFieldsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.addFields(sam, append(drawnFields(),
+		map[string]any{"on": "payment", "kind": "text", "name": "Cheque batch", "required": true})...)
+	asJSON := func(v any) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	type made struct {
+		ID     uint64 `json:"id"`
+		Number string `json:"number"`
+	}
+	type page struct {
+		Number        string           `json:"number"`
+		PaymentFields []map[string]any `json:"payment_fields"`
+		Fields        []map[string]any `json:"fields"`
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")})
+	expect(t, rec, http.StatusCreated, "")
+	rec = a.do(request{method: http.MethodPost, cookie: sam, body: sendBody("billing@kestrel.example"),
+		path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/send", decode[made](t, rec).ID)})
+	expect(t, rec, http.StatusOK, "")
+	number := decode[made](t, rec).Number
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got, want := asJSON(decode[page](t, rec).PaymentFields),
+		`[{"choices":[],"kind":"text","name":"Cheque batch","required":true,"required_when":"","var":"cheque_batch"}]`; got != want {
+		t.Errorf("the invoice asks for %s, want %s", got, want)
+	}
+
+	record := func(fields map[string]any) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: map[string]any{
+			"customer": "kestrel-law", "amount": 10000, "method": "check", "reference": "3134",
+			"invoices": []map[string]any{{"number": number, "amount": 10000}}, "fields": fields,
+		}})
+	}
+	rec = record(map[string]any{"deposit_slip": "DS-1207"})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if e := decode[errorBody](t, rec); e.Details["field"] != "fields.cheque_batch" || e.Error != "Cheque batch is required." {
+		t.Fatalf("refused: %s", rec.Body)
+	}
+	rec = record(map[string]any{"deposit_slip": "DS-1207", "cheque_batch": "B-7"})
+	expect(t, rec, http.StatusCreated, "")
+	const want = `[{"in_portal":false,"kind":"text","name":"Deposit slip","on_pdf":false,"value":"DS-1207"},` +
+		`{"in_portal":false,"kind":"text","name":"Cheque batch","on_pdf":false,"value":"B-7"}]`
+	paid := decode[page](t, rec)
+	if got := asJSON(paid.Fields); got != want {
+		t.Errorf("recorded holding %s, want %s", got, want)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + paid.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := asJSON(decode[page](t, rec).Fields); got != want {
+		t.Errorf("its page holds %s, want %s", got, want)
+	}
 }

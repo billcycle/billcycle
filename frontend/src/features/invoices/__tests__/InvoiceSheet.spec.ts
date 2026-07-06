@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
-import type { SentField } from "@/features/invoices/api";
+import type { SentField } from "@/utils/customFields";
 import type { SheetInvoice } from "@/features/invoices/sheet";
 
 import { billed, choices, draft } from "./invoices";

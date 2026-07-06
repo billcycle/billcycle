@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import CustomFieldList from "@/components/CustomFieldList.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -91,6 +92,9 @@ import { startSentence } from "@/utils/words";
 // returned, which the drawing never shows, is said as its failed try is: in red over the page, the bank's reason and
 // the invoices due again, the money tried on the bank and moving nothing, what it was for, no Refunds card and no
 // receipt; the trail says the bank returned it, and why. One that cleared says the day it did.
+//
+// Under its details, the business's own fields on payments, every one, each beside what the payment holds in it, or
+// "Not set", as a customer's Details card lists theirs; with no such fields, nothing is said of them.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -133,6 +137,12 @@ watch(
   { immediate: true },
 );
 usePageTitle(() => p.value?.number ?? "");
+
+// The list takes fields by their variables, which a payment's are not sent with: each is known by its place instead.
+const fieldsListed = computed(() =>
+  (p.value?.fields ?? []).map((f, i) => ({ var: `f${i}`, name: f.name, kind: f.kind })),
+);
+const fieldValues = computed(() => Object.fromEntries((p.value?.fields ?? []).map((f, i) => [`f${i}`, f.value])));
 
 const amount = (minor: number): string => words.amount(minor, p.value?.currency ?? "USD");
 const online = computed(() => !!p.value?.provider);
@@ -909,6 +919,11 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 <dd>{{ clearing ? t("payments.view.receiptWhenCleared") : t("payments.view.noReceipt") }}</dd>
               </template>
             </dl>
+            <template v-if="fieldsListed.length > 0">
+              <hr />
+              <div class="bc-label mb-2">{{ t("customFields.card") }}</div>
+              <CustomFieldList :fields="fieldsListed" :values="fieldValues" data-test="custom-fields" />
+            </template>
           </div>
         </div>
         <div class="card">

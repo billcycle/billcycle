@@ -5,13 +5,18 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { getCustomFields } from "@/features/custom-fields/api";
+import { getCustomer } from "@/features/customers/api";
 import { getChoices, getOpen, recordPayment, type LeftOver, type Method, type Open } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
+import type { FieldValues } from "@/utils/customFields";
 import { calendarDay, daysApart, fromToday } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -37,13 +42,17 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // switch, and no receipt emailed. A customer given in the address (?customer=kestrel-law), as the customer page and the
 // search box open it, is chosen to begin with. Once recorded, the payment's page takes this one's place.
 //
-// The drawing's Deposit slip waits for custom fields.
+// After the reference come the business's own fields on payments, as the drawing's Deposit slip, each under the words
+// that it is a custom field, linked to where it is set for those who may open Settings. One required of the payment is
+// marked so: always, or while the chosen customer holds yes in their field it depends on, for which their fields are
+// read as they are chosen, only when a field on payments depends on one. The server refuses one left empty under it.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
 const words = usePaymentWords();
+const session = useAdminSessionStore();
 const ids = {
   customer: useId(),
   amount: useId(),
@@ -59,6 +68,12 @@ const ids = {
 };
 
 const choices = useLoad(() => getChoices());
+const customFields = useLoad(() => getCustomFields());
+const paymentFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "payment"));
+const dependsOnTheirs = computed(() => paymentFields.value.some((f) => f.required_when !== ""));
+// What the payment holds in the fields, by variable, and what the chosen customer holds in theirs.
+const values = ref<FieldValues>({});
+const theirs = ref<FieldValues>({});
 const form = reactive({
   customer: "",
   amount: "",
@@ -87,9 +102,9 @@ const error = reactive({ field: "", message: "" });
 const busy = ref(false);
 
 onMounted(async () => {
-  await choices.load();
+  await Promise.all([choices.load(), customFields.load()]);
   const c = choices.data.value;
-  if (!c) {
+  if (!c || !customFields.data.value) {
     return;
   }
   form.receivedOn = c.today;
@@ -131,6 +146,7 @@ async function choose(slug: string): Promise<void> {
   form.customer = slug;
   open.value = null;
   rows.value = [];
+  theirs.value = {};
   openError.value = "";
   Object.assign(error, { field: "", message: "" });
   // Only the customer chosen last is being read: what becomes of one chosen before is no longer the page's to say,
@@ -140,11 +156,12 @@ async function choose(slug: string): Promise<void> {
     return;
   }
   try {
-    const o = await getOpen(slug);
+    const [o, c] = await Promise.all([getOpen(slug), dependsOnTheirs.value ? getCustomer(slug) : null]);
     if (form.customer !== slug) {
       return;
     }
     open.value = o;
+    theirs.value = c?.fields ?? {};
     rows.value = o.invoices.map((inv) => ({
       number: inv.number,
       title: inv.title,
@@ -233,7 +250,10 @@ const owedAfter = computed(() => Math.max(owed.value - applied.value, 0));
 
 const FIELDS = new Set(["customer", "amount", "received_on", "method", "reference", "invoices", "left_over"]);
 const fieldError = (field: string): string => (error.field === field ? error.message : "");
-const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
+// A refusal of one of the business's own fields is said under it, by the inputs.
+const placed = (field: string): boolean =>
+  FIELDS.has(field) || paymentFields.value.some((f) => field === `fields.${f.var}`);
+const formError = computed(() => (error.message && !placed(error.field) ? error.message : ""));
 
 async function submit(): Promise<void> {
   if (!ready.value || busy.value || !open.value) {
@@ -251,6 +271,7 @@ async function submit(): Promise<void> {
       invoices: shared.value.map((r) => ({ number: r.number, amount: shareOf(r) ?? 0 })),
       left_over: leftOver.value > 0 ? form.leftOver : "",
       email_receipt: form.emailReceipt && open.value.send_to.length > 0,
+      fields: { ...values.value },
     });
     toasts.success(
       t("payments.new.recorded", {
@@ -289,9 +310,11 @@ async function submit(): Promise<void> {
       }}</RouterLink>
     </template>
   </PageHead>
-  <div v-if="choices.error.value" class="alert alert-danger" role="alert">{{ choices.error.value }}</div>
+  <div v-if="choices.error.value || customFields.error.value" class="alert alert-danger" role="alert">
+    {{ choices.error.value || customFields.error.value }}
+  </div>
 
-  <form v-if="choices.data.value" class="row g-4" novalidate @submit.prevent="submit">
+  <form v-if="choices.data.value && customFields.data.value" class="row g-4" novalidate @submit.prevent="submit">
     <div class="col-lg-8 d-grid gap-4 align-content-start">
       <div class="card">
         <div class="card-header">
@@ -380,6 +403,18 @@ async function submit(): Promise<void> {
               />
               <div v-if="fieldError('reference')" class="invalid-feedback">{{ fieldError("reference") }}</div>
             </div>
+            <CustomFieldInputs v-model="values" :fields="paymentFields" :theirs="theirs" :error="error">
+              <template #help>
+                <I18nT keypath="customFields.helpSet" scope="global">
+                  <template #settings>
+                    <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-custom-fields' }">{{
+                      t("customFields.settings")
+                    }}</RouterLink>
+                    <template v-else>{{ t("customFields.settings") }}</template>
+                  </template>
+                </I18nT>
+              </template>
+            </CustomFieldInputs>
           </div>
         </div>
       </div>

@@ -181,6 +181,7 @@ const payment: Payment = {
   contact: "",
   bank_emails: [],
   autopay_since: null,
+  fields: [],
 };
 
 const Blank = { template: "<p>page</p>" };
@@ -676,6 +677,7 @@ describe("payments towards an invoice", () => {
       invoices: [{ number: "INV-2026-0004", amount: 50000 }],
       left_over: "",
       email_receipt: true,
+      fields: {},
     });
     await hidden;
     await flushPromises();

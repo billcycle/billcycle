@@ -4,8 +4,8 @@
 // quote's, print them.
 
 import type { CustomField } from "@/features/custom-fields/api";
-import type { Deposit, LateFee, LineKind, SentField, Standing, Tax } from "@/features/invoices/api";
-import { type FieldOn, type FieldValues, shownValue } from "@/utils/customFields";
+import type { Deposit, LateFee, LineKind, Standing, Tax } from "@/features/invoices/api";
+import { type FieldOn, type FieldValues, type SentField, shownValue } from "@/utils/customFields";
 
 // SheetLine is a line as the sheet prints it, with what it comes to in minor units: a discount's below zero.
 export interface SheetLine {

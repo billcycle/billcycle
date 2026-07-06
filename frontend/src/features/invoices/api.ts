@@ -4,7 +4,7 @@
 import { apiURL, call } from "@/api/http";
 import type { AutopayState, Method } from "@/features/payments/api";
 import type { TaxBy } from "@/features/taxes/api";
-import type { FieldKind, FieldValue, FieldValues } from "@/utils/customFields";
+import type { FieldShape, FieldValues, SentField } from "@/utils/customFields";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -357,16 +357,6 @@ export interface SentAs {
   customer_fields: SentField[];
 }
 
-// SentField is one of the business's own fields as a sent document kept it (sheet.Field): its name and type then, what
-// it held, and where a customer was shown it, on the PDF and in the portal; one shown in neither is staff's alone.
-export interface SentField {
-  name: string;
-  kind: FieldKind;
-  value: FieldValue;
-  on_pdf: boolean;
-  in_portal: boolean;
-}
-
 // SentPaying is how an invoice says it can be paid online, in its note on paying (sheet.Paying): at site, the portal's
 // address as a customer types it, by methods ("card", "paypal", then "bank_account"), a card with the fee set when it
 // was sent, a percent and a fixed amount in minor units, both 0 for none, and PayPal with its own, likewise.
@@ -430,8 +420,10 @@ export interface Sent {
   payments: PaidBy[];
   // Every address the customer's invoices go to now, where a payment's receipt is emailed.
   receipt_to: string[];
-  // The ways Settings › Payments offers a payment towards it to be recorded by hand.
+  // The ways Settings › Payments offers a payment towards it to be recorded by hand, and the business's own fields such a
+  // payment from its customer must hold, which recording one asks for: each required of it, whatever it depends on.
   hand_methods: Method[];
+  payment_fields: FieldShape[];
   history: HistoryEntry[];
   // Where autopay is with it, "" when autopay never charged it, which its Autopay card says more of.
   autopay: AutopayState;

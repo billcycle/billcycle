@@ -277,6 +277,44 @@ func TestMissing(t *testing.T) {
 	}
 }
 
+// A form that asks only for what is required asks for each field required
+// always, and each required by the customer's yes-or-no field while it is
+// yes: never a yes-or-no field, nor one that is not required.
+func TestAsked(t *testing.T) {
+	w := newWorld(t)
+	w.drawn(t)
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldYesNo, Name: "Signed", Required: true})
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Batch", Required: true})
+	w.add(t, customfields.Input{
+		On: models.FieldOnPayment, Kind: models.FieldText, Name: "Buyer", Required: true, RequiredWhen: "po_required",
+	})
+	copperline := models.Customer{ID: 41, Name: "Copperline Logistics"}
+	asked := func(on string) []string {
+		t.Helper()
+		fields, err := customfields.Asked(t.Context(), w.db, on, copperline)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := []string{}
+		for _, f := range fields {
+			names = append(names, f.Name)
+		}
+		return names
+	}
+	if got := asked(models.FieldOnPayment); !slices.Equal(got, []string{"Batch"}) {
+		t.Errorf("PO required never set: asked %q", got)
+	}
+	if _, err := w.set(t, models.FieldOnCustomer, 41, customfields.Entered{"po_required": typed(t, "yes")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := asked(models.FieldOnPayment); !slices.Equal(got, []string{"Batch", "Buyer"}) {
+		t.Errorf("PO required is yes: asked %q", got)
+	}
+	if got := asked(models.FieldOnQuote); !slices.Equal(got, []string{}) {
+		t.Errorf("nothing required of quotes: asked %q", got)
+	}
+}
+
 // A document sent keeps its own fields that hold something, staff's alone
 // among them, and its customer's that a customer is shown; a yes-or-no field
 // is always answered, no until it is yes.

@@ -243,6 +243,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     contact: "Maya Brooks",
     bank_emails: [],
     autopay_since: null,
+    fields: [],
     ...more,
   };
 }
@@ -308,6 +309,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     contact: "Dana Whitlock",
     bank_emails: [],
     autopay_since: null,
+    fields: [],
     ...more,
   };
 }
@@ -416,6 +418,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     contact: "Rosa Delgado",
     bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
     autopay_since: null,
+    fields: [],
     ...more,
   };
 }

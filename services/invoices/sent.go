@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -39,21 +40,24 @@ const maxVoidReason = 1000
 // signing in, from their newest link, which is "" when there is none that
 // still opens it; the payments that paid it, the first first; what has
 // happened to it, the latest first, the payments recorded among it; the
-// ways Settings › Payments offers to record a payment towards it by hand;
-// the late fees standing on it, the first added first; and the number of the
-// deposit invoice whose deposit it takes off, as it bills the rest of a
-// quote, "" when it takes none.
+// ways Settings › Payments offers to record a payment towards it by hand,
+// and the business's own fields such a payment must hold, from this
+// customer (customfields.Asked), which recording it asks for; the late fees
+// standing on it, the first added first; and the number of the deposit
+// invoice whose deposit it takes off, as it bills the rest of a quote, ""
+// when it takes none.
 type Sent struct {
-	Invoice     models.Invoice
-	Lines       []models.InvoiceLine
-	Taxes       []models.InvoiceTax
-	Customer    models.Customer
-	StaffLink   string
-	Payments    []PaidBy
-	History     []models.Activity
-	HandMethods []string
-	Fees        []models.LateFee
-	Deposit     string
+	Invoice       models.Invoice
+	Lines         []models.InvoiceLine
+	Taxes         []models.InvoiceTax
+	Customer      models.Customer
+	StaffLink     string
+	Payments      []PaidBy
+	History       []models.Activity
+	HandMethods   []string
+	PaymentFields []models.CustomField
+	Fees          []models.LateFee
+	Deposit       string
 }
 
 // PaidBy is a payment towards an invoice, and how much of it went there: as
@@ -148,6 +152,9 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 		return nil, err
 	}
 	if out.Fees, err = standingFees(ctx, tx, inv.ID); err != nil {
+		return nil, err
+	}
+	if out.PaymentFields, err = customfields.Asked(ctx, tx, models.FieldOnPayment, d.Customer); err != nil {
 		return nil, err
 	}
 	ids := make([]uint64, len(out.Payments))

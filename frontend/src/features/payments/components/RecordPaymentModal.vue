@@ -5,8 +5,10 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import { recordPayment, type CustomerRef, type Method, type Payment } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import type { FieldShape, FieldValues } from "@/utils/customFields";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
 // Recording a payment towards one invoice, in the drawing's window over it: how much (what is left to pay of it unless
@@ -18,26 +20,37 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // emails the receipt to every address the customer's invoices go to (receiptTo); with none, there is no switch, and
 // no receipt is emailed. It comes by one of the ways Settings › Payments offers (methods), the first unless another is
 // chosen.
+//
+// The window asks for none of the business's own fields on payments but those a payment from this customer must hold
+// (fields), which the server says, so that what it records is not refused for a field it never showed: each after the
+// reference, marked required, its refusal said under it. The drawing's window has none, as nothing is required of it.
 const open = defineModel<boolean>("open", { required: true });
-const props = defineProps<{
-  number: string;
-  customer: CustomerRef;
-  // What is left to pay, in minor units of currency.
-  balance: number;
-  currency: string;
-  // The business's day, which it was paid on unless another is chosen, and the latest it can have been paid on.
-  today: string;
-  // Every address the customer's invoices go to, where the receipt is emailed.
-  receiptTo: string[];
-  // The ways a payment recorded by hand may come, as Settings › Payments offers them.
-  methods: Method[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    number: string;
+    customer: CustomerRef;
+    // What is left to pay, in minor units of currency.
+    balance: number;
+    currency: string;
+    // The business's day, which it was paid on unless another is chosen, and the latest it can have been paid on.
+    today: string;
+    // Every address the customer's invoices go to, where the receipt is emailed.
+    receiptTo: string[];
+    // The ways a payment recorded by hand may come, as Settings › Payments offers them.
+    methods: Method[];
+    // The business's own fields a payment from the customer must hold.
+    fields?: FieldShape[];
+  }>(),
+  { fields: () => [] },
+);
 const emit = defineEmits<{ recorded: [payment: Payment] }>();
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const ids = { amount: useId(), balance: useId(), paidOn: useId(), how: useId(), reference: useId(), receipt: useId() };
 
 const form = reactive({ amount: "", paidOn: "", method: "check" as Method, reference: "", emailReceipt: true });
+const values = ref<FieldValues>({});
+const fieldHelp = computed(() => Object.fromEntries(props.fields.map((f) => [f.var, t("customFields.help")])));
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
 let done: Payment | null = null;
@@ -49,23 +62,28 @@ const ready = computed(() => typed.value !== null && typed.value > 0);
 
 // A refusal of the invoices is about how much goes to this one, which is the amount.
 const fieldOf = (field: string): string => (field === "invoices" ? "amount" : field);
-const held = (field: string): string =>
-  field === "amount"
-    ? form.amount
-    : field === "received_on"
-      ? form.paidOn
-      : field === "method"
-        ? form.method
-        : field === "reference"
-          ? form.reference
-          : "";
+function held(field: string): string {
+  switch (field) {
+    case "amount":
+      return form.amount;
+    case "received_on":
+      return form.paidOn;
+    case "method":
+      return form.method;
+    case "reference":
+      return form.reference;
+  }
+  return field.startsWith("fields.") ? JSON.stringify(values.value[field.slice("fields.".length)] ?? "") : "";
+}
 const standing = computed(() => {
   const r = refusal.value;
   return r && held(r.field) === r.seen ? r : null;
 });
 const FIELDS = new Set(["amount", "received_on", "method", "reference"]);
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
-const formError = computed(() => (standing.value && !FIELDS.has(standing.value.field) ? standing.value.message : ""));
+const placed = (field: string): boolean => FIELDS.has(field) || props.fields.some((f) => field === `fields.${f.var}`);
+const fieldsError = computed(() => standing.value ?? { field: "", message: "" });
+const formError = computed(() => (standing.value && !placed(standing.value.field) ? standing.value.message : ""));
 
 // Each time it opens, the window starts afresh: the balance, paid today, the first way offered, with the receipt
 // emailed.
@@ -79,6 +97,7 @@ watch(open, (now) => {
       reference: "",
       emailReceipt: true,
     });
+    values.value = {};
     refusal.value = null;
     done = null;
   }
@@ -101,6 +120,7 @@ async function submit(): Promise<void> {
       invoices: [{ number: props.number, amount: share }],
       left_over: "",
       email_receipt: form.emailReceipt && props.receiptTo.length > 0,
+      fields: { ...values.value },
     });
     if (open.value) {
       open.value = false;
@@ -180,6 +200,7 @@ function closed(): void {
         />
         <div v-if="fieldError('reference')" class="invalid-feedback">{{ fieldError("reference") }}</div>
       </div>
+      <CustomFieldInputs v-model="values" :fields="fields" :error="fieldsError" :help="fieldHelp" col="col-sm-6" />
       <div v-if="receiptTo.length" class="col-12">
         <div class="form-check form-switch">
           <input :id="ids.receipt" v-model="form.emailReceipt" class="form-check-input" type="checkbox" role="switch" />

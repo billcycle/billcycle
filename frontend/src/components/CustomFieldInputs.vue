@@ -7,8 +7,9 @@ import { type FieldShape, type FieldValue, type FieldValues, requiredFor } from 
 
 // The business's own fields on a form, one input each, in their order, each in a column of the form's row (col): text
 // and a number typed, text up to the 500 characters the server keeps and a number on the keypad that has a decimal
-// point; a date picked; yes or no, and one of a list, chosen; several of a list ticked. Under each is what it is for
-// (help, by variable), or the server's refusal of it, which names it as fields.<var>.
+// point; a date picked; yes or no, and one of a list, chosen; several of a list ticked. Under each is what it is for, in
+// words (help, by variable) or as the page writes it (the help slot, given the field), or the server's refusal of it,
+// which names it as fields.<var>.
 //
 // A field required of the record, always or while the customer's yes-or-no field says yes (theirs), is marked as the
 // form's other required fields are. Text, a number, a date or several of a list that is not says "(optional)", as
@@ -27,12 +28,15 @@ const props = withDefaults(
   { theirs: () => ({}), error: () => ({ field: "", message: "" }), help: () => ({}), col: "col-md-6" },
 );
 const emit = defineEmits<{ "update:modelValue": [values: FieldValues] }>();
+const slots = defineSlots<{ help?(props: { field: FieldShape }): unknown }>();
 const { t } = useI18n();
 const id = useId();
 
 const idOf = (f: FieldShape): string => `${id}-${f.var}`;
-const helpOf = (f: FieldShape): string => (errorOf(f) ? "" : (props.help[f.var] ?? ""));
+const helpOf = (f: FieldShape): string => props.help[f.var] ?? "";
 const errorOf = (f: FieldShape): string => (props.error.field === `fields.${f.var}` ? props.error.message : "");
+// helped says whether there is anything under a field but a refusal, which takes its place.
+const helped = (f: FieldShape): boolean => !errorOf(f) && (slots.help !== undefined || helpOf(f) !== "");
 const optional = (f: FieldShape): boolean => f.kind !== "yes_no" && f.kind !== "one_of";
 
 function text(f: FieldShape): string {
@@ -83,7 +87,7 @@ function tick(f: FieldShape, choice: string, e: Event): void {
       class="form-select"
       :class="{ 'is-invalid': errorOf(f) }"
       :value="text(f) === 'yes' ? 'yes' : 'no'"
-      :aria-describedby="helpOf(f) ? `${idOf(f)}-help` : undefined"
+      :aria-describedby="helped(f) ? `${idOf(f)}-help` : undefined"
       @change="typed(f, $event)"
     >
       <option value="no">{{ t("customFields.no") }}</option>
@@ -96,7 +100,7 @@ function tick(f: FieldShape, choice: string, e: Event): void {
       :class="{ 'is-invalid': errorOf(f) }"
       :value="text(f)"
       :required="requiredFor(f, theirs)"
-      :aria-describedby="helpOf(f) ? `${idOf(f)}-help` : undefined"
+      :aria-describedby="helped(f) ? `${idOf(f)}-help` : undefined"
       @change="typed(f, $event)"
     >
       <option value="">{{ t("customFields.notSet") }}</option>
@@ -107,7 +111,7 @@ function tick(f: FieldShape, choice: string, e: Event): void {
       :id="idOf(f)"
       role="group"
       :aria-labelledby="`${idOf(f)}-label`"
-      :aria-describedby="helpOf(f) ? `${idOf(f)}-help` : undefined"
+      :aria-describedby="helped(f) ? `${idOf(f)}-help` : undefined"
     >
       <div v-for="(c, i) in choices(f)" :key="c" class="form-check form-check-inline">
         <input
@@ -131,11 +135,13 @@ function tick(f: FieldShape, choice: string, e: Event): void {
       :maxlength="f.kind === 'text' ? 500 : undefined"
       :value="text(f)"
       :required="requiredFor(f, theirs)"
-      :aria-describedby="helpOf(f) ? `${idOf(f)}-help` : undefined"
+      :aria-describedby="helped(f) ? `${idOf(f)}-help` : undefined"
       autocomplete="off"
       @input="typed(f, $event)"
     />
     <div v-if="errorOf(f)" class="invalid-feedback d-block">{{ errorOf(f) }}</div>
-    <div v-else-if="helpOf(f)" :id="`${idOf(f)}-help`" class="form-text">{{ helpOf(f) }}</div>
+    <div v-else-if="helped(f)" :id="`${idOf(f)}-help`" class="form-text">
+      <slot name="help" :field="f">{{ helpOf(f) }}</slot>
+    </div>
   </div>
 </template>

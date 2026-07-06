@@ -996,6 +996,7 @@ function wasVoided(s: Sent): void {
       :today="inv.today"
       :receipt-to="inv.receipt_to"
       :methods="inv.hand_methods"
+      :fields="inv.payment_fields"
       @recorded="recorded"
     />
     <ChargeModal

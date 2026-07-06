@@ -129,6 +129,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			return customfields.Missing(t.Context(), tx, models.FieldOnInvoice, 8, copperline)
 		}), "read the custom fields on customers"},
 
+		{"asked: the document's", fault(testsupport.Query, fields, 0), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.Asked(t.Context(), tx, models.FieldOnInvoice, copperline)
+			return err
+		}), "read the custom fields on invoices"},
+		{"asked: the customer's", fault(testsupport.Query, fields, 1), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.Asked(t.Context(), tx, models.FieldOnInvoice, copperline)
+			return err
+		}), "read the custom fields on customers"},
+
 		{"frozen: the document's", fault(testsupport.Query, fields, 0), inTx(func(tx *gorm.DB) error {
 			_, _, err := customfields.Frozen(t.Context(), tx, models.FieldOnInvoice, 7, copperline)
 			return err

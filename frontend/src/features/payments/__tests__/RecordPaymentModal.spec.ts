@@ -6,6 +6,7 @@ import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { Method } from "@/features/payments/api";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
+import type { FieldShape } from "@/utils/customFields";
 
 import { ospreyRef, payment } from "./payments";
 
@@ -78,7 +79,10 @@ const over = {
   receiptTo: ["will@ospreycharter.example"],
   methods: ["check", "transfer", "cash", "other"] as Method[],
 };
-async function open(answers: Answers = { [RECORD]: recorded }, more: Partial<typeof over> = {}) {
+async function open(
+  answers: Answers = { [RECORD]: recorded },
+  more: Partial<typeof over & { fields: FieldShape[] }> = {},
+) {
   answer(fetchMock, answers);
   wrapper = mount(RecordPaymentModal, { props: { open: false, ...over, ...more }, attachTo: document.body });
   const shown = once(win().element, "shown.bs.modal");
@@ -199,6 +203,7 @@ describe("the record a payment window", () => {
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
       left_over: "",
       email_receipt: true,
+      fields: {},
     });
     expect(w.emitted("recorded")).toBeUndefined();
     await hidden;
@@ -341,5 +346,43 @@ describe("the record a payment window", () => {
     give(json(recorded, 201));
     await flushPromises();
     expect(w.emitted("recorded")).toEqual([[recorded]]);
+  });
+
+  it("asks for the fields a payment from the customer must hold, and says a refusal of one under it", async () => {
+    const batch: FieldShape = {
+      var: "cheque_batch",
+      name: "Cheque batch",
+      kind: "text",
+      choices: [],
+      required: true,
+      required_when: "",
+    };
+    await open({ [RECORD]: refused("Cheque batch is required.", "fields.cheque_batch") }, { fields: [batch] });
+    expect(
+      win()
+        .findAll("label")
+        .map((l) => l.text()),
+    ).toEqual([
+      "Amount",
+      "Paid on",
+      "How",
+      "Reference (optional)",
+      "Cheque batch *",
+      "Email a receipt to will@ospreycharter.example",
+    ]);
+    expect(win().get('[data-field="cheque_batch"]').classes()).toContain("col-sm-6");
+    expect(win().get('[data-field="cheque_batch"] .form-text').text()).toBe(
+      "A custom field, set in Settings › Custom fields.",
+    );
+    await submit(false);
+    expect(sent(fetchMock, RECORD)).toMatchObject({ fields: {} });
+    expect(feedback()).toEqual(["Cheque batch is required."]);
+    expect(win().find(".alert-danger").exists()).toBe(false);
+
+    answer(fetchMock, { [RECORD]: recorded });
+    await field<HTMLInputElement>("Cheque batch").setValue("B-7");
+    expect(feedback()).toEqual([]);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ fields: { cheque_batch: "B-7" } });
   });
 });

@@ -175,6 +175,27 @@ describe("the custom field inputs", () => {
     w.unmount();
   });
 
+  it("writes what each is for as the page writes it, given the field, until the server refuses it", () => {
+    const Written = defineComponent({
+      components: { CustomFieldInputs },
+      props: { fields: { type: Array, required: true }, error: { type: Object, default: undefined } },
+      template: `<div class="row g-3"><CustomFieldInputs :fields="fields" :model-value="{}" :error="error"
+        ><template #help="{ field }"><a href="#">{{ field.name }}</a> is set elsewhere.</template></CustomFieldInputs
+      ></div>`,
+    });
+    let w = mount(Written, { props: { fields: [renews, seats] } });
+    const under = w.get('[data-field="seats"] .form-text');
+    expect(under.text()).toBe("Seats is set elsewhere.");
+    expect(under.get("a").text()).toBe("Seats");
+    expect(w.get('[data-field="seats"] input').attributes("aria-describedby")).toBe(under.attributes("id"));
+    w.unmount();
+    const error = { field: "fields.seats", message: "Seats takes a number, such as 12 or 3.5." };
+    w = mount(Written, { props: { fields: [seats], error } });
+    expect(w.find('[data-field="seats"] .form-text').exists()).toBe(false);
+    expect(w.get('[data-field="seats"] .invalid-feedback').text()).toBe(error.message);
+    w.unmount();
+  });
+
   it("takes the column it is given", () => {
     const w = inputs([poNumber], {}, { col: "col-12" });
     expect(w.get('[data-field="po_number"]').classes()).toEqual(["col-12"]);

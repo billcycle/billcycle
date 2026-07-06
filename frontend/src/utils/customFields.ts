@@ -32,6 +32,17 @@ export interface FieldShape {
 export type FieldValue = string | string[];
 export type FieldValues = Record<string, FieldValue>;
 
+// SentField is one of the business's own fields as a page is given it with what a record held in it (sheet.Field): as a
+// sent document kept it, or as a payment holds it. Its name and type, what it held, and where a customer is shown it,
+// on the PDF and in the portal; one shown in neither is staff's alone.
+export interface SentField {
+  name: string;
+  kind: FieldKind;
+  value: FieldValue;
+  on_pdf: boolean;
+  in_portal: boolean;
+}
+
 // varName is the second half of a field's variable, made from its name as the window shows it while it is typed, as the
 // server makes it (services/customfields.VarName): lower-cased, each run of anything but a letter or a digit from a to
 // z one underscore, none at either end, and 64 characters at most.

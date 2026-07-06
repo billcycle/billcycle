@@ -4,12 +4,13 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import type { Billed, Business, SentField, SentPaying } from "@/features/invoices/api";
+import type { Billed, Business, SentPaying } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid } from "@/features/invoices/paid";
 import { payingNote } from "@/features/invoices/paying";
 import { fieldWords, printed, type SheetInvoice, type SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import type { SentField } from "@/utils/customFields";
 import { longDay, monthDay } from "@/utils/dates";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its

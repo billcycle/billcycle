@@ -4,13 +4,14 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import type { Billed, Business, SentField } from "@/features/invoices/api";
+import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { fieldWords, printed } from "@/features/invoices/sheet";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetBilled, SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useBusinessStore } from "@/stores/business";
+import type { SentField } from "@/utils/customFields";
 import { dayAndYear, longDay, monthDay } from "@/utils/dates";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
