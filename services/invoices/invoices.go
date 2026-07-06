@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 )
 
 // Draft is a draft as it is kept: the invoice, its lines and its taxes, in
@@ -47,6 +49,10 @@ type Draft struct {
 	// takes off, as it bills the rest of a quote (depositTaken); "" when it
 	// takes none, or the deposit has no number yet.
 	DepositNumber string
+	// Fields are what a draft holds in the business's own fields on
+	// invoices, as the editor shows it (customfields.Form); a sent invoice
+	// keeps what it held when it was sent (models.SentAs) and has none.
+	Fields map[string]any
 }
 
 // WorkOut works out a draft's totals as it is typed, without saving it. A
@@ -65,7 +71,9 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (Worked, error) {
 	return s.work(ctx, c, d.invoice.IssuedOn, d.lines)
 }
 
-// Create saves a new draft to a customer on the lists, in their currency.
+// Create saves a new draft to a customer on the lists, in their currency,
+// with what it holds in the business's own fields. A field required of it is
+// asked for when it is sent, not before.
 func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*Draft, error) {
 	d, worked, c, err := s.ready(ctx, in)
 	if err != nil {
@@ -86,6 +94,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*Draft,
 		if out, err = writeParts(ctx, tx, created, d, worked, c); err != nil {
 			return err
 		}
+		if out.Fields, err = keepFields(ctx, tx, created.ID, in.Fields, now); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionDraftMade, Details: details(created), About: audit.Invoice(created.ID, c.ID),
 		})
@@ -97,8 +108,9 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*Draft,
 	return out, nil
 }
 
-// Change saves the editor over the draft with id. Nothing is written when
-// nothing changed; an invoice that is not a draft any more is refused.
+// Change saves the editor over the draft with id, with what it holds in the
+// business's own fields. Nothing is written when nothing changed; an invoice
+// that is not a draft any more is refused.
 func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Input) (*Draft, error) {
 	d, worked, c, err := s.ready(ctx, in)
 	if err != nil {
@@ -157,11 +169,15 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err := covered(inv); err != nil {
 			return err
 		}
-		if same(*before, beforeLines, beforeTaxes, inv, d.lines, worked.Taxes) {
+		now := s.now()
+		own, err := customfields.Set(ctx, tx, models.FieldOnInvoice, id, in.Fields, now)
+		if err != nil {
+			return err
+		}
+		if len(own) == 0 && same(*before, beforeLines, beforeTaxes, inv, d.lines, worked.Taxes) {
 			out, err = s.read(ctx, tx, before)
 			return err
 		}
-		now := s.now()
 		inv.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(&inv).Error; err != nil {
 			return fmt.Errorf("save the draft: %w", err)
@@ -170,6 +186,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			return err
 		}
 		if out, err = writeParts(ctx, tx, inv, d, worked, c); err != nil {
+			return err
+		}
+		if out.Fields, err = draftFields(ctx, tx, id); err != nil {
 			return err
 		}
 		ds := details(inv)
@@ -203,6 +222,9 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, id uint64) error {
 			return fmt.Errorf("clear the draft's scheduled send: %w", err)
 		}
 		if err := clearParts(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := customfields.Forget(ctx, tx, models.FieldOnInvoice, id); err != nil {
 			return err
 		}
 		if err := tx.WithContext(ctx).Delete(&models.Invoice{}, id).Error; err != nil {
@@ -378,6 +400,26 @@ func clearParts(ctx context.Context, tx *gorm.DB, id uint64) error {
 	return nil
 }
 
+// keepFields keeps entered as what the new draft with id holds in the
+// business's own fields, through tx, at now, and says what it holds then.
+func keepFields(ctx context.Context, tx *gorm.DB, id uint64, entered customfields.Entered, now time.Time,
+) (map[string]any, error) {
+	if _, err := customfields.Set(ctx, tx, models.FieldOnInvoice, id, entered, now); err != nil {
+		return nil, err
+	}
+	return draftFields(ctx, tx, id)
+}
+
+// draftFields is what the draft with id holds in the business's own fields,
+// as the editor shows it.
+func draftFields(ctx context.Context, tx *gorm.DB, id uint64) (map[string]any, error) {
+	held, err := customfields.Holding(ctx, tx, models.FieldOnInvoice, id)
+	if err != nil {
+		return nil, err
+	}
+	return customfields.Form(held), nil
+}
+
 // writeParts writes the lines and taxes of inv, and returns it as a Draft.
 func writeParts(ctx context.Context, tx *gorm.DB, inv models.Invoice, d draft, worked Worked, c *models.Customer) (*Draft, error) {
 	out := &Draft{Invoice: inv, Customer: *c, Products: map[uint64]string{}}
@@ -417,7 +459,8 @@ func taxRows(id uint64, worked Worked) []models.InvoiceTax {
 }
 
 // read is inv with its lines, its taxes, its customer and its products, and
-// for a draft, its scheduled send and the quote holding it.
+// for a draft, its scheduled send, the quote holding it and what it holds in
+// the business's own fields.
 func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*Draft, error) {
 	out := &Draft{Invoice: *inv, Products: map[uint64]string{}}
 	var err error
@@ -438,6 +481,9 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 			return nil, err
 		}
 		if out.HeldBy, err = holder(ctx, tx, inv); err != nil {
+			return nil, err
+		}
+		if out.Fields, err = draftFields(ctx, tx, inv.ID); err != nil {
 			return nil, err
 		}
 	}

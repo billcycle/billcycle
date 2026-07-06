@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -52,6 +53,10 @@ type Input struct {
 	// LateFees keeps the invoice in late fees, or leaves it out. Nil leaves
 	// a draft's as it is, and puts a new one in.
 	LateFees *bool
+	// Fields are what the draft holds in the business's own fields on
+	// invoices (Settings › Custom fields), by variable: a field the editor
+	// leaves out keeps what it holds (customfields.Entered).
+	Fields customfields.Entered
 }
 
 // LineInput is one line as the editor sends it.

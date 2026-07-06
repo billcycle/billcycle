@@ -4,11 +4,11 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import type { Billed, Business, SentPaying } from "@/features/invoices/api";
+import type { Billed, Business, SentField, SentPaying } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid } from "@/features/invoices/paid";
 import { payingNote } from "@/features/invoices/paying";
-import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
+import { fieldWords, printed, type SheetInvoice, type SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { longDay, monthDay } from "@/utils/dates";
 
@@ -31,17 +31,28 @@ import { longDay, monthDay } from "@/utils/dates";
 // once nothing is left. A paid invoice says when it was paid in place of how to pay, and a void one that nothing is owed. A draft is
 // not stamped: it is not the customer's yet. The customer is who it is to, as a customer kept, or as a sent invoice
 // kept them when it was sent.
-const props = defineProps<{
-  invoice: SheetInvoice;
-  business: Business;
-  customer: Billed;
-  showRates: boolean;
-  // The note Settings › Invoices & quotes puts at the foot of every invoice.
-  footNote: string;
-  // How the invoice says it can be paid online: as a sent one said it, or as a draft would say it if it were sent
-  // now; null when it cannot be.
-  paying: SentPaying | null;
-}>();
+//
+// The business's own fields that a customer is shown print as the PDF prints them: the invoice's in the facts after
+// its terms, and the customer's under Bill to, a line each, "PO required: Yes". One kept for staff alone is not
+// printed.
+const props = withDefaults(
+  defineProps<{
+    invoice: SheetInvoice;
+    business: Business;
+    customer: Billed;
+    showRates: boolean;
+    // The note Settings › Invoices & quotes puts at the foot of every invoice.
+    footNote: string;
+    // How the invoice says it can be paid online: as a sent one said it, or as a draft would say it if it were sent
+    // now; null when it cannot be.
+    paying: SentPaying | null;
+    // What the invoice holds in the business's own fields on invoices, and the customer in theirs, as a sent one kept
+    // them or a draft would.
+    fields?: SentField[];
+    customerFields?: SentField[];
+  }>(),
+  { fields: () => [], customerFields: () => [] },
+);
 const { t, locale } = useI18n();
 const words = useInvoiceWords();
 const customerWords = useCustomerWords();
@@ -56,9 +67,11 @@ const facts = computed(() => [
   { label: t("invoices.sheet.date"), value: day(inv.value.issued_on) },
   { label: t("invoices.sheet.due"), value: day(inv.value.due_on) },
   { label: t("invoices.sheet.terms"), value: words.terms(inv.value.terms_days) },
+  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
 ]);
 
-// Who it is to, a line at a time: their contact, their address, their email, and their Tax ID when they have one.
+// Who it is to, a line at a time: their contact, their address, their email, their Tax ID when they have one, and their
+// own fields.
 const billTo = computed(() => {
   const c = props.customer;
   return [
@@ -66,6 +79,7 @@ const billTo = computed(() => {
     ...customerWords.addressLines(c),
     c.email,
     c.tax_id ? t("invoices.sheet.taxId", { id: c.tax_id }) : "",
+    ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
   ].filter(Boolean);
 });
 
@@ -137,7 +151,7 @@ const foot = computed(() => {
       <div class="bc-sheet-heading">
         <div class="bc-sheet-word">{{ t("invoices.sheet.word") }}</div>
         <dl class="bc-sheet-facts">
-          <template v-for="fact in facts" :key="fact.label">
+          <template v-for="(fact, i) in facts" :key="i">
             <dt>{{ fact.label }}</dt>
             <dd>{{ fact.value }}</dd>
           </template>
@@ -148,7 +162,7 @@ const foot = computed(() => {
       <div>
         <p class="bc-sheet-label">{{ t("invoices.sheet.billTo") }}</p>
         <p class="bc-sheet-party">
-          <b>{{ customer.name }}</b><template v-for="line in billTo" :key="line">{{ "\n" + line }}</template>
+          <b>{{ customer.name }}</b><template v-for="(line, i) in billTo" :key="i">{{ "\n" + line }}</template>
         </p>
       </div>
       <div v-if="inv.title">

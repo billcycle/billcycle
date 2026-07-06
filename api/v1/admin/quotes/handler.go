@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
@@ -72,6 +73,10 @@ type quoteRequest struct {
 	MonthlyAs      string        `json:"monthly_as"`
 	Subscription   uint64        `json:"subscription"`
 	SignedCopy     bool          `json:"signed_copy"`
+	// Fields are what the quote holds in the business's own fields on
+	// quotes, by variable; a field left out keeps what it holds, and "" or
+	// [] empties it.
+	Fields customfields.Entered `json:"fields"`
 }
 
 // lineRequest is a line as an invoice's is, which is billed once, or every
@@ -91,7 +96,7 @@ func (r quoteRequest) input() qsvc.Input {
 	return qsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, ValidUntil: r.ValidUntil,
 		Note: r.Note, PreparedBy: r.PreparedBy, Lines: lines, OneTimeAs: r.OneTimeAs, DepositPercent: r.DepositPercent,
-		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription, SignedCopy: r.SignedCopy,
+		MonthlyAs: r.MonthlyAs, Subscription: r.Subscription, SignedCopy: r.SignedCopy, Fields: r.Fields,
 	}
 }
 
@@ -207,6 +212,11 @@ type quoteResponse struct {
 	// them.
 	Decision *decisionResponse `json:"decision"`
 	Started  *startedResponse  `json:"started"`
+	// Fields are what it holds now in the business's own fields on quotes,
+	// by variable, as the editor changes them: text, or for several of a
+	// list the list of its choices; a field holding nothing is left out.
+	// What it held when it was last sent is in SentAs.
+	Fields map[string]any `json:"fields"`
 }
 
 // approveRequest is staff's record of a yes a quote's customer gave them:
@@ -480,7 +490,7 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
 		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
 		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs, SignedCopy: q.SignedCopy,
-		Subscription: newJoinsResponse(q.SubscriptionID, nil),
+		Subscription: newJoinsResponse(q.SubscriptionID, nil), Fields: o.Fields,
 	}
 }
 

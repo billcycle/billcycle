@@ -351,6 +351,36 @@ describe("a quote waiting on its customer", () => {
     expect(summary().findAll("p")[1]!.classes()).not.toContain("mt-2");
     expect(document.body.querySelector(".modal")).toBeNull();
   });
+
+  it("prints the fields a customer is shown on the sheet, and lists those kept for staff alone last", async () => {
+    const q = sentQuote();
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: sentQuote({
+        sent_as: {
+          ...q.sent_as!,
+          fields: [
+            { name: "Wanted by", kind: "date", value: "2027-01-15", on_pdf: true, in_portal: true },
+            { name: "Batch", kind: "text", value: "Q-1", on_pdf: false, in_portal: false },
+          ],
+          customer_fields: [
+            { name: "Account manager", kind: "one_of", value: "Priya Nair", on_pdf: false, in_portal: true },
+          ],
+        },
+      }),
+    });
+    const sheet = wrapper!.get("article");
+    expect(sheet.findAll(".bc-sheet-facts dd").at(-1)!.text()).toBe("Jan 15, 2027");
+    expect(sheet.get(".bc-sheet-party").text()).toContain("Account manager: Priya Nair");
+    expect(sheet.text()).not.toContain("Q-1");
+    const cards = wrapper!.findAll(".col-xl-4 > .card");
+    expect(cards.at(-1)!.attributes("data-test")).toBe("staff-fields");
+    expect(
+      cards
+        .at(-1)!
+        .findAll("dt, dd")
+        .map((d) => d.text()),
+    ).toEqual(["Batch", "Q-1"]);
+  });
 });
 
 describe("a quote that ran out", () => {

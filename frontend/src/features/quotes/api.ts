@@ -14,6 +14,7 @@ import type {
 } from "@/features/invoices/api";
 import type { Charges, Status as SubscriptionStatus } from "@/features/subscriptions/api";
 import type { TaxBy } from "@/features/taxes/api";
+import type { FieldValues } from "@/utils/customFields";
 
 // Standing is where a quote stands, as the tabs name it: a draft until it is sent; pending while it waits on its
 // customer, up to the last day it is valid; approved or declined once they answer; and expired once it has run out
@@ -135,6 +136,9 @@ export interface QuoteForm {
   monthly_as: MonthlyAs;
   subscription: number;
   signed_copy: boolean;
+  // What it holds in the business's own fields on quotes, by variable; a field left out keeps what it holds, and ""
+  // or [] empties it.
+  fields?: FieldValues;
 }
 
 // Worked is what a quote's lines come to (workedResponse): each line's amount, in order, a monthly one's for one month;
@@ -314,6 +318,9 @@ export interface Quote {
   reminded_at: string | null;
   link: string;
   stands: HistoryEntry[];
+  // What it holds now in the business's own fields on quotes, by variable, as the editor changes them; a field holding
+  // nothing is left out. What it held when it was last sent is in sent_as.
+  fields: FieldValues;
 }
 
 // QuoteEmail is the email a quote would be sent with now, as the send window opens it (outgoingResponse): whom it goes

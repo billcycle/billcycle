@@ -448,6 +448,8 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
         :show-rates="inv.sent_as.show_rates"
         :foot-note="inv.sent_as.foot_note"
         :paying="inv.sent_as.paying"
+        :fields="inv.sent_as.fields"
+        :customer-fields="inv.sent_as.customer_fields"
       />
       <div v-if="others.length > 0" class="card">
         <div class="card-header">

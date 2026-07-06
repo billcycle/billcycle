@@ -218,6 +218,7 @@ export const draft: Draft = {
   late_fees: true,
   held_by: "",
   deposit: null,
+  fields: {},
 };
 
 // schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,
@@ -317,6 +318,8 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       foot_note: "Thank you for your business.",
       language: "en",
       paying: null,
+      fields: [],
+      customer_fields: [],
     },
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
     amount_paid: 0,

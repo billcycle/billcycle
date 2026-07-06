@@ -19,8 +19,10 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -432,4 +434,141 @@ func TestACustomersFieldsThroughTheAPI(t *testing.T) {
 
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"})
 	failed(t, a.do(request{method: http.MethodGet, path: path, cookie: sam}))
+}
+
+// keptFieldsBody is what a sent document kept of the fields, as a sheet is
+// sent it: its own, and its customer's, each with what it held.
+type keptFieldsBody struct {
+	SentAs struct {
+		Fields []struct {
+			Name  string `json:"name"`
+			Value any    `json:"value"`
+		} `json:"fields"`
+		CustomerFields []struct {
+			Name  string `json:"name"`
+			Value any    `json:"value"`
+		} `json:"customer_fields"`
+	} `json:"sent_as"`
+}
+
+// said is what the document kept of the fields, its own and then its
+// customer's, as "name=value".
+func (b keptFieldsBody) said() string {
+	out := ""
+	for _, f := range b.SentAs.Fields {
+		out += fmt.Sprintf("%s=%v; ", f.Name, f.Value)
+	}
+	out += "|"
+	for _, f := range b.SentAs.CustomerFields {
+		out += fmt.Sprintf(" %s=%v;", f.Name, f.Value)
+	}
+	return out
+}
+
+// An invoice's and a quote's fields travel in their drafts' bodies; Send
+// refuses one without a field required of it, naming the field; and once
+// sent, staff's pages are sent every field it kept, and the pages its links
+// open only those shown in the portal.
+func TestADocumentsFieldsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	listed := a.addFields(sam, append(drawnFields(),
+		map[string]any{"on": "customer", "kind": "text", "name": "Department", "on_pdf": true, "in_portal": true},
+		map[string]any{"on": "invoice", "kind": "text", "name": "Batch"},
+		map[string]any{"on": "quote", "kind": "several_of", "name": "Phases", "choices": []string{"Design", "Build"}},
+	)...)
+	po := listed.field(t, "po_number")
+	expect(t, a.do(request{method: http.MethodPut, path: fmt.Sprintf("/api/v1/admin/custom-fields/%d", po.ID),
+		cookie: sam, body: map[string]any{
+			"name": "PO number", "on_pdf": true, "in_portal": true, "required": true, "required_when": "po_required",
+		}}), http.StatusOK, "")
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := customfields.Set(t.Context(), a.db, models.FieldOnCustomer, kestrel.ID, customfields.Entered{
+		"po_required": json.RawMessage(`"yes"`), "department": json.RawMessage(`"Litigation"`),
+	}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	type holding struct {
+		ID     uint64         `json:"id"`
+		Number string         `json:"number"`
+		Fields map[string]any `json:"fields"`
+	}
+	asJSON := func(v any) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+
+	t.Run("an invoice", func(t *testing.T) {
+		body := redesignBody("kestrel-law")
+		body["fields"] = map[string]any{"batch": "B-7"}
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam, body: body})
+		expect(t, rec, http.StatusCreated, "")
+		d := decode[holding](t, rec)
+		if got := asJSON(d.Fields); got != `{"batch":"B-7"}` {
+			t.Fatalf("made holding %s", got)
+		}
+		path := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)
+		rec = a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam,
+			body: sendBody("billing@kestrel.example")})
+		expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+		if e := decode[errorBody](t, rec); e.Details["field"] != "fields.po_number" ||
+			e.Error != "PO number is required: Kestrel Law's PO required is yes." {
+			t.Fatalf("refused: %s", rec.Body)
+		}
+
+		body["fields"] = map[string]any{"po_number": "PO-4471"}
+		rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body})
+		expect(t, rec, http.StatusOK, "")
+		if got := asJSON(decode[holding](t, rec).Fields); got != `{"batch":"B-7","po_number":"PO-4471"}` {
+			t.Fatalf("changed holding %s", got)
+		}
+		rec = a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam,
+			body: sendBody("billing@kestrel.example")})
+		expect(t, rec, http.StatusOK, "")
+		number := decode[holding](t, rec).Number
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got, want := decode[keptFieldsBody](t, rec).said(),
+			"PO number=PO-4471; Batch=B-7; | Department=Litigation;"; got != want {
+			t.Errorf("staff's page: %s, want %s", got, want)
+		}
+		links := a.emailed()
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/links/" + tokenOf(t, links[len(links)-1])})
+		expect(t, rec, http.StatusOK, "")
+		if got, want := decode[keptFieldsBody](t, rec).said(), "PO number=PO-4471; | Department=Litigation;"; got != want {
+			t.Errorf("the link's page: %s, want %s", got, want)
+		}
+	})
+
+	t.Run("a quote", func(t *testing.T) {
+		today := a.quoteToday(sam)
+		body := planBody("kestrel-law", today)
+		body["fields"] = map[string]any{"wanted_by": "2027-01-15", "phases": []string{"Build", "Design"}}
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+		expect(t, rec, http.StatusCreated, "")
+		q := decode[holding](t, rec)
+		if got := asJSON(q.Fields); got != `{"phases":["Design","Build"],"wanted_by":"2027-01-15"}` {
+			t.Fatalf("made holding %s", got)
+		}
+		body["fields"] = map[string]any{"phases": []string{"Design"}}
+		path := "/api/v1/admin/quotes/" + q.Number
+		rec = a.do(request{method: http.MethodPost, path: path + "/send", cookie: sam, body: map[string]any{
+			"to": []string{"billing@kestrel.example"}, "subject": "Your quote", "message": "Hi Maya.", "quote": body,
+		}})
+		expect(t, rec, http.StatusOK, "")
+		if got, want := decode[keptFieldsBody](t, rec).said(),
+			"Wanted by=2027-01-15; Phases=[Design]; | Department=Litigation;"; got != want {
+			t.Errorf("staff's page: %s, want %s", got, want)
+		}
+		links := a.quoteLinks()
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/quote-links/" + quoteToken(t, links[len(links)-1])})
+		expect(t, rec, http.StatusOK, "")
+		if got, want := decode[keptFieldsBody](t, rec).said(),
+			"Wanted by=2027-01-15; | Department=Litigation;"; got != want {
+			t.Errorf("the link's page: %s, want %s", got, want)
+		}
+	})
 }

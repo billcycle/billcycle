@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -81,8 +82,8 @@ func (s *Service) Local(t time.Time) string { return t.In(s.zone()).Format(Local
 // it goes, which is when its totals are worked out again too, as Send does.
 // What sending needs that can be seen now is asked for now, so that a send is
 // not left to fail later for what was wrong when it was set: an email with
-// every part, a customer still on the lists, a line, and a time that has not
-// passed and comes before the invoice is due.
+// every part, a customer still on the lists, a line, the fields required of
+// it, and a time that has not passed and comes before the invoice is due.
 //
 // While it waits, the draft is not changed or deleted: its email was written
 // for it as it is. Unschedule calls the send off.
@@ -116,6 +117,9 @@ func (s *Service) Schedule(ctx context.Context, by audit.Actor, id uint64, in Sc
 		}
 		if len(rows) == 0 {
 			return invalid("lines", "Add a line to the invoice before sending it.")
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnInvoice, id, c); err != nil {
+			return err
 		}
 		if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Delete(&models.ScheduledSend{}).Error; err != nil {
 			return fmt.Errorf("clear the draft's scheduled send: %w", err)

@@ -344,6 +344,8 @@ const answeredWhen = computed(() => {
         :customer="q.sent_as.customer"
         :show-rates="q.sent_as.show_rates"
         :billed="{ ...q.billed_from, first: q.subscription?.made ?? false }"
+        :fields="q.sent_as.fields"
+        :customer-fields="q.sent_as.customer_fields"
       />
     </div>
     <BaseModal

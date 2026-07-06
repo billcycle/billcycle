@@ -13,7 +13,9 @@ import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import StaffFieldsCard from "@/features/invoices/components/StaffFieldsCard.vue";
 import { partPaid, stamped } from "@/features/invoices/paid";
+import { staffOnly } from "@/features/invoices/sheet";
 import {
   getOutgoing,
   getQuote,
@@ -58,6 +60,9 @@ import { bankName, cardName } from "@/utils/methodNames";
 //
 // One declined says over it who declined it, on what day, and their reason, as the drawing's; The decline takes the
 // place of Where it stands, and Copy into a new quote is how its work is offered again.
+//
+// The business's own fields it was last sent with that a customer is shown print on the sheet, as the PDF prints them;
+// those kept for staff alone are on a card of their own, last.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -99,6 +104,8 @@ const quote = useLoad(async () => {
   }
 });
 const q = computed(() => quote.data.value);
+// What it was last sent with in the business's own fields for staff alone, which the sheet does not print.
+const staffFields = computed(() => staffOnly(q.value?.sent_as?.fields ?? []));
 // The quote is read again when the address names another, and not at all once it names none, as it does for the
 // moment the not-found page or the editor takes this one's place.
 watch(
@@ -585,6 +592,8 @@ const startedItems = computed(() => {
           :customer="q.sent_as.customer"
           :show-rates="q.sent_as.show_rates"
           :billed="q.started ? { ...q.started.billed_from, first: q.started.made } : null"
+          :fields="q.sent_as.fields"
+          :customer-fields="q.sent_as.customer_fields"
           unstamped
         />
       </div>
@@ -787,6 +796,7 @@ const startedItems = computed(() => {
             </ul>
           </div>
         </div>
+        <StaffFieldsCard v-if="staffFields.length > 0" :fields="staffFields" />
       </div>
     </div>
 

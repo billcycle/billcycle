@@ -6718,6 +6718,11 @@ export const en = {
     },
     a: "a",
     an: "an",
+    // Under a field on an invoice or a quote, as drawn; the card beside a sheet with the fields it does not print; and
+    // a customer's field as a sheet prints it under who it is to.
+    help: "A custom field, set in Settings › Custom fields.",
+    staffSub: "For staff: not on the PDF or in the portal.",
+    line: "{name}: {value}",
   },
   // The foot of a list too long for one page.
   pager: {

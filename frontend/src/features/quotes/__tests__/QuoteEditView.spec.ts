@@ -6,6 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
+import { drawn, poRequired, wantedBy } from "@/features/custom-fields/__tests__/fields";
+import type { CustomField } from "@/features/custom-fields/api";
 import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import {
@@ -143,6 +145,7 @@ const kept: Quote = {
   reminded_at: null,
   link: "",
   stands: [],
+  fields: {},
 };
 
 const WORK = "POST /admin/quotes/work-out";
@@ -175,6 +178,7 @@ function pending(): { answer: () => Response; release: (r: Response) => void } {
 
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/quotes/choices": choices,
+  "GET /admin/custom-fields": { items: [] },
   "GET /admin/customers/harbor-pine-dental": harbor,
   "GET /admin/customers/kestrel-law": kestrel,
   [WORK]: worked([]),
@@ -564,6 +568,7 @@ describe("a new quote", () => {
       monthly_as: "own",
       subscription: 0,
       signed_copy: true,
+      fields: {},
     });
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
@@ -1494,5 +1499,94 @@ describe("what approving a quote does", () => {
     expect(checks[1]!.text()).toContain(
       "The preview is the quote as Dana Whitfield will see it: the one-time lines and the monthly ones apart, and the deposit under the total.",
     );
+  });
+});
+
+describe("the quote's custom fields", () => {
+  // A purchase order on quotes, required while the customer's PO required is yes.
+  const quotePO: CustomField = {
+    ...wantedBy,
+    id: 8,
+    kind: "text",
+    name: "Quote PO",
+    var: "quote_po",
+    required: true,
+    required_when: "po_required",
+  };
+  const shownRequired: CustomField = { ...poRequired, on_pdf: true };
+  const fields = { "GET /admin/custom-fields": { items: [...drawn(), quotePO] } };
+  const col = (label: string) => labelled(label).col;
+
+  it("asks for those on quotes at the end of Customer and dates, required as the customer says", async () => {
+    await open("/quotes/QUO-2026-0093/edit", {
+      ...fields,
+      [`GET ${QUOTE}`]: { ...kept, fields: { wanted_by: "2027-01-15" } },
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, fields: { po_required: "yes" } },
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find("h2").text() === "Customer and dates")!;
+    expect(
+      card
+        .findAll(".form-label")
+        .slice(-3)
+        .map((l) => l.text().replace(/\s+/g, " ")),
+    ).toEqual(["Prepared by", "Wanted by (optional)", "Quote PO *"]);
+    expect(col("Wanted by").classes()).toEqual(["col-md-6", "col-xl-4"]);
+    expect(col("Wanted by").get(".form-text").text()).toBe("A custom field, set in Settings › Custom fields.");
+    expect(value("Wanted by")).toBe("2027-01-15");
+  });
+
+  it("saves every field, and says under one what the server refused", async () => {
+    let refusal = true;
+    await open("/quotes/QUO-2026-0093/edit", {
+      ...fields,
+      [`PUT ${QUOTE}`]: () =>
+        refusal
+          ? json(
+              {
+                error: "Wanted by takes a date, as YYYY-MM-DD.",
+                code: "validation_failed",
+                details: { field: "fields.wanted_by" },
+              },
+              422,
+            )
+          : json(kept),
+    });
+    await field("Quote PO").setValue("PO-77");
+    await saveButton().trigger("click");
+    await settle();
+    expect((sent(fetchMock, `PUT ${QUOTE}`) as { fields: unknown }).fields).toEqual({
+      wanted_by: "",
+      quote_po: "PO-77",
+    });
+    expect(feedback("Wanted by").text()).toBe("Wanted by takes a date, as YYYY-MM-DD.");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    refusal = false;
+    await saveButton().trigger("click");
+    await settle();
+    expect(feedback("Wanted by").exists()).toBe(false);
+  });
+
+  it("previews them as the quote sent will print them", async () => {
+    await open("/quotes/QUO-2026-0093/edit?view=preview", {
+      "GET /admin/custom-fields": { items: [shownRequired, wantedBy, quotePO] },
+      [`GET ${QUOTE}`]: { ...kept, fields: { wanted_by: "2027-01-15", quote_po: "PO-77" } },
+      [WORK]: worked([240_000, 15_000, 124_000, -36_400]),
+    });
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-sheet-facts dt").map((d) => d.text())).toEqual([
+      "Quote",
+      "Date",
+      "Valid until",
+      "Wanted by",
+      "Quote PO",
+    ]);
+    expect(
+      sheet
+        .findAll(".bc-sheet-facts dd")
+        .map((d) => d.text())
+        .slice(3),
+    ).toEqual(["Jan 15, 2027", "PO-77"]);
+    // The customer's PO required, shown on the PDF, is no until it is yes.
+    expect(sheet.get(".bc-sheet-party").text()).toContain("PO required: No");
   });
 });

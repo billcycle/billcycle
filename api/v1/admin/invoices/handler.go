@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
 
@@ -75,13 +76,17 @@ type invoiceRequest struct {
 	// fees; left out of the body, a draft's stays as it is and a new one
 	// takes them.
 	LateFees *bool `json:"late_fees"`
+	// Fields are what the draft holds in the business's own fields on
+	// invoices, by variable; a field left out keeps what it holds, and ""
+	// or [] empties it.
+	Fields customfields.Entered `json:"fields"`
 }
 
 func (r invoiceRequest) input() invsvc.Input {
 	return invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: sheet.Inputs(r.Lines),
-		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees,
+		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees, Fields: r.Fields,
 	}
 }
 
@@ -156,6 +161,10 @@ type draftResponse struct {
 	// Deposit is the deposit it takes off, as it bills the rest of a quote,
 	// which Total is less; null when it takes none.
 	Deposit *sheet.Deposit `json:"deposit"`
+	// Fields are what it holds in the business's own fields on invoices, by
+	// variable: text, or for several of a list the list of its choices. A
+	// field holding nothing is left out.
+	Fields map[string]any `json:"fields"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -195,7 +204,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
 		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
-		Deposit: sheet.NewDeposit(inv, d.DepositNumber),
+		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields,
 	}
 }
 

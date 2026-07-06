@@ -4,6 +4,7 @@
 import { apiURL, call } from "@/api/http";
 import type { AutopayState, Method } from "@/features/payments/api";
 import type { TaxBy } from "@/features/taxes/api";
+import type { FieldKind, FieldValue, FieldValues } from "@/utils/customFields";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -143,6 +144,9 @@ export interface InvoiceForm {
   // Whether it is sent under the late fee's rule, or left out of late fees; left out, a draft's stays as it is and a
   // new one takes them.
   late_fees?: boolean;
+  // What it holds in the business's own fields on invoices, by variable; a field left out keeps what it holds, and ""
+  // or [] empties it.
+  fields?: FieldValues;
 }
 
 // Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
@@ -213,6 +217,8 @@ export interface Draft {
   held_by: string;
   // The deposit it takes off, as it bills the rest of a quote, which total is less; null when it takes none.
   deposit: Deposit | null;
+  // What it holds in the business's own fields on invoices, by variable; a field holding nothing is left out.
+  fields: FieldValues;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
@@ -337,7 +343,9 @@ export interface Billed {
 
 // SentAs is what a sent invoice said beside its lines, kept as it was when it was sent: who it was from, who it was
 // to, whether each line showed its rate, the note at its foot, the language it was written in, and how it said it
-// could be paid online, null when it could not be when it was sent.
+// could be paid online, null when it could not be when it was sent. fields are what it held in the business's own
+// fields on its kind of document, and customer_fields what its customer held in theirs that a customer is shown, each
+// in the list's order: staff are sent every one, and the customer's pages only those shown in the portal.
 export interface SentAs {
   business: Business;
   customer: Billed;
@@ -345,6 +353,18 @@ export interface SentAs {
   foot_note: string;
   language: string;
   paying: SentPaying | null;
+  fields: SentField[];
+  customer_fields: SentField[];
+}
+
+// SentField is one of the business's own fields as a sent document kept it (sheet.Field): its name and type then, what
+// it held, and where a customer was shown it, on the PDF and in the portal; one shown in neither is staff's alone.
+export interface SentField {
+  name: string;
+  kind: FieldKind;
+  value: FieldValue;
+  on_pdf: boolean;
+  in_portal: boolean;
 }
 
 // SentPaying is how an invoice says it can be paid online, in its note on paying (sheet.Paying): at site, the portal's

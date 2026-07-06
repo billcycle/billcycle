@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
@@ -187,10 +188,12 @@ func CheckMessage(typed string) (string, error) {
 
 // Send sends the draft with id: it is worked out again by the rules as they
 // stand, given the next number, and kept as it is sent, with what it says of
-// the business and the customer; and each address in is emailed a link that
-// opens it. Staff get a link of their own to copy. All of it is one
-// transaction, so an invoice is never numbered without its email queued, or
-// the other way about.
+// the business and the customer and what it and the customer hold in the
+// business's own fields; and each address in is emailed a link that opens
+// it. A draft without a field required of it is refused, naming the field.
+// Staff get a link of their own to copy. All of it is one transaction, so an
+// invoice is never numbered without its email queued, or the other way
+// about.
 func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendInput) (*Sent, error) {
 	e, err := tidyEmail(in, s.settings.Current().Invoicing.AttachPDF)
 	if err != nil {
@@ -240,6 +243,9 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		if err != nil {
 			return err
 		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnInvoice, inv.ID, c); err != nil {
+			return err
+		}
 		if err := s.workAgain(ctx, tx, inv, c); err != nil {
 			return err
 		}
@@ -255,6 +261,10 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
 		inv.SentAs = s.sentAs(s.settings.Current(), c, inv.Currency)
+		if inv.SentAs.Fields, inv.SentAs.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnInvoice,
+			inv.ID, c); err != nil {
+			return err
+		}
 		s.underRule(s.settings.Current(), inv, c)
 		if err := s.onAutopay(ctx, tx, inv, c); err != nil {
 			return err

@@ -133,14 +133,64 @@ type Billed struct {
 // SentAs is what a sent invoice said beside its lines: who it was from, who
 // it was to, whether each line showed its rate, the note at its foot, the
 // language it was written in, and how it said it could be paid online, null
-// when it could not be when it was sent.
+// when it could not be when it was sent. Fields are what it held in the
+// business's own fields on its kind of document, and CustomerFields what its
+// customer held in theirs that a customer is shown, each in the list's
+// order, as they were when it was sent.
 type SentAs struct {
-	Business  Business `json:"business"`
-	Customer  Billed   `json:"customer"`
-	ShowRates bool     `json:"show_rates"`
-	FootNote  string   `json:"foot_note"`
-	Language  string   `json:"language"`
-	Paying    *Paying  `json:"paying"`
+	Business       Business `json:"business"`
+	Customer       Billed   `json:"customer"`
+	ShowRates      bool     `json:"show_rates"`
+	FootNote       string   `json:"foot_note"`
+	Language       string   `json:"language"`
+	Paying         *Paying  `json:"paying"`
+	Fields         []Field  `json:"fields"`
+	CustomerFields []Field  `json:"customer_fields"`
+}
+
+// Field is one of the business's own fields as a sent document kept it: its
+// name and type then, what it held, as text, or for several of a list the
+// list of its choices, and where a customer was shown it: on the PDF, and in
+// the portal and on the page its link opens. One shown in neither is staff's
+// alone, which only admin's pages are sent.
+type Field struct {
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Value    any    `json:"value"`
+	OnPDF    bool   `json:"on_pdf"`
+	InPortal bool   `json:"in_portal"`
+}
+
+// Fields are the fields a sent document kept, fs, as the sheet is sent them;
+// none is an empty list.
+func Fields(fs []models.SentField) []Field {
+	out := make([]Field, 0, len(fs))
+	for _, f := range fs {
+		var value any = f.Value
+		if f.Kind == models.FieldSeveralOf {
+			value = append([]string{}, models.FieldChoices(f.Kind, f.Value)...)
+		}
+		out = append(out, Field{Name: f.Name, Kind: f.Kind, Value: value, OnPDF: f.OnPDF, InPortal: f.InPortal})
+	}
+	return out
+}
+
+// Theirs is s as a document's customer is sent it, on the portal's pages and
+// the pages its links open: with only the fields shown there, so that one
+// kept for staff, or for the PDF alone, never reaches the customer's
+// browser.
+func (s SentAs) Theirs() SentAs {
+	keep := func(fs []Field) []Field {
+		out := make([]Field, 0, len(fs))
+		for _, f := range fs {
+			if f.InPortal {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	s.Fields, s.CustomerFields = keep(s.Fields), keep(s.CustomerFields)
+	return s
 }
 
 // Paying is how a sent invoice said it could be paid online, in its note on
@@ -157,12 +207,13 @@ type Paying struct {
 	PayPalFeeFixed   int64    `json:"paypal_fee_fixed"`
 }
 
-// NewSentAs is what a sent invoice said, a, as the sheet is sent it. Every
+// NewSentAs is what a sent invoice said, a, as the sheet is sent it, with
+// every field it kept, as staff see it (Theirs is a customer's). Every
 // invoice is kept with it when it is sent, so a is nil only on a draft,
 // which says nothing yet.
 func NewSentAs(a *models.SentAs) SentAs {
 	if a == nil {
-		return SentAs{}
+		return SentAs{Fields: []Field{}, CustomerFields: []Field{}}
 	}
 	b, c := a.Business, a.Customer
 	return SentAs{
@@ -175,6 +226,7 @@ func NewSentAs(a *models.SentAs) SentAs {
 			AddressLine2: c.AddressLine2, City: c.City, Region: c.Region, Postcode: c.Postcode, Country: c.Country,
 		},
 		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language, Paying: NewPaying(a.Paying),
+		Fields: Fields(a.Fields), CustomerFields: Fields(a.CustomerFields),
 	}
 }
 
@@ -251,7 +303,8 @@ func NewDeposit(inv models.Invoice, number string) *Deposit {
 }
 
 // NewInvoice is o, a sent invoice, as its customer is shown it on today, the
-// business's day. Every sent invoice has its number.
+// business's day, with only the fields shown them in the portal. Every sent
+// invoice has its number.
 func NewInvoice(o *invsvc.Opened, today string) Invoice {
 	inv := o.Invoice
 	return Invoice{
@@ -259,7 +312,7 @@ func NewInvoice(o *invsvc.Opened, today string) Invoice {
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
 		Total: inv.Total, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
-		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs), LateFees: LateFees(o.Fees),
-		Deposit: NewDeposit(inv, o.DepositNumber),
+		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs).Theirs(),
+		LateFees: LateFees(o.Fees), Deposit: NewDeposit(inv, o.DepositNumber),
 	}
 }

@@ -90,14 +90,15 @@ type Quote struct {
 }
 
 // NewQuote is the quote o as the sheet is sent it, standing as it does on
-// today, sent last on sentOn. Products are left out: they are staff's.
+// today, sent last on sentOn. Products are left out, as staff's, and so are
+// the fields its customer is not shown in the portal.
 func NewQuote(o *qsvc.One, today, sentOn string) Quote {
 	q := o.Quote
 	return Quote{
 		Number: q.Number, Status: q.Standing(today), Title: q.Title, IssuedOn: q.IssuedOn, ValidUntil: q.ValidUntil,
 		Currency: q.Currency, Note: q.Note, Lines: QuoteLines(o.Lines, nil), Taxes: QuoteTaxes(o.Taxes),
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
-		DepositPercent: q.DepositPercent, Deposit: q.Deposit, SentOn: sentOn, SentAs: NewSentAs(q.SentAs),
+		DepositPercent: q.DepositPercent, Deposit: q.Deposit, SentOn: sentOn, SentAs: NewSentAs(q.SentAs).Theirs(),
 	}
 }
 

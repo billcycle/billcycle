@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import type { SentField } from "@/features/invoices/api";
 import type { SheetInvoice } from "@/features/invoices/sheet";
 
 import { billed, choices, draft } from "./invoices";
@@ -417,6 +418,39 @@ describe("an invoice as the customer reads it", () => {
     expect(texts(sheet({ invoice: { ...paid, paid_on: "" } }), ".bc-sheet-notes > div")[0]).toBe(
       "PaidPaid in full. Thank you.",
     );
+  });
+
+  it("prints the fields a customer is shown: the invoice's after its terms, and the customer's under Bill to", () => {
+    const kept = (name: string, kind: SentField["kind"], value: SentField["value"], shown = true): SentField => ({
+      name,
+      kind,
+      value,
+      on_pdf: shown,
+      in_portal: false,
+    });
+    const w = sheet({
+      fields: [
+        kept("PO number", "text", "PO-4471"),
+        kept("Wanted by", "date", "2027-01-15"),
+        kept("Batch", "text", "B-7", false),
+        kept("Phases", "several_of", ["Design", "Build"]),
+      ],
+      customerFields: [kept("PO required", "yes_no", "yes"), kept("Account manager", "one_of", "Priya Nair")],
+    });
+    expect(texts(w, ".bc-sheet-facts dt")).toEqual([
+      "Invoice",
+      "Date",
+      "Due",
+      "Terms",
+      "PO number",
+      "Wanted by",
+      "Phases",
+    ]);
+    expect(texts(w, ".bc-sheet-facts dd").slice(4)).toEqual(["PO-4471", "Jan 15, 2027", "Design, Build"]);
+    expect(w.get(".bc-sheet-party").element.textContent).toMatch(
+      /Tax ID 47-2918360\nPO required: Yes\nAccount manager: Priya Nair$/,
+    );
+    expect(w.text()).not.toContain("B-7");
   });
 
   it("prints who an invoice sent was to as it was sent to them", () => {
