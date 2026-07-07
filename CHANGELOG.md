@@ -251,6 +251,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Company details in the portal says quotes and receipts are written in the language chosen there too, as drawn.
 * [ENHANCEMENT] An invoice's page says its link opens it to view, download and pay, as drawn, while it can be paid online.
 * [ENHANCEMENT] When customers choose their currency, the portal's Company details names the day their first invoice comes, as drawn, once a subscription has it coming.
+* [FEATURE] Custom fields of six types on customers, invoices, quotes and payments, shown where you choose.
 
 ## 0.1.0 / 2026-12-07
 
