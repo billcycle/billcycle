@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -35,45 +37,66 @@ import (
 // shows on invoices sent after it: those already sent keep what they said.
 
 // Company is the portal's Company card: the company's name, its address but
-// for the country, which staff set, its tax ID and its phone.
+// for the country, which staff set, its tax ID and its phone, and what it
+// holds in the business's own fields on customers, by variable, of which
+// only those the portal lets the customer change are changed
+// (customfields.SetByCustomer).
 type Company struct {
 	Name    string
 	Address Address
 	TaxID   string
 	Phone   string
+	Fields  customfields.Entered
 }
 
 // ChangeCompany saves the Company card over the customer whose address name is
 // slug, as their contact, by, saves it. Their country stays as staff set it,
-// as the card has none, and nothing is written when nothing changed.
+// as the card has none, and nothing is written when nothing changed. A field
+// of the business's that they may change and that is required of them must
+// hold something, as on staff's form (customfields.MissingByCustomer); one
+// they cannot change is left to staff.
 //
 // A name another customer has is refused without saying whose it is: a
 // customer learns nothing of the business's other customers.
 func (s *Service) ChangeCompany(ctx context.Context, by audit.Actor, slug string, in Company) (*models.Customer, error) {
-	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+	return s.changeOwnHolding(ctx, by, slug, func(tx *gorm.DB, c *models.Customer, now time.Time) ([]string, error) {
 		name, err := text("name", in.Name, maxText, "Your company needs a name.")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		taxID, err := text("tax_id", in.TaxID, maxShort, "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		phone, err := text("phone", in.Phone, maxShort, "")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		typed := in.Address
 		typed.Country = c.Country
 		where, err := place(typed)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		c.Name, c.NameKey, c.TaxID, c.Phone = name, utils.FoldName(name), taxID, phone
 		c.AddressLine1, c.AddressLine2, c.City = where.Line1, where.Line2, where.City
 		c.Region, c.Postcode = where.Region, where.Postcode
-		return nil
+		own, err := customfields.SetByCustomer(ctx, tx, c.ID, in.Fields, now)
+		if err != nil {
+			return nil, err
+		}
+		if err := customfields.MissingByCustomer(ctx, tx, *c); err != nil {
+			return nil, err
+		}
+		return own, nil
 	})
+}
+
+// PortalFields are the business's own fields on customers that the portal
+// shows customer c on Company details, with what c holds in each
+// (customfields.Portal).
+func (s *Service) PortalFields(ctx context.Context, c models.Customer) ([]customfields.PortalField, error) {
+	return customfields.Portal(ctx, s.db, c)
 }
 
 // AddRecipient adds email to the addresses the invoices of the customer whose
@@ -242,6 +265,17 @@ func fixed(ctx context.Context, q *gorm.DB, id uint64) (string, error) {
 func (s *Service) changeOwn(ctx context.Context, by audit.Actor, slug string,
 	edit func(tx *gorm.DB, c *models.Customer) error,
 ) (*models.Customer, error) {
+	return s.changeOwnHolding(ctx, by, slug, func(tx *gorm.DB, c *models.Customer, _ time.Time) ([]string, error) {
+		return nil, edit(tx, c)
+	})
+}
+
+// changeOwnHolding is changeOwn for an edit that may change, at now, what the
+// customer holds in the business's own fields too, and names those whose
+// values it changed, which the trail names after the customer's own.
+func (s *Service) changeOwnHolding(ctx context.Context, by audit.Actor, slug string,
+	edit func(tx *gorm.DB, c *models.Customer, now time.Time) ([]string, error),
+) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -250,10 +284,12 @@ func (s *Service) changeOwn(ctx context.Context, by audit.Actor, slug string,
 		}
 		before := *c
 		before.SendTo = slices.Clone(c.SendTo)
-		if err := edit(tx, c); err != nil {
+		now := s.now()
+		own, err := edit(tx, c, now)
+		if err != nil {
 			return err
 		}
-		fields := changed(&before, c)
+		fields := append(changed(&before, c), own...)
 		if len(fields) == 0 {
 			return nil
 		}
@@ -266,7 +302,6 @@ func (s *Service) changeOwn(ctx context.Context, by audit.Actor, slug string,
 				return s.nameTaken()
 			}
 		}
-		now := s.now()
 		c.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {

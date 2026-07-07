@@ -18,12 +18,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/testsupport"
@@ -233,6 +235,74 @@ func TestTheCustomersFieldsRefused(t *testing.T) {
 	})
 }
 
+// The Company card changes the business's own fields that the portal lets
+// the customer change, and no other, as their contact's change, which the
+// trail names; one required of them that they empty is refused under it,
+// and saved unchanged, nothing is written. Their page is given the fields
+// the portal shows them, with what they hold.
+func TestTheCompanyCardsFields(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	w.fields(t,
+		customfields.Input{
+			On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Cost centre", InPortal: true,
+			CustomerEdits: true, Required: true,
+		},
+		customfields.Input{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Sales region", InPortal: true},
+	)
+	save := func(t *testing.T, values map[string]any) error {
+		t.Helper()
+		in := card()
+		if values != nil {
+			in.Fields = entered(t, values)
+		}
+		_, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in)
+		return err
+	}
+
+	if err := save(t, map[string]any{"cost_centre": "Dental", "sales_region": "East", "account_manager": "Priya Nair"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := w.own(t, c.ID), map[string]any{"cost_centre": "Dental"}; !maps.Equal(got, want) {
+		t.Errorf("holding %v, want %v", got, want)
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed `+
+		`{"fields":["phone","tax_id","address","Cost centre"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+
+	before, held, entries := w.snapshot(t), w.values(t), len(w.entries(t))
+	err := save(t, map[string]any{"cost_centre": " "})
+	if e, field := refusal(t, err); field != "fields.cost_centre" || e.Message != "Cost centre is required." {
+		t.Errorf("emptied: %v under %s", err, field)
+	}
+	if err := save(t, nil); err != nil {
+		t.Fatal(err)
+	}
+	if w.snapshot(t) != before || w.values(t) != held || len(w.entries(t)) != entries {
+		t.Errorf("a refusal and a save of nothing wrote something")
+	}
+
+	if err := save(t, map[string]any{"cost_centre": "Ortho"}); err != nil {
+		t.Fatal(err)
+	}
+	if said := w.lastSaid(t); said !=
+		`customer Dana Whitlock customers.changed {"fields":["Cost centre"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+	shown, err := w.svc.PortalFields(t.Context(), *c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range shown {
+		got = append(got, fmt.Sprintf("%s=%s %v", f.Name, f.Value, f.CustomerEdits))
+	}
+	if want := []string{"Cost centre=Ortho true", "Sales region= false"}; !slices.Equal(got, want) {
+		t.Errorf("the portal shows %q, want %q", got, want)
+	}
+}
+
 // values is what every record holds in the fields, as text.
 func (w *world) values(t *testing.T) string {
 	t.Helper()
@@ -243,9 +313,9 @@ func (w *world) values(t *testing.T) string {
 	return fmt.Sprintf("%+v", rows)
 }
 
-// Each statement the fields add to a customer's form, failed in turn, is an
-// error that says what was being done, and leaves the customers, what they
-// hold and the trail as they were.
+// Each statement the fields add to a customer's form and to their Company
+// card, failed in turn, is an error that says what was being done, and
+// leaves the customers, what they hold and the trail as they were.
 func TestEveryStatementOfTheFieldsThatFailsChangesNothing(t *testing.T) {
 	values := map[string]any{"account_manager": "Priya Nair"}
 	add := func(t *testing.T, w *world, _ *models.Customer) error {
@@ -258,6 +328,12 @@ func TestEveryStatementOfTheFieldsThatFailsChangesNothing(t *testing.T) {
 		in := harbor()
 		in.Fields = entered(t, map[string]any{"account_manager": "Sam Ortiz"})
 		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		return err
+	}
+	company := func(t *testing.T, w *world, c *models.Customer) error {
+		in := card()
+		in.Fields = entered(t, map[string]any{"account_manager": "Sam Ortiz"})
+		_, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in)
 		return err
 	}
 	tests := []struct {
@@ -278,6 +354,15 @@ func TestEveryStatementOfTheFieldsThatFailsChangesNothing(t *testing.T) {
 			"keep what Account manager holds"},
 		{"change: what is required", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields", After: 1},
 			change, "read the custom fields on customers"},
+		{"the company card: the fields", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}, company,
+			"read the custom fields on customers"},
+		{"the company card: what is required", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields", After: 1},
+			company, "read the custom fields on customers"},
+		{"the portal's fields", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"},
+			func(t *testing.T, w *world, c *models.Customer) error {
+				_, err := w.svc.PortalFields(t.Context(), *c)
+				return err
+			}, "read the custom fields on customers"},
 		{"reading what they hold", testsupport.Fault{Op: testsupport.Query, Table: "custom_values"},
 			func(t *testing.T, w *world, c *models.Customer) error {
 				_, err := w.svc.Fields(t.Context(), c.ID)

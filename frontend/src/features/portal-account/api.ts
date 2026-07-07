@@ -3,11 +3,13 @@
 // their invoices go to, and the currency they are billed in. Each call answers with the company as it then stands.
 
 import { call } from "@/api/http";
+import type { FieldShape, FieldValue, FieldValues } from "@/utils/customFields";
 
 // Account is the customer's company (accountResponse): the Company card, with the country staff set, which the card
 // does not change; the contact invoices name under the company; the addresses invoices go to; and what they are written
 // to and billed in. currencies are those offered, the business's one or those customers choose from (choose), and
-// billed is whether they have been sent an invoice, after which the currency stays.
+// billed is whether they have been sent an invoice, after which the currency stays. fields are the business's own fields
+// on customers that the portal shows them.
 export interface Account {
   name: string;
   address_line1: string;
@@ -27,9 +29,19 @@ export interface Account {
   choose: boolean;
   billed: boolean;
   updated_at: string;
+  fields: AccountField[];
 }
 
-// CompanyCard is the Company card as it is saved: every field, each time (companyRequest).
+// AccountField is one of the business's own fields on customers as Company details shows it (fieldResponse): what a
+// form needs to ask for it, what the customer holds in it ("" or [] for nothing), and whether they may change it here
+// (edits). One they may not is shown as their invoices print it.
+export interface AccountField extends FieldShape {
+  value: FieldValue;
+  edits: boolean;
+}
+
+// CompanyCard is the Company card as it is saved: every field, each time (companyRequest), with what it holds in the
+// business's own fields the customer may change, by variable, which saveCompany sends beside it.
 export interface CompanyCard {
   name: string;
   address_line1: string;
@@ -45,8 +57,8 @@ export function getAccount(signal?: AbortSignal): Promise<Account> {
   return call<Account>("GET", "/portal/account", undefined, signal);
 }
 
-export function saveCompany(card: CompanyCard): Promise<Account> {
-  return call<Account>("PUT", "/portal/account/company", card);
+export function saveCompany(card: CompanyCard, fields: FieldValues = {}): Promise<Account> {
+  return call<Account>("PUT", "/portal/account/company", { ...card, fields });
 }
 
 export function addAddress(email: string): Promise<Account> {

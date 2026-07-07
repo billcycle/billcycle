@@ -15,6 +15,7 @@ package customfields_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -274,6 +275,118 @@ func TestMissing(t *testing.T) {
 	}
 	if err := missing(models.FieldOnQuote, 3); err != nil {
 		t.Errorf("nothing required of quotes: %v", err)
+	}
+}
+
+// theirsToo adds fields on customers the portal shows: a buyer the customer
+// can change, required while PO required, which is kept from them, is yes; a
+// cost centre they can change, required always; a rating for staff, required
+// always; a yes-or-no Wants paper they can change, with a paper address
+// required while it is yes; and a sales region they are shown and cannot
+// change.
+func (w *world) theirsToo(t *testing.T) {
+	t.Helper()
+	for _, in := range []customfields.Input{
+		{
+			On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Buyer", InPortal: true, CustomerEdits: true,
+			Required: true, RequiredWhen: "po_required",
+		},
+		{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Cost centre", InPortal: true, CustomerEdits: true, Required: true},
+		{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Rating", Required: true},
+		{On: models.FieldOnCustomer, Kind: models.FieldYesNo, Name: "Wants paper", InPortal: true, CustomerEdits: true},
+		{
+			On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Paper address", InPortal: true,
+			CustomerEdits: true, Required: true, RequiredWhen: "wants_paper",
+		},
+		{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Sales region", InPortal: true},
+	} {
+		w.add(t, in)
+	}
+}
+
+// A customer saving their fields in the portal is asked only for those they
+// can change there, a field for staff left to staff; why one is required is
+// said only by a field the portal shows them.
+func TestMissingByCustomer(t *testing.T) {
+	w := newWorld(t)
+	w.drawn(t)
+	w.theirsToo(t)
+	copperline := models.Customer{ID: 41, Name: "Copperline Logistics"}
+	steps := []struct {
+		name       string
+		set        map[string]any
+		says, what string
+	}{
+		{"nothing held", nil, "Cost centre is required.", "fields.cost_centre"},
+		{"a cost centre", map[string]any{"cost_centre": "North"}, "", ""},
+		{"PO required, kept from them", map[string]any{"po_required": "yes"}, "Buyer is required.", "fields.buyer"},
+		{"a buyer", map[string]any{"buyer": "Ines Duarte"}, "", ""},
+		{"Wants paper, theirs", map[string]any{"wants_paper": "yes"},
+			"Paper address is required: Copperline Logistics's Wants paper is yes.", "fields.paper_address"},
+	}
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			entered := customfields.Entered{}
+			for v, value := range s.set {
+				entered[v] = typed(t, value)
+			}
+			if _, err := w.set(t, models.FieldOnCustomer, 41, entered); err != nil {
+				t.Fatal(err)
+			}
+			err := customfields.MissingByCustomer(t.Context(), w.db, copperline)
+			if s.says == "" {
+				if err != nil {
+					t.Errorf("refused: %v", err)
+				}
+				return
+			}
+			if e, field := refusal(t, err); e.Message != s.says || field != s.what {
+				t.Errorf("got %q under %s, want %q under %s", e.Message, field, s.says, s.what)
+			}
+		})
+	}
+	// Staff are asked for the rating, which the customer never is.
+	if err := customfields.Missing(t.Context(), w.db, models.FieldOnCustomer, 41, copperline); err == nil {
+		t.Error("staff were not asked for the rating")
+	}
+}
+
+// The portal shows a customer the fields In the portal, with what they hold,
+// in the list's order: one required while a field kept from them is yes is
+// required as that field holds now, and one required while a field of theirs
+// the portal shows is yes names it.
+func TestPortal(t *testing.T) {
+	w := newWorld(t)
+	w.drawn(t)
+	w.theirsToo(t)
+	copperline := models.Customer{ID: 41, Name: "Copperline Logistics"}
+	shown := func(t *testing.T) string {
+		t.Helper()
+		got, err := customfields.Portal(t.Context(), w.db, copperline)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, f := range got {
+			out = append(out, fmt.Sprintf("%s=%s %v %v %q", f.Name, f.Value, f.CustomerEdits, f.Required, f.RequiredWhen))
+		}
+		return strings.Join(out, "; ")
+	}
+	if _, err := w.set(t, models.FieldOnCustomer, 41, customfields.Entered{
+		"po_required": typed(t, "yes"), "buyer": typed(t, "Ines Duarte"), "rating": typed(t, "A"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := `Buyer=Ines Duarte true true ""; Cost centre= true true ""; Wants paper= true false ""; ` +
+		`Paper address= true true "wants_paper"; Sales region= false false ""`
+	if got := shown(t); got != want {
+		t.Errorf("shown\n%s\nwant\n%s", got, want)
+	}
+	if _, err := w.set(t, models.FieldOnCustomer, 41, customfields.Entered{"po_required": typed(t, "no")}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shown(t); !strings.HasPrefix(got, `Buyer=Ines Duarte true false ""; `) {
+		t.Errorf("with PO required no, shown %s", got)
 	}
 }
 

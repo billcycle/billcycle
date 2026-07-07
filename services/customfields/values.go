@@ -103,17 +103,22 @@ func Form(held []Held) map[string]any {
 // A value a field does not take is refused, naming the field (fields.<var>),
 // for the form to say so under it, and nothing is kept.
 func Set(ctx context.Context, tx *gorm.DB, on string, id uint64, entered Entered, now time.Time) ([]string, error) {
-	return set(ctx, tx, on, id, entered, now, func(*models.CustomField) bool { return true })
+	return set(ctx, tx, on, id, entered, now, everyField)
 }
 
 // SetByCustomer is Set for a customer, with id, changing their own fields in
 // the portal: only those the portal shows and lets them change are changed,
 // and any other entered names is passed over.
 func SetByCustomer(ctx context.Context, tx *gorm.DB, id uint64, entered Entered, now time.Time) ([]string, error) {
-	return set(ctx, tx, models.FieldOnCustomer, id, entered, now, func(f *models.CustomField) bool {
-		return f.InPortal && f.CustomerEdits
-	})
+	return set(ctx, tx, models.FieldOnCustomer, id, entered, now, theirs)
 }
+
+// theirs reports whether a customer may change f in the portal: a field on
+// customers that the portal shows them and lets them change.
+func theirs(f *models.CustomField) bool { return f.InPortal && f.CustomerEdits }
+
+// everyField is every field, as staff may change and are asked for each.
+func everyField(*models.CustomField) bool { return true }
 
 func set(ctx context.Context, tx *gorm.DB, on string, id uint64, entered Entered, now time.Time,
 	may func(*models.CustomField) bool,
@@ -167,27 +172,42 @@ func set(ctx context.Context, tx *gorm.DB, on string, id uint64, entered Entered
 // (fields.<var>), and why it is required; nil when nothing is missing. A
 // yes-or-no field always holds an answer, no until it is yes.
 func Missing(ctx context.Context, tx *gorm.DB, on string, id uint64, c models.Customer) error {
+	return missing(ctx, tx, on, id, c, false)
+}
+
+// MissingByCustomer is Missing for customer c changing their own fields in
+// the portal (SetByCustomer): only a field they may change there is asked of
+// them, as one they cannot change is staff's to fill in. Why one is required
+// is said only by a field the portal shows them: one required while a field
+// kept from them is yes is said to be required, and no more.
+func MissingByCustomer(ctx context.Context, tx *gorm.DB, c models.Customer) error {
+	return missing(ctx, tx, models.FieldOnCustomer, c.ID, c, true)
+}
+
+func missing(ctx context.Context, tx *gorm.DB, on string, id uint64, c models.Customer, byCustomer bool) error {
 	held, err := Holding(ctx, tx, on, id)
 	if err != nil {
 		return err
 	}
-	var theirs []Held
+	var whose []Held
 	for _, h := range held {
-		if !h.Required || h.Kind == models.FieldYesNo || h.Value != "" {
+		if !h.Required || h.Kind == models.FieldYesNo || h.Value != "" || (byCustomer && !theirs(&h.CustomField)) {
 			continue
 		}
 		refused := apierr.Validation("%s is required.", h.Name)
 		if h.RequiredWhenID != nil {
-			if theirs == nil {
-				if theirs, err = customers(ctx, tx, on, held, c.ID); err != nil {
+			if whose == nil {
+				if whose, err = customers(ctx, tx, on, held, c.ID); err != nil {
 					return err
 				}
 			}
-			at := slices.IndexFunc(theirs, func(t Held) bool { return t.ID == *h.RequiredWhenID })
-			if at < 0 || theirs[at].Value != models.FieldYes {
+			at := slices.IndexFunc(whose, func(t Held) bool { return t.ID == *h.RequiredWhenID })
+			if at < 0 || whose[at].Value != models.FieldYes {
 				continue
 			}
-			refused = apierr.Validation("%s is required: %s's %s is yes.", h.Name, c.Name, theirs[at].Name)
+			if why := whose[at]; !byCustomer || why.InPortal {
+				refused = apierr.Validation("%s is required: %s's %s is yes.", h.Name, c.Name, why.Name)
+			}
 		}
 		return refused.WithDetails(map[string]any{"field": "fields." + h.VarName})
 	}
@@ -265,6 +285,46 @@ func Own(ctx context.Context, tx *gorm.DB, on string, id uint64) ([]models.SentF
 		if v := answer(h); v != "" {
 			out = append(out, h.Sent(v))
 		}
+	}
+	return out, nil
+}
+
+// PortalField is a field on customers as the portal shows it to the customer
+// whose it is, on Company details: the field, what they hold in it, and
+// RequiredWhen, the variable of the yes-or-no field of theirs it is required
+// while, "" for one required always or not at all.
+type PortalField struct {
+	Held
+	RequiredWhen string
+}
+
+// Portal are the fields on customers that the portal shows customer c, each
+// In the portal, with what c holds in it, in the list's order: Company
+// details shows them, and lets c change those that say so (CustomerEdits).
+// One required while a yes-or-no field kept from c is yes is said to be
+// required, or not, as that field holds now, so that the page marks it as
+// saving will ask for it (MissingByCustomer) without showing why.
+func Portal(ctx context.Context, tx *gorm.DB, c models.Customer) ([]PortalField, error) {
+	held, err := Holding(ctx, tx, models.FieldOnCustomer, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []PortalField{}
+	for _, h := range held {
+		if !h.InPortal {
+			continue
+		}
+		f := PortalField{Held: h}
+		if id := h.RequiredWhenID; id != nil {
+			at := slices.IndexFunc(held, func(w Held) bool { return w.ID == *id })
+			if at >= 0 && held[at].InPortal {
+				f.RequiredWhen = held[at].VarName
+			} else {
+				f.Required = f.Required && at >= 0 && held[at].Value == models.FieldYes
+			}
+			f.RequiredWhenID = nil
+		}
+		out = append(out, f)
 	}
 	return out, nil
 }

@@ -635,3 +635,70 @@ func TestAPaymentsFieldsThroughTheAPI(t *testing.T) {
 		t.Errorf("its page holds %s, want %s", got, want)
 	}
 }
+
+// Company details in the portal shows a customer the fields on customers that
+// are In the portal, with what they hold, and saves those they may change:
+// one required of them left empty is refused under it, and any other
+// variable is passed over.
+func TestCompanyDetailsWithTheFields(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.addFields(sam,
+		map[string]any{"on": "customer", "kind": "yes_no", "name": "PO required"},
+		map[string]any{
+			"on": "customer", "kind": "text", "name": "Cost centre", "in_portal": true, "customer_edits": true,
+			"required": true,
+		},
+		map[string]any{
+			"on": "customer", "kind": "several_of", "name": "Sites", "choices": []string{"Burlington", "Montpelier"},
+			"in_portal": true, "customer_edits": true,
+		},
+		map[string]any{"on": "customer", "kind": "text", "name": "Sales region", "in_portal": true},
+	)
+	cookie := a.kestrelSignedIn()
+	type account struct {
+		Fields []map[string]any `json:"fields"`
+	}
+	asJSON := func(v any) string {
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/account", cookie: cookie})
+	expect(t, rec, http.StatusOK, "")
+	want := `[{"choices":[],"edits":true,"kind":"text","name":"Cost centre","required":true,"required_when":"",` +
+		`"value":"","var":"cost_centre"},{"choices":["Burlington","Montpelier"],"edits":true,"kind":"several_of",` +
+		`"name":"Sites","required":false,"required_when":"","value":[],"var":"sites"},{"choices":[],"edits":false,` +
+		`"kind":"text","name":"Sales region","required":false,"required_when":"","value":"","var":"sales_region"}]`
+	if got := asJSON(decode[account](t, rec).Fields); got != want {
+		t.Fatalf("shown %s,\nwant %s", got, want)
+	}
+
+	save := func(fields map[string]any) *httptest.ResponseRecorder {
+		body := kestrelCard()
+		body["fields"] = fields
+		return a.do(request{method: http.MethodPut, path: "/api/v1/portal/account/company", cookie: cookie, body: body})
+	}
+	rec = save(map[string]any{"sites": []string{"Montpelier"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if e := decode[errorBody](t, rec); e.Details["field"] != "fields.cost_centre" || e.Error != "Cost centre is required." {
+		t.Fatalf("refused: %s", rec.Body)
+	}
+	rec = save(map[string]any{
+		"cost_centre": "Litigation", "sites": []string{"Montpelier", "Burlington"}, "sales_region": "North",
+		"po_required": "yes",
+	})
+	expect(t, rec, http.StatusOK, "")
+	want = `[{"name":"Cost centre","value":"Litigation"},{"name":"Sites","value":["Burlington","Montpelier"]},` +
+		`{"name":"Sales region","value":""}]`
+	var got []map[string]any
+	for _, f := range decode[account](t, rec).Fields {
+		got = append(got, map[string]any{"name": f["name"], "value": f["value"]})
+	}
+	if asJSON(got) != want {
+		t.Errorf("saved holding %s,\nwant %s", asJSON(got), want)
+	}
+	var held int64
+	if err := a.db.Model(&models.CustomValue{}).Count(&held).Error; err != nil || held != 2 {
+		t.Errorf("%d values kept (%v), want the cost centre and the sites alone", held, err)
+	}
+}

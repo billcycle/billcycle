@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  heldAlike,
   kindWords,
   needsWords,
   requiredFor,
@@ -70,6 +71,21 @@ describe("shownValue", () => {
     ["number", "12.5", "12.5"],
   ])("shows %s %j as %j", (kind, value, want) => {
     expect(shownValue({ kind }, value as string | string[] | undefined)).toBe(want);
+  });
+});
+
+describe("heldAlike", () => {
+  it.each([
+    ["text", " PO 4471 ", "PO  4471", true],
+    ["text", "PO-4471", "PO-4472", false],
+    ["text", undefined, "", true],
+    ["yes_no", "", "no", true],
+    ["yes_no", "yes", "no", false],
+    ["several_of", ["Bangor", "Portland"], ["Portland", "Bangor"], true],
+    ["several_of", ["Bangor"], ["Portland", "Bangor"], false],
+    ["several_of", undefined, [], true],
+  ])("a %s holding %j is held alike with %j: %s", (kind, a, b, same) => {
+    expect(heldAlike(kind, a as string | string[] | undefined, b as string | string[] | undefined)).toBe(same);
   });
 });
 

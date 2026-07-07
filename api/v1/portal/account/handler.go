@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 )
 
 // Handler serves a customer's company.
@@ -40,21 +41,24 @@ func NewHandler(s *customers.Service) *Handler {
 	return &Handler{customers: s}
 }
 
-// companyRequest is the Company card as it is saved: every field, each time.
+// companyRequest is the Company card as it is saved: every field, each time,
+// and what it holds in the business's own fields the customer may change,
+// by variable.
 type companyRequest struct {
-	Name         string `json:"name"`
-	AddressLine1 string `json:"address_line1"`
-	AddressLine2 string `json:"address_line2"`
-	City         string `json:"city"`
-	Region       string `json:"region"`
-	Postcode     string `json:"postcode"`
-	TaxID        string `json:"tax_id"`
-	Phone        string `json:"phone"`
+	Name         string               `json:"name"`
+	AddressLine1 string               `json:"address_line1"`
+	AddressLine2 string               `json:"address_line2"`
+	City         string               `json:"city"`
+	Region       string               `json:"region"`
+	Postcode     string               `json:"postcode"`
+	TaxID        string               `json:"tax_id"`
+	Phone        string               `json:"phone"`
+	Fields       customfields.Entered `json:"fields"`
 }
 
 func (r companyRequest) company() customers.Company {
 	return customers.Company{
-		Name: r.Name, TaxID: r.TaxID, Phone: r.Phone,
+		Name: r.Name, TaxID: r.TaxID, Phone: r.Phone, Fields: r.Fields,
 		Address: customers.Address{
 			Line1: r.AddressLine1, Line2: r.AddressLine2, City: r.City, Region: r.Region, Postcode: r.Postcode,
 		},
@@ -77,26 +81,62 @@ type currencyRequest struct {
 // to; and the language and currency they are written to and billed in.
 // Currencies are those the page offers, the business's one or those offered
 // when customers choose (Choose), and Billed whether they have been sent an
-// invoice or have paid, after which their currency stays.
+// invoice or have paid, after which their currency stays. Fields are the
+// business's own fields on customers that the portal shows them.
 type accountResponse struct {
-	Name         string    `json:"name"`
-	AddressLine1 string    `json:"address_line1"`
-	AddressLine2 string    `json:"address_line2"`
-	City         string    `json:"city"`
-	Region       string    `json:"region"`
-	Postcode     string    `json:"postcode"`
-	Country      string    `json:"country"`
-	TaxID        string    `json:"tax_id"`
-	Phone        string    `json:"phone"`
-	Contact      string    `json:"contact"`
-	Email        string    `json:"email"`
-	SendTo       []string  `json:"send_to"`
-	Language     string    `json:"language"`
-	Currency     string    `json:"currency"`
-	Currencies   []string  `json:"currencies"`
-	Choose       bool      `json:"choose"`
-	Billed       bool      `json:"billed"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	Name         string          `json:"name"`
+	AddressLine1 string          `json:"address_line1"`
+	AddressLine2 string          `json:"address_line2"`
+	City         string          `json:"city"`
+	Region       string          `json:"region"`
+	Postcode     string          `json:"postcode"`
+	Country      string          `json:"country"`
+	TaxID        string          `json:"tax_id"`
+	Phone        string          `json:"phone"`
+	Contact      string          `json:"contact"`
+	Email        string          `json:"email"`
+	SendTo       []string        `json:"send_to"`
+	Language     string          `json:"language"`
+	Currency     string          `json:"currency"`
+	Currencies   []string        `json:"currencies"`
+	Choose       bool            `json:"choose"`
+	Billed       bool            `json:"billed"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+	Fields       []fieldResponse `json:"fields"`
+}
+
+// fieldResponse is one of the business's own fields on customers as Company
+// details shows it: its variable, which its value travels by, its name, type
+// and choices; what the customer holds in it, as text, or for several of a
+// list the list of its choices ("" or [] for nothing); whether they may
+// change it there (Edits); and whether they must hold something in it,
+// always or while their yes-or-no field with the variable RequiredWhen is
+// yes.
+type fieldResponse struct {
+	Var          string   `json:"var"`
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind"`
+	Choices      []string `json:"choices"`
+	Value        any      `json:"value"`
+	Edits        bool     `json:"edits"`
+	Required     bool     `json:"required"`
+	RequiredWhen string   `json:"required_when"`
+}
+
+// newFields are the fields the portal shows, fs, as the page is sent them.
+func newFields(fs []customfields.PortalField) []fieldResponse {
+	out := make([]fieldResponse, 0, len(fs))
+	for _, f := range fs {
+		var value any = f.Value
+		if f.Kind == models.FieldSeveralOf {
+			value = append([]string{}, models.FieldChoices(f.Kind, f.Value)...)
+		}
+		out = append(out, fieldResponse{
+			Var: f.VarName, Name: f.Name, Kind: f.Kind, Choices: append([]string{}, f.Choices...), Value: value,
+			Edits: f.CustomerEdits, Required: f.Required, RequiredWhen: f.RequiredWhen,
+		})
+	}
+	return out
 }
 
 // answer is customer c's company, as every one of the account's endpoints
@@ -107,11 +147,17 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 		response.Fail(gc, err)
 		return
 	}
+	fields, err := h.customers.PortalFields(gc.Request.Context(), *c)
+	if err != nil {
+		response.Fail(gc, err)
+		return
+	}
 	choices := h.customers.Choices()
 	response.OK(gc, accountResponse{
 		Name: c.Name, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TaxID: c.TaxID, Phone: c.Phone, Contact: c.Contact, Email: c.Email,
 		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Currency: c.Currency,
 		Currencies: choices.Currencies, Choose: choices.Choose, Billed: fixed != "", UpdatedAt: c.UpdatedAt,
+		Fields: newFields(fields),
 	})
 }

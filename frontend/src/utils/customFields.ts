@@ -125,6 +125,21 @@ export function needsWords(
     .join(" ");
 }
 
+// heldAlike says whether a and b are the same value of a field of kind, as the server keeps a value: text with its runs
+// of spaces made one and trimmed, no and nothing alike for yes or no, and several choices whatever order they were
+// ticked in. A form counts what it has not saved by it.
+export function heldAlike(kind: string, a: FieldValue | undefined, b: FieldValue | undefined): boolean {
+  const text = (v: FieldValue | undefined): string => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
+  if (kind === "several_of") {
+    const set = (v: FieldValue | undefined): string => (Array.isArray(v) ? [...v].sort().join("\n") : "");
+    return set(a) === set(b);
+  }
+  if (kind === "yes_no") {
+    return (text(a) === "yes") === (text(b) === "yes");
+  }
+  return text(a) === text(b);
+}
+
 // requiredFor says whether a form must have f filled in for a record whose customer holds theirs: f is required always,
 // or while the customer's yes-or-no field it names holds yes. A yes-or-no field is always answered, so never wants one.
 export function requiredFor(f: FieldShape, theirs: FieldValues): boolean {
