@@ -5,6 +5,7 @@ import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
 import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
+import type { FieldValues, SentField } from "@/utils/customFields";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -269,7 +270,8 @@ export interface Refund {
 // when it is saved for autopay and who agreed; null for any other payment.
 //
 // provider_fee is what the payment provider kept of it as its own fee, in minor units of provider_fee_currency, which
-// may not be the payment's: null for one recorded by hand, and until the provider says.
+// may not be the payment's: null for one recorded by hand, and until the provider says. fields are the business's own
+// fields on payments, every one in its order, with what it holds in each ("" or [] for nothing), as staff see them all.
 export interface Payment extends Listed {
   provider_payment: string;
   provider_charge: string;
@@ -297,6 +299,7 @@ export interface Payment extends Listed {
   bank_emails: BankEmail[];
   contact: string;
   autopay_since: AutopayAgreement | null;
+  fields: SentField[];
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
@@ -347,8 +350,9 @@ export type LeftOver = "" | "credit" | "give_back";
 
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
 // units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
-// what is done with what of it goes to no invoice, which must be said when anything does; and whether its receipt is
-// emailed to every address the customer's invoices go to.
+// what is done with what of it goes to no invoice, which must be said when anything does; whether its receipt is
+// emailed to every address the customer's invoices go to; and what it holds in the business's own fields on payments,
+// by variable, a refusal of one naming it as fields.<variable>.
 export interface Recording {
   customer: string;
   amount: number;
@@ -358,6 +362,7 @@ export interface Recording {
   invoices: Apply[];
   left_over: LeftOver;
   email_receipt: boolean;
+  fields?: FieldValues;
 }
 
 // A payment's address is its number, which never holds a slash, written so that whatever else it holds is sent as it

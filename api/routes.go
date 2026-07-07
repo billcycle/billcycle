@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -71,14 +72,16 @@ type Deps struct {
 	Status    *status.Service
 	Home      *home.Service
 	Customers *customers.Service
-	Activity  *activity.Service
-	Taxes     *taxes.Service
-	Products  *products.Service
-	Counters  *counters.Service
-	Invoices  *invoices.Service
-	Payments  *payments.Service
-	Portal    *portal.Service
-	Search    *search.Service
+	// CustomFields are the business's own fields.
+	CustomFields *customfields.Service
+	Activity     *activity.Service
+	Taxes        *taxes.Service
+	Products     *products.Service
+	Counters     *counters.Service
+	Invoices     *invoices.Service
+	Payments     *payments.Service
+	Portal       *portal.Service
+	Search       *search.Service
 	// Subscriptions keeps the subscriptions, and what each invoice they
 	// make bills.
 	Subscriptions *subscriptions.Service
@@ -114,6 +117,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Status:        d.Status,
 		Home:          d.Home,
 		Customers:     d.Customers,
+		CustomFields:  d.CustomFields,
 		Activity:      d.Activity,
 		Taxes:         d.Taxes,
 		Products:      d.Products,

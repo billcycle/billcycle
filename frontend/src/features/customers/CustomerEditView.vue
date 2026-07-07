@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
@@ -25,6 +26,7 @@ import {
   type CustomerForm,
   type ProcessingFee,
 } from "@/features/customers/api";
+import { getCustomFields } from "@/features/custom-fields/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
@@ -40,6 +42,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
+import { type FieldValues, needsWords } from "@/utils/customFields";
 import { monthAndYear, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 
@@ -59,8 +62,13 @@ import { feeTerms } from "@/utils/fees";
 //
 // Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off; a saved
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
-// one now. The drawing's line to the People tab joins with the people a customer can add. Custom fields join the form
-// as they are built, and so does the balance in the side card.
+// one now. The drawing's line to the People tab joins with the people a customer can add, and the balance in the side
+// card as it is built.
+//
+// Custom fields, as Settings › Custom fields sets them, have their card after Billing, as drawn, while there are any on
+// customers: every one, in their order, staff seeing them all. A yes-or-no field another field is required by while it
+// is yes says so under it, as drawn: "When yes, an invoice cannot be sent without a PO number." Every field is sent each
+// time, as the rest of the form is, and one the server refuses says why under it.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -143,6 +151,19 @@ const blank = () => ({
 const form = reactive(blank());
 
 const choices = useLoad(() => getChoices());
+// The custom fields, read once, as the choices are: those on customers are asked for, and those on other records say
+// under a yes-or-no field what its yes makes required.
+const customFields = useLoad(() => getCustomFields());
+const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "customer"));
+const values = ref<FieldValues>({});
+const fieldHelp = computed(() =>
+  Object.fromEntries(
+    ownFields.value
+      .filter((f) => f.kind === "yes_no")
+      .map((f) => [f.var, needsWords(f, customFields.data.value ?? [])])
+      .filter(([, said]) => said !== ""),
+  ),
+);
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
 const customer = useLoad(async () => {
   try {
@@ -161,9 +182,12 @@ const customer = useLoad(async () => {
   }
 });
 const c = computed(() => customer.data.value);
-// The form is drawn once what it offers has been read, and, for a customer being changed, the customer.
-const ready = computed(() => choices.data.value !== null && (!editing.value || c.value !== null));
-const loadError = computed(() => choices.error.value || customer.error.value);
+// The form is drawn once what it offers has been read, with the custom fields, and, for a customer being changed, the
+// customer.
+const ready = computed(
+  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || c.value !== null),
+);
+const loadError = computed(() => choices.error.value || customFields.error.value || customer.error.value);
 
 // A name or an email another customer has, as the check last answered or a save was refused for; and what else a save
 // was refused for, under the field the server named or over the form when it named none.
@@ -202,6 +226,7 @@ function fill(x: Customer): void {
     lateFees: x.late_fees,
     fees: x.fees,
   });
+  values.value = { ...x.fields };
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
   if (x.tax && x.tax.none !== "exempt") {
@@ -224,6 +249,7 @@ function startNew(): void {
     language: o.language,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
+  values.value = {};
   place.value = null;
   asked = "";
   askPlace();
@@ -254,7 +280,11 @@ watch(
     if (now) {
       void autopay.load();
     }
-    await Promise.all([choices.data.value ? undefined : choices.load(), now ? customer.load() : undefined]);
+    await Promise.all([
+      choices.data.value ? undefined : choices.load(),
+      customFields.data.value ? undefined : customFields.load(),
+      now ? customer.load() : undefined,
+    ]);
     if (slug.value !== now) {
       return;
     }
@@ -468,7 +498,10 @@ const FIELDS = new Set([
   "exemption_certificate",
   "exemption_expires",
 ]);
-const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
+// A refusal of a custom field is said under it, as the others are.
+const placed = (field: string): boolean =>
+  FIELDS.has(field) || ownFields.value.some((f) => field === `fields.${f.var}`);
+const formError = computed(() => (error.message && !placed(error.field) ? error.message : ""));
 
 function sent(): CustomerForm {
   return {
@@ -496,6 +529,10 @@ function sent(): CustomerForm {
     fees: form.fees,
     // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
     invite: editing.value ? undefined : form.invite,
+    // Every field, an empty one as nothing, which empties it.
+    fields: Object.fromEntries(
+      ownFields.value.map((f) => [f.var, values.value[f.var] ?? (f.kind === "several_of" ? [] : "")]),
+    ),
   };
 }
 
@@ -1014,6 +1051,34 @@ function turnedOff(now: StaffAutopay): void {
                   {{ autopayOff }}
                 </p>
               </div>
+            </div>
+          </div>
+        </div>
+        <div v-if="ownFields.length > 0" class="card" data-test="custom-fields">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customFields.card") }}</h2>
+              <p class="bc-sub">
+                <I18nT keypath="customFields.cardSub" scope="global">
+                  <template #settings>
+                    <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-custom-fields' }">{{
+                      t("customFields.settings")
+                    }}</RouterLink>
+                    <template v-else>{{ t("customFields.settings") }}</template>
+                  </template>
+                </I18nT>
+              </p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="row g-3">
+              <CustomFieldInputs
+                v-model="values"
+                :fields="ownFields"
+                :theirs="values"
+                :error="error"
+                :help="fieldHelp"
+              />
             </div>
           </div>
         </div>

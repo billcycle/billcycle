@@ -15,6 +15,7 @@ package documents
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -269,6 +270,51 @@ func (d *doc) amount(minor int64) string { return utils.Money(minor, d.currency)
 // day is a day as the business writes dates on what it sends.
 func (d *doc) day(s string) string { return utils.WriteDay(d.business.DateFormat, s) }
 
+// fieldValue is what one of the business's own fields held as a document
+// prints it, as the pages' sheets print it (fieldWords): a date as the
+// business writes its days, yes or no in words, several choices joined by
+// commas, and anything else as it was typed.
+func (d *doc) fieldValue(f models.SentField) string {
+	switch f.Kind {
+	case models.FieldDate:
+		return d.day(f.Value)
+	case models.FieldYesNo:
+		if f.Value == models.FieldYes {
+			return d.w.t("customFields.yes")
+		}
+		return d.w.t("customFields.no")
+	case models.FieldSeveralOf:
+		return strings.Join(models.FieldChoices(f.Kind, f.Value), ", ")
+	}
+	return f.Value
+}
+
+// fieldFacts are the facts a document's own fields add after its own, each
+// by its name, of fs those that show on the PDF, in the list's order. A field
+// shown only in the portal, or kept for staff, is not printed: Settings ›
+// Custom fields says where each shows.
+func (d *doc) fieldFacts(fs []models.SentField) [][2]string {
+	var out [][2]string
+	for _, f := range fs {
+		if f.OnPDF {
+			out = append(out, [2]string{f.Name, d.fieldValue(f)})
+		}
+	}
+	return out
+}
+
+// fieldLines are the lines a customer's fields add under who a document is
+// to, "PO required: Yes", of fs those that show on the PDF.
+func (d *doc) fieldLines(fs []models.SentField) []string {
+	var out []string
+	for _, f := range fs {
+		if f.OnPDF {
+			out = append(out, d.w.t("customFields.line", "name", f.Name, "value", d.fieldValue(f)))
+		}
+	}
+	return out
+}
+
 // top is a document's head (.bc-sheet-top): who it is from on the left, and
 // on the right its word (Invoice, Statement) over its facts, each a label and
 // a value; then 22 pixels and a hairline.
@@ -295,25 +341,35 @@ func (d *doc) top(word string, facts [][2]string) block {
 	title.lineHeight = sizeHeading * 1.1
 	title.st.spacing = -0.01 * sizeHeading
 	label, value := d.text(400, sizeText, inkMuted), d.figures(400, sizeText, inkText)
-	labelsW, valuesW := 0.0, 0.0
-	for _, f := range facts {
-		labelsW, valuesW = max(labelsW, label.width(f[0])), max(valuesW, value.width(f[1]))
+	labels, values := make(column, len(facts)), make(column, len(facts))
+	for i, f := range facts {
+		labels[i], values[i] = line(f[0], label), line(f[1], value)
 	}
 	// The facts are a grid of two columns, each as wide as its widest, 16
 	// pixels apart and 3 between rows, 10 under the word, at the right of the
 	// heading, everything in it set against the right (text-align: right).
+	// Facts too wide for the page, as a long value in one of the business's
+	// own fields can make them, are as wide as the page, shared between the
+	// columns as a browser shares a grid's (gridColumns), each fact's lines
+	// broken there and its row as tall as the taller of the two.
 	const factsGap, factsRowGap, factsTop = 16.0, 3.0, 10.0
+	labelsW, valuesW := labels.widest(), values.widest()
+	if labelsW+factsGap+valuesW > d.width {
+		ws := gridColumns([]float64{labels.narrowest(), values.narrowest()}, []float64{labelsW, valuesW},
+			d.width-factsGap)
+		labelsW, valuesW = ws[0], ws[1]
+	}
 	factsW := labelsW + factsGap + valuesW
 	headingW := max(title.widest(), factsW)
 	var heading page
 	y := title.draw(&heading, 0, 0, headingW, true) + factsTop
 	gridX := headingW - factsW
-	for i, f := range facts {
+	for i := range facts {
 		if i > 0 {
 			y += factsRowGap
 		}
-		line(f[0], label).draw(&heading, gridX, y, labelsW, true)
-		y += line(f[1], value).draw(&heading, gridX+labelsW+factsGap, y, valuesW, true)
+		y += max(labels[i].draw(&heading, gridX, y, labelsW, true),
+			values[i].draw(&heading, gridX+labelsW+factsGap, y, valuesW, true))
 	}
 	headingH := y
 
@@ -585,6 +641,50 @@ func autoColumns(mins, maxs []float64, width float64) []float64 {
 		default:
 			out[i] = mins[i]
 		}
+	}
+	return out
+}
+
+// gridColumns are the widths a browser gives a grid's auto columns, width
+// wide between them, when they would be wider with nothing broken (mins and
+// maxs as for autoColumns): each starts as narrow as it can be, and the room
+// left is shared among them equally, a column that reaches its widest
+// growing no more and leaving its share to the others. Columns that cannot
+// be as narrow as that share width in proportion to how narrow each can be,
+// and break their words where they must, as a document's lines do, rather
+// than run off the page.
+func gridColumns(mins, maxs []float64, width float64) []float64 {
+	out := slices.Clone(mins)
+	room := width
+	for _, m := range mins {
+		room -= m
+	}
+	if room < 0 {
+		for i := range out {
+			out[i] = width * mins[i] / (width - room)
+		}
+		return out
+	}
+	// Each round either gives away the room left or takes a column to its
+	// widest, so there are at most as many rounds as columns.
+	for range out {
+		var growing []int
+		for i := range out {
+			if out[i] < maxs[i] {
+				growing = append(growing, i)
+			}
+		}
+		if room <= 0 || len(growing) == 0 {
+			break
+		}
+		share := room / float64(len(growing))
+		for _, i := range growing {
+			share = min(share, maxs[i]-out[i])
+		}
+		for _, i := range growing {
+			out[i] += share
+		}
+		room -= share * float64(len(growing))
 	}
 	return out
 }

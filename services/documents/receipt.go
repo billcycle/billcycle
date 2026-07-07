@@ -55,6 +55,10 @@ type Receipt struct {
 	// they are shown speaks of a fee. A fee a payment carried, from before
 	// the waiver, is said as it was charged.
 	FeesOff bool
+	// Fields are what the payment holds in the business's own fields on
+	// payments, as they are when it is drawn; those that show on the PDF are
+	// printed among its facts.
+	Fields []models.SentField
 }
 
 // ReceiptLine is an invoice a payment went to: its number and what it was
@@ -120,14 +124,15 @@ func (s *receiptSheet) paginate(pp paper) []page {
 
 // facts are the receipt's facts under its word: its number, the day the
 // money came in, which for a bank payment is the day it cleared, and the
-// payment's number.
+// payment's number; then what the payment holds in the business's own
+// fields that show on the PDF.
 func (s *receiptSheet) facts() [][2]string {
 	p := s.r.Payment
-	return [][2]string{
+	return append([][2]string{
 		{s.w.t("receipt.number"), s.num},
 		{s.w.t("receipt.date"), s.day(p.CameInOn())},
 		{s.w.t("receipt.payment"), p.Number},
-	}
+	}, s.fieldFacts(s.r.Fields)...)
 }
 
 // how is what the payment was paid with, as the receipt names it: "Visa

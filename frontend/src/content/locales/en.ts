@@ -5710,6 +5710,7 @@ export const en = {
     groups: {
       business: "Business",
       billing: "Billing",
+      customers: "Customers",
       system: "System",
     },
     general: "General",
@@ -5719,6 +5720,7 @@ export const en = {
     // By the section's name, as Activity names a section that changed.
     autopay: "Autopay & retries",
     late_fees: "Late fees",
+    custom_fields: "Custom fields",
     mail: "Sending mail",
     team: "Team",
     roles: "Roles",
@@ -6615,6 +6617,115 @@ export const en = {
     terms: "A late fee of {rule} is added from {after} after the due date.",
     termsLeast: "A late fee of {rule}, at least {least}, is added from {after} after the due date.",
   },
+  // Settings › Custom fields: the business's own fields, on customers, invoices, quotes and payments, and what each
+  // record holds in them wherever a page shows it.
+  customFields: {
+    sub: "Fields of your own, on customers, invoices, quotes and payments.",
+    add: "Add a field",
+    count: "{n} fields | {n} field | {n} fields",
+    countAbout: "Each can be put in an email template, as its variable.",
+    field: "Field",
+    shows: "Shows",
+    inEmails: "In emails",
+    change: "Change",
+    // A row across the list over each record's fields.
+    on: {
+      customer: "On customers",
+      invoice: "On invoices",
+      quote: "On quotes",
+      payment: "On payments",
+    },
+    // The window's On, by record.
+    records: {
+      customer: "Customers",
+      invoice: "Invoices",
+      quote: "Quotes",
+      payment: "Payments",
+    },
+    // The window's Type, by type, and a type as the list says it under the field's name.
+    kinds: {
+      text: "Text",
+      number: "Number",
+      date: "Date",
+      yes_no: "Yes or no",
+      one_of: "One of a list",
+      several_of: "Several of a list",
+    },
+    oneOf: "One of: {choices}",
+    severalOf: "Several of: {choices}",
+    // Under the type, when the field is required: always, or while a yes-or-no field of the customer's is yes.
+    required: "Required",
+    requiredWhen: "Required when the customer's {name} is yes",
+    addedBy: "Added by {who}, {when}",
+    // Where a field shows beyond admin, as the Shows column joins them: "PDF, portal and emails", "PDF and portal".
+    staffOnly: "Staff only",
+    places: {
+      pdf: "PDF",
+      portal: "portal",
+      emails: "emails",
+    },
+    two: "{a} and {b}",
+    three: "{a}, {b} and {c}",
+    edit: "Edit",
+    editField: "Edit {name}",
+    none: "No custom fields yet",
+    noneAbout: "Add a field for what BillCycle has no place for, such as a purchase order number on invoices.",
+    // The Add a field window, which is Edit's too.
+    onLabel: "On",
+    type: "Type",
+    name: "Name",
+    choices: "Choices",
+    choicesHelp: "One a line.",
+    showsLabel: "Shows",
+    onPdf: "On PDF documents",
+    inPortal: "In the portal",
+    inEmailsCheck: "In emails, as a variable",
+    customerEdits: "The customer can change it in the portal",
+    requiredSwitch: "Required",
+    // Beside Required, when the customer has a yes-or-no field it can depend on.
+    requiredWhich: "When it is required",
+    always: "Always",
+    whenYes: "When {name} is yes",
+    inTemplates: "In email templates:",
+    addSubmit: "Add field",
+    save: "Save",
+    remove: "Remove",
+    removeAsk: "Remove {name}?",
+    removeHeld:
+      "What {n} records hold in it is removed with it. | What 1 record holds in it is removed with it. | What {n} records hold in it is removed with it.",
+    removeEmpty: "No record holds anything in it yet.",
+    keep: "Keep it",
+    removeSubmit: "Remove field",
+    added: "{name} added.",
+    saved: "{name} saved.",
+    removed: "{name} removed.",
+    // What a record holds, as a page shows it.
+    notSet: "Not set",
+    yes: "Yes",
+    no: "No",
+    // A form's fields: beside one that may be left empty; the card that holds a customer's, under where they are set;
+    // and under a yes-or-no field of the customer's that another field is required by while it is yes, a sentence for
+    // each such field, with "a" or "an" before its name.
+    optional: "(optional)",
+    card: "Custom fields",
+    cardSub: "The fields set in {settings}.",
+    settings: "Settings › Custom fields",
+    needs: {
+      customer: "When yes, the customer cannot be saved without {a} {name}.",
+      invoice: "When yes, an invoice cannot be sent without {a} {name}.",
+      quote: "When yes, a quote cannot be sent without {a} {name}.",
+      payment: "When yes, a payment cannot be recorded without {a} {name}.",
+    },
+    a: "a",
+    an: "an",
+    // Under a field on an invoice or a quote, as drawn, and on Record a payment, where the drawing links the settings;
+    // the card beside a sheet with the fields it does not print; and a customer's field as a sheet prints it under who
+    // it is to.
+    help: "A custom field, set in Settings › Custom fields.",
+    helpSet: "A custom field, set in {settings}.",
+    staffSub: "For staff: not on the PDF or in the portal.",
+    line: "{name}: {value}",
+  },
   // The foot of a list too long for one page.
   pager: {
     shown: "{from}–{to} of {total}",
@@ -7115,6 +7226,10 @@ export const en = {
       },
       settings: {
         changed: "changed the {settings}",
+        // A custom field is named as it was saved: "added the custom field “PO number”".
+        field_added: "added the custom field “{name}”",
+        field_changed: "changed the custom field “{name}”",
+        field_removed: "removed the custom field “{name}”",
       },
       mail: {
         tested: "sent a test email",

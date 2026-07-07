@@ -252,6 +252,29 @@ describe("a payment", () => {
     expect(trail()[0]).toBe("Sam Ortiz recorded Bank transfer for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM");
   });
 
+  it("lists the business's own fields on payments under its details, each with what it holds", async () => {
+    await open("/payments/PAY-2026-0414", {
+      [`GET ${PAYMENT}`]: payment({
+        fields: [
+          { name: "Deposit slip", kind: "text", value: "DS-1207", on_pdf: true, in_portal: false },
+          { name: "Cheque batch", kind: "text", value: "", on_pdf: false, in_portal: false },
+          { name: "Banked", kind: "yes_no", value: "", on_pdf: false, in_portal: false },
+          { name: "Paid towards", kind: "several_of", value: ["Rent", "Fees"], on_pdf: false, in_portal: false },
+        ],
+      }),
+    });
+    const list = card("Details").get('[data-test="custom-fields"]');
+    expect(list.element.previousElementSibling!.textContent).toBe("Custom fields");
+    expect(
+      list.findAll("dt").map((dt) => `${dt.text()}: ${dt.element.nextElementSibling!.textContent!.trim()}`),
+    ).toEqual(["Deposit slip: DS-1207", "Cheque batch: Not set", "Banked: No", "Paid towards: Rent, Fees"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open();
+    expect(card("Details").find('[data-test="custom-fields"]').exists()).toBe(false);
+    expect(card("Details").find("hr").exists()).toBe(false);
+  });
+
   it.each([
     ["some other way, which its reference names", "other", "Venmo @kestrel", "Venmo @kestrel"],
     ["cash with nothing written with it", "cash", "", "Cash"],
@@ -1586,6 +1609,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [],
       autopay_since: null,
+      fields: [],
     });
     expect(said(wrapper!.get(".alert-info"))).toMatch(
       /INV-2026-0431 and INV-2026-0432 show it as clearing\. If the bank returns it, the invoices are due again and the customer is emailed\.$/,
@@ -1627,6 +1651,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [bankEmail("bank_started", at(16, 40, 4)), bankEmail("bank_returned", at(9, 1, 7))],
       autopay_since: null,
+      fields: [],
     });
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Failed");
     expect(wrapper!.find(".alert-info").exists()).toBe(false);
@@ -1687,6 +1712,7 @@ describe("a bank payment", () => {
       // The email that says so waits to go, and joins the trail once it has gone.
       bank_emails: [bankEmail("bank_returned", null)],
       autopay_since: null,
+      fields: [],
     });
     expect(said(wrapper!.get(".alert-danger"))).toBe(
       "Returned. The bank gave no reason. INV-2026-0431 and INV-2026-0432 are due again, and Rosa Delgado was emailed.",
@@ -1741,6 +1767,7 @@ describe("a bank payment", () => {
         bankEmail("bank_started", null),
       ],
       autopay_since: null,
+      fields: [],
     });
     expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
       "Emailed Rosa Delgado and 1 other: received, pending until the bank clears it | Dec 4, 4:41 PM",
@@ -1755,6 +1782,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [bankEmail("bank_started", at(9, 1, 7)), bankEmail("bank_returned", at(9, 1, 7))],
       autopay_since: null,
+      fields: [],
     });
     expect(trail().slice(0, 2)).toEqual([
       "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",

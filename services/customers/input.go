@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -69,6 +70,10 @@ type Input struct {
 	// to the portal, as the new customer form's switch asks. A change
 	// ignores it: the customer's form sends a sign-in link instead.
 	Invite bool
+	// Fields are what the customer holds in the business's own fields
+	// (Settings › Custom fields), by variable: a field the form leaves out
+	// keeps what it holds (customfields.Entered).
+	Fields customfields.Entered
 }
 
 // Address is where a customer is, as invoices print it.

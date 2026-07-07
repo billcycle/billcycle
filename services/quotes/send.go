@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
@@ -159,9 +160,11 @@ func tidyEmail(in SendInput, attach bool) (email, error) {
 //
 // Each send counts as another version of the quote, which the customer reads
 // by any of its links: its number is kept, and so are the links sent before,
-// which open the latest. What was said of who it is from and to is kept with
-// it as it is sent, and when the customer last viewed it, and was reminded of
-// it, starts again. Staff get a link of their own to copy, made when there is
+// which open the latest. What was said of who it is from and to, and what it
+// and the customer held in the business's own fields, is kept with it as it
+// is sent, and when the customer last viewed it, and was reminded of it,
+// starts again. A quote without a field required of it is refused, naming
+// the field. Staff get a link of their own to copy, made when there is
 // none that still opens it. All of it is one transaction, so a quote is never
 // sent without its emails queued, or the other way about.
 //
@@ -212,6 +215,16 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, number string, in Se
 		// editor has it; ready found them on the lists.
 		if changed != nil && q.IsDraft() {
 			c = changed.customer
+		}
+		// What the editor holds in the business's own fields is kept as the
+		// rest of its changes are, before what is required of it is asked.
+		if changed != nil {
+			if _, err := customfields.Set(ctx, tx, models.FieldOnQuote, q.ID, in.Quote.Fields, s.now()); err != nil {
+				return err
+			}
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnQuote, q.ID, *c); err != nil {
+			return err
 		}
 		before := *q
 		r, err := s.toSend(ctx, tx, q, c, changed)
@@ -364,6 +377,10 @@ func (s *Service) keepSent(ctx context.Context, tx *gorm.DB, q *models.Quote, r 
 	after.SentAs = &models.SentAs{
 		Business: v.General.Sent(), Customer: r.customer.Sent(), ShowRates: v.Taxes.ShowRates,
 		Language: r.customer.Language,
+	}
+	if after.SentAs.Fields, after.SentAs.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, q.ID,
+		*r.customer); err != nil {
+		return err
 	}
 	after.SendTo, after.ViewedAt, after.ViewedBy, after.RemindedAt, after.UpdatedAt = e.to, nil, "", nil, now
 	if err := tx.WithContext(ctx).Save(&after).Error; err != nil {

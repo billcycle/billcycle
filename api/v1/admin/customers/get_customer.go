@@ -20,8 +20,8 @@ import (
 )
 
 // getCustomer is one customer, by slug, with what they pay in tax today, what
-// fixes their currency, and whether Settings adds late fees and processing
-// fees now.
+// fixes their currency, whether Settings adds late fees and processing fees
+// now, and what they hold in the business's own fields.
 func (h *Handler) getCustomer(c *gin.Context) {
 	found, err := h.customers.Get(c.Request.Context(), c.Param("slug"))
 	if err != nil {
@@ -39,5 +39,9 @@ func (h *Handler) getCustomer(c *gin.Context) {
 	}
 	adds, processing := h.customers.AddsFees(), h.customers.AddsProcessingFees()
 	out.AddsFees, out.ProcessingFees = &adds, &processing
+	if out.Fields, err = h.customers.Fields(c.Request.Context(), found.ID); err != nil {
+		response.Fail(c, err)
+		return
+	}
 	response.OK(c, out)
 }

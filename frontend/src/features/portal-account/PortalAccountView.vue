@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
@@ -14,12 +15,14 @@ import {
   removeAddress,
   saveCompany,
   type Account,
+  type AccountField,
   type CompanyCard,
 } from "@/features/portal-account/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
+import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/utils/customFields";
 import { longDay, timeOfDay } from "@/utils/dates";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
@@ -37,6 +40,13 @@ import { longDay, timeOfDay } from "@/utils/dates";
 // one for everyone it says so. Who each address belongs to, and People, which sets what else each person gets, wait for
 // People. The box prints the address as invoices do: its second line under the street, and the country. Staff viewing
 // the portal as the contact sees it find every control off, as the server would refuse the change.
+//
+// The business's own fields on customers that Settings › Custom fields shows in the portal join the card. The drawing's
+// are all for staff alone, so its card has none; one shown in the portal is asked for after Phone, in the list's order,
+// while the customer may change it, saved with the card and counted by its foot as the card's own are; and every one is
+// in the box, as the portal's invoices print it under Bill to, "Preferred contact: Email", one holding nothing left
+// out. One required of them, always or while a yes-or-no field of theirs says yes, is marked, and the server's refusal
+// of it said under it.
 const { t, te } = useI18n();
 const words = useCustomerWords();
 const business = useBusinessStore();
@@ -53,12 +63,25 @@ const cardOf = (from: CompanyCard): CompanyCard =>
 const form = reactive<CompanyCard>(cardOf({} as CompanyCard));
 const kept = ref<CompanyCard>(cardOf({} as CompanyCard));
 
-// What is typed, as the server keeps it: trimmed, its runs of spaces made one.
-const tidy = (s: string | undefined): string => (s ?? "").trim().replace(/\s+/g, " ");
-const changes = computed(() => FIELDS.filter((f) => tidy(form[f]) !== tidy(kept.value[f])).length);
-
 const load = useLoad(() => getAccount());
 const account = computed(() => load.data.value);
+
+// The business's own fields the portal shows, as the server last said; those the customer may change, which the card
+// asks for; and what is typed in them, beside what they held when the card was last saved, by variable.
+const fields = computed(() => account.value?.fields ?? []);
+const editable = computed(() => fields.value.filter((f) => f.edits));
+const heldOf = (a: Account): FieldValues =>
+  Object.fromEntries(a.fields.filter((f) => f.edits).map((f) => [f.var, f.value]));
+const values = ref<FieldValues>({});
+const keptValues = ref<FieldValues>({});
+
+// What is typed, as the server keeps it: trimmed, its runs of spaces made one.
+const tidy = (s: string | undefined): string => (s ?? "").trim().replace(/\s+/g, " ");
+const changes = computed(
+  () =>
+    FIELDS.filter((f) => tidy(form[f]) !== tidy(kept.value[f])).length +
+    editable.value.filter((f) => !heldAlike(f.kind, values.value[f.var], keptValues.value[f.var])).length,
+);
 
 // keep takes what the server said of the company as the way it stands, and the card's form with it. The frame's name
 // for the customer follows, so that the account card says what was saved.
@@ -66,6 +89,8 @@ function keep(a: Account): void {
   load.data.value = a;
   kept.value = cardOf(a);
   Object.assign(form, cardOf(a));
+  keptValues.value = heldOf(a);
+  values.value = { ...keptValues.value };
   session.renamed(a.name);
 }
 
@@ -106,10 +131,31 @@ const billTo = computed(() => {
     ...words.addressLines(typed),
     a.email,
     taxID ? t("invoices.sheet.taxId", { id: taxID }) : "",
+    ...fields.value.map((f) => {
+      const v = printed(f);
+      return v.length > 0 ? t("customFields.line", { name: f.name, value: shownValue(f, v) }) : "";
+    }),
   ].filter(Boolean);
 });
 
-// What a save changed, as its notice names it: the address is its fields together.
+// printed is what an invoice would print of field f: what is typed in it when the customer may change it, and what they
+// hold in it otherwise, as the server keeps it. Yes or no always holds an answer, no until it is yes. A date is written
+// as the pages write one.
+function printed(f: AccountField): FieldValue {
+  const v = f.edits ? (values.value[f.var] ?? "") : f.value;
+  if (f.kind === "yes_no") {
+    return v === "yes" ? "yes" : "no";
+  }
+  return Array.isArray(v) ? v : tidy(v);
+}
+
+// theirs is what the customer holds in each field the portal shows, as typed, which says whether a field required while
+// one of theirs is yes is required now. The server has said already of one whose yes-or-no field the portal does not
+// show.
+const theirs = computed<FieldValues>(() => Object.fromEntries(fields.value.map((f) => [f.var, printed(f)])));
+
+// What a save changed, as its notice names it: the address is its fields together, and the business's own fields,
+// which the notice calls "your changes", are one part.
 const PART: Record<Field, string> = {
   name: "name",
   address_line1: "address",
@@ -139,6 +185,9 @@ const saveError = ref("");
 const refused = ref<{ field: string; message: string } | null>(null);
 const savedAt = ref("");
 const refusal = (f: Field): string => (refused.value?.field === f ? refused.value.message : "");
+// A refusal the inputs say under a field of the business's, which the server names fields.<var>.
+const placed = (field: string): boolean =>
+  (FIELDS as readonly string[]).includes(field) || editable.value.some((f) => field === `fields.${f.var}`);
 
 async function save(): Promise<void> {
   if (changes.value === 0 || busy.value) {
@@ -150,13 +199,20 @@ async function save(): Promise<void> {
   try {
     const typed = Object.fromEntries(FIELDS.map((f) => [f, tidy(form[f])])) as unknown as CompanyCard;
     const parts = new Set(FIELDS.filter((f) => typed[f] !== tidy(kept.value[f])).map((f) => PART[f]));
-    const a = await saveCompany(typed);
+    if (editable.value.some((f) => !heldAlike(f.kind, values.value[f.var], keptValues.value[f.var]))) {
+      parts.add("fields");
+    }
+    // Every field the customer may change, one emptied as nothing, which empties it.
+    const own = Object.fromEntries(
+      editable.value.map((f) => [f.var, values.value[f.var] ?? (f.kind === "several_of" ? [] : "")]),
+    );
+    const a = await saveCompany(typed, own);
     keep(a);
     savedAt.value = timeOfDay(a.updated_at);
     toasts.success(savedNotice(parts, typed));
   } catch (e) {
     const field = refusedField(e);
-    if ((FIELDS as readonly string[]).includes(field)) {
+    if (placed(field)) {
       refused.value = { field, message: errorMessage(e) };
     } else {
       saveError.value = errorMessage(e);
@@ -168,6 +224,7 @@ async function save(): Promise<void> {
 
 function discard(): void {
   Object.assign(form, kept.value);
+  values.value = { ...keptValues.value };
   refused.value = null;
   saveError.value = "";
 }
@@ -397,6 +454,13 @@ const currencyHelp = computed(() => {
                 />
                 <div v-if="refusal('phone')" class="invalid-feedback d-block">{{ refusal("phone") }}</div>
               </div>
+              <CustomFieldInputs
+                v-model="values"
+                :fields="editable"
+                :theirs="theirs"
+                :error="refused ?? undefined"
+                col="col-sm-6"
+              />
             </div>
           </div>
           <div class="col-lg-5">

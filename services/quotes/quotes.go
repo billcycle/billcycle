@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
@@ -36,8 +37,11 @@ import (
 )
 
 // One is a quote as it is kept: the quote, its lines and its taxes, in
-// order, who it is for, who prepared it, and the slugs of the products its
-// lines were filled in from, by their IDs.
+// order, who it is for, who prepared it, the slugs of the products its
+// lines were filled in from, by their IDs, and what it holds now in the
+// business's own fields on quotes, as the editor shows it
+// (customfields.Form), which a quote sent keeps as it held them then
+// (models.SentAs).
 type One struct {
 	Quote    models.Quote
 	Lines    []models.QuoteLine
@@ -45,6 +49,7 @@ type One struct {
 	Customer models.Customer
 	Preparer Person
 	Products map[uint64]string
+	Fields   map[string]any
 }
 
 // Person is a member of staff, by their ID and their name.
@@ -80,7 +85,9 @@ func (s *Service) WorkOut(ctx context.Context, in Input) (invoices.Worked, error
 // Create saves a new quote for a customer on the lists, in their currency,
 // as a draft numbered from the quotes' count in the same transaction: the
 // number is the quote's from its first save, and one thrown away leaves a
-// gap. The deposit it asks for is drafted with it (invoices.KeepDeposit).
+// gap. The deposit it asks for is drafted with it (invoices.KeepDeposit),
+// and what it holds in the business's own fields kept with it; a field
+// required of it is asked for when it is sent, not before.
 func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, error) {
 	r, err := s.ready(ctx, by, in, 0)
 	if err != nil {
@@ -104,6 +111,12 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 		if out, err = writeParts(ctx, tx, created, r); err != nil {
 			return err
 		}
+		if _, err := customfields.Set(ctx, tx, models.FieldOnQuote, created.ID, in.Fields, now); err != nil {
+			return err
+		}
+		if out.Fields, err = fieldsOf(ctx, tx, created.ID); err != nil {
+			return err
+		}
 		if err := s.bills.KeepDeposit(ctx, tx, by, created, *r.customer); err != nil {
 			return err
 		}
@@ -118,9 +131,10 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*One, e
 	return out, nil
 }
 
-// Change saves the editor over the draft numbered number, and its deposit's
-// draft with it. Nothing is written when nothing changed; a quote that is
-// not a draft any more is refused.
+// Change saves the editor over the draft numbered number, with what it holds
+// in the business's own fields, and its deposit's draft with it. Nothing is
+// written when nothing changed; a quote that is not a draft any more is
+// refused.
 func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in Input) (*One, error) {
 	prior, err := byNumber(ctx, s.db, number)
 	if err != nil {
@@ -151,11 +165,15 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 		q.ID, q.Number, q.Status, q.CustomerID, q.Currency = before.ID, before.Number, before.Status,
 			r.customer.ID, r.customer.Currency
 		q.CreatedBy, q.CreatedAt, q.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
-		if same(*before, beforeLines, beforeTaxes, q, r) {
+		now := s.now()
+		own, err := customfields.Set(ctx, tx, models.FieldOnQuote, q.ID, in.Fields, now)
+		if err != nil {
+			return err
+		}
+		if len(own) == 0 && same(*before, beforeLines, beforeTaxes, q, r) {
 			out, err = s.read(ctx, tx, before)
 			return err
 		}
-		now := s.now()
 		q.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(&q).Error; err != nil {
 			return fmt.Errorf("save the quote: %w", err)
@@ -164,6 +182,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, number string, in 
 			return err
 		}
 		if out, err = writeParts(ctx, tx, q, r); err != nil {
+			return err
+		}
+		if out.Fields, err = fieldsOf(ctx, tx, q.ID); err != nil {
 			return err
 		}
 		if err := s.bills.KeepDeposit(ctx, tx, by, q, *r.customer); err != nil {
@@ -196,6 +217,9 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, number string) err
 			return err
 		}
 		if err := clearParts(ctx, tx, q.ID); err != nil {
+			return err
+		}
+		if err := customfields.Forget(ctx, tx, models.FieldOnQuote, q.ID); err != nil {
 			return err
 		}
 		if err := tx.WithContext(ctx).Delete(&models.Quote{}, q.ID).Error; err != nil {
@@ -231,7 +255,9 @@ func (s *Service) PDF(ctx context.Context, number string) (*documents.File, erro
 }
 
 // pdf is q, read through tx with the answer it was given and what
-// approving it started, drawn as its PDF (drawn).
+// approving it started, drawn as its PDF (drawn). A draft is drawn with what
+// it and its customer hold in the business's own fields now, as sending it
+// now would keep them; a quote sent, with what it kept.
 func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*documents.File, error) {
 	o, err := s.read(ctx, tx, q)
 	if err != nil {
@@ -245,7 +271,13 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 	if err != nil {
 		return nil, err
 	}
-	return s.drawn(o, d, st)
+	var own, theirs []models.SentField
+	if q.SentAs == nil {
+		if own, theirs, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, q.ID, o.Customer); err != nil {
+			return nil, err
+		}
+	}
+	return s.drawn(o, d, st, own, theirs)
 }
 
 // startedBy is what approving q started, read through tx, as its PDF says
@@ -296,17 +328,19 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 }
 
 // drawn is the quote o drawn as its PDF, stamped with where it stands today:
-// a draft from the business and the customer as they are now, and a quote
-// sent as they were when it was last sent, as its customer read it; on the
-// paper, with the stamps and under the file name Settings gives documents
-// now. d is the answer it was given, which its notes say, or nil, and st
-// what approving it started, or nil.
-func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted) (*documents.File, error) {
+// a draft from the business and the customer as they are now, with own and
+// theirs, what it and the customer hold in the business's own fields, and a
+// quote sent as they were when it was last sent, as its customer read it; on
+// the paper, with the stamps and under the file name Settings gives
+// documents now. d is the answer it was given, which its notes say, or nil,
+// and st what approving it started, or nil.
+func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted, own, theirs []models.SentField,
+) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
 		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
-		Site: s.site, Started: st,
+		Site: s.site, Started: st, Fields: own, CustomerFields: theirs,
 	}
 	// The answer is printed at the time it was given where the business is,
 	// as its day is kept.
@@ -317,6 +351,7 @@ func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStar
 	}
 	if as := o.Quote.SentAs; as != nil {
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
+		q.Fields, q.CustomerFields = as.Fields, as.CustomerFields
 	}
 	return s.docs.Quote(q, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
@@ -566,12 +601,25 @@ func writeParts(ctx context.Context, tx *gorm.DB, q models.Quote, r ready) (*One
 	return out, nil
 }
 
-// read is q with its lines, its taxes, its customer, who prepared it and its
-// products.
+// fieldsOf is what the quote with id holds in the business's own fields, as
+// the editor shows it.
+func fieldsOf(ctx context.Context, tx *gorm.DB, id uint64) (map[string]any, error) {
+	held, err := customfields.Holding(ctx, tx, models.FieldOnQuote, id)
+	if err != nil {
+		return nil, err
+	}
+	return customfields.Form(held), nil
+}
+
+// read is q with its lines, its taxes, its customer, who prepared it, its
+// products and what it holds in the business's own fields.
 func (s *Service) read(ctx context.Context, tx *gorm.DB, q *models.Quote) (*One, error) {
 	out := &One{Quote: *q, Products: map[uint64]string{}}
 	var err error
 	if out.Lines, out.Taxes, err = partsOf(ctx, tx, q.ID); err != nil {
+		return nil, err
+	}
+	if out.Fields, err = fieldsOf(ctx, tx, q.ID); err != nil {
 		return nil, err
 	}
 	if err := tx.WithContext(ctx).Take(&out.Customer, q.CustomerID).Error; err != nil {

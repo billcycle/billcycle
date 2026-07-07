@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
-import type { Account } from "@/features/portal-account/api";
+import type { Account, AccountField } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
@@ -44,7 +44,41 @@ const harbor: Account = {
   choose: false,
   billed: true,
   updated_at: "2026-12-01T15:00:00Z",
+  fields: [],
 };
+
+// shown are the business's own fields on customers that the portal shows Harbor & Pine: PO required, a PO contact
+// required while it is yes, and Sites, which they may change; and Account manager, Contract renews and Notes, which
+// staff keep, Notes holding nothing.
+const own = (more: Partial<AccountField> & Pick<AccountField, "var" | "name" | "kind">): AccountField => ({
+  choices: [],
+  value: "",
+  edits: true,
+  required: false,
+  required_when: "",
+  ...more,
+});
+const shown: AccountField[] = [
+  own({ var: "po_required", name: "PO required", kind: "yes_no" }),
+  own({ var: "po_contact", name: "PO contact", kind: "text", required: true, required_when: "po_required" }),
+  own({
+    var: "sites",
+    name: "Sites",
+    kind: "several_of",
+    choices: ["Portland", "Bangor", "Augusta"],
+    value: ["Bangor"],
+  }),
+  own({
+    var: "account_manager",
+    name: "Account manager",
+    kind: "one_of",
+    choices: ["Alex Rivera", "Sam Ortiz"],
+    value: "Sam Ortiz",
+    edits: false,
+  }),
+  own({ var: "contract_renews", name: "Contract renews", kind: "date", value: "2027-04-11", edits: false }),
+  own({ var: "notes", name: "Notes", kind: "text", edits: false }),
+];
 
 // coming is what the frame was told of the subscriptions of a customer not billed yet: Website care, whose first invoice
 // comes on January 1, listed after Hosting, whose first comes on February 1.
@@ -176,6 +210,7 @@ describe("Company details", () => {
       postcode: "04101",
       tax_id: "01-2345678",
       phone: "(207) 555-0186",
+      fields: {},
     });
     expect(foot(w).text()).toBe("Saved today at 10:32 AM");
     expect(foot(w).find(".bi-check2.text-success").exists()).toBe(true);
@@ -326,6 +361,138 @@ describe("Company details", () => {
     await flushPromises();
     expect(wrapper.find(".alert-danger").exists()).toBe(false);
     expect(field(wrapper, "pa-name").element.value).toBe("Harbor & Pine Dental");
+  });
+});
+
+describe("the business's own fields", () => {
+  const input = (w: VueWrapper, v: string) => w.get(`[data-field=${v}]`);
+  const label = (w: VueWrapper, v: string): string => input(w, v).get(".form-label").text();
+
+  it("asks for those the customer may change after Phone, and prints every one the portal shows in the box", async () => {
+    const w = await open({ ...harbor, fields: shown });
+    expect(w.findAll("[data-field]").map((e) => e.attributes("data-field"))).toEqual([
+      "po_required",
+      "po_contact",
+      "sites",
+    ]);
+    expect(field(w, "pa-phone").element.closest(".col-sm-6")!.nextElementSibling!.getAttribute("data-field")).toBe(
+      "po_required",
+    );
+    expect(input(w, "po_contact").classes()).toContain("col-sm-6");
+    expect(input(w, "po_required").get("select").element.value).toBe("no");
+    expect(label(w, "po_contact")).toBe("PO contact (optional)");
+    expect(
+      input(w, "sites")
+        .findAll("input")
+        .map((c) => (c.element as HTMLInputElement).checked),
+    ).toEqual([false, true, false]);
+    expect(box(w).slice(7)).toEqual([
+      "PO required: No",
+      "Sites: Bangor",
+      "Account manager: Sam Ortiz",
+      "Contract renews: Apr 11, 2027",
+    ]);
+    expect(foot(w).text()).toBe("No changes");
+  });
+
+  it("counts what is typed in them, shows it in the box, marks what their yes requires, and puts it back", async () => {
+    const w = await open({ ...harbor, fields: shown });
+    await input(w, "po_required").get("select").setValue("yes");
+    expect(label(w, "po_contact")).toBe("PO contact *");
+    expect(input(w, "po_contact").get("input").attributes("required")).toBeDefined();
+    expect(foot(w).text()).toBe("1 change not saved yet");
+    await input(w, "po_contact").get("input").setValue("   ");
+    expect(foot(w).text()).toBe("1 change not saved yet");
+    await input(w, "po_contact").get("input").setValue(" Ines   Duarte ");
+    await input(w, "sites").findAll("input")[0]!.setValue(true);
+    expect(foot(w).text()).toBe("3 changes not saved yet");
+    expect(box(w).slice(7)).toEqual([
+      "PO required: Yes",
+      "PO contact: Ines Duarte",
+      "Sites: Bangor, Portland",
+      "Account manager: Sam Ortiz",
+      "Contract renews: Apr 11, 2027",
+    ]);
+    // Ticked again in another order, the same choices are no change.
+    await input(w, "sites").findAll("input")[1]!.setValue(false);
+    await input(w, "sites").findAll("input")[1]!.setValue(true);
+    expect(foot(w).text()).toBe("3 changes not saved yet");
+    await input(w, "sites").findAll("input")[0]!.setValue(false);
+    expect(foot(w).text()).toBe("2 changes not saved yet");
+
+    await buttons(w)[0]!.trigger("click");
+    expect(input(w, "po_required").get("select").element.value).toBe("no");
+    expect(input(w, "po_contact").get<HTMLInputElement>("input").element.value).toBe("");
+    expect(label(w, "po_contact")).toBe("PO contact (optional)");
+    expect(foot(w).text()).toBe("No changes");
+    expect(box(w).slice(7)).toEqual([
+      "PO required: No",
+      "Sites: Bangor",
+      "Account manager: Sam Ortiz",
+      "Contract renews: Apr 11, 2027",
+    ]);
+  });
+
+  it("saves every one the customer may change with the card, and takes what the server kept", async () => {
+    const savedAt = new Date(2026, 11, 9, 10, 32).toISOString();
+    const kept = shown.map((f) =>
+      f.var === "po_required" ? { ...f, value: "yes" } : f.var === "po_contact" ? { ...f, value: "Ines Duarte" } : f,
+    );
+    const w = await open(
+      { ...harbor, fields: shown },
+      { "PUT /portal/account/company": { ...harbor, fields: kept, updated_at: savedAt } },
+    );
+    await input(w, "po_required").get("select").setValue("yes");
+    await input(w, "po_contact").get("input").setValue(" Ines Duarte");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/account/company")).toMatchObject({
+      name: "Harbor & Pine Dental",
+      fields: { po_required: "yes", po_contact: " Ines Duarte", sites: ["Bangor"] },
+    });
+    expect(toasts()).toEqual(["Saved. Invoices from now on show your changes, and Fjord Works has been told."]);
+    expect(foot(w).text()).toBe("Saved today at 10:32 AM");
+    expect(input(w, "po_contact").get<HTMLInputElement>("input").element.value).toBe("Ines Duarte");
+    expect(box(w)).toContain("PO contact: Ines Duarte");
+  });
+
+  it("sends what holds nothing as nothing, and asks for what the answer says it may change", async () => {
+    const answered = { ...harbor, fields: shown.filter((f) => f.var !== "po_contact") };
+    const w = await open({ ...harbor, fields: shown }, { "PUT /portal/account/company": answered });
+    await input(w, "sites").findAll("input")[1]!.setValue(false);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/account/company")).toMatchObject({
+      fields: { po_required: "", po_contact: "", sites: [] },
+    });
+    expect(w.findAll("[data-field]").map((e) => e.attributes("data-field"))).toEqual(["po_required", "sites"]);
+  });
+
+  it("says the server's refusal of one under it, and of one it does not ask for above the card", async () => {
+    let refusal = refused("PO contact is required: your PO required is yes.", "fields.po_contact");
+    const w = await open({ ...harbor, fields: shown }, { "PUT /portal/account/company": () => refusal() });
+    await input(w, "po_required").get("select").setValue("yes");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(input(w, "po_contact").get("input").classes()).toContain("is-invalid");
+    expect(input(w, "po_contact").get(".invalid-feedback").text()).toBe(
+      "PO contact is required: your PO required is yes.",
+    );
+    expect(w.find("form .alert-danger").exists()).toBe(false);
+
+    refusal = refused("Account manager is not one of its choices.", "fields.account_manager");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.findAll(".invalid-feedback")).toHaveLength(0);
+    expect(w.get("form .alert-danger").text()).toBe("Account manager is not one of its choices.");
+  });
+
+  it("keeps them off for staff viewing the portal as the contact sees it", async () => {
+    const w = await open({ ...harbor, fields: shown });
+    usePortalSessionStore().me = structuredClone(viewed);
+    await flushPromises();
+    expect(w.get("fieldset").attributes("disabled")).toBeDefined();
+    expect(w.get("fieldset").findAll("[data-field]")).toHaveLength(3);
   });
 });
 

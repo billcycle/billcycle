@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
@@ -13,6 +14,7 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getSubscriptions, type Charges, type Listed as Subscription } from "@/features/subscriptions/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -21,6 +23,7 @@ import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
+import { draftFields } from "@/features/invoices/sheet";
 import type { Product } from "@/features/products/api";
 import {
   createQuote,
@@ -46,6 +49,7 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetQuote } from "@/features/quotes/sheet";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
+import type { FieldValues } from "@/utils/customFields";
 import { addDays, longDay } from "@/utils/dates";
 import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
@@ -85,6 +89,12 @@ import { callName } from "@/utils/names";
 // Save draft keeps it as it is. More, on a draft, opens its PDF, starts a new quote from it, and deletes it, which
 // leaves its number unused. A refusal is said under the field it names until what is in the field changes, as in the
 // invoice editor.
+//
+// The business's own fields on quotes, as Settings › Custom fields sets them, end Customer and dates, every one, in
+// their order, as the invoice editor's end its Bill to: one required of the quote, always or while the chosen
+// customer's yes-or-no field says yes, is marked so, and sending refuses it empty, naming it. A copy starts without
+// them. Preview prints them as the quote sent would, with the customer's own that a customer is shown under Prepared
+// for.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -120,10 +130,19 @@ const canSend = computed(() => session.can("quotes.send"));
 const previewing = computed(() => route.query.view === "preview");
 
 const choices = useLoad(() => getChoices());
+// The custom fields, read once, as the choices are: those on quotes are asked for, and the customer's are printed by
+// the preview.
+const customFields = useLoad(() => getCustomFields());
+const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "quote"));
+// What the quote holds in them, by variable.
+const values = ref<FieldValues>({});
+const fieldHelp = computed(() => Object.fromEntries(ownFields.value.map((f) => [f.var, t("customFields.help")])));
 // The quote as it was last kept, which the head says; null for a new quote, and while it is read.
 const kept = ref<Quote | null>(null);
 const loadError = ref("");
-const ready = computed(() => choices.data.value !== null && (!editing.value || kept.value !== null));
+const ready = computed(
+  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || kept.value !== null),
+);
 
 const form = reactive({
   customer: "",
@@ -181,6 +200,7 @@ function startNew(): void {
     subscription: 0,
     signedCopy: true,
   });
+  values.value = {};
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
   offered.value = [];
@@ -239,6 +259,7 @@ function fill(q: Quote): void {
     subscription: q.subscription?.id ?? 0,
     signedCopy: q.signed_copy,
   });
+  values.value = { ...q.fields };
   rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = {
     lines: q.lines.map((l) => l.amount),
@@ -583,7 +604,7 @@ function held(field: string): string {
     case "lines":
       return JSON.stringify(rows.value);
     default:
-      return "";
+      return field.startsWith("fields.") ? JSON.stringify(values.value[field.slice(7)] ?? "") : "";
   }
 }
 function refusalOf(e: unknown, keys: number[]): Refusal {
@@ -627,13 +648,17 @@ const FIELDS = new Set([
   "lines",
   "line",
 ]);
+// A refusal of a custom field is said under it, as the others are.
+const placed = (field: string): boolean =>
+  FIELDS.has(field) || ownFields.value.some((f) => field === `fields.${f.var}`);
+const fieldsError = computed(() => refusals.value.find((r) => r.field.startsWith("fields.")));
 const formError = computed(() => {
   const r = standing(saveRefusal.value);
-  return r && !FIELDS.has(r.field) ? r.message : "";
+  return r && !placed(r.field) ? r.message : "";
 });
 const workError = computed(() => {
   const r = standing(workRefusal.value);
-  return r && !FIELDS.has(r.field) ? r.message : "";
+  return r && !placed(r.field) ? r.message : "";
 });
 
 // ---- saving
@@ -656,6 +681,10 @@ const formOut = (): QuoteForm => ({
   monthly_as: form.monthlyAs,
   subscription: form.monthlyAs === "add" ? form.subscription : 0,
   signed_copy: form.signedCopy,
+  // Every field, an empty one as nothing, which empties it.
+  fields: Object.fromEntries(
+    ownFields.value.map((f) => [f.var, values.value[f.var] ?? (f.kind === "several_of" ? [] : "")]),
+  ),
 });
 // unread is whether a number on a line cannot be read, which is said under it already.
 const unread = (): boolean => rows.value.some((r) => readRow(r, currency.value, locale.value).unread.length > 0);
@@ -668,11 +697,11 @@ async function save(): Promise<boolean> {
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
   const out = formOut();
-  const asSent = JSON.stringify([form, rows.value]);
+  const asSent = JSON.stringify([form, rows.value, values.value]);
   try {
     const q = editing.value ? await saveQuote(number.value, out) : await createQuote(out);
     toasts.success(t("quotes.saved"));
-    if (JSON.stringify([form, rows.value]) === asSent) {
+    if (JSON.stringify([form, rows.value, values.value]) === asSent) {
       fill(q);
     } else {
       kept.value = q;
@@ -775,6 +804,10 @@ const sheet = computed<SheetQuote | null>(() => {
     one_time_as: form.oneTimeAs,
   };
 });
+// The fields the preview prints, as the quote sent now would keep them.
+const sheetFields = computed(() =>
+  draftFields(customFields.data.value ?? [], "quote", values.value, chosen.value?.fields ?? {}),
+);
 
 // What sending will say, as the drawing's checks say it: where it goes, its language and currency, what it comes to,
 // and the last day it can be approved.
@@ -814,9 +847,10 @@ watch(
     loadError.value = "";
     saveRefusal.value = null;
     workRefusal.value = null;
-    if (!choices.data.value) {
-      await choices.load();
-    }
+    await Promise.all([
+      choices.data.value ? undefined : choices.load(),
+      customFields.data.value ? undefined : customFields.load(),
+    ]);
     if (number.value !== now) {
       return;
     }
@@ -967,8 +1001,8 @@ watch(
       </RouterLink>
     </nav>
   </div>
-  <div v-if="loadError || choices.error.value" class="alert alert-danger" role="alert">
-    {{ loadError || choices.error.value }}
+  <div v-if="loadError || choices.error.value || customFields.error.value" class="alert alert-danger" role="alert">
+    {{ loadError || choices.error.value || customFields.error.value }}
   </div>
   <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
 
@@ -1074,6 +1108,14 @@ watch(
                 </select>
                 <div v-if="fieldError('prepared_by')" class="invalid-feedback">{{ fieldError("prepared_by") }}</div>
               </div>
+              <CustomFieldInputs
+                v-model="values"
+                :fields="ownFields"
+                :theirs="chosen?.fields ?? {}"
+                :error="fieldsError"
+                :help="fieldHelp"
+                col="col-md-6 col-xl-4"
+              />
             </div>
           </div>
         </div>
@@ -1377,6 +1419,8 @@ watch(
             :business="choices.data.value.business"
             :customer="chosen"
             :show-rates="choices.data.value.show_rates"
+            :fields="sheetFields.own"
+            :customer-fields="sheetFields.customer"
           />
           <p v-else class="text-body-secondary text-center my-5">{{ t("quotes.previewWaits") }}</p>
         </div>

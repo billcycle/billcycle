@@ -25,6 +25,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
+      { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
@@ -376,6 +377,28 @@ describe("an entry in words", () => {
       "a rate taken off",
       entry(1, "taxes.rate_removed", { details: { name: "Reduced", rate: "2.5" } }),
       "took the tax rate “Reduced” off the list",
+      "",
+    ],
+    [
+      "a custom field added",
+      entry(1, "settings.field_added", {
+        details: { name: "PO number", on: "invoice", kind: "text", var: "po_number" },
+      }),
+      "added the custom field “PO number”",
+      "",
+    ],
+    [
+      "a custom field changed, named as it was saved",
+      entry(1, "settings.field_changed", {
+        details: { name: "Purchase order number", on: "invoice", var: "po_number", fields: ["name"] },
+      }),
+      "changed the custom field “Purchase order number”",
+      "",
+    ],
+    [
+      "a custom field removed",
+      entry(1, "settings.field_removed", { details: { name: "Deposit slip", on: "payment", values: 3 } }),
+      "removed the custom field “Deposit slip”",
       "",
     ],
     [
@@ -2036,6 +2059,10 @@ describe("where an entry leads", () => {
     expect(w.where(entry(1, "taxes.region_added"))).toEqual({
       label: "Settings › Taxes",
       to: { name: "admin-settings-taxes" },
+    });
+    expect(w.where(entry(1, "settings.field_removed"))).toEqual({
+      label: "Settings › Custom fields",
+      to: { name: "admin-settings-custom-fields" },
     });
     expect(w.where(entry(1, "settings.changed", { details: { section: "taxes" } }))).toEqual({
       label: "Settings › Taxes",

@@ -6,10 +6,12 @@ import { useI18n } from "vue-i18n";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { fieldWords, printed } from "@/features/invoices/sheet";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetBilled, SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useBusinessStore } from "@/stores/business";
+import type { SentField } from "@/utils/customFields";
 import { dayAndYear, longDay, monthDay } from "@/utils/dates";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
@@ -30,14 +32,24 @@ import { dayAndYear, longDay, monthDay } from "@/utils/dates";
 // beside the parties with where it stands, in the kit's stamps; a draft is not, as it is not the customer's yet, and nor
 // is the sheet on staff's own page of a quote (unstamped), whose heading already says it. With no logo to print yet,
 // the business's name heads the sheet.
-const props = defineProps<{
-  quote: SheetQuote;
-  business: Business;
-  customer: Billed;
-  showRates: boolean;
-  unstamped?: boolean;
-  billed?: SheetBilled | null;
-}>();
+//
+// The business's own fields that a customer is shown print as the PDF prints them: the quote's in the facts after the
+// last day it is valid, and the customer's under Prepared for, a line each. One kept for staff alone is not printed.
+const props = withDefaults(
+  defineProps<{
+    quote: SheetQuote;
+    business: Business;
+    customer: Billed;
+    showRates: boolean;
+    unstamped?: boolean;
+    billed?: SheetBilled | null;
+    // What the quote holds in the business's own fields on quotes, and the customer in theirs, as a sent one kept them
+    // or a draft would.
+    fields?: SentField[];
+    customerFields?: SentField[];
+  }>(),
+  { unstamped: false, billed: null, fields: () => [], customerFields: () => [] },
+);
 const { t } = useI18n();
 const words = useInvoiceWords();
 const quoteWords = useQuoteWords();
@@ -68,11 +80,17 @@ const facts = computed(() => [
   { label: t("quotes.sheet.number"), value: q.value.number },
   { label: t("quotes.sheet.date"), value: day(q.value.issued_on) },
   { label: t("quotes.sheet.validUntil"), value: day(q.value.valid_until) },
+  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
 ]);
 
-// Who it is prepared for, a line at a time: their contact, their town and state, and their email.
+// Who it is prepared for, a line at a time: their contact, their town and state, their email, and their own fields.
 const preparedFor = computed(() =>
-  [props.customer.contact, customerWords.place(props.customer), props.customer.email].filter(Boolean),
+  [
+    props.customer.contact,
+    customerWords.place(props.customer),
+    props.customer.email,
+    ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
+  ].filter(Boolean),
 );
 
 // The lines in their groups: those billed once, then those billed every month. The groups are headed only when the
@@ -163,7 +181,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
       <div class="bc-sheet-heading">
         <div class="bc-sheet-word">{{ t("quotes.sheet.word") }}</div>
         <dl class="bc-sheet-facts">
-          <template v-for="fact in facts" :key="fact.label">
+          <template v-for="(fact, i) in facts" :key="i">
             <dt>{{ fact.label }}</dt>
             <dd>{{ fact.value }}</dd>
           </template>
@@ -174,7 +192,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
       <div>
         <p class="bc-sheet-label">{{ t("quotes.sheet.preparedFor") }}</p>
         <p class="bc-sheet-party">
-          <b>{{ customer.name }}</b><template v-for="line in preparedFor" :key="line">{{ "\n" + line }}</template>
+          <b>{{ customer.name }}</b><template v-for="(line, i) in preparedFor" :key="i">{{ "\n" + line }}</template>
         </p>
       </div>
       <div v-if="q.title">

@@ -493,6 +493,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/custom-fields",
+        name: "admin-settings-custom-fields",
+        component: () => import("@/features/custom-fields/CustomFieldsView.vue"),
+        meta: {
+          title: "settings.custom_fields",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/mail",
         name: "admin-settings-mail",
         component: () => import("@/features/settings/MailView.vue"),

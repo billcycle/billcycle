@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -65,6 +66,9 @@ type Input struct {
 	// EmailReceipt sends its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool
+	// Fields is what it holds in the business's own fields on payments, by
+	// variable (services/customfields).
+	Fields customfields.Entered
 }
 
 // What staff may say becomes of what of a payment goes to no invoice:
@@ -91,10 +95,11 @@ type Apply struct {
 // No invoice may be paid more than it is owed. What the invoices do not take
 // is kept as the customer's account credit, or marked to give back, as in
 // says, and the payment is then in the customer's currency when it pays no
-// invoice. Its
-// receipt is emailed in the same transaction when in says, so that a
-// payment recorded is never without the receipt it was recorded with, nor a
-// receipt sent for one that was not.
+// invoice. What it holds in the business's own fields is kept with it, and a
+// field required of it left empty refuses it, naming the field and why it is
+// required, as a send refuses an invoice. Its receipt is emailed in the same
+// transaction when in says, so that a payment recorded is never without the
+// receipt it was recorded with, nor a receipt sent for one that was not.
 func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found, error) {
 	p, err := s.payment(in)
 	if err != nil {
@@ -150,6 +155,14 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 		}
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return fmt.Errorf("record the payment: %w", err)
+		}
+		// The fields are kept by the payment's key, so they follow it; a
+		// refusal of them takes the payment and its number back with them.
+		if _, err := customfields.Set(ctx, tx, models.FieldOnPayment, p.ID, in.Fields, now); err != nil {
+			return err
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnPayment, p.ID, c); err != nil {
+			return err
 		}
 		paid, err := pay(ctx, tx, p, invs, shares, now)
 		if err != nil {

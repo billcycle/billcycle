@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package customers keeps the business's customers: who they are and where,
-// how they are billed, what staff wrote down about them, and whether they are
-// on the lists.
+// how they are billed, what they hold in the business's own fields, what
+// staff wrote down about them, and whether they are on the lists.
 //
 // A customer's name, and its contact's email, are each one customer's: the
 // form asks before saving (Check), and adding or changing one that clashes

@@ -27,10 +27,12 @@ import InvoicePayments from "@/features/invoices/components/InvoicePayments.vue"
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import RemoveLateFeeModal from "@/features/invoices/components/RemoveLateFeeModal.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
+import StaffFieldsCard from "@/features/invoices/components/StaffFieldsCard.vue";
 import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
+import { staffOnly } from "@/features/invoices/sheet";
 import {
   type Applied,
   type Charged,
@@ -93,6 +95,9 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // An overdue invoice with a late fee standing says so over the page, as the drawing's: how late it is, the fee and the
 // day it was added, and the days after the due date its reminders went out, with Remove the fee for a role that may
 // give money back, which removes the latest fee standing once a window has asked.
+//
+// The business's own fields it was sent with that a customer is shown print on the sheet, as the PDF prints them;
+// those kept for staff alone are on a card of their own, before History.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -133,6 +138,7 @@ const invoice = useLoad(async () => {
   }
 });
 const inv = computed(() => invoice.data.value);
+const staffFields = computed(() => staffOnly(inv.value?.sent_as.fields ?? []));
 // What credit notes paid of it, which voiding gives back to them: only money paid stands in the way of Void, as it must
 // be refunded first.
 const fromNotes = computed(() =>
@@ -803,6 +809,8 @@ function wasVoided(s: Sent): void {
           :show-rates="inv.sent_as.show_rates"
           :foot-note="inv.sent_as.foot_note"
           :paying="inv.sent_as.paying"
+          :fields="inv.sent_as.fields"
+          :customer-fields="inv.sent_as.customer_fields"
         />
       </div>
       <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">
@@ -954,6 +962,7 @@ function wasVoided(s: Sent): void {
             @charge="charging = true"
           />
         </div>
+        <StaffFieldsCard v-if="staffFields.length > 0" :fields="staffFields" />
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
@@ -987,6 +996,7 @@ function wasVoided(s: Sent): void {
       :today="inv.today"
       :receipt-to="inv.receipt_to"
       :methods="inv.hand_methods"
+      :fields="inv.payment_fields"
       @recorded="recorded"
     />
     <ChargeModal

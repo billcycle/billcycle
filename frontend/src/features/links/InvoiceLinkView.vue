@@ -291,6 +291,8 @@ const renewing = useAction(async () => {
             :show-rates="opened.sent_as.show_rates"
             :foot-note="opened.sent_as.foot_note"
             :paying="opened.sent_as.paying"
+            :fields="opened.sent_as.fields"
+            :customer-fields="opened.sent_as.customer_fields"
           />
         </div>
         <div class="col-lg-4 order-1 order-lg-2">

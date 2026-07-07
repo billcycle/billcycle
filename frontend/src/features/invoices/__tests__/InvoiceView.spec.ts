@@ -181,6 +181,7 @@ const payment: Payment = {
   contact: "",
   bank_emails: [],
   autopay_since: null,
+  fields: [],
 };
 
 const Blank = { template: "<p>page</p>" };
@@ -600,6 +601,39 @@ describe("an invoice sent", () => {
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices/INV%202026%2F5");
     expect(wrapper!.get("h1").text()).toBe("INV 2026/5Due");
   });
+
+  it("prints the fields a customer is shown on the sheet, and lists those kept for staff alone beside it", async () => {
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: {
+        ...due,
+        sent_as: {
+          ...due.sent_as,
+          fields: [
+            { name: "PO number", kind: "text", value: "PO-4471", on_pdf: true, in_portal: true },
+            { name: "Batch", kind: "text", value: "B-7", on_pdf: false, in_portal: false },
+            { name: "Checked", kind: "yes_no", value: "no", on_pdf: false, in_portal: false },
+          ],
+          customer_fields: [{ name: "PO required", kind: "yes_no", value: "yes", on_pdf: true, in_portal: false }],
+        },
+      },
+    });
+    const sheet = wrapper!.get("article");
+    expect(sheet.findAll(".bc-sheet-facts dt").at(-1)!.text()).toBe("PO number");
+    expect(sheet.get(".bc-sheet-party").text()).toContain("PO required: Yes");
+    expect(sheet.text()).not.toContain("B-7");
+    const card = wrapper!.get('[data-test="staff-fields"]');
+    expect(card.get("h2").text()).toBe("Custom fields");
+    expect(card.get(".bc-sub").text()).toBe("For staff: not on the PDF or in the portal.");
+    expect(card.findAll("dt, dd").map((d) => d.text())).toEqual(["Batch", "B-7", "Checked", "No"]);
+    // Before History.
+    const heads = wrapper!.findAll(".col-xl-4 .card h2").map((h) => h.text());
+    expect(heads.indexOf("Custom fields")).toBe(heads.indexOf("History") - 1);
+
+    // None for staff alone, no card.
+    wrapper!.unmount();
+    await open();
+    expect(wrapper!.find('[data-test="staff-fields"]').exists()).toBe(false);
+  });
 });
 
 describe("payments towards an invoice", () => {
@@ -643,6 +677,7 @@ describe("payments towards an invoice", () => {
       invoices: [{ number: "INV-2026-0004", amount: 50000 }],
       left_over: "",
       email_receipt: true,
+      fields: {},
     });
     await hidden;
     await flushPromises();

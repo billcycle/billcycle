@@ -21,6 +21,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
@@ -59,6 +60,10 @@ type Input struct {
 	// SignedCopy emails the signed copy to where it was sent once the
 	// customer approves it online (models.Quote.SignedCopy).
 	SignedCopy bool
+	// Fields are what the quote holds in the business's own fields on
+	// quotes (Settings › Custom fields), by variable: a field the editor
+	// leaves out keeps what it holds (customfields.Entered).
+	Fields customfields.Entered
 }
 
 // maxTitle is the longest a title may be, in bytes, which is never more

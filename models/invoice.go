@@ -332,6 +332,13 @@ type SentAs struct {
 	// rule takes a fee, and by that rule, whatever Settings › Late fees says
 	// afterwards, but whether fees are added at all.
 	LateFee *SentLateFee `json:"late_fee,omitempty"`
+	// Fields are the document's own custom fields that held something when
+	// it was sent, and CustomerFields its customer's that a customer is
+	// shown, each in the list's order, so that a field changed or a value
+	// changed afterwards never changes what was sent. A document sent
+	// before custom fields has neither.
+	Fields         []SentField `json:"fields,omitempty"`
+	CustomerFields []SentField `json:"customer_fields,omitempty"`
 }
 
 // SentPaying is how an invoice said it could be paid online when it was

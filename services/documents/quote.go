@@ -41,18 +41,24 @@ import (
 // answer one approved or declined was given, its DecidedAt in the
 // business's time, nil for any other, and for one answered before answers
 // were kept; Started is what approving one started, nil for any other.
+// Fields are what the quote holds in the business's own fields on quotes,
+// and CustomerFields what its customer holds in theirs, as they are today
+// for a draft and as they were kept when it was last sent for any other;
+// those that show on the PDF are printed.
 type Quote struct {
-	Business  models.SentBusiness
-	Customer  models.SentCustomer
-	Language  string
-	Quote     models.Quote
-	Lines     []models.QuoteLine
-	Taxes     []models.QuoteTax
-	ShowRates bool
-	Standing  string
-	Site      string
-	Decision  *models.QuoteDecision
-	Started   *QuoteStarted
+	Business       models.SentBusiness
+	Customer       models.SentCustomer
+	Language       string
+	Quote          models.Quote
+	Lines          []models.QuoteLine
+	Taxes          []models.QuoteTax
+	ShowRates      bool
+	Standing       string
+	Site           string
+	Decision       *models.QuoteDecision
+	Started        *QuoteStarted
+	Fields         []models.SentField
+	CustomerFields []models.SentField
 }
 
 // QuoteStarted is what approving a quote started, as its PDF says once it
@@ -153,13 +159,14 @@ func (s *quoteSheet) paginate(pp paper) []page {
 }
 
 // facts are the quote's facts under its word: its number, the day it is
-// dated, and the last day it can be approved.
+// dated, and the last day it can be approved; then what it holds in the
+// business's own fields that show on the PDF.
 func (s *quoteSheet) facts() [][2]string {
-	return [][2]string{
+	return append([][2]string{
 		{s.w.t("quote.number"), s.q.Quote.Number},
 		{s.w.t("quote.date"), s.day(s.q.Quote.IssuedOn)},
 		{s.w.t("quote.validUntil"), s.day(s.q.Quote.ValidUntil)},
-	}
+	}, s.fieldFacts(s.q.Fields)...)
 }
 
 // approving is the note a quote waiting on its customer carries, as the
@@ -370,15 +377,16 @@ func (s *quoteSheet) agreed(terms string) block {
 }
 
 // parties are who the quote is prepared for, as the drawing names them
-// (their name, their contact, their town, their email), and what it is for,
-// with the stamp of where a quote sent stands at the right when Settings
-// stamps documents. A draft has none: it stands nowhere with the customer
-// yet.
+// (their name, their contact, their town, their email), with what they hold
+// in their fields that show on the PDF, and what it is for, with the stamp
+// of where a quote sent stands at the right when Settings stamps documents.
+// A draft has none: it stands nowhere with the customer yet.
 func (s *quoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.q.Customer
 	to := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+	for _, l := range append(nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email),
+		s.fieldLines(s.q.CustomerFields)...) {
 		to = append(to, line(l, body))
 	}
 	boxes := []box{s.labelled(s.w.t("quote.preparedFor"), to)}

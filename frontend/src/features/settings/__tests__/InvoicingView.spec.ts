@@ -139,6 +139,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
+      { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
@@ -303,7 +304,8 @@ describe("Settings › Invoices & quotes", () => {
 
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
     expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
-    // Invoices & quotes is the first of Billing in the side nav, before Taxes, Payments, Autopay & retries and Late fees.
+    // Invoices & quotes is the first of Billing in the side nav, before Taxes, Payments, Autopay & retries and Late fees;
+    // Custom fields is Customers'.
     expect(w.findAll(".bc-sidenav a").map((a) => a.text())).toEqual([
       "General",
       "Invoices & quotes",
@@ -311,6 +313,7 @@ describe("Settings › Invoices & quotes", () => {
       "Payments",
       "Autopay & retries",
       "Late fees",
+      "Custom fields",
       "Sending mail",
       "Team",
       "Roles",

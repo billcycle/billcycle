@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
 
@@ -75,13 +76,17 @@ type invoiceRequest struct {
 	// fees; left out of the body, a draft's stays as it is and a new one
 	// takes them.
 	LateFees *bool `json:"late_fees"`
+	// Fields are what the draft holds in the business's own fields on
+	// invoices, by variable; a field left out keeps what it holds, and ""
+	// or [] empties it.
+	Fields customfields.Entered `json:"fields"`
 }
 
 func (r invoiceRequest) input() invsvc.Input {
 	return invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: sheet.Inputs(r.Lines),
-		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees,
+		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees, Fields: r.Fields,
 	}
 }
 
@@ -156,6 +161,10 @@ type draftResponse struct {
 	// Deposit is the deposit it takes off, as it bills the rest of a quote,
 	// which Total is less; null when it takes none.
 	Deposit *sheet.Deposit `json:"deposit"`
+	// Fields are what it holds in the business's own fields on invoices, by
+	// variable: text, or for several of a list the list of its choices. A
+	// field holding nothing is left out.
+	Fields map[string]any `json:"fields"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -195,7 +204,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
 		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
-		Deposit: sheet.NewDeposit(inv, d.DepositNumber),
+		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields,
 	}
 }
 
@@ -431,12 +440,15 @@ type sentResponse struct {
 	PaidOn       string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
 	// much of it went here; ReceiptTo is every address a payment's receipt
-	// is emailed to now (models.Customer.ReceiptsTo); and HandMethods are
-	// the ways recording a payment towards it offers.
-	Payments    []paidByResponse  `json:"payments"`
-	ReceiptTo   []string          `json:"receipt_to"`
-	HandMethods []string          `json:"hand_methods"`
-	History     []historyResponse `json:"history"`
+	// is emailed to now (models.Customer.ReceiptsTo); HandMethods are the
+	// ways recording a payment towards it offers; and PaymentFields are the
+	// business's own fields such a payment from its customer must hold,
+	// which recording it asks for.
+	Payments      []paidByResponse  `json:"payments"`
+	ReceiptTo     []string          `json:"receipt_to"`
+	HandMethods   []string          `json:"hand_methods"`
+	PaymentFields []askedResponse   `json:"payment_fields"`
+	History       []historyResponse `json:"history"`
 	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
 	// when autopay never charged it, which its Autopay card says more of.
 	Autopay string `json:"autopay"`
@@ -501,6 +513,21 @@ type historyResponse struct {
 	Details    json.RawMessage `json:"details"`
 }
 
+// askedResponse is one of the business's own fields as a form asks for it:
+// by its variable, which the value travels by, with its name, its type and
+// the choices of a list. Every field asked of a payment is required of it,
+// so Required is always true and RequiredWhen, the variable of the
+// customer's field it depends on, always "": the server has already seen
+// that the customer's answer makes it required.
+type askedResponse struct {
+	Var          string   `json:"var"`
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind"`
+	Choices      []string `json:"choices"`
+	Required     bool     `json:"required"`
+	RequiredWhen string   `json:"required_when"`
+}
+
 // newSentResponse is s as its page shows it on today, the business's day.
 // Its lines name no product: a sent invoice is printed as it was sent,
 // whatever the price list says now.
@@ -517,7 +544,12 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.ReceiptsTo(), HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
-		Deposit: sheet.NewDeposit(inv, s.Deposit),
+		Deposit: sheet.NewDeposit(inv, s.Deposit), PaymentFields: make([]askedResponse, 0, len(s.PaymentFields)),
+	}
+	for _, f := range s.PaymentFields {
+		out.PaymentFields = append(out.PaymentFields, askedResponse{
+			Var: f.VarName, Name: f.Name, Kind: f.Kind, Choices: f.Choices, Required: true,
+		})
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{

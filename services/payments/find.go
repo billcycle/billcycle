@@ -24,6 +24,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
@@ -56,6 +57,10 @@ type Found struct {
 	// account is saved for autopay, and who agreed; nil for any other
 	// payment.
 	AutopaySince *models.AutopayAgreement
+	// Fields are the business's own fields on payments, every one in its
+	// order, each with what the payment holds in it, "" for nothing, as
+	// staff see them all.
+	Fields []customfields.Held
 }
 
 // Paid is how much of a payment went to one invoice: as it came in, or, for
@@ -145,6 +150,9 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	}
 	out.Failure = why[p.ID]
 	if out.AutopaySince, err = autopaySince(ctx, tx, p, out.Customer); err != nil {
+		return nil, err
+	}
+	if out.Fields, err = customfields.Holding(ctx, tx, models.FieldOnPayment, p.ID); err != nil {
 		return nil, err
 	}
 	return out, nil

@@ -164,12 +164,17 @@ func TestThePortalsAccountRefused(t *testing.T) {
 	}
 }
 
-// Company details, when the database fails, answers 500, and says nothing
-// of why.
+// Company details, when the database fails, whether reading what fixes the
+// currency or the fields the portal shows, answers 500, and says nothing of
+// why.
 func TestThePortalsAccountWhenTheDatabaseFails(t *testing.T) {
-	a := newAPI(t, "http://localhost:8080")
-	billing(t, a)
-	cookie := a.kestrelSignedIn()
-	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
-	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/account", cookie: cookie}))
+	for _, table := range []string{"invoices", "custom_fields"} {
+		t.Run(table, func(t *testing.T) {
+			a := newAPI(t, "http://localhost:8080")
+			billing(t, a)
+			cookie := a.kestrelSignedIn()
+			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: table})
+			failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/account", cookie: cookie}))
+		})
+	}
 }

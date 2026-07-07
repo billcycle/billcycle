@@ -630,5 +630,10 @@
     "line": "{title}, deposit",
     "untitled": "Deposit on {number}",
     "details": "{percent}% of the one-time total of {number}"
+  },
+  "customFields": {
+    "yes": "Yes",
+    "no": "No",
+    "line": "{name}: {value}"
   }
 }

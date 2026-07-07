@@ -6,6 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
+import { accountManager, drawn, poNumber, poRequired } from "@/features/custom-fields/__tests__/fields";
+import type { CustomField } from "@/features/custom-fields/api";
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import type { Email, Tax } from "@/features/invoices/api";
@@ -95,6 +97,7 @@ const email: Email = {
 
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/invoices/choices": choices,
+  "GET /admin/custom-fields": { items: [] },
   "GET /admin/customers/harbor-pine-dental": harbor,
   "GET /admin/customers/kestrel-law": kestrel,
   "GET /admin/payments/autopay/harbor-pine-dental": autopayOff(),
@@ -559,6 +562,7 @@ describe("a new invoice", () => {
           discount_amount: 0,
         },
       ],
+      fields: {},
     });
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
@@ -1896,5 +1900,97 @@ describe("the editor's Autopay card", () => {
       sender,
     );
     expect(ready()).toContain("Charged to Visa ••4242 by autopay on December 22, 2026");
+  });
+});
+
+describe("the invoice's custom fields", () => {
+  // Batch, a note staff keep on invoices, which is not printed.
+  const batch: CustomField = { ...poNumber, id: 7, name: "Batch", var: "batch", on_pdf: false, in_portal: false };
+  const shownManager: CustomField = { ...accountManager, on_pdf: true };
+  const fields = { "GET /admin/custom-fields": { items: [...drawn(), batch] } };
+  const requiring = { ...harbor, fields: { po_required: "yes", account_manager: "Priya Nair" } };
+  const col = (label: string) => labelled(label).col;
+  const under = (label: string) => col(label).find(".form-text, .invalid-feedback").text();
+
+  it("asks for those on invoices at the end of Bill to, as the drawing's PO number, required as the customer says", async () => {
+    await open("/invoices/drafts/4", { ...fields, [`GET ${DRAFT}`]: { ...draft, fields: { batch: "B-7" } } });
+    const bill = wrapper!.findAll(".card").find((c) => c.find("h2").text() === "Bill to")!;
+    expect(
+      bill
+        .findAll(".form-label")
+        .slice(-3)
+        .map((l) => l.text().replace(/\s+/g, " ")),
+    ).toEqual(["Number", "PO number (optional)", "Batch (optional)"]);
+    expect(col("PO number").classes()).toEqual(["col-md-6", "col-xl-4"]);
+    expect(under("PO number")).toBe("A custom field, set in Settings › Custom fields.");
+    expect(value("PO number")).toBe("");
+    expect(value("Batch")).toBe("B-7");
+
+    // A customer whose PO required is yes needs one.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { ...fields, "GET /admin/customers/harbor-pine-dental": requiring });
+    expect(col("PO number").get(".form-label").text()).toBe("PO number *");
+    expect(field("PO number").attributes("required")).toBeDefined();
+  });
+
+  it("sends every field with the draft, an empty one as nothing, and says under one what the server refused", async () => {
+    let refusal: (() => Response) | null = refused(
+      "PO number takes text of 500 characters at most.",
+      "fields.po_number",
+    );
+    await open("/invoices/drafts/4", {
+      ...fields,
+      [WORK]: draftWorked,
+      [`PUT ${DRAFT}`]: () => (refusal ? refusal() : json({ ...draft, fields: { po_number: "PO-4471" } })),
+    });
+    await field("PO number").setValue("PO-4471");
+    await saveButton().trigger("click");
+    await settle();
+    expect((sent(fetchMock, `PUT ${DRAFT}`) as { fields: unknown }).fields).toEqual({
+      po_number: "PO-4471",
+      batch: "",
+    });
+    expect(feedback("PO number").text()).toBe("PO number takes text of 500 characters at most.");
+    expect(field("PO number").classes()).toContain("is-invalid");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    // Changed, the refusal is gone.
+    await field("PO number").setValue("PO-4472");
+    expect(feedback("PO number").exists()).toBe(false);
+
+    refusal = null;
+    await saveButton().trigger("click");
+    await settle();
+    expect(value("PO number")).toBe("PO-4471");
+    expect(toasts()).toEqual(["Draft saved."]);
+  });
+
+  it("previews them as the invoice sent will print them: its own in the facts, the customer's under Bill to", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      "GET /admin/custom-fields": { items: [poRequired, shownManager, poNumber, batch] },
+      "GET /admin/customers/harbor-pine-dental": { ...requiring, fields: { account_manager: "Priya Nair" } },
+      [`GET ${DRAFT}`]: { ...draft, fields: { po_number: "PO-4471", batch: "B-7" } },
+      [WORK]: draftWorked,
+    });
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-sheet-facts dt").map((d) => d.text())).toEqual([
+      "Invoice",
+      "Date",
+      "Due",
+      "Terms",
+      "PO number",
+    ]);
+    expect(sheet.findAll(".bc-sheet-facts dd").at(-1)!.text()).toBe("PO-4471");
+    // PO required, not shown to customers, is not printed, nor Batch; Account manager is.
+    expect(sheet.get(".bc-sheet-party").text()).toContain("Account manager: Priya Nair");
+    expect(sheet.text()).not.toContain("PO required");
+    expect(sheet.text()).not.toContain("B-7");
+  });
+
+  it("says over the form what stops the fields being read", async () => {
+    await open("/invoices/new", {
+      "GET /admin/custom-fields": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
   });
 });

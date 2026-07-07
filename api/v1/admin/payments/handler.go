@@ -28,8 +28,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
@@ -72,6 +74,10 @@ type paymentRequest struct {
 	// EmailReceipt emails its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool `json:"email_receipt"`
+	// Fields are what it holds in the business's own fields on payments, by
+	// variable: a string, or a list of choices for several of a list. A
+	// refusal of one names it as fields.<variable>.
+	Fields customfields.Entered `json:"fields"`
 }
 
 // applyRequest is how much of a payment goes to one invoice.
@@ -84,6 +90,7 @@ func (r paymentRequest) input() paysvc.Input {
 	in := paysvc.Input{
 		Customer: r.Customer, Amount: r.Amount, ReceivedOn: r.ReceivedOn, Method: r.Method, Reference: r.Reference,
 		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), LeftOver: r.LeftOver, EmailReceipt: r.EmailReceipt,
+		Fields: r.Fields,
 	}
 	for _, a := range r.Invoices {
 		in.Invoices = append(in.Invoices, paysvc.Apply{Number: a.Number, Amount: a.Amount})
@@ -360,7 +367,8 @@ type sumResponse struct {
 // AutopaySince is the agreement autopay charges the PayPal account it was
 // paid from under, while it does, which the page says under the account:
 // since when it is saved for autopay, and who agreed; null for any other
-// payment.
+// payment. Fields are the business's own fields on payments, every one in
+// its order, with what the payment holds in each, as staff see them all.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string         `json:"provider_payment"`
@@ -392,8 +400,9 @@ type paymentResponse struct {
 	AutopaySince  *agreementResponse      `json:"autopay_since"`
 	// ProviderFee is a pointer so that a fee of nothing is told apart from
 	// one not known yet.
-	ProviderFee         *int64 `json:"provider_fee"`
-	ProviderFeeCurrency string `json:"provider_fee_currency"`
+	ProviderFee         *int64        `json:"provider_fee"`
+	ProviderFeeCurrency string        `json:"provider_fee_currency"`
+	Fields              []sheet.Field `json:"fields"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -517,6 +526,11 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		out.ReceiptEmails = append(out.ReceiptEmails, r)
 	}
 	out.Paid = newPaidResponses(f.Paid)
+	held := make([]models.SentField, len(f.Fields))
+	for i, h := range f.Fields {
+		held[i] = h.Sent(h.Value)
+	}
+	out.Fields = sheet.Fields(held)
 	for _, g := range f.Refunds {
 		out.Refunds = append(out.Refunds, refundResponse{
 			Amount: g.Refund.Amount, Fee: g.Refund.Fee, Reason: g.Refund.Reason, Note: g.Refund.Note,

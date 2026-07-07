@@ -177,6 +177,8 @@ export function sentQuote(more: Partial<Quote> = {}): Quote {
       foot_note: "",
       language: "en",
       paying: null,
+      fields: [],
+      customer_fields: [],
     },
     viewed_at: at(11, 1, 10, 24),
     viewed_by: "Dana Whitlock",
@@ -208,6 +210,7 @@ export function sentQuote(more: Partial<Quote> = {}): Quote {
         details: { number: "QUO-2026-0090" },
       },
     ],
+    fields: {},
     ...more,
   };
 }

@@ -63,14 +63,15 @@ func (s *sheet) blocks() (before []block, lines lineTable, after []block) {
 }
 
 // facts are the invoice's facts under its word: its number, the day it was
-// issued and the day it is due, and its terms.
+// issued and the day it is due, and its terms; then what it held in the
+// business's own fields that show on the PDF, as it was sent.
 func (s *sheet) facts() [][2]string {
-	return [][2]string{
+	return append([][2]string{
 		{s.w.t("sheet.number"), s.num},
 		{s.w.t("sheet.date"), s.day(s.inv.Invoice.IssuedOn)},
 		{s.w.t("sheet.due"), s.day(s.inv.Invoice.DueOn)},
 		{s.w.t("sheet.terms"), s.w.terms(s.inv.Invoice.TermsDays)},
-	}
+	}, s.fieldFacts(s.as.Fields)...)
 }
 
 // parties are who the invoice is to and what it is for, with the stamp of
@@ -98,10 +99,11 @@ func (s *sheet) parties() block {
 
 // billTo is who the invoice is to, a line at a time, under their name: their
 // contact, their address (the street, its second line, the town with its
-// state and postcode, the country), their email, and their tax ID.
+// state and postcode, the country), their email, and their tax ID; then what
+// they held in their fields that show on the PDF when it was sent.
 func (s *sheet) billTo(c models.SentCustomer) []string {
 	place := strings.Join(nonEmpty(c.City, c.Region), ", ")
-	return nonEmpty(
+	return append(nonEmpty(
 		c.Contact,
 		c.AddressLine1,
 		c.AddressLine2,
@@ -109,7 +111,7 @@ func (s *sheet) billTo(c models.SentCustomer) []string {
 		s.country(c.Country),
 		c.Email,
 		s.taxID(c.TaxID),
-	)
+	), s.fieldLines(s.as.CustomerFields)...)
 }
 
 // lines is the table of the invoice's lines: what each was, under it its

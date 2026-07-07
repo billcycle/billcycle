@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { depositSlip, drawn, poRequired } from "@/features/custom-fields/__tests__/fields";
+import { harbor } from "@/features/customers/__tests__/customers";
 import PaymentNewView from "@/features/payments/PaymentNewView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -30,11 +32,13 @@ afterEach(() => {
 const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.record"] };
 
 const CHOICES = "GET /admin/payments/choices";
+const FIELDS = "GET /admin/custom-fields";
 const OPEN = "GET /admin/payments/open/osprey-charter";
 const RECORD = "POST /admin/payments";
 const OVERDUE = "GET /admin/invoices/overdue";
 const base: Answers = {
   [CHOICES]: choices,
+  [FIELDS]: { items: [] },
   [OPEN]: openFor(),
   [OVERDUE]: { count: 0, totals: [], remind_after: [] },
 };
@@ -77,6 +81,7 @@ async function open(at = "/payments/new", answers: Answers = {}): Promise<Router
       { path: "/payments/new", name: "admin-payment-new", component: PaymentNewView },
       { path: "/payments/:number", name: "admin-payment", component: { template: "<p>payment</p>" } },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
     ],
   });
   await router.push(at);
@@ -135,7 +140,7 @@ async function submit(): Promise<void> {
 describe("recording a payment", () => {
   it("offers the customers, the ways and today, and waits for a customer", async () => {
     await open();
-    expect(asked(fetchMock)).toEqual([CHOICES]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS]);
     expect(wrapper!.get("h1").text()).toBe("Record a payment");
     expect(sub().text()).toBe("Money that came in outside Stripe and PayPal");
     const cancel = wrapper!.get(".bc-head .bc-acts a");
@@ -191,7 +196,7 @@ describe("recording a payment", () => {
   it("lists the customer's open invoices, the soonest due first, each saying how late it is or how soon it is due", async () => {
     await open();
     await choose("osprey-charter");
-    expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS, OPEN]);
     expect(sub().text()).toBe("From Osprey Charter Services");
     expect(sub().get("a").attributes("href")).toBe("/customers/osprey-charter");
     const invoices = card("Open invoices");
@@ -504,6 +509,7 @@ describe("recording a payment", () => {
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
       left_over: "",
       email_receipt: true,
+      fields: {},
     });
     expect(toasts()).toEqual(["PAY-2026-0415 recorded: $1,000.00 from Osprey Charter Services."]);
     expect(asked(fetchMock)).toContain(OVERDUE);
@@ -622,7 +628,7 @@ describe("recording a payment", () => {
 
   it("chooses to begin with the customer the address names, as the customer page opens it", async () => {
     await open("/payments/new?customer=osprey-charter");
-    expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS, OPEN]);
     expect(customer().element.value).toBe("osprey-charter");
     expect(sub().text()).toBe("From Osprey Charter Services");
     expect(boxes()).toHaveLength(2);
@@ -633,7 +639,7 @@ describe("recording a payment", () => {
     ["two customers at once", "/payments/new?customer=osprey-charter&customer=kestrel-law"],
   ])("chooses nobody to begin with for %s in the address", async (_, at) => {
     await open(at);
-    expect(asked(fetchMock)).toEqual([CHOICES]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS]);
     expect(customer().element.value).toBe("");
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");
   });
@@ -653,7 +659,7 @@ describe("recording a payment", () => {
     expect(headings()).toEqual(["The payment", "Open invoices", "What is left over", "Summary"]);
     expect(summary()).toEqual(["Received$100.00", "Account credit$100.00", "Owed after this$0.00"]);
     await choose("");
-    expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS, OPEN]);
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");
     expect(sub().text()).toBe("Money that came in outside Stripe and PayPal");
     expect(card("Summary").get("p").text()).toBe(
@@ -727,7 +733,7 @@ describe("recording a payment", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
-    expect(asked(fetchMock)).toEqual([CHOICES]);
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS]);
   });
 
   it("writes amounts in the customer's currency, and reads the amount typed in it", async () => {
@@ -744,5 +750,85 @@ describe("recording a payment", () => {
     expect(shares()).toEqual(["250.00"]);
     expect(summary()).toEqual(["ReceivedCA$250.00", "To INV-2026-0281CA$250.00", "Owed after thisCA$750.00"]);
     expect(recordButton().text()).toBe("Record CA$250.00");
+  });
+});
+
+describe("the payment's custom fields", () => {
+  // Beside the drawing's Deposit slip, two that a payment must hold: a cheque batch always, and a buyer while the
+  // customer's PO required is yes.
+  const batch = { ...depositSlip, id: 7, name: "Cheque batch", var: "cheque_batch", required: true };
+  const buyer = { ...depositSlip, id: 8, name: "Buyer", var: "buyer", required: true, required_when: "po_required" };
+  const inputs = () =>
+    card("The payment")
+      .findAll("[data-field]")
+      .map((d) => d.attributes("data-field"));
+  const label = (v: string) => card("The payment").get(`[data-field="${v}"] .form-label`).text();
+  const under = (v: string) => card("The payment").get(`[data-field="${v}"] .form-text`);
+
+  it("asks for them after the reference, each a custom field set in Settings, linked for those who may open it", async () => {
+    await open("/payments/new", { [FIELDS]: { items: drawn() } });
+    expect(inputs()).toEqual(["deposit_slip"]);
+    expect(wrapper!.findAll("label").map((l) => l.text())).toEqual([
+      "Customer *",
+      "Amount received *",
+      "Received on",
+      "How",
+      "Reference (optional)",
+      "Deposit slip (optional)",
+    ]);
+    expect(under("deposit_slip").text()).toBe("A custom field, set in Settings › Custom fields.");
+    expect(field("Deposit slip").attributes("aria-describedby")).toBe(under("deposit_slip").attributes("id"));
+    expect(under("deposit_slip").find("a").exists()).toBe(false);
+    useAdminSessionStore().me = { ...biller, permissions: [...biller.permissions, "settings.read"] };
+    await flushPromises();
+    expect(under("deposit_slip").get("a").attributes("href")).toBe("/settings/custom-fields");
+    expect(under("deposit_slip").text()).toBe("A custom field, set in Settings › Custom fields.");
+  });
+
+  it("marks one required of the payment, reading the customer's fields when one depends on them", async () => {
+    await open("/payments/new", {
+      [FIELDS]: { items: [poRequired, depositSlip, batch, buyer] },
+      "GET /admin/customers/osprey-charter": {
+        ...harbor,
+        slug: "osprey-charter",
+        name: "Osprey Charter Services",
+        fields: { po_required: "yes" },
+      },
+    });
+    expect(inputs()).toEqual(["deposit_slip", "cheque_batch", "buyer"]);
+    expect([label("cheque_batch"), label("buyer")]).toEqual(["Cheque batch *", "Buyer (optional)"]);
+    await choose("osprey-charter");
+    expect(asked(fetchMock)).toEqual([CHOICES, FIELDS, OPEN, "GET /admin/customers/osprey-charter"]);
+    expect(label("buyer")).toBe("Buyer *");
+    await choose("");
+    expect(label("buyer")).toBe("Buyer (optional)");
+  });
+
+  it("records what the payment holds in them, and says a refusal of one under it", async () => {
+    await open("/payments/new", {
+      [FIELDS]: { items: [depositSlip, batch] },
+      [RECORD]: refused("Cheque batch is required.", "fields.cheque_batch"),
+    });
+    await choose("osprey-charter");
+    await amount().setValue("1000");
+    await field<HTMLInputElement>("Deposit slip").setValue("DS-1207");
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ fields: { deposit_slip: "DS-1207" } });
+    expect(card("The payment").get('[data-field="cheque_batch"] .invalid-feedback').text()).toBe(
+      "Cheque batch is required.",
+    );
+    expect(card("Summary").find('[role="alert"]').exists()).toBe(false);
+
+    answer(fetchMock, { ...base, [FIELDS]: { items: [depositSlip, batch] }, [RECORD]: recorded });
+    await field<HTMLInputElement>("Cheque batch").setValue("B-7");
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ fields: { deposit_slip: "DS-1207", cheque_batch: "B-7" } });
+    expect(toasts()).toEqual(["PAY-2026-0415 recorded: $1,000.00 from Osprey Charter Services."]);
+  });
+
+  it("says when the fields could not be read, and offers no form", async () => {
+    await open("/payments/new", { [FIELDS]: () => json({ error: "internal error", code: "internal_error" }, 500) });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
   });
 });
