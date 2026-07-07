@@ -14,8 +14,10 @@
 package invoices_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -271,6 +273,74 @@ func TestAScheduledSendWithoutARequiredField(t *testing.T) {
 	if len(sends) != 1 || sends[0].FailedAt == nil ||
 		sends[0].Problem != "PO number is required: Kestrel Law's PO required is yes." {
 		t.Errorf("the scheduled sends are %+v", sends)
+	}
+}
+
+// Coming up opens a scheduled draft's email, and a run's, with the invoice
+// it would carry as the send would keep it now, holding what it and its
+// customer hold in the fields: a run's invoice, not made yet, holds nothing
+// in its own. Either one a field required of it would refuse is refused so,
+// saying why, as its send would be; and a field that cannot be read is an
+// error that says so.
+func TestComingUpWithTheFields(t *testing.T) {
+	w := newWorld(t)
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	w.ownFields(t)
+	c := w.kestrel(t)
+	in := redesign(c)
+	in.Fields = typed(t, map[string]any{"wanted_by": "2027-01-15", "batch": "B-7"})
+	d := w.schedule(t, w.make(t, in), "2026-12-09T08:00", "billing@kestrel.example")
+	run := careRun()
+	run.On = "2026-12-15"
+	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+	draft := func(ctx context.Context) (invoices.ComingEmail, error) {
+		return w.svc.ComingInvoice(ctx, d.Invoice.ID, 14*24*time.Hour)
+	}
+	ran := func(ctx context.Context) (invoices.ComingEmail, error) { return w.svc.ComingRun(ctx, *c, run, at) }
+
+	theirs := `[{"name":"PO required","kind":"yes_no","value":"no","on_pdf":true,"in_portal":true}]`
+	tests := []struct {
+		name string
+		open func(ctx context.Context) (invoices.ComingEmail, error)
+		own  string
+	}{
+		{"a scheduled draft", draft, `[{"name":"Wanted by","kind":"date","value":"2027-01-15","on_pdf":true},` +
+			`{"name":"Batch","kind":"text","value":"B-7"}]`},
+		{"a run", ran, "null"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.open(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if as := got.Invoice.SentAs; said(t, as.Fields) != tt.own || said(t, as.CustomerFields) != theirs {
+				t.Errorf("opened holding %s and %s,\nwant %s and %s", said(t, as.Fields), said(t, as.CustomerFields),
+					tt.own, theirs)
+			}
+			for i, says := range []string{"read the custom fields on invoices", "read the custom fields on customers",
+				"read the custom fields on invoices", "read the custom fields on customers"} {
+				t.Run(fmt.Sprintf("failing at read %d", i), func(t *testing.T) {
+					testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "custom_fields", After: i})
+					if _, err := tt.open(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+						!strings.Contains(err.Error(), says) {
+						t.Errorf("got %v, want the failure, saying %q", err, says)
+					}
+				})
+			}
+		})
+	}
+
+	w.hold(t, c, map[string]any{"po_required": "yes"})
+	for _, tt := range tests {
+		t.Run(tt.name+" refused", func(t *testing.T) {
+			_, err := tt.open(t.Context())
+			if e, field := refusal(t, err); field != "fields.po_number" ||
+				e.Message != "PO number is required: Kestrel Law's PO required is yes." {
+				t.Errorf("got %v under %s", err, field)
+			}
+		})
 	}
 }
 

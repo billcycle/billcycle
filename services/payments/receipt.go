@@ -25,6 +25,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/links"
 	mailer "github.com/billcycle/billcycle/services/mail"
@@ -218,8 +219,9 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 
 // drawReceipt is p's receipt drawn as its PDF, read through tx: from the
 // business and the customer as they are now, with each invoice p went to and
-// what was left to pay of it once p had paid, on the paper, with the stamps
-// and under the file name Settings › Invoices & quotes gives documents now.
+// what was left to pay of it once p had paid, and what p holds in the
+// business's own fields now, on the paper, with the stamps and under the
+// file name Settings › Invoices & quotes gives documents now.
 //
 // What was left is what the invoice was owed less what p and the payments
 // recorded before it paid, so that a receipt drawn again says what it said
@@ -248,9 +250,14 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	if err != nil {
 		return nil, err
 	}
+	fields, err := customfields.Own(ctx, tx, models.FieldOnPayment, p.ID)
+	if err != nil {
+		return nil, err
+	}
 	v := s.settings.Current()
 	r := documents.Receipt{
 		Business: v.General.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p, FeesOff: c.FeesOff,
+		Fields: fields,
 	}
 	for _, x := range paid {
 		r.Lines = append(r.Lines, documents.ReceiptLine{

@@ -210,6 +210,42 @@ func TestSendingAQuoteWithTheFields(t *testing.T) {
 	}
 }
 
+// A draft's PDF is drawn with what it and its customer hold in the fields
+// now, as sending it now would keep them; a quote sent, with what it kept,
+// whatever either holds after.
+func TestAQuotesPDFWithTheFields(t *testing.T) {
+	w := newWorld(t)
+	w.ownFields(t)
+	c := w.customer(t, "Copperline Logistics", "Burlington", "USD")
+	in := store(c)
+	in.Fields = typed(t, map[string]any{"wanted_by": "2027-01-15", "batch": "B-7"})
+	o := w.create(t, w.as("sam"), in)
+	drawn := func(t *testing.T) (string, string) {
+		t.Helper()
+		if _, err := w.svc.PDF(t.Context(), o.Quote.Number); err != nil {
+			t.Fatal(err)
+		}
+		d := w.lastDrawn(t)
+		return jsonOf(t, d.Fields), jsonOf(t, d.CustomerFields)
+	}
+	wantOwn := `[{"name":"Wanted by","kind":"date","value":"2027-01-15","on_pdf":true},` +
+		`{"name":"Batch","kind":"text","value":"B-7"}]`
+	wantTheirs := `[{"name":"PO required","kind":"yes_no","value":"no","on_pdf":true,"in_portal":true}]`
+	if own, theirs := drawn(t); own != wantOwn || theirs != wantTheirs {
+		t.Fatalf("the draft is drawn with %s and %s,\nwant %s and %s", own, theirs, wantOwn, wantTheirs)
+	}
+
+	w.sent(t, o.Quote.Number, "owner@copperline.example")
+	w.hold(t, c, map[string]any{"po_required": "yes"})
+	if _, err := customfields.Set(t.Context(), w.db, models.FieldOnQuote, o.Quote.ID,
+		typed(t, map[string]any{"wanted_by": "2027-02-01"}), w.clock); err != nil {
+		t.Fatal(err)
+	}
+	if own, theirs := drawn(t); own != wantOwn || theirs != wantTheirs {
+		t.Errorf("the quote sent is drawn with %s and %s,\nwant %s and %s", own, theirs, wantOwn, wantTheirs)
+	}
+}
+
 // jsonOf is v as JSON, which compares the way a test reads it.
 func jsonOf(t *testing.T, v any) string {
 	t.Helper()
@@ -220,9 +256,10 @@ func jsonOf(t *testing.T, v any) string {
 	return string(b)
 }
 
-// Each statement the fields add to making, changing, reading, deleting and
-// sending a quote, failed in turn, is an error that says what was being
-// done, and leaves the quotes, their values and the trail as they were.
+// Each statement the fields add to making, changing, reading, drawing,
+// deleting and sending a quote, failed in turn, is an error that says what
+// was being done, and leaves the quotes, their values and the trail as they
+// were.
 func TestEveryStatementOfAQuotesFieldsThatFailsChangesNothing(t *testing.T) {
 	q, on := queryFault, opFault
 	withFields := func(t *testing.T, values map[string]any) quotes.Input {
@@ -247,6 +284,10 @@ func TestEveryStatementOfAQuotesFieldsThatFailsChangesNothing(t *testing.T) {
 	}
 	send := func(ctx context.Context, _ *testing.T, w *world) error {
 		_, err := w.svc.Send(ctx, w.as("sam"), "QUO-2026-0001", letter("owner@northwind-cycles.example"))
+		return err
+	}
+	pdfOf := func(ctx context.Context, _ *testing.T, w *world) error {
+		_, err := w.svc.PDF(ctx, "QUO-2026-0001")
 		return err
 	}
 	fromEditor := func(ctx context.Context, t *testing.T, w *world) error {
@@ -277,6 +318,8 @@ func TestEveryStatementOfAQuotesFieldsThatFailsChangesNothing(t *testing.T) {
 		{"send: what it holds", q("custom_fields", 3), send, "read the custom fields on quotes"},
 		{"send: what the customer holds", q("custom_fields", 4), send, "read the custom fields on customers"},
 		{"send: reading it back", q("custom_fields", 5), send, "read the custom fields on quotes"},
+		{"pdf: what the draft holds", q("custom_fields", 1), pdfOf, "read the custom fields on quotes"},
+		{"pdf: what the customer holds", q("custom_fields", 2), pdfOf, "read the custom fields on customers"},
 		{"send from the editor: the fields", q("custom_fields", 0), fromEditor, "read the custom fields on quotes"},
 		{"send from the editor: a value", on(testsupport.Update, "custom_values", 0), fromEditor,
 			"keep what Batch holds"},

@@ -16,6 +16,7 @@ package payments_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -131,6 +132,38 @@ func TestRecordingAPaymentWithTheFields(t *testing.T) {
 	if got := held(w.record(t, in).Fields); got != "Deposit slip=;Cheque batch=B-8;Buyer=Ines Duarte;Banked=yes;" {
 		t.Errorf("the second holding %s", got)
 	}
+}
+
+// A receipt is drawn with what its payment holds in the fields when it is
+// drawn: each that holds something, a yes-or-no field always answered, for
+// the receipt to print those that show on the PDF. A field that cannot be
+// read is an error that says so.
+func TestAReceiptWithThePaymentsFields(t *testing.T) {
+	w := newWorld(t)
+	w.paymentFields(t)
+	c := w.customer(t, "Copperline Logistics", "USD")
+	in := check(c, w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14"), 50000)
+	in.Fields = entered(t, map[string]any{"deposit_slip": "DS-1207", "cheque_batch": "B-7"})
+	p := w.record(t, in).Payment
+	if _, err := w.svc.Receipt(t.Context(), p.Number); err != nil {
+		t.Fatal(err)
+	}
+	want := []models.SentField{
+		{Name: "Deposit slip", Kind: models.FieldText, Value: "DS-1207", OnPDF: true},
+		{Name: "Cheque batch", Kind: models.FieldText, Value: "B-7"},
+		{Name: "Banked", Kind: models.FieldYesNo, Value: "no"},
+	}
+	if got := w.paper.drawn[len(w.paper.drawn)-1].Fields; !reflect.DeepEqual(got, want) {
+		t.Errorf("the receipt is drawn with %+v\nwant %+v", got, want)
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"})
+		_, err := w.svc.Receipt(t.Context(), p.Number)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the custom fields on payments") {
+			t.Fatalf("got %v, want the failure, saying what was read", err)
+		}
+	})
 }
 
 // Each statement the fields add to recording a payment, failed in turn, is an

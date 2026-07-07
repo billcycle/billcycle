@@ -255,7 +255,9 @@ func (s *Service) PDF(ctx context.Context, number string) (*documents.File, erro
 }
 
 // pdf is q, read through tx with the answer it was given and what
-// approving it started, drawn as its PDF (drawn).
+// approving it started, drawn as its PDF (drawn). A draft is drawn with what
+// it and its customer hold in the business's own fields now, as sending it
+// now would keep them; a quote sent, with what it kept.
 func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*documents.File, error) {
 	o, err := s.read(ctx, tx, q)
 	if err != nil {
@@ -269,7 +271,13 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 	if err != nil {
 		return nil, err
 	}
-	return s.drawn(o, d, st)
+	var own, theirs []models.SentField
+	if q.SentAs == nil {
+		if own, theirs, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, q.ID, o.Customer); err != nil {
+			return nil, err
+		}
+	}
+	return s.drawn(o, d, st, own, theirs)
 }
 
 // startedBy is what approving q started, read through tx, as its PDF says
@@ -320,17 +328,19 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 }
 
 // drawn is the quote o drawn as its PDF, stamped with where it stands today:
-// a draft from the business and the customer as they are now, and a quote
-// sent as they were when it was last sent, as its customer read it; on the
-// paper, with the stamps and under the file name Settings gives documents
-// now. d is the answer it was given, which its notes say, or nil, and st
-// what approving it started, or nil.
-func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted) (*documents.File, error) {
+// a draft from the business and the customer as they are now, with own and
+// theirs, what it and the customer hold in the business's own fields, and a
+// quote sent as they were when it was last sent, as its customer read it; on
+// the paper, with the stamps and under the file name Settings gives
+// documents now. d is the answer it was given, which its notes say, or nil,
+// and st what approving it started, or nil.
+func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted, own, theirs []models.SentField,
+) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
 		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
-		Site: s.site, Started: st,
+		Site: s.site, Started: st, Fields: own, CustomerFields: theirs,
 	}
 	// The answer is printed at the time it was given where the business is,
 	// as its day is kept.
@@ -341,6 +351,7 @@ func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStar
 	}
 	if as := o.Quote.SentAs; as != nil {
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
+		q.Fields, q.CustomerFields = as.Fields, as.CustomerFields
 	}
 	return s.docs.Quote(q, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,

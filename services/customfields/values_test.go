@@ -352,6 +352,52 @@ func TestFrozen(t *testing.T) {
 	}
 }
 
+// A record's own fields, as a document of it keeps them, are each that holds
+// something, staff's alone among them, in the list's order, a yes-or-no field
+// always answered; another record's are not among them, and a record that
+// holds nothing has only its yes-or-no answers.
+func TestOwn(t *testing.T) {
+	w := newWorld(t)
+	w.drawn(t)
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldYesNo, Name: "Banked", OnPDF: true})
+	w.add(t, customfields.Input{
+		On: models.FieldOnPayment, Kind: models.FieldSeveralOf, Name: "Checked by", Choices: []string{"Ana", "Ben"},
+		InPortal: true,
+	})
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Note"})
+	if _, err := w.set(t, models.FieldOnPayment, 9, customfields.Entered{
+		"deposit_slip": typed(t, "DS-0193"), "checked_by": typed(t, []string{"Ben", "Ana"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.set(t, models.FieldOnPayment, 10, customfields.Entered{"note": typed(t, "Paid at the desk")}); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		id   uint64
+		want []models.SentField
+	}{
+		{"holding some", 9, []models.SentField{
+			{Name: "Deposit slip", Kind: models.FieldText, Value: "DS-0193"},
+			{Name: "Banked", Kind: models.FieldYesNo, Value: "no", OnPDF: true},
+			{Name: "Checked by", Kind: models.FieldSeveralOf, Value: `["Ana","Ben"]`, InPortal: true},
+		}},
+		{"holding nothing", 11, []models.SentField{{Name: "Banked", Kind: models.FieldYesNo, Value: "no", OnPDF: true}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := customfields.Own(t.Context(), w.db, models.FieldOnPayment, tt.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Own = %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 // A record that goes takes what it holds with it, and nothing of another
 // record's or another kind's.
 func TestForget(t *testing.T) {

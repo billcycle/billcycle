@@ -26,6 +26,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -274,8 +275,9 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 // when it carries one. Nothing is kept or numbered.
 //
 // A draft that is not scheduled to go within that time is not found, and one
-// whose customer was archived since is refused, as its send would be: what
-// the page shows is then why it will not be sent.
+// whose customer was archived since, or that lacks a field required of it
+// now, as when its customer's yes-or-no field turned yes, is refused, as its
+// send would be: what the page shows is then why it will not be sent.
 func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Duration) (ComingEmail, error) {
 	var inv models.Invoice
 	if err := s.db.WithContext(ctx).Where("status = ?", models.InvoiceDraft).Take(&inv, id).Error; err != nil {
@@ -295,6 +297,9 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	}
 	c, err := billed(ctx, s.db, inv.CustomerID)
 	if err != nil {
+		return ComingEmail{}, err
+	}
+	if err := customfields.Missing(ctx, s.db, models.FieldOnInvoice, id, c); err != nil {
 		return ComingEmail{}, err
 	}
 	rows, err := linesOf(ctx, s.db, id)
@@ -323,6 +328,10 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	}
 	inv = sentWith(inv, credit)
 	inv.Number, inv.SendTo, inv.SentAt, inv.SentAs = &number, send.SendTo, &send.SendAt, s.sentAs(v, c, inv.Currency)
+	if inv.SentAs.Fields, inv.SentAs.CustomerFields, err = customfields.Frozen(ctx, s.db, models.FieldOnInvoice, id,
+		c); err != nil {
+		return ComingEmail{}, err
+	}
 	s.underRule(v, &inv, c)
 	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
 		renumbered(send.WrittenFor, number)
@@ -352,9 +361,16 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 // of c's account credit would come off it now, with the PDF drawn so when it
 // carries one. Nothing is kept or numbered. Whether the run is one Coming up
 // lists is the caller's to know.
+//
+// A run whose invoice would be refused for a field required of it, which an
+// invoice a run makes holds nothing in, is refused so, as its send would be,
+// so that the page says why it will wait for staff.
 func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at time.Time) (ComingEmail, error) {
 	inv, d, worked, err := s.runDraft(ctx, c, run, s.runMade(run.On), s.now())
 	if err != nil {
+		return ComingEmail{}, err
+	}
+	if err := customfields.Missing(ctx, s.db, models.FieldOnInvoice, inv.ID, c); err != nil {
 		return ComingEmail{}, err
 	}
 	number, err := s.sending.Counters.NextNumber(ctx, counterName)
@@ -372,6 +388,13 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 	}
 	inv = sentWith(inv, credit)
 	inv.Number, inv.SentAt, inv.SentAs = &number, &at, s.sentAs(v, c, inv.Currency)
+	// The run's invoice is not made yet, so it holds nothing in its own
+	// fields, as one just made holds nothing when it is sent; its customer's
+	// are as they are now.
+	if inv.SentAs.Fields, inv.SentAs.CustomerFields, err = customfields.Frozen(ctx, s.db, models.FieldOnInvoice,
+		inv.ID, c); err != nil {
+		return ComingEmail{}, err
+	}
 	s.underRule(v, &inv, c)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message

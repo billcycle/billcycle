@@ -146,6 +146,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, _, err := customfields.Frozen(t.Context(), tx, models.FieldOnInvoice, 7, copperline)
 			return err
 		}), "read the custom fields on customers"},
+		{"own: the fields", fault(testsupport.Query, fields, 0), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.Own(t.Context(), tx, models.FieldOnInvoice, 7)
+			return err
+		}), "read the custom fields on invoices"},
+		{"own: what they hold", fault(testsupport.Query, values, 0), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.Own(t.Context(), tx, models.FieldOnInvoice, 7)
+			return err
+		}), "read what the custom fields hold"},
 
 		{"forget", fault(testsupport.Delete, values, 0), inTx(func(tx *gorm.DB) error {
 			return customfields.Forget(t.Context(), tx, models.FieldOnInvoice, 7)

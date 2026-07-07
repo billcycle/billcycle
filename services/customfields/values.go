@@ -229,20 +229,13 @@ func Asked(ctx context.Context, tx *gorm.DB, on string, c models.Customer) ([]mo
 }
 
 // Frozen is what a document of kind on, with id, sent now to c keeps of its
-// custom fields (models.SentAs): its own that hold something, staff's alone
-// among them, and c's that a customer is shown and hold something, each in
-// its order. A yes-or-no field always holds an answer, no until it is yes.
+// custom fields (models.SentAs): its own that hold something (Own), and c's
+// that a customer is shown and hold something, each in its order.
 func Frozen(ctx context.Context, tx *gorm.DB, on string, id uint64, c models.Customer) (own, theirs []models.SentField,
 	err error,
 ) {
-	held, err := Holding(ctx, tx, on, id)
-	if err != nil {
+	if own, err = Own(ctx, tx, on, id); err != nil {
 		return nil, nil, err
-	}
-	for _, h := range held {
-		if v := answer(h); v != "" {
-			own = append(own, h.Sent(v))
-		}
 	}
 	customer, err := Holding(ctx, tx, models.FieldOnCustomer, c.ID)
 	if err != nil {
@@ -254,6 +247,26 @@ func Frozen(ctx context.Context, tx *gorm.DB, on string, id uint64, c models.Cus
 		}
 	}
 	return own, theirs, nil
+}
+
+// Own is what the record with id, of kind on, holds in its own fields as a
+// document of it keeps them: each field that holds something, in the list's
+// order, staff's alone among them, which a document keeps for staff's pages
+// but does not print. A yes-or-no field always holds an answer, no until it
+// is yes. A receipt, drawn afresh each time it is asked for, prints its
+// payment's as they are then.
+func Own(ctx context.Context, tx *gorm.DB, on string, id uint64) ([]models.SentField, error) {
+	held, err := Holding(ctx, tx, on, id)
+	if err != nil {
+		return nil, err
+	}
+	var out []models.SentField
+	for _, h := range held {
+		if v := answer(h); v != "" {
+			out = append(out, h.Sent(v))
+		}
+	}
+	return out, nil
 }
 
 // Forget takes away what the record with id, of kind on, holds in its
