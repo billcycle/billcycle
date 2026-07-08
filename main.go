@@ -48,6 +48,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
@@ -312,6 +313,8 @@ func runContext(ctx context.Context) error {
 	// The files staff upload, kept in the database: the brand's pictures,
 	// and the copies kept with an approval or an exemption.
 	fileService := files.New(gdb, files.Options{}, log)
+	// How the business looks to its customers, and its pictures at /brand/.
+	brandService := brand.New(fileService, brand.Options{}, log)
 
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
@@ -569,6 +572,7 @@ func runContext(ctx context.Context) error {
 		Mail:          mailService,
 		Status:        serverStatus,
 		Home:          homeService,
+		Brand:         brandService,
 		Customers:     customerService,
 		CustomFields:  customFieldService,
 		Activity:      activityService,

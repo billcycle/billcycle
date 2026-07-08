@@ -66,7 +66,7 @@ type Pages struct {
 var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+content="[^"]*"\s*/?>`)
 
 // The paths that must 404 as JSON rather than fall through to the application
-// shell.
+// shell: the API's, and the brand's pictures (/brand/), which are never a page.
 //
 // Without this, a typo in an API path returns 200 and a page of HTML, and the
 // client reports "unexpected token < in JSON" — which sends whoever is
@@ -79,7 +79,7 @@ var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+con
 // answering it with a JSON 404 would break a page rather than protect an
 // endpoint.
 var (
-	apiPrefixes = []string{"/api/"}
+	apiPrefixes = []string{"/api/", "/brand/"}
 	apiRoots    = []string{"/health", "/metrics", "/swagger"}
 )
 

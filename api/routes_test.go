@@ -192,6 +192,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/quote-links/:token/pdf",
 		"GET /api/v1/receipt-links/:token",
 		"GET /api/v1/receipt-links/:token/pdf",
+		"GET /brand/:name",
 		"GET /health",
 		"PATCH /api/v1/admin/customers/:slug/notes/:id",
 		"PATCH /api/v1/admin/profile",

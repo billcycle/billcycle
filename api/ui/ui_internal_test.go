@@ -317,8 +317,8 @@ func TestTraversalIsRefused(t *testing.T) {
 }
 
 func TestIsAPIPath(t *testing.T) {
-	yes := []string{"/api/", "/api/v1/x", "/health", "/metrics", "/swagger/index.html"}
-	no := []string{"/", "/systems", "/apiary", "/healthy-systems", "/metricsish"}
+	yes := []string{"/api/", "/api/v1/x", "/health", "/metrics", "/swagger/index.html", "/brand/", "/brand/a/b.png"}
+	no := []string{"/", "/systems", "/apiary", "/healthy-systems", "/metricsish", "/brand", "/branding"}
 
 	for _, p := range yes {
 		if !isAPIPath(p) {
