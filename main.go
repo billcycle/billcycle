@@ -53,6 +53,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -308,6 +309,10 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
+	// The files staff upload, kept in the database: the brand's pictures,
+	// and the copies kept with an approval or an exemption.
+	fileService := files.New(gdb, files.Options{}, log)
+
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
 	// What changes later reaches whatever goes by it through watchSettings,
@@ -360,15 +365,15 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// and the support codes that no longer work, so that Settings › Server
-	// shows one clean-up; one sweep that fails does not keep the other from
-	// its turn. The payments, which keep the codes, are made further down:
+	// the support codes that no longer work and the files nothing came to
+	// name, so that Settings › Server shows one clean-up; one sweep that
+	// fails does not keep the others from their turn. The payments, which keep the codes, are made further down:
 	// the clean-up first runs once the workers start, after everything is.
 	var paymentService *payments.Service
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 		AlsoSweep: func(ctx context.Context) error {
-			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx))
+			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx))
 		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
