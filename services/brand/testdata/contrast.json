@@ -1,0 +1,53 @@
+{
+  "ratios": [
+    { "a": "#2F5BFF", "b": "#FFFFFF", "text": "5.1:1", "passes": true },
+    { "a": "#2f5bff", "b": "#ffffff", "text": "5.1:1", "passes": true },
+    { "a": "#6E8BFF", "b": "#161924", "text": "5.6:1", "passes": true },
+    { "a": "#20C997", "b": "#FFFFFF", "text": "2.1:1", "passes": false },
+    { "a": "#20C997", "b": "#161924", "text": "8.2:1", "passes": true },
+    { "a": "#197F64", "b": "#FFFFFF", "text": "4.9:1", "passes": true },
+    { "a": "#FFFFFF", "b": "#777777", "text": "4.4:1", "passes": false },
+    { "a": "#767676", "b": "#FFFFFF", "text": "4.5:1", "passes": true },
+    { "a": "#FFFFFF", "b": "#000000", "text": "21.0:1", "passes": true },
+    { "a": "#161924", "b": "#161924", "text": "1.0:1", "passes": false }
+  ],
+  "mixes": [
+    { "a": "#20C997", "b": "#0E1017", "p": 75, "mix": "#1C9B77" },
+    { "a": "#2F5BFF", "b": "#FFFFFF", "p": 50, "mix": "#97ADFF" },
+    { "a": "#000000", "b": "#FFFFFF", "p": 50, "mix": "#808080" },
+    { "a": "#2f5bff", "b": "#0e1017", "p": 100, "mix": "#2F5BFF" },
+    { "a": "#2F5BFF", "b": "#0E1017", "p": 0, "mix": "#0E1017" }
+  ],
+  "passing": [
+    { "colour": "#20C997", "ground": "#FFFFFF", "toward": "#0E1017", "shade": "#197F64", "keeps": 60 },
+    { "colour": "#FFD43B", "ground": "#FFFFFF", "toward": "#0E1017", "shade": "#877229", "keeps": 50 },
+    { "colour": "#2F5BFF", "ground": "#FFFFFF", "toward": "#0E1017", "shade": "#2F5BFF", "keeps": 100 },
+    { "colour": "#1E3A8A", "ground": "#161924", "toward": "#FFFFFF", "shade": "#7889B9", "keeps": 60 },
+    { "colour": "#000000", "ground": "#161924", "toward": "#FFFFFF", "shade": "#8C8C8C", "keeps": 45 },
+    { "colour": "#FFFFFF", "ground": "#FFFFFF", "toward": "#ffffff", "shade": "#FFFFFF", "keeps": 0 }
+  ],
+  "on": [
+    { "colour": "#2F5BFF", "on": "#FFFFFF" },
+    { "colour": "#197F64", "on": "#FFFFFF" },
+    { "colour": "#6E8BFF", "on": "#0E1017" },
+    { "colour": "#20C997", "on": "#0E1017" }
+  ],
+  "partners": [
+    { "accent": "#2F5BFF", "light": "#2F5BFF", "onLight": "#FFFFFF", "dark": "#6E8BFF", "onDark": "#0E1017" },
+    { "accent": "#2f5bff", "light": "#2F5BFF", "onLight": "#FFFFFF", "dark": "#6E8BFF", "onDark": "#0E1017" },
+    { "accent": "#20C997", "light": "#20C997", "onLight": "#FFFFFF", "dark": "#20C997", "onDark": "#0E1017" },
+    { "accent": "#197F64", "light": "#197F64", "onLight": "#FFFFFF", "dark": "#3C927B", "onDark": "#0E1017" },
+    { "accent": "#7a1fa2", "light": "#7A1FA2", "onLight": "#FFFFFF", "dark": "#A96DC3", "onDark": "#0E1017" }
+  ],
+  "valid": [
+    { "colour": "#2F5BFF", "valid": true },
+    { "colour": "#2f5bff", "valid": true },
+    { "colour": "2F5BFF", "valid": false },
+    { "colour": "#2F5BF", "valid": false },
+    { "colour": "#2F5BFF0", "valid": false },
+    { "colour": "#2G5BFF", "valid": false },
+    { "colour": "#FFF", "valid": false },
+    { "colour": "", "valid": false },
+    { "colour": " #2F5BFF", "valid": false }
+  ]
+}
