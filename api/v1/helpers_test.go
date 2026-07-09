@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
@@ -130,7 +131,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg)}, log)
+	kept := files.New(gdb, files.Options{}, log)
+	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg), Files: kept}, log)
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -206,13 +208,15 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// has it.
 	bills.MorningWith(quoted)
 
-	kept := files.New(gdb, files.Options{}, log)
+	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
+		log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
+		Brand:        looks,
 		CustomFields: customfields.New(gdb, customfields.Options{}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),

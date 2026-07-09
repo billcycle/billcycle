@@ -215,9 +215,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "branding", changes: [setting("accent_color")] } }),
-      "changed the accent_color",
-      "Settings › branding",
+      entry(1, "settings.changed", { details: { section: "portal", changes: [setting("link_days")] } }),
+      "changed the link_days",
+      "Settings › portal",
     ],
     [
       "a test email sent",
@@ -2039,8 +2039,8 @@ describe("where an entry leads", () => {
       to: { name: "admin-settings-autopay" },
     });
     // A section with no page yet is said by its name.
-    expect(w.where(entry(1, "settings.changed", { details: { section: "branding" } }))).toEqual({
-      label: "Settings › branding",
+    expect(w.where(entry(1, "settings.changed", { details: { section: "portal" } }))).toEqual({
+      label: "Settings › portal",
       to: null,
     });
     expect(w.where(entry(1, "counters.raised"))).toEqual({
@@ -2486,6 +2486,28 @@ describe("what a change changed", () => {
       { what: "Reminder before a card expires", before: "30 days before", after: "Off" },
       { what: "Reminder before a card expires", before: "Off", after: "60 days before" },
       { what: "Day autopay charges", before: "Weekly", after: "—" },
+    ]);
+  });
+
+  it("says the branding as its page does", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "branding",
+        changes: [
+          setting("logo", 0, 12),
+          setting("logo_dark", 13, 0),
+          setting("icon", 14, 0),
+          setting("accent", "#2F5BFF", "#197F64"),
+          setting("accent", "#197f64", "#2f5bff"),
+        ],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Logo", before: "BillCycle's logo", after: "Uploaded file 12" },
+      { what: "Logo for dark grounds", before: "Uploaded file 13", after: "None" },
+      { what: "Icon", before: "Uploaded file 14", after: "BillCycle's icon" },
+      { what: "Accent colour", before: "#2F5BFF, signal blue", after: "#197F64" },
+      { what: "Accent colour", before: "#197f64", after: "#2F5BFF, signal blue" },
     ]);
   });
 });

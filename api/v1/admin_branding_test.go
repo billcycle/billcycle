@@ -15,15 +15,21 @@ package v1_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	settingsvc "github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type fileBody struct {
@@ -125,4 +131,137 @@ func TestUploadingTheBrandsPictures(t *testing.T) {
 	if n := a.rows(&models.StoredFile{}); n != 1 {
 		t.Errorf("%d files kept, want the logo alone", n)
 	}
+}
+
+// picturesBody is where the pictures Settings › Branding names are served.
+type picturesBody struct {
+	Logo     string `json:"logo"`
+	LogoDark string `json:"logo_dark"`
+	Icon     string `json:"icon"`
+}
+
+// brandingBody is what a save of Settings › Branding answers, as far as the
+// tests read it: the settings as they then stand, and where the pictures are
+// served.
+type brandingBody struct {
+	Changed  []string `json:"changed"`
+	Settings struct {
+		Pictures *picturesBody `json:"pictures"`
+	} `json:"settings"`
+}
+
+// Saving Settings › Branding names the pictures uploaded for it, keeps their
+// files, and answers where each is served; a picture that is not one of its
+// own, and a colour too faint to read white on, are refused beside their
+// settings.
+func TestSavingTheBranding(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleBilling, samPassword)
+	a.member("kim", "Kim Diaz", models.RoleViewer, kimPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	const files = "/api/v1/admin/settings/branding/files"
+	const path = "/api/v1/admin/settings/branding"
+	put := func(purpose string, w, h int) uint64 {
+		t.Helper()
+		rec := a.upload(files, sam, purpose+".png", pngOf(t, w, h), map[string]string{"purpose": purpose})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[fileBody](t, rec).ID
+	}
+	logo, dark, icon := put("logo", 600, 120), put("logo_dark", 600, 120), put("icon", 64, 64)
+
+	type settingsBody struct {
+		Pictures *picturesBody `json:"pictures"`
+	}
+	read := func() *picturesBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Pictures
+	}
+	if p := read(); p == nil || *p != (picturesBody{}) {
+		t.Fatalf("pictures before any is saved: %+v", p)
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam,
+		body: map[string]any{"logo": logo, "icon": icon, "accent": "#197f64"}})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[brandingBody](t, rec)
+	served := regexp.MustCompile(`^/brand/(logo|icon)-[0-9a-f]{64}\.png$`)
+	if p := got.Settings.Pictures; p == nil || !served.MatchString(p.Logo) || !served.MatchString(p.Icon) ||
+		p.LogoDark != "" {
+		t.Fatalf("answered %s", rec.Body)
+	}
+	if b := a.settings.Current().Branding; b.Logo != int(logo) || b.Icon != int(icon) || b.Accent != "#197F64" {
+		t.Fatalf("the server goes by %+v", b)
+	}
+	if n := a.rows(&models.StoredFile{}, "kept = ?", true); n != 2 {
+		t.Fatalf("%d files kept, want the logo and the icon", n)
+	}
+	if p := read(); p == nil || *p != *got.Settings.Pictures {
+		t.Fatalf("pictures read %+v, want those the save answered", p)
+	}
+
+	tests := []struct {
+		name    string
+		cookie  *http.Cookie
+		body    map[string]any
+		status  int
+		setting string
+	}{
+		{"by a viewer", a.signIn("kim", kimPassword, computerUA), map[string]any{"logo": dark},
+			http.StatusForbidden, ""},
+		{"a picture uploaded for another setting", sam, map[string]any{"logo": dark},
+			http.StatusUnprocessableEntity, "logo"},
+		{"a picture that is not there", sam, map[string]any{"icon": logo + icon + dark},
+			http.StatusUnprocessableEntity, "icon"},
+		{"a picture below none", sam, map[string]any{"logo_dark": -1}, http.StatusUnprocessableEntity, "logo_dark"},
+		{"a colour too faint", sam, map[string]any{"accent": "#20C997"}, http.StatusUnprocessableEntity, "accent"},
+		{"a colour that cannot be read", sam, map[string]any{"accent": "teal"}, http.StatusUnprocessableEntity,
+			"accent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPatch, path: path, cookie: tt.cookie, body: tt.body})
+			expect(t, rec, tt.status, "")
+			if tt.setting != "" {
+				if e := decode[errorBody](t, rec); e.Details["setting"] != tt.setting {
+					t.Fatalf("refused %s, want it beside %s", rec.Body, tt.setting)
+				}
+			}
+		})
+	}
+	if b := a.settings.Current().Branding; b.Logo != int(logo) || b.LogoDark != 0 || b.Accent != "#197F64" {
+		t.Fatalf("the server goes by %+v after the refusals", b)
+	}
+
+	// The light version is read for the first time after the save that names
+	// it, and when it cannot be, the save stands all the same, answered
+	// without where the pictures are.
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "stored_files", After: 1})
+		rec = a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{"logo_dark": dark}})
+	})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[brandingBody](t, rec); got.Settings.Pictures != nil || a.settings.Current().Branding.LogoDark != int(dark) {
+		t.Fatalf("answered %s", rec.Body)
+	}
+}
+
+// The settings cannot be read while the pictures the branding names cannot
+// be found.
+func TestTheBrandingThatCannotBeRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	rec := a.upload("/api/v1/admin/settings/branding/files", sam, "logo.png", pngOf(t, 600, 120),
+		map[string]string{"purpose": "logo"})
+	expect(t, rec, http.StatusCreated, "")
+	// Saved by the service itself, so that the picture is not read yet.
+	if _, err := a.settings.Save(t.Context(), settingsvc.Edit{Section: settingsvc.SectionBranding,
+		Actor:  audit.Actor{Kind: models.ActorStaff, Name: "Sam Ortiz"},
+		Values: map[string]json.RawMessage{"logo": json.RawMessage(fmt.Sprint(decode[fileBody](t, rec).ID))}}); err != nil {
+		t.Fatal(err)
+	}
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam}))
 }

@@ -121,6 +121,9 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 	}
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		for _, f := range changed {
+			if err := s.keep(ctx, tx, f, next); err != nil {
+				return err
+			}
 			if err := s.write(ctx, tx, f, next, now, e.Actor.Name); err != nil {
 				return err
 			}
@@ -225,6 +228,31 @@ func (s *Service) apply(cur Values, e Edit) (Values, []field, []string, error) {
 		}
 	}
 	return next, changed, cleared, nil
+}
+
+// keep keeps the file a setting that names one now names, through tx: one
+// that is not there, or was uploaded for another setting, is refused beside
+// the setting. A setting back to none keeps nothing, and the file it named
+// stays kept, as a document sent with it may name it still.
+func (s *Service) keep(ctx context.Context, tx *gorm.DB, f field, v Values) error {
+	purpose, ok := pictures[f.whole]
+	if !ok {
+		return nil
+	}
+	id, _ := f.of(&v).Interface().(int)
+	if id <= 0 {
+		return nil
+	}
+	if s.opts.Files == nil {
+		return fmt.Errorf("keep the file %s names: there are no files here", f.whole)
+	}
+	if err := s.opts.Files.Keep(ctx, tx, purpose, uint64(id)); err != nil {
+		if ae, ok := apierr.As(err); ok {
+			return apierr.Validation("%s", ae.Message).WithDetails(map[string]any{"setting": f.name})
+		}
+		return err
+	}
+	return nil
 }
 
 // write saves one setting's row, or removes it when the setting is back to

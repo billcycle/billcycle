@@ -124,6 +124,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Status:        d.Status,
 		Home:          d.Home,
 		Files:         d.Files,
+		Brand:         d.Brand,
 		Customers:     d.Customers,
 		CustomFields:  d.CustomFields,
 		Activity:      d.Activity,

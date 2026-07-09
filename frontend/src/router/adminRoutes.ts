@@ -443,6 +443,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/branding",
+        name: "admin-settings-branding",
+        component: () => import("@/features/settings/BrandingView.vue"),
+        meta: {
+          title: "settings.branding",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/invoicing",
         name: "admin-settings-invoicing",
         component: () => import("@/features/settings/InvoicingView.vue"),

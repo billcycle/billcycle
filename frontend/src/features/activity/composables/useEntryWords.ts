@@ -9,6 +9,7 @@ import { units, type Unit } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
 import { calendarDay, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
@@ -944,9 +945,15 @@ export function useEntryWords() {
     paper_size: (paper) => known(`invoicing.papers.${paper}`, paper),
     charge_on: (on) => upperFirst(known(`autopaySettings.chargeOnSaid.${on}`, on)),
     after_last: (after) => upperFirst(known(`autopaySettings.afterLastSaid.${after}`, after)),
+    accent: (hex) => (hex.toUpperCase() === SIGNAL_BLUE ? t("branding.said.signalBlue", { hex: SIGNAL_BLUE }) : hex),
   };
-  // A setting whose value is a whole number said in words: digits, and payment terms.
+  // A setting whose value is a whole number said in words: digits, payment terms, and Branding's pictures, BillCycle's
+  // (or none) or a file uploaded.
+  const picture = (none: string) => (n: number) => (n > 0 ? t("branding.said.uploaded", { n }) : upperFirst(t(none)));
   const saidWhole: Record<string, (n: number) => string> = {
+    logo: picture("branding.said.billcycleLogo"),
+    logo_dark: picture("branding.said.none"),
+    icon: picture("branding.said.billcycleIcon"),
     invoice_digits: (n) => t("invoicing.digits", { n }, n),
     payment_terms: (days) => customer.terms(days),
     email_before_days: (n) => t("autopaySettings.daysBefore", { n }, n),

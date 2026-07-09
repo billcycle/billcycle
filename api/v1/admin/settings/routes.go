@@ -16,8 +16,9 @@ package settings
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the settings. see may read every one; billing may
-// change the business's own (Settings › General), the pictures it uploads
-// for how it looks (Settings › Branding), how its invoices are
+// change the business's own (Settings › General), how it looks to its
+// customers, and the pictures it uploads for that (Settings › Branding), how
+// its invoices are
 // numbered and drawn (Settings › Invoices & quotes), how it charges tax
 // (Settings › Taxes) and when reminders go (Settings › Late fees); payments
 // may change how customers pay (Settings › Payments, but for the providers'
@@ -31,6 +32,7 @@ import "github.com/gin-gonic/gin"
 func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
 	billing.PATCH("/settings/general", h.patchGeneral)
+	billing.PATCH("/settings/branding", h.patchBranding)
 	billing.POST("/settings/branding/files", h.postBrandingFiles)
 	billing.PATCH("/settings/invoicing", h.patchInvoicing)
 	billing.PATCH("/settings/taxes", h.patchTaxes)

@@ -118,6 +118,7 @@ function settings(
     paying: null,
     expiring,
     late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: lastCode,
   };
 }
@@ -189,6 +190,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
       { path: "/customers/:slug/methods", name: "admin-customer-methods", component: Blank },
       { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/branding", name: "admin-settings-branding", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },

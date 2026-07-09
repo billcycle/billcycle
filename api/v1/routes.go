@@ -68,6 +68,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
@@ -114,6 +115,8 @@ type Deps struct {
 	// Files keeps the files staff upload: the brand's pictures, and the
 	// copies kept with an approval or an exemption.
 	Files *files.Service
+	// Brand is how the business looks to its customers.
+	Brand *brand.Service
 	// Customers are the business's customers, and the notes staff keep.
 	Customers *customers.Service
 	// CustomFields are the business's own fields, which Settings › Custom
@@ -221,7 +224,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.PaymentSettings),
 		can(staff.ProviderSettings), can(staff.ServerSettings),
 		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments,
-			d.Invoices, d.Files))
+			d.Invoices, d.Files, d.Brand))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),

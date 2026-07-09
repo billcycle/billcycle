@@ -88,6 +88,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
     paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
   };
 }
@@ -134,6 +135,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/branding", name: "admin-settings-branding", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: InvoicingView },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
@@ -304,10 +306,11 @@ describe("Settings › Invoices & quotes", () => {
 
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
     expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
-    // Invoices & quotes is the first of Billing in the side nav, before Taxes, Payments, Autopay & retries and Late fees;
-    // Custom fields is Customers'.
+    // Invoices & quotes is the first of Billing in the side nav, after Business's General and Branding, and before
+    // Taxes, Payments, Autopay & retries and Late fees; Custom fields is Customers'.
     expect(w.findAll(".bc-sidenav a").map((a) => a.text())).toEqual([
       "General",
+      "Branding",
       "Invoices & quotes",
       "Taxes",
       "Payments",

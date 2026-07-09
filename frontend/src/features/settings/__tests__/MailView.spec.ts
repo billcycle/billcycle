@@ -77,6 +77,7 @@ function view(
     paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
   };
 }
@@ -105,6 +106,7 @@ async function open(me: Staff = admin, settings = view()) {
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/branding", name: "admin-settings-branding", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },

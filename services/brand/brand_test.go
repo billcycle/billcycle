@@ -15,6 +15,7 @@ package brand_test
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -132,4 +133,103 @@ func square(t *testing.T, side int) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// How the business looks is BillCycle's until it chooses otherwise: its
+// own logo, with the light version of it, and its icon once they are kept,
+// and its accent with the accent's partners. A light version without a
+// logo, a picture no longer kept, one kept for something else and a colour
+// that cannot be read stand back to BillCycle's.
+func TestCurrent(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	kept := files.New(gdb, files.Options{}, testsupport.Logger())
+	put := func(purpose string, data []byte, keep bool) uint64 {
+		t.Helper()
+		f, err := kept.Put(t.Context(), files.Upload{Purpose: purpose, Name: "f.png", Data: data, By: audit.System})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if keep {
+			if err := kept.Keep(t.Context(), gdb, purpose, f.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f.ID
+	}
+	logo := put(models.FileLogo, square(t, 400), true)
+	dark := put(models.FileLogoDark, square(t, 420), true)
+	icon := put(models.FileIcon, square(t, 64), true)
+	unkept := put(models.FileIcon, square(t, 32), false)
+	proof := put(models.FileQuoteProof, []byte("%PDF-1.7\n"), true)
+	own := regexp.MustCompile(`^/brand/(logo|logo_dark|icon)-[0-9a-f]{64}\.png$`)
+
+	tests := []struct {
+		name   string
+		chosen *brand.Chosen
+		// logo, dark and icon are whether each is the business's own.
+		logo, dark, icon bool
+		accent           brand.Accent
+	}{
+		{"nothing chosen", nil, false, false, false, brand.Partners(brand.SignalBlue)},
+		{"BillCycle's, as the settings start", &brand.Chosen{Accent: brand.SignalBlue}, false, false, false,
+			brand.Partners(brand.SignalBlue)},
+		{"the business's own", &brand.Chosen{Logo: logo, LogoDark: dark, Icon: icon, Accent: "#197F64"}, true, true,
+			true, brand.Partners("#197F64")},
+		{"a light version without a logo", &brand.Chosen{LogoDark: dark, Accent: brand.SignalBlue}, false, false, false,
+			brand.Partners(brand.SignalBlue)},
+		{"pictures not kept for the brand", &brand.Chosen{Logo: proof, Icon: unkept, Accent: "#197F64"}, false, false,
+			false, brand.Partners("#197F64")},
+		{"a picture that is not there", &brand.Chosen{Logo: proof + 100, Accent: "teal"}, false, false, false,
+			brand.Partners(brand.SignalBlue)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var opts brand.Options
+			if tt.chosen != nil {
+				c := *tt.chosen
+				opts.Chosen = func() brand.Chosen { return c }
+			}
+			got, err := brand.New(kept, opts, testsupport.Logger()).Current(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if own.MatchString(got.Logo.Path) != tt.logo || got.Own != tt.logo ||
+				own.MatchString(got.LogoDark.Path) != tt.dark || own.MatchString(got.Icon.Path) != tt.icon {
+				t.Errorf("logo %q (own %v), light version %q, icon %q", got.Logo.Path, got.Own, got.LogoDark.Path,
+					got.Icon.Path)
+			}
+			if !tt.logo && got.Logo.Path != brand.BillCycleLogo().Path {
+				t.Errorf("logo %+v, want BillCycle's", got.Logo)
+			}
+			if tt.logo && (got.Logo.Width != 400 || got.Logo.Height != 400 || got.Logo.PNG != nil) {
+				t.Errorf("logo %d by %d with %d bytes, want 400 by 400 without them", got.Logo.Width, got.Logo.Height,
+					len(got.Logo.PNG))
+			}
+			if got.PoweredBy.Path != brand.PoweredBy().Path || got.Accent != tt.accent {
+				t.Errorf("Powered by %q, accent %+v; want %+v", got.PoweredBy.Path, got.Accent, tt.accent)
+			}
+		})
+	}
+
+	// A picture is read once: a file kept is never changed.
+	svc := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return brand.Chosen{Logo: logo} }},
+		testsupport.Logger())
+	first, err := svc.Current(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+	again, err := svc.Current(t.Context())
+	if err != nil || again.Logo.Path != first.Logo.Path {
+		t.Fatalf("read again: %+v, %v", again.Logo, err)
+	}
+	// One not read yet, when it cannot be, fails how the business looks.
+	other := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return brand.Chosen{Icon: icon} }},
+		testsupport.Logger())
+	if _, err := other.Current(t.Context()); !errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("Current = %v, want the failure", err)
+	}
 }

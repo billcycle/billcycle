@@ -313,19 +313,22 @@ func runContext(ctx context.Context) error {
 	// The files staff upload, kept in the database: the brand's pictures,
 	// and the copies kept with an approval or an exemption.
 	fileService := files.New(gdb, files.Options{}, log)
-	// How the business looks to its customers, and its pictures at /brand/.
-	brandService := brand.New(fileService, brand.Options{}, log)
 
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
 	// What changes later reaches whatever goes by it through watchSettings,
 	// below.
 	store := settings.New(gdb, keys, settings.Options{
-		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins,
+		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins, Files: fileService,
 	}, log)
 	if err := store.Load(ctx); err != nil {
 		return err
 	}
+	// How the business looks to its customers, as Settings › Branding has
+	// it now, and its pictures at /brand/.
+	brandService := brand.New(fileService, brand.Options{
+		Chosen: store.Brand,
+	}, log)
 	if saved := store.Current().Server; saved.Level() != logLevel.Level() {
 		// Said at the level the server started at, before it changes, so
 		// whoever reads the log from the top sees why it changed.

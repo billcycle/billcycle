@@ -27,6 +27,7 @@ import (
 // with records of its own as well, such as Taxes, is its own feature's.
 var pages = map[string]string{
 	SectionGeneral:   "settings/GeneralView.vue",
+	SectionBranding:  "settings/BrandingView.vue",
 	SectionInvoicing: "settings/InvoicingView.vue",
 	SectionTaxes:     "taxes/TaxesView.vue",
 	SectionPayments:  "settings/PaymentsView.vue",

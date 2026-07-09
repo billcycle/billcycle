@@ -32,6 +32,8 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/files"
 )
 
@@ -84,19 +86,125 @@ func BillCycleLogo() Picture { return billCycleLogo() }
 // business's own logo heads them.
 func PoweredBy() Picture { return poweredBy() }
 
-// Options configure the service. There are none yet.
-type Options struct{}
+// Chosen is the branding as Settings › Branding has it: the files kept for
+// the logo, the logo for dark grounds and the icon, 0 for none, and the
+// accent colour.
+type Chosen struct {
+	Logo, LogoDark, Icon uint64
+	Accent               string
+}
 
-// Service answers the brand's pictures.
+// Options configure the service.
+type Options struct {
+	// Chosen is the branding as the settings have it now; nil is
+	// BillCycle's own.
+	Chosen func() Chosen
+}
+
+// Service answers the brand's pictures, and how the business looks now.
 type Service struct {
-	files *files.Service
-	log   *slog.Logger
+	files  *files.Service
+	chosen func() Chosen
+	log    *slog.Logger
+
+	// named are the pictures kept for the brand, by file ID, without their
+	// bytes: a file kept is never changed, so each is read once.
+	mu    sync.Mutex
+	named map[uint64]Picture
 }
 
 // New returns the service, which finds the business's own pictures among
 // the files kept.
-func New(kept *files.Service, _ Options, log *slog.Logger) *Service {
-	return &Service{files: kept, log: log.With("component", "brand")}
+func New(kept *files.Service, opts Options, log *slog.Logger) *Service {
+	chosen := opts.Chosen
+	if chosen == nil {
+		chosen = func() Chosen { return Chosen{Accent: SignalBlue} }
+	}
+	return &Service{files: kept, chosen: chosen, log: log.With("component", "brand"), named: map[uint64]Picture{}}
+}
+
+// Brand is how the business looks now, as pages and emails show it: the
+// addresses and sizes of its pictures, without their bytes.
+type Brand struct {
+	// Logo is the logo for light grounds: the business's own, or
+	// BillCycle's until it uploads one.
+	Logo Picture
+	// LogoDark is the business's light version of its logo, for dark
+	// grounds; its Path is "" for none, and a dark page shows the logo on a
+	// white tile instead. It goes with the business's own logo alone.
+	LogoDark Picture
+	// Icon is the business's icon; its Path is "" for BillCycle's, which
+	// the pages carry as they are built.
+	Icon Picture
+	// Own is whether the business's own logo is in use, which Powered by
+	// BillCycle at the foot of pages, documents and emails follows.
+	Own bool
+	// PoweredBy is the Powered by BillCycle line.
+	PoweredBy Picture
+	// Accent is the accent colour and its partners.
+	Accent Accent
+}
+
+// Current is how the business looks now. A picture chosen that is no longer
+// kept, which nothing ever deletes, is BillCycle's rather than a failure.
+func (s *Service) Current(ctx context.Context) (Brand, error) {
+	c := s.chosen()
+	b := Brand{Logo: billCycleLogo(), PoweredBy: poweredBy(), Accent: Partners(SignalBlue)}
+	if Valid(c.Accent) {
+		b.Accent = Partners(c.Accent)
+	}
+	if c.Logo == 0 {
+		// The light version goes with the logo it is a version of.
+		c.LogoDark = 0
+	}
+	for _, p := range []struct {
+		id  uint64
+		set func(Picture)
+	}{
+		{c.Logo, func(p Picture) { b.Logo, b.Own = p, true }},
+		{c.LogoDark, func(p Picture) { b.LogoDark = p }},
+		{c.Icon, func(p Picture) { b.Icon = p }},
+	} {
+		if p.id == 0 {
+			continue
+		}
+		pic, found, err := s.Kept(ctx, p.id)
+		if err != nil {
+			return Brand{}, err
+		}
+		if found {
+			p.set(pic)
+		}
+	}
+	return b, nil
+}
+
+// Kept is the brand picture kept as file id, without its bytes, and whether
+// it is one: a file that is not there, or not kept for the brand, is not.
+func (s *Service) Kept(ctx context.Context, id uint64) (Picture, bool, error) {
+	s.mu.Lock()
+	p, ok := s.named[id]
+	s.mu.Unlock()
+	if ok {
+		return p, true, nil
+	}
+	f, err := s.files.Info(ctx, id)
+	if ae, missing := apierr.As(err); missing && ae.Code == apierr.CodeNotFound {
+		s.log.Warn("a picture the branding names is not kept; BillCycle's stands in for it", "file", id)
+		return Picture{}, false, nil
+	}
+	if err != nil {
+		return Picture{}, false, err
+	}
+	if !f.Kept || !models.IsBrandPicture(f.Purpose) {
+		s.log.Warn("a picture the branding names is not one kept for it; BillCycle's stands in for it", "file", id)
+		return Picture{}, false, nil
+	}
+	p = Picture{Path: Path + files.Name(f), Width: f.Width, Height: f.Height}
+	s.mu.Lock()
+	s.named[id] = p
+	s.mu.Unlock()
+	return p, true, nil
 }
 
 // Picture is the PNG served under name at Path: one of BillCycle's, or one

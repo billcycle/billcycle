@@ -5723,6 +5723,7 @@ export const en = {
       system: "System",
     },
     general: "General",
+    branding: "Branding",
     invoicing: "Invoices & quotes",
     taxes: "Taxes",
     payments: "Payments",
@@ -5853,6 +5854,84 @@ export const en = {
       history: "Times already in the history keep the moment they happened, shown in {zone} time.",
       portal: "Customers see times in the portal in this zone too.",
       change: "Change to {zone}",
+    },
+  },
+  // Settings › Branding: the business's logo, a light version of it for dark grounds, its icon, the accent colour of
+  // what customers press and follow, and Powered by BillCycle at the foot once the business's own logo is in use.
+  branding: {
+    sub: "How {name} looks to customers: the logo, and the colour of buttons and links.",
+    logoSection: "Logo",
+    logoAbout: "On documents, emails and the portal's bar.",
+    logo: "Logo",
+    logoHelp:
+      "For light grounds: documents, emails, and the portal in light mode. Until one is uploaded, they carry BillCycle's logo.",
+    logoNow: "On documents now, until you upload yours",
+    yourLogo: "your logo",
+    hint: "SVG, or PNG at least 400 pixels wide",
+    replace: "Replace",
+    useBillCycle: "Use BillCycle's logo",
+    logoDark: "Logo for dark grounds",
+    logoDarkHelp: "A light version, for the portal in dark mode. Without one, the logo sits on a white tile there.",
+    aLightVersion: "a light version",
+    icon: "Icon",
+    // Mail apps show a sender's picture only from the domain's own records, which BillCycle cannot set, so the icon is
+    // the browser tab's alone.
+    iconHelp: "Square: in the browser's tab.",
+    addIcon: "Add an icon",
+    colour: "Colour",
+    colourAbout:
+      "Buttons, links and highlights in the portal, on emailed links and in emails. Admin keeps BillCycle's colours.",
+    accent: "Accent colour",
+    accentSignal: "BillCycle's signal blue.",
+    accentTyped: "Typed in from a brand guide.",
+    contrast: "Contrast check",
+    contrastHelp:
+      "Text on a button, and a link on the page, must stand 4.5 times apart from their ground for everyone to read them.",
+    onLight: "On light pages, {hex}",
+    onDark: "On dark pages, {hex}",
+    onDarkLighter: "On dark pages, {hex}, a lighter shade",
+    passes: "Passes",
+    tooFaint: "Too faint",
+    lightPages: "Light pages",
+    darkPages: "Dark pages",
+    // The previews' button and link, as the portal has them; the amount is an example, in the business's currency.
+    pay: "Pay {amount}",
+    seeInvoices: "See invoices",
+    workedOut: "Worked out from the colour as typed",
+    // The contrast check's line while the colour cannot be read.
+    unreadable: "Write the colour as # and six hex digits, such as #2F5BFF.",
+    // The alert under a colour too faint on light pages; {shade} is the shade's swatch and its colour, "▢ #197F64".
+    faint: "Too faint on light pages.",
+    faintMore: "White on {hex} is {ratio}. The nearest shade that passes is {shade}, at {passing}.",
+    use: "Use {hex}",
+    // Why the save bar waits.
+    faintWhy: "pick a colour that passes the contrast check",
+    unreadableWhy: "write the colour as # and six hex digits",
+    powered: "Powered by BillCycle",
+    foot: "At the foot",
+    footOwn: "Shown at the foot of the portal, documents and emails, because your own logo is in use.",
+    footDefault:
+      "Shown at the foot of the portal, documents and emails once your own logo is in use. While BillCycle's logo is up top, it would say the same thing twice.",
+    footBusiness: "{name} · {email}",
+    notShown: "Not shown",
+    always: "Always, with your own logo",
+    // A picture as it is described for those who cannot see it.
+    alt: {
+      logo: "Your logo",
+      logo_dark: "Your logo for dark grounds",
+      icon: "Your icon",
+    },
+    // What a setting holds, in words: "Default: BillCycle's logo", "· was your logo", and on Activity, where a picture
+    // is named by its file.
+    said: {
+      billcycleLogo: "BillCycle's logo",
+      billcycleIcon: "BillCycle's icon",
+      none: "none",
+      logo: "your logo",
+      logo_dark: "your light version",
+      icon: "your icon",
+      signalBlue: "{hex}, signal blue",
+      uploaded: "Uploaded file {n}",
     },
   },
   // Settings › Taxes, the windows that change its states and rates, and the words every page says tax in.
@@ -7555,6 +7634,10 @@ export const en = {
       currency: "currency",
       currencies_offered: "currencies offered",
       language: "language for new customers",
+      logo: "logo",
+      logo_dark: "logo for dark grounds",
+      icon: "icon",
+      accent: "accent colour",
       invoice_format: "invoice number’s form",
       invoice_digits: "invoice number’s digits",
       payment_format: "payment number’s form",
