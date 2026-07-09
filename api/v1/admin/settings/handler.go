@@ -29,7 +29,9 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
@@ -68,13 +70,17 @@ type Handler struct {
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
 	invoices *invoices.Service
+	// files keeps the pictures Branding uploads.
+	files *files.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
-	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service) *Handler {
+	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service,
+	fs *files.Service) *Handler {
 	return &Handler{
 		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
+		files: fs,
 	}
 }
 
@@ -299,6 +305,26 @@ type settingResponse struct {
 type changeResponse struct {
 	At time.Time `json:"at"`
 	By string    `json:"by"`
+}
+
+// fileResponse is a picture uploaded for a setting, before the setting is
+// saved with it: the ID the page saves it by, what it is for, what it was
+// called, its type and size in bytes, and its size in pixels.
+type fileResponse struct {
+	ID          uint64 `json:"id"`
+	Purpose     string `json:"purpose"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+}
+
+func newFileResponse(f *models.StoredFile) fileResponse {
+	return fileResponse{
+		ID: f.ID, Purpose: f.Purpose, Name: f.Name, ContentType: f.ContentType, Bytes: f.ByteCount, Width: f.Width,
+		Height: f.Height,
+	}
 }
 
 // savedResponse is what a save changed, by the settings' own names, and every

@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -101,6 +102,8 @@ type api struct {
 	// other.
 	paypal *provider.Switch
 	pal    *devpaypal.Provider
+	// files keeps the files staff upload.
+	files *files.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -203,11 +206,13 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// has it.
 	bills.MorningWith(quoted)
 
+	kept := files.New(gdb, files.Options{}, log)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
 		CustomFields: customfields.New(gdb, customfields.Options{}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
@@ -225,7 +230,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
-		paypal: payPal, pal: pal,
+		paypal: payPal, pal: pal, files: kept,
 	}
 }
 

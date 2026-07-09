@@ -2006,6 +2006,15 @@ export const en = {
     many: "{list} and {last}",
     between: ", ",
   },
+  // A file chosen to upload (components/FileDrop.vue), and an SVG drawn as a PNG before it is (utils/rasterize.ts).
+  files: {
+    drop: "Drop {what} here, or",
+    choose: "choose a file",
+    uploading: "Uploading…",
+    unreadable: "The file could not be read.",
+    notSVG: "The file is not an SVG that can be read. Try it again as a PNG.",
+    undrawn: "The SVG could not be drawn as a picture. Try it again as a PNG.",
+  },
   // Setting BillCycle up on its first start: the first Admin, the business, payments and sending mail, then what was
   // set.
   setup: {

@@ -573,6 +573,7 @@ func runContext(ctx context.Context) error {
 		Status:        serverStatus,
 		Home:          homeService,
 		Brand:         brandService,
+		Files:         fileService,
 		Customers:     customerService,
 		CustomFields:  customFieldService,
 		Activity:      activityService,

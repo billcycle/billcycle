@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -73,7 +74,9 @@ type Deps struct {
 	Status   *status.Service
 	Home     *home.Service
 	// Brand answers the brand's pictures at /brand/.
-	Brand     *brand.Service
+	Brand *brand.Service
+	// Files keeps the files staff upload.
+	Files     *files.Service
 	Customers *customers.Service
 	// CustomFields are the business's own fields.
 	CustomFields *customfields.Service
@@ -120,6 +123,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Mail:          d.Mail,
 		Status:        d.Status,
 		Home:          d.Home,
+		Files:         d.Files,
 		Customers:     d.Customers,
 		CustomFields:  d.CustomFields,
 		Activity:      d.Activity,

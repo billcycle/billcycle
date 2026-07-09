@@ -253,6 +253,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/quotes/work-out",
 		"POST /api/v1/admin/sessions",
 		"POST /api/v1/admin/sessions/current/confirmations",
+		"POST /api/v1/admin/settings/branding/files",
 		"POST /api/v1/admin/settings/mail/tests",
 		"POST /api/v1/admin/settings/paypal/checks",
 		"POST /api/v1/admin/settings/stripe/checks",

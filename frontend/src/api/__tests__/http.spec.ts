@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, apiURL, call, errorMessage, isRefusal, onUnauthorized, refusal } from "@/api/http";
+import { ApiError, apiURL, call, errorMessage, isRefusal, onUnauthorized, refusal, upload } from "@/api/http";
 import { en } from "@/content/locales/en";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -115,5 +115,39 @@ describe("refusal", () => {
   it("builds the same error for a request made without call", () => {
     const e = refusal("/uploads", 413, "Payload Too Large", { error: "The file is too large.", code: "too_large" });
     expect([e.status, e.message, e.code]).toEqual([413, "The file is too large.", "too_large"]);
+  });
+});
+
+describe("upload", () => {
+  it("sends the file as a form's field file, with the fields beside it, and answers what the server said", async () => {
+    fetchMock.mockResolvedValue(json({ id: 12, purpose: "logo" }, 201));
+    const file = new Blob(["\x89PNG"], { type: "image/png" });
+    const answer = await upload<{ id: number }>("/admin/settings/branding/files", file, "logo.png", {
+      purpose: "logo",
+    });
+    expect(answer.id).toBe(12);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/api/v1/admin/settings/branding/files");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toEqual({ Accept: "application/json" });
+    const form = init?.body as FormData;
+    expect(form.get("purpose")).toBe("logo");
+    expect((form.get("file") as File).name).toBe("logo.png");
+  });
+
+  it("throws the server's refusal", async () => {
+    fetchMock.mockResolvedValue(
+      json({ error: "The file is larger than 2 MB, the most this takes.", code: "too_large" }, 413),
+    );
+    const refused = upload("/admin/settings/branding/files", new Blob([]), "big.png");
+    await expect(refused).rejects.toMatchObject({ status: 413, code: "too_large" });
+  });
+
+  it("says what the status says when the server's answer is not JSON", async () => {
+    fetchMock.mockResolvedValue(new Response("<html>", { status: 502, statusText: "Bad Gateway" }));
+    await expect(upload("/admin/settings/branding/files", new Blob([]), "a.png")).rejects.toMatchObject({
+      status: 502,
+      message: "502 Bad Gateway",
+    });
   });
 });
