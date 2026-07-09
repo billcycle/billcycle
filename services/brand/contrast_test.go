@@ -44,6 +44,9 @@ type cases struct {
 		Accent                       string
 		Light, OnLight, Dark, OnDark string
 	}
+	Styles []struct {
+		Accent, Style string
+	}
 	Valid []struct {
 		Colour string
 		Valid  bool
@@ -109,6 +112,17 @@ func TestContrast(t *testing.T) {
 				t.Errorf("Partners = %+v, want %+v", got, want)
 			}
 		})
+	}
+	for _, tt := range c.Styles {
+		t.Run("the style of "+tt.Accent, func(t *testing.T) {
+			if got := brand.Style(brand.Partners(tt.Accent)); got != tt.Style {
+				t.Errorf("Style = %s, want %s", got, tt.Style)
+			}
+		})
+	}
+	// An accent that is not one, which Partners never gives, is BillCycle's.
+	if got, want := brand.Style(brand.Accent{Light: "red"}), brand.Style(brand.Partners(brand.SignalBlue)); got != want {
+		t.Errorf("Style of a colour that is not one = %s, want BillCycle's %s", got, want)
 	}
 	for _, tt := range c.Valid {
 		t.Run("is "+tt.Colour+" a colour", func(t *testing.T) {

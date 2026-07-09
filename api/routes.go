@@ -152,7 +152,13 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 // registered afterwards would be unreachable for paths the router does not
 // match.
 func RegisterFallback(r *gin.Engine, d Deps) {
-	ui.RegisterRoutes(r, d.Log, ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"})
+	pages := ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"}
+	if d.Brand != nil {
+		// The site's page carries the business's look; a nil service would
+		// be an interface that is not nil, which the page would call.
+		pages.Looks = d.Brand
+	}
+	ui.RegisterRoutes(r, d.Log, pages)
 }
 
 // healthResponse is what /health returns.

@@ -35,6 +35,40 @@ main:focus {
   height: 30px;
 }
 
+// ---- the business's own logo, at the top of the site's pages (BrandLogo): 28px tall, as wide as it is. On a dark page
+// its light version stands in for it, or without one the logo sits on a rounded white tile, as a logo for light grounds
+// needs to.
+.bc-own-logo {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+}
+.bc-own-logo img {
+  display: block;
+  width: auto;
+  max-width: 200px;
+  height: 28px;
+  object-fit: contain;
+  object-position: left center;
+}
+.bc-own-logo .for-dark {
+  display: none;
+}
+[data-bs-theme="dark"] {
+  .bc-own-logo:not(.tiled) .for-light {
+    display: none;
+  }
+  .bc-own-logo .for-dark {
+    display: block;
+  }
+  .bc-own-logo.tiled {
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+}
+
 // ---- the account pill: who is signed in, at the right of a bar
 .bc-acct {
   display: inline-flex;
@@ -558,6 +592,10 @@ main:focus {
   justify-content: space-between;
   gap: 12px 24px;
   max-width: 1240px;
+}
+.bc-pfoot .bc-logo svg,
+.bc-bare-foot .bc-logo svg {
+  height: 22px;
 }
 @include media-breakpoint-down(lg) {
   .bc-pgrid {

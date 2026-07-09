@@ -102,6 +102,7 @@ describe("a payment", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`]);
@@ -394,6 +395,7 @@ describe("a payment that came to more than its invoices took", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, credit: 7500 };
@@ -461,6 +463,7 @@ describe("a payment that came to more than its invoices took", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, give_back: 7500 };
@@ -576,6 +579,7 @@ describe("a payment paid online", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     await opened();
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Succeeded");
@@ -826,6 +830,7 @@ describe("what the payment provider kept of a payment", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
   });
 
@@ -1052,6 +1057,7 @@ describe("money given back from a payment", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     useAdminSessionStore().me = refunder;
     await open(undefined, { [`GET ${PAYMENT}`]: twiceRefunded });
@@ -1525,6 +1531,7 @@ describe("a bank payment", () => {
       phone: "",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     useAdminSessionStore().me = refunder;
   });

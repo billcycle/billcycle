@@ -16,19 +16,27 @@ package business
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
 // getBusiness is the business's name, its billing email and phone, the
-// version of BillCycle, as the settings stand now, and where customers sign
-// in.
+// version of BillCycle, as the settings stand now, where customers sign in,
+// and how the business looks. A look that cannot be read is left out rather
+// than failing the rest, which every foot needs: the page is BillCycle's.
 func (h *Handler) getBusiness(c *gin.Context) {
 	general := h.settings.Current().General
-	response.OK(c, businessResponse{
+	out := businessResponse{
 		Name:    general.BusinessName,
 		Email:   general.BillingEmail,
 		Phone:   general.Phone,
 		Version: h.version,
 		Site:    h.site,
-	})
+	}
+	if b, err := h.brand.Current(c.Request.Context()); err == nil {
+		out.Brand = newBrandResponse(b)
+	} else {
+		middlewares.Logger(c).Warn("the business's look could not be read for the foot", "error", err)
+	}
+	response.OK(c, out)
 }

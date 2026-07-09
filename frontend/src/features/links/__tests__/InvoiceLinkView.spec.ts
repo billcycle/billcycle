@@ -66,6 +66,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    brand: null,
   };
   answer(fetchMock, answers);
   const router = createRouter({

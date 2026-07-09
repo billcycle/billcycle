@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import { northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
 import BarePage from "@/components/BarePage.vue";
 import { useBusinessStore, type Business } from "@/stores/business";
@@ -21,6 +22,7 @@ const larkspur: Business = {
   phone: "(802) 555-0188",
   version: "1.0.0",
   site: "billing.fjord.example",
+  brand: null,
 };
 
 const router = () =>
@@ -30,9 +32,10 @@ const router = () =>
   });
 
 // The line of a bare page's foot, once the server has answered what it knows of the business. The colour menu beside
-// it keeps its choices in the page, hidden until it opens, so its words are left out.
+// it keeps its choices in the page, hidden until it opens, so its words are left out, and so is Powered by.
 function line(wrapper: VueWrapper): string {
-  return wrapper.find("footer > span").exists() ? wrapper.get("footer > span").text() : "";
+  const span = wrapper.find("footer > span:not(.bc-logo)");
+  return span.exists() ? span.text() : "";
 }
 
 // Each foot is on a page of its own, with stores of its own, since a page asks for the facts only once.
@@ -63,7 +66,7 @@ describe("the foot of a bare page", () => {
   });
 
   it("says which BillCycle this is until the business has a name", async () => {
-    const before = { name: "", email: "", phone: "", version: "1.0.0", site: "billing.fjord.example" };
+    const before = { name: "", email: "", phone: "", version: "1.0.0", site: "billing.fjord.example", brand: null };
     expect(await foot(before)).toBe("BillCycle 1.0.0");
     expect(await foot(before, "business")).toBe("BillCycle 1.0.0");
     expect(await foot({ ...before, version: "", site: "billing.fjord.example" }, "version")).toBe("BillCycle");
@@ -112,5 +115,34 @@ describe("the top of a bare page", () => {
     expect(wrapper.get(".bc-bare").classes()).toEqual(expect.arrayContaining(["under-bar", "pt-4"]));
     expect(wrapper.get("main").text()).toBe("card");
     expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
+  });
+});
+
+describe("a bare page of a business with a logo of its own", () => {
+  it.each([
+    { where: "over the card", bar: "", logo: ".bc-bare > a" },
+    { where: "on the bar", bar: "Opened from your email link", logo: "header.bc-ptop a" },
+  ])(
+    "wears the logo $where, named for the business, and says at the foot it is powered by BillCycle",
+    async ({ bar, logo }) => {
+      fetchMock.mockResolvedValue(json({ ...larkspur, brand: northeast }));
+      useBusinessStore().init("/business", true);
+      const wrapper = mount(BarePage, { props: { bar }, global: { plugins: [router()] } });
+      await flushPromises();
+      expect(wrapper.get(logo).attributes("aria-label")).toBe("Larkspur Studio");
+      expect(wrapper.get(`${logo} .bc-own-logo img`).attributes("src")).toBe(northeast.logo);
+      expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
+      expect(wrapper.get("footer > .bc-logo:last-child").attributes("title")).toBe("Powered by BillCycle");
+    },
+  );
+
+  it("keeps BillCycle's on admin's page", async () => {
+    fetchMock.mockResolvedValue(json({ ...larkspur, brand: northeast }));
+    useBusinessStore().init("/admin/business");
+    const wrapper = mount(BarePage, { global: { plugins: [router()] } });
+    await flushPromises();
+    expect(wrapper.get(".bc-bare > a").attributes("aria-label")).toBe("BillCycle");
+    expect(wrapper.find(".bc-own-logo").exists()).toBe(false);
+    expect(wrapper.find("footer .bc-logo").exists()).toBe(false);
   });
 });

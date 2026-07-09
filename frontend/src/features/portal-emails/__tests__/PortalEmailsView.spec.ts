@@ -89,6 +89,7 @@ async function open(
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    brand: null,
   };
   answer(fetchMock, { "GET /portal/emails": page, ...answers });
   const router = createRouter({

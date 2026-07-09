@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { billCycle, northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
 import { useBusinessStore, type Business } from "@/stores/business";
 
@@ -17,6 +18,7 @@ const larkspur: Business = {
   phone: "(802) 555-0188",
   version: "1.0.0",
   site: "billing.fjord.example",
+  brand: null,
 };
 
 describe("the business's facts", () => {
@@ -69,5 +71,21 @@ describe("the business's facts", () => {
     older(json({ ...larkspur, name: "Before the change" }));
     await first;
     expect(business.facts?.name).toBe("Larkspur Studio");
+  });
+});
+
+describe("how the business looks", () => {
+  it.each([
+    { page: "the site's page", branded: true, brand: northeast, own: northeast },
+    { page: "admin's page", branded: false, brand: northeast, own: null },
+    { page: "the site's page before the business has a logo", branded: true, brand: billCycle, own: null },
+    { page: "the site's page when the server could not say", branded: true, brand: null, own: null },
+  ])("is the business's own on $page, or BillCycle's", async ({ branded, brand, own }) => {
+    fetchMock.mockResolvedValue(json({ ...larkspur, brand }));
+    const business = useBusinessStore();
+    business.init("/business", branded);
+    expect(business.own).toBeNull();
+    await business.load();
+    expect(business.own).toEqual(own);
   });
 });

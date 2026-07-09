@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { createApp } from "vue";
 
 import "@/styles/app.scss";
+import "@/styles/accent.scss";
 
 import App from "@/App.vue";
 import { i18n } from "@/i18n";
@@ -10,6 +11,7 @@ import { unexpectedErrors } from "@/plugins/unexpectedErrors";
 import router from "@/router";
 import { useBusinessStore } from "@/stores/business";
 import { useThemeStore } from "@/stores/theme";
+import { showBrand } from "@/utils/brand";
 import { reloadForANewBuild } from "@/utils/newBuild";
 
 // Pinia is installed before anything uses a store: the colour mode is applied from its store before the page is
@@ -18,7 +20,16 @@ const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
 // The business's facts for the feet of pages are asked of this page's own API; admin's page asks admin's (admin.ts).
-useBusinessStore().init("/business");
+// This page wears the business's look: the server writes its accent and icon into the page as it sends it, which
+// Vite's dev server does not, so they are written again once the facts come.
+const business = useBusinessStore();
+business.init("/business", true);
+void business.load().then(() => {
+  const brand = business.facts?.brand;
+  if (brand) {
+    showBrand(brand);
+  }
+});
 reloadForANewBuild();
 
 app.use(i18n).use(router).use(unexpectedErrors);

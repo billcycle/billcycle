@@ -84,6 +84,7 @@ const business = {
   phone: "(802) 555-0142",
   version: "1.0.0",
   site: "billing.fjord.example",
+  brand: null,
 };
 const Page = { template: "<p>page</p>" };
 

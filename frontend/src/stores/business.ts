@@ -6,11 +6,15 @@
 // Each page asks its own API, the site's page the site's and admin's page admin's, which may be at another address
 // altogether, so each entry point names the path (main.ts, admin.ts). Until one has, nothing is asked, and a foot drawn
 // without an entry point, as in a test, says nothing.
+//
+// The facts say how the business looks too, which the site's pages show (branded): its logo in the bar and over a bare
+// page's card, and Powered by BillCycle at the foot. Admin keeps BillCycle's look.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { call } from "@/api/http";
+import type { Accent } from "@/utils/contrast";
 
 // Business is what the server says of the business (api/v1/business, businessResponse). Each part but the version and
 // the site is "" until setup has asked for it. site is the address customers sign in at, as they type it
@@ -21,20 +25,44 @@ export interface Business {
   phone: string;
   version: string;
   site: string;
+  // How the business looks; null when the server could not say, and the page is BillCycle's.
+  brand: Brand | null;
+}
+
+// Brand is how the business looks (brandResponse): where its logo is served, BillCycle's until it has its own (own),
+// the light version of it for dark grounds and its icon, "" for none, Powered by BillCycle, and the accent with its
+// partners.
+export interface Brand {
+  logo: string;
+  logo_dark: string;
+  icon: string;
+  own: boolean;
+  powered_by: string;
+  accent: Accent;
 }
 
 export const useBusinessStore = defineStore("business", () => {
   // facts are what the server last said, or null until it has answered.
   const facts = ref<Business | null>(null);
+  const branded = ref(false);
   let path = "";
   let asked: Promise<void> | null = null;
   // asking numbers the questions, so that an answer to an older one, arriving late, does not undo a newer one's.
   let asking = 0;
 
-  // init names the path this page's facts are asked at, which is in the page's own API.
-  function init(p: string): void {
+  // init names the path this page's facts are asked at, which is in the page's own API, and whether the page wears the
+  // business's look (the site's) or BillCycle's (admin's).
+  function init(p: string, brand = false): void {
     path = p;
+    branded.value = brand;
   }
+
+  // own is how the business looks where the page wears its look and it has a logo of its own; null where the page
+  // shows BillCycle's.
+  const own = computed(() => {
+    const brand = facts.value?.brand;
+    return branded.value && brand?.own ? brand : null;
+  });
 
   function ask(): Promise<void> {
     const n = ++asking;
@@ -66,7 +94,7 @@ export const useBusinessStore = defineStore("business", () => {
     return load();
   }
 
-  return { facts, init, load, refresh };
+  return { facts, own, init, load, refresh };
 });
 
 if (import.meta.hot) {

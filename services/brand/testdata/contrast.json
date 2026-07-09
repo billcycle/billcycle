@@ -39,6 +39,16 @@
     { "accent": "#197F64", "light": "#197F64", "onLight": "#FFFFFF", "dark": "#3C927B", "onDark": "#0E1017" },
     { "accent": "#7a1fa2", "light": "#7A1FA2", "onLight": "#FFFFFF", "dark": "#A96DC3", "onDark": "#0E1017" }
   ],
+  "styles": [
+    {
+      "accent": "#2F5BFF",
+      "style": ":root,[data-bs-theme=light]{--bc-brand:#2F5BFF;--bc-brand-rgb:47,91,255;--bc-brand-on:#FFFFFF}[data-bs-theme=dark]{--bc-brand:#6E8BFF;--bc-brand-rgb:110,139,255;--bc-brand-on:#0E1017}"
+    },
+    {
+      "accent": "#197F64",
+      "style": ":root,[data-bs-theme=light]{--bc-brand:#197F64;--bc-brand-rgb:25,127,100;--bc-brand-on:#FFFFFF}[data-bs-theme=dark]{--bc-brand:#3C927B;--bc-brand-rgb:60,146,123;--bc-brand-on:#0E1017}"
+    }
+  ],
   "valid": [
     { "colour": "#2F5BFF", "valid": true },
     { "colour": "#2f5bff", "valid": true },

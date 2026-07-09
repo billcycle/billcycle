@@ -9,6 +9,8 @@
 export const en = {
   app: {
     skipToContent: "Skip to the content",
+    // At the foot of what carries a business's own logo, as the picture of the words is named.
+    poweredBy: "Powered by BillCycle",
   },
   theme: {
     label: "Colour",
