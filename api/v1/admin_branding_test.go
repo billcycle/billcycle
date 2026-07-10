@@ -266,6 +266,19 @@ func TestTheBrandingThatCannotBeRead(t *testing.T) {
 	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam}))
 }
 
+// ownLogo is a logo width by 120 pixels, uploaded by sam and saved as the
+// business's own, and where it is served.
+func (a *api) ownLogo(sam *http.Cookie, width int) string {
+	a.t.Helper()
+	rec := a.upload("/api/v1/admin/settings/branding/files", sam, "logo.png", pngOf(a.t, width, 120),
+		map[string]string{"purpose": "logo"})
+	expect(a.t, rec, http.StatusCreated, "")
+	rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/branding", cookie: sam,
+		body: map[string]any{"logo": decode[fileBody](a.t, rec).ID}})
+	expect(a.t, rec, http.StatusOK, "")
+	return decode[brandingBody](a.t, rec).Settings.Pictures.Logo
+}
+
 // headedBody is the logo a document's sheet heads with, as each page that
 // draws one is sent it.
 type headedBody struct {
@@ -284,16 +297,6 @@ func TestTheLogoDocumentsHeadWith(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
 	kestrel := a.kestrelSignedIn()
-	logoNow := func(width int) string {
-		t.Helper()
-		rec := a.upload("/api/v1/admin/settings/branding/files", sam, "logo.png", pngOf(t, width, 120),
-			map[string]string{"purpose": "logo"})
-		expect(t, rec, http.StatusCreated, "")
-		rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/branding", cookie: sam,
-			body: map[string]any{"logo": decode[fileBody](t, rec).ID}})
-		expect(t, rec, http.StatusOK, "")
-		return decode[brandingBody](t, rec).Settings.Pictures.Logo
-	}
 	heads := func(path string, cookie *http.Cookie) string {
 		t.Helper()
 		rec := a.do(request{method: http.MethodGet, path: path, cookie: cookie})
@@ -315,14 +318,14 @@ func TestTheLogoDocumentsHeadWith(t *testing.T) {
 	if got := drafted("invoices"); got != "" {
 		t.Fatalf("a draft heads with %q before the business has a logo, want BillCycle's", got)
 	}
-	first := logoNow(600)
+	first := a.ownLogo(sam, 600)
 	sent := sentDraft(t, a, sam)
 	number := a.draftQuote(sam, a.quoteToday(sam))
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + number + "/send", cookie: sam,
 		body: map[string]any{"to": []string{"billing@kestrel.example"}, "subject": "Q", "message": "Hi."}}),
 		http.StatusOK, "")
 	links, quoteLinks := a.emailed(), a.quoteLinks()
-	second := logoNow(640)
+	second := a.ownLogo(sam, 640)
 	if first == "" || second == "" || first == second {
 		t.Fatalf("logos served at %q, then %q", first, second)
 	}
@@ -353,5 +356,54 @@ func TestTheLogoDocumentsHeadWith(t *testing.T) {
 		if got := drafted(kind); got != second {
 			t.Errorf("a draft of %s heads with %q, want the logo now, %q", kind, got, second)
 		}
+	}
+}
+
+// draws reports whether a PDF draws a picture w by h pixels.
+func draws(pdf []byte, w, h int) bool {
+	return bytes.Contains(pdf, fmt.Appendf(nil, "/Width %d\n\t/Height %d\n", w, h))
+}
+
+// Every PDF of a document from the business heads with its own logo, and
+// says at its foot that it is powered by BillCycle: an invoice, a statement,
+// a receipt, a credit note and a quote. An invoice sent before the business
+// had a logo of its own keeps BillCycle's, 1200 by 232, and says nothing of
+// it at its foot. While the logo cannot be read, none is drawn.
+func TestThePDFsHeadWithTheLogo(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	before := sentDraft(t, a, sam)
+	a.ownLogo(sam, 500)
+	sent, payment := paidByCheck(t, a, sam)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes", cookie: sam,
+		body: map[string]any{"customer": "kestrel-law", "reason": "Down a day", "amount": 2500}})
+	expect(t, rec, http.StatusCreated, "")
+	note := decode[creditNoteBody](t, rec).Number
+	quote := a.draftQuote(sam, a.quoteToday(sam))
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + before.Number + "/pdf", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if pdf := rec.Body.Bytes(); !draws(pdf, 1200, 232) || draws(pdf, 500, 120) || draws(pdf, 600, 74) {
+		t.Error("the invoice sent before the logo does not head with BillCycle's alone")
+	}
+	tests := []struct{ name, path string }{
+		{"an invoice", "/api/v1/admin/invoices/" + sent.Number + "/pdf"},
+		{"a statement", "/api/v1/admin/customers/kestrel-law/statement"},
+		{"a receipt", "/api/v1/admin/payments/" + payment + "/receipt"},
+		{"a credit note", "/api/v1/admin/credit-notes/" + note + "/pdf"},
+		{"a quote", "/api/v1/admin/quotes/" + quote + "/pdf"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodGet, path: tt.path, cookie: sam})
+			expect(t, rec, http.StatusOK, "")
+			if pdf := rec.Body.Bytes(); !draws(pdf, 500, 120) || !draws(pdf, 600, 74) || draws(pdf, 1200, 232) {
+				t.Error("it does not head with the logo, powered by BillCycle")
+			}
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+				failed(t, a.do(request{method: http.MethodGet, path: tt.path, cookie: sam}))
+			})
+		})
 	}
 }

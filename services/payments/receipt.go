@@ -48,10 +48,11 @@ type Outbox interface {
 }
 
 // Receipts is what a payment's receipt needs beside the payments: the PDF it
-// is drawn as, the links that open it without signing in, and the outbox
-// that emails it.
+// is drawn as and the logo that heads it (nil heads it with none), the links
+// that open it without signing in, and the outbox that emails it.
 type Receipts struct {
 	Documents Documents
+	Logos     documents.Logos
 	Links     *links.Service
 	Outbox    Outbox
 }
@@ -265,9 +266,13 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			Left: x.Invoice.Total - before[x.Invoice.ID],
 		})
 	}
-	return s.receipts.Documents.Receipt(r, documents.Options{
+	opt, err := documents.Headed(ctx, s.receipts.Logos, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
-	})
+	}, r.Business.Logo)
+	if err != nil {
+		return nil, err
+	}
+	return s.receipts.Documents.Receipt(r, opt)
 }
 
 // paidUpTo is how much each of the invoices with ids had been paid once p

@@ -324,8 +324,8 @@ func runContext(ctx context.Context) error {
 	if err := store.Load(ctx); err != nil {
 		return err
 	}
-	// How the business looks to its customers, as Settings › Branding has
-	// it now, and its pictures at /brand/.
+	// How the business looks to its customers, as Settings › Branding has it
+	// now, its pictures at /brand/, and the logo each document heads with.
 	brandService := brand.New(fileService, brand.Options{
 		Chosen: store.Brand,
 	}, log)
@@ -459,13 +459,14 @@ func runContext(ctx context.Context) error {
 	// The money that comes in, recorded by staff or paid online through the
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
-	// and emailed with its links through the outbox. Cards declined are
-	// counted in the limits above, by address and by customer. Its workers
-	// apply the provider's payment events, and catch up on any that never
-	// arrived, and record their runs. The support codes customers read back
-	// to staff are kept under a key of their own, derived from SECRET_KEY.
+	// headed with the brand's logo, and emailed with its links through the
+	// outbox. Cards declined are counted in the limits above, by address and by
+	// customer. Its workers apply the provider's payment events, and catch up
+	// on any that never arrived, and record their runs. The support codes
+	// customers read back to staff are kept under a key of their own, derived
+	// from SECRET_KEY.
 	paymentService = payments.New(gdb, store, counterService, payments.Receipts{
-		Documents: documentService, Links: linkService, Outbox: outbox,
+		Documents: documentService, Logos: brandService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
 		Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
 		MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
@@ -490,27 +491,27 @@ func runContext(ctx context.Context) error {
 		Config: cfg, Providers: paymentService, StartedAt: started,
 	})
 
-	// The invoices, whose totals take each customer's rates from the tax
-	// engine above and how tax is worked out from the settings as they
-	// stand when each draft is saved. Sending one numbers it from the
-	// counts, and queues its email, with its links, in the outbox; sending
-	// a failed one again may change where the customer's invoices go. A
-	// sent one is drawn as its PDF by the documents above, and keeps how
-	// the payments above said it could be paid online when it was sent; the
-	// customer's account credit, which the payments hold, comes off it as
-	// it is sent.
+	// The invoices, whose totals take each customer's rates from the tax engine
+	// above and how tax is worked out from the settings as they stand when each
+	// draft is saved. Sending one numbers it from the counts, and queues its
+	// email, with its links, in the outbox; sending a failed one again may
+	// change where the customer's invoices go. A sent one is drawn as its PDF
+	// by the documents above, headed with the logo it was sent with, and keeps
+	// how the payments above said it could be paid online when it was sent; the
+	// customer's account credit, which the payments hold, comes off it as it is
+	// sent.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
-		Customers: customerService,
+		Counters: counterService, Links: linkService, Documents: documentService, Logos: brandService,
+		Outbox: outbox, Words: renderer, Customers: customerService,
 	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
 
-	// The credit notes, numbered from their own count, taxed as the tax
-	// engine says where the customer is, drawn by the documents and emailed
-	// through the outbox; their credit is the customer's account credit,
-	// which the payments hold and spend.
+	// The credit notes, numbered from their own count, taxed as the tax engine
+	// says where the customer is, drawn by the documents under the brand's logo
+	// and emailed through the outbox; their credit is the customer's account
+	// credit, which the payments hold and spend.
 	creditNoteService := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxService, Counters: counterService, Credit: paymentService, Documents: documentService,
-		Outbox: outbox,
+		Logos: brandService, Outbox: outbox,
 	}, creditnotes.Options{}, log)
 
 	// The subscriptions, whose lines are checked as an invoice's are, so that
@@ -522,17 +523,18 @@ func runContext(ctx context.Context) error {
 		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
 
-	// The quotes, numbered from their own count as they are first saved,
-	// their lines worked out as an invoice's are, with each customer's
-	// rates, by the invoices above, and drawn by the documents. Sending one
-	// queues its email, with its links, in the outbox. The invoices'
-	// morning pass reminds customers of those in their last week, and
+	// The quotes, numbered from their own count as they are first saved, their
+	// lines worked out as an invoice's are, with each customer's rates, by the
+	// invoices above, and drawn by the documents under the brand's logo.
+	// Sending one queues its email, with its links, in the outbox. The
+	// invoices' morning pass reminds customers of those in their last week, and
 	// throws away the deposits of those that ran out. What one bills every
-	// month joins a subscription of the customer's, or starts one; the
-	// deposit it asks for is drafted by the invoices.
+	// month joins a subscription of the customer's, or starts one; the deposit
+	// it asks for is drafted by the invoices.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
-		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
-		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService, Invoices: invoiceService,
+		Lines: invoiceService, Counters: counterService, Documents: documentService, Logos: brandService,
+		Links: linkService, Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
+		Invoices: invoiceService,
 	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath, Site: cfg.App.PublicSite()}, log)
 	invoiceService.MorningWith(quoteService)
 

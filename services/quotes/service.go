@@ -125,14 +125,16 @@ type Invoices interface {
 }
 
 // Needs are what the service works with beside the database and the
-// settings: what works its lines out, what numbers it, and what draws it;
-// to send it, the links that open it, the outbox its emails go through, and
-// the words its email is offered with; the subscriptions what it bills
-// every month joins; and the invoices that bill the rest.
+// settings: what works its lines out, what numbers it, and what draws it,
+// with the logo that heads it (nil heads it with none); to send it, the
+// links that open it, the outbox its emails go through, and the words its
+// email is offered with; the subscriptions what it bills every month joins;
+// and the invoices that bill the rest.
 type Needs struct {
 	Lines         Lines
 	Counters      Counters
 	Documents     Documents
+	Logos         documents.Logos
 	Links         *links.Service
 	Outbox        Outbox
 	Words         Words
@@ -160,6 +162,7 @@ type Service struct {
 	lines    Lines
 	counters Counters
 	docs     Documents
+	logos    documents.Logos
 	links    *links.Service
 	outbox   Outbox
 	words    Words
@@ -180,7 +183,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	}
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
-		links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
+		logos: needs.Logos, links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
 		bills: needs.Invoices, now: now, admin: opts.AdminPage, site: opts.Site,
 		log: log.With("component", "quotes"),
 	}

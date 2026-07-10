@@ -179,7 +179,11 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		pal = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
 		payPal = provider.NewSwitch(devpaypal.Name, pal)
 	}
-	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
+	// How the business looks, and the logo each document heads with.
+	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
+		log)
+	pays := payments.New(gdb, store, counts,
+		payments.Receipts{Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox},
 		payments.Options{
 			Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
 			MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
@@ -193,23 +197,21 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// online when each was sent, and take the customer's account credit,
 	// which the payments hold, as each is sent.
 	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
-		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
+		Counters: counts, Links: linked, Documents: drawer(t), Logos: looks, Outbox: outbox, Words: renderer,
+		Customers: people,
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
 	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
-		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Outbox: outbox,
+		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Logos: looks, Outbox: outbox,
 	}, creditnotes.Options{}, log)
 	quoted := quotes.New(gdb, store, quotes.Needs{
-		Lines: bills, Counters: counts, Documents: drawer(t), Links: linked, Outbox: outbox, Words: renderer,
-		Subscriptions: recurs, Invoices: bills,
+		Lines: bills, Counters: counts, Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox,
+		Words: renderer, Subscriptions: recurs, Invoices: bills,
 	}, quotes.Options{}, log)
 	// The morning's pass reminds of quotes in their last week too, as main
 	// has it.
 	bills.MorningWith(quoted)
-
-	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
-		log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

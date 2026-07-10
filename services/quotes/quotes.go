@@ -277,7 +277,7 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 			return nil, err
 		}
 	}
-	return s.drawn(o, d, st, own, theirs)
+	return s.drawn(ctx, o, d, st, own, theirs)
 }
 
 // startedBy is what approving q started, read through tx, as its PDF says
@@ -332,9 +332,11 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 // theirs, what it and the customer hold in the business's own fields, and a
 // quote sent as they were when it was last sent, as its customer read it; on
 // the paper, with the stamps and under the file name Settings gives
-// documents now. d is the answer it was given, which its notes say, or nil,
-// and st what approving it started, or nil.
-func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted, own, theirs []models.SentField,
+// documents now, headed with the logo it was sent with or a draft would be.
+// d is the answer it was given, which its notes say, or nil, and st what
+// approving it started, or nil.
+func (s *Service) drawn(ctx context.Context, o *One, d *models.QuoteDecision, st *documents.QuoteStarted,
+	own, theirs []models.SentField,
 ) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
@@ -353,9 +355,13 @@ func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStar
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
 		q.Fields, q.CustomerFields = as.Fields, as.CustomerFields
 	}
-	return s.docs.Quote(q, documents.Options{
+	opt, err := documents.Headed(ctx, s.logos, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
-	})
+	}, q.Business.Logo)
+	if err != nil {
+		return nil, err
+	}
+	return s.docs.Quote(q, opt)
 }
 
 // ready is what a quote will be kept as: the quote, its lines worked out for

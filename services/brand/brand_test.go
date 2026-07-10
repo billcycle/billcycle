@@ -290,3 +290,43 @@ func TestLogoAt(t *testing.T) {
 		t.Errorf("LogoAt when the file cannot be read = %q, want BillCycle's", got)
 	}
 }
+
+// A PDF heads with the logo the document names, with Powered by at its foot,
+// or with BillCycle's logo alone when that is not the business's own; a
+// logo that cannot be read fails the PDF.
+func TestHeading(t *testing.T) {
+	gdb, kept, put := store(t)
+	logo := put(models.FileLogo, square(t, 400), true)
+	unkept := put(models.FileLogo, square(t, 410), false)
+	proof := put(models.FileQuoteProof, []byte("%PDF-1.7\n"), true)
+	svc := brand.New(kept, brand.Options{}, testsupport.Logger())
+	// The logo is kept as it was drawn again on its way in (services/files).
+	own, err := kept.Get(t.Context(), logo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name            string
+		id              uint64
+		logo, poweredBy []byte
+	}{
+		{"BillCycle's", 0, brand.BillCycleLogo().PNG, nil},
+		{"the business's own", logo, own.Content, brand.PoweredBy().PNG},
+		{"a file not kept", unkept, brand.BillCycleLogo().PNG, nil},
+		{"a file kept for something else", proof, brand.BillCycleLogo().PNG, nil},
+		{"a file that is not there", proof + 100, brand.BillCycleLogo().PNG, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, powered, err := svc.Heading(t.Context(), tt.id)
+			if err != nil || !bytes.Equal(got, tt.logo) || !bytes.Equal(powered, tt.poweredBy) {
+				t.Errorf("Heading(%d) = %d bytes, Powered by %d, %v", tt.id, len(got), len(powered), err)
+			}
+		})
+	}
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+	if _, _, err := svc.Heading(t.Context(), logo); !errors.Is(err, testsupport.ErrInjected) {
+		t.Errorf("Heading when the file cannot be read = %v, want the failure", err)
+	}
+}

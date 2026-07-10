@@ -341,6 +341,16 @@ type SentAs struct {
 	CustomerFields []SentField `json:"customer_fields,omitempty"`
 }
 
+// HeadedWith is the file ID of the business's own logo the document headed
+// with when it was sent, and 0 for BillCycle's, which a document not sent
+// says too.
+func (a *SentAs) HeadedWith() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.Business.Logo
+}
+
 // SentPaying is how an invoice said it could be paid online when it was
 // sent: at Site, the portal's address as a customer types it
 // ("billing.fjord.example"), by Methods, the ways taken online then

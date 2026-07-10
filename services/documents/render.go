@@ -83,6 +83,11 @@ func render(pages []page, pp paper, meta info) ([]byte, error) {
 				return nil, err
 			}
 		}
+		for _, m := range p.pictures {
+			if err := drawPicture(pdf, m); err != nil {
+				return nil, err
+			}
+		}
 		for _, t := range p.texts {
 			if err := drawText(pdf, t); err != nil {
 				return nil, err
@@ -125,6 +130,16 @@ func drawFrame(pdf *gopdf.GoPdf, f frameMark) error {
 	pdf.SetLineWidth(ptPerPx)
 	return pdf.Rectangle((f.x+0.5)*ptPerPx, (f.y+0.5)*ptPerPx, (f.x+f.w-0.5)*ptPerPx, (f.y+f.h-0.5)*ptPerPx, "D",
 		(f.radius-0.5)*ptPerPx, 12)
+}
+
+// drawPicture draws a picture to fill its box. A PNG gopdf cannot read fails
+// the document.
+func drawPicture(pdf *gopdf.GoPdf, m pictureMark) error {
+	img, err := gopdf.ImageHolderByBytes(m.png)
+	if err == nil {
+		err = pdf.ImageByHolder(img, m.x*ptPerPx, m.y*ptPerPx, &gopdf.Rect{W: m.w * ptPerPx, H: m.h * ptPerPx})
+	}
+	return err
 }
 
 // stampTilt is how far the stamp is turned, anticlockwise, in degrees

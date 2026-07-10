@@ -140,3 +140,24 @@ func TestForAutopay(t *testing.T) {
 		})
 	}
 }
+
+// A document heads with the logo its business was sent with, and with
+// BillCycle's when it was sent before the business had its own, or not sent.
+func TestHeadedWith(t *testing.T) {
+	tests := []struct {
+		name string
+		as   *SentAs
+		want uint64
+	}{
+		{"not sent", nil, 0},
+		{"sent with BillCycle's", &SentAs{}, 0},
+		{"sent with its own", &SentAs{Business: SentBusiness{Logo: 12}}, 12},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.as.HeadedWith(); got != tt.want {
+				t.Errorf("HeadedWith() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

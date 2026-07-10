@@ -102,12 +102,13 @@ type Outbox interface {
 }
 
 // Needs are the services a credit note is issued, spent, drawn and emailed
-// with.
+// with; the logos say what it heads with (nil heads it with none).
 type Needs struct {
 	Taxes     Taxes
 	Counters  Counters
 	Credit    Credit
 	Documents Documents
+	Logos     documents.Logos
 	Outbox    Outbox
 }
 

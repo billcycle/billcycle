@@ -172,7 +172,12 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(rank(a), rank(b)))
 	})
-	return s.sending.Documents.Statement(st, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps})
+	opt, err := documents.Headed(ctx, s.sending.Logos,
+		documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps}, st.Business.Logo)
+	if err != nil {
+		return nil, err
+	}
+	return s.sending.Documents.Statement(st, opt)
 }
 
 // openOn is inv, sent to c and still owed, as a statement's notes tell it:

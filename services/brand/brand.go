@@ -232,6 +232,31 @@ func (s *Service) LogoAt(ctx context.Context, id uint64) string {
 // none: what a draft heads with, as it would be sent.
 func (s *Service) LogoNow(ctx context.Context) string { return s.LogoAt(ctx, s.chosen().Logo) }
 
+// Heading is what a document drawn as a PDF heads with, for a business
+// whose own logo is kept as file id, as the document names it
+// (models.SentBusiness.Logo): the PNG of that logo, and the Powered by
+// BillCycle line its foot then carries; or BillCycle's logo alone, for 0,
+// which a document sent before the business had a logo of its own keeps,
+// and for a file no longer kept for the brand.
+func (s *Service) Heading(ctx context.Context, id uint64) (logo, powered []byte, err error) {
+	if id == 0 {
+		return billCycleLogo().PNG, nil, nil
+	}
+	f, err := s.files.Get(ctx, id)
+	if ae, missing := apierr.As(err); missing && ae.Code == apierr.CodeNotFound {
+		s.log.Warn("a document's logo is not kept; BillCycle's stands in for it", "file", id)
+		return billCycleLogo().PNG, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if !f.Kept || !models.IsBrandPicture(f.Purpose) {
+		s.log.Warn("a document's logo is not one kept for the brand; BillCycle's stands in for it", "file", id)
+		return billCycleLogo().PNG, nil, nil
+	}
+	return f.Content, poweredBy().PNG, nil
+}
+
 // Picture is the PNG served under name at Path: one of BillCycle's, or one
 // kept as the business's logo, logo for dark grounds or icon. A name that is
 // neither is not found, nor is a file nothing kept, nor a proof or a
