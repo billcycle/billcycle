@@ -147,12 +147,12 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	if err != nil {
 		return Shown{}, err
 	}
-	return s.written(l)
+	return s.written(ctx, l)
 }
 
 // written is the email l as See the message shows it, written again from
 // what was kept of it, as Message says.
-func (s *Service) written(l Listed) (Shown, error) {
+func (s *Service) written(ctx context.Context, l Listed) (Shown, error) {
 	if l.Kept == nil {
 		return Shown{}, apierr.NotFound("What email %d said was not kept: it was sent before BillCycle kept what emails say.", l.ID)
 	}
@@ -166,7 +166,7 @@ func (s *Service) written(l Listed) (Shown, error) {
 		// Its link stands in like the rest, for the page to point at the PDF.
 		params["attached"] = map[string]any{"name": l.AttachedName, "pages": l.AttachedPages}
 	}
-	written, err := s.renderer.Render(l.Language, l.Template, params)
+	written, err := s.renderer.Render(ctx, l.Language, l.Template, params)
 	if err != nil {
 		return Shown{}, fmt.Errorf("write email %d again: %w", l.ID, err)
 	}
@@ -191,7 +191,7 @@ type Coming struct {
 // Message writes a kept email again: each link that opens anything stands
 // in, as it is made only when the email goes, and the file it will carry,
 // attached, ends it as a mail app shows one.
-func (s *Service) Preview(m Message, attached *Attachment) (Coming, error) {
+func (s *Service) Preview(ctx context.Context, m Message, attached *Attachment) (Coming, error) {
 	params := maps.Clone(m.Params)
 	for _, name := range secretParams[m.Template] {
 		params[name] = standIn(name)
@@ -199,7 +199,7 @@ func (s *Service) Preview(m Message, attached *Attachment) (Coming, error) {
 	if attached != nil {
 		params["attached"] = map[string]any{"name": attached.Name, "pages": attached.Pages}
 	}
-	written, err := s.renderer.Render(m.Language, m.Template, params)
+	written, err := s.renderer.Render(ctx, m.Language, m.Template, params)
 	if err != nil {
 		return Coming{}, fmt.Errorf("write the email as it will be sent: %w", err)
 	}

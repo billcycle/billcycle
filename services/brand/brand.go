@@ -145,11 +145,17 @@ type Brand struct {
 	Accent Accent
 }
 
+// Default is how the business looks until it chooses otherwise: BillCycle's
+// logo, in signal blue, with nothing at the foot.
+func Default() Brand {
+	return Brand{Logo: billCycleLogo(), PoweredBy: poweredBy(), Accent: Partners(SignalBlue)}
+}
+
 // Current is how the business looks now. A picture chosen that is no longer
 // kept, which nothing ever deletes, is BillCycle's rather than a failure.
 func (s *Service) Current(ctx context.Context) (Brand, error) {
 	c := s.chosen()
-	b := Brand{Logo: billCycleLogo(), PoweredBy: poweredBy(), Accent: Partners(SignalBlue)}
+	b := Default()
 	if Valid(c.Accent) {
 		b.Accent = Partners(c.Accent)
 	}

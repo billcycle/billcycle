@@ -3,7 +3,7 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Autopay stopped for {{.Params.customer}}.</h1>
 <p style="margin:0 0 16px 0;">The last try at invoice {{.Params.number}} was declined{{if index .Params "paypal"}} by PayPal{{end}}{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} {{if .Params.uncollectible}}The invoice is marked uncollectible{{else}}The invoice stays due{{end}}, and autopay is paused for {{.Params.customer}} until they choose another method for it.{{if .Params.subscription}} Their subscription {{.Params.subscription}} is paused too, until then, or until somebody resumes it.{{end}}</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{template "button" (btn .Params.link "Open the invoice")}}
+{{template "button" (btn $ .Params.link "Open the invoice")}}
 {{template "facts" (facts "Customer" .Params.customer "Invoice" .Params.number "Tried" (join .Params.tried " and ") "Charged to" .Params.method)}}
 {{if .Params.contact}}<p style="margin:16px 0 0 0;">{{.Params.contact}} was emailed that autopay is paused.</p>{{end}}
 {{end}}

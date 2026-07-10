@@ -1,5 +1,6 @@
 {{template "content" .}}
 
 --
-{{with .Business.Name}}{{.}} · {{end}}{{with .Business.Address}}{{.}} · {{end}}{{template "why" .}}
+{{with .Business.Name}}{{.}} · {{end}}{{with .Business.Address}}{{.}} · {{end}}{{template "why" .}}{{if .Brand.PoweredBy}}
+Powered by BillCycle{{end}}
 {{define "ways"}}Pay {{if .card}}by card{{if .fee}} (a {{.fee}} fee is added){{end}}{{if and (index . "paypal") .bank}}, {{else if or (index . "paypal") .bank}} or {{end}}{{end}}{{if index . "paypal"}}with PayPal{{with index . "paypal_fee"}} (a {{.}} fee){{end}}{{if .bank}} or {{end}}{{end}}{{if .bank}}from a bank account{{if or .fee (index . "paypal_fee")}} (no fee){{end}}{{end}}.{{end}}

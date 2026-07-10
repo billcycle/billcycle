@@ -129,7 +129,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{db: gdb, rules: business(), taxes: &vermont{}, keys: keys, clock: now}
 	clock := func() time.Time { return w.clock }
-	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	renderer, err := mail.NewRenderer(site, w.rules.Current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

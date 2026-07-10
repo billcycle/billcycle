@@ -7,7 +7,7 @@
 <p style="margin:0 0 16px 0;">{{if .Params.last_month}}No more invoices or charges after {{.Params.last_month}}’s{{if .Params.owed}}, which is still to pay by {{.Params.owed_due_long}}{{end}}.{{else}}No more invoices or charges.{{end}}</p>
 {{$owed := ""}}{{if .Params.owed}}{{$owed = printf "%v, %v, due %v" .Params.owed_number .Params.owed_amount .Params.owed_due}}{{end}}{{template "facts" (someFacts "Subscription" (printf "%v, %v" .Params.name .Params.amount) "Cancelled" (printf "%v, by %v" .Params.cancelled .Params.by) "Ends" .Params.ends "Your reason" .Params.reason "Still to pay" $owed)}}
 <p style="margin:16px 0 16px 0;">Changed your mind? You can keep it, as it was, any time until {{.Params.ends_long}}.</p>
-{{if .Params.link}}{{template "button" (btn .Params.link "Keep my subscription")}}
+{{if .Params.link}}{{template "button" (btn $ .Params.link "Keep my subscription")}}
 <p style="margin:8px 0 16px 0;font-size:13px;color:#596074;">You will be asked to sign in.</p>{{end}}
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}

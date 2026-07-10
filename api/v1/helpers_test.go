@@ -136,9 +136,12 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	// How the business looks, and the logo each document heads with.
+	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
+		log)
 	// Mail as main builds it, with the worker configured and never run: the
 	// tests read the outbox rather than wait on it.
-	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current, looks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,9 +182,6 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		pal = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
 		payPal = provider.NewSwitch(devpaypal.Name, pal)
 	}
-	// How the business looks, and the logo each document heads with.
-	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
-		log)
 	pays := payments.New(gdb, store, counts,
 		payments.Receipts{Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox},
 		payments.Options{

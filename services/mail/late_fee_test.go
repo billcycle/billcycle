@@ -34,7 +34,7 @@ func lateFeeSample() map[string]any {
 // is the one the drawing's Emails list gives it.
 func TestTheLateFeeEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateLateFee, lateFeeSample())
+	got, err := r.Render(t.Context(), "en", TemplateLateFee, lateFeeSample())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestTheLateFeeEmail(t *testing.T) {
 	last["title"], last["first"] = "", ""
 	last["paying"] = map[string]any{"ways": "card"}
 	last["attached"] = map[string]any{"name": "INV-2026-0358 Copperline Logistics.pdf", "pages": 1}
-	got, err = r.Render("en", TemplateLateFee, last)
+	got, err = r.Render(t.Context(), "en", TemplateLateFee, last)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestRemindersSayTheLateFees(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := r.Render("en", tt.template, tt.params)
+			got, err := r.Render(t.Context(), "en", tt.template, tt.params)
 			if err != nil {
 				t.Fatal(err)
 			}

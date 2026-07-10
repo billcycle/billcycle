@@ -341,8 +341,9 @@ func runContext(ctx context.Context) error {
 	runs := jobs.New(gdb, jobs.Options{}, log)
 
 	// Email: queued with the change it is about, and handed to the mail
-	// server by the worker, which goes by Settings › Sending mail.
-	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	// server by the worker, which goes by Settings › Sending mail. It looks
+	// as the business does when it is written.
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current, brandService)
 	if err != nil {
 		return err
 	}

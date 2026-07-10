@@ -370,9 +370,10 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	})
 }
 
-// prepare opens the email's parameters and writes it, neither of which goes
-// better for trying again, so either failing is for good; then draws the PDF
-// it carries, which reads the database, which may answer the next time.
+// prepare opens the email's parameters, reads how the business looks, writes
+// the email and draws the PDF it carries. Opening and writing go no better
+// for trying again, so either failing is for good; reading the look and
+// drawing the PDF read the database, which may answer the next time.
 func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Envelope, error) {
 	params := map[string]any{}
 	if m.ParamsSealed != "" {
@@ -384,7 +385,11 @@ func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Env
 			return Envelope{}, permanent(fmt.Errorf("read its parameters: %w", err))
 		}
 	}
-	r, err := w.renderer.Render(m.Language, m.Template, params)
+	b, err := w.renderer.Brand(ctx)
+	if err != nil {
+		return Envelope{}, err
+	}
+	r, err := w.renderer.RenderWith(b, m.Language, m.Template, params)
 	if err != nil {
 		return Envelope{}, permanent(err)
 	}

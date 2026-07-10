@@ -5,6 +5,6 @@
 {{template "facts" (someFacts "Customer" .Params.customer "Subscription" (printf "%v, %v" .Params.name .Params.amount) "They would like" .Params.what "From" .Params.from)}}
 <p style="margin:16px 0 4px 0;font-weight:600;">In their words</p>
 {{range paragraphs .Params.more}}<p style="margin:0 0 16px 0;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>{{end}}
-{{if .Params.link}}<div style="margin:20px 0 0 0;">{{template "button" (btn .Params.link "Open the subscription")}}</div>{{end}}
+{{if .Params.link}}<div style="margin:20px 0 0 0;">{{template "button" (btn $ .Params.link "Open the subscription")}}</div>{{end}}
 {{end}}
 {{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and staff are told when a customer asks for a change to a subscription.{{end}}

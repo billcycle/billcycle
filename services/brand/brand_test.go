@@ -167,6 +167,15 @@ func store(t *testing.T) (*gorm.DB, *files.Service, func(purpose string, data []
 	return gdb, kept, put
 }
 
+// Until the business chooses otherwise, it looks as BillCycle does.
+func TestDefault(t *testing.T) {
+	d := brand.Default()
+	if d.Logo.Path != brand.BillCycleLogo().Path || d.Own || d.PoweredBy.Path != brand.PoweredBy().Path ||
+		d.Accent != brand.Partners(brand.SignalBlue) || d.LogoDark.Path != "" || d.Icon.Path != "" {
+		t.Errorf("Default() = %+v", d)
+	}
+}
+
 func TestCurrent(t *testing.T) {
 	gdb, kept, put := store(t)
 	logo := put(models.FileLogo, square(t, 400), true)

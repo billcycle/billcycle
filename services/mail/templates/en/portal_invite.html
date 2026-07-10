@@ -2,7 +2,7 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Welcome to {{or .Business.Name "BillCycle"}} billing</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">{{or .Business.Name "BillCycle"}} has set up a billing account for {{.Params.customer}}. Sign in to see your invoices, and their PDFs, whenever you need them.</p>
-{{template "button" (btn .Params.link "Sign in")}}
+{{template "button" (btn $ .Params.link "Sign in")}}
 <p style="margin:16px 0 16px 0;">The link works once, within {{.Params.days}} days. After that, ask for a new one on the sign-in page: it emails one to this address. No password is needed, though you can add one.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}

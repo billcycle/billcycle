@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -405,5 +406,33 @@ func TestThePDFsHeadWithTheLogo(t *testing.T) {
 				failed(t, a.do(request{method: http.MethodGet, path: tt.path, cookie: sam}))
 			})
 		})
+	}
+}
+
+// An email looks as the business does when it is written: headed with its
+// logo, from the address BillCycle is reached at, its button in its accent,
+// and powered by BillCycle at its foot.
+func TestEmailsLookAsTheBusinessDoes(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	logo := a.ownLogo(sam, 500)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/branding", cookie: sam,
+		body: map[string]any{"accent": "#197F64"}}), http.StatusOK, "")
+	sentDraft(t, a, sam)
+	var e models.Email
+	if err := a.db.Where("template = ?", "invoice").Order("id DESC").Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/emails/%d/message", e.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	html := decode[messageBody](t, rec).HTML
+	for _, want := range []string{
+		`<img src="http://localhost:8080` + logo + `" width="117" height="28" alt="BillCycle"`,
+		`<td style="background:#197f64;`, `alt="Powered by BillCycle"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the email does not say %s", want)
+		}
 	}
 }

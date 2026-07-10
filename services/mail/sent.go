@@ -129,5 +129,5 @@ func (s *Service) MessageTo(ctx context.Context, customerID, id uint64) (Shown, 
 	if l.CustomerID == nil || *l.CustomerID != customerID {
 		return Shown{}, apierr.NotFound("There is no email %d.", id)
 	}
-	return s.written(l)
+	return s.written(ctx, l)
 }
