@@ -4,7 +4,9 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import BaseLogo from "@/components/BaseLogo.vue";
 import type { Billed, Business, SentPaying } from "@/features/invoices/api";
+import SheetLogo from "@/features/invoices/components/SheetLogo.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid } from "@/features/invoices/paid";
 import { payingNote } from "@/features/invoices/paying";
@@ -13,17 +15,18 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import type { SentField } from "@/utils/customFields";
 import { longDay, monthDay } from "@/utils/dates";
 
-// An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
-// days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on, and
-// one for each late fee standing, with the day it was added and, on one taxed, the tax on it under it, as the PDF
-// prints them; how to pay and whom to ask; and at the foot, the business, the number and the page.
+// An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, under the logo it was sent with,
+// with the invoice's number and its days; who it is to and what it is for; its lines; the totals, with a line for each
+// tax on what it is charged on, and one for each late fee standing, with the day it was added and, on one taxed, the
+// tax on it under it, as the PDF prints them; how to pay and whom to ask; and at the foot, the business, the number and
+// the page, and once the business's own logo heads it, Powered by BillCycle.
 //
 // It prints what the editor's fields say they print, each only when it has something to say: the invoice's note under
 // the totals, its terms at the foot, and the note Settings puts on every invoice under them; the business's legal name
 // over its address and its tax number under it; and the customer's contact, address, email and Tax ID. How to pay says
 // where it can be paid online, as the invoice said when it was sent (paying), and to send a check to the address
 // above, while the business has one. The rate column shows when Settings › Taxes puts each line's rate on documents
-// (showRates). With no logo to print yet, the business's name heads the sheet.
+// (showRates).
 //
 // A sent invoice is stamped beside the parties with where it stands: due, overdue and paid in the brand kit's stamps,
 // one due that payments have paid some of as Part paid in due's, and void in the plain frame. Under the total is what
@@ -143,6 +146,7 @@ const foot = computed(() => {
   <article class="bc-sheet" :aria-label="`${t('invoices.sheet.word')} ${inv.number}`.trim()">
     <div class="bc-sheet-top">
       <div class="bc-sheet-from">
+        <SheetLogo :logo="business.logo" :name="seller" />
         <p v-if="seller" class="bc-sheet-seller">{{ seller }}</p>
         <p v-if="business.legal_name && business.legal_name !== seller">{{ business.legal_name }}</p>
         <p v-if="business.address">{{ business.address }}</p>
@@ -261,6 +265,7 @@ const foot = computed(() => {
     <p v-if="footNote" class="bc-sheet-message">{{ footNote }}</p>
     <div class="bc-sheet-foot">
       <span>{{ foot }}</span>
+      <BaseLogo v-if="business.logo" variant="powered-by" :title="t('app.poweredBy')" />
     </div>
   </article>
 </template>

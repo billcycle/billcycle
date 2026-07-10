@@ -24,6 +24,7 @@
 package invoices
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -39,12 +40,14 @@ import (
 type Handler struct {
 	invoices *invsvc.Service
 	counters *counters.Service
+	logos    sheet.Logos
 }
 
 // NewHandler returns the handler. The counters say which number a draft
-// will take when it is sent.
-func NewHandler(inv *invsvc.Service, cnt *counters.Service) *Handler {
-	return &Handler{invoices: inv, counters: cnt}
+// will take when it is sent, and logos where the logo an invoice heads with
+// is served.
+func NewHandler(inv *invsvc.Service, cnt *counters.Service, logos sheet.Logos) *Handler {
+	return &Handler{invoices: inv, counters: cnt, logos: logos}
 }
 
 // invoiceRequest is the editor, every field each time it is sent: a field
@@ -528,10 +531,11 @@ type askedResponse struct {
 	RequiredWhen string   `json:"required_when"`
 }
 
-// newSentResponse is s as its page shows it on today, the business's day.
-// Its lines name no product: a sent invoice is printed as it was sent,
-// whatever the price list says now.
-func newSentResponse(s *invsvc.Sent, today string) sentResponse {
+// newSentResponse is s as its page shows it on today, the business's day,
+// with the logo it was sent with, which logos say where to find. Its lines
+// name no product: a sent invoice is printed as it was sent, whatever the
+// price list says now.
+func newSentResponse(ctx context.Context, s *invsvc.Sent, today string, logos sheet.Logos) sentResponse {
 	inv := s.Invoice
 	out := sentResponse{
 		ID: inv.ID, Number: *inv.Number, Status: inv.Standing(today), Today: today,
@@ -539,8 +543,9 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		IssuedOn: inv.IssuedOn, TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note,
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
-		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
-		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
+		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason,
+		SentAs: sheet.NewSentAs(ctx, inv.SentAs, logos), StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid,
+		AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.ReceiptsTo(), HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),

@@ -24,6 +24,7 @@
 package links
 
 import (
+	"context"
 	"slices"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -36,11 +37,13 @@ import (
 type Handler struct {
 	invoices *invsvc.Service
 	payments *paysvc.Service
+	logos    sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(inv *invsvc.Service, pay *paysvc.Service) *Handler {
-	return &Handler{invoices: inv, payments: pay}
+// NewHandler returns the handler. logos say where the logo an invoice was
+// sent with is served.
+func NewHandler(inv *invsvc.Service, pay *paysvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{invoices: inv, payments: pay, logos: logos}
 }
 
 // receiptLinkResponse is the receipt a link opens, by its number: what the
@@ -112,8 +115,12 @@ type feeResponse struct {
 	Wording string  `json:"wording"`
 }
 
-func newLinkResponse(o *invsvc.Opened, today string, pay *paysvc.ToPay) linkResponse {
-	out := linkResponse{Invoice: sheet.NewInvoice(o, today), Payments: make([]paidResponse, 0, len(o.Payments))}
+func newLinkResponse(ctx context.Context, o *invsvc.Opened, today string, pay *paysvc.ToPay,
+	logos sheet.Logos,
+) linkResponse {
+	out := linkResponse{
+		Invoice: sheet.NewInvoice(ctx, o, today, logos), Payments: make([]paidResponse, 0, len(o.Payments)),
+	}
 	for _, x := range o.Payments {
 		receipt := x.Payment.Receipt()
 		if x.CreditNote != nil {

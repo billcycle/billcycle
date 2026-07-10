@@ -143,13 +143,17 @@ type General struct {
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
 
-// Sent is the business as a document from it prints it, today: what an
-// invoice keeps of it when it is sent (models.SentAs), and what a statement
-// or a receipt, drawn from the business as it is, prints.
-func (g General) Sent() models.SentBusiness {
+// Sent is the business as a document from it prints it, today: who it is,
+// as Settings › General says, and the logo it heads with, Settings ›
+// Branding's. It is what an invoice or a quote keeps of the business when it
+// is sent (models.SentAs), and what a statement, a receipt or a credit note,
+// drawn from the business as it is, prints.
+func (v Values) Sent() models.SentBusiness {
+	g := v.General
 	return models.SentBusiness{
 		Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
 		Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
+		Logo: v.Branding.Chosen().Logo,
 	}
 }
 

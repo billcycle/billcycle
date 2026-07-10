@@ -207,6 +207,31 @@ func (s *Service) Kept(ctx context.Context, id uint64) (Picture, bool, error) {
 	return p, true, nil
 }
 
+// LogoAt is where the business's own logo kept as file id is served, for a
+// document that heads with it; "" for BillCycle's, which the pages draw as
+// they are built: for 0, which a document sent before the business had a
+// logo of its own keeps, for a file no longer kept for the brand, and for
+// one that cannot be read just now, which is logged. A document is worth
+// showing with BillCycle's logo rather than not at all.
+func (s *Service) LogoAt(ctx context.Context, id uint64) string {
+	if id == 0 {
+		return ""
+	}
+	p, found, err := s.Kept(ctx, id)
+	if err != nil {
+		s.log.Warn("a document's logo could not be read; BillCycle's stands in for it", "file", id, "error", err)
+		return ""
+	}
+	if !found {
+		return ""
+	}
+	return p.Path
+}
+
+// LogoNow is where the business's own logo is served now, "" while it has
+// none: what a draft heads with, as it would be sent.
+func (s *Service) LogoNow(ctx context.Context) string { return s.LogoAt(ctx, s.chosen().Logo) }
+
 // Picture is the PNG served under name at Path: one of BillCycle's, or one
 // kept as the business's logo, logo for dark grounds or icon. A name that is
 // neither is not found, nor is a file nothing kept, nor a proof or a

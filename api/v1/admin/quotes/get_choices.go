@@ -36,6 +36,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Business: sheet.Business{
 			Name: b.BusinessName, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber,
 			Email: b.BillingEmail, Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,
+			Logo: h.logos.LogoNow(c.Request.Context()),
 		},
 		Customers: make([]customerResponse, 0, len(ch.Customers)),
 		Preparers: make([]personResponse, 0, len(ch.Preparers)),

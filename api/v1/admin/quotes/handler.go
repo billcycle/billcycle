@@ -21,6 +21,7 @@
 package quotes
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -40,11 +41,13 @@ import (
 // Handler serves the quotes.
 type Handler struct {
 	quotes *qsvc.Service
+	logos  sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *qsvc.Service) *Handler {
-	return &Handler{quotes: s}
+// NewHandler returns the handler. logos say where the logo a quote heads
+// with is served.
+func NewHandler(s *qsvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{quotes: s, logos: logos}
 }
 
 // quoteRequest is the editor, every field each time it is saved: the
@@ -402,9 +405,9 @@ type standResponse struct {
 }
 
 // newPageResponse is the quote p as its page shows it on today, sent last on
-// sentOn.
-func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
-	out := newQuoteResponse(&p.One, today)
+// sentOn, with the logo it was sent with, which logos say where to find.
+func newPageResponse(ctx context.Context, p *qsvc.Page, today, sentOn string, logos sheet.Logos) quoteResponse {
+	out := newQuoteResponse(ctx, &p.One, today, logos)
 	out.SentOn, out.Link = sentOn, p.StaffLink
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	if d := p.Decision; d != nil {
@@ -459,7 +462,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 	return out
 }
 
-func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
+func newQuoteResponse(ctx context.Context, o *qsvc.One, today string, logos sheet.Logos) quoteResponse {
 	q := o.Quote
 	lines := make([]lineResponse, 0, len(o.Lines))
 	for _, l := range o.Lines {
@@ -487,7 +490,7 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		Note: q.Note, PreparedBy: personResponse{ID: o.Preparer.ID, Name: o.Preparer.Name}, Lines: lines, Taxes: ts,
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
-		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
+		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(ctx, q.SentAs, logos), ViewedAt: q.ViewedAt,
 		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
 		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs, SignedCopy: q.SignedCopy,
 		Subscription: newJoinsResponse(q.SubscriptionID, nil), Fields: o.Fields,
@@ -495,12 +498,13 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 }
 
 // sentAs is what a quote said when it was last sent, a, as the sheet is sent
-// it; nil for a draft, which says nothing yet.
-func sentAs(a *models.SentAs) *sheet.SentAs {
+// it, with the logo it was sent with, which logos say where to find; nil for
+// a draft, which says nothing yet.
+func sentAs(ctx context.Context, a *models.SentAs, logos sheet.Logos) *sheet.SentAs {
 	if a == nil {
 		return nil
 	}
-	out := sheet.NewSentAs(a)
+	out := sheet.NewSentAs(ctx, a, logos)
 	return &out
 }
 

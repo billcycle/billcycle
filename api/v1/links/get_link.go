@@ -27,5 +27,6 @@ func (h *Handler) getLink(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newLinkResponse(o, h.invoices.Today(), h.payments.ToPayInvoice(o.Invoice, o.Customer)))
+	response.OK(c, newLinkResponse(c.Request.Context(), o, h.invoices.Today(),
+		h.payments.ToPayInvoice(o.Invoice, o.Customer), h.logos))
 }

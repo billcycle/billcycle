@@ -28,9 +28,30 @@
 .bc-sheet-from {
   white-space: pre-line;
 }
-.bc-sheet-from .bc-logo svg {
+.bc-sheet-from .bc-logo svg,
+.bc-sheet-logo img {
   height: 30px;
   margin-bottom: 12px;
+}
+// The business's own logo, as wide as it is drawn, but never wider than the sheet's left half; on a dark page, on a
+// rounded white tile, which a logo drawn for light grounds needs there. Its box is a flex box with no line height, as
+// BillCycle's (.bc-logo) is, so that no line of text adds to the 42 pixels the logo and the gap under it take.
+.bc-sheet-logo {
+  display: inline-flex;
+  line-height: 0;
+}
+.bc-sheet-logo img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 320px);
+  object-fit: contain;
+  object-position: left center;
+}
+[data-bs-theme="dark"] .bc-sheet-logo img {
+  box-sizing: content-box;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #ffffff;
 }
 .bc-sheet-seller {
   margin-bottom: 2px !important;

@@ -265,3 +265,93 @@ func TestTheBrandingThatCannotBeRead(t *testing.T) {
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
 	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam}))
 }
+
+// headedBody is the logo a document's sheet heads with, as each page that
+// draws one is sent it.
+type headedBody struct {
+	SentAs struct {
+		Business struct {
+			Logo string `json:"logo"`
+		} `json:"business"`
+	} `json:"sent_as"`
+}
+
+// A document heads with the logo the business had when it was sent, kept
+// when the business uploads another, on staff's page, its link's and the
+// portal's alike; one sent before the business had a logo of its own keeps
+// BillCycle's. A draft heads with the logo the business has now.
+func TestTheLogoDocumentsHeadWith(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	logoNow := func(width int) string {
+		t.Helper()
+		rec := a.upload("/api/v1/admin/settings/branding/files", sam, "logo.png", pngOf(t, width, 120),
+			map[string]string{"purpose": "logo"})
+		expect(t, rec, http.StatusCreated, "")
+		rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/branding", cookie: sam,
+			body: map[string]any{"logo": decode[fileBody](t, rec).ID}})
+		expect(t, rec, http.StatusOK, "")
+		return decode[brandingBody](t, rec).Settings.Pictures.Logo
+	}
+	heads := func(path string, cookie *http.Cookie) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return decode[headedBody](t, rec).SentAs.Business.Logo
+	}
+	drafted := func(kind string) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/" + kind + "/choices", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Business struct {
+				Logo string `json:"logo"`
+			} `json:"business"`
+		}](t, rec).Business.Logo
+	}
+
+	before := sentDraft(t, a, sam)
+	if got := drafted("invoices"); got != "" {
+		t.Fatalf("a draft heads with %q before the business has a logo, want BillCycle's", got)
+	}
+	first := logoNow(600)
+	sent := sentDraft(t, a, sam)
+	number := a.draftQuote(sam, a.quoteToday(sam))
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + number + "/send", cookie: sam,
+		body: map[string]any{"to": []string{"billing@kestrel.example"}, "subject": "Q", "message": "Hi."}}),
+		http.StatusOK, "")
+	links, quoteLinks := a.emailed(), a.quoteLinks()
+	second := logoNow(640)
+	if first == "" || second == "" || first == second {
+		t.Fatalf("logos served at %q, then %q", first, second)
+	}
+
+	tests := []struct {
+		name   string
+		path   string
+		cookie *http.Cookie
+		want   string
+	}{
+		{"an invoice sent before, on staff's page", "/api/v1/admin/invoices/" + before.Number, sam, ""},
+		{"an invoice sent before, in the portal", "/api/v1/portal/invoices/" + before.Number, kestrel, ""},
+		{"an invoice, on staff's page", "/api/v1/admin/invoices/" + sent.Number, sam, first},
+		{"an invoice, by its link", "/api/v1/links/" + tokenOf(t, links[len(links)-1]), nil, first},
+		{"an invoice, in the portal", "/api/v1/portal/invoices/" + sent.Number, kestrel, first},
+		{"a quote, on staff's page", "/api/v1/admin/quotes/" + number, sam, first},
+		{"a quote, by its link", "/api/v1/quote-links/" + quoteToken(t, quoteLinks[len(quoteLinks)-1]), nil, first},
+		{"a quote, in the portal", "/api/v1/portal/quotes/" + number, kestrel, first},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := heads(tt.path, tt.cookie); got != tt.want {
+				t.Errorf("heads with %q, want %q", got, tt.want)
+			}
+		})
+	}
+	for _, kind := range []string{"invoices", "quotes"} {
+		if got := drafted(kind); got != second {
+			t.Errorf("a draft of %s heads with %q, want the logo now, %q", kind, got, second)
+		}
+	}
+}

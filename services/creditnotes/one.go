@@ -438,7 +438,7 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, n models.CreditNote) (
 	}
 	v := s.settings.Current()
 	d := documents.CreditNote{
-		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Note: n,
+		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Note: n,
 		Taxes: o.Taxes,
 	}
 	for _, a := range o.Applied {

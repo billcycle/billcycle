@@ -4,7 +4,9 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import BaseLogo from "@/components/BaseLogo.vue";
 import type { Billed, Business } from "@/features/invoices/api";
+import SheetLogo from "@/features/invoices/components/SheetLogo.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { fieldWords, printed } from "@/features/invoices/sheet";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
@@ -14,24 +16,25 @@ import { useBusinessStore } from "@/stores/business";
 import type { SentField } from "@/utils/customFields";
 import { dayAndYear, longDay, monthDay } from "@/utils/dates";
 
-// A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, with
-// the quote's number, the day it is dated and the last day it is valid; who it is prepared for, by their contact, town
-// and email, and what it is for; its lines, those billed once first and those billed every month after them, each
-// under a heading when there are both, and once the quote is approved, under each, when the subscription bills it
-// (billed); the totals of what is billed once, with a line for each tax on what it is charged on, and under them what
-// is billed every month, before tax, and the deposit approving it invoices, set as an invoice's balance due is, as it
-// is what is asked for first; the quote's note, under the totals as the PDF prints it; whom to ask, after the day a quote that ran out was valid until, or one was declined, with where to ask for a new
+// A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, under
+// the logo it was sent with, with the quote's number, the day it is dated and the last day it is valid; who it is
+// prepared for, by their contact, town and email, and what it is for; its lines, those billed once first and those
+// billed every month after them, each under a heading when there are both, and once the quote is approved, under each,
+// when the subscription bills it (billed); the totals of what is billed once, with a line for each tax on what it is
+// charged on, and under them what is billed every month, before tax, and the deposit approving it invoices, set as an
+// invoice's balance due is, as it is what is asked for first; the quote's note, under the totals as the PDF prints it;
+// whom to ask, after the day a quote that ran out was valid until, or one was declined, with where to ask for a new
 // one, as the drawing's expired and declined quotes and the PDF have it, or who approved one and on what day, as the
-// drawing's approved quote has it; and at the foot, the business, the number and the page. One waiting on its
-// customer, and one being written, which the preview shows as it will be sent, says how to answer it, by the link in
-// the email or in their account at the address customers sign in at, and what approving it sets going first.
+// drawing's approved quote has it; and at the foot, the business, the number and the page, and once the business's own
+// logo heads it, Powered by BillCycle. One waiting on its customer, and one being written, which the preview shows as
+// it will be sent, says how to answer it, by the link in the email or in their account at the address customers sign in
+// at, and what approving it sets going first.
 //
 // What a line billed every month comes to is for a month ("$150.00/mo"), as its rate is. Its tax is worked out on each
 // invoice its subscription makes, so the quote leaves it out of the totals; the rate column, which shows when Settings ›
 // Taxes puts each line's rate on documents (showRates), says what it is taxed at all the same. A quote sent is stamped
 // beside the parties with where it stands, in the kit's stamps; a draft is not, as it is not the customer's yet, and nor
-// is the sheet on staff's own page of a quote (unstamped), whose heading already says it. With no logo to print yet,
-// the business's name heads the sheet.
+// is the sheet on staff's own page of a quote (unstamped), whose heading already says it.
 //
 // The business's own fields that a customer is shown print as the PDF prints them: the quote's in the facts after the
 // last day it is valid, and the customer's under Prepared for, a line each. One kept for staff alone is not printed.
@@ -172,6 +175,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
   <article class="bc-sheet" :aria-label="`${t('quotes.sheet.word')} ${q.number}`">
     <div class="bc-sheet-top">
       <div class="bc-sheet-from">
+        <SheetLogo :logo="business.logo" :name="seller" />
         <p v-if="seller" class="bc-sheet-seller">{{ seller }}</p>
         <p v-if="business.legal_name && business.legal_name !== seller">{{ business.legal_name }}</p>
         <p v-if="business.address">{{ business.address }}</p>
@@ -275,6 +279,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
           ? t("quotes.sheet.foot", { seller, number: q.number, page: 1, pages: 1 })
           : t("quotes.sheet.footNoName", { number: q.number, page: 1, pages: 1 })
       }}</span>
+      <BaseLogo v-if="business.logo" variant="powered-by" :title="t('app.poweredBy')" />
     </div>
   </article>
 </template>

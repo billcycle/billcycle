@@ -32,11 +32,13 @@ import (
 // Handler serves a customer's quotes.
 type Handler struct {
 	quotes *qsvc.Service
+	logos  sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *qsvc.Service) *Handler {
-	return &Handler{quotes: s}
+// NewHandler returns the handler. logos say where the logo a quote was sent
+// with is served.
+func NewHandler(s *qsvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{quotes: s, logos: logos}
 }
 
 // listedResponse is a quote as Quotes lists it: where it stands today, as

@@ -461,3 +461,25 @@ describe("an invoice as the customer reads it", () => {
     );
   });
 });
+
+// A sheet heads with the logo the invoice was sent with, as the drawing's: BillCycle's until the business has its own,
+// and then its own, named for the business, with Powered by BillCycle at the foot.
+describe("the logo an invoice heads with", () => {
+  it("is BillCycle's while it was sent with none, with nothing more at the foot", () => {
+    const w = sheet();
+    expect(w.find(".bc-sheet-from .bc-logo").exists()).toBe(true);
+    expect(w.find(".bc-sheet-logo").exists()).toBe(false);
+    expect(w.find(".bc-sheet-foot .bc-logo").exists()).toBe(false);
+  });
+
+  it("is the business's own, named for it, with Powered by BillCycle at the foot", () => {
+    const w = sheet({ business: { ...choices.business, logo: "/brand/logo-6c1f0e.png" } });
+    expect(w.find(".bc-sheet-from .bc-logo").exists()).toBe(false);
+    expect(w.get(".bc-sheet-from .bc-sheet-logo img").attributes()).toMatchObject({
+      src: "/brand/logo-6c1f0e.png",
+      alt: "Fjord Works",
+    });
+    expect(w.get(".bc-sheet-foot > span").text()).toBe("Fjord Works · Invoice INV-2026-0002 · Page 1 of 1");
+    expect(w.get(".bc-sheet-foot .bc-logo").attributes("title")).toBe("Powered by BillCycle");
+  });
+});

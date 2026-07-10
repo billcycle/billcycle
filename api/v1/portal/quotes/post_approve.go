@@ -37,5 +37,6 @@ func (h *Handler) postApprove(c *gin.Context) {
 		return
 	}
 	today := h.quotes.Today()
-	response.OK(c, quoteResponse{TheirQuote: sheet.NewTheirQuote(o, today, h.quotes.SentOn(o.Quote)), Today: today})
+	quote := sheet.NewTheirQuote(c.Request.Context(), o, today, h.quotes.SentOn(o.Quote), h.logos)
+	response.OK(c, quoteResponse{TheirQuote: quote, Today: today})
 }

@@ -256,7 +256,7 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	}
 	v := s.settings.Current()
 	r := documents.Receipt{
-		Business: v.General.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p, FeesOff: c.FeesOff,
+		Business: v.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p, FeesOff: c.FeesOff,
 		Fields: fields,
 	}
 	for _, x := range paid {

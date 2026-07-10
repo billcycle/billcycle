@@ -338,7 +338,7 @@ func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStar
 ) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
-		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
+		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
 		Site: s.site, Started: st, Fields: own, CustomerFields: theirs,
 	}

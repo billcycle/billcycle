@@ -190,3 +190,29 @@ var errKeep = errors.New("the files could not be reached")
 type failingKeeper struct{}
 
 func (failingKeeper) Keep(context.Context, *gorm.DB, string, uint64) error { return errKeep }
+
+// A document from the business prints who it is as Settings › General says,
+// and heads with the logo Settings › Branding has chosen, none for
+// BillCycle's.
+func TestTheBusinessAsADocumentPrintsIt(t *testing.T) {
+	v := defaults()
+	v.General.BusinessName, v.General.BillingEmail, v.General.DateFormat = "Fjord Works", "billing@fjord.example", "iso"
+	tests := []struct {
+		name string
+		logo int
+		want uint64
+	}{
+		{"with BillCycle's logo", 0, 0},
+		{"with its own", 7, 7},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v.Branding.Logo = tt.logo
+			want := models.SentBusiness{Name: "Fjord Works", Email: "billing@fjord.example", DateFormat: "iso",
+				Logo: tt.want}
+			if got := v.Sent(); got != want {
+				t.Errorf("Sent() = %+v, want %+v", got, want)
+			}
+		})
+	}
+}

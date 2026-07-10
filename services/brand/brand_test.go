@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
@@ -140,7 +142,10 @@ func square(t *testing.T, side int) []byte {
 // and its accent with the accent's partners. A light version without a
 // logo, a picture no longer kept, one kept for something else and a colour
 // that cannot be read stand back to BillCycle's.
-func TestCurrent(t *testing.T) {
+// store is a database with the file store on it, and put, which uploads a
+// file for purpose, keeping it when keep says, and gives its ID.
+func store(t *testing.T) (*gorm.DB, *files.Service, func(purpose string, data []byte, keep bool) uint64) {
+	t.Helper()
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
@@ -159,6 +164,11 @@ func TestCurrent(t *testing.T) {
 		}
 		return f.ID
 	}
+	return gdb, kept, put
+}
+
+func TestCurrent(t *testing.T) {
+	gdb, kept, put := store(t)
 	logo := put(models.FileLogo, square(t, 400), true)
 	dark := put(models.FileLogoDark, square(t, 420), true)
 	icon := put(models.FileIcon, square(t, 64), true)
@@ -231,5 +241,52 @@ func TestCurrent(t *testing.T) {
 		testsupport.Logger())
 	if _, err := other.Current(t.Context()); !errors.Is(err, testsupport.ErrInjected) {
 		t.Fatalf("Current = %v, want the failure", err)
+	}
+}
+
+// A document heads with the logo it was sent with, wherever it is served,
+// or with BillCycle's when that is not the business's own logo or cannot be
+// read; a draft heads with the logo chosen now.
+func TestLogoAt(t *testing.T) {
+	gdb, kept, put := store(t)
+	logo := put(models.FileLogo, square(t, 400), true)
+	unkept := put(models.FileLogo, square(t, 410), false)
+	proof := put(models.FileQuoteProof, []byte("%PDF-1.7\n"), true)
+	own := regexp.MustCompile(`^/brand/logo-[0-9a-f]{64}\.png$`)
+	svc := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return brand.Chosen{Logo: logo} }},
+		testsupport.Logger())
+
+	tests := []struct {
+		name string
+		id   uint64
+		own  bool
+	}{
+		{"BillCycle's", 0, false},
+		{"the business's own", logo, true},
+		{"a file not kept", unkept, false},
+		{"a file kept for something else", proof, false},
+		{"a file that is not there", proof + 100, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := svc.LogoAt(t.Context(), tt.id)
+			if own.MatchString(got) != tt.own || (!tt.own && got != "") {
+				t.Errorf("LogoAt(%d) = %q, want own %v", tt.id, got, tt.own)
+			}
+		})
+	}
+	if now := svc.LogoNow(t.Context()); now != svc.LogoAt(t.Context(), logo) || now == "" {
+		t.Errorf("LogoNow = %q, want the logo chosen", now)
+	}
+	if now := brand.New(kept, brand.Options{}, testsupport.Logger()).LogoNow(t.Context()); now != "" {
+		t.Errorf("LogoNow with none chosen = %q, want BillCycle's", now)
+	}
+
+	// A logo that cannot be read just now is BillCycle's, rather than no
+	// document at all.
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+	fresh := brand.New(kept, brand.Options{}, testsupport.Logger())
+	if got := fresh.LogoAt(t.Context(), logo); got != "" {
+		t.Errorf("LogoAt when the file cannot be read = %q, want BillCycle's", got)
 	}
 }

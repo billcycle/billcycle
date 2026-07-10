@@ -44,6 +44,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Business: sheet.Business{
 			Name: b.BusinessName, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber,
 			Email: b.BillingEmail, Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,
+			Logo: h.logos.LogoNow(ctx),
 		},
 		Paying:        sheet.NewPaying(ch.Paying),
 		BankCurrency:  ch.BankCurrency,

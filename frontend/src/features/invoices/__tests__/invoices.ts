@@ -144,6 +144,7 @@ export const choices: Choices = {
     phone: "(802) 555-0140",
     website: "",
     date_format: "month_day_year",
+    logo: "",
   },
   paying: null,
   bank_currency: "USD",

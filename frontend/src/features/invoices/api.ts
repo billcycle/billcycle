@@ -221,8 +221,9 @@ export interface Draft {
   fields: FieldValues;
 }
 
-// Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
-// English.
+// Business is who an invoice is from, as Settings › General has it (businessResponse), how it writes a date in
+// English, and where the logo the sheet heads with is served: the business's own, as a document was sent with it or a
+// draft would be sent now, or "" for BillCycle's.
 export interface Business {
   name: string;
   legal_name: string;
@@ -232,6 +233,7 @@ export interface Business {
   phone: string;
   website: string;
   date_format: string;
+  logo: string;
 }
 
 // Choices are what the editor offers and the sheet prints, as the settings stand (choicesResponse): today, the day a

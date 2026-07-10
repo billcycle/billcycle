@@ -23,6 +23,8 @@
 package invoices
 
 import (
+	"context"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
@@ -31,11 +33,13 @@ import (
 // Handler serves a customer's invoices.
 type Handler struct {
 	invoices *invsvc.Service
+	logos    sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *invsvc.Service) *Handler {
-	return &Handler{invoices: s}
+// NewHandler returns the handler. logos say where the logo an invoice was
+// sent with is served.
+func NewHandler(s *invsvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{invoices: s, logos: logos}
 }
 
 // invoiceResponse is an invoice as the portal's page shows it: as its link
@@ -111,10 +115,12 @@ type paidResponse struct {
 }
 
 // newInvoiceResponse is p as its customer is shown it on today, the
-// business's day, with the payments towards it whose money came in.
-func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
+// business's day, with the payments towards it whose money came in, and the
+// logo it was sent with, which logos say where to find.
+func newInvoiceResponse(ctx context.Context, p *invsvc.PortalInvoice, today string, logos sheet.Logos,
+) invoiceResponse {
 	out := invoiceResponse{
-		Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn,
+		Invoice: sheet.NewInvoice(ctx, &p.Opened, today, logos), SentOn: p.SentOn,
 		Payments: make([]paidResponse, 0, len(p.Payments)), Subscription: p.Invoice.SubscriptionID,
 		RunOn: runOn(p.Invoice), ForAutopay: p.Invoice.ForAutopay(),
 	}

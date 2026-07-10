@@ -33,5 +33,5 @@ func (h *Handler) postQuote(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newQuoteResponse(o, h.quotes.Today()))
+	response.Created(c, newQuoteResponse(c.Request.Context(), o, h.quotes.Today(), h.logos))
 }

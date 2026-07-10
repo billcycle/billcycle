@@ -244,9 +244,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
-		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes))
+		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
-		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters))
+		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
 		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
@@ -257,17 +257,17 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
 		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
 		admincreditnotes.NewHandler(d.CreditNotes))
-	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
-	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes))
+	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments, d.Brand))
+	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes, d.Brand))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
-	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices))
+	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices, d.Brand))
 	portalstatement.RegisterRoutes(customer, portalstatement.NewHandler(d.Invoices))
 	portalsubscriptions.RegisterRoutes(customer, acting, portalsubscriptions.NewHandler(d.Subscriptions))
 	portalpayments.RegisterRoutes(customer, acting, portalpayments.NewHandler(d.Payments))
 	portalpay.RegisterRoutes(customer, portalpay.NewHandler(d.Payments))
 	portalcreditnotes.RegisterRoutes(customer, portalcreditnotes.NewHandler(d.CreditNotes))
-	portalquotes.RegisterRoutes(customer, acting, portalquotes.NewHandler(d.Quotes))
+	portalquotes.RegisterRoutes(customer, acting, portalquotes.NewHandler(d.Quotes, d.Brand))
 	portalmethods.RegisterRoutes(customer, acting, portalmethods.NewHandler(d.Payments))
 	portalautopay.RegisterRoutes(customer, acting, portalautopay.NewHandler(d.Payments))
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
