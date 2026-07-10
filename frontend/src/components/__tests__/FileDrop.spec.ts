@@ -58,6 +58,21 @@ describe("a file dropped or chosen", () => {
     box.unmount();
   });
 
+  it("says other words in its slot, which open the chooser", async () => {
+    let opened = 0;
+    const box = mount(FileDrop, {
+      props: { accept: "image/png" },
+      slots: {
+        default: `<template #default="{ open }"><i class="bi bi-upload"></i><button type="button" @click="open">Attach the email</button></template>`,
+      },
+    });
+    box.get('input[type="file"]').element.addEventListener("click", () => (opened += 1));
+    expect(box.find(".bi-cloud-arrow-up").exists()).toBe(false);
+    expect(box.get(".bc-upload").text()).toBe("Attach the email");
+    await box.get(".bc-upload button").trigger("click");
+    expect(opened).toBe(1);
+  });
+
   it("takes nothing while it uploads, and says so", async () => {
     const box = mount(FileDrop, { props: { accept: "image/png", busy: true } });
     expect(box.text()).toContain("Uploading…");

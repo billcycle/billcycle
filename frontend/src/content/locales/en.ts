@@ -2064,6 +2064,11 @@ export const en = {
     currencyNamed: "{name} ({code})",
     businessNameNeeded: "Type the business's name. It is on every invoice, receipt and email.",
     currencyHelp: "Every customer is billed in it. Settings › General can let customers choose theirs later.",
+    // The logo, Settings › Branding's: "Drop your logo here, or choose a file."
+    logo: "Logo",
+    yourLogo: "your logo",
+    logoHint: "SVG or PNG. It goes on invoices, emails and the portal.",
+    logoAlt: "Your logo",
     // Payments: Stripe's keys and PayPal's, and the fee a payment through each carries.
     payments: "Payments",
     paymentsLead:

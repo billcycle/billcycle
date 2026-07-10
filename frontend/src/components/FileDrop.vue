@@ -6,7 +6,8 @@ import { useI18n } from "vue-i18n";
 // A file to upload, chosen from the computer or dropped: a dashed box, as the drawing has the logo's ("Drop your logo
 // here, or choose a file"), with what it takes on the line below, or, with button given, a button that opens the
 // chooser ("Replace", "Add an icon"), which takes a file dropped on it too. What is chosen is handed on (choose): what
-// is done with it, drawn as a PNG, uploaded, shown, is the page's.
+// is done with it, drawn as a PNG, uploaded, shown, is the page's. A box drawn with other words, as setup's logo and an
+// approval's proof are, says them in its slot, with open to open the chooser.
 //
 // The file input stays in the page, out of sight, so that the chooser is the browser's own and a test can set a file
 // in it.
@@ -89,15 +90,19 @@ function dropped(e: DragEvent): void {
     @dragleave="over = false"
     @drop.prevent="dropped"
   >
-    <span v-if="busy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-    <i v-else class="bi bi-cloud-arrow-up fs-4" aria-hidden="true"></i>
-    <span v-if="busy" role="status">{{ t("files.uploading") }}</span>
-    <span v-else>
-      {{ t("files.drop", { what }) }}
-      <button type="button" class="btn btn-link p-0 align-baseline" :disabled="disabled" @click="open">
-        {{ t("files.choose") }}
-      </button>
-    </span>
+    <template v-if="busy">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span role="status">{{ t("files.uploading") }}</span>
+    </template>
+    <slot v-else :open="open" :disabled="disabled">
+      <i class="bi bi-cloud-arrow-up fs-4" aria-hidden="true"></i>
+      <span>
+        {{ t("files.drop", { what }) }}
+        <button type="button" class="btn btn-link p-0 align-baseline" :disabled="disabled" @click="open">
+          {{ t("files.choose") }}
+        </button>
+      </span>
+    </slot>
     <span v-if="hint">{{ hint }}</span>
   </div>
   <input

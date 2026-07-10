@@ -1,16 +1,24 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, useId } from "vue";
+import { computed, onMounted, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { errorMessage } from "@/api/http";
+import FileDrop from "@/components/FileDrop.vue";
+import { saveSection, uploadBrandingFile } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { rasterize, type Picture } from "@/utils/rasterize";
 import { NAMED_ZONES, otherZones } from "@/utils/zones";
 
 // Setup's second step: who the invoices are from, saved to Settings › General as its Save would save it, and refused
 // by the same rules. The billing email starts as the Admin's own and the time zone as the browser's, each for them to
 // change: the first Admin is most likely at the business, and in its zone. The account is made by now, so there is no
-// going back to it; it is changed on the profile. The drawing's logo waits for the branding settings.
+// going back to it; it is changed on the profile.
+//
+// The logo is Settings › Branding's, uploaded as its page uploads one, an SVG drawn as a PNG first, by the Admin just
+// signed in, and shown from the page's own copy; Continue saves it to the branding, as its Save would. Until then the
+// file is not kept.
 const emit = defineEmits<{ done: [] }>();
 const session = useAdminSessionStore();
 const { t } = useI18n();
@@ -25,6 +33,8 @@ const ids = {
   zone: useId(),
   currency: useId(),
   currencyHelp: useId(),
+  logo: useId(),
+  logoError: useId(),
   error: useId(),
 };
 
@@ -34,12 +44,44 @@ const address = computed({ get: () => text("address"), set: (lines: string) => (
 const zones = computed(() => otherZones([text("time_zone")]));
 const currencies = computed(() => form.settings.value.currency?.choices ?? []);
 
+// The logo chosen, and the one the branding has saved, each by the file kept for it (0 for none, BillCycle's).
+const logo = ref({ id: 0, url: "" });
+const savedLogo = ref(0);
+const uploading = ref(false);
+const logoError = ref("");
+
+async function chooseLogo(file: File): Promise<void> {
+  uploading.value = true;
+  logoError.value = "";
+  try {
+    let picture: Picture;
+    try {
+      picture = await rasterize(file, "logo");
+    } catch (e) {
+      logoError.value = e instanceof Error ? e.message : t("files.unreadable");
+      return;
+    }
+    const kept = await uploadBrandingFile("logo", picture.blob, picture.name);
+    logo.value = { id: kept.id, url: picture.url };
+  } catch (e) {
+    logoError.value = errorMessage(e);
+  } finally {
+    uploading.value = false;
+  }
+}
+
 const errorFor = (name: string) => (form.refused.setting === name ? form.refused.message : "");
 const describedby = (name: string, help = "") =>
   [help, errorFor(name) ? ids.error : ""].filter(Boolean).join(" ") || undefined;
 
 onMounted(async () => {
   await form.load();
+  // A logo saved already, as when the person comes back to this step.
+  const saved = Number(form.other("branding", "logo")?.value ?? 0);
+  if (saved > 0 && form.pictures.value?.logo) {
+    logo.value = { id: saved, url: form.pictures.value.logo };
+    savedLogo.value = saved;
+  }
   const s = form.settings.value;
   if (s.billing_email && !s.billing_email.value && session.me?.email) {
     values.billing_email = session.me.email;
@@ -57,9 +99,19 @@ async function submit(): Promise<void> {
     Object.assign(form.refused, { setting: "business_name", message: t("setup.businessNameNeeded") });
     return;
   }
-  if (form.dirty.value.length === 0 || (await form.save())) {
-    emit("done");
+  if (form.dirty.value.length > 0 && !(await form.save())) {
+    return;
   }
+  if (logo.value.id !== savedLogo.value) {
+    try {
+      await saveSection("branding", { logo: logo.value.id });
+      savedLogo.value = logo.value.id;
+    } catch (e) {
+      logoError.value = errorMessage(e);
+      return;
+    }
+  }
+  emit("done");
 }
 </script>
 
@@ -172,6 +224,32 @@ async function submit(): Promise<void> {
         </select>
         <div v-if="errorFor('currency')" :id="ids.error" class="invalid-feedback">{{ form.refused.message }}</div>
         <div :id="ids.currencyHelp" class="form-text">{{ t("setup.currencyHelp") }}</div>
+      </div>
+      <div class="col-12">
+        <div :id="ids.logo" class="form-label">
+          {{ t("setup.logo") }} <span class="fw-normal text-body-secondary">{{ t("setup.optional") }}</span>
+        </div>
+        <div v-if="logo.url" class="border rounded-3 p-3 bg-body text-body mb-2" data-bs-theme="light">
+          <img :src="logo.url" class="bc-brand-logo" :alt="t('setup.logoAlt')" />
+        </div>
+        <FileDrop
+          accept="image/png,image/svg+xml,.png,.svg"
+          :busy="uploading"
+          :labelledby="ids.logo"
+          :describedby="logoError ? ids.logoError : undefined"
+          @choose="chooseLogo"
+        >
+          <template #default="{ open }">
+            <i class="bi bi-upload fs-4" aria-hidden="true"></i>
+            <span>
+              {{ t("files.drop", { what: t("setup.yourLogo") }) }}
+              <button type="button" class="btn btn-link p-0 align-baseline" @click="open">
+                {{ t("files.choose") }}</button>.
+              <span class="d-block">{{ t("setup.logoHint") }}</span>
+            </span>
+          </template>
+        </FileDrop>
+        <div v-if="logoError" :id="ids.logoError" class="invalid-feedback d-block">{{ logoError }}</div>
       </div>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2 mt-4 pt-3 border-top">
