@@ -104,6 +104,10 @@ type customerRequest struct {
 	// text, or for several of a list a list of its choices. A field left
 	// out keeps what it holds, and a refusal names one as fields.<var>.
 	Fields customfields.Entered `json:"fields"`
+	// ExemptionCopy is the file uploaded as a copy of an exempt customer's
+	// certificate (POST /customers/exemption-copies), by its ID: the one
+	// they have, a new one, or 0 for none.
+	ExemptionCopy uint64 `json:"exemption_copy"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -115,7 +119,8 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders, LateFees: r.LateFees, Fees: r.Fees, Invite: r.Invite, Fields: r.Fields,
+		Copy: r.ExemptionCopy, Reminders: r.Reminders, LateFees: r.LateFees, Fees: r.Fees, Invite: r.Invite,
+		Fields: r.Fields,
 	}
 }
 
@@ -177,6 +182,10 @@ type customerResponse struct {
 	// on their own page only, as Tax is: text, or for several of a list a
 	// list of its choices. A field holding nothing is left out.
 	Fields map[string]any `json:"fields,omitempty"`
+	// ExemptionCopy is the file kept as a copy of their certificate, which
+	// staff download at /admin/files/:id, on their own page only, as Tax
+	// is; left out while there is none.
+	ExemptionCopy *copyResponse `json:"exemption_copy,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`
@@ -652,4 +661,18 @@ func newEntryResponse(a *models.Activity) entryResponse {
 		ID: a.ID, OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
 		Details: details,
 	}
+}
+
+// copyResponse is a file uploaded as a copy of a customer's certificate,
+// kept or about to be: the ID the customer is saved naming it by, what it
+// was called, and its type and size in bytes.
+type copyResponse struct {
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+}
+
+func newCopyResponse(f *models.StoredFile) *copyResponse {
+	return &copyResponse{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Bytes: f.ByteCount}
 }

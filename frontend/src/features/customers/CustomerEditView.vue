@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import FileDrop from "@/components/FileDrop.vue";
 import PageHead from "@/components/PageHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
@@ -21,10 +22,12 @@ import {
   restoreCustomer,
   saveCustomer,
   sendSignInLink,
+  type CertificateCopy,
   type Clash,
   type Customer,
   type CustomerForm,
   type ProcessingFee,
+  uploadExemptionCopy,
 } from "@/features/customers/api";
 import { getCustomFields } from "@/features/custom-fields/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
@@ -53,7 +56,8 @@ import { feeTerms } from "@/utils/fees";
 // The drawing's address is one box; here it is the parts the portal's form has (street, its second line, town, state
 // or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
 // would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
-// changes, or Exempt, with the certificate's number and the last day it holds. The processing fee can be waived for
+// changes, or Exempt, with the certificate's number, the last day it holds, and a copy of it, a PDF or a picture,
+// uploaded as it is chosen and kept once the customer is saved naming it. The processing fee can be waived for
 // the customer alone while Settings › Payments adds one, its switch saying the fees in numbers, a card's and PayPal's,
 // as the pages name them; it is hidden while no fee is added, as there is nothing to waive. Reminders can be turned off
 // for the customer alone, under when they go as Settings › Late fees sets them, and so can late fees while it adds
@@ -111,6 +115,8 @@ const ids = {
   certificate: useId(),
   expires: useId(),
   expiresHelp: useId(),
+  copy: useId(),
+  copyError: useId(),
   reminders: useId(),
   remindersHelp: useId(),
   lateFees: useId(),
@@ -149,6 +155,23 @@ const blank = () => ({
   invite: true,
 });
 const form = reactive(blank());
+// The copy of the certificate, uploaded or on file; while one is uploading; and what was wrong with the last chosen.
+const copy = ref<CertificateCopy | null>(null);
+const copying = ref(false);
+const copyError = ref("");
+// What a copy can be, as the chooser offers it.
+const COPIES = "application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg";
+async function chooseCopy(file: File): Promise<void> {
+  copying.value = true;
+  copyError.value = "";
+  try {
+    copy.value = await uploadExemptionCopy(file, file.name);
+  } catch (e) {
+    copyError.value = errorMessage(e);
+  } finally {
+    copying.value = false;
+  }
+}
 
 const choices = useLoad(() => getChoices());
 // The custom fields, read once, as the choices are: those on customers are asked for, and those on other records say
@@ -226,6 +249,8 @@ function fill(x: Customer): void {
     lateFees: x.late_fees,
     fees: x.fees,
   });
+  copy.value = x.exemption_copy ?? null;
+  copyError.value = "";
   values.value = { ...x.fields };
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
@@ -249,6 +274,8 @@ function startNew(): void {
     language: o.language,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
+  copy.value = null;
+  copyError.value = "";
   values.value = {};
   place.value = null;
   asked = "";
@@ -524,6 +551,7 @@ function sent(): CustomerForm {
     tax_exempt: form.exempt,
     exemption_certificate: form.certificate,
     exemption_expires: form.expires,
+    exemption_copy: copy.value?.id ?? 0,
     reminders: form.reminders,
     late_fees: form.lateFees,
     fees: form.fees,
@@ -648,7 +676,12 @@ function turnedOff(now: StaffAutopay): void {
   <PageHead :title="title" :sub="sub">
     <template #actions>
       <RouterLink :to="cancelTo" class="btn btn-outline-secondary">{{ t("customers.cancel") }}</RouterLink>
-      <button type="submit" class="btn btn-primary" :form="formId" :disabled="!ready || busy || clashes.length > 0">
+      <button
+        type="submit"
+        class="btn btn-primary"
+        :form="formId"
+        :disabled="!ready || busy || copying || clashes.length > 0"
+      >
         {{ editing ? t("customers.saveChanges") : t("customers.saveNew") }}
       </button>
     </template>
@@ -1004,6 +1037,33 @@ function turnedOff(now: StaffAutopay): void {
                     {{ fieldError("exemption_expires") }}
                   </div>
                   <div :id="ids.expiresHelp" class="form-text">{{ t("customers.expiresHelp") }}</div>
+                </div>
+                <div class="col-md-6">
+                  <div :id="ids.copy" class="form-label">
+                    {{ t("customers.copy") }}
+                    <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                  </div>
+                  <FileDrop
+                    class="py-2"
+                    :accept="COPIES"
+                    :busy="copying"
+                    :labelledby="ids.copy"
+                    :describedby="copyError ? ids.copyError : undefined"
+                    @choose="chooseCopy"
+                  >
+                    <template #default="{ open: choose }">
+                      <i class="bi" :class="copy ? 'bi-paperclip' : 'bi-upload'" aria-hidden="true"></i>
+                      <button
+                        type="button"
+                        class="btn btn-link p-0 text-reset text-decoration-none text-break stretched-link"
+                        data-test="copy"
+                        @click="choose"
+                      >
+                        {{ copy ? copy.name : t("customers.attachCopy") }}
+                      </button>
+                    </template>
+                  </FileDrop>
+                  <div v-if="copyError" :id="ids.copyError" class="invalid-feedback d-block">{{ copyError }}</div>
                 </div>
               </template>
               <div v-if="processingFees" class="col-12">

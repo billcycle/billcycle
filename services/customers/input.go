@@ -50,11 +50,14 @@ type Input struct {
 	Language string
 	// Exempt is a customer who pays no tax, with the certificate that says
 	// so: its number, and the last day it holds as 2006-01-02, or empty
-	// when it does not run out. The number is needed when Settings › Taxes
-	// asks for it; a customer who is not exempt keeps neither.
+	// when it does not run out, and the file uploaded as a copy of it
+	// (Service.UploadCopy) by its ID, 0 for none. The number is needed when
+	// Settings › Taxes asks for it; a customer who is not exempt keeps none
+	// of them.
 	Exempt      bool
 	Certificate string
 	Expires     string
+	Copy        uint64
 	// Reminders keeps the customer's invoices in reminders, or leaves them
 	// all out. Nil leaves a customer's as it is, and puts a new one in.
 	Reminders *bool
@@ -164,6 +167,11 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	c.Region, c.Postcode, c.Country = where.Region, where.Postcode, where.Country
 	c.TermsDays, c.Currency, c.Language = terms, currency, language
 	c.TaxExempt, c.ExemptionCertificate, c.ExemptionExpires = in.Exempt, certificate, expires
+	c.ExemptionCopyID = nil
+	if in.Exempt && in.Copy != 0 {
+		copied := in.Copy
+		c.ExemptionCopyID = &copied
+	}
 	if in.Reminders != nil {
 		c.RemindersOff = !*in.Reminders
 	}
@@ -332,8 +340,9 @@ func languageOf(g settings.General, typed, current string, isNew bool) (string, 
 
 // reservedSlugs are addresses admin's pages and the API use beside a
 // customer's own: /customers/new is the form, /customers/checks the question
-// it asks, and /customers/choices what it offers.
-var reservedSlugs = []string{"new", "checks", "choices"}
+// it asks, /customers/choices what it offers, and
+// /customers/exemption-copies where it uploads a copy of a certificate.
+var reservedSlugs = []string{"new", "checks", "choices", "exemption-copies"}
 
 // numbered is slug with n after it, for the nth customer whose name makes it.
 func numbered(slug string, n int) string {

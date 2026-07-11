@@ -394,8 +394,9 @@ func runContext(ctx context.Context) error {
 	}
 
 	// The customers, who take their currency, language and terms from the
-	// settings as they stand when each is added.
-	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService}, log)
+	// settings as they stand when each is added. The copy of an exempt
+	// customer's certificate is kept with the files.
+	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService, Files: fileService}, log)
 
 	// The business's own fields, as Settings › Custom fields keeps them.
 	// What each record holds in them is kept by the record's own service,

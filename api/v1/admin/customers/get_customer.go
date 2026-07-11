@@ -21,7 +21,8 @@ import (
 
 // getCustomer is one customer, by slug, with what they pay in tax today, what
 // fixes their currency, whether Settings adds late fees and processing fees
-// now, and what they hold in the business's own fields.
+// now, what they hold in the business's own fields, and the copy of their
+// certificate kept.
 func (h *Handler) getCustomer(c *gin.Context) {
 	found, err := h.customers.Get(c.Request.Context(), c.Param("slug"))
 	if err != nil {
@@ -42,6 +43,14 @@ func (h *Handler) getCustomer(c *gin.Context) {
 	if out.Fields, err = h.customers.Fields(c.Request.Context(), found.ID); err != nil {
 		response.Fail(c, err)
 		return
+	}
+	copied, err := h.customers.Copy(c.Request.Context(), found)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	if copied != nil {
+		out.ExemptionCopy = newCopyResponse(copied)
 	}
 	response.OK(c, out)
 }

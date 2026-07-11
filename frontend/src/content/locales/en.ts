@@ -2920,6 +2920,11 @@ export const en = {
     certificatePlaceholder: "As the certificate gives it",
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
+    // A copy of the certificate, which they may not have: the box's words until a file is chosen, then its name.
+    copy: "Copy of the certificate",
+    attachCopy: "Attach a PDF or a picture of it",
+    // On their page, for a copy kept without the certificate's number.
+    copyOnFile: "Certificate on file",
     // The switch that waives the processing fees, while Settings › Payments adds any, as drawn: "Add the processing fee
     // when they pay online: 3% by card, 3.5% by PayPal". On their page, the waiver.
     processingFee: {
@@ -6219,7 +6224,8 @@ export const en = {
     exemptCount:
       "{n} customers, marked on the customer | {n} customer, marked on the customer | {n} customers, marked on the customer",
     askCertificate: "Ask for the certificate",
-    askCertificateHelp: "When a customer is marked exempt, staff type its number and when it expires.",
+    askCertificateHelp:
+      "When a customer is marked exempt, staff type its number and when it expires, and can attach a copy.",
     askCertificateSwitch: "Ask for a certificate number",
     // An exempt customer's certificate, as far as it was given.
     certificate: "Certificate {number}",

@@ -89,6 +89,9 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		if c.Slug, err = freeSlug(ctx, tx, utils.Slug(c.Name, "customer")); err != nil {
 			return err
 		}
+		if err := s.keepCopy(ctx, tx, c, nil); err != nil {
+			return err
+		}
 		if err := tx.WithContext(ctx).Create(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
@@ -169,6 +172,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 			if len(found) > 0 {
 				return conflict(found)
 			}
+		}
+		if err := s.keepCopy(ctx, tx, c, before.ExemptionCopyID); err != nil {
+			return err
 		}
 		c.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
@@ -373,8 +379,14 @@ func freeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
 	}
 }
 
+// sameFile reports whether a and b name the same file, or both none.
+func sameFile(a, b *uint64) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
+
 // changed names the fields of the form that differ between before and after,
-// as the trail lists them.
+// as the trail lists them. The copy of a certificate is a change of the
+// certificate, as the form has it beside its number.
 func changed(before, after *models.Customer) []string {
 	var fields []string
 	for _, f := range []struct {
@@ -395,7 +407,7 @@ func changed(before, after *models.Customer) []string {
 		{"language", before.Language == after.Language},
 		{"tax_exempt", before.TaxExempt == after.TaxExempt},
 		{"exemption_certificate", before.ExemptionCertificate == after.ExemptionCertificate &&
-			before.ExemptionExpires == after.ExemptionExpires},
+			before.ExemptionExpires == after.ExemptionExpires && sameFile(before.ExemptionCopyID, after.ExemptionCopyID)},
 		{"fees", before.FeesOff == after.FeesOff},
 		{"reminders", before.RemindersOff == after.RemindersOff},
 		{"late_fees", before.LateFeesOff == after.LateFeesOff},

@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import CustomFieldList from "@/components/CustomFieldList.vue";
 import type { Customer } from "@/features/customers/api";
+import { fileURL } from "@/features/files/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { StaffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
@@ -15,7 +16,8 @@ import type { FieldShape } from "@/utils/customFields";
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
-// who is exempt, their certificate. A customer whose processing fees are waived has it said after their language,
+// who is exempt, their certificate, which downloads the copy kept of it while there is one. A customer whose processing
+// fees are waived has it said after their language,
 // where the form's switch sits among how they are billed, while Settings › Payments adds a fee: the drawing has no row
 // for it, and a customer paying the fees as everybody does needs none. Then whether they are in reminders, and, as
 // drawn, in late fees, said only while Settings adds them, as being left out changes nothing until it does; and how far
@@ -48,7 +50,10 @@ const taxSaid = computed(() => {
 const taxFrom = computed(() => {
   const c = props.customer;
   if (c.tax_exempt) {
-    return tax.certificate(c.exemption_certificate, c.exemption_expires);
+    // A copy is a certificate on file, though nobody typed its number.
+    return !c.exemption_certificate && c.exemption_copy
+      ? t("customers.copyOnFile")
+      : tax.certificate(c.exemption_certificate, c.exemption_expires);
   }
   return c.tax?.by === "one_rate" ? t("customers.taxOneRateLine") : t("customers.taxFromAddressLine");
 });
@@ -97,7 +102,16 @@ const taxFrom = computed(() => {
           <dt>{{ t("customers.salesTax") }}</dt>
           <dd>
             {{ taxSaid }}
-            <span class="d-block small text-body-secondary">{{ taxFrom }}</span>
+            <span class="d-block small text-body-secondary">
+              <a
+                v-if="customer.tax_exempt && customer.exemption_copy"
+                :href="fileURL(customer.exemption_copy.id)"
+                download
+                data-test="copy"
+                >{{ taxFrom }}</a
+              >
+              <template v-else>{{ taxFrom }}</template>
+            </span>
           </dd>
         </template>
         <dt>{{ t("customers.currency") }}</dt>

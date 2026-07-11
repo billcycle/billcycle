@@ -163,7 +163,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// The portal as main builds it, with its links opening the site's
 	// sign-in page, and inviting the contacts of the customers added.
 	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
-	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
+	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn, Files: kept}, log)
 
 	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
 

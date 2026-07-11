@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls the customer pages make, with what they answer (api/v1/admin/customers).
 
-import { apiURL, call } from "@/api/http";
+import { apiURL, call, upload } from "@/api/http";
 import type { LateFeeRule } from "@/features/invoices/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import type { Status, Unit } from "@/features/subscriptions/api";
@@ -70,6 +70,18 @@ export interface Customer {
   // What they hold in the business's own fields, by variable, on a customer read alone, as tax is: a field holding
   // nothing is left out.
   fields?: FieldValues;
+  // The copy of their certificate kept, on a customer read alone, as tax is; left out while there is none.
+  exemption_copy?: CertificateCopy;
+}
+
+// CertificateCopy is a file uploaded as a copy of an exempt customer's certificate (copyResponse), a PDF or a picture:
+// by the ID the customer is saved naming it by, with the name it was uploaded under, its type and its size in bytes.
+// Once kept, staff download it at its fileURL (features/files).
+export interface CertificateCopy {
+  id: number;
+  name: string;
+  content_type: string;
+  bytes: number;
 }
 
 // PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in
@@ -106,6 +118,8 @@ export interface CustomerForm {
   tax_exempt: boolean;
   exemption_certificate: string;
   exemption_expires: string;
+  // The copy of the certificate, by its ID (uploadExemptionCopy): the one they have, a new one, or 0 for none.
+  exemption_copy: number;
   // Left out, a customer's stays as it is, and a new one is reminded.
   reminders?: boolean;
   // Left out, a customer's stays as it is, and a new one takes late fees.
@@ -340,6 +354,13 @@ export function addCustomer(form: CustomerForm): Promise<Customer> {
 
 export function saveCustomer(slug: string, form: CustomerForm): Promise<Customer> {
   return call<Customer>("PUT", path(slug), form);
+}
+
+// uploadExemptionCopy uploads a copy of an exempt customer's certificate, a PDF or a picture, as their form attaches it,
+// new or saved: it is kept once the customer is saved naming it. A file the server refuses (too large, neither a PDF
+// nor a picture) is refused under the field file.
+export function uploadExemptionCopy(file: Blob, name: string): Promise<CertificateCopy> {
+  return upload<CertificateCopy>("/admin/customers/exemption-copies", file, name);
 }
 
 // checkCustomer asks who already has the name or the email; except is the slug of the customer being changed.

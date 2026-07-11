@@ -176,6 +176,11 @@ type Customer struct {
 	// turn off, as LateFeesOff is, and says what is turned off for the
 	// reason RemindersOff does.
 	FeesOff bool `gorm:"column:fees_off;not null;default:false"`
+	// ExemptionCopyID is the file kept as a copy of an exempt customer's
+	// certificate (models.StoredFile, for FileTaxCertificate), as staff
+	// attached it on their form; nil for none, and for a customer who is not
+	// exempt.
+	ExemptionCopyID *uint64 `gorm:"column:exemption_copy_id"`
 }
 
 // The states a customer's autopay is in (Customer.Autopay). Paused is on, but
