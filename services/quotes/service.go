@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 	mailer "github.com/billcycle/billcycle/services/mail"
@@ -124,12 +125,22 @@ type Invoices interface {
 	SendDue(ctx context.Context) (int, error)
 }
 
+// Files keep the proof of a yes a customer gave staff (services/files): the
+// file as it is chosen, unkept; kept through the transaction that records
+// the approval with it; and named on the quote's page.
+type Files interface {
+	Put(ctx context.Context, u files.Upload) (*models.StoredFile, error)
+	Keep(ctx context.Context, tx *gorm.DB, purpose string, id uint64) error
+	Info(ctx context.Context, id uint64) (*models.StoredFile, error)
+}
+
 // Needs are what the service works with beside the database and the
 // settings: what works its lines out, what numbers it, and what draws it,
 // with the logo that heads it (nil heads it with none); to send it, the
 // links that open it, the outbox its emails go through, and the words its
 // email is offered with; the subscriptions what it bills every month joins;
-// and the invoices that bill the rest.
+// the invoices that bill the rest; and the files that keep the proof of a
+// yes given to staff.
 type Needs struct {
 	Lines         Lines
 	Counters      Counters
@@ -140,6 +151,7 @@ type Needs struct {
 	Words         Words
 	Subscriptions Subscriptions
 	Invoices      Invoices
+	Files         Files
 }
 
 // Options are the service's settings for tests; the zero value is what the
@@ -168,6 +180,7 @@ type Service struct {
 	words    Words
 	subs     Subscriptions
 	bills    Invoices
+	files    Files
 	now      func() time.Time
 	admin    string
 	site     string
@@ -184,7 +197,7 @@ func New(gdb *gorm.DB, st Settings, needs Needs, opts Options, log *slog.Logger)
 	return &Service{
 		db: gdb, settings: st, lines: needs.Lines, counters: needs.Counters, docs: needs.Documents,
 		logos: needs.Logos, links: needs.Links, outbox: needs.Outbox, words: needs.Words, subs: needs.Subscriptions,
-		bills: needs.Invoices, now: now, admin: opts.AdminPage, site: opts.Site,
+		bills: needs.Invoices, files: needs.Files, now: now, admin: opts.AdminPage, site: opts.Site,
 		log: log.With("component", "quotes"),
 	}
 }

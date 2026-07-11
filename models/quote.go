@@ -270,6 +270,10 @@ type QuoteDecision struct {
 	// on is read from when it is shown; both "" for one given to staff.
 	IPAddress string `gorm:"column:ip_address;size:45;not null;default:''"`
 	UserAgent string `gorm:"column:user_agent;size:255;not null;default:''"`
+	// ProofFileID is the file kept as the proof of a yes given to staff:
+	// the email it came in, or the page they signed (models.StoredFile, for
+	// FileQuoteProof); nil for none, and for an answer given online.
+	ProofFileID *uint64 `gorm:"column:proof_file_id"`
 }
 
 // TableName is the quote_decisions table.

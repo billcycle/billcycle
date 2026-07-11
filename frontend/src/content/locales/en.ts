@@ -3374,6 +3374,7 @@ export const en = {
       approvalBy: "Approved by",
       approvalWhen: "When",
       approvalHow: "How",
+      approvalProof: "Proof",
       approvalRecorded: "Recorded by",
       recordedLine: "{who}, {when}",
       // What is kept of an approval given online: "Typed name: “Hannah Lee”", "From: The emailed link", "Device: Safari
@@ -3485,6 +3486,10 @@ export const en = {
       how: "How",
       on: "On",
       ways: { phone: "By phone", email: "By email", in_person: "In person", paper: "Signed on paper" },
+      // The proof, if staff have it: the box's words until a file is chosen, then the file's name.
+      proof: "Proof",
+      optional: "(optional)",
+      attach: "Attach the email or the signed page",
       // What approving it starts at once: "Deposit invoice, sent now … $2,284.74", "Added to Managed IT & website care
       // … $390.00 a month".
       deposit: "Deposit invoice, sent now",

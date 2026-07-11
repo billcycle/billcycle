@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -46,6 +47,9 @@ type Approval struct {
 	// Version is the quote's version the page showed (Quote.Version), so
 	// that a quote sent again since is not approved for what it was.
 	Version int
+	// Proof is the file uploaded as the proof of the yes (Service.Proof),
+	// kept with the decision; 0 for none.
+	Proof uint64
 }
 
 // givenWays are the ways a yes is given to staff.
@@ -94,6 +98,14 @@ func (s *Service) Approve(ctx context.Context, by audit.Actor, number string, in
 		}
 		ds := details(*q)
 		ds["by"], ds["how"], ds["on"], ds["version"] = a.By, a.How, a.On, q.Version
+		// The proof is kept as the decision naming it is, so that neither
+		// is kept without the other.
+		if proof := a.Proof; proof != 0 {
+			if err := s.files.Keep(ctx, tx, models.FileQuoteProof, proof); err != nil {
+				return err
+			}
+			d.ProofFileID, ds["proof"] = &proof, proof
+		}
 		billed, err = s.approveIn(ctx, tx, by, q, *c, d, ActionApprovedFor, ds)
 		return err
 	})
@@ -179,9 +191,42 @@ func tidyApproval(in Approval, today string) (Approval, error) {
 	return in, nil
 }
 
+// Proof keeps data, a file called name, as the proof of a yes the customer
+// of the quote numbered number gave staff: the email it came in, or the page
+// they signed. It stays unkept until the approval chosen with it is
+// recorded (Approval.Proof), which keeps it. Only a quote waiting on its
+// customer takes one, as only it can be approved.
+func (s *Service) Proof(ctx context.Context, by audit.Actor, number, name string, data []byte,
+) (*models.StoredFile, error) {
+	q, err := byNumber(ctx, s.db, number)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.waiting(q); err != nil {
+		return nil, err
+	}
+	return s.files.Put(ctx, files.Upload{Purpose: models.FileQuoteProof, Name: name, Data: data, By: by})
+}
+
 // approvable refuses to approve q for a: it must be waiting on its customer,
 // as it was last sent, and the yes given no earlier than it was.
 func (s *Service) approvable(q models.Quote, a Approval) error {
+	if err := s.waiting(q); err != nil {
+		return err
+	}
+	if a.Version != q.Version {
+		return apierr.Conflict("%s was sent again since this page was opened: read it again before approving it.",
+			q.Number)
+	}
+	if sent := s.SentOn(q); a.On < sent {
+		return invalid("on", "It was sent on %s: they approved it that day or after.", utils.FullDay(sent))
+	}
+	return nil
+}
+
+// waiting refuses q unless it is waiting on its customer's answer, as only
+// then can it be approved.
+func (s *Service) waiting(q models.Quote) error {
 	switch q.Standing(s.Today()) {
 	case models.QuoteDraft:
 		return apierr.Conflict("%s has not been sent: send it, and it can be approved.", q.Number)
@@ -192,13 +237,6 @@ func (s *Service) approvable(q models.Quote, a Approval) error {
 	case models.QuoteExpired:
 		return apierr.Conflict("%s ran out on %s: extend it and send it again, and it can be approved.", q.Number,
 			utils.FullDay(q.ValidUntil))
-	}
-	if a.Version != q.Version {
-		return apierr.Conflict("%s was sent again since this page was opened: read it again before approving it.",
-			q.Number)
-	}
-	if sent := s.SentOn(q); a.On < sent {
-		return invalid("on", "It was sent on %s: they approved it that day or after.", utils.FullDay(sent))
 	}
 	return nil
 }

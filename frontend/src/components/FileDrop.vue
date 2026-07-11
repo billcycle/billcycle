@@ -10,7 +10,8 @@ import { useI18n } from "vue-i18n";
 // approval's proof are, says them in its slot, with open to open the chooser.
 //
 // The file input stays in the page, out of sight, so that the chooser is the browser's own and a test can set a file
-// in it.
+// in it. A class given, as the proof's shorter box has py-2, is the box's or the button's, not the input's.
+defineOptions({ inheritAttrs: false });
 const props = withDefaults(
   defineProps<{
     // What the chooser offers: types and extensions, as the input's accept has them.
@@ -70,6 +71,7 @@ function dropped(e: DragEvent): void {
 <template>
   <button
     v-if="button"
+    v-bind="$attrs"
     type="button"
     class="btn btn-outline-secondary btn-sm"
     :class="{ 'd-inline-flex align-items-center gap-2': busy || icon }"
@@ -84,6 +86,7 @@ function dropped(e: DragEvent): void {
   </button>
   <div
     v-else
+    v-bind="$attrs"
     class="bc-upload"
     :class="{ over, disabled: disabled || busy }"
     @dragover.prevent="over = true"

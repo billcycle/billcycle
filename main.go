@@ -531,11 +531,12 @@ func runContext(ctx context.Context) error {
 	// invoices' morning pass reminds customers of those in their last week, and
 	// throws away the deposits of those that ran out. What one bills every
 	// month joins a subscription of the customer's, or starts one; the deposit
-	// it asks for is drafted by the invoices.
+	// it asks for is drafted by the invoices. The proof of a yes given to
+	// staff is kept with the files.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Logos: brandService,
 		Links: linkService, Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
-		Invoices: invoiceService,
+		Invoices: invoiceService, Files: fileService,
 	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath, Site: cfg.App.PublicSite()}, log)
 	invoiceService.MorningWith(quoteService)
 

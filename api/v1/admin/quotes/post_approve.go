@@ -34,7 +34,7 @@ func (h *Handler) postApprove(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	page, err := h.quotes.Approve(c.Request.Context(), p.Actor(), c.Param("number"), qsvc.Approval{
-		By: req.By, How: req.How, On: req.On, Version: req.Version,
+		By: req.By, How: req.How, On: req.On, Version: req.Version, Proof: req.Proof,
 	})
 	if err != nil {
 		response.Fail(c, err)

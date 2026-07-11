@@ -224,13 +224,15 @@ type quoteResponse struct {
 
 // approveRequest is staff's record of a yes a quote's customer gave them:
 // who said it, how ("phone", "email", "in_person" or "paper"), the day they
-// said it, as 2026-12-31, and the version of the quote the page showed. A
+// said it, as 2026-12-31, the version of the quote the page showed, and the
+// ID of the file uploaded as its proof (POST …/proofs), 0 for none. A
 // refusal names the field to fix in its details by these names.
 type approveRequest struct {
 	By      string `json:"by"`
 	How     string `json:"how"`
 	On      string `json:"on"`
 	Version int    `json:"version"`
+	Proof   uint64 `json:"proof"`
 }
 
 // startRequest is the run of its subscription an approved quote's start is
@@ -246,38 +248,61 @@ type startRequest struct {
 // by whom, for one given to staff. One given online has the name an
 // approval was signed with (typed_name), the reason a decline gave, and
 // where it came from: the address, and the browser, system and kind of
-// device, as its browser said them; each is "" when it is not known.
+// device, as its browser said them; each is "" when it is not known. Proof
+// is the file kept as the proof of a yes given to staff, which staff
+// download at /admin/files/:id; null for none.
 type decisionResponse struct {
-	Answer     string    `json:"answer"`
-	Version    int       `json:"version"`
-	By         string    `json:"by"`
-	Through    string    `json:"through"`
-	GivenAs    string    `json:"given_as"`
-	GivenOn    string    `json:"given_on"`
-	DecidedAt  time.Time `json:"decided_at"`
-	RecordedBy string    `json:"recorded_by"`
-	TypedName  string    `json:"typed_name"`
-	Reason     string    `json:"reason"`
-	IPAddress  string    `json:"ip_address"`
-	Browser    string    `json:"browser"`
-	System     string    `json:"system"`
-	Device     string    `json:"device"`
+	Answer     string         `json:"answer"`
+	Version    int            `json:"version"`
+	By         string         `json:"by"`
+	Through    string         `json:"through"`
+	GivenAs    string         `json:"given_as"`
+	GivenOn    string         `json:"given_on"`
+	DecidedAt  time.Time      `json:"decided_at"`
+	RecordedBy string         `json:"recorded_by"`
+	TypedName  string         `json:"typed_name"`
+	Reason     string         `json:"reason"`
+	IPAddress  string         `json:"ip_address"`
+	Browser    string         `json:"browser"`
+	System     string         `json:"system"`
+	Device     string         `json:"device"`
+	Proof      *proofResponse `json:"proof"`
 }
 
-// newDecisionResponse is the answer d, as the quote's page shows it. A
-// browser that said nothing of itself, as staff's record of a yes has none,
-// is no device at all rather than the computer ReadAgent takes it for.
-func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
+// newDecisionResponse is the answer d, with the file kept as its proof, nil
+// for none, as the quote's page shows it. A browser that said nothing of
+// itself, as staff's record of a yes has none, is no device at all rather
+// than the computer ReadAgent takes it for.
+func newDecisionResponse(d *models.QuoteDecision, proof *models.StoredFile) *decisionResponse {
 	var agent utils.Agent
 	if d.UserAgent != "" {
 		agent = utils.ReadAgent(d.UserAgent)
 	}
-	return &decisionResponse{
+	out := &decisionResponse{
 		Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
 		GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy, TypedName: d.TypedName,
 		Reason: d.Reason, IPAddress: d.IPAddress, Browser: agent.Browser, System: agent.System,
 		Device: agent.Device,
 	}
+	if proof != nil {
+		p := newProofResponse(proof)
+		out.Proof = &p
+	}
+	return out
+}
+
+// proofResponse is a file uploaded as the proof of a yes given to staff,
+// kept or about to be: the ID approving the quote names it by, what it was
+// called, and its type and size in bytes.
+type proofResponse struct {
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+}
+
+func newProofResponse(f *models.StoredFile) proofResponse {
+	return proofResponse{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Bytes: f.ByteCount}
 }
 
 // startedResponse is what a quote's approval started beside the
@@ -411,7 +436,7 @@ func newPageResponse(ctx context.Context, p *qsvc.Page, today, sentOn string, lo
 	out.SentOn, out.Link = sentOn, p.StaffLink
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	if d := p.Decision; d != nil {
-		out.Decision = newDecisionResponse(d)
+		out.Decision = newDecisionResponse(d, p.Proof)
 		if d.Answer == models.QuoteApproved {
 			out.Started = newStartedResponse(p, today)
 		}

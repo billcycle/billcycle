@@ -22,6 +22,9 @@ afterEach(() => {
 });
 
 const APPROVE = "POST /admin/quotes/QUO-2026-0090/approve";
+const PROOFS = "POST /admin/quotes/QUO-2026-0090/proofs";
+// The email the yes came in, as the server answers once it is uploaded.
+const uploadedProof = { id: 31, name: "Re Your quote.eml", content_type: "message/rfc822", bytes: 10 };
 // Harbor & Pine Dental's Managed IT, which the quote's monthly lines join.
 const managed: Joins = {
   id: 4,
@@ -58,6 +61,13 @@ function field<T extends Element>(label: string) {
     .findAll("label")
     .find((l) => l.text() === label)!;
   return win().get<T>(`[id="${named.attributes("for")}"]`);
+}
+const proofInput = () => win().get<HTMLInputElement>('input[type="file"]');
+// choose picks file in the proof's input, as the browser's chooser does.
+async function choose(file: File): Promise<void> {
+  Object.defineProperty(proofInput().element, "files", { value: [file], configurable: true });
+  await proofInput().trigger("change");
+  await flushPromises();
 }
 const by = () => field<HTMLInputElement>("Approved by");
 const how = () => field<HTMLSelectElement>("How");
@@ -104,6 +114,19 @@ describe("the approve for them window", () => {
         .findAll("label")
         .map((l) => l.text()),
     ).toEqual(["Approved by", "How", "On"]);
+    // The proof, which they may not have, is a box to drop it in, or to click.
+    const proof = win().get(".bc-upload");
+    expect(proof.classes()).toContain("py-2");
+    expect(
+      win()
+        .get(`[id="${proofInput().attributes("aria-labelledby")}"]`)
+        .text(),
+    ).toBe("Proof (optional)");
+    expect(proof.text()).toBe("Attach the email or the signed page");
+    expect(proof.find(".bi-upload").exists()).toBe(true);
+    expect(proofInput().attributes("accept")).toBe(
+      "message/rfc822,application/pdf,image/png,image/jpeg,.eml,.pdf,.png,.jpg,.jpeg",
+    );
     expect(by().element.value).toBe(billed.contact);
     expect(by().attributes("maxlength")).toBe("255");
     expect(
@@ -135,8 +158,74 @@ describe("the approve for them window", () => {
     await how().setValue("phone");
     await on().setValue("2026-12-07");
     await submit();
-    expect(sent(fetchMock, APPROVE)).toEqual({ by: "Dr. Ian Murray", how: "phone", on: "2026-12-07", version: 1 });
+    expect(sent(fetchMock, APPROVE)).toEqual({
+      by: "Dr. Ian Murray",
+      how: "phone",
+      on: "2026-12-07",
+      version: 1,
+      proof: 0,
+    });
     expect(w.emitted("approved")).toEqual([[approved]]);
+  });
+
+  it("uploads the proof chosen, names it in the box, and approves with it", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open({
+      [PROOFS]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+      [APPROVE]: approved,
+    });
+    await choose(new File(["From: Dana"], "Re Your quote.eml", { type: "message/rfc822" }));
+    // While it uploads, the box says so, and the yes waits for it.
+    expect(win().get(".bc-upload").text()).toBe("Uploading…");
+    expect(mark().element.disabled).toBe(true);
+    await win().get("form").trigger("submit");
+    expect(sent(fetchMock, APPROVE)).toBeUndefined();
+    release(json(uploadedProof, 201));
+    await flushPromises();
+    const [, init] = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/proofs"))!;
+    expect(((init!.body as FormData).get("file") as File).name).toBe("Re Your quote.eml");
+    expect(win().get(".bc-upload").text()).toBe("Re Your quote.eml");
+    expect(win().find(".bc-upload .bi-paperclip").exists()).toBe(true);
+    expect(mark().element.disabled).toBe(false);
+    await submit();
+    expect(sent(fetchMock, APPROVE)).toEqual({
+      by: billed.contact,
+      how: "email",
+      on: "2026-12-08",
+      version: 1,
+      proof: 31,
+    });
+    expect(w.emitted("approved")).toEqual([[approved]]);
+  });
+
+  it("says under the box why a file was refused, and opens the chooser from anywhere in it", async () => {
+    const wrong = "A proof must be a PDF, a PNG or JPEG picture, or a saved email (.eml).";
+    await open({ [PROOFS]: refused(wrong, "file"), [APPROVE]: approved });
+    const click = vi.spyOn(proofInput().element, "click");
+    await win().get('[data-test="proof"]').trigger("click");
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(win().get('[data-test="proof"]').classes()).toContain("stretched-link");
+
+    await choose(new File(["<html>"], "yes.html", { type: "text/html" }));
+    expect(feedback()).toEqual([wrong]);
+    expect(proofInput().attributes("aria-describedby")).toBe(win().get(".invalid-feedback").attributes("id"));
+    expect(win().get(".bc-upload").text()).toBe("Attach the email or the signed page");
+    await submit();
+    expect(sent(fetchMock, APPROVE)).toMatchObject({ proof: 0 });
+  });
+
+  it("forgets the proof chosen when it opens again", async () => {
+    const w = await open({ [PROOFS]: () => json(uploadedProof, 201) });
+    await choose(new File(["From: Dana"], "Re Your quote.eml", { type: "message/rfc822" }));
+    expect(win().get(".bc-upload").text()).toBe("Re Your quote.eml");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    await w.setProps({ open: false });
+    const shown = once("shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    expect(win().get(".bc-upload").text()).toBe("Attach the email or the signed page");
   });
 
   it("says what starts for an invoice of all of it, and for a subscription of their own", async () => {

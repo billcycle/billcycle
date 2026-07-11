@@ -207,7 +207,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	}, creditnotes.Options{}, log)
 	quoted := quotes.New(gdb, store, quotes.Needs{
 		Lines: bills, Counters: counts, Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox,
-		Words: renderer, Subscriptions: recurs, Invoices: bills,
+		Words: renderer, Subscriptions: recurs, Invoices: bills, Files: kept,
 	}, quotes.Options{}, log)
 	// The morning's pass reminds of quotes in their last week too, as main
 	// has it.

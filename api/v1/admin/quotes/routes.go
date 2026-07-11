@@ -22,8 +22,9 @@ import "github.com/gin-gonic/gin"
 // as staff who write invoices draft any; send may send one, which is how a quote sent is
 // changed or given a new last day, as the email it is sent with offers, and
 // remind its customer of it. approve may record a yes its customer gave them,
-// which sends invoices, as approving it does, and move the start of what an
-// approved quote started, which changes when its subscription bills.
+// which sends invoices, as approving it does, with the file uploaded as its
+// proof, and move the start of what an approved quote started, which changes
+// when its subscription bills.
 //
 // A number always has a digit in it, so it is never one of the words beside
 // it here.
@@ -42,5 +43,6 @@ func RegisterRoutes(see, write, send, approve *gin.RouterGroup, h *Handler) {
 	send.POST("/quotes/:number/send", h.postSend)
 	send.POST("/quotes/:number/reminders", h.postReminder)
 	approve.POST("/quotes/:number/approve", h.postApprove)
+	approve.POST("/quotes/:number/proofs", h.postProof)
 	approve.POST("/quotes/:number/start", h.postStart)
 }

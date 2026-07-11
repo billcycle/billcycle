@@ -359,8 +359,9 @@
   vertical-align: middle;
 }
 // Where a file is dropped, or chosen (components/FileDrop.vue): a dashed box, which takes the accent while a file is
-// held over it.
+// held over it. A button in it may stretch over all of it (.stretched-link), as the proof's does.
 .bc-upload {
+  position: relative;
   display: grid;
   place-items: center;
   gap: 6px;

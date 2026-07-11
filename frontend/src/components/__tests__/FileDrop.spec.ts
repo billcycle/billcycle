@@ -92,4 +92,12 @@ describe("a file dropped or chosen", () => {
     await box.get('input[type="file"]').trigger("change");
     expect(box.emitted("choose")).toBeUndefined();
   });
+
+  it("gives a class it is given to the box, or the button, rather than the input", () => {
+    const box = mount(FileDrop, { props: { accept: "image/png" }, attrs: { class: "py-2" } });
+    expect(box.get(".bc-upload").classes()).toContain("py-2");
+    expect(box.get('input[type="file"]').classes()).toEqual(["d-none"]);
+    const button = mount(FileDrop, { props: { accept: "image/png", button: "Replace" }, attrs: { class: "ms-2" } });
+    expect(button.get("button").classes()).toContain("ms-2");
+  });
 });
