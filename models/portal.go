@@ -46,6 +46,10 @@ type PortalSession struct {
 	// ViewerID is the member of staff viewing the portal as the contact sees
 	// it, or nil for the contact's own session.
 	ViewerID *uint64 `gorm:"column:viewer_id"`
+	// PersonID is who is signed in (models.Person), and CustomerID the
+	// customer of theirs that is open. A session made before people had a
+	// table of their own holds 0 until it is given its customer's contact.
+	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_portal_sessions_person_id"`
 }
 
 // TableName is the portal sessions table.
@@ -92,6 +96,10 @@ type SignInLink struct {
 	ExpiresAt time.Time `gorm:"column:expires_at;not null;index:idx_sign_in_links_expires_at"`
 	// UsedAt is when it signed somebody in: it works once.
 	UsedAt *time.Time `gorm:"column:used_at"`
+	// PersonID is who it signs in (models.Person), and CustomerID the
+	// customer it opens. A link made before people had a table of their own
+	// holds 0 until it is given its customer's contact.
+	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_sign_in_links_person_id"`
 }
 
 // TableName is the sign-in links table.

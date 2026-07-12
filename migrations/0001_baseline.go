@@ -52,6 +52,11 @@ func baselineTables() []any {
 		// (services/customers).
 		&models.Customer{},
 		&models.CustomerNote{},
+		// Who signs in to the portal, or is sent its emails, once for every
+		// customer they belong to, and their place at each: a customer's
+		// contact is always one of its people (services/people).
+		&models.Person{},
+		&models.Membership{},
 		// Fields of the business's own on customers, invoices, quotes and
 		// payments, and what each record holds in them
 		// (services/customfields).

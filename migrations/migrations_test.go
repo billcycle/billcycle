@@ -237,3 +237,32 @@ func TestVerifyNamesAColumnTheBaselineGainedSince(t *testing.T) {
 		t.Fatalf("Verify = %v, want the column named, and the way out", err)
 	}
 }
+
+// A database made before people had tables of their own is refused, naming
+// the two tables and the column each session and each sign-in link gained,
+// which say who is signed in and whom a link signs in.
+func TestVerifyNamesWhatPeopleNeed(t *testing.T) {
+	gdb := migrated(t)
+	for _, table := range []any{&models.Person{}, &models.Membership{}} {
+		if err := gdb.Migrator().DropTable(table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, model := range []any{&models.PortalSession{}, &models.SignInLink{}} {
+		if err := gdb.Migrator().DropColumn(model, "PersonID"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables, columns := migrations.MissingTables(gdb), migrations.MissingColumns(gdb)
+	slices.Sort(tables)
+	if !slices.Equal(tables, []string{"customer_people", "people"}) {
+		t.Errorf("missing tables = %q, want customer_people and people", tables)
+	}
+	if !slices.Equal(columns, []string{"portal_sessions.person_id", "sign_in_links.person_id"}) {
+		t.Errorf("missing columns = %q, want each session's and each link's person", columns)
+	}
+	if err := migrations.Verify(gdb); err == nil || !strings.Contains(err.Error(), "2 table(s)") ||
+		!strings.Contains(err.Error(), "2 column(s)") {
+		t.Fatalf("Verify = %v, want the two tables and the two columns named", err)
+	}
+}
