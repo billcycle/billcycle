@@ -103,6 +103,9 @@ test("staff find a customer and an invoice from anywhere, and find them again am
   await field.press("Enter");
   await expect(page).toHaveURL(`/admin/customers/${slug}`);
   await expect(box).toBeHidden();
+  // A page notes itself among what was opened lately once its record has loaded, and the box reads that list as it
+  // opens, so the page's title is waited for before the box is opened again.
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
   // Ctrl K: it opens empty, with the customer just opened first among what was opened lately; the invoice, by its
   // number, chosen and opened with Enter.
@@ -116,6 +119,7 @@ test("staff find a customer and an invoice from anywhere, and find them again am
   await field.press("Enter");
   await expect(page).toHaveURL(`/admin/invoices/${number}`);
   await expect(box).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: number })).toBeVisible();
 
   // /: the invoice is first among what was opened lately now, and the customer after it, which a click opens.
   await page.keyboard.press("/");
