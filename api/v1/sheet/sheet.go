@@ -19,6 +19,8 @@
 package sheet
 
 import (
+	"context"
+
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -101,8 +103,11 @@ func Worked(ts []invsvc.Tax) []Tax {
 }
 
 // Business is who an invoice is from: what the sheet prints at its head and
-// its foot, and how it writes a date in English (month_day_year,
-// day_month_year, numeric or iso).
+// its foot, how it writes a date in English (month_day_year,
+// day_month_year, numeric or iso), and where the logo it heads with is
+// served: the business's own, as it was when the document was sent, or as a
+// draft would be sent now; "" for BillCycle's, which the page draws as it is
+// built.
 type Business struct {
 	Name       string `json:"name"`
 	LegalName  string `json:"legal_name"`
@@ -112,6 +117,16 @@ type Business struct {
 	Phone      string `json:"phone"`
 	Website    string `json:"website"`
 	DateFormat string `json:"date_format"`
+	Logo       string `json:"logo"`
+}
+
+// Logos say where a logo kept for the brand is served (services/brand), the
+// business's own that a document heads with, "" for BillCycle's: the one
+// kept as file id, which a sent document names, and the one chosen now,
+// which a draft heads with.
+type Logos interface {
+	LogoAt(ctx context.Context, id uint64) string
+	LogoNow(ctx context.Context) string
 }
 
 // Billed is who a sent invoice was to, as it printed them: by the names the
@@ -208,10 +223,11 @@ type Paying struct {
 }
 
 // NewSentAs is what a sent invoice said, a, as the sheet is sent it, with
-// every field it kept, as staff see it (Theirs is a customer's). Every
-// invoice is kept with it when it is sent, so a is nil only on a draft,
-// which says nothing yet.
-func NewSentAs(a *models.SentAs) SentAs {
+// every field it kept, as staff see it (Theirs is a customer's), and the
+// logo it was sent with, which logos say where to find. Every invoice is
+// kept with it when it is sent, so a is nil only on a draft, which says
+// nothing yet.
+func NewSentAs(ctx context.Context, a *models.SentAs, logos Logos) SentAs {
 	if a == nil {
 		return SentAs{Fields: []Field{}, CustomerFields: []Field{}}
 	}
@@ -219,7 +235,7 @@ func NewSentAs(a *models.SentAs) SentAs {
 	return SentAs{
 		Business: Business{
 			Name: b.Name, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber, Email: b.Email,
-			Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,
+			Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat, Logo: logos.LogoAt(ctx, b.Logo),
 		},
 		Customer: Billed{
 			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID, AddressLine1: c.AddressLine1,
@@ -303,16 +319,17 @@ func NewDeposit(inv models.Invoice, number string) *Deposit {
 }
 
 // NewInvoice is o, a sent invoice, as its customer is shown it on today, the
-// business's day, with only the fields shown them in the portal. Every sent
-// invoice has its number.
-func NewInvoice(o *invsvc.Opened, today string) Invoice {
+// business's day, with only the fields shown them in the portal, and the
+// logo it was sent with, which logos say where to find. Every sent invoice
+// has its number.
+func NewInvoice(ctx context.Context, o *invsvc.Opened, today string, logos Logos) Invoice {
 	inv := o.Invoice
 	return Invoice{
 		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
 		Total: inv.Total, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
-		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs).Theirs(),
+		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(ctx, inv.SentAs, logos).Theirs(),
 		LateFees: LateFees(o.Fees), Deposit: NewDeposit(inv, o.DepositNumber),
 	}
 }

@@ -14,11 +14,19 @@
 package v1_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	settingsvc "github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type businessBody struct {
@@ -66,5 +74,88 @@ func TestBusiness(t *testing.T) {
 		if got := facts(path); got != want {
 			t.Fatalf("GET %s once named = %+v, want %+v", path, got, want)
 		}
+	}
+}
+
+// lookBody is how the business looks, as GET /business says it.
+type lookBody struct {
+	Brand *struct {
+		Logo      string `json:"logo"`
+		LogoDark  string `json:"logo_dark"`
+		Icon      string `json:"icon"`
+		Own       bool   `json:"own"`
+		PoweredBy string `json:"powered_by"`
+		Accent    struct {
+			Light   string `json:"light"`
+			OnLight string `json:"on_light"`
+			Dark    string `json:"dark"`
+			OnDark  string `json:"on_dark"`
+		} `json:"accent"`
+	} `json:"brand"`
+}
+
+// The business looks like BillCycle until Settings › Branding says
+// otherwise, and then like itself: its own logo and icon, with Powered by
+// BillCycle at the foot, and its accent with the shade of it for dark pages.
+// When the look cannot be read the rest is said all the same, every foot
+// needing it, and the page stays BillCycle's.
+func TestTheBusinessLooks(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	look := func() lookBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/business"})
+		expect(t, rec, http.StatusOK, "")
+		return decode[lookBody](t, rec)
+	}
+	billcycle := look().Brand
+	if billcycle == nil || !regexp.MustCompile(`^/brand/billcycle-logo-[0-9a-f]{64}\.png$`).MatchString(billcycle.Logo) ||
+		billcycle.LogoDark != "" || billcycle.Icon != "" || billcycle.Own ||
+		!strings.HasPrefix(billcycle.PoweredBy, "/brand/billcycle-powered-by-") ||
+		billcycle.Accent.Light != "#2F5BFF" || billcycle.Accent.OnLight != "#FFFFFF" ||
+		billcycle.Accent.Dark != "#6E8BFF" || billcycle.Accent.OnDark != "#0E1017" {
+		t.Fatalf("before any branding: %+v", billcycle)
+	}
+
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	put := func(purpose string, w, h int) uint64 {
+		t.Helper()
+		rec := a.upload("/api/v1/admin/settings/branding/files", sam, purpose+".png", pngOf(t, w, h),
+			map[string]string{"purpose": purpose})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[fileBody](t, rec).ID
+	}
+	logo, icon := put("logo", 480, 120), put("icon", 64, 64)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/branding", cookie: sam,
+		body: map[string]any{"logo": logo, "icon": icon, "accent": "#197F64"}}), http.StatusOK, "")
+	own := look().Brand
+	if own == nil || !strings.HasPrefix(own.Logo, "/brand/logo-") || !strings.HasPrefix(own.Icon, "/brand/icon-") ||
+		own.LogoDark != "" || !own.Own || own.PoweredBy != billcycle.PoweredBy ||
+		own.Accent.Light != "#197F64" || own.Accent.Dark != "#3C927B" || own.Accent.OnDark != "#0E1017" {
+		t.Fatalf("with its own: %+v", own)
+	}
+
+	// A light version, saved by the service itself, so that it is not read
+	// before the foot asks.
+	dark := put("logo_dark", 480, 120)
+	if _, err := a.settings.Save(t.Context(), settingsvc.Edit{Section: settingsvc.SectionBranding,
+		Actor:  audit.Actor{Kind: models.ActorStaff, Name: "Sam Ortiz"},
+		Values: map[string]json.RawMessage{"logo_dark": json.RawMessage(fmt.Sprint(dark))}}); err != nil {
+		t.Fatal(err)
+	}
+	var rec *httptest.ResponseRecorder
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "stored_files"})
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/business"})
+	})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Name  string          `json:"name"`
+		Brand json.RawMessage `json:"brand"`
+	}](t, rec); string(got.Brand) != "null" {
+		t.Fatalf("answered %s, want no look", rec.Body)
+	}
+	if got := look().Brand; got == nil || !strings.HasPrefix(got.LogoDark, "/brand/logo_dark-") {
+		t.Fatalf("read again: %+v", got)
 	}
 }

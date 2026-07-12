@@ -66,6 +66,7 @@ function box(
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    brand: null,
   };
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {

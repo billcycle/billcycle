@@ -5,7 +5,8 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
-import { approveQuote, type Given, type Quote } from "@/features/quotes/api";
+import FileDrop from "@/components/FileDrop.vue";
+import { approveQuote, type Given, type Proof, type Quote, uploadProof } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { callName } from "@/utils/names";
 
@@ -14,8 +15,11 @@ import { callName } from "@/utils/names";
 // another name is typed; how, by email unless another way is chosen, as drawn; and the day, today unless another is
 // chosen, which is never a day to come nor before the quote was last sent. Under the fields, what approving it starts
 // at once, as the editor chose: the deposit invoice or an invoice for all of it, and the subscription its monthly lines
-// join, or one of their own, which is what approving does when the one they would join has ended. The proof the drawing
-// attaches is not kept yet, so it is not asked for.
+// join, or one of their own, which is what approving does when the one they would join has ended.
+//
+// The proof, if staff have it, is the email the yes came in, saved as a .eml, or the page they signed, as a PDF or a
+// picture. It is uploaded as it is chosen, and the box then names it; a file the server refuses is said under the box.
+// Marking it approved keeps it with the approval, and until then it is not kept.
 //
 // What the server refuses is said under the field it names until that field is changed, and anything else, such as
 // the quote having been sent again since the page was read, over the buttons. Once approved, the window closes, and
@@ -25,7 +29,7 @@ const props = defineProps<{ quote: Quote }>();
 const emit = defineEmits<{ approved: [quote: Quote] }>();
 const { t } = useI18n();
 const words = useQuoteWords();
-const ids = { by: useId(), how: useId(), on: useId() };
+const ids = { by: useId(), how: useId(), on: useId(), proof: useId(), proofError: useId() };
 
 // The ways a yes is given, in the drawing's order.
 const WAYS: Given[] = ["phone", "email", "in_person", "paper"];
@@ -33,6 +37,13 @@ const form = reactive({ by: "", how: "email" as Given, on: "" });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
 let done: Quote | null = null;
+
+// The proof uploaded, while it is being, and what was wrong with the last file chosen.
+const proof = ref<Proof | null>(null);
+const uploading = ref(false);
+const proofError = ref("");
+// What a proof can be, as the chooser offers it.
+const PROOFS = "message/rfc822,application/pdf,image/png,image/jpeg,.eml,.pdf,.png,.jpg,.jpeg";
 
 const contact = computed(() => props.quote.sent_as?.customer.contact ?? "");
 const about = computed(() => {
@@ -81,17 +92,31 @@ const FIELDS = new Set(["by", "how", "on"]);
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
 const formError = computed(() => (standing.value && !FIELDS.has(standing.value.field) ? standing.value.message : ""));
 
-// Each time it opens, the window starts afresh: the contact, by email, today.
+// Each time it opens, the window starts afresh: the contact, by email, today, and no proof.
 watch(open, (now) => {
   if (now) {
     Object.assign(form, { by: contact.value, how: "email", on: props.quote.today });
     refusal.value = null;
     done = null;
+    proof.value = null;
+    proofError.value = "";
   }
 });
 
+async function chooseProof(file: File): Promise<void> {
+  uploading.value = true;
+  proofError.value = "";
+  try {
+    proof.value = await uploadProof(props.quote.number, file, file.name);
+  } catch (e) {
+    proofError.value = errorMessage(e);
+  } finally {
+    uploading.value = false;
+  }
+}
+
 async function submit(): Promise<void> {
-  if (busy.value || !ready.value) {
+  if (busy.value || uploading.value || !ready.value) {
     return;
   }
   busy.value = true;
@@ -102,6 +127,7 @@ async function submit(): Promise<void> {
       how: form.how,
       on: form.on,
       version: props.quote.version,
+      proof: proof.value?.id ?? 0,
     });
     if (open.value) {
       open.value = false;
@@ -167,6 +193,33 @@ function closed(): void {
         />
         <div v-if="fieldError('on')" class="invalid-feedback">{{ fieldError("on") }}</div>
       </div>
+      <div class="col-sm-6">
+        <div :id="ids.proof" class="form-label">
+          {{ t("quotes.approving.proof") }}
+          <span class="text-body-secondary fw-normal">{{ t("quotes.approving.optional") }}</span>
+        </div>
+        <FileDrop
+          class="py-2"
+          :accept="PROOFS"
+          :busy="uploading"
+          :labelledby="ids.proof"
+          :describedby="proofError ? ids.proofError : undefined"
+          @choose="chooseProof"
+        >
+          <template #default="{ open: choose }">
+            <i class="bi" :class="proof ? 'bi-paperclip' : 'bi-upload'" aria-hidden="true"></i>
+            <button
+              type="button"
+              class="btn btn-link p-0 text-reset text-decoration-none text-break stretched-link"
+              data-test="proof"
+              @click="choose"
+            >
+              {{ proof ? proof.name : t("quotes.approving.attach") }}
+            </button>
+          </template>
+        </FileDrop>
+        <div v-if="proofError" :id="ids.proofError" class="invalid-feedback d-block">{{ proofError }}</div>
+      </div>
     </div>
     <div v-if="rows.length > 0" class="mt-3" data-test="starts">
       <div v-for="r in rows" :key="r.label" class="bc-row-line">
@@ -189,7 +242,7 @@ function closed(): void {
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
         {{ t("quotes.approving.cancel") }}
       </button>
-      <button type="submit" class="btn btn-primary" :disabled="!ready || busy">
+      <button type="submit" class="btn btn-primary" :disabled="!ready || busy || uploading">
         {{ t("quotes.approving.mark") }}
       </button>
     </template>

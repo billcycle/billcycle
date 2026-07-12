@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
+import { northeast } from "@/__tests__/brand";
 import { dana, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
@@ -44,7 +45,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
   const session = usePortalSessionStore();
   session.me = me;
   session.known = true;
-  useBusinessStore().init("/business");
+  useBusinessStore().init("/business", true);
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -87,6 +88,23 @@ describe("the portal's frame", () => {
     expect(w.get(".bc-pfoot").text()).toContain("Fjord Works · billing@fjord.example · (802) 555-0142");
     expect(w.get('.bc-pfoot [role="group"]').attributes("aria-label")).toBe("Colour");
     expect(w.get("main#main").text()).toBe("page");
+    // BillCycle's logo, until the business has its own, and so nothing to say it is powered by.
+    expect(w.find(".bc-pbar a.bc-logo .bc-own-logo").exists()).toBe(false);
+    expect(w.findAll(".bc-pfoot .bc-logo")).toHaveLength(0);
+  });
+
+  it("wears the business's own logo, keeping whose billing this is, and says it is powered by BillCycle", async () => {
+    answer(fetchMock, {
+      "GET /portal/overview": owing,
+      "GET /portal/quotes/waiting": { count: 1 },
+      "GET /business": { ...business, brand: northeast },
+    });
+    await open("/");
+    const w = wrapper!;
+    expect(w.get(".bc-pbar a.bc-logo .bc-own-logo img").attributes("src")).toBe(northeast.logo);
+    expect(w.get(".bc-pbar").text()).toContain("Billing for Harbor & Pine Dental");
+    expect(w.get(".bc-pfoot").text()).toContain("Fjord Works · billing@fjord.example · (802) 555-0142");
+    expect(w.get(".bc-pfoot .bc-wrap > .bc-logo:last-child").attributes("title")).toBe("Powered by BillCycle");
   });
 
   it("asks once where the customer stands, for the account card", async () => {

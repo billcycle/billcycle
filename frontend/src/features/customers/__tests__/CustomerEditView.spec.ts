@@ -169,6 +169,7 @@ describe("the form for a new customer", () => {
       tax_exempt: false,
       exemption_certificate: "",
       exemption_expires: "",
+      exemption_copy: 0,
       reminders: true,
       late_fees: true,
       fees: true,
@@ -825,6 +826,16 @@ describe("the form's sales tax", () => {
     tax: { by: "location", rates: [], none: "exempt" },
   };
   const PORTLAND = "GET /admin/taxes/place?country=US&region=ME&city=Portland";
+  const COPIES = "POST /admin/customers/exemption-copies";
+  // A scan of their certificate, as the server answers once it is uploaded.
+  const scannedCopy = { id: 41, name: "ST-5 Harbor.pdf", content_type: "application/pdf", bytes: 4 };
+  const copyInput = () => wrapper!.get<HTMLInputElement>('input[type="file"]');
+  // chooseCopy picks file in the copy's input, as the browser's chooser does.
+  async function chooseCopy(file: File): Promise<void> {
+    Object.defineProperty(copyInput().element, "files", { value: [file], configurable: true });
+    await copyInput().trigger("change");
+    await flushPromises();
+  }
 
   it("says what a new customer's address pays as it is typed, a moment after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -993,6 +1004,59 @@ describe("the form's sales tax", () => {
     expect(wrapper!.findAll("label").some((l) => l.text().startsWith("Certificate number"))).toBe(false);
     await radios()[1]!.setValue(true);
     expect(field("Certificate number").element.value).toBe("E-2291-0417");
+  });
+
+  it("attaches a copy of the certificate, and saves the customer naming it", async () => {
+    let release: (r: Response) => void = () => {};
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: exempt,
+      [PORTLAND]: harbor.tax,
+      [COPIES]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+      [`PUT ${HARBOR}`]: exempt,
+    });
+    const box = () => wrapper!.get(".bc-upload");
+    expect(wrapper!.get(`[id="${copyInput().attributes("aria-labelledby")}"]`).text()).toBe(
+      "Copy of the certificate (optional)",
+    );
+    expect(box().classes()).toContain("py-2");
+    expect(box().text()).toBe("Attach a PDF or a picture of it");
+    expect(copyInput().attributes("accept")).toBe("application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg");
+    await chooseCopy(new File(["%PDF"], "ST-5 Harbor.pdf", { type: "application/pdf" }));
+    // While it uploads, the box says so, and Save waits for it.
+    expect(box().text()).toBe("Uploading…");
+    expect(save().attributes("disabled")).toBeDefined();
+    release(json(scannedCopy, 201));
+    await flushPromises();
+    const [, init] = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/exemption-copies"))!;
+    expect(((init!.body as FormData).get("file") as File).name).toBe("ST-5 Harbor.pdf");
+    expect(box().text()).toBe("ST-5 Harbor.pdf");
+    expect(box().find(".bi-paperclip").exists()).toBe(true);
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, `PUT ${HARBOR}`) as Record<string, unknown>).exemption_copy).toBe(41);
+  });
+
+  it("names the copy on file, keeps it, and says why another was refused", async () => {
+    const wrong = "A copy of the certificate must be a PDF, or a PNG or JPEG picture.";
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: { ...exempt, exemption_copy: scannedCopy },
+      [PORTLAND]: harbor.tax,
+      [COPIES]: () => json({ error: wrong, code: "validation_failed", details: { field: "file" } }, 422),
+      [`PUT ${HARBOR}`]: exempt,
+    });
+    expect(wrapper!.get(".bc-upload").text()).toBe("ST-5 Harbor.pdf");
+    const click = vi.spyOn(copyInput().element, "click");
+    await wrapper!.get('[data-test="copy"]').trigger("click");
+    expect(click).toHaveBeenCalledTimes(1);
+    await chooseCopy(new File(["<html>"], "st-5.html", { type: "text/html" }));
+    expect(wrapper!.get(".bc-upload ~ .invalid-feedback").text()).toBe(wrong);
+    expect(copyInput().attributes("aria-describedby")).toBe(
+      wrapper!.get(".bc-upload ~ .invalid-feedback").attributes("id"),
+    );
+    expect(wrapper!.get(".bc-upload").text()).toBe("ST-5 Harbor.pdf");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, `PUT ${HARBOR}`) as Record<string, unknown>).exemption_copy).toBe(41);
   });
 
   it("says under the certificate's fields what the server refused in them", async () => {

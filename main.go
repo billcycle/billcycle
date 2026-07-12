@@ -48,11 +48,13 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -308,16 +310,25 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
+	// The files staff upload, kept in the database: the brand's pictures,
+	// and the copies kept with an approval or an exemption.
+	fileService := files.New(gdb, files.Options{}, log)
+
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
 	// What changes later reaches whatever goes by it through watchSettings,
 	// below.
 	store := settings.New(gdb, keys, settings.Options{
-		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins,
+		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins, Files: fileService,
 	}, log)
 	if err := store.Load(ctx); err != nil {
 		return err
 	}
+	// How the business looks to its customers, as Settings › Branding has it
+	// now, its pictures at /brand/, and the logo each document heads with.
+	brandService := brand.New(fileService, brand.Options{
+		Chosen: store.Brand,
+	}, log)
 	if saved := store.Current().Server; saved.Level() != logLevel.Level() {
 		// Said at the level the server started at, before it changes, so
 		// whoever reads the log from the top sees why it changed.
@@ -330,8 +341,9 @@ func runContext(ctx context.Context) error {
 	runs := jobs.New(gdb, jobs.Options{}, log)
 
 	// Email: queued with the change it is about, and handed to the mail
-	// server by the worker, which goes by Settings › Sending mail.
-	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	// server by the worker, which goes by Settings › Sending mail. It looks
+	// as the business does when it is written.
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current, brandService)
 	if err != nil {
 		return err
 	}
@@ -360,15 +372,15 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// and the support codes that no longer work, so that Settings › Server
-	// shows one clean-up; one sweep that fails does not keep the other from
-	// its turn. The payments, which keep the codes, are made further down:
+	// the support codes that no longer work and the files nothing came to
+	// name, so that Settings › Server shows one clean-up; one sweep that
+	// fails does not keep the others from their turn. The payments, which keep the codes, are made further down:
 	// the clean-up first runs once the workers start, after everything is.
 	var paymentService *payments.Service
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 		AlsoSweep: func(ctx context.Context) error {
-			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx))
+			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx))
 		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
@@ -382,8 +394,9 @@ func runContext(ctx context.Context) error {
 	}
 
 	// The customers, who take their currency, language and terms from the
-	// settings as they stand when each is added.
-	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService}, log)
+	// settings as they stand when each is added. The copy of an exempt
+	// customer's certificate is kept with the files.
+	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService, Files: fileService}, log)
 
 	// The business's own fields, as Settings › Custom fields keeps them.
 	// What each record holds in them is kept by the record's own service,
@@ -448,13 +461,14 @@ func runContext(ctx context.Context) error {
 	// The money that comes in, recorded by staff or paid online through the
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
-	// and emailed with its links through the outbox. Cards declined are
-	// counted in the limits above, by address and by customer. Its workers
-	// apply the provider's payment events, and catch up on any that never
-	// arrived, and record their runs. The support codes customers read back
-	// to staff are kept under a key of their own, derived from SECRET_KEY.
+	// headed with the brand's logo, and emailed with its links through the
+	// outbox. Cards declined are counted in the limits above, by address and by
+	// customer. Its workers apply the provider's payment events, and catch up
+	// on any that never arrived, and record their runs. The support codes
+	// customers read back to staff are kept under a key of their own, derived
+	// from SECRET_KEY.
 	paymentService = payments.New(gdb, store, counterService, payments.Receipts{
-		Documents: documentService, Links: linkService, Outbox: outbox,
+		Documents: documentService, Logos: brandService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
 		Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
 		MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
@@ -479,27 +493,27 @@ func runContext(ctx context.Context) error {
 		Config: cfg, Providers: paymentService, StartedAt: started,
 	})
 
-	// The invoices, whose totals take each customer's rates from the tax
-	// engine above and how tax is worked out from the settings as they
-	// stand when each draft is saved. Sending one numbers it from the
-	// counts, and queues its email, with its links, in the outbox; sending
-	// a failed one again may change where the customer's invoices go. A
-	// sent one is drawn as its PDF by the documents above, and keeps how
-	// the payments above said it could be paid online when it was sent; the
-	// customer's account credit, which the payments hold, comes off it as
-	// it is sent.
+	// The invoices, whose totals take each customer's rates from the tax engine
+	// above and how tax is worked out from the settings as they stand when each
+	// draft is saved. Sending one numbers it from the counts, and queues its
+	// email, with its links, in the outbox; sending a failed one again may
+	// change where the customer's invoices go. A sent one is drawn as its PDF
+	// by the documents above, headed with the logo it was sent with, and keeps
+	// how the payments above said it could be paid online when it was sent; the
+	// customer's account credit, which the payments hold, comes off it as it is
+	// sent.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
-		Customers: customerService,
+		Counters: counterService, Links: linkService, Documents: documentService, Logos: brandService,
+		Outbox: outbox, Words: renderer, Customers: customerService,
 	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
 
-	// The credit notes, numbered from their own count, taxed as the tax
-	// engine says where the customer is, drawn by the documents and emailed
-	// through the outbox; their credit is the customer's account credit,
-	// which the payments hold and spend.
+	// The credit notes, numbered from their own count, taxed as the tax engine
+	// says where the customer is, drawn by the documents under the brand's logo
+	// and emailed through the outbox; their credit is the customer's account
+	// credit, which the payments hold and spend.
 	creditNoteService := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxService, Counters: counterService, Credit: paymentService, Documents: documentService,
-		Outbox: outbox,
+		Logos: brandService, Outbox: outbox,
 	}, creditnotes.Options{}, log)
 
 	// The subscriptions, whose lines are checked as an invoice's are, so that
@@ -511,17 +525,19 @@ func runContext(ctx context.Context) error {
 		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
 
-	// The quotes, numbered from their own count as they are first saved,
-	// their lines worked out as an invoice's are, with each customer's
-	// rates, by the invoices above, and drawn by the documents. Sending one
-	// queues its email, with its links, in the outbox. The invoices'
-	// morning pass reminds customers of those in their last week, and
+	// The quotes, numbered from their own count as they are first saved, their
+	// lines worked out as an invoice's are, with each customer's rates, by the
+	// invoices above, and drawn by the documents under the brand's logo.
+	// Sending one queues its email, with its links, in the outbox. The
+	// invoices' morning pass reminds customers of those in their last week, and
 	// throws away the deposits of those that ran out. What one bills every
-	// month joins a subscription of the customer's, or starts one; the
-	// deposit it asks for is drafted by the invoices.
+	// month joins a subscription of the customer's, or starts one; the deposit
+	// it asks for is drafted by the invoices. The proof of a yes given to
+	// staff is kept with the files.
 	quoteService := quotes.New(gdb, store, quotes.Needs{
-		Lines: invoiceService, Counters: counterService, Documents: documentService, Links: linkService,
-		Outbox: outbox, Words: renderer, Subscriptions: subscriptionService, Invoices: invoiceService,
+		Lines: invoiceService, Counters: counterService, Documents: documentService, Logos: brandService,
+		Links: linkService, Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
+		Invoices: invoiceService, Files: fileService,
 	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath, Site: cfg.App.PublicSite()}, log)
 	invoiceService.MorningWith(quoteService)
 
@@ -564,6 +580,8 @@ func runContext(ctx context.Context) error {
 		Mail:          mailService,
 		Status:        serverStatus,
 		Home:          homeService,
+		Brand:         brandService,
+		Files:         fileService,
 		Customers:     customerService,
 		CustomFields:  customFieldService,
 		Activity:      activityService,

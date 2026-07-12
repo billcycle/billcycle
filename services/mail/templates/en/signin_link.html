@@ -2,7 +2,7 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Your sign-in link</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">{{if $by}}{{$by}} sent you this link, to sign in to your {{or .Business.Name "BillCycle"}} billing account.{{else}}Here is the link you asked for, to sign in to your {{or .Business.Name "BillCycle"}} billing account.{{end}}</p>
-{{template "button" (btn .Params.link "Sign in")}}
+{{template "button" (btn $ .Params.link "Sign in")}}
 <p style="margin:16px 0 16px 0;">It works once, within {{.Params.minutes}} minutes, on any device.{{if not $by}} If you did not ask for it, you can ignore this email: nobody can sign in without the link.{{end}}</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}

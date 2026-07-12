@@ -109,9 +109,11 @@ export default defineConfig(({ mode }) => ({
     port: 18086,
     strictPort: true,
     // Same origin in development as in production, so there is no CORS to configure, the cookies are the page's own,
-    // and the API client needs no base URL. These are the paths the Go server answers itself.
+    // and the API client needs no base URL. These are the paths the Go server answers itself: the brand's pictures
+    // among them.
     proxy: {
       "/api": SERVER,
+      "/brand": SERVER,
       "/health": SERVER,
     },
   },

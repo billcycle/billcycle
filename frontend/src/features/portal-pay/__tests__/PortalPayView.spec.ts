@@ -63,6 +63,7 @@ async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    brand: null,
   };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({

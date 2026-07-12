@@ -33,11 +33,13 @@ import (
 // Handler serves the quotes' links.
 type Handler struct {
 	quotes *qsvc.Service
+	logos  sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *qsvc.Service) *Handler {
-	return &Handler{quotes: s}
+// NewHandler returns the handler. logos say where the logo a quote was sent
+// with is served.
+func NewHandler(s *qsvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{quotes: s, logos: logos}
 }
 
 // linkResponse is the quote a link opens, as its customer reads it, with

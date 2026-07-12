@@ -79,7 +79,7 @@ func TestNewTheirQuote(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := sheet.NewTheirQuote(tt.shown, "2026-12-08", "2026-12-01")
+			got := sheet.NewTheirQuote(t.Context(), tt.shown, "2026-12-08", "2026-12-01", logos{})
 			if !reflect.DeepEqual(got.Subscription, tt.sub) || !reflect.DeepEqual(got.Started, tt.started) ||
 				got.Version != 2 || got.BilledFrom != tt.from {
 				t.Errorf("got %+v, %+v and %+v, want %+v, %+v and %+v", got.Subscription, got.Started, got.BilledFrom,

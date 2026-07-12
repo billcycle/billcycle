@@ -29,7 +29,10 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
@@ -68,13 +71,19 @@ type Handler struct {
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
 	invoices *invoices.Service
+	// files keeps the pictures Branding uploads, and brand finds where
+	// those it names are served.
+	files *files.Service
+	brand *brand.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
-	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service) *Handler {
+	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service,
+	fs *files.Service, b *brand.Service) *Handler {
 	return &Handler{
 		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
+		files: fs, brand: b,
 	}
 }
 
@@ -131,6 +140,17 @@ type settingsResponse struct {
 	// fees works its rule out on. After a save they are null when they could
 	// not be read, as Health is.
 	LateFeeFigures *lateFeeFiguresResponse `json:"late_fee_figures"`
+	// Pictures are where the pictures Settings › Branding names are served.
+	// After a save they are null when they could not be read, as Health is.
+	Pictures *picturesResponse `json:"pictures"`
+}
+
+// picturesResponse is where each picture Settings › Branding names is
+// served, by setting: "" for BillCycle's, or none.
+type picturesResponse struct {
+	Logo     string `json:"logo"`
+	LogoDark string `json:"logo_dark"`
+	Icon     string `json:"icon"`
 }
 
 // lastCodeResponse is a customer's autopay turned on with a support code:
@@ -301,6 +321,26 @@ type changeResponse struct {
 	By string    `json:"by"`
 }
 
+// fileResponse is a picture uploaded for a setting, before the setting is
+// saved with it: the ID the page saves it by, what it is for, what it was
+// called, its type and size in bytes, and its size in pixels.
+type fileResponse struct {
+	ID          uint64 `json:"id"`
+	Purpose     string `json:"purpose"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+}
+
+func newFileResponse(f *models.StoredFile) fileResponse {
+	return fileResponse{
+		ID: f.ID, Purpose: f.Purpose, Name: f.Name, ContentType: f.ContentType, Bytes: f.ByteCount, Width: f.Width,
+		Height: f.Height,
+	}
+}
+
 // savedResponse is what a save changed, by the settings' own names, and every
 // setting as it now stands.
 type savedResponse struct {
@@ -387,7 +427,12 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	pictures, err := h.pictures(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	out := h.values()
+	out.Pictures = pictures
 	out.LateFeeFigures = lateFeeFigures(fees)
 	out.LastCode = lastCode(used)
 	out.Health = dots
@@ -453,7 +498,36 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but the late fees added could not be read", "error", err)
 	}
+	if pictures, err := h.pictures(ctx); err == nil {
+		out.Pictures = pictures
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but where the brand's pictures are could not be read", "error", err)
+	}
 	return out
+}
+
+// pictures are where the pictures Settings › Branding names are served. A
+// picture no longer kept, for which BillCycle's stands in, is served
+// nowhere.
+func (h *Handler) pictures(ctx context.Context) (*picturesResponse, error) {
+	b := h.settings.Current().Branding
+	out := &picturesResponse{}
+	for _, p := range []struct {
+		id    int
+		where *string
+	}{{b.Logo, &out.Logo}, {b.LogoDark, &out.LogoDark}, {b.Icon, &out.Icon}} {
+		if p.id <= 0 {
+			continue
+		}
+		pic, found, err := h.brand.Kept(ctx, uint64(p.id))
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			*p.where = pic.Path
+		}
+	}
+	return out, nil
 }
 
 // values is every setting as the server goes by it, which is kept in memory

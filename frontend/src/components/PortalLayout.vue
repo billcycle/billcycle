@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
+import BrandLogo from "@/components/BrandLogo.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
@@ -18,7 +19,7 @@ import { leaveFor } from "@/utils/leave";
 // The portal's frame (the drawings' layout B): a bar with the logo, whose billing this is and who is signed in; down
 // the left the account card and the places in the account; the page beside them; and a foot with how to reach the
 // business and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls, then the
-// page.
+// page. The logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by BillCycle.
 //
 // The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
 // page is in, Quotes with how many wait for the customer, which a quote's own page is in, Subscriptions, which a
@@ -116,7 +117,7 @@ function signOut(): void {
     <header class="bc-pbar">
       <div class="bc-wrap">
         <RouterLink :to="{ name: 'portal-home' }" class="bc-logo" :aria-label="t('portal.home')">
-          <BaseLogo />
+          <BrandLogo />
         </RouterLink>
         <span class="small text-body-secondary d-none d-md-inline">
           {{ t("portal.billingFor", { name: session.me.customer.name }) }}
@@ -226,6 +227,7 @@ function signOut(): void {
       <div class="bc-wrap">
         <span>{{ foot }}</span>
         <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
+        <BaseLogo v-if="business.own" variant="powered-by" :title="t('app.poweredBy')" />
       </div>
     </footer>
   </div>

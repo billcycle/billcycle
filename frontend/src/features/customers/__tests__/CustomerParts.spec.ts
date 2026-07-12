@@ -479,6 +479,23 @@ describe("a customer's details", () => {
     expect(tax({ ...exempt, exemption_certificate: "EX-4410" })).toBe("Exempt Certificate EX-4410");
     expect(tax(exempt)).toBe("Exempt No certificate on file");
     vi.useRealTimers();
+    // A copy kept downloads from what is said of the certificate, which is on file though its number is not.
+    const copy = { id: 31, name: "ST-5.pdf", content_type: "application/pdf", bytes: 2048 };
+    const copied = mount(CustomerDetails, {
+      props: { customer: { ...exempt, exemption_certificate: "EX-4410", exemption_copy: copy }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    const link = copied.get('a[data-test="copy"]');
+    expect(link.text()).toBe("Certificate EX-4410");
+    expect(link.attributes("href")).toBe("/api/v1/admin/files/31");
+    expect(link.attributes("download")).toBe("");
+    expect(tax({ ...exempt, exemption_copy: copy })).toBe("Exempt Certificate on file");
+    // One no longer exempt has no copy to download.
+    const taxed = mount(CustomerDetails, {
+      props: { customer: { ...harbor, exemption_copy: copy, tax: exempt.tax }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(taxed.find('a[data-test="copy"]').exists()).toBe(false);
     expect(
       tax({
         ...harbor,

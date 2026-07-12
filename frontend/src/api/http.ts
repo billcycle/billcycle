@@ -112,3 +112,25 @@ export async function call<T>(method: string, path: string, body?: unknown, sign
   }
   return data as T;
 }
+
+// upload sends a file to the API under /api/v1, as the field "file" of a multipart form with fields beside it, and
+// returns the JSON the server answers, or throws an ApiError with the server's words. The browser writes the form's
+// content type, with the boundary between its parts.
+export async function upload<T>(
+  path: string,
+  file: Blob,
+  name: string,
+  fields: Record<string, string> = {},
+): Promise<T> {
+  const form = new FormData();
+  for (const [field, value] of Object.entries(fields)) {
+    form.append(field, value);
+  }
+  form.append("file", file, name);
+  const res = await fetch(apiURL(path), { method: "POST", headers: { Accept: "application/json" }, body: form });
+  const data = (await res.json().catch(() => ({}))) as Refused;
+  if (!res.ok) {
+    throw refusal(path, res.status, res.statusText, data);
+  }
+  return data as T;
+}

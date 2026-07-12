@@ -14,6 +14,8 @@
 package documents
 
 import (
+	"bytes"
+	"image/png"
 	"math"
 	"slices"
 	"strconv"
@@ -42,10 +44,11 @@ const (
 // page is what one page of a document draws, in pixels from its top left
 // corner.
 type page struct {
-	texts  []textMark
-	rules  []ruleMark
-	frames []frameMark
-	stamps []stampMark
+	texts    []textMark
+	rules    []ruleMark
+	frames   []frameMark
+	stamps   []stampMark
+	pictures []pictureMark
 }
 
 // textMark is a line of text: where its baseline starts, and how it is set.
@@ -80,6 +83,22 @@ type stampMark struct {
 	st         style
 }
 
+// pictureMark is a picture: a PNG drawn to fill a box.
+type pictureMark struct {
+	x, y, w, h float64
+	png        []byte
+}
+
+// pictureOf is b, a PNG, with its size in pixels, and whether it is one: a
+// document draws what it cannot read as a PNG not at all.
+func pictureOf(b []byte) (pictureMark, bool) {
+	c, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return pictureMark{}, false
+	}
+	return pictureMark{w: float64(c.Width), h: float64(c.Height), png: b}, true
+}
+
 // place adds what from draws to p, moved right by x and down by y.
 func (p *page) place(from *page, x, y float64) {
 	for _, t := range from.texts {
@@ -97,6 +116,10 @@ func (p *page) place(from *page, x, y float64) {
 	for _, s := range from.stamps {
 		s.x, s.y = s.x+x, s.y+y
 		p.stamps = append(p.stamps, s)
+	}
+	for _, m := range from.pictures {
+		m.x, m.y = m.x+x, m.y+y
+		p.pictures = append(p.pictures, m)
 	}
 }
 
@@ -315,9 +338,35 @@ func (d *doc) fieldLines(fs []models.SentField) []string {
 	return out
 }
 
-// top is a document's head (.bc-sheet-top): who it is from on the left, and
-// on the right its word (Invoice, Statement) over its facts, each a label and
-// a value; then 22 pixels and a hairline.
+// The logo heads who a document is from 30 pixels tall, as wide as that
+// makes it but no wider than 320, with 12 pixels under it (.bc-sheet-from
+// .bc-logo svg and .bc-sheet-logo img, each a flex box of its own, so that
+// no line of text adds to its height).
+const logoHeight, logoWidest, logoGap = 30.0, 320.0, 12.0
+
+// logo is the logo the document heads with (Options.Logo), in its box at the
+// top left of who it is from: as wide as it is drawn 30 pixels tall, or
+// drawn into a box 320 wide, its shape kept, against the box's left and
+// centred down it (object-fit: contain); false for none.
+func (d *doc) logo() (pictureMark, bool) {
+	m, ok := pictureOf(d.opt.Logo)
+	if !ok {
+		return pictureMark{}, false
+	}
+	w := logoHeight * m.w / m.h
+	if w <= logoWidest {
+		m.w, m.h = w, logoHeight
+		return m, true
+	}
+	h := logoWidest * m.h / m.w
+	m.y, m.w, m.h = (logoHeight-h)/2, logoWidest, h
+	return m, true
+}
+
+// top is a document's head (.bc-sheet-top): who it is from on the left,
+// under the logo it heads with, and on the right its word (Invoice,
+// Statement) over its facts, each a label and a value; then 22 pixels and a
+// hairline.
 // The two sit side by side when they fit, and otherwise, as a wrapping flex
 // row puts them, the facts go under, 20 pixels down, at the left.
 func (d *doc) top(word string, facts [][2]string) block {
@@ -375,14 +424,20 @@ func (d *doc) top(word string, facts [][2]string) block {
 
 	const gapX, gapY, padding = 32.0, 20.0, 22.0
 	var out block
-	fromW := from.widest()
+	logo, headed := d.logo()
+	var under float64
+	if headed {
+		out.pictures = append(out.pictures, logo)
+		under = logoHeight + logoGap
+	}
+	fromW := max(from.widest(), logo.w)
 	var rowH float64
 	if fromW+gapX+headingW <= d.width {
-		fromH := from.draw(&out.page, 0, 0, fromW)
+		fromH := under + from.draw(&out.page, 0, under, fromW)
 		out.place(&heading, d.width-headingW, 0)
 		rowH = max(fromH, headingH)
 	} else {
-		fromH := from.draw(&out.page, 0, 0, min(fromW, d.width))
+		fromH := under + from.draw(&out.page, 0, under, min(fromW, d.width))
 		out.place(&heading, 0, fromH+gapY)
 		rowH = fromH + gapY + headingH
 	}
@@ -865,7 +920,9 @@ func (d *doc) notes(notes []note) block {
 
 // foot ends each page (.bc-sheet-foot), 24 pixels under its last block: a
 // hairline, and 16 pixels below it who the document is from, which it is
-// ("Invoice INV-2026-0142"), and which page of how many this is.
+// ("Invoice INV-2026-0142"), and which page of how many this is; and, on a
+// document that heads with the business's own logo, Powered by BillCycle
+// (Options.PoweredBy).
 //
 // Drawn before the business has a name, it starts with the document, not
 // with the separator that would follow the name.
@@ -879,6 +936,26 @@ func (d *doc) foot(document string, n, of int) block {
 			"page", strconv.Itoa(n), "pages", strconv.Itoa(of))
 	}
 	pa := line(says, d.text(400, sizeLabel, inkMuted))
-	out.height = 1 + padding + pa.draw(&out.page, 0, 1+padding, d.width, false)
+	top := 1 + padding
+	powered, ok := pictureOf(d.opt.PoweredBy)
+	if !ok {
+		out.height = top + pa.draw(&out.page, 0, top, d.width, false)
+		return out
+	}
+	// Powered by is 20 pixels tall, at the right of what the foot says, the
+	// two centred on each other, or 10 pixels under it at the left when they
+	// do not fit 24 pixels apart (.bc-sheet-foot, a wrapping flex row whose
+	// items are spaced between).
+	const poweredHeight, gapX, gapY = 20.0, 24.0, 10.0
+	powered.w, powered.h = poweredHeight*powered.w/powered.h, poweredHeight
+	if pa.widest()+gapX+powered.w <= d.width {
+		pa.draw(&out.page, 0, top+(poweredHeight-pa.lineHeight)/2, d.width, false)
+		powered.x, powered.y = d.width-powered.w, top
+		out.height = top + poweredHeight
+	} else {
+		powered.y = top + pa.draw(&out.page, 0, top, d.width, false) + gapY
+		out.height = powered.y + poweredHeight
+	}
+	out.pictures = append(out.pictures, powered)
 	return out
 }

@@ -23,6 +23,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -38,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/brand"
 )
 
 // The two pages, as Vite writes them.
@@ -49,6 +51,12 @@ const (
 // AdminPath is where admin's pages are when admin is served beside the site.
 const AdminPath = "/admin"
 
+// Looks is how the business looks now (services/brand), which the site's
+// page is sent with.
+type Looks interface {
+	Current(ctx context.Context) (brand.Brand, error)
+}
+
 // Pages are what one listener serves of the interface.
 type Pages struct {
 	// Site serves the site's page, at the root.
@@ -57,6 +65,9 @@ type Pages struct {
 	// and a slash beside the site, "/" at the root of an address of admin's
 	// own, and empty where admin is not served at all.
 	AdminBase string
+	// Looks is how the business looks, written into the site's page; nil
+	// sends the page as it was built, in BillCycle's colours.
+	Looks Looks
 }
 
 // adminBaseTag is the tag in admin.html that says where admin's pages are.
@@ -66,7 +77,7 @@ type Pages struct {
 var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+content="[^"]*"\s*/?>`)
 
 // The paths that must 404 as JSON rather than fall through to the application
-// shell.
+// shell: the API's, and the brand's pictures (/brand/), which are never a page.
 //
 // Without this, a typo in an API path returns 200 and a page of HTML, and the
 // client reports "unexpected token < in JSON" — which sends whoever is
@@ -79,7 +90,7 @@ var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+con
 // answering it with a JSON 404 would break a page rather than protect an
 // endpoint.
 var (
-	apiPrefixes = []string{"/api/"}
+	apiPrefixes = []string{"/api/", "/brand/"}
 	apiRoots    = []string{"/health", "/metrics", "/swagger"}
 )
 
@@ -129,13 +140,21 @@ func mount(r *gin.Engine, sub fs.FS, p Pages, log *slog.Logger) {
 type spa struct {
 	files fs.FS
 	pages Pages
+	log   *slog.Logger
 	// admin is admin.html with its base written in, made once; nil when
 	// admin is not served here, or its page could not be read.
 	admin []byte
+	// site is index.html, read once; nil when it could not be.
+	site []byte
 }
 
 func newSPA(files fs.FS, p Pages, log *slog.Logger) *spa {
-	s := &spa{files: files, pages: p}
+	s := &spa{files: files, pages: p, log: log}
+	if p.Site {
+		// A build without the site's page answers its addresses 404, as a
+		// file that is not there does.
+		s.site, _ = fs.ReadFile(files, sitePage)
+	}
 	if p.AdminBase != "" {
 		page, err := withAdminBase(files, p.AdminBase)
 		if err != nil {
@@ -207,10 +226,58 @@ func (s *spa) serve(c *gin.Context) {
 		// Admin is served at an address of its own, and is nothing here: the
 		// site's page says so, as it does for any address it has no page
 		// for, and the status says so to anything that is not a browser.
-		serveFileWithStatus(c, s.files, sitePage, http.StatusNotFound)
+		s.serveSite(c, http.StatusNotFound)
 	default:
-		serveFile(c, s.files, sitePage)
+		s.serveSite(c, http.StatusOK)
 	}
+}
+
+// serveSite sends the site's page with how the business looks written into
+// its head, so that its first paint is the business's: the accent, and its
+// icon in place of BillCycle's. The page is never cached, so a change in
+// Settings › Branding is in the next one sent. When the brand cannot be
+// read the page goes as it was built, in BillCycle's colours: customers can
+// still pay.
+func (s *spa) serveSite(c *gin.Context, status int) {
+	if s.site == nil {
+		jsonNotFound(c)
+		return
+	}
+	page := s.site
+	if s.pages.Looks != nil {
+		b, err := s.pages.Looks.Current(c.Request.Context())
+		if err != nil {
+			s.log.Warn("the site's page is sent without the business's look, which could not be read", "error", err)
+		} else {
+			page = withBrand(page, b)
+		}
+	}
+	servePage(c, status, page)
+}
+
+// The kit's icons in the site's page (index.html), which the business's own
+// icon replaces.
+var kitIcons = regexp.MustCompile(`(?i)<link\s+rel="(?:icon|apple-touch-icon)"[^>]*>\s*`)
+
+// withBrand is the site's page with b written in before the end of its head:
+// the accent's colours as custom properties (brand.Style), and the
+// business's icon, when it has one, as the page's only icon. A page with no
+// head to write into goes as it is.
+func withBrand(page []byte, b brand.Brand) []byte {
+	end := bytes.Index(page, []byte("</head>"))
+	if end < 0 {
+		return page
+	}
+	head := `<style id="bc-brand">` + brand.Style(b.Accent) + "</style>"
+	if b.Icon.Path != "" {
+		icon := html.EscapeString(b.Icon.Path)
+		head += `<link rel="icon" type="image/png" href="` + icon + `" />` +
+			`<link rel="apple-touch-icon" href="` + icon + `" />`
+		before := kitIcons.ReplaceAll(page[:end], nil)
+		page = append(before, page[end:]...)
+		end = len(before)
+	}
+	return bytes.Join([][]byte{page[:end], []byte(head), page[end:]}, nil)
 }
 
 func isAPIPath(p string) bool {

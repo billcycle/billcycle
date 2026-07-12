@@ -16,6 +16,7 @@ package invoices_test
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -100,7 +101,8 @@ func TestPDF(t *testing.T) {
 		len(got.Taxes) != 2 || got.Standing != models.InvoiceDue {
 		t.Errorf("drew %+v", got)
 	}
-	if opt := drawn.opts[0]; opt != (documents.Options{Paper: "a4", Stamps: true, Name: "{number} {customer}.pdf"}) {
+	want := documents.Options{Paper: "a4", Stamps: true, Name: "{number} {customer}.pdf"}
+	if opt := drawn.opts[0]; !reflect.DeepEqual(opt, want) {
 		t.Errorf("drew it with %+v", opt)
 	}
 	// After its due day it is overdue, and once voided, void.

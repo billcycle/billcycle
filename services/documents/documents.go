@@ -29,6 +29,7 @@
 package documents
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -60,11 +61,39 @@ var papers = map[string]paper{
 // is drawn on (Letter when it names none known); whether it is stamped with
 // where it stands; and its file's name, in which {number} is its number and
 // {customer} the name of the customer it is for ("{number}.pdf" when it is
-// empty).
+// empty). And as Settings › Branding says: Logo is the logo it heads with,
+// and PoweredBy the Powered by BillCycle line its foot carries, each a PNG,
+// and nil for none (Headed).
 type Options struct {
 	Paper  string
 	Stamps bool
 	Name   string
+
+	Logo, PoweredBy []byte
+}
+
+// Logos say what a document from the business heads with (services/brand),
+// given the file its own logo is kept as, which the document's business
+// names (models.SentBusiness.Logo), 0 for none: the PNG of that logo, with
+// the Powered by BillCycle line its foot then carries, or BillCycle's logo
+// alone.
+type Logos interface {
+	Heading(ctx context.Context, id uint64) (logo, poweredBy []byte, err error)
+}
+
+// Headed is opt with the logo a document whose business's own logo is kept
+// as file id heads with, as logos say, and the Powered by its foot carries.
+// With no logos it heads with none.
+func Headed(ctx context.Context, logos Logos, opt Options, id uint64) (Options, error) {
+	if logos == nil {
+		return opt, nil
+	}
+	logo, powered, err := logos.Heading(ctx, id)
+	if err != nil {
+		return Options{}, fmt.Errorf("read the logo the document heads with: %w", err)
+	}
+	opt.Logo, opt.PoweredBy = logo, powered
+	return opt, nil
 }
 
 // Invoice is a sent invoice as its PDF prints it: the invoice, with what it

@@ -230,6 +230,7 @@ describe("an invoice in the portal", () => {
       phone: "(802) 555-0142",
       version: "",
       site: "billing.fjord.example",
+      brand: null,
     };
     await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-11-28")) }, undefined, undefined, payable());
     expect(box().get(".bc-figure-plain").text()).toBe("$1,063.69");

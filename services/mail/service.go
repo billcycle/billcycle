@@ -115,7 +115,7 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 	if !logged {
 		server = net.JoinHostPort(v.Mail.SMTPHost, strconv.Itoa(v.Mail.SMTPPort))
 	}
-	written, err := s.renderer.Render("en", TemplateTest, map[string]any{
+	written, err := s.renderer.Render(ctx, "en", TemplateTest, map[string]any{
 		"by": by.Name, "server": server, "log": logged, "from": display(d.From),
 	})
 	if err != nil {

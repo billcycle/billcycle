@@ -3,7 +3,7 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Please add a payment method.</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Please add {{$what}} to your {{or .Business.Name "BillCycle"}} billing account, to pay with. Nothing is charged when you add it.</p>
-{{template "button" (btn .Params.methods "Add a payment method")}}
+{{template "button" (btn $ .Params.methods "Add a payment method")}}
 {{if .Params.card}}<p style="margin:16px 0 0 0;">Card details go straight to the payment provider: {{or .Business.Name "BillCycle"}} never sees a full card number.</p>
 {{end}}<p style="margin:16px 0 0 0;">{{.Params.by}} asked us to send this. If you have a question, reply to this email.</p>
 <p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>

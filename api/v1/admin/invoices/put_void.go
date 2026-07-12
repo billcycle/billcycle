@@ -35,5 +35,5 @@ func (h *Handler) putVoid(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSentResponse(s, h.invoices.Today()))
+	response.OK(c, newSentResponse(c.Request.Context(), s, h.invoices.Today(), h.logos))
 }

@@ -31,12 +31,14 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/utils"
 )
 
 // The sections, by the names admin and the settings table have for them.
 const (
 	SectionGeneral   = "general"
+	SectionBranding  = "branding"
 	SectionInvoicing = "invoicing"
 	SectionTaxes     = "taxes"
 	SectionPayments  = "payments"
@@ -50,8 +52,8 @@ const (
 
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
-	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionPayPal, SectionAutopay,
-	SectionLateFees, SectionMail, SectionServer,
+	SectionGeneral, SectionBranding, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionPayPal,
+	SectionAutopay, SectionLateFees, SectionMail, SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -79,6 +81,7 @@ var Sections = []string{
 // list is kept as text, its items separated by commas.
 type Values struct {
 	General   General   `section:"general"`
+	Branding  Branding  `section:"branding"`
 	Invoicing Invoicing `section:"invoicing"`
 	Taxes     Taxes     `section:"taxes"`
 	Payments  Payments  `section:"payments"`
@@ -140,14 +143,51 @@ type General struct {
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
 
-// Sent is the business as a document from it prints it, today: what an
-// invoice keeps of it when it is sent (models.SentAs), and what a statement
-// or a receipt, drawn from the business as it is, prints.
-func (g General) Sent() models.SentBusiness {
+// Sent is the business as a document from it prints it, today: who it is,
+// as Settings › General says, and the logo it heads with, Settings ›
+// Branding's. It is what an invoice or a quote keeps of the business when it
+// is sent (models.SentAs), and what a statement, a receipt or a credit note,
+// drawn from the business as it is, prints.
+func (v Values) Sent() models.SentBusiness {
+	g := v.General
 	return models.SentBusiness{
 		Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
 		Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
+		Logo: v.Branding.Chosen().Logo,
 	}
+}
+
+// Branding is how the business looks to its customers: its logo, a light
+// version of it for dark grounds and its icon, each the ID of the file kept
+// for it (services/files), 0 for BillCycle's own, or for none; and the
+// accent colour of buttons and links in the portal and in emails, which
+// must stand far enough from a light page for everyone to read it.
+type Branding struct {
+	Logo     int    `setting:"logo"`
+	LogoDark int    `setting:"logo_dark"`
+	Icon     int    `setting:"icon"`
+	Accent   string `setting:"accent"`
+}
+
+// Chosen is the branding as services/brand goes by it.
+func (b Branding) Chosen() brand.Chosen {
+	return brand.Chosen{
+		Logo: uint64(max(b.Logo, 0)), LogoDark: uint64(max(b.LogoDark, 0)), Icon: uint64(max(b.Icon, 0)),
+		Accent: b.Accent,
+	}
+}
+
+// Brand is the branding saved now, as services/brand goes by it. The brand
+// service asks for it each time it draws the business's look, so a save
+// shows in the next page, email and document.
+func (s *Service) Brand() brand.Chosen { return s.Current().Branding.Chosen() }
+
+// pictures are the settings that name a file, by whole name, with what the
+// file must have been uploaded for. Saving one keeps its file (Keeper).
+var pictures = map[string]string{
+	"branding.logo":      models.FileLogo,
+	"branding.logo_dark": models.FileLogoDark,
+	"branding.icon":      models.FileIcon,
 }
 
 // Invoicing is how invoices are numbered, the terms a new customer starts
@@ -705,6 +745,7 @@ func FromConfig(cfg config.Config) Values {
 			Currency:   "USD",
 			Language:   "en",
 		},
+		Branding: Branding{Accent: brand.SignalBlue},
 		Invoicing: Invoicing{ //nolint:gosec // a credit note number's form, not a credential
 			InvoiceFormat:    "INV-{year}-{number}",
 			InvoiceDigits:    4,
@@ -800,6 +841,10 @@ func tidy(v Values) Values {
 	}
 	g.Currency = utils.NormalizeCurrency(g.Currency)
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
+
+	// A colour is the same in any case, and is kept as the brand kit
+	// writes one.
+	v.Branding.Accent = strings.ToUpper(strings.TrimSpace(v.Branding.Accent))
 
 	in := &v.Invoicing
 	in.InvoiceFormat, in.PaymentFormat = strings.TrimSpace(in.InvoiceFormat), strings.TrimSpace(in.PaymentFormat)
@@ -962,6 +1007,8 @@ func check(section string, v Values) error {
 	switch section {
 	case SectionGeneral:
 		return checkGeneral(v.General)
+	case SectionBranding:
+		return checkBranding(v.Branding)
 	case SectionInvoicing:
 		return checkInvoicing(v.Invoicing)
 	case SectionTaxes:
@@ -1046,6 +1093,33 @@ func checkGeneral(g General) error {
 	if g.CustomersChoose && len(g.Offered()) < 2 {
 		return invalid(SectionGeneral, "currencies_offered",
 			"%s are fewer than two: offer at least two for customers to choose from, or bill everyone in one.")
+	}
+	return nil
+}
+
+// checkBranding refuses a file that is no file, and an accent that is not a
+// colour, or that stands too close to a light page for white on it, or it
+// on white, to be read. The dark pages' shade is worked out to pass
+// (brand.Partners), so only the light check holds a colour back; the file
+// is found to be one uploaded for its setting as the setting is saved.
+func checkBranding(b Branding) error {
+	for _, f := range []struct {
+		name string
+		id   int
+	}{{"logo", b.Logo}, {"logo_dark", b.LogoDark}, {"icon", b.Icon}} {
+		if f.id < 0 {
+			return invalid(SectionBranding, f.name, "%s must be a picture uploaded for it, or none.")
+		}
+	}
+	if !brand.Valid(b.Accent) {
+		return invalid(SectionBranding, "accent", "%s must be a colour written as # and six hex digits, such as %s.",
+			brand.SignalBlue)
+	}
+	if !brand.Passes(brand.Surface, b.Accent) {
+		shade, _ := brand.Passing(b.Accent, brand.Surface, brand.Ink)
+		return invalid(SectionBranding, "accent", "%s is too faint on light pages: white on %s is %s. The nearest "+
+			"shade that passes is %s, at %s.", b.Accent, brand.RatioText(brand.Ratio(brand.Surface, b.Accent)), shade,
+			brand.RatioText(brand.Ratio(brand.Surface, shade)))
 	}
 	return nil
 }
@@ -1498,6 +1572,10 @@ var labels = map[string]string{
 	"general.currency":                  "The currency",
 	"general.currencies_offered":        "The currencies offered",
 	"general.language":                  "The language",
+	"branding.logo":                     "The logo",
+	"branding.logo_dark":                "The logo for dark grounds",
+	"branding.icon":                     "The icon",
+	"branding.accent":                   "The accent colour",
 	"invoicing.invoice_format":          "The invoice number",
 	"invoicing.invoice_digits":          "The invoice number's digits",
 	"invoicing.payment_format":          "The payment number",

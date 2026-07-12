@@ -147,6 +147,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
     paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
   };
 }
@@ -328,13 +329,13 @@ describe("setting BillCycle up", () => {
     expect(field(w, "Billing email").element).toHaveProperty("value", "sam@harborpine.example");
     expect(field(w, "Time zone").element).toHaveProperty("value", here);
     expect(field(w, "Currency").element).toHaveProperty("value", "USD");
-    // No going back to the account, which is made.
+    // No going back to the account, which is made; the logo's box is the one other button.
     expect(
       w
         .get(".card")
         .findAll("button")
         .map((b) => b.text()),
-    ).toEqual(["Continue"]);
+    ).toEqual(["choose a file", "Continue"]);
     await field(w, "Business name").setValue("Harbor & Pine");
     answer("PATCH /admin/settings/general", saved(named(), ["business_name", "billing_email", "time_zone"]));
     answer("GET /admin/settings", json(named()), json(named()), json(named()));
@@ -597,6 +598,109 @@ describe("the business, as setup asks for it", () => {
     await submit(w);
     expect(sent("PATCH /admin/settings/general")).toEqual([]);
     expect(w.emitted("done")).toHaveLength(1);
+  });
+});
+
+// withLogo is the settings with the branding's logo saved as file id, served where given.
+function withLogo(id: number, url: string): Settings {
+  const view = named();
+  view.sections.push({ name: "branding", settings: [setting("logo", id, { kind: "integer", default: 0 })] });
+  view.pictures = { logo: url, logo_dark: "", icon: "" };
+  return view;
+}
+// chooseLogo picks a file in the logo's file input, as the browser's chooser does, and waits while it is read and
+// uploaded.
+async function chooseLogo(w: VueWrapper, file: File): Promise<void> {
+  const input = w.get('input[type="file"]');
+  Object.defineProperty(input.element, "files", { value: [file], configurable: true });
+  await input.trigger("change");
+  await vi.waitFor(() => expect(w.find(".bc-upload .spinner-border").exists()).toBe(false));
+  await flushPromises();
+}
+const png = () => new File(["\x89PNG"], "harbor-pine.png", { type: "image/png" });
+const uploadedLogo = (id: number) =>
+  json(
+    { id, purpose: "logo", name: "harbor-pine.png", content_type: "image/png", bytes: 4, width: 1200, height: 232 },
+    201,
+  );
+
+describe("the business's logo, as setup asks for it", () => {
+  it("offers a box to drop it in, which it may go on without", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupBusiness);
+    const box = w.get(".bc-upload");
+    expect(said(box.text())).toBe(
+      "Drop your logo here, or choose a file. SVG or PNG. It goes on invoices, emails and the portal.",
+    );
+    expect(box.find(".bi-upload").exists()).toBe(true);
+    expect(w.find("img").exists()).toBe(false);
+    answer("PATCH /admin/settings/general", saved(named(), ["time_zone"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/branding")).toEqual([]);
+    expect(w.emitted("done")).toHaveLength(1);
+  });
+
+  it("uploads the logo chosen, shows it, and saves it to the branding with the business", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupBusiness);
+    answer("POST /admin/settings/branding/files", uploadedLogo(21));
+    await chooseLogo(w, png());
+    const [, init] = fetchMock.mock.calls.find(([input]) => String(input).endsWith("/branding/files"))!;
+    const form = init!.body as FormData;
+    expect(form.get("purpose")).toBe("logo");
+    expect((form.get("file") as File).name).toBe("harbor-pine.png");
+    expect(w.get("img").attributes("src")).toMatch(/^data:image\/png;base64,/);
+    expect(w.get("img").attributes("alt")).toBe("Your logo");
+
+    await field(w, "Phone").setValue("(207) 555-0199");
+    answer("PATCH /admin/settings/general", saved(named(), ["phone"]));
+    answer("PATCH /admin/settings/branding", saved(withLogo(21, "/brand/logo-9f.png"), ["logo"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/general")).toEqual([{ phone: "(207) 555-0199", time_zone: here }]);
+    expect(sent("PATCH /admin/settings/branding")).toEqual([{ logo: 21 }]);
+    expect(w.emitted("done")).toHaveLength(1);
+  });
+
+  it("shows the logo saved already, and saves it again only once another is chosen", async () => {
+    answer("GET /admin/settings", json(withLogo(21, "/brand/logo-9f.png")));
+    const w = await step(SetupBusiness);
+    expect(w.get("img").attributes("src")).toBe("/brand/logo-9f.png");
+    answer("PATCH /admin/settings/general", saved(named(), ["time_zone"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/branding")).toEqual([]);
+    expect(w.emitted("done")).toHaveLength(1);
+  });
+
+  it("says why a logo was refused, and goes on only once it is saved", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupBusiness);
+    const narrow = "A logo must be at least 400 pixels wide; this one is 200.";
+    answer(
+      "POST /admin/settings/branding/files",
+      json({ error: narrow, code: "validation_failed", details: { field: "file" } }, 422),
+    );
+    await chooseLogo(w, png());
+    expect(w.get(".invalid-feedback").text()).toBe(narrow);
+    expect(w.get('input[type="file"]').attributes("aria-describedby")).toBe(
+      w.get(".invalid-feedback").attributes("id"),
+    );
+    expect(w.find("img").exists()).toBe(false);
+
+    await chooseLogo(w, new File(["<html>"], "logo.svg", { type: "image/svg+xml" }));
+    expect(w.get(".invalid-feedback").text()).toBe("The file is not an SVG that can be read. Try it again as a PNG.");
+
+    answer("POST /admin/settings/branding/files", uploadedLogo(22));
+    await chooseLogo(w, png());
+    expect(w.find(".invalid-feedback").exists()).toBe(false);
+    const gone = "The logo chosen is no longer there. Choose it again.";
+    answer("PATCH /admin/settings/general", saved(named(), ["time_zone"]));
+    answer(
+      "PATCH /admin/settings/branding",
+      json({ error: gone, code: "validation_failed", details: { setting: "logo" } }, 422),
+    );
+    await submit(w);
+    expect(w.get(".invalid-feedback").text()).toBe(gone);
+    expect(w.emitted("done")).toBeUndefined();
   });
 });
 

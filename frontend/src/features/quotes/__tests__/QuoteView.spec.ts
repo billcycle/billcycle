@@ -487,6 +487,7 @@ describe("a quote approved for its customer", () => {
         browser: "",
         system: "",
         device: "",
+        proof: null,
       },
       started: {
         made: false,
@@ -576,6 +577,7 @@ describe("a quote approved for its customer", () => {
       how: "phone",
       on: "2026-12-07",
       version: 1,
+      proof: 0,
     });
     expect(toasts()).toEqual(["QUO-2026-0090 is approved."]);
 
@@ -620,6 +622,23 @@ describe("a quote approved for its customer", () => {
     expect([...document.body.querySelectorAll(".modal-title")].map((m) => m.textContent)).not.toContain(
       "Approve for Harbor & Pine Dental",
     );
+  });
+
+  it("lists the proof of a yes given to staff, which downloads", async () => {
+    const proof = { id: 31, name: "Re Your quote.eml", content_type: "message/rfc822", bytes: 120 };
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({ decision: { ...decided().decision!, given_as: "email", proof } }),
+    });
+    expect(approval()).toEqual([
+      "Approved by: Dana Whitfield",
+      "When: Dec 7, 2026",
+      "How: By email",
+      "Proof: Re Your quote.eml",
+      "Recorded by: Sam Ortiz, Dec 8, 2026, 3:04 PM",
+    ]);
+    const link = wrapper!.get('[data-test="approval"] a[data-test="proof"]');
+    expect(link.attributes("href")).toBe("/api/v1/admin/files/31");
+    expect(link.attributes("download")).toBe("");
   });
 
   it("lists a subscription it made, invoices being sent or part paid, and the invites sent since", async () => {
@@ -1087,6 +1106,7 @@ describe("a quote declined", () => {
         browser: "Chrome",
         system: "windows",
         device: "computer",
+        proof: null,
         ...more,
       },
       started: null,

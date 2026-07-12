@@ -567,7 +567,7 @@ func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
 	m := invoiceEmail(c, inv, 1)
 	link := invoiceSample()["link"].(string)
 
-	got, err := s.Preview(m, nil)
+	got, err := s.Preview(t.Context(), m, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,14 +583,14 @@ func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
 	d := h.delivery()
 	d.From = mail.Address{Name: "Fjord Works billing", Address: "accounts@fjord.example"}
 	h.worker.Configure(d)
-	got, err = s.Preview(m, &Attachment{Name: "INV-2026-0042 Harbor & Pine Dental.pdf", Pages: 2})
+	got, err = s.Preview(t.Context(), m, &Attachment{Name: "INV-2026-0042 Harbor & Pine Dental.pdf", Pages: 2})
 	if err != nil || got.FromName != "Fjord Works billing" || got.FromAddress != "accounts@fjord.example" ||
 		!strings.Contains(got.HTML, "INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages") {
 		t.Fatalf("from another, with its file: %v\n%+v", err, got)
 	}
 
 	m.Template = "no-such-template"
-	if _, err := s.Preview(m, nil); err == nil || !strings.Contains(err.Error(), "write the email as it will be sent") {
+	if _, err := s.Preview(t.Context(), m, nil); err == nil || !strings.Contains(err.Error(), "write the email as it will be sent") {
 		t.Fatalf("one that cannot be written: %v", err)
 	}
 }

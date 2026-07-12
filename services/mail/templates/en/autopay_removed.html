@@ -5,7 +5,7 @@
 <p style="margin:0 0 16px 0;">Your PayPal account{{with .Params.email}} {{.}}{{end}} was removed from {{or .Business.Name "BillCycle"}} in PayPal's own settings, so autopay can no longer charge it. Autopay is paused until you choose another method for it.</p>
 {{with .Params.invoices}}<p style="margin:0 0 4px 0;">Until then, {{if gt (len .) 1}}these invoices wait{{else}}this invoice waits{{end}} for you to pay {{if gt (len .) 1}}them{{else}}it{{end}}:</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px 0;border-top:1px solid #e0e2e9;font-size:14px;">{{range $i, $inv := .}}<tr><td width="1%" style="padding:{{if $i}}4px{{else}}14px{{end}} 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">{{$inv.number}}</td><td style="padding:{{if $i}}4px{{else}}14px{{end}} 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{$inv.amount}}, due {{$inv.due}}</td></tr>{{end}}</table>{{end}}
-{{template "button" (btn .Params.methods "Choose another for autopay")}}
+{{template "button" (btn $ .Params.methods "Choose another for autopay")}}
 <p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}
 {{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay paid its subscription invoices with that PayPal account.{{end}}

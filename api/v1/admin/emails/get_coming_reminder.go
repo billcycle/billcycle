@@ -34,7 +34,7 @@ func (h *Handler) getComingReminder(c *gin.Context) {
 	e, err := h.invoices.ComingReminder(c.Request.Context(), c.Param("number"), c.Param("day"), comingUpWithin)
 	var shown mail.Coming
 	if err == nil {
-		shown, err = h.mail.Preview(e.Message, e.Attached)
+		shown, err = h.mail.Preview(c.Request.Context(), e.Message, e.Attached)
 	}
 	if err != nil {
 		response.Fail(c, err)

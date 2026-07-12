@@ -277,7 +277,7 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 			return nil, err
 		}
 	}
-	return s.drawn(o, d, st, own, theirs)
+	return s.drawn(ctx, o, d, st, own, theirs)
 }
 
 // startedBy is what approving q started, read through tx, as its PDF says
@@ -332,13 +332,15 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 // theirs, what it and the customer hold in the business's own fields, and a
 // quote sent as they were when it was last sent, as its customer read it; on
 // the paper, with the stamps and under the file name Settings gives
-// documents now. d is the answer it was given, which its notes say, or nil,
-// and st what approving it started, or nil.
-func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStarted, own, theirs []models.SentField,
+// documents now, headed with the logo it was sent with or a draft would be.
+// d is the answer it was given, which its notes say, or nil, and st what
+// approving it started, or nil.
+func (s *Service) drawn(ctx context.Context, o *One, d *models.QuoteDecision, st *documents.QuoteStarted,
+	own, theirs []models.SentField,
 ) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
-		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
+		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
 		Site: s.site, Started: st, Fields: own, CustomerFields: theirs,
 	}
@@ -353,9 +355,13 @@ func (s *Service) drawn(o *One, d *models.QuoteDecision, st *documents.QuoteStar
 		q.Business, q.Customer, q.Language, q.ShowRates = as.Business, as.Customer, as.Language, as.ShowRates
 		q.Fields, q.CustomerFields = as.Fields, as.CustomerFields
 	}
-	return s.docs.Quote(q, documents.Options{
+	opt, err := documents.Headed(ctx, s.logos, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
-	})
+	}, q.Business.Logo)
+	if err != nil {
+		return nil, err
+	}
+	return s.docs.Quote(q, opt)
 }
 
 // ready is what a quote will be kept as: the quote, its lines worked out for
@@ -703,10 +709,12 @@ var standsActions = []string{
 // grew or made.
 //
 // Once it is answered, Decision is the answer: the approval or the decline.
-// Once it is approved, Invoices and Invites are what it started beside the
-// subscription: the invoices it made, each as it stands now, and the portal
-// invites and sign-in links sent to its customer's contact since, the first
-// first. A quote approved before approvals were kept has none of them.
+// Once it is approved, Proof is the file kept as the proof of a yes given
+// to staff, without its bytes, nil for none; and Invoices and Invites are
+// what it started beside the subscription: the invoices it made, each as it
+// stands now, and the portal invites and sign-in links sent to its
+// customer's contact since, the first first. A quote approved before
+// approvals were kept has none of them.
 // Scheduled are the drafts among Invoices that a send waits for, by ID: the
 // deposit, and what the approval or a run sends, until it goes; a draft
 // staff made, as the rest is, waits for them unless they schedule it.
@@ -716,6 +724,7 @@ type Page struct {
 	Stands    []models.Activity
 	Joins     *subscriptions.One
 	Decision  *models.QuoteDecision
+	Proof     *models.StoredFile
 	Invoices  []models.Invoice
 	Invites   []models.Activity
 	Scheduled []uint64
@@ -775,6 +784,11 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 	p.Decision = &d
 	if p.Quote.Status != models.QuoteApproved {
 		return nil
+	}
+	if id := d.ProofFileID; id != nil {
+		if p.Proof, err = s.files.Info(ctx, *id); err != nil {
+			return err
+		}
 	}
 	p.Invoices, p.Invites, p.Scheduled = []models.Invoice{}, []models.Activity{}, []uint64{}
 	if err := s.db.WithContext(ctx).Where("quote_id = ?", p.Quote.ID).Order("id").Find(&p.Invoices).Error; err != nil {

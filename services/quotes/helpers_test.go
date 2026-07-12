@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
@@ -102,6 +103,7 @@ type world struct {
 	keys  *secrets.Secrets
 	subs  *subscriptions.Service
 	bills *invoices.Service
+	files *files.Service
 	// drawing is what the quotes are drawn by.
 	drawing *drawing
 	// clock is what the services' clock says; a test moves it on.
@@ -137,7 +139,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	renderer, err := mail.NewRenderer(site, w.rules.Current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +152,10 @@ func newWorld(t *testing.T) *world {
 	w.subs = subscriptions.New(gdb, w.rules, w.bills, subscriptions.Options{Now: clock, Mailer: outbox},
 		testsupport.Logger())
 	w.drawing = &drawing{Service: docs}
+	w.files = files.New(gdb, files.Options{Now: clock}, testsupport.Logger())
 	w.svc = quotes.New(gdb, w.rules, quotes.Needs{
 		Lines: w.bills, Counters: counts, Documents: w.drawing, Links: w.links, Outbox: outbox, Words: renderer,
-		Subscriptions: w.subs, Invoices: w.bills,
+		Subscriptions: w.subs, Invoices: w.bills, Files: w.files,
 	}, quotes.Options{Now: clock, AdminPage: site + "/admin", Site: "billing.fjordworks.example"},
 		testsupport.Logger())
 	for _, m := range []models.Staff{

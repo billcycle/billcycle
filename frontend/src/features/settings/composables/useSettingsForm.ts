@@ -13,6 +13,7 @@ import {
   type Health,
   type InUse,
   type PayPalInfo,
+  type Pictures,
   type SectionName,
   type Setting,
   type Settings,
@@ -71,6 +72,9 @@ export interface SettingsForm {
   // lateFeeFigures are the late fees added this year, and the invoice the rule is worked out on, as the server last
   // said (Settings › Late fees); null until the settings have been read.
   lateFeeFigures: ComputedRef<LateFeeFigures | null>;
+  // pictures are where the pictures Settings › Branding names are served, as the server last said; null until the
+  // settings have been read.
+  pictures: ComputedRef<Pictures | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -148,13 +152,14 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     Object.assign(refused, { setting: "", message: "" });
     try {
       const saved = await withRecent(() => saveSection(section, sent));
-      const { health, in_use: inUse, expiring, late_fee_figures: fees, ...rest } = saved.settings;
+      const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = saved.settings;
       view.value = {
         ...rest,
         health: health ?? view.value?.health ?? {},
         in_use: inUse ?? view.value?.in_use ?? { currencies: {}, languages: {}, terms: {} },
         expiring: expiring ?? view.value?.expiring ?? [],
         late_fee_figures: fees ?? view.value?.late_fee_figures ?? { count: 0, totals: [], example: null },
+        pictures: pictures ?? view.value?.pictures ?? { logo: "", logo_dark: "", icon: "" },
         // Null after a save is the last code used unread, or none ever: either way, the page keeps what it had.
         last_code: rest.last_code ?? view.value?.last_code ?? null,
         // A count of PayPal's payments, or of the customers autopay charges a PayPal account, that a save could not
@@ -201,6 +206,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     expiring: computed(() => view.value?.expiring ?? []),
     lastCode: computed(() => view.value?.last_code ?? null),
     lateFeeFigures: computed(() => view.value?.late_fee_figures ?? null),
+    pictures: computed(() => view.value?.pictures ?? null),
     cleared,
     busy,
     refused,

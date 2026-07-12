@@ -12,6 +12,7 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
+import { fileURL } from "@/features/files/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import StaffFieldsCard from "@/features/invoices/components/StaffFieldsCard.vue";
 import { partPaid, stamped } from "@/features/invoices/paid";
@@ -298,6 +299,8 @@ const approvalRows = computed(() => {
       { label: t("quotes.view.approvalBy"), value: d.by },
       { label: t("quotes.view.approvalWhen"), value: dayAndYear(d.given_on) },
       { label: t("quotes.view.approvalHow"), value: t(`quotes.approving.ways.${d.given_as}`) },
+      // The email it came in, or the page they signed, downloaded by its name.
+      ...(d.proof ? [{ label: t("quotes.view.approvalProof"), value: d.proof.name, href: fileURL(d.proof.id) }] : []),
       {
         label: t("quotes.view.approvalRecorded"),
         value: t("quotes.view.recordedLine", { who: d.recorded_by, when: dayYearAndTime(d.decided_at) }),
@@ -734,9 +737,14 @@ const startedItems = computed(() => {
               <template v-for="r in approvalRows" :key="r.label">
                 <dt>{{ r.label }}</dt>
                 <dd>
-                  <span v-if="'mono' in r" class="font-monospace">{{ r.value }}</span><template v-else>{{
-                    r.value
-                  }}</template>
+                  <span v-if="'mono' in r" class="font-monospace">{{ r.value }}</span><a
+                    v-else-if="'href' in r"
+                    :href="r.href"
+                    class="text-break"
+                    download
+                    data-test="proof"
+                    >{{ r.value }}</a
+                  ><template v-else>{{ r.value }}</template>
                 </dd>
               </template>
             </dl>

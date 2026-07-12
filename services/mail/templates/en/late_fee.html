@@ -3,11 +3,11 @@
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} was due on {{.Params.due_full}} and is still unpaid, so a late fee of {{.Params.fee}} was added to it, as its terms say.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
+{{if index .Params "paying"}}{{template "button" (btn $ .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn $ .Params.link "View invoice")}}{{end}}
 {{template "facts" (facts "Invoice" .Params.number "Late fee" .Params.fee "Balance" .Params.amount)}}
 {{with index .Params "next_full"}}<p style="margin:16px 0 0 0;">If it is still unpaid on {{.}}, another late fee of {{$.Params.next_fee}} is added.</p>
 {{end}}<p style="margin:16px 0 16px 0;">If something on the invoice is wrong, reply to this email and we will put it right.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
-{{with index .Params "attached"}}<p style="margin:16px 0 0 0;font-size:13px;line-height:1.5;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16" style="vertical-align:-2px;" aria-hidden="true"><path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0z"/></svg> <a href="#" data-attachment style="color:#2f5bff;text-decoration:none;">{{.name}}</a> · PDF, {{.pages}} {{if eq .pages 1}}page{{else}}pages{{end}}</p>
+{{with index .Params "attached"}}<p style="margin:16px 0 0 0;font-size:13px;line-height:1.5;"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16" style="vertical-align:-2px;" aria-hidden="true"><path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0z"/></svg> <a href="#" data-attachment style="color:{{$.Brand.Accent}};text-decoration:none;">{{.name}}</a> · PDF, {{.pages}} {{if eq .pages 1}}page{{else}}pages{{end}}</p>
 {{end}}{{end}}
 {{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

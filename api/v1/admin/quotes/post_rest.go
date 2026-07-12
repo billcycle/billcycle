@@ -32,5 +32,5 @@ func (h *Handler) postRest(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPageResponse(page, h.quotes.Today(), h.quotes.SentOn(page.Quote)))
+	response.OK(c, newPageResponse(c.Request.Context(), page, h.quotes.Today(), h.quotes.SentOn(page.Quote), h.logos))
 }

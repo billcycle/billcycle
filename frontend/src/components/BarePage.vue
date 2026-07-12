@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
+import BrandLogo from "@/components/BrandLogo.vue";
 import ThemeMenu from "@/components/ThemeMenu.vue";
 import { app } from "@/content/app";
 import { useBusinessStore } from "@/stores/business";
@@ -23,6 +24,9 @@ import { useBusinessStore } from "@/stores/business";
 //             own ways in
 // Until the business has a name, every foot says which BillCycle this is. The colour mode follows the line as a single
 // button (ThemeMenu), since every page keeps it within reach.
+//
+// On the site's page the logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by
+// BillCycle; admin's keeps BillCycle's.
 //
 // A document opened from an email has a bar across the top instead of the logo over the card (bar): the logo, what the
 // page is, the words bar gives, and Sign in, for the customer's account. Only the site's page opens documents, so Sign in
@@ -49,12 +53,14 @@ const line = computed(() => {
   }[props.foot];
   return parts.filter(Boolean).join(" · ") || product;
 });
+// The logo's link is named for whose logo it is.
+const brandName = computed(() => (business.own && business.facts?.name) || app.name);
 </script>
 
 <template>
   <header v-if="bar" class="bc-ptop">
     <div class="bc-wrap">
-      <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo /></RouterLink>
+      <RouterLink to="/" class="d-inline-flex" :aria-label="brandName"><BrandLogo /></RouterLink>
       <div class="ms-auto d-flex align-items-center gap-2">
         <span class="small text-body-secondary d-none d-md-inline">{{ bar }}</span>
         <RouterLink to="/sign-in" class="btn btn-outline-secondary btn-sm">{{ t("portal.signIn") }}</RouterLink>
@@ -63,11 +69,12 @@ const line = computed(() => {
   </header>
   <div class="bc-bare" :class="{ 'under-bar pt-4': bar }">
     <!-- A flex box, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
-    <RouterLink v-if="!bar" to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo class="lg" /></RouterLink>
+    <RouterLink v-if="!bar" to="/" class="d-inline-flex" :aria-label="brandName"><BrandLogo large /></RouterLink>
     <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
       <span v-if="line">{{ line }}</span>
       <ThemeMenu />
+      <BaseLogo v-if="business.own" variant="powered-by" :title="t('app.poweredBy')" />
     </footer>
   </div>
 </template>

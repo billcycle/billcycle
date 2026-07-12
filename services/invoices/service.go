@@ -125,13 +125,14 @@ type Documents interface {
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for
-// it, the links that open it, the PDF it is drawn as, the email that carries
-// them, and the customer's addresses, which sending a failed email again may
-// change.
+// it, the links that open it, the PDF it is drawn as and the logo that heads
+// it (nil heads it with none), the email that carries them, and the
+// customer's addresses, which sending a failed email again may change.
 type Sending struct {
 	Counters  Counters
 	Links     *links.Service
 	Documents Documents
+	Logos     documents.Logos
 	Outbox    Outbox
 	Words     Words
 	Customers Customers

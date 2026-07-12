@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -71,6 +72,8 @@ func asking() *rules {
 type world struct {
 	db  *gorm.DB
 	svc *customers.Service
+	// files keep the copies of certificates.
+	files *files.Service
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
 }
@@ -82,7 +85,9 @@ func newWorld(t *testing.T, st customers.Settings) *world {
 		t.Fatal(err)
 	}
 	w := &world{db: gdb, clock: now}
-	w.svc = customers.New(gdb, st, customers.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	clock := func() time.Time { return w.clock }
+	w.files = files.New(gdb, files.Options{Now: clock}, testsupport.Logger())
+	w.svc = customers.New(gdb, st, customers.Options{Now: clock, Files: w.files}, testsupport.Logger())
 	return w
 }
 

@@ -31,7 +31,7 @@ func (h *Handler) getComingQuote(c *gin.Context) {
 	q, m, err := h.quotes.ComingReminder(c.Request.Context(), c.Param("number"), comingUpWithin)
 	var shown mail.Coming
 	if err == nil {
-		shown, err = h.mail.Preview(m, nil)
+		shown, err = h.mail.Preview(c.Request.Context(), m, nil)
 	}
 	if err != nil {
 		response.Fail(c, err)

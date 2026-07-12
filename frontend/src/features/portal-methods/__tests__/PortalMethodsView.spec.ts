@@ -133,6 +133,7 @@ async function open(methods: Methods | (() => Response) = harbor, more: Answers 
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    brand: null,
   };
   answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({

@@ -4,7 +4,7 @@
 <p style="margin:0 0 16px 0;">Our quote {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} is valid until {{.Params.valid_long}}.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
 <p style="margin:0;">{{if .Params.monthly}}one-time, then {{.Params.monthly}} a month{{else}}one-time{{end}}</p>
-{{template "button" (btn .Params.link "Review quote")}}
+{{template "button" (btn $ .Params.link "Review quote")}}
 {{template "facts" (someFacts "Quote" .Params.number "One-time" .Params.amount "Then monthly" .Params.monthly "Deposit on approval" .Params.deposit "Valid until" .Params.valid)}}
 <p style="margin:16px 0 16px 0;">You can approve or decline it from the link, with no account needed.{{if eq .Params.approving "deposit"}} Approving sends the deposit invoice.{{else if eq .Params.approving "invoice"}} Approving sends the invoice.{{end}} Questions? Reply to this email.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>

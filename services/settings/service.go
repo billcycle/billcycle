@@ -62,6 +62,14 @@ type Sealer interface {
 	OpenSetting(sealed, name string) (string, error)
 }
 
+// Keeper keeps the file a setting names, uploaded for purpose, in the
+// transaction that saves it, so that the one is never saved without the
+// other: services/files. It refuses a file that is not there, or was
+// uploaded for something else.
+type Keeper interface {
+	Keep(ctx context.Context, tx *gorm.DB, purpose string, id uint64) error
+}
+
 // Options configure the service.
 type Options struct {
 	// Defaults is every setting with nothing saved: what the environment
@@ -75,6 +83,9 @@ type Options struct {
 	Poll time.Duration
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Files keeps the files Settings › Branding names. Without it, a file
+	// cannot be named.
+	Files Keeper
 }
 
 // Service holds the settings.

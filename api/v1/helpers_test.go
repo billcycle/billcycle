@@ -31,11 +31,13 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -101,6 +103,8 @@ type api struct {
 	// other.
 	paypal *provider.Switch
 	pal    *devpaypal.Provider
+	// files keeps the files staff upload.
+	files *files.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -127,13 +131,17 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg)}, log)
+	kept := files.New(gdb, files.Options{}, log)
+	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg), Files: kept}, log)
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	// How the business looks, and the logo each document heads with.
+	looks := brand.New(kept, brand.Options{Chosen: func() brand.Chosen { return store.Current().Branding.Chosen() }},
+		log)
 	// Mail as main builds it, with the worker configured and never run: the
 	// tests read the outbox rather than wait on it.
-	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current, looks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +163,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// The portal as main builds it, with its links opening the site's
 	// sign-in page, and inviting the contacts of the customers added.
 	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
-	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
+	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn, Files: kept}, log)
 
 	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
 
@@ -174,7 +182,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		pal = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
 		payPal = provider.NewSwitch(devpaypal.Name, pal)
 	}
-	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
+	pays := payments.New(gdb, store, counts,
+		payments.Receipts{Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox},
 		payments.Options{
 			Cards: online, PayPal: payPal, PayPage: cfg.App.PublicURL + "/pay",
 			MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
@@ -188,16 +197,17 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// online when each was sent, and take the customer's account credit,
 	// which the payments hold, as each is sent.
 	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
-		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
+		Counters: counts, Links: linked, Documents: drawer(t), Logos: looks, Outbox: outbox, Words: renderer,
+		Customers: people,
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
 	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
-		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Outbox: outbox,
+		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Logos: looks, Outbox: outbox,
 	}, creditnotes.Options{}, log)
 	quoted := quotes.New(gdb, store, quotes.Needs{
-		Lines: bills, Counters: counts, Documents: drawer(t), Links: linked, Outbox: outbox, Words: renderer,
-		Subscriptions: recurs, Invoices: bills,
+		Lines: bills, Counters: counts, Documents: drawer(t), Logos: looks, Links: linked, Outbox: outbox,
+		Words: renderer, Subscriptions: recurs, Invoices: bills, Files: kept,
 	}, quotes.Options{}, log)
 	// The morning's pass reminds of quotes in their last week too, as main
 	// has it.
@@ -207,7 +217,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
+		Brand:        looks,
 		CustomFields: customfields.New(gdb, customfields.Options{}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
@@ -225,7 +236,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
-		paypal: payPal, pal: pal,
+		paypal: payPal, pal: pal, files: kept,
 	}
 }
 

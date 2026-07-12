@@ -34,5 +34,6 @@ func (h *Handler) postDecline(c *gin.Context) {
 		return
 	}
 	today := h.quotes.Today()
-	response.OK(c, linkResponse{TheirQuote: sheet.NewTheirQuote(o, today, h.quotes.SentOn(o.Quote)), Today: today})
+	quote := sheet.NewTheirQuote(c.Request.Context(), o, today, h.quotes.SentOn(o.Quote), h.logos)
+	response.OK(c, linkResponse{TheirQuote: quote, Today: today})
 }

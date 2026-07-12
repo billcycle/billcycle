@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls the settings pages make, with what they answer (api/v1/admin/settings).
 
-import { call } from "@/api/http";
+import { call, upload } from "@/api/http";
 import type { SentPaying } from "@/features/invoices/api";
+import type { PictureFor } from "@/utils/rasterize";
 
 // What a setting is, as the API names its type. A duration is written as text, such as "10m".
 export type Kind = "text" | "integer" | "number" | "boolean" | "duration";
@@ -64,6 +65,29 @@ export interface Settings {
   last_code: LastCode | null;
   // The late fees added this year, and the invoice Late fees works its rule out on.
   late_fee_figures: LateFeeFigures;
+  // Where the pictures Branding names are served.
+  pictures: Pictures;
+}
+
+// Pictures are where the pictures Settings › Branding names are served, by setting (picturesResponse): "" for
+// BillCycle's, or none.
+export interface Pictures {
+  logo: string;
+  logo_dark: string;
+  icon: string;
+}
+
+// UploadedFile is a picture uploaded for Settings › Branding and checked (fileResponse): it is kept once the setting
+// that names it is saved, and a day later deleted if none is. bytes is its size as the server keeps it, a PNG drawn
+// again, and width and height its size in pixels.
+export interface UploadedFile {
+  id: number;
+  purpose: PictureFor;
+  name: string;
+  content_type: string;
+  bytes: number;
+  width: number;
+  height: number;
 }
 
 // LateFeeFigures are what Settings › Late fees says of the fees added (lateFeeFiguresResponse): how many this year,
@@ -162,22 +186,33 @@ export interface InUse {
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
 // changed, and every setting as it now stands (savedResponse). How the sections stand, who each setting reaches, the
-// cards that expire and the late fees' figures are null when they could not be read after the save, which stands all
-// the same: the page keeps those it had.
+// cards that expire, the late fees' figures and where Branding's pictures are served are null when they could not be
+// read after the save, which stands all the same: the page keeps those it had.
 export interface Saved {
   changed: string[];
   cleared: string[];
-  settings: Omit<Settings, "health" | "in_use" | "expiring" | "late_fee_figures"> & {
+  settings: Omit<Settings, "health" | "in_use" | "expiring" | "late_fee_figures" | "pictures"> & {
     health: Settings["health"] | null;
     in_use: InUse | null;
     expiring: ExpiringCard[] | null;
     late_fee_figures: LateFeeFigures | null;
+    pictures: Pictures | null;
   };
 }
 
 // The sections a page saves, by the names the API gives them.
 export type SectionName =
-  "general" | "invoicing" | "taxes" | "payments" | "stripe" | "paypal" | "autopay" | "late_fees" | "mail" | "server";
+  | "general"
+  | "branding"
+  | "invoicing"
+  | "taxes"
+  | "payments"
+  | "stripe"
+  | "paypal"
+  | "autopay"
+  | "late_fees"
+  | "mail"
+  | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
@@ -319,6 +354,13 @@ export function checkStripe(settings: Changes): Promise<StripeCheck> {
 // PayPal refuses are refused under the secret.
 export function checkPayPal(settings: Changes): Promise<PayPalCheck> {
   return call<PayPalCheck>("POST", "/admin/settings/paypal/checks", settings);
+}
+
+// uploadBrandingFile uploads a picture for Settings › Branding, as a PNG (utils/rasterize draws an SVG as one first). It
+// is kept once the setting that names it is saved: until then it is shown from the page's own copy. A file the server
+// refuses (too large, too small, not a PNG, an icon not square) is refused under the field file.
+export function uploadBrandingFile(purpose: PictureFor, file: Blob, name: string): Promise<UploadedFile> {
+  return upload<UploadedFile>("/admin/settings/branding/files", file, name, { purpose });
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

@@ -80,6 +80,7 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
     paying: null,
     expiring: [],
     late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
   };
 }

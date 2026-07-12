@@ -341,6 +341,16 @@ type SentAs struct {
 	CustomerFields []SentField `json:"customer_fields,omitempty"`
 }
 
+// HeadedWith is the file ID of the business's own logo the document headed
+// with when it was sent, and 0 for BillCycle's, which a document not sent
+// says too.
+func (a *SentAs) HeadedWith() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.Business.Logo
+}
+
 // SentPaying is how an invoice said it could be paid online when it was
 // sent: at Site, the portal's address as a customer types it
 // ("billing.fjord.example"), by Methods, the ways taken online then
@@ -363,7 +373,7 @@ type SentPaying struct {
 }
 
 // SentBusiness is who a sent invoice was from, as Settings › General had it,
-// with how it wrote a date in English.
+// with how it wrote a date in English, and the logo it headed with.
 type SentBusiness struct {
 	Name       string `json:"name"`
 	LegalName  string `json:"legal_name"`
@@ -373,6 +383,12 @@ type SentBusiness struct {
 	Phone      string `json:"phone"`
 	Website    string `json:"website"`
 	DateFormat string `json:"date_format"`
+	// Logo is the business's own logo it headed with, the ID of the file
+	// kept for it (StoredFile), and 0 for BillCycle's. A file kept is never
+	// changed or deleted, so a document keeps its logo when the business
+	// uploads another; one sent before the business had a logo of its own
+	// goes on carrying BillCycle's.
+	Logo uint64 `json:"logo,omitempty"`
 }
 
 // SentCustomer is who a sent invoice was to, as their record had them.

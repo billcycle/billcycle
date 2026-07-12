@@ -2,7 +2,7 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Turn on autopay</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">{{.Params.by}} sent you this link, to turn on autopay for {{.Params.subscription}}. It signs you in to your {{or .Business.Name "BillCycle"}} billing account and opens the subscription, where you choose how autopay pays it.</p>
-{{template "button" (btn .Params.link "Turn on autopay")}}
+{{template "button" (btn $ .Params.link "Turn on autopay")}}
 <p style="margin:16px 0 16px 0;">It works once, within {{.Params.minutes}} minutes, on any device. Nothing is charged until you turn autopay on, and you can turn it off at any time.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}

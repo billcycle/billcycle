@@ -3,7 +3,7 @@
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if eq .Params.days "0"}}is due today, {{.Params.due_long}}{{else}}is due on {{.Params.due_long}}{{end}}.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
+{{if index .Params "paying"}}{{template "button" (btn $ .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn $ .Params.link "View invoice")}}{{end}}
 {{template "facts" (facts "Invoice" .Params.number "Due" .Params.due "Balance" .Params.amount)}}
 {{with index .Params "paying"}}<p style="margin:16px 0 0 0;">{{template "ways" .}}</p>
 {{end}}<p style="margin:16px 0 16px 0;">{{with index .Params "next_long"}}If it is still unpaid on {{.}}, a late fee of {{$.Params.next_fee}} is added. {{end}}Paid already? Thank you; it can take a moment to show.</p>

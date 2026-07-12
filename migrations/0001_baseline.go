@@ -29,6 +29,10 @@ func baselineTables() []any {
 	return []any{
 		// What an Admin changed from its default (services/settings).
 		&models.Setting{},
+		// The files BillCycle keeps: the brand's pictures Settings › Branding
+		// names, the proof of an approval and a certificate's copy
+		// (services/files).
+		&models.StoredFile{},
 		// Who did what, written with each change it describes
 		// (services/audit).
 		&models.Activity{},

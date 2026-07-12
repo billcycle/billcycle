@@ -35,6 +35,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -69,12 +70,24 @@ type Inviter interface {
 	Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, now time.Time) error
 }
 
+// Files keep the copy of an exempt customer's certificate (services/files):
+// the file as it is chosen, unkept; kept through the transaction that saves
+// the customer naming it; and named on their page.
+type Files interface {
+	Put(ctx context.Context, u files.Upload) (*models.StoredFile, error)
+	Keep(ctx context.Context, tx *gorm.DB, purpose string, id uint64) error
+	Info(ctx context.Context, id uint64) (*models.StoredFile, error)
+}
+
 // Options configure the service.
 type Options struct {
 	// Inviter invites a new customer's contact to the portal when the form
 	// asks; nil refuses to add a customer with an invitation, as none could
 	// be sent.
 	Inviter Inviter
+	// Files keep the copies of the certificates of exempt customers; nil
+	// refuses a copy, as none could be kept.
+	Files Files
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -84,6 +97,7 @@ type Service struct {
 	db       *gorm.DB
 	settings Settings
 	inviter  Inviter
+	files    Files
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -94,5 +108,8 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, inviter: opts.Inviter, now: now, log: log.With("component", "customers")}
+	return &Service{
+		db: gdb, settings: st, inviter: opts.Inviter, files: opts.Files, now: now,
+		log: log.With("component", "customers"),
+	}
 }

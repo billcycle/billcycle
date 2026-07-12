@@ -28,6 +28,7 @@ const business = {
   phone: "(802) 555-0142",
   version: "1.0.0",
   site: "billing.fjord.example",
+  brand: null,
 };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.

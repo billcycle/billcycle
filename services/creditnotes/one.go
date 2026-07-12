@@ -438,7 +438,7 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, n models.CreditNote) (
 	}
 	v := s.settings.Current()
 	d := documents.CreditNote{
-		Business: v.General.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Note: n,
+		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Note: n,
 		Taxes: o.Taxes,
 	}
 	for _, a := range o.Applied {
@@ -450,9 +450,13 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, n models.CreditNote) (
 	if o.Next != nil {
 		d.NextOn = o.Next.On
 	}
-	return s.needs.Documents.CreditNote(d, documents.Options{
+	opt, err := documents.Headed(ctx, s.needs.Logos, documents.Options{
 		Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps, Name: v.Invoicing.PDFName,
-	})
+	}, d.Business.Logo)
+	if err != nil {
+		return nil, err
+	}
+	return s.needs.Documents.CreditNote(d, opt)
 }
 
 // byNumber is the credit note numbered number, read through tx, and not

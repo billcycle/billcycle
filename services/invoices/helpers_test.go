@@ -100,7 +100,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	renderer, err := mail.NewRenderer(site, w.rules.Current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

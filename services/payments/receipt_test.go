@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -72,7 +73,8 @@ func TestReceipt(t *testing.T) {
 		r.Customer.Name != "Copperline Logistics" || r.Customer.Email != "copperline-logistics@example.com" {
 		t.Errorf("the receipt is %+v", r)
 	}
-	if o := w.paper.opts[0]; o != (documents.Options{Paper: "a4", Stamps: true, Name: "{number} {customer}.pdf"}) {
+	drawnWith := documents.Options{Paper: "a4", Stamps: true, Name: "{number} {customer}.pdf"}
+	if o := w.paper.opts[0]; !reflect.DeepEqual(o, drawnWith) {
 		t.Errorf("the receipt is drawn %+v", o)
 	}
 

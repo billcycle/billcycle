@@ -16,6 +16,7 @@ package invoices_test
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -71,7 +72,7 @@ func TestStatement(t *testing.T) {
 		st.Language != c.Language || st.Currency != c.Currency || st.Open[0].Owed != st.Opening {
 		t.Errorf("drew %+v", st)
 	}
-	if opt := drawn.opts[0]; opt != (documents.Options{Paper: "a4", Stamps: true}) {
+	if opt := drawn.opts[0]; !reflect.DeepEqual(opt, documents.Options{Paper: "a4", Stamps: true}) {
 		t.Errorf("drew it with %+v", opt)
 	}
 

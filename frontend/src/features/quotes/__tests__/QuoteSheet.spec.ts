@@ -277,6 +277,7 @@ describe("a quote as the customer reads it", () => {
       phone: "",
       version: "1.0.0",
       site: "billing.fjord.example",
+      brand: null,
     };
     const how =
       "ApprovingApprove or decline online with the link in your email, or in your account at billing.fjord.example.";
@@ -323,5 +324,28 @@ describe("a quote as the customer reads it", () => {
     expect(stamps({ status: "pending" })).toEqual([["Pending", "pending"]]);
     expect(stamps({ status: "expired" })).toEqual([["Expired", undefined]]);
     expect(stamps({ status: "pending" }, true)).toEqual([]);
+  });
+});
+
+// A quote heads with the logo it was sent with, as an invoice does, and says at its foot it is powered by BillCycle
+// once that is the business's own.
+describe("the logo a quote heads with", () => {
+  const drawn = (logo: string) =>
+    mount(QuoteSheet, {
+      props: { quote, business: { ...choices.business, logo }, customer: harbor, showRates: false },
+    });
+
+  it("is BillCycle's while it was sent with none", () => {
+    const w = drawn("");
+    expect(w.find(".bc-sheet-from .bc-logo").exists()).toBe(true);
+    expect(w.find(".bc-sheet-logo").exists()).toBe(false);
+    expect(w.find(".bc-sheet-foot .bc-logo").exists()).toBe(false);
+  });
+
+  it("is the business's own, with Powered by BillCycle at the foot", () => {
+    const w = drawn("/brand/logo-6c1f0e.png");
+    expect(w.find(".bc-sheet-from .bc-logo").exists()).toBe(false);
+    expect(w.get(".bc-sheet-from .bc-sheet-logo img").attributes("src")).toBe("/brand/logo-6c1f0e.png");
+    expect(w.get(".bc-sheet-foot .bc-logo").attributes("title")).toBe("Powered by BillCycle");
   });
 });

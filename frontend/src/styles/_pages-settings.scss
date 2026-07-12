@@ -132,3 +132,28 @@
 .bc-part-least {
   max-width: 14rem;
 }
+
+// Branding: a logo uploaded, as tall as the drawing's, and an icon, as large as its tile; the accent's swatch, smaller
+// beside its field and in the line that offers a shade that passes.
+.bc-brand-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 30px;
+  object-fit: contain;
+  object-position: left center;
+}
+.bc-brand-icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.bc-swatch.sm {
+  width: 20px;
+  height: 20px;
+}
+.bc-swatch.xs {
+  width: 16px;
+  height: 16px;
+}

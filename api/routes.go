@@ -16,7 +16,7 @@
 // Routing is written at three levels, and each level knows only about the one
 // below it:
 //
-//	api/routes.go                what exists outside a version — /health, /metrics, the fallback
+//	api/routes.go                what exists outside a version — /health, /metrics, /brand/, the fallback
 //	api/v1/routes.go             which resource packages make up v1, and their tiers
 //	api/v1/<resource>/routes.go  the paths of one resource
 //
@@ -38,10 +38,12 @@ import (
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -62,15 +64,19 @@ import (
 
 // Deps is everything the API needs, constructed in main and passed in.
 type Deps struct {
-	Config    config.Config
-	Log       *slog.Logger
-	Metrics   *metrics.Registry
-	DB        *gorm.DB
-	Staff     *staff.Service
-	Settings  *settings.Service
-	Mail      *mail.Service
-	Status    *status.Service
-	Home      *home.Service
+	Config   config.Config
+	Log      *slog.Logger
+	Metrics  *metrics.Registry
+	DB       *gorm.DB
+	Staff    *staff.Service
+	Settings *settings.Service
+	Mail     *mail.Service
+	Status   *status.Service
+	Home     *home.Service
+	// Brand answers the brand's pictures at /brand/.
+	Brand *brand.Service
+	// Files keeps the files staff upload.
+	Files     *files.Service
 	Customers *customers.Service
 	// CustomFields are the business's own fields.
 	CustomFields *customfields.Service
@@ -102,6 +108,7 @@ type Deps struct {
 // RegisterAPI mounts everything that is not the fallback.
 func RegisterAPI(r *gin.Engine, d Deps) {
 	r.GET("/health", healthHandler(d))
+	r.GET(brand.Path+":name", brandPicture(d.Brand))
 
 	if d.Metrics != nil {
 		r.GET("/metrics", metrics.RequireToken(d.Config.Server.MetricsToken), d.Metrics.Handler())
@@ -116,6 +123,8 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Mail:          d.Mail,
 		Status:        d.Status,
 		Home:          d.Home,
+		Files:         d.Files,
+		Brand:         d.Brand,
 		Customers:     d.Customers,
 		CustomFields:  d.CustomFields,
 		Activity:      d.Activity,
@@ -143,7 +152,13 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 // registered afterwards would be unreachable for paths the router does not
 // match.
 func RegisterFallback(r *gin.Engine, d Deps) {
-	ui.RegisterRoutes(r, d.Log, ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"})
+	pages := ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"}
+	if d.Brand != nil {
+		// The site's page carries the business's look; a nil service would
+		// be an interface that is not nil, which the page would call.
+		pages.Looks = d.Brand
+	}
+	ui.RegisterRoutes(r, d.Log, pages)
 }
 
 // healthResponse is what /health returns.

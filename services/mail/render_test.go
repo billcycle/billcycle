@@ -239,7 +239,7 @@ func invoiceSample() map[string]any {
 
 func newRenderer(t *testing.T, v settings.Values) *Renderer {
 	t.Helper()
-	r, err := NewRenderer("https://billing.fjord.example", func() settings.Values { return v })
+	r, err := NewRenderer("https://billing.fjord.example", func() settings.Values { return v }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestEveryTemplateRenders(t *testing.T) {
 				if !ok {
 					t.Fatalf("no sample parameters for %s", name)
 				}
-				got, err := r.Render(lang, name, params)
+				got, err := r.Render(t.Context(), lang, name, params)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -284,7 +284,7 @@ func TestEveryTemplateRenders(t *testing.T) {
 func TestTheTestEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := map[string]any{"by": "<b>Sam</b>", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"}
-	got, err := r.Render("en", TemplateTest, params)
+	got, err := r.Render(t.Context(), "en", TemplateTest, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,34 +301,34 @@ func TestTheTestEmail(t *testing.T) {
 	}
 
 	// A language BillCycle does not write in is English.
-	if other, err := r.Render("fr", TemplateTest, params); err != nil || other.Text != got.Text {
+	if other, err := r.Render(t.Context(), "fr", TemplateTest, params); err != nil || other.Text != got.Text {
 		t.Fatalf("in French: %+v, %v", other, err)
 	}
 
 	// Written to the server's log, it says so where the server would be.
 	logged := maps.Clone(params)
 	logged["server"], logged["log"] = "", true
-	if got, err := r.Render("en", TemplateTest, logged); err != nil || !strings.Contains(got.Text, "through the server's log.") ||
+	if got, err := r.Render(t.Context(), "en", TemplateTest, logged); err != nil || !strings.Contains(got.Text, "through the server's log.") ||
 		!strings.Contains(got.HTML, "the server&#39;s log (MAIL_SENDER=log)") {
 		t.Fatalf("to the log: %+v, %v", got, err)
 	}
 
 	// A parameter left out fails, rather than telling somebody "<no value>".
-	if _, err := r.Render("en", TemplateTest, map[string]any{"by": "Sam Ortiz"}); err == nil {
+	if _, err := r.Render(t.Context(), "en", TemplateTest, map[string]any{"by": "Sam Ortiz"}); err == nil {
 		t.Fatal("written without the server")
 	}
-	if _, err := r.Render("en", "no_such_email", params); err == nil {
+	if _, err := r.Render(t.Context(), "en", "no_such_email", params); err == nil {
 		t.Fatal("written from no template")
 	}
 
 	// Before first start there is no business to name: the email is from
 	// BillCycle, and its footer says only why it was sent.
 	early := newRenderer(t, settings.FromConfig(config.Config{}))
-	got, err = early.Render("en", TemplateTest, samples[TemplateTest])
+	got, err = early.Render(t.Context(), "en", TemplateTest, samples[TemplateTest])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got.HTML, ">BillCycle</div>") || !strings.Contains(got.Text, "--\nSent because a test was asked for") {
+	if !strings.Contains(got.HTML, `alt="BillCycle"`) || !strings.Contains(got.Text, "--\nSent because a test was asked for") {
 		t.Fatalf("before first start: %q", got.Text)
 	}
 }
@@ -336,7 +336,7 @@ func TestTheTestEmail(t *testing.T) {
 func TestThePasswordResetEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"
-	asked, err := r.Render("en", TemplatePasswordReset, samples[TemplatePasswordReset])
+	asked, err := r.Render(t.Context(), "en", TemplatePasswordReset, samples[TemplatePasswordReset])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestThePasswordResetEmail(t *testing.T) {
 	// Sent by an Admin, it says who, and who to ask.
 	params := maps.Clone(samples[TemplatePasswordReset])
 	params["by"] = "Sam Ortiz"
-	sent, err := r.Render("en", TemplatePasswordReset, params)
+	sent, err := r.Render(t.Context(), "en", TemplatePasswordReset, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestThePasswordResetEmail(t *testing.T) {
 func TestTheSignInLinkEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
-	got, err := r.Render("en", TemplateSignInLink, samples[TemplateSignInLink])
+	got, err := r.Render(t.Context(), "en", TemplateSignInLink, samples[TemplateSignInLink])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	// A contact with no name is greeted all the same.
 	params := maps.Clone(samples[TemplateSignInLink])
 	params["first"] = ""
-	nameless, err := r.Render("en", TemplateSignInLink, params)
+	nameless, err := r.Render(t.Context(), "en", TemplateSignInLink, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,7 +413,7 @@ func TestTheSignInLinkEmail(t *testing.T) {
 func TestTheAutopayLinkEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r"
-	got, err := r.Render("en", TemplateAutopayLink, samples[TemplateAutopayLink])
+	got, err := r.Render(t.Context(), "en", TemplateAutopayLink, samples[TemplateAutopayLink])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestTheAutopayLinkEmail(t *testing.T) {
 	// A contact with no name is greeted all the same.
 	params := maps.Clone(samples[TemplateAutopayLink])
 	params["first"] = ""
-	nameless, err := r.Render("en", TemplateAutopayLink, params)
+	nameless, err := r.Render(t.Context(), "en", TemplateAutopayLink, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestTheAutopayLinkEmail(t *testing.T) {
 func TestTheCardExpiringEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	page := "https://billing.fjord.example/payment-methods"
-	got, err := r.Render("en", TemplateCardExpiring, samples[TemplateCardExpiring])
+	got, err := r.Render(t.Context(), "en", TemplateCardExpiring, samples[TemplateCardExpiring])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestTheCardExpiringEmail(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateCardExpiring])
 	params["autopay"], params["pays"], params["link"] = false, "", ""
-	plain, err := r.Render("en", TemplateCardExpiring, params)
+	plain, err := r.Render(t.Context(), "en", TemplateCardExpiring, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestTheCardExpiringEmail(t *testing.T) {
 	// same.
 	params = maps.Clone(samples[TemplateCardExpiring])
 	params["pays"] = ""
-	idle, err := r.Render("en", TemplateCardExpiring, params)
+	idle, err := r.Render(t.Context(), "en", TemplateCardExpiring, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +517,7 @@ func TestTheSignInLinkEmailStaffSent(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := maps.Clone(samples[TemplateSignInLink])
 	params["by"] = "Sam Ortiz"
-	got, err := r.Render("en", TemplateSignInLink, params)
+	got, err := r.Render(t.Context(), "en", TemplateSignInLink, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +543,7 @@ func TestTheSignInLinkEmailStaffSent(t *testing.T) {
 func TestTheReceipt(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g"
-	got, err := r.Render("en", TemplateReceipt, samples[TemplateReceipt])
+	got, err := r.Render(t.Context(), "en", TemplateReceipt, samples[TemplateReceipt])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,7 +567,7 @@ func TestTheReceipt(t *testing.T) {
 	params := maps.Clone(samples[TemplateReceipt])
 	params["first"], params["several"] = "", true
 	params["numbers"], params["invoice"] = []any{"INV-2026-0042", "INV-2026-0043"}, "INV-2026-0042, INV-2026-0043"
-	several, err := r.Render("en", TemplateReceipt, params)
+	several, err := r.Render(t.Context(), "en", TemplateReceipt, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,7 +589,7 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := maps.Clone(samples[TemplateReceipt])
 	params["paid"], params["cleared"], params["method"] = "Dec 8, 2026", "Dec 14", "Ledyard Bank ••3307"
-	got, err := r.Render("en", TemplateReceipt, params)
+	got, err := r.Render(t.Context(), "en", TemplateReceipt, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +605,7 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 			t.Fatalf("%q is not in the HTML %q", want, got.HTML)
 		}
 	}
-	plain, err := r.Render("en", TemplateReceipt, samples[TemplateReceipt])
+	plain, err := r.Render(t.Context(), "en", TemplateReceipt, samples[TemplateReceipt])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +614,7 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 	// A customer whose fees are waived is told nothing of fees.
 	params["fees_off"] = true
-	waived, err := r.Render("en", TemplateReceipt, params)
+	waived, err := r.Render(t.Context(), "en", TemplateReceipt, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +632,7 @@ func TestTheReceiptOfAccountCredit(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := maps.Clone(samples[TemplateReceipt])
 	params["amount"], params["credit"] = "$1,113.69", "$75.00"
-	got, err := r.Render("en", TemplateReceipt, params)
+	got, err := r.Render(t.Context(), "en", TemplateReceipt, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +650,7 @@ func TestTheReceiptOfAccountCredit(t *testing.T) {
 	delete(all, "invoice")
 	delete(all, "left")
 	all["numbers"], all["amount"], all["credit"] = []any{}, "$500.00", "$500.00"
-	got, err = r.Render("en", TemplateReceipt, all)
+	got, err = r.Render(t.Context(), "en", TemplateReceipt, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +676,7 @@ func TestTheReceiptOfMoneyToGiveBack(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := maps.Clone(samples[TemplateReceipt])
 	params["amount"], params["give_back"] = "$1,113.69", "$75.00"
-	got, err := r.Render("en", TemplateReceipt, params)
+	got, err := r.Render(t.Context(), "en", TemplateReceipt, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +697,7 @@ func TestTheReceiptOfMoneyToGiveBack(t *testing.T) {
 	delete(all, "invoice")
 	delete(all, "left")
 	all["numbers"], all["amount"], all["give_back"] = []any{}, "$500.00", "$500.00"
-	got, err = r.Render("en", TemplateReceipt, all)
+	got, err = r.Render(t.Context(), "en", TemplateReceipt, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -716,7 +716,7 @@ func TestTheReceiptOfMoneyToGiveBack(t *testing.T) {
 // nothing: its receipt follows once it clears.
 func TestABankPaymentStarted(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateBankStarted, samples[TemplateBankStarted])
+	got, err := r.Render(t.Context(), "en", TemplateBankStarted, samples[TemplateBankStarted])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -742,7 +742,7 @@ func TestABankPaymentStarted(t *testing.T) {
 	params := maps.Clone(samples[TemplateBankStarted])
 	params["first"], params["several"] = "", true
 	params["numbers"], params["invoice"] = []any{"INV-2026-0441", "INV-2026-0442"}, "INV-2026-0441, INV-2026-0442"
-	several, err := r.Render("en", TemplateBankStarted, params)
+	several, err := r.Render(t.Context(), "en", TemplateBankStarted, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -762,7 +762,7 @@ func TestABankPaymentStarted(t *testing.T) {
 func TestABankPaymentReturned(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g"
-	got, err := r.Render("en", TemplateBankReturned, samples[TemplateBankReturned])
+	got, err := r.Render(t.Context(), "en", TemplateBankReturned, samples[TemplateBankReturned])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,7 +790,7 @@ func TestABankPaymentReturned(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateBankReturned])
 	delete(params, "paying")
-	shown, err := r.Render("en", TemplateBankReturned, params)
+	shown, err := r.Render(t.Context(), "en", TemplateBankReturned, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +802,7 @@ func TestABankPaymentReturned(t *testing.T) {
 	delete(params, "link")
 	params["first"], params["several"], params["reason"] = "", true, ""
 	params["numbers"], params["invoice"] = []any{"INV-2026-0441", "INV-2026-0442"}, "INV-2026-0441, INV-2026-0442"
-	several, err := r.Render("en", TemplateBankReturned, params)
+	several, err := r.Render(t.Context(), "en", TemplateBankReturned, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +828,7 @@ func TestABankPaymentReturned(t *testing.T) {
 func TestThePortalInvitation(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
-	got, err := r.Render("en", TemplatePortalInvite, samples[TemplatePortalInvite])
+	got, err := r.Render(t.Context(), "en", TemplatePortalInvite, samples[TemplatePortalInvite])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -849,7 +849,7 @@ func TestThePortalInvitation(t *testing.T) {
 	}
 	params := maps.Clone(samples[TemplatePortalInvite])
 	params["by"], params["first"] = "", ""
-	nobody, err := r.Render("en", TemplatePortalInvite, params)
+	nobody, err := r.Render(t.Context(), "en", TemplatePortalInvite, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -887,7 +887,7 @@ func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
 // rendererOver is a renderer over fsys, which must parse.
 func rendererOver(t *testing.T, fsys fs.FS) *Renderer {
 	t.Helper()
-	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks)
+	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -917,7 +917,7 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks)
+			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks, nil)
 			if err == nil || !strings.Contains(err.Error(), tt.says) || r != nil {
 				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
 			}
@@ -941,8 +941,8 @@ func TestASubjectNeedsWhatItSays(t *testing.T) {
 		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), `map has no entry for key "by"`) {
 		t.Fatalf("Subject without it: %v, want it to say %q", err, want)
 	}
-	if _, err := r.Render("en", TemplateTest, map[string]any{"server": "mail.fjord.example:587"}); err == nil ||
-		!strings.Contains(err.Error(), want) {
+	if _, err := r.Render(t.Context(), "en", TemplateTest,
+		map[string]any{"server": "mail.fjord.example:587"}); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("Render without it: %v, want it to say %q", err, want)
 	}
 }
@@ -963,7 +963,7 @@ func TestTheHTMLNeedsWhatItSaysToo(t *testing.T) {
 	// Written to the log, the test's text never names the server, and its
 	// HTML always does.
 	params := map[string]any{"by": "Sam Ortiz", "log": true, "from": "Fjord Works <billing@fjord.example>"}
-	got, err := r.Render("en", TemplateTest, params)
+	got, err := r.Render(t.Context(), "en", TemplateTest, params)
 	if err == nil || !strings.Contains(err.Error(), "write the test email: ") ||
 		!strings.Contains(err.Error(), `map has no entry for key "server"`) || got != (Rendered{}) {
 		t.Fatalf("got %+v, %v; want the email refused for its HTML", got, err)
@@ -990,7 +990,7 @@ func TestTheInvoiceEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	params := invoiceSample()
 	params["message"] = "Hi Dana,\r\n\r\n  Here is <b>invoice</b> INV-2026-0042.\r\nThe second one follows.\n\n\n\nSam  "
-	got, err := r.Render("en", TemplateInvoice, params)
+	got, err := r.Render(t.Context(), "en", TemplateInvoice, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1061,7 +1061,7 @@ func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			params := invoiceSample()
 			maps.Copy(params, c.params)
-			got, err := r.Render("en", TemplateInvoice, params)
+			got, err := r.Render(t.Context(), "en", TemplateInvoice, params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1091,7 +1091,7 @@ func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
 // an invoice with no title, leaves them out.
 func TestTheReminderEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateReminder, reminderSample())
+	got, err := r.Render(t.Context(), "en", TemplateReminder, reminderSample())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1122,7 +1122,7 @@ func TestTheReminderEmail(t *testing.T) {
 
 	tomorrow := reminderSample()
 	tomorrow["tomorrow"], tomorrow["days"], tomorrow["first"], tomorrow["title"] = true, "1", "", ""
-	got, err = r.Render("en", TemplateReminder, tomorrow)
+	got, err = r.Render(t.Context(), "en", TemplateReminder, tomorrow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1133,7 +1133,7 @@ func TestTheReminderEmail(t *testing.T) {
 
 	today := reminderSample()
 	today["days"] = "0"
-	got, err = r.Render("en", TemplateReminder, today)
+	got, err = r.Render(t.Context(), "en", TemplateReminder, today)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1151,7 +1151,7 @@ func TestTheReminderEmail(t *testing.T) {
 // shown again, the PDF it carried.
 func TestTheOverdueEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateOverdue, overdueSample())
+	got, err := r.Render(t.Context(), "en", TemplateOverdue, overdueSample())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1183,7 +1183,7 @@ func TestTheOverdueEmail(t *testing.T) {
 	yesterday := overdueSample()
 	yesterday["yesterday"], yesterday["days"], yesterday["title"] = true, "1", ""
 	yesterday["attached"] = map[string]any{"name": "INV-2026-0042 Harbor & Pine Dental.pdf", "pages": 1}
-	got, err = r.Render("en", TemplateOverdue, yesterday)
+	got, err = r.Render(t.Context(), "en", TemplateOverdue, yesterday)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1237,7 +1237,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 		t.Run("the invoice email "+w.name, func(t *testing.T) {
 			params := invoiceSample()
 			params["paying"] = w.paying
-			got, err := r.Render("en", TemplateInvoice, params)
+			got, err := r.Render(t.Context(), "en", TemplateInvoice, params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1260,7 +1260,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 		t.Run("the reminder "+w.name, func(t *testing.T) {
 			params := reminderSample()
 			params["paying"] = w.paying
-			got, err := r.Render("en", TemplateReminder, params)
+			got, err := r.Render(t.Context(), "en", TemplateReminder, params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1287,7 +1287,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 	t.Run("the overdue email", func(t *testing.T) {
 		params := overdueSample()
 		params["paying"] = ways[0].paying
-		got, err := r.Render("en", TemplateOverdue, params)
+		got, err := r.Render(t.Context(), "en", TemplateOverdue, params)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1302,7 +1302,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 
 	for _, name := range []string{TemplateInvoice, TemplateReminder, TemplateOverdue} {
 		t.Run("the "+name+" email with no paying", func(t *testing.T) {
-			got, err := r.Render("en", name, samples[name])
+			got, err := r.Render(t.Context(), "en", name, samples[name])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1391,7 +1391,7 @@ func TestASubscriptionSkippedOrEnded(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := r.Render("en", tt.template, tt.params)
+			got, err := r.Render(t.Context(), "en", tt.template, tt.params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1445,7 +1445,7 @@ func TestAutopayIsOn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := r.Render("en", TemplateAutopayOn, tt.params)
+			got, err := r.Render(t.Context(), "en", TemplateAutopayOn, tt.params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1470,7 +1470,7 @@ func TestAutopayIsOn(t *testing.T) {
 // says dots in its place.
 func TestTheSupportCodeEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateSupportCode, samples[TemplateSupportCode])
+	got, err := r.Render(t.Context(), "en", TemplateSupportCode, samples[TemplateSupportCode])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1529,7 +1529,7 @@ func TestParagraphs(t *testing.T) {
 func TestTheSubscriptionCancelledEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	page := "https://billing.fjord.example/subscriptions/28"
-	got, err := r.Render("en", TemplateSubscriptionCancelled, samples[TemplateSubscriptionCancelled])
+	got, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, samples[TemplateSubscriptionCancelled])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1562,7 +1562,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateSubscriptionCancelled])
 	params["owed"], params["reason"], params["last_month"], params["link"] = false, "", "", ""
-	paid, err := r.Render("en", TemplateSubscriptionCancelled, params)
+	paid, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1573,7 +1573,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 		}
 	}
 	params["last_month"] = "December"
-	all, err := r.Render("en", TemplateSubscriptionCancelled, params)
+	all, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1588,7 +1588,8 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	page := "https://billing.fjord.example/admin/subscriptions/28"
-	got, err := r.Render("en", TemplateSubscriptionCancelledStaff, samples[TemplateSubscriptionCancelledStaff])
+	got, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelledStaff,
+		samples[TemplateSubscriptionCancelledStaff])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1613,7 +1614,7 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateSubscriptionCancelledStaff])
 	params["owed"], params["reason"], params["link"] = false, "", ""
-	quiet, err := r.Render("en", TemplateSubscriptionCancelledStaff, params)
+	quiet, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelledStaff, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1641,7 +1642,7 @@ func TestTheQuoteEmailsSayHowToAnswer(t *testing.T) {
 			t.Run(template+" "+tt.approving, func(t *testing.T) {
 				params := maps.Clone(samples[template])
 				params["approving"] = tt.approving
-				got, err := r.Render("en", template, params)
+				got, err := r.Render(t.Context(), "en", template, params)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -1661,7 +1662,7 @@ func TestTheQuoteEmailsSayHowToAnswer(t *testing.T) {
 // no title is named by its number, and one approved in the portal says so.
 func TestTheQuoteApprovedEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateQuoteApproved, samples[TemplateQuoteApproved])
+	got, err := r.Render(t.Context(), "en", TemplateQuoteApproved, samples[TemplateQuoteApproved])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1689,7 +1690,7 @@ func TestTheQuoteApprovedEmail(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateQuoteApproved])
 	params["title"], params["through"], params["approving"], params["deposit"] = "", "portal", "deposit", "50%, $300.00"
-	got, err = r.Render("en", TemplateQuoteApproved, params)
+	got, err = r.Render(t.Context(), "en", TemplateQuoteApproved, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1703,7 +1704,7 @@ func TestTheQuoteApprovedEmail(t *testing.T) {
 		}
 	}
 	params["approving"] = ""
-	if got, err = r.Render("en", TemplateQuoteApproved, params); err != nil || !strings.Contains(got.Text,
+	if got, err = r.Render(t.Context(), "en", TemplateQuoteApproved, params); err != nil || !strings.Contains(got.Text,
 		"\n\nQuestions? Reply to this email.") {
 		t.Errorf("with nothing invoiced: %v\n%s", err, got.Text)
 	}
@@ -1715,7 +1716,7 @@ func TestTheQuoteApprovedEmail(t *testing.T) {
 func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	page := "https://billing.fjord.example/admin/quotes/QUO-2026-0091"
-	got, err := r.Render("en", TemplateQuoteDecided, samples[TemplateQuoteDecided])
+	got, err := r.Render(t.Context(), "en", TemplateQuoteDecided, samples[TemplateQuoteDecided])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1763,7 +1764,7 @@ func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			params := maps.Clone(samples[TemplateQuoteDecided])
 			maps.Copy(params, tt.change)
-			got, err := r.Render("en", TemplateQuoteDecided, params)
+			got, err := r.Render(t.Context(), "en", TemplateQuoteDecided, params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1787,7 +1788,7 @@ func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
 // their words paragraph by paragraph, and where to answer them.
 func TestTheChangeRequestEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	got, err := r.Render("en", TemplateSubscriptionChange, samples[TemplateSubscriptionChange])
+	got, err := r.Render(t.Context(), "en", TemplateSubscriptionChange, samples[TemplateSubscriptionChange])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1811,7 +1812,7 @@ func TestTheChangeRequestEmail(t *testing.T) {
 
 	params := maps.Clone(samples[TemplateSubscriptionChange])
 	params["from"], params["link"] = "", ""
-	soon, err := r.Render("en", TemplateSubscriptionChange, params)
+	soon, err := r.Render(t.Context(), "en", TemplateSubscriptionChange, params)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2001,7 +2002,7 @@ func TestAutopayEmails(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := r.Render("en", tt.template, tt.params)
+			got, err := r.Render(t.Context(), "en", tt.template, tt.params)
 			if err != nil {
 				t.Fatal(err)
 			}

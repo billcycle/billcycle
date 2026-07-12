@@ -375,7 +375,7 @@ func (s *Service) keepSent(ctx context.Context, tx *gorm.DB, q *models.Quote, r 
 	v := s.settings.Current()
 	after.Status, after.Version, after.SentAt, after.SentBy = models.QuotePending, q.Version+1, &now, by.Name
 	after.SentAs = &models.SentAs{
-		Business: v.General.Sent(), Customer: r.customer.Sent(), ShowRates: v.Taxes.ShowRates,
+		Business: v.Sent(), Customer: r.customer.Sent(), ShowRates: v.Taxes.ShowRates,
 		Language: r.customer.Language,
 	}
 	if after.SentAs.Fields, after.SentAs.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, q.ID,

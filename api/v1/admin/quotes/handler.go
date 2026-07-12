@@ -21,6 +21,7 @@
 package quotes
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -40,11 +41,13 @@ import (
 // Handler serves the quotes.
 type Handler struct {
 	quotes *qsvc.Service
+	logos  sheet.Logos
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *qsvc.Service) *Handler {
-	return &Handler{quotes: s}
+// NewHandler returns the handler. logos say where the logo a quote heads
+// with is served.
+func NewHandler(s *qsvc.Service, logos sheet.Logos) *Handler {
+	return &Handler{quotes: s, logos: logos}
 }
 
 // quoteRequest is the editor, every field each time it is saved: the
@@ -221,13 +224,15 @@ type quoteResponse struct {
 
 // approveRequest is staff's record of a yes a quote's customer gave them:
 // who said it, how ("phone", "email", "in_person" or "paper"), the day they
-// said it, as 2026-12-31, and the version of the quote the page showed. A
+// said it, as 2026-12-31, the version of the quote the page showed, and the
+// ID of the file uploaded as its proof (POST …/proofs), 0 for none. A
 // refusal names the field to fix in its details by these names.
 type approveRequest struct {
 	By      string `json:"by"`
 	How     string `json:"how"`
 	On      string `json:"on"`
 	Version int    `json:"version"`
+	Proof   uint64 `json:"proof"`
 }
 
 // startRequest is the run of its subscription an approved quote's start is
@@ -243,38 +248,61 @@ type startRequest struct {
 // by whom, for one given to staff. One given online has the name an
 // approval was signed with (typed_name), the reason a decline gave, and
 // where it came from: the address, and the browser, system and kind of
-// device, as its browser said them; each is "" when it is not known.
+// device, as its browser said them; each is "" when it is not known. Proof
+// is the file kept as the proof of a yes given to staff, which staff
+// download at /admin/files/:id; null for none.
 type decisionResponse struct {
-	Answer     string    `json:"answer"`
-	Version    int       `json:"version"`
-	By         string    `json:"by"`
-	Through    string    `json:"through"`
-	GivenAs    string    `json:"given_as"`
-	GivenOn    string    `json:"given_on"`
-	DecidedAt  time.Time `json:"decided_at"`
-	RecordedBy string    `json:"recorded_by"`
-	TypedName  string    `json:"typed_name"`
-	Reason     string    `json:"reason"`
-	IPAddress  string    `json:"ip_address"`
-	Browser    string    `json:"browser"`
-	System     string    `json:"system"`
-	Device     string    `json:"device"`
+	Answer     string         `json:"answer"`
+	Version    int            `json:"version"`
+	By         string         `json:"by"`
+	Through    string         `json:"through"`
+	GivenAs    string         `json:"given_as"`
+	GivenOn    string         `json:"given_on"`
+	DecidedAt  time.Time      `json:"decided_at"`
+	RecordedBy string         `json:"recorded_by"`
+	TypedName  string         `json:"typed_name"`
+	Reason     string         `json:"reason"`
+	IPAddress  string         `json:"ip_address"`
+	Browser    string         `json:"browser"`
+	System     string         `json:"system"`
+	Device     string         `json:"device"`
+	Proof      *proofResponse `json:"proof"`
 }
 
-// newDecisionResponse is the answer d, as the quote's page shows it. A
-// browser that said nothing of itself, as staff's record of a yes has none,
-// is no device at all rather than the computer ReadAgent takes it for.
-func newDecisionResponse(d *models.QuoteDecision) *decisionResponse {
+// newDecisionResponse is the answer d, with the file kept as its proof, nil
+// for none, as the quote's page shows it. A browser that said nothing of
+// itself, as staff's record of a yes has none, is no device at all rather
+// than the computer ReadAgent takes it for.
+func newDecisionResponse(d *models.QuoteDecision, proof *models.StoredFile) *decisionResponse {
 	var agent utils.Agent
 	if d.UserAgent != "" {
 		agent = utils.ReadAgent(d.UserAgent)
 	}
-	return &decisionResponse{
+	out := &decisionResponse{
 		Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
 		GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy, TypedName: d.TypedName,
 		Reason: d.Reason, IPAddress: d.IPAddress, Browser: agent.Browser, System: agent.System,
 		Device: agent.Device,
 	}
+	if proof != nil {
+		p := newProofResponse(proof)
+		out.Proof = &p
+	}
+	return out
+}
+
+// proofResponse is a file uploaded as the proof of a yes given to staff,
+// kept or about to be: the ID approving the quote names it by, what it was
+// called, and its type and size in bytes.
+type proofResponse struct {
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	ContentType string `json:"content_type"`
+	Bytes       int64  `json:"bytes"`
+}
+
+func newProofResponse(f *models.StoredFile) proofResponse {
+	return proofResponse{ID: f.ID, Name: f.Name, ContentType: f.ContentType, Bytes: f.ByteCount}
 }
 
 // startedResponse is what a quote's approval started beside the
@@ -402,13 +430,13 @@ type standResponse struct {
 }
 
 // newPageResponse is the quote p as its page shows it on today, sent last on
-// sentOn.
-func newPageResponse(p *qsvc.Page, today, sentOn string) quoteResponse {
-	out := newQuoteResponse(&p.One, today)
+// sentOn, with the logo it was sent with, which logos say where to find.
+func newPageResponse(ctx context.Context, p *qsvc.Page, today, sentOn string, logos sheet.Logos) quoteResponse {
+	out := newQuoteResponse(ctx, &p.One, today, logos)
 	out.SentOn, out.Link = sentOn, p.StaffLink
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	if d := p.Decision; d != nil {
-		out.Decision = newDecisionResponse(d)
+		out.Decision = newDecisionResponse(d, p.Proof)
 		if d.Answer == models.QuoteApproved {
 			out.Started = newStartedResponse(p, today)
 		}
@@ -459,7 +487,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 	return out
 }
 
-func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
+func newQuoteResponse(ctx context.Context, o *qsvc.One, today string, logos sheet.Logos) quoteResponse {
 	q := o.Quote
 	lines := make([]lineResponse, 0, len(o.Lines))
 	for _, l := range o.Lines {
@@ -487,7 +515,7 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 		Note: q.Note, PreparedBy: personResponse{ID: o.Preparer.ID, Name: o.Preparer.Name}, Lines: lines, Taxes: ts,
 		Subtotal: q.Subtotal, TaxTotal: q.TaxTotal, Total: q.Total, MonthlyTotal: q.MonthlyTotal,
 		CreatedBy: q.CreatedBy, CreatedAt: q.CreatedAt, UpdatedAt: q.UpdatedAt,
-		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(q.SentAs), ViewedAt: q.ViewedAt,
+		Version: q.Version, SentAt: q.SentAt, SentBy: q.SentBy, SentAs: sentAs(ctx, q.SentAs, logos), ViewedAt: q.ViewedAt,
 		ViewedBy: q.ViewedBy, RemindedAt: q.RemindedAt, Stands: []standResponse{}, OneTimeAs: q.OneTimeAs,
 		DepositPercent: q.DepositPercent, Deposit: q.Deposit, MonthlyAs: q.MonthlyAs, SignedCopy: q.SignedCopy,
 		Subscription: newJoinsResponse(q.SubscriptionID, nil), Fields: o.Fields,
@@ -495,12 +523,13 @@ func newQuoteResponse(o *qsvc.One, today string) quoteResponse {
 }
 
 // sentAs is what a quote said when it was last sent, a, as the sheet is sent
-// it; nil for a draft, which says nothing yet.
-func sentAs(a *models.SentAs) *sheet.SentAs {
+// it, with the logo it was sent with, which logos say where to find; nil for
+// a draft, which says nothing yet.
+func sentAs(ctx context.Context, a *models.SentAs, logos sheet.Logos) *sheet.SentAs {
 	if a == nil {
 		return nil
 	}
-	out := sheet.NewSentAs(a)
+	out := sheet.NewSentAs(ctx, a, logos)
 	return &out
 }
 

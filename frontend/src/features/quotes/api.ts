@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls Quotes makes, with what they answer (api/v1/admin/quotes).
 
-import { apiURL, call } from "@/api/http";
+import { apiURL, call, upload } from "@/api/http";
 import type {
   Business,
   CustomerRef,
@@ -176,7 +176,8 @@ export type Given = "phone" | "email" | "in_person" | "paper";
 // who answered, and how it came, "link" or "portal" for an answer given online, "staff" for a yes given to staff, with
 // how it was given and the day; when it was recorded, and by whom, for a yes given to staff. One given online has the
 // name an approval was signed with (typed_name), the reason a decline gave, and where it came from: the address, and
-// the browser, system and kind of device its browser said, each "" when it is not known.
+// the browser, system and kind of device its browser said, each "" when it is not known. proof is the file kept as the
+// proof of a yes given to staff, null for none.
 export interface Decision {
   answer: "approved" | "declined";
   version: number;
@@ -192,6 +193,17 @@ export interface Decision {
   browser: string;
   system: string;
   device: "computer" | "phone" | "tablet" | "";
+  proof: Proof | null;
+}
+
+// Proof is a file uploaded as the proof of a yes given to staff (proofResponse): the email it came in or the page they
+// signed, by the ID approving the quote names it by, with the name it was uploaded under, its type and its size in
+// bytes. Once kept, staff download it at its fileURL (features/files).
+export interface Proof {
+  id: number;
+  name: string;
+  content_type: string;
+  bytes: number;
 }
 
 // StartedInvoice is an invoice a quote's approval made, as it stands now (startedInvoiceResponse): its ID, and its
@@ -251,13 +263,14 @@ export interface Part {
   with: number;
 }
 
-// Approval is staff's record of a yes a quote's customer gave them (approveRequest): who said it, how, the day, and the
-// version of the quote the page showed.
+// Approval is staff's record of a yes a quote's customer gave them (approveRequest): who said it, how, the day, the
+// version of the quote the page showed, and the proof uploaded for it (uploadProof) by its ID, 0 for none.
 export interface Approval {
   by: string;
   how: Given;
   on: string;
   version: number;
+  proof: number;
 }
 
 // Person is a member of staff, by their ID and name (personResponse).
@@ -426,6 +439,13 @@ export function remindQuote(number: string): Promise<Quote> {
 // approveQuote records a yes its customer gave staff, which starts what approving it does, and answers with its page.
 export function approveQuote(number: string, approval: Approval): Promise<Quote> {
   return call<Quote>("POST", `${quotePath(number)}/approve`, approval);
+}
+
+// uploadProof uploads the proof of a yes a quote's customer gave staff, the email it came in (.eml) or the page they
+// signed (a PDF or a picture), before the approval is recorded with it, which keeps it. A file the server refuses (too
+// large, not one a proof can be) is refused under the field file; a quote no longer waiting on its customer is a 409.
+export function uploadProof(number: string, file: Blob, name: string): Promise<Proof> {
+  return upload<Proof>(`${quotePath(number)}/proofs`, file, name);
 }
 
 // invoiceRest drafts the invoice for the rest of what an approved quote bills once, less its deposit, or all of it when

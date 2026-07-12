@@ -69,10 +69,14 @@ func TestInvoice(t *testing.T) {
 	// English.
 	inv := sample(models.InvoiceVoid)
 	inv.Invoice.SentAs.Language = "fr"
-	for opt, want := range map[Options]string{
-		{Paper: PaperA4, Stamps: true}: "/MediaBox [ 0 0 595.28 841.89 ]",
-		{Paper: "legal", Stamps: true}: "/MediaBox [ 0 0 612.00 792.00 ]",
+	for _, tt := range []struct {
+		opt  Options
+		want string
+	}{
+		{Options{Paper: PaperA4, Stamps: true}, "/MediaBox [ 0 0 595.28 841.89 ]"},
+		{Options{Paper: "legal", Stamps: true}, "/MediaBox [ 0 0 612.00 792.00 ]"},
 	} {
+		opt, want := tt.opt, tt.want
 		f, err := s.Invoice(inv, opt)
 		if err != nil {
 			t.Fatal(err)

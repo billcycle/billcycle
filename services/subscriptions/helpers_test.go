@@ -91,7 +91,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.keys = keys
-	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	renderer, err := mail.NewRenderer(site, w.rules.Current, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,8 +15,10 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -28,6 +30,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/build"
+	"github.com/billcycle/billcycle/services/brand"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -317,8 +320,8 @@ func TestTraversalIsRefused(t *testing.T) {
 }
 
 func TestIsAPIPath(t *testing.T) {
-	yes := []string{"/api/", "/api/v1/x", "/health", "/metrics", "/swagger/index.html"}
-	no := []string{"/", "/systems", "/apiary", "/healthy-systems", "/metricsish"}
+	yes := []string{"/api/", "/api/v1/x", "/health", "/metrics", "/swagger/index.html", "/brand/", "/brand/a/b.png"}
+	no := []string{"/", "/systems", "/apiary", "/healthy-systems", "/metricsish", "/brand", "/branding"}
 
 	for _, p := range yes {
 		if !isAPIPath(p) {
@@ -534,4 +537,80 @@ func TestScriptHashesOnlyWithAnInterface(t *testing.T) {
 func hashOf(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// looks stands in for services/brand: how the business looks, or a failure
+// to read it.
+type looks struct {
+	b   brand.Brand
+	err error
+}
+
+func (l looks) Current(context.Context) (brand.Brand, error) { return l.b, l.err }
+
+// The site's page is sent with how the business looks written into its head:
+// the accent's colours as the stylesheet reads them, and its own icon in
+// place of the kit's. Admin's page keeps BillCycle's look, and a look that
+// cannot be read sends the page as it was built.
+func TestTheSitesPageCarriesTheBrand(t *testing.T) {
+	const page = "<!doctype html><html><head>\n<meta charset=\"UTF-8\" />\n" +
+		"<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"16x16 32x32 48x48\" />\n" +
+		"<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\" />\n" +
+		"<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\" />\n" +
+		"<link rel=\"manifest\" href=\"/site.webmanifest\" />\n</head><body><div id=app></div></body></html>"
+	files := fakeSPA()
+	files["index.html"] = &fstest.MapFile{Data: []byte(page)}
+	ours := brand.Brand{Accent: brand.Partners("#197F64"), Icon: brand.Picture{Path: "/brand/icon-ab.png"}}
+	style := `<style id="bc-brand">` + brand.Style(ours.Accent) + "</style>"
+	tests := []struct {
+		name  string
+		looks Looks
+		path  string
+		// want are what the page holds, and lacks what it does not.
+		want, lacks []string
+		status      int
+	}{
+		{"with its own icon", looks{b: ours}, "/invoices/42", []string{
+			style + `<link rel="icon" type="image/png" href="/brand/icon-ab.png" />` +
+				`<link rel="apple-touch-icon" href="/brand/icon-ab.png" /></head>`,
+			`<link rel="manifest" href="/site.webmanifest" />`,
+		}, []string{"/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"}, http.StatusOK},
+		{"with BillCycle's icon", looks{b: brand.Brand{Accent: brand.Partners(brand.SignalBlue)}}, "/", []string{
+			`<style id="bc-brand">` + brand.Style(brand.Partners(brand.SignalBlue)) + "</style></head>",
+			"/favicon.ico", "/favicon.svg", "/apple-touch-icon.png",
+		}, nil, http.StatusOK},
+		{"on admin's address, where admin is elsewhere", looks{b: ours}, "/admin/customers", []string{style},
+			nil, http.StatusNotFound},
+		{"when it cannot be read", looks{err: errors.New("the database is down")}, "/", []string{page},
+			[]string{"bc-brand"}, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := serveAs(t, Pages{Site: true, Looks: tt.looks}, files, tt.path)
+			if w.Code != tt.status || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("GET %s = %d, %v", tt.path, w.Code, w.Header())
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(w.Body.String(), want) {
+					t.Errorf("the page lacks %q:\n%s", want, w.Body)
+				}
+			}
+			for _, lack := range tt.lacks {
+				if strings.Contains(w.Body.String(), lack) {
+					t.Errorf("the page holds %q:\n%s", lack, w.Body)
+				}
+			}
+		})
+	}
+	if w := serveAs(t, Pages{Site: true, AdminBase: AdminPath + "/", Looks: looks{b: ours}}, files,
+		"/admin/"); strings.Contains(w.Body.String(), "bc-brand") {
+		t.Errorf("admin's page carries the brand: %s", w.Body)
+	}
+	// The page as built is never changed by what is written into one sent.
+	if again := serveAs(t, Pages{Site: true}, files, "/"); again.Body.String() != page {
+		t.Errorf("the page sent without a look = %q", again.Body)
+	}
+	if got := withBrand([]byte(fakeSite), ours); string(got) != fakeSite {
+		t.Errorf("a page with no head = %q", got)
+	}
 }

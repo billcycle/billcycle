@@ -348,6 +348,43 @@
   height: 52px;
   font-size: 1rem;
 }
+// A colour, in a small rounded square: the accent beside its field, and the shade the contrast check offers.
+.bc-swatch {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--bs-border-color);
+  background: var(--c);
+  vertical-align: middle;
+}
+// Where a file is dropped, or chosen (components/FileDrop.vue): a dashed box, which takes the accent while a file is
+// held over it. A button in it may stretch over all of it (.stretched-link), as the proof's does.
+.bc-upload {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 18px;
+  border: 1.5px dashed var(--bs-border-color);
+  border-radius: $border-radius-lg;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+// Its "choose a file" is a button that reads as a link in the sentence, and sits in it as a link would: without the 1px
+// border a button keeps, which would push the full stop after it a pixel away.
+.bc-upload .btn-link {
+  font-size: inherit;
+  border: 0;
+}
+.bc-upload.over {
+  border-color: var(--bc-accent);
+  background: var(--bc-accent-wash);
+}
+.bc-upload.disabled {
+  opacity: 0.65;
+}
 // A table of what can and cannot be done: its marks are centred under their heads.
 .bc-matrix td,
 .bc-matrix th {

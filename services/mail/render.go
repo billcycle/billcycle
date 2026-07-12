@@ -15,6 +15,7 @@ package mail
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
 	htmltemplate "html/template"
@@ -24,6 +25,7 @@ import (
 	"strings"
 	texttemplate "text/template"
 
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -42,6 +44,41 @@ type Data struct {
 	// Host is the address BillCycle is reached at, without its scheme, as
 	// the footer says it.
 	Host string
+	// Brand is how the business looks in the email.
+	Brand Brand
+}
+
+// Brand is how an email looks, as Settings › Branding has the business look
+// when it is written. Its pictures are at absolute addresses, as a mail app
+// reads the email far from the server, with the size they are shown at, so
+// that a mail app that ignores a picture's style still keeps its shape.
+type Brand struct {
+	// Logo is the logo the email heads with: the business's own, or
+	// BillCycle's until it uploads one.
+	Logo                  string
+	LogoWidth, LogoHeight int
+	// PoweredBy is the Powered by BillCycle line at the foot, once the logo
+	// is the business's own; "" while it is BillCycle's, which would say the
+	// same thing twice.
+	PoweredBy                       string
+	PoweredByWidth, PoweredByHeight int
+	// Accent is the colour of the button and the links, and OnAccent that of
+	// the words on the button: the accent's partners on light pages, as an
+	// email is light.
+	Accent, OnAccent string
+}
+
+// The logo heads an email 28 pixels tall, as it heads the portal's bar, but
+// no wider than a sheet lets it be; Powered by BillCycle is 20 pixels tall,
+// as at a document's foot.
+const (
+	logoTall, logoWidest = 28, 320
+	poweredTall          = 20
+)
+
+// Looks say how the business looks now (services/brand).
+type Looks interface {
+	Current(ctx context.Context) (brand.Brand, error)
 }
 
 // Business is the business an email is from, for its header and footer.
@@ -62,29 +99,35 @@ type Rendered struct {
 }
 
 // Renderer writes emails from their templates, in their language, with the
-// business as the settings say it is when the email is written.
+// business as the settings say it is when the email is written, and looking
+// as it does then.
 type Renderer struct {
+	public  string
 	host    string
 	current func() settings.Values
+	looks   Looks
 	html    map[string]*htmltemplate.Template
 	text    map[string]*texttemplate.Template
 }
 
 // NewRenderer parses every template in every language, so a broken one stops
 // the server at startup rather than the first time somebody needs that
-// email. publicURL is the address BillCycle is reached at, and current the
-// settings as they stand (settings.Service.Current).
-func NewRenderer(publicURL string, current func() settings.Values) (*Renderer, error) {
-	return rendererFrom(templateFiles, publicURL, current)
+// email. publicURL is the address BillCycle is reached at, current the
+// settings as they stand (settings.Service.Current), and looks how the
+// business looks; nil looks as BillCycle does.
+func NewRenderer(publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
+	return rendererFrom(templateFiles, publicURL, current, looks)
 }
 
 // rendererFrom is NewRenderer over the templates in fsys, so that a test can
 // give it broken ones and see them refused: the embedded templates all parse,
 // or no test would.
-func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values) (*Renderer, error) {
+func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
 	r := &Renderer{
+		public:  strings.TrimSuffix(publicURL, "/"),
 		host:    strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
 		current: current,
+		looks:   looks,
 		html:    map[string]*htmltemplate.Template{},
 		text:    map[string]*texttemplate.Template{},
 	}
@@ -147,8 +190,52 @@ func (r *Renderer) Block(lang, template, block string, params map[string]any) (s
 	return strings.TrimSpace(b.String()), nil
 }
 
-// Render writes an email: its subject, plain text and HTML.
-func (r *Renderer) Render(lang, template string, params map[string]any) (Rendered, error) {
+// Render writes an email: its subject, plain text and HTML, looking as the
+// business does now.
+func (r *Renderer) Render(ctx context.Context, lang, template string, params map[string]any) (Rendered, error) {
+	b, err := r.Brand(ctx)
+	if err != nil {
+		return Rendered{}, err
+	}
+	return r.RenderWith(b, lang, template, params)
+}
+
+// Brand is how an email looks now. Reading it may fail where writing the
+// email with it never would, so the worker reads it first, and tries again
+// later when it cannot.
+func (r *Renderer) Brand(ctx context.Context) (Brand, error) {
+	b := brand.Default()
+	if r.looks != nil {
+		var err error
+		if b, err = r.looks.Current(ctx); err != nil {
+			return Brand{}, fmt.Errorf("read how the business looks: %w", err)
+		}
+	}
+	// Lower case, as the templates write every other colour.
+	out := Brand{Logo: r.public + b.Logo.Path, Accent: strings.ToLower(b.Accent.Light),
+		OnAccent: strings.ToLower(b.Accent.OnLight)}
+	out.LogoWidth, out.LogoHeight = shown(b.Logo, logoTall, logoWidest)
+	if b.Own {
+		out.PoweredBy = r.public + b.PoweredBy.Path
+		out.PoweredByWidth, out.PoweredByHeight = shown(b.PoweredBy, poweredTall, logoWidest)
+	}
+	return out, nil
+}
+
+// shown is the size p is shown at: tall pixels tall and as wide as that
+// makes it, or, were that wider than widest, widest wide and as tall as that
+// makes it; each to the nearest pixel.
+func shown(p brand.Picture, tall, widest int) (width, height int) {
+	w, h := max(p.Width, 1), max(p.Height, 1)
+	width = (2*tall*w + h) / (2 * h)
+	if width <= widest {
+		return width, tall
+	}
+	return widest, max((2*widest*h+w)/(2*w), 1)
+}
+
+// RenderWith writes an email as Render does, looking as b says.
+func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]any) (Rendered, error) {
 	key := language(lang) + "/" + template
 	h, ok := r.html[key]
 	if !ok {
@@ -159,6 +246,7 @@ func (r *Renderer) Render(lang, template string, params map[string]any) (Rendere
 		return Rendered{}, err
 	}
 	d := r.data(lang, subject, params)
+	d.Brand = b
 	var tb, hb bytes.Buffer
 	if err := r.text[key].Execute(&tb, d); err != nil {
 		return Rendered{}, fmt.Errorf("write the %s email's text: %w", template, err)
@@ -288,16 +376,20 @@ func someFacts(pairs ...any) ([]Fact, error) {
 	return out, nil
 }
 
-// Button is a call to action, drawn by the layout's "button" template.
+// Button is a call to action, drawn by the layout's "button" template in the
+// email's accent.
 type Button struct {
 	URL   string
 	Label string
+	Brand Brand
 }
 
-// withButton adds btn, which a template passes to {{template "button"}}. The
-// address goes through the HTML template's own escaping, which also refuses
-// anything but http(s).
+// withButton adds btn, which a template passes to {{template "button"}},
+// giving it the email ($) whose accent it takes. The address goes through
+// the HTML template's own escaping, which also refuses anything but http(s).
 func withButton(f htmltemplate.FuncMap) htmltemplate.FuncMap {
-	f["btn"] = func(url any, label string) Button { return Button{URL: fmt.Sprint(url), Label: label} }
+	f["btn"] = func(d Data, url any, label string) Button {
+		return Button{URL: fmt.Sprint(url), Label: label, Brand: d.Brand}
+	}
 	return f
 }
