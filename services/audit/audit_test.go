@@ -226,3 +226,25 @@ func TestContact(t *testing.T) {
 		})
 	}
 }
+
+// A person in the portal is named in the trail by their name, which is their
+// address when they gave none, and acts as the customer whose portal is
+// open, whichever person it is.
+func TestPerson(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		person models.Person
+		want   string
+	}{
+		{"by name", models.Person{ID: 9, Name: "Dana Whitlock", Email: "office@harborpine.example"}, "Dana Whitlock"},
+		{"by address", models.Person{ID: 9, Name: "office@harborpine.example", Email: "office@harborpine.example"},
+			"office@harborpine.example"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := audit.Person(tt.person, 4)
+			if got.Kind != models.ActorCustomer || got.ID == nil || *got.ID != 4 || got.Name != tt.want {
+				t.Errorf("Person = %+v; want a customer, 4, %q", got, tt.want)
+			}
+		})
+	}
+}

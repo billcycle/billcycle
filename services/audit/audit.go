@@ -58,6 +58,15 @@ func Contact(c models.Customer) Actor {
 	return Actor{Kind: models.ActorCustomer, ID: &id, Name: name}
 }
 
+// Person is a person signed in to the portal for the customer with
+// customerID, named as the trail names them: by their name, which is their
+// address when none was given. The entry is the customer's, as one by their
+// contact is, so that what any of a customer's people do shows among that
+// customer's activity, and a filter on the customer finds it.
+func Person(p models.Person, customerID uint64) Actor {
+	return Actor{Kind: models.ActorCustomer, ID: &customerID, Name: p.Name}
+}
+
 // Event is one thing that happened.
 type Event struct {
 	Actor  Actor
