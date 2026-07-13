@@ -324,6 +324,48 @@ func TestChangeACustomer(t *testing.T) {
 	}
 }
 
+// The contact is one of the customer's people from the moment the customer
+// is added: an owner, marked as the contact, named as the form names them,
+// or by their address when it names nobody. Renaming the contact renames
+// them there, and a new address moves the contact to the person who has it:
+// the one before stays a person, but no longer the customer's.
+func TestTheContactIsOneOfTheirPeople(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	in := harbor()
+	in.Contact = "Dana Whitlock"
+	c := w.add(t, in)
+	steps := []struct {
+		name, contact, email string
+		want                 string
+		people               int64
+	}{
+		{"added", "Dana Whitlock", "office@harborpine.example",
+			"Dana Whitlock <office@harborpine.example> owner contact", 1},
+		{"renamed", "Dana Whitfield", "office@harborpine.example",
+			"Dana Whitfield <office@harborpine.example> owner contact", 1},
+		{"named by nobody", "", "Office@HarborPine.example",
+			"Office@HarborPine.example <Office@HarborPine.example> owner contact", 1},
+		{"at a new address", "Jamie Ortiz", "jamie@harborpine.example",
+			"Jamie Ortiz <jamie@harborpine.example> owner contact", 2},
+		{"back at the first", "Dana Whitlock", "office@harborpine.example",
+			"Dana Whitlock <office@harborpine.example> owner contact", 2},
+	}
+	for i, step := range steps {
+		t.Run(step.name, func(t *testing.T) {
+			if i > 0 {
+				in.Contact, in.Email, in.SendTo = step.contact, step.email, nil
+				if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, n := w.members(t, c.ID)
+			if len(got) != 1 || got[0] != step.want || n != step.people {
+				t.Errorf("people %q of %d, want %q of %d", got, n, step.want, step.people)
+			}
+		})
+	}
+}
+
 // Every field the trail names is one the form can change.
 func TestChangeNamesEachField(t *testing.T) {
 	tests := []struct {
