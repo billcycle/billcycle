@@ -13,7 +13,10 @@
 
 package models
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // What can still be paid on an invoice is its balance less what bank
 // payments still clearing bring to it, and never less than nothing; a draft,
@@ -157,6 +160,42 @@ func TestHeadedWith(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.as.HeadedWith(); got != tt.want {
 				t.Errorf("HeadedWith() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// The daily reminders go to every address the invoice went to but those of
+// the customer's people who left themselves out of reminders, however the
+// address is written; an address no person has stays, and an invoice whose
+// every address left itself out is reminded nowhere.
+func TestRemindersTo(t *testing.T) {
+	member := func(email string, off bool) Member {
+		return Member{Person: Person{Email: email}, Membership: Membership{RemindersOff: off}}
+	}
+	three := []string{"dana@hp.example", "office@hp.example", "Lee@HP.example"}
+	tests := []struct {
+		name    string
+		sendTo  []string
+		members []Member
+		want    string
+	}{
+		{"with nobody", three, nil, "[dana@hp.example office@hp.example Lee@HP.example]"},
+		{"everyone in", three, []Member{member("dana@hp.example", false), member("lee@hp.example", false)},
+			"[dana@hp.example office@hp.example Lee@HP.example]"},
+		{"one left out", three, []Member{member("dana@hp.example", false), member("lee@hp.example", true)},
+			"[dana@hp.example office@hp.example]"},
+		{"one left out who was not sent it", three, []Member{member("ana@hp.example", true)},
+			"[dana@hp.example office@hp.example Lee@HP.example]"},
+		{"all of them left out", three, []Member{member("Dana@HP.example", true), member("lee@hp.example", true)},
+			"[office@hp.example]"},
+		{"nowhere left", []string{"lee@hp.example"}, []Member{member("lee@hp.example", true)}, "[]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := Invoice{SendTo: tt.sendTo}
+			if got := fmt.Sprint(inv.RemindersTo(tt.members)); got != tt.want {
+				t.Errorf("RemindersTo() = %s, want %s", got, tt.want)
 			}
 		})
 	}

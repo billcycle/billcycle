@@ -83,6 +83,9 @@ type Listed struct {
 	// HeldBy is the number of the quote holding a draft, the deposit it asks
 	// for; "" for one no quote holds (Draft.HeldBy).
 	HeldBy string
+	// RemindersTo is where its daily reminder goes, for a reminder Coming up
+	// lists (models.Invoice.RemindersTo); nil on any other list.
+	RemindersTo []string
 }
 
 // List is a page of invoices, the latest dated first, or on the Overdue tab

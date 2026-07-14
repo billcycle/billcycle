@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -239,6 +240,97 @@ func TestRemindersGoToEachAddress(t *testing.T) {
 	if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != said(t, sent.Invoice.SendTo) {
 		t.Fatalf("the trail says %+v", e)
 	}
+}
+
+// optedOut is a world where Kestrel Law's contact, at the firm's own address,
+// and Harbor Dental's, at theirs, left themselves out of reminders: Kestrel's
+// invoice, due on December 11, went to the firm's address and its billing
+// address, and Harbor's to its contact alone.
+func optedOut(t *testing.T) (w *world, kestrel, harbor models.Invoice) {
+	t.Helper()
+	w = reminding(t)
+	k, h := w.fields(t), w.customer(t, "Harbor Dental", "", "")
+	for _, c := range []*models.Customer{k, h} {
+		if err := people.SetContact(t.Context(), w.db, c, "Sam Ortiz", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.db.Model(&models.Membership{}).Where("customer_id IN ?", []uint64{k.ID, h.ID}).
+		Update("reminders_off", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	kestrel = w.owing(t, k, "Kestrel", "2026-12-11", []string{k.Email, "billing@kestrel.example"}).Invoice
+	harbor = w.owing(t, h, "Harbor", "2026-12-11", []string{h.Email}).Invoice
+	return w, kestrel, harbor
+}
+
+// sentTo are the addresses each reminder queued went to, with the title of
+// the invoice it was of, the first first.
+func (w *world) sentTo(t *testing.T) []string {
+	t.Helper()
+	out := []string{}
+	for _, m := range w.reminders(t) {
+		out = append(out, fmt.Sprintf("%s: %s", m.Params["title"], m.ToAddress))
+	}
+	return out
+}
+
+// The daily reminders, and those staff send to several invoices at once, go
+// to the addresses an invoice went to but those of the customer's people who
+// left themselves out of reminders, as the trail and Coming up say; an
+// invoice none of whose addresses is left is not reminded, and is passed over
+// as left out. One sent from the invoice's page goes to every address all
+// the same, as it goes whatever the customer chose.
+func TestRemindersLeaveOutWhoLeftThemselvesOut(t *testing.T) {
+	const day = 24 * time.Hour
+	t.Run("daily", func(t *testing.T) {
+		w, kestrel, _ := optedOut(t)
+		coming, err := w.svc.RemindersComing(t.Context(), day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := comingRows(w.svc, coming); !slices.Equal(rows,
+			[]string{"2026-12-08T07:00 before 3, due 2026-12-11: Kestrel (1 emails)"}) {
+			t.Fatalf("coming: %q", rows)
+		}
+		opened, err := w.svc.ComingReminder(t.Context(), *kestrel.Number, "2026-12-08", day)
+		if err != nil || opened.Message.To.Address != "billing@kestrel.example" || opened.Addresses != 1 {
+			t.Fatalf("the reminder coming: %+v, %v", opened, err)
+		}
+
+		w.remindDue(t, 1)
+		if got := w.sentTo(t); !slices.Equal(got, []string{"Kestrel: billing@kestrel.example"}) {
+			t.Fatalf("reminded %q", got)
+		}
+		if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != `["billing@kestrel.example"]` {
+			t.Fatalf("the trail says %+v", e)
+		}
+	})
+	t.Run("chosen", func(t *testing.T) {
+		w, kestrel, harbor := optedOut(t)
+		got, err := w.svc.RemindChosen(t.Context(), sam, []uint64{kestrel.ID, harbor.ID})
+		if want := (invoices.Reminded{Sent: 1, LeftOut: 1}); got != want || err != nil {
+			t.Fatalf("RemindChosen = %+v, %v; want %+v", got, err, want)
+		}
+		if got := w.sentTo(t); !slices.Equal(got, []string{"Kestrel: billing@kestrel.example"}) {
+			t.Fatalf("reminded %q", got)
+		}
+		if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != `["billing@kestrel.example"]` {
+			t.Fatalf("the trail says %+v", e)
+		}
+	})
+	t.Run("by hand", func(t *testing.T) {
+		w, _, harbor := optedOut(t)
+		if _, err := w.svc.Remind(t.Context(), sam, *harbor.Number); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.sentTo(t); !slices.Equal(got, []string{"Harbor: harbor-dental@example.com"}) {
+			t.Fatalf("reminded %q", got)
+		}
+		if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != `["harbor-dental@example.com"]` {
+			t.Fatalf("the trail says %+v", e)
+		}
+	})
 }
 
 // Only an open invoice, sent before today, to a customer on the lists, is
@@ -489,6 +581,8 @@ func TestARemindThatFailsLeavesNothing(t *testing.T) {
 			"find the invoice to remind"},
 		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			"find the invoice's customer"},
+		{"reading who is in reminders", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"read the customers' people"},
 		{"reading the trail", testsupport.Fault{Op: testsupport.Query, Table: "activity"},
 			"find whether the invoice was reminded today"},
 		{"making the link", testsupport.Fault{Op: testsupport.Create, Table: "document_links"}, ""},

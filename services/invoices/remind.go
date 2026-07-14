@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/jobs"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -213,10 +214,12 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 // neither it nor its customer is left out of reminders; and only from the day
 // after it was sent, so that a reminder never arrives with the invoice. Nor is
 // one marked uncollectible after autopay's last try, which is no longer
-// chased, nor those Settings › Late fees leaves out (remindable). Each is its
-// own transaction (remind). One that meets trouble, such as the database, is
-// left to the next run, and the others still go; the last such trouble is
-// returned.
+// chased, nor those Settings › Late fees leaves out (remindable). Each goes to
+// the addresses the invoice went to but those of the customer's people who
+// left themselves out of reminders (models.Invoice.RemindersTo), and one with
+// none of its addresses left is not reminded. Each is its own transaction
+// (remind). One that meets trouble, such as the database, is left to the
+// next run, and the others still go; the last such trouble is returned.
 func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	today := s.midnight()
 	lf := s.settings.Current().LateFees
@@ -292,6 +295,10 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		if c.ArchivedAt != nil || c.RemindersOff {
 			return nil
 		}
+		to, err := remindersTo(ctx, tx, &inv)
+		if err != nil || len(to) == 0 {
+			return err
+		}
 		n, err := remindersSince(ctx, tx, &inv, today)
 		if err != nil {
 			return err
@@ -302,10 +309,10 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		}
 		day := today.Format(time.DateOnly)
 		key := func(at int, _ models.DocumentLink) string { return fmt.Sprintf("reminder:%d:%s:%d", inv.ID, day, at) }
-		if err := s.queueReminder(ctx, tx, &inv, c, r, key); err != nil {
+		if err := s.queueReminder(ctx, tx, &inv, c, r, to, key); err != nil {
 			return err
 		}
-		if err := s.recordReminder(ctx, tx, audit.System, &inv, r); err != nil {
+		if err := s.recordReminder(ctx, tx, audit.System, &inv, r, to); err != nil {
 			return err
 		}
 		reminded = true
@@ -368,28 +375,39 @@ func remindersSince(ctx context.Context, tx *gorm.DB, inv *models.Invoice, since
 	return n, nil
 }
 
+// remindersTo is where the daily reminders of inv go
+// (models.Invoice.RemindersTo), its customer's people read through tx.
+func remindersTo(ctx context.Context, tx *gorm.DB, inv *models.Invoice) ([]string, error) {
+	members, err := people.Of(ctx, tx, inv.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	return inv.RemindersTo(members), nil
+}
+
 // recordReminder writes on the trail that by sent inv r's reminder, to the
-// addresses it goes to.
-func (s *Service) recordReminder(ctx context.Context, tx *gorm.DB, by audit.Actor, inv *models.Invoice, r reminder) error {
+// addresses to.
+func (s *Service) recordReminder(ctx context.Context, tx *gorm.DB, by audit.Actor, inv *models.Invoice, r reminder,
+	to []string,
+) error {
 	ds := details(*inv)
-	ds["number"], ds["step"], ds["days"], ds["to"] = *inv.Number, r.step, r.days, inv.SendTo
+	ds["number"], ds["step"], ds["days"], ds["to"] = *inv.Number, r.step, r.days, to
 	return audit.Record(ctx, tx, s.now(), audit.Event{
 		Actor: by, Action: ActionReminded, Details: ds, About: audit.Invoice(inv.ID, inv.CustomerID),
 	})
 }
 
-// queueReminder queues r's email of inv, sent to c, to each address the
-// invoice goes to, each with a fresh link, through tx. Before the due date
-// it is the reminder, which carries nothing; after, the overdue email, which
-// carries the PDF when Settings › Invoices & quotes says invoices do. Each
-// says the late fees standing on it and the one it takes next, if any
-// (lateFeeParams). Each is
-// keyed by what key makes of the address's place among those the invoice goes
-// to and its link: the worker keys them by the invoice, the day and the
-// place, so that each is queued once that day; one sent by hand, by its link,
-// so that each is queued however many go.
+// queueReminder queues r's email of inv, sent to c, to each address in to,
+// each with a fresh link, through tx. Before the due date it is the
+// reminder, which carries nothing; after, the overdue email, which carries
+// the PDF when Settings › Invoices & quotes says invoices do. Each says the
+// late fees standing on it and the one it takes next, if any
+// (lateFeeParams). Each is keyed by what key makes of the address's place
+// among those in to and its link: the worker keys them by the invoice, the
+// day and the place, so that each is queued once that day; one sent by
+// hand, by its link, so that each is queued however many go.
 func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, r reminder,
-	key func(at int, l models.DocumentLink) string,
+	to []string, key func(at int, l models.DocumentLink) string,
 ) error {
 	v := s.settings.Current()
 	template, attach := mailer.TemplateReminder, false
@@ -400,7 +418,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 	if err != nil {
 		return err
 	}
-	_, err = s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
+	_, err = s.mailEach(ctx, tx, inv, c, to, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
 		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
 		reminderParams(params, *inv, r)
 		maps.Copy(params, fees)

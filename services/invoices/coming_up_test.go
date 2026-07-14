@@ -263,7 +263,9 @@ func TestAComingReminderOpened(t *testing.T) {
 		}
 	})
 	t.Run("who it goes to", func(t *testing.T) {
-		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people"})
+		// The people are read first for where each reminder goes, then to
+		// name the one opened's first address.
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1})
 		_, err := w.svc.ComingReminder(t.Context(), kestrel, "2026-12-08", weeks)
 		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the customers' people") {
 			t.Fatalf("err = %v", err)
@@ -315,6 +317,7 @@ func TestRemindersComingWhenTheDatabaseFails(t *testing.T) {
 		{"invoices", 0, "find the invoices to be reminded"},
 		{"activity", 0, "find the invoices reminded today"},
 		{"customers", 0, "find the invoices' customers"},
+		{"customer_people", 0, "read the customers' people"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
