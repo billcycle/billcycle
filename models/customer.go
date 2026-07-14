@@ -114,27 +114,6 @@ type Customer struct {
 	// it is staff's alone to turn off.
 	LateFeesOff bool `gorm:"column:late_fees_off;not null;default:false"`
 
-	// The contact's way into the portal. PortalPasswordHash is the password
-	// they chose for it, hashed (services/password), or "" while they sign
-	// in with emailed links alone, which always work; PortalPasswordAt is
-	// when they chose it.
-	PortalPasswordHash string     `gorm:"column:portal_password_hash;size:255;not null;default:''"`
-	PortalPasswordAt   *time.Time `gorm:"column:portal_password_at"`
-	// The lock wrong passwords put on it (password.Lockout), on the row as
-	// staff's is: wrong passwords in a row, when the last was typed, and
-	// when a lock they caused ends.
-	PortalFailedSignIns int        `gorm:"column:portal_failed_sign_ins;not null;default:0"`
-	PortalFailedAt      *time.Time `gorm:"column:portal_failed_at"`
-	PortalLockedUntil   *time.Time `gorm:"column:portal_locked_until"`
-	// PortalVisitedAt is when the contact last used the portal: signed in,
-	// or came back to a session they had.
-	PortalVisitedAt *time.Time `gorm:"column:portal_visited_at"`
-	// PortalInvitedAt is when staff last sent the contact a way in: the
-	// invitation when the customer was added, or a sign-in link from the
-	// customer's form. Until they visit, the customer is invited, not yet
-	// signed in.
-	PortalInvitedAt *time.Time `gorm:"column:portal_invited_at"`
-
 	// PaymentProvider and ProviderCustomer are the customer as a payment
 	// provider keeps them, by the provider's name and its ID for them
 	// (Stripe's cus_…): made the first time they save a card or a bank
@@ -159,17 +138,6 @@ type Customer struct {
 	// one day for everyone in Settings › Autopay, and is theirs again when
 	// the fix is undone.
 	AutopayChargeOn string `gorm:"column:autopay_charge_on;size:8;not null;default:'issued'"`
-	// QuotesOff leaves the contact's own address out of where a new quote
-	// goes, as they chose on the portal's Emails: its Quotes switch, which is
-	// theirs, as Invoices is, and says what is turned off for the reason
-	// RemindersOff does. The addresses their invoices go to are not theirs
-	// alone, so the switch leaves those as they are (QuotesTo).
-	QuotesOff bool `gorm:"column:quotes_off;not null;default:false"`
-	// ReceiptsOff leaves the contact's own address out of where a receipt
-	// goes, as they chose on the portal's Emails: its Receipts switch, which
-	// is theirs as Quotes is, and leaves the addresses their invoices go to
-	// as they are (ReceiptsTo).
-	ReceiptsOff bool `gorm:"column:receipts_off;not null;default:false"`
 	// FeesOff waives the processing fees for the customer: no payment of
 	// theirs by card or from a PayPal account costs them more, whatever
 	// Settings › Payments sets, and nothing they are shown or sent speaks of

@@ -225,16 +225,37 @@ func TestVerifyNamesTheMissingTables(t *testing.T) {
 // it.
 func TestVerifyNamesAColumnTheBaselineGainedSince(t *testing.T) {
 	gdb := migrated(t)
-	if err := gdb.Migrator().DropColumn(&models.Customer{}, "PortalVisitedAt"); err != nil {
+	if err := gdb.Migrator().DropColumn(&models.Person{}, "SignedInAt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := migrations.MissingColumns(gdb); !slices.Equal(got, []string{"customers.portal_visited_at"}) {
-		t.Fatalf("missing columns = %q, want customers.portal_visited_at alone", got)
+	if got := migrations.MissingColumns(gdb); !slices.Equal(got, []string{"people.signed_in_at"}) {
+		t.Fatalf("missing columns = %q, want people.signed_in_at alone", got)
 	}
 	err := migrations.Verify(gdb)
-	if err == nil || !strings.Contains(err.Error(), "1 column(s): customers.portal_visited_at") ||
+	if err == nil || !strings.Contains(err.Error(), "1 column(s): people.signed_in_at") ||
 		!strings.Contains(err.Error(), "recreate the database") {
 		t.Fatalf("Verify = %v, want the column named, and the way out", err)
+	}
+}
+
+// What a customer's contact kept of the portal on the customer is now their
+// person's and their place's: the baseline makes none of those columns, and
+// Verify asks for none of them, so a database that dropped them is healthy.
+func TestTheCustomersPortalColumnsAreGone(t *testing.T) {
+	gdb := migrated(t)
+	for _, column := range []string{
+		"portal_password_hash", "portal_password_at", "portal_failed_sign_ins", "portal_failed_at",
+		"portal_locked_until", "portal_visited_at", "portal_invited_at", "quotes_off", "receipts_off",
+	} {
+		if gdb.Migrator().HasColumn(&models.Customer{}, column) {
+			t.Errorf("customers.%s is made", column)
+		}
+	}
+	if !gdb.Migrator().HasColumn(&models.Customer{}, "reminders_off") {
+		t.Error("customers.reminders_off, staff's switch for the whole customer, is not made")
+	}
+	if err := migrations.Verify(gdb); err != nil {
+		t.Fatalf("Verify = %v", err)
 	}
 }
 

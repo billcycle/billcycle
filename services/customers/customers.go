@@ -430,8 +430,6 @@ func changed(before, after *models.Customer) []string {
 		{"fees", before.FeesOff == after.FeesOff},
 		{"reminders", before.RemindersOff == after.RemindersOff},
 		{"late_fees", before.LateFeesOff == after.LateFeesOff},
-		{"quotes", before.QuotesOff == after.QuotesOff},
-		{"receipts", before.ReceiptsOff == after.ReceiptsOff},
 	} {
 		if !f.same {
 			fields = append(fields, f.name)
