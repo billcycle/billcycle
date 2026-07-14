@@ -21,6 +21,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -114,6 +115,59 @@ func TestACustomerArchivedOrGone(t *testing.T) {
 	}
 }
 
+// A person no longer one of the customer's people is signed out of it: their
+// address changed on the customer's form ends their sessions there, and a
+// session that slipped past, started as they were taken out, ends when it
+// is next used, even when deleting it fails, which is only logged.
+func TestAPersonNoLongerTheCustomers(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
+	p, err := s.Authenticate(t.Context(), in.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Person.ID != in.Person.ID || p.Person.Name != "Dana Whitlock" || p.Member.Role != models.MemberOwner ||
+		!p.Member.Contact || p.Actor().Name != "Dana Whitlock" || *p.Actor().ID != hp.ID {
+		t.Fatalf("found %+v", p)
+	}
+
+	hp.Email, hp.EmailKey = "front@harborpine.example", "front@harborpine.example"
+	if err := gdb.Model(hp).Select("email", "email_key").Updates(hp).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := people.SetContact(t.Context(), gdb, hp, "Sam Ortiz", c.now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("after the address moved = %v", err)
+	}
+	if n := len(sessionsOf(t, gdb, hp.ID)); n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+
+	for _, deleting := range []bool{true, false} {
+		in := askAndSignIn(t, s, box, "front@harborpine.example", laptop)
+		withNobody(t, gdb, hp)
+		var err error
+		if deleting {
+			_, err = s.Authenticate(t.Context(), in.Token)
+		} else {
+			err = whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, func() error {
+				_, err := s.Authenticate(t.Context(), in.Token)
+				return err
+			})
+		}
+		if codeOf(err) != apierr.CodeUnauthorized {
+			t.Fatalf("taken out, deleting %v = %v", deleting, err)
+		}
+		if err := people.SetContact(t.Context(), gdb, hp, "Sam Ortiz", c.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Signing out ends the one session, and no other.
 func TestSigningOut(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
@@ -202,6 +256,8 @@ func TestSessionsWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{"reading the session", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"}, 0, false, "read the session", ""},
 		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, 0, false, "read the customer", ""},
+		{"reading the person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, 0, false,
+			"read the person's place at the customer", ""},
 		{"noting its use", testsupport.Fault{Op: testsupport.Update, Table: "portal_sessions"}, touchEvery, false, "note the session's use", ""},
 		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, touchEvery, false, "note the visit", ""},
 		{"deleting one that ended", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, SessionFor, false, "", apierr.CodeUnauthorized},

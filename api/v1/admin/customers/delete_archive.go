@@ -28,5 +28,10 @@ func (h *Handler) deleteArchive(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newCustomerResponse(restored))
+	out, err := h.customerOf(c.Request.Context(), restored)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, out)
 }

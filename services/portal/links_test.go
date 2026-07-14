@@ -19,9 +19,12 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -194,8 +197,9 @@ func TestALinkThatDoesNotWork(t *testing.T) {
 	unchanged(t, gdb, hp.ID, before)
 }
 
-// A link to a customer archived since, or to an address that is no longer
-// the contact's, signs nobody in, and does not say where it went.
+// A link to a customer archived since, or for a person no longer the
+// customer's, as the contact is once their address is changed, signs nobody
+// in, and does not say where it went.
 func TestALinkWhoseCustomerChanged(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -207,7 +211,18 @@ func TestALinkWhoseCustomerChanged(t *testing.T) {
 		}},
 		{"another address", func(t *testing.T, s *Service, cust *models.Customer) {
 			t.Helper()
-			if err := s.db.Model(&models.Customer{}).Where("id = ?", cust.ID).
+			if err := s.db.Model(cust).Updates(map[string]any{
+				"email": "dana@harborpine.example", "email_key": "dana@harborpine.example",
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := people.SetContact(t.Context(), s.db, cust, "Sam Ortiz", s.now()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the person at another address", func(t *testing.T, s *Service, cust *models.Customer) {
+			t.Helper()
+			if err := s.db.Model(&models.Person{}).Where("email_key = ?", cust.EmailKey).
 				Updates(map[string]any{"email": "dana@harborpine.example", "email_key": "dana@harborpine.example"}).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -237,6 +252,22 @@ func TestALinkWhoseCustomerChanged(t *testing.T) {
 				t.Fatalf("sessions %+v", sessions)
 			}
 		})
+	}
+}
+
+// A person taken out of their one customer as a link is asked for, between
+// the customer being read and their place there, is sent none, as one who
+// belongs to no customer is not.
+func TestALinkForAPersonTakenOutMeanwhile(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	onRead(t, gdb, "customers", 1, true, func(*gorm.DB) { withNobody(t, gdb.Session(&gorm.Session{NewDB: true}), hp) })
+	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(box.all()); n != 0 {
+		t.Fatalf("sent %d", n)
 	}
 }
 
@@ -301,10 +332,18 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		// sign is whether it is signing in that fails, rather than asking.
 		sign bool
 	}{
-		{"finding the contact", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read the customer", false},
+		{"finding the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", false},
+		{"finding their customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			"read the person's customers", false},
+		{"finding their place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"read the person's place at the customer", false},
+		{"finding them there", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}, "read the person", false},
 		{"making the link", testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, "make a sign-in link", false},
 		{"reading the link", testsupport.Fault{Op: testsupport.Query, Table: "sign_in_links"}, "read the sign-in link", true},
 		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read the customer", true},
+		{"reading the person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"read the person's place at the customer", true},
+		{"reading the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", true},
 		{"spending the link", testsupport.Fault{Op: testsupport.Update, Table: "sign_in_links"}, "spend the sign-in link", true},
 		{"starting the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}, "start the session", true},
 		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, "note the visit", true},

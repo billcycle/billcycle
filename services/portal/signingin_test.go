@@ -210,11 +210,11 @@ func TestSigningInWhenTheDatabaseFails(t *testing.T) {
 		call  func(s *Service, in, other *SignedIn) error
 		said  string
 	}{
-		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+		{"reading the person", testsupport.Fault{Op: testsupport.Query, Table: "people"},
 			func(s *Service, in, _ *SignedIn) error {
 				_, err := s.SigningIn(t.Context(), &in.Principal)
 				return err
-			}, "read the customer"},
+			}, "read the person"},
 		{"reading the sessions", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"},
 			func(s *Service, in, _ *SignedIn) error {
 				_, err := s.SigningIn(t.Context(), &in.Principal)

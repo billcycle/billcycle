@@ -15,6 +15,7 @@ package portal
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,7 @@ func TestAnInvitationThatFails(t *testing.T) {
 		box   error
 	}{
 		{"queueing its email", nil, errors.New("the outbox is full")},
+		{"reading the contact", &testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, nil},
 		{"making its link", &testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, nil},
 		{"marking the customer", &testsupport.Fault{Op: testsupport.Update, Table: "customers"}, nil},
 		{"writing the trail", &testsupport.Fault{Op: testsupport.Create, Table: "activity"}, nil},
@@ -185,8 +187,9 @@ func TestSendingAContactALink(t *testing.T) {
 }
 
 // A link is not sent for a customer nobody has, nor to an archived one's
-// contact, nor past the bound on links to one address, which links asked
-// for on the sign-in page count towards too.
+// contact, nor to a customer with nobody to send it to, nor past the bound
+// on links to one address, which links asked for on the sign-in page count
+// towards too.
 func TestALinkStaffCannotSend(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
@@ -199,6 +202,12 @@ func TestALinkStaffCannotSend(t *testing.T) {
 	}
 	if _, err := s.SendLink(t.Context(), sam, gone.Slug); codeOf(err) != apierr.CodeConflict {
 		t.Fatalf("for an archived customer: %v", err)
+	}
+	alone := addCustomer(t, gdb, c, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+	withNobody(t, gdb, alone)
+	if _, err := s.SendLink(t.Context(), sam, alone.Slug); codeOf(err) != apierr.CodeConflict ||
+		!strings.Contains(err.Error(), "Bluebird Bakery has no email address") {
+		t.Fatalf("for a customer with nobody: %v", err)
 	}
 	if err := s.AskLink(t.Context(), hp.Email, laptop); err != nil {
 		t.Fatal(err)
@@ -228,6 +237,7 @@ func TestALinkStaffCannotSend(t *testing.T) {
 func TestALinkStaffSendThatFails(t *testing.T) {
 	for _, f := range []testsupport.Fault{
 		{Op: testsupport.Query, Table: "customers"},
+		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "sign_in_links"},
 		{Op: testsupport.Update, Table: "customers"},
 		{Op: testsupport.Create, Table: "activity"},

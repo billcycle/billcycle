@@ -56,10 +56,10 @@ type signInRequest struct {
 	Password string `json:"password"`
 }
 
-// PersonResponse is who is signed in: the customer's contact, until people
-// of their own come with the People page. FirstName is what the portal calls
-// them, worked out here by the one rule the emails follow, "" when no
-// contact is named.
+// PersonResponse is who is signed in: a person, by the name and address they
+// sign in with, or the contact staff see the portal as. FirstName is what
+// the portal calls them, worked out here by the one rule the emails follow;
+// both names are "" for a person known only by their address.
 type PersonResponse struct {
 	Name      string `json:"name"`
 	FirstName string `json:"first_name"`
@@ -101,12 +101,12 @@ type signedInResponse struct {
 	Opens string `json:"opens"`
 }
 
-// newSessionResponse maps a signed-in contact, or staff viewing the portal
-// as them.
+// newSessionResponse maps a signed-in person, or staff viewing the portal
+// as the contact.
 func newSessionResponse(p *portal.Principal) sessionResponse {
-	c := p.Customer
+	c, name := p.Customer, p.Person.Named()
 	out := sessionResponse{
-		Person:   PersonResponse{Name: c.Contact, FirstName: utils.FirstName(c.Contact), Email: c.Email},
+		Person:   PersonResponse{Name: name, FirstName: utils.FirstName(name), Email: p.Person.Email},
 		Customer: CustomerResponse{Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
 	}
 	if p.Viewing() {

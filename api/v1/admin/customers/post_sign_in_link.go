@@ -30,5 +30,10 @@ func (h *Handler) postSignInLink(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newCustomerResponse(sent))
+	out, err := h.customerOf(c.Request.Context(), sent)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, out)
 }

@@ -67,6 +67,13 @@ func (s *Service) Fields(ctx context.Context, id uint64) (map[string]any, error)
 	return customfields.Form(held), nil
 }
 
+// Members are the people of each of the customers with ids, by customer,
+// each with their place there (people.OfCustomers): what admin's pages say
+// of how a customer signs in to the portal comes from them.
+func (s *Service) Members(ctx context.Context, ids ...uint64) (map[uint64][]models.Member, error) {
+	return people.OfCustomers(ctx, s.db, ids)
+}
+
 // Add adds a customer, with nothing billed yet, and invites its contact to
 // the portal when in asks, in the same transaction: a customer said to be
 // invited always was, and one whose invitation could not be queued is not

@@ -29,7 +29,11 @@ func (h *Handler) getCustomer(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	out := newCustomerResponse(found)
+	out, err := h.customerOf(c.Request.Context(), found)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	if out.Tax, err = h.taxOf(c.Request.Context(), found); err != nil {
 		response.Fail(c, err)
 		return

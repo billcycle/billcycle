@@ -562,3 +562,43 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 		t.Fatalf("read after the failures: %s", body)
 	}
 }
+
+// What admin says of a customer's people is read with each answer about the
+// customer: a database that fails to read them answers 500, after a change
+// it was asked for, which stands, as much as on a page only read.
+func TestACustomersPeopleWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	path := "/api/v1/admin/customers/harbor-pine-dental"
+	people := func(after int) testsupport.Fault {
+		return testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: after}
+	}
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"listing them", request{method: http.MethodGet, path: "/api/v1/admin/customers"}, people(0)},
+		{"reading one", request{method: http.MethodGet, path: path}, people(0)},
+		// Adding one reads whether its contact belongs to it already, and who
+		// its contact was, before the answer reads its people.
+		{"adding one", request{method: http.MethodPost, path: "/api/v1/admin/customers",
+			body: map[string]string{"name": "Juniper Ridge", "email": "office@juniper.example"}}, people(2)},
+		{"changing one", request{method: http.MethodPut, path: path, body: map[string]any{
+			"name": "Harbor & Pine Family Dental", "contact": "Dana Whitfield", "email": "billing@harborpine.example"}}, people(0)},
+		{"archiving one", request{method: http.MethodPut, path: path + "/archive"}, people(0)},
+		{"bringing one back", request{method: http.MethodDelete, path: path + "/archive"}, people(0)},
+		// Sending a link reads the contact it goes to first.
+		{"sending a sign-in link", request{method: http.MethodPost, path: path + "/sign-in-links"}, people(1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			tt.req.cookie = sam
+			failed(t, a.do(tt.req))
+		})
+	}
+}

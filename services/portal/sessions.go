@@ -25,15 +25,17 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
-// start begins a session for c's contact, in tx, notes the visit, and
-// returns it with the token for its cookie.
-func (s *Service) start(ctx context.Context, tx *gorm.DB, c *models.Customer, client Client, now time.Time) (*SignedIn, error) {
+// start begins a session in tx for m, a person, on customer c, one of
+// theirs, notes the visit, and returns it with the token for its cookie.
+func (s *Service) start(ctx context.Context, tx *gorm.DB, m *models.Member, c *models.Customer, client Client,
+	now time.Time) (*SignedIn, error) {
 	token := utils.NewToken()
 	sess := models.PortalSession{
-		CustomerID: c.ID, TokenHash: utils.HashToken(token),
+		CustomerID: c.ID, PersonID: m.Person.ID, TokenHash: utils.HashToken(token),
 		// Set here rather than left to GORM, which would take the wall
 		// clock: the session's end is measured from it.
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(SessionFor),
@@ -46,7 +48,9 @@ func (s *Service) start(ctx context.Context, tx *gorm.DB, c *models.Customer, cl
 		return nil, err
 	}
 	c.PortalVisitedAt = &now
-	return &SignedIn{Principal: Principal{Customer: *c, Session: sess}, Token: token}, nil
+	return &SignedIn{
+		Principal: Principal{Person: m.Person, Member: m.Membership, Customer: *c, Session: sess}, Token: token,
+	}, nil
 }
 
 // visited notes, through q, that customer id's contact used the portal at
@@ -60,9 +64,10 @@ func visited(ctx context.Context, q *gorm.DB, id uint64, now time.Time) error {
 }
 
 // Authenticate finds who a portal cookie belongs to. A session ends thirty
-// days after it was last used, and with its customer archived. Staff's view
-// of the portal ends when its hour is up, however it is used, and with the
-// account of whoever is looking turned off.
+// days after it was last used, with its customer archived, and with its
+// person no longer the customer's. Staff's view of the portal ends when its
+// hour is up, however it is used, and with the account of whoever is
+// looking turned off.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" || len(token) > maxToken {
@@ -96,6 +101,18 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		}
 		return nil, signIn
 	}
+	m, err := people.At(ctx, s.db, c.ID, sess.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		// Taking a person out of a customer ends their sessions on it; one
+		// that slipped past, started as they were taken out, ends here.
+		if err := s.db.WithContext(ctx).Delete(&models.PortalSession{}, sess.ID).Error; err != nil {
+			s.log.Warn("could not end the portal session of somebody no longer the customer's", "error", err)
+		}
+		return nil, signIn
+	}
 	if sess.ViewerID != nil {
 		// Staff's view is a look, not a visit: its end stays where it was
 		// set, and the contact's last visit stays theirs.
@@ -109,7 +126,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 			}
 			return nil, signIn
 		}
-		return &Principal{Customer: c, Session: sess}, nil
+		return &Principal{Person: m.Person, Member: m.Membership, Customer: c, Session: sess}, nil
 	}
 	renewed := now.Sub(sess.LastSeenAt) >= touchEvery
 	if renewed {
@@ -117,7 +134,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 			return nil, err
 		}
 	}
-	return &Principal{Customer: c, Session: sess, Renewed: renewed}, nil
+	return &Principal{Person: m.Person, Member: m.Membership, Customer: c, Session: sess, Renewed: renewed}, nil
 }
 
 // touch notes a session's use at now: it lasts thirty days from now, and the
@@ -160,7 +177,7 @@ func (s *Service) SignOut(ctx context.Context, token string) (bool, error) {
 	return false, nil
 }
 
-// SigningIn is how p's contact signs in, as Signing in shows it.
+// SigningIn is how p's person signs in, as Signing in shows it.
 type SigningIn struct {
 	// Email is the address links go to, which a password signs in with too.
 	Email string
@@ -168,21 +185,21 @@ type SigningIn struct {
 	// chose it, when that is known.
 	Password   bool
 	PasswordAt *time.Time
-	// Sessions are where they are signed in, the latest used first, with
-	// those that have ended left out.
+	// Sessions are where they are signed in, for whichever customer, the
+	// latest used first, with those that have ended left out.
 	Sessions []models.PortalSession
 }
 
-// SigningIn reads how p's contact signs in. Their customer is read again, as
-// a password may have come or gone since the session found it. Staff's
-// views of the portal are not among the places the contact is signed in.
+// SigningIn reads how p's person signs in. The person is read again, as a
+// password may have come or gone since the session found them. Staff's
+// views of the portal are not among the places the person is signed in.
 func (s *Service) SigningIn(ctx context.Context, p *Principal) (*SigningIn, error) {
-	var c models.Customer
-	if err := s.db.WithContext(ctx).First(&c, p.Customer.ID).Error; err != nil {
-		return nil, fmt.Errorf("read the customer: %w", err)
+	var who models.Person
+	if err := s.db.WithContext(ctx).First(&who, p.Person.ID).Error; err != nil {
+		return nil, fmt.Errorf("read the person: %w", err)
 	}
 	var rows []models.PortalSession
-	if err := s.db.WithContext(ctx).Where("customer_id = ? AND viewer_id IS NULL", c.ID).
+	if err := s.db.WithContext(ctx).Where("person_id = ? AND viewer_id IS NULL", who.ID).
 		Order("last_seen_at DESC").Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read the sessions: %w", err)
 	}
@@ -193,17 +210,17 @@ func (s *Service) SigningIn(ctx context.Context, p *Principal) (*SigningIn, erro
 			live = append(live, r)
 		}
 	}
-	return &SigningIn{Email: c.Email, Password: c.PortalPasswordHash != "", PasswordAt: passwordAt(&c), Sessions: live}, nil
+	return &SigningIn{Email: who.Email, Password: who.PasswordHash != "", PasswordAt: passwordAt(&who), Sessions: live}, nil
 }
 
-// EndSession signs p's contact out of another of their sessions. The one in
+// EndSession signs p's person out of another of their sessions. The one in
 // use is ended by SignOut, which also clears its cookie; staff's views are
 // none of theirs to end.
 func (s *Service) EndSession(ctx context.Context, p *Principal, id uint64) error {
 	if id == p.Session.ID {
 		return apierr.Validation("That is the device you are using now: sign out to leave it.")
 	}
-	res := s.db.WithContext(ctx).Where("id = ? AND customer_id = ? AND viewer_id IS NULL", id, p.Customer.ID).
+	res := s.db.WithContext(ctx).Where("id = ? AND person_id = ? AND viewer_id IS NULL", id, p.Person.ID).
 		Delete(&models.PortalSession{})
 	if res.Error != nil {
 		return fmt.Errorf("end the session: %w", res.Error)
@@ -214,20 +231,21 @@ func (s *Service) EndSession(ctx context.Context, p *Principal, id uint64) error
 	return nil
 }
 
-// EndOthers signs p's contact out everywhere but here, and says how many
-// sessions that ended. Sessions that had ended unseen are deleted with them
-// and not counted, and ending none records nothing. Staff viewing the portal
-// are not signed out: theirs is no session of the contact's.
+// EndOthers signs p's person out everywhere but here, for every customer of
+// theirs, and says how many sessions that ended. Sessions that had ended
+// unseen are deleted with them and not counted, and ending none records
+// nothing. Staff viewing the portal are not signed out: theirs is no session
+// of the person's.
 func (s *Service) EndOthers(ctx context.Context, p *Principal) (int, error) {
 	now := s.now()
 	n := 0
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var rows []models.PortalSession
-		const others = "customer_id = ? AND id <> ? AND viewer_id IS NULL"
-		if err := tx.WithContext(ctx).Where(others, p.Customer.ID, p.Session.ID).Find(&rows).Error; err != nil {
+		const others = "person_id = ? AND id <> ? AND viewer_id IS NULL"
+		if err := tx.WithContext(ctx).Where(others, p.Person.ID, p.Session.ID).Find(&rows).Error; err != nil {
 			return fmt.Errorf("read the sessions: %w", err)
 		}
-		if err := tx.WithContext(ctx).Where(others, p.Customer.ID, p.Session.ID).Delete(&models.PortalSession{}).Error; err != nil {
+		if err := tx.WithContext(ctx).Where(others, p.Person.ID, p.Session.ID).Delete(&models.PortalSession{}).Error; err != nil {
 			return fmt.Errorf("end the sessions: %w", err)
 		}
 		for _, r := range rows {

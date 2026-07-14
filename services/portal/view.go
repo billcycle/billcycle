@@ -44,12 +44,12 @@ const ActionViewed = "portal.viewed"
 // records on the customer's Activity that they looked. It answers with the
 // session and the token for its cookie.
 //
-// The session is a row like the contact's own, so that every portal page
-// reads it the same way, marked with who is looking: Principal.Viewing is
-// true for it, and the routes that change anything refuse it. It ends
-// ViewFor after it starts, is not moved by use, and is no visit of the
-// contact's (Authenticate). An archived customer's portal is closed, to
-// staff as to the contact.
+// The session is a row like the contact's own, for the contact as one of the
+// customer's people, so that every portal page reads it the same way,
+// marked with who is looking: Principal.Viewing is true for it, and the
+// routes that change anything refuse it. It ends ViewFor after it starts,
+// is not moved by use, and is no visit of the contact's (Authenticate). An
+// archived customer's portal is closed, to staff as to the contact.
 //
 // Admin and the portal are one site, so the cookie admin's answer sets is
 // the one the portal reads: the token never travels in an address, where a
@@ -74,10 +74,14 @@ func (s *Service) View(ctx context.Context, by audit.Actor, slug string, client 
 		case c.Archived():
 			return apierr.Conflict("%s is archived, so their portal is closed. Bring them back first.", c.Name)
 		}
+		m, err := contactOf(ctx, tx, &c)
+		if err != nil {
+			return err
+		}
 		token := utils.NewToken()
 		viewer := *by.ID
 		sess := models.PortalSession{
-			CustomerID: c.ID, TokenHash: utils.HashToken(token),
+			CustomerID: c.ID, PersonID: m.Person.ID, TokenHash: utils.HashToken(token),
 			CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ViewFor),
 			IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
 			ViewerID: &viewer,
@@ -91,7 +95,7 @@ func (s *Service) View(ctx context.Context, by audit.Actor, slug string, client 
 		}); err != nil {
 			return err
 		}
-		out = &SignedIn{Principal: Principal{Customer: c, Session: sess}, Token: token}
+		out = &SignedIn{Principal: Principal{Person: m.Person, Member: m.Membership, Customer: c, Session: sess}, Token: token}
 		return nil
 	})
 	if err != nil {

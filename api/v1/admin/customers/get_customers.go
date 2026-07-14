@@ -72,6 +72,11 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	members, err := h.customers.Members(ctx, ids...)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	methods, err := h.customers.AutopayMethods(ctx, list)
 	if err != nil {
 		response.Fail(c, err)
@@ -86,7 +91,7 @@ func (h *Handler) getCustomers(c *gin.Context) {
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
 		cust := &list[i]
-		item := newListedResponse(cust, balances[cust.ID])
+		item := newListedResponse(cust, balances[cust.ID], members[cust.ID])
 		if s, ok := shown[cust.ID]; ok {
 			item.Subscription = newListedSubscriptionResponse(s)
 		}

@@ -207,7 +207,8 @@ func TestSigningInToThePortalWithAPassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.db.Model(&hp).Update("portal_password_hash", hash).Error; err != nil {
+	dana := a.db.Model(&models.Person{}).Where("email_key = ?", hp.EmailKey)
+	if err := dana.Update("password_hash", hash).Error; err != nil {
 		t.Fatal(err)
 	}
 	wrong := request{method: http.MethodPost, path: "/api/v1/portal/sessions",
@@ -220,7 +221,8 @@ func TestSigningInToThePortalWithAPassword(t *testing.T) {
 	if decode[errorBody](t, rec).Details["until"] == nil {
 		t.Fatalf("locked without saying until when: %s", rec.Body)
 	}
-	if err := a.db.Model(&hp).Updates(map[string]any{"portal_locked_until": nil, "portal_failed_sign_ins": 0}).Error; err != nil {
+	if err := a.db.Model(&models.Person{}).Where("email_key = ?", hp.EmailKey).
+		Updates(map[string]any{"locked_until": nil, "failed_sign_ins": 0}).Error; err != nil {
 		t.Fatal(err)
 	}
 

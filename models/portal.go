@@ -15,8 +15,8 @@ package models
 
 import "time"
 
-// PortalSession is one browser signed in to the portal, as a customer's
-// contact.
+// PortalSession is one browser signed in to the portal, as one of a
+// customer's people.
 //
 // As with a staff session, the cookie holds a random token and the row only
 // its hash, so a copy of the database cannot be used to sign in. A session
@@ -40,15 +40,15 @@ type PortalSession struct {
 	LastSeenAt time.Time `gorm:"column:last_seen_at;not null"`
 	ExpiresAt  time.Time `gorm:"column:expires_at;not null;index:idx_portal_sessions_expires_at"`
 	// IPAddress and UserAgent are where it signed in from, for the list of
-	// places the customer is signed in.
+	// places the person is signed in.
 	IPAddress string `gorm:"column:ip_address;size:45;not null"`
 	UserAgent string `gorm:"column:user_agent;size:255;not null"`
 	// ViewerID is the member of staff viewing the portal as the contact sees
-	// it, or nil for the contact's own session.
+	// it, or nil for the person's own session.
 	ViewerID *uint64 `gorm:"column:viewer_id"`
 	// PersonID is who is signed in (models.Person), and CustomerID the
-	// customer of theirs that is open. A session made before people had a
-	// table of their own holds 0 until it is given its customer's contact.
+	// customer of theirs that is open. 0, the column's default, is nobody:
+	// a session that names nobody ends when it is next used.
 	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_portal_sessions_person_id"`
 }
 
@@ -57,7 +57,7 @@ func (PortalSession) TableName() string { return "portal_sessions" }
 
 // Why a sign-in link was sent (SignInLink.Purpose).
 const (
-	// SignInAsked is a link the contact asked for on the sign-in page.
+	// SignInAsked is a link a person asked for on the sign-in page.
 	SignInAsked = "asked"
 	// SignInSent is a link staff sent the contact from the customer's form,
 	// most often with the customer on the phone, waiting for it.
@@ -71,8 +71,8 @@ const (
 	SignInAutopay = "autopay"
 )
 
-// SignInLink is a link emailed to a customer's contact that signs them in to
-// the portal.
+// SignInLink is a link emailed to one of a customer's people that signs
+// them in to its portal.
 //
 // The link holds a random token and the row only its hash, so a copy of the
 // database opens nothing; the link itself is kept only sealed in the
@@ -89,7 +89,7 @@ type SignInLink struct {
 	// Purpose is why it was sent: one of the SignIn constants.
 	Purpose string `gorm:"column:purpose;size:16;not null"`
 	// Opens is the page of the portal the link leads to once it has signed
-	// the contact in, as its path ("/subscriptions/7"), or "" for the
+	// the person in, as its path ("/subscriptions/7"), or "" for the
 	// overview, where every other link leads.
 	Opens     string    `gorm:"column:opens;size:255;not null;default:''"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
@@ -97,8 +97,8 @@ type SignInLink struct {
 	// UsedAt is when it signed somebody in: it works once.
 	UsedAt *time.Time `gorm:"column:used_at"`
 	// PersonID is who it signs in (models.Person), and CustomerID the
-	// customer it opens. A link made before people had a table of their own
-	// holds 0 until it is given its customer's contact.
+	// customer it opens. 0, the column's default, is nobody: a link that
+	// names nobody opens nothing.
 	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_sign_in_links_person_id"`
 }
 

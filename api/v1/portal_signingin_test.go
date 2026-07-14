@@ -94,8 +94,18 @@ func TestThePortalsSigningIn(t *testing.T) {
 		}
 	}
 
+	// Staff see on the customer's page whether the contact has a password.
+	passwordShown := func() bool {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[customerBody](t, rec).Portal.Password
+	}
+	if passwordShown() {
+		t.Fatal("staff are shown a password before there is one")
+	}
 	got = call(http.MethodPut, "/api/v1/portal/signing-in/password", map[string]string{"password": "harbor-pine-front-desk"})
-	if !got.Password || got.PasswordAt == nil || len(got.Sessions) != 2 {
+	if !got.Password || got.PasswordAt == nil || len(got.Sessions) != 2 || !passwordShown() {
 		t.Fatalf("with a password: %+v", got)
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
@@ -117,7 +127,7 @@ func TestThePortalsSigningIn(t *testing.T) {
 		t.Fatalf("after everywhere else: %+v", got.Sessions)
 	}
 	got = call(http.MethodDelete, "/api/v1/portal/signing-in/password", nil)
-	if got.Password || got.PasswordAt != nil {
+	if got.Password || got.PasswordAt != nil || passwordShown() {
 		t.Fatalf("without the password: %+v", got)
 	}
 
@@ -197,7 +207,7 @@ func TestThePortalsSigningInWhenTheDatabaseFails(t *testing.T) {
 		// The session's own read comes first, and is let through.
 		{"reading it", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions", After: 1},
 			request{method: http.MethodGet, path: "/api/v1/portal/signing-in"}},
-		{"taking the password away", testsupport.Fault{Op: testsupport.Update, Table: "customers"},
+		{"taking the password away", testsupport.Fault{Op: testsupport.Update, Table: "people"},
 			request{method: http.MethodDelete, path: "/api/v1/portal/signing-in/password"}},
 		{"signing out everywhere else", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
 			request{method: http.MethodDelete, path: "/api/v1/portal/signing-in/sessions"}},

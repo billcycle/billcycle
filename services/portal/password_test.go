@@ -69,16 +69,17 @@ func TestCheckPassword(t *testing.T) {
 }
 
 // A password chosen signs the contact in beside the link, lifts the lock
-// wrong ones put on the one before, and is recorded as theirs. It signs
-// nobody out. Choosing again puts a new one in its place.
+// wrong ones put on the one before, and is recorded as theirs: it is the
+// person's. It signs nobody out. Choosing again puts a new one in its
+// place.
 func TestSettingAPassword(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
 	in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
 	askAndSignIn(t, s, box, "office@harborpine.example", phone)
-	if err := gdb.Model(&models.Customer{}).Where("id = ?", hp.ID).Updates(map[string]any{
-		"portal_failed_sign_ins": 5, "portal_failed_at": c.now(), "portal_locked_until": c.now().Add(15 * time.Minute),
+	if err := gdb.Model(&models.Person{}).Where("id = ?", in.Person.ID).Updates(map[string]any{
+		"failed_sign_ins": 5, "failed_at": c.now(), "locked_until": c.now().Add(15 * time.Minute),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -88,9 +89,9 @@ func TestSettingAPassword(t *testing.T) {
 	if err := s.SetPassword(t.Context(), &in.Principal, danaPassword); err != nil {
 		t.Fatal(err)
 	}
-	got := reload(t, gdb, hp.ID)
-	if got.PortalPasswordHash == "" || got.PortalPasswordAt == nil || !got.PortalPasswordAt.Equal(set) ||
-		got.PortalFailedSignIns != 0 || got.PortalFailedAt != nil || got.PortalLockedUntil != nil {
+	got := personAt(t, gdb, hp.Email)
+	if got.PasswordHash == "" || got.PasswordAt == nil || !got.PasswordAt.Equal(set) || !got.UpdatedAt.Equal(set) ||
+		got.FailedSignIns != 0 || got.FailedAt != nil || got.LockedUntil != nil {
 		t.Fatalf("after: %s", footprint(t, gdb, hp.ID))
 	}
 	trail := trailOf(t, gdb)
@@ -109,8 +110,8 @@ func TestSettingAPassword(t *testing.T) {
 	if err := s.SetPassword(t.Context(), &in.Principal, "maple-and-granite-front-desk"); err != nil {
 		t.Fatal(err)
 	}
-	if got := reload(t, gdb, hp.ID); !got.PortalPasswordAt.Equal(c.now()) {
-		t.Fatalf("chosen again at %v", got.PortalPasswordAt)
+	if got := personAt(t, gdb, hp.Email); !got.PasswordAt.Equal(c.now()) {
+		t.Fatalf("chosen again at %v", got.PasswordAt)
 	}
 	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("the one before = %v", err)
@@ -175,17 +176,19 @@ func TestRemovingThePassword(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
 	choosePassword(t, gdb, c, hp, danaPassword)
-	if err := gdb.Model(&models.Customer{}).Where("id = ?", hp.ID).Updates(map[string]any{
-		"portal_failed_sign_ins": 2, "portal_failed_at": c.now(),
+	if err := gdb.Model(&models.Person{}).Where("id = ?", in.Person.ID).Updates(map[string]any{
+		"failed_sign_ins": 2, "failed_at": c.now(),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 
+	c.advance(time.Minute)
 	if err := s.RemovePassword(t.Context(), &in.Principal); err != nil {
 		t.Fatal(err)
 	}
-	got := reload(t, gdb, hp.ID)
-	if got.PortalPasswordHash != "" || got.PortalPasswordAt != nil || got.PortalFailedSignIns != 0 || got.PortalFailedAt != nil {
+	got := personAt(t, gdb, hp.Email)
+	if got.PasswordHash != "" || got.PasswordAt != nil || got.FailedSignIns != 0 || got.FailedAt != nil ||
+		!got.UpdatedAt.Equal(c.now()) {
 		t.Fatalf("after: %s", footprint(t, gdb, hp.ID))
 	}
 	trail := trailOf(t, gdb)
@@ -219,11 +222,11 @@ func TestPasswordsWhenTheDatabaseFails(t *testing.T) {
 		call   func(s *Service, p *Principal) error
 		said   string
 	}{
-		{"saving it", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, false,
+		{"saving it", testsupport.Fault{Op: testsupport.Update, Table: "people"}, false,
 			func(s *Service, p *Principal) error { return s.SetPassword(t.Context(), p, danaPassword) }, "save the password"},
 		{"recording it", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, false,
 			func(s *Service, p *Principal) error { return s.SetPassword(t.Context(), p, danaPassword) }, "record " + ActionPasswordSet},
-		{"taking it away", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, true,
+		{"taking it away", testsupport.Fault{Op: testsupport.Update, Table: "people"}, true,
 			func(s *Service, p *Principal) error { return s.RemovePassword(t.Context(), p) }, "remove the password"},
 		{"recording its going", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, true,
 			func(s *Service, p *Principal) error { return s.RemovePassword(t.Context(), p) }, "record " + ActionPasswordRemoved},

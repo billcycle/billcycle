@@ -112,6 +112,9 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 	gone := addCustomer(t, gdb, c, "Gone Co", "Jo Doe", "jo@gone.example")
 	gones := subscribe(t, gdb, c, gone, "Hosting", models.SubscriptionActive)
 	archive(t, gdb, c, gone)
+	alone := addCustomer(t, gdb, c, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+	bread := subscribe(t, gdb, c, alone, "Bread club", models.SubscriptionActive)
+	withNobody(t, gdb, alone)
 
 	for _, tc := range []struct {
 		name string
@@ -124,6 +127,7 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 		{"another customer's", hp.Slug, fleet.ID, apierr.CodeNotFound},
 		{"ended", hp.Slug, old.ID, apierr.CodeConflict},
 		{"archived", gone.Slug, gones.ID, apierr.CodeConflict},
+		{"nobody to send to", alone.Slug, bread.ID, apierr.CodeConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := s.SendAutopayLink(t.Context(), sam, tc.slug, tc.id); codeOf(err) != tc.want {
@@ -167,6 +171,7 @@ func TestALinkToTurnOnAutopayThatFails(t *testing.T) {
 	for _, f := range []testsupport.Fault{
 		{Op: testsupport.Query, Table: "customers"},
 		{Op: testsupport.Query, Table: "subscriptions"},
+		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "sign_in_links"},
 		{Op: testsupport.Update, Table: "customers"},
 		{Op: testsupport.Create, Table: "activity"},

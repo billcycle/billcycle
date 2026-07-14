@@ -169,6 +169,36 @@ func ContactOf(ctx context.Context, q *gorm.DB, customerID uint64) (*models.Memb
 	return &models.Member{Person: p, Membership: m}, nil
 }
 
+// At is the person with personID at the customer with customerID, with their
+// place there, read through q, or nil when they are not one of the
+// customer's people, or are no longer.
+func At(ctx context.Context, q *gorm.DB, customerID, personID uint64) (*models.Member, error) {
+	m, err := MembershipOf(ctx, q, customerID, personID, false)
+	if err != nil || m == nil {
+		return nil, err
+	}
+	var p models.Person
+	err = q.WithContext(ctx).Where("id = ?", personID).Take(&p).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("read the person: %w", err)
+	}
+	return &models.Member{Person: p, Membership: *m}, nil
+}
+
+// CustomersOf is every customer the person with personID belongs to, read
+// through q, by name: archived ones too, for the caller to tell apart.
+func CustomersOf(ctx context.Context, q *gorm.DB, personID uint64) ([]models.Customer, error) {
+	var out []models.Customer
+	theirs := q.Model(&models.Membership{}).Select("customer_id").Where("person_id = ?", personID)
+	if err := q.WithContext(ctx).Where("id IN (?)", theirs).Order("name_key").Order("id").Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("read the person's customers: %w", err)
+	}
+	return out, nil
+}
+
 // Of is the people of the customer with customerID, each with their place
 // there: the contact first, then by name.
 func Of(ctx context.Context, q *gorm.DB, customerID uint64) ([]models.Member, error) {

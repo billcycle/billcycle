@@ -490,6 +490,12 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 			func() error { _, err := people.ContactOf(t.Context(), gdb, c.ID); return err }},
 		{"the contact", testsupport.Fault{Op: testsupport.Query, Table: "people"},
 			func() error { _, err := people.ContactOf(t.Context(), gdb, c.ID); return err }},
+		{"a person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
+		{"the person in it", testsupport.Fault{Op: testsupport.Query, Table: "people"},
+			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
+		{"a person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			func() error { _, err := people.CustomersOf(t.Context(), gdb, 1); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -502,5 +508,67 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 				t.Fatalf("err = %v, want the failure", err)
 			}
 		})
+	}
+}
+
+// A person at a customer is found with their place there while they belong
+// to it, and not once they have left it, nor when they are gone; and a
+// person's customers are every one they belong to, by name, archived or not.
+func TestAPersonAndTheirCustomers(t *testing.T) {
+	gdb := openDB(t)
+	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+	bluebird := addCustomer(t, gdb, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+	alder := addCustomer(t, gdb, "Alder Street Clinic", "Rae Kim", "rae@alder.example")
+	if err := gdb.Model(alder).Update("archived_at", now).Error; err != nil {
+		t.Fatal(err)
+	}
+	jamie := newPerson(t, gdb, "Jamie Cole", "jamie.cole@bookkeeping.example")
+	join(t, gdb, harbor, jamie, models.MemberPays, false)
+	join(t, gdb, alder, jamie, models.MemberOwner, false)
+	gone := newPerson(t, gdb, "Front desk", "desk@harborpine.example")
+	join(t, gdb, harbor, gone, models.MemberEmail, false)
+	if err := gdb.Delete(gone).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		customer *models.Customer
+		person   uint64
+		want     string
+	}{
+		{"one of theirs", harbor, jamie.ID, "Jamie Cole pays"},
+		{"not one of theirs", bluebird, jamie.ID, "nobody"},
+		{"a person gone", harbor, gone.ID, "nobody"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := people.At(t.Context(), gdb, tt.customer.ID, tt.person)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := "nobody"
+			if m != nil {
+				got = m.Person.Name + " " + m.Membership.Role
+			}
+			if got != tt.want {
+				t.Errorf("At = %s, want %s", got, tt.want)
+			}
+		})
+	}
+
+	theirs, err := people.CustomersOf(t.Context(), gdb, jamie.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range theirs {
+		names = append(names, fmt.Sprintf("%s archived %t", c.Name, c.Archived()))
+	}
+	if got := strings.Join(names, "; "); got != "Alder Street Clinic archived true; Harbor & Pine Dental archived false" {
+		t.Errorf("Jamie's customers: %s", got)
+	}
+	if none, err := people.CustomersOf(t.Context(), gdb, 404); err != nil || len(none) != 0 {
+		t.Errorf("nobody's customers: %v, %v", none, err)
 	}
 }
