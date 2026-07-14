@@ -19,26 +19,35 @@ import (
 	"time"
 )
 
-// A contact's standing in the portal is their visit once they have made one,
-// whatever they were sent; until then, the latest invitation; and never
-// before either.
+// A customer's standing in the portal is the latest visit of any of their
+// people once one has visited, whatever was sent; until then, the latest
+// invitation to any of them; and never before either, nor with nobody.
 func TestPortalStanding(t *testing.T) {
 	visit := time.Date(2026, 12, 4, 19, 12, 0, 0, time.UTC)
+	later := visit.Add(time.Hour)
 	invite := time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+	member := func(visited, invited *time.Time) Member {
+		return Member{Membership: Membership{VisitedAt: visited, InvitedAt: invited}}
+	}
 	tests := []struct {
 		name     string
-		c        Customer
+		members  []Member
 		standing string
 		at       *time.Time
 	}{
-		{"never", Customer{}, PortalNever, nil},
-		{"invited", Customer{PortalInvitedAt: &invite}, PortalInvited, &invite},
-		{"visited", Customer{PortalVisitedAt: &visit}, PortalVisited, &visit},
-		{"visited after an invitation", Customer{PortalVisitedAt: &visit, PortalInvitedAt: &invite}, PortalVisited, &visit},
+		{"nobody", nil, PortalNever, nil},
+		{"never", []Member{member(nil, nil)}, PortalNever, nil},
+		{"invited", []Member{member(nil, &invite)}, PortalInvited, &invite},
+		{"visited", []Member{member(&visit, nil)}, PortalVisited, &visit},
+		{"visited after an invitation", []Member{member(&visit, &invite)}, PortalVisited, &visit},
+		{"one visited, another invited", []Member{member(nil, &later), member(&visit, nil)}, PortalVisited, &visit},
+		{"the latest visit", []Member{member(&later, nil), member(&visit, &invite)}, PortalVisited, &later},
+		{"the latest invitation", []Member{member(nil, &invite), member(nil, &later), member(nil, nil)}, PortalInvited,
+			&later},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			standing, at := tt.c.PortalStanding()
+			standing, at := PortalStanding(tt.members)
 			if standing != tt.standing || at != tt.at {
 				t.Errorf("PortalStanding() = %q, %v, want %q, %v", standing, at, tt.standing, tt.at)
 			}

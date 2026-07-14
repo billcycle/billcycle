@@ -44,22 +44,28 @@ func (s *Service) start(ctx context.Context, tx *gorm.DB, m *models.Member, c *m
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
 		return nil, fmt.Errorf("start the session: %w", err)
 	}
-	if err := visited(ctx, tx, c.ID, now); err != nil {
+	if err := tx.WithContext(ctx).Model(&models.Person{}).Where("id = ?", m.Person.ID).
+		UpdateColumn("signed_in_at", now).Error; err != nil {
+		return nil, fmt.Errorf("note when they signed in: %w", err)
+	}
+	if err := visited(ctx, tx, &m.Membership, now); err != nil {
 		return nil, err
 	}
-	c.PortalVisitedAt = &now
+	m.Person.SignedInAt = &now
 	return &SignedIn{
 		Principal: Principal{Person: m.Person, Member: m.Membership, Customer: *c, Session: sess}, Token: token,
 	}, nil
 }
 
-// visited notes, through q, that customer id's contact used the portal at
-// now, for their page and the list's Portal column.
-func visited(ctx context.Context, q *gorm.DB, id uint64, now time.Time) error {
-	if err := q.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", id).
-		UpdateColumn("portal_visited_at", now).Error; err != nil {
+// visited notes, through q, that the person whose place at a customer m is
+// used its portal at now, for the customer's page and the list's Portal
+// column.
+func visited(ctx context.Context, q *gorm.DB, m *models.Membership, now time.Time) error {
+	if err := q.WithContext(ctx).Model(&models.Membership{}).Where("id = ?", m.ID).
+		UpdateColumn("visited_at", now).Error; err != nil {
 		return fmt.Errorf("note the visit: %w", err)
 	}
+	m.VisitedAt = &now
 	return nil
 }
 
@@ -130,7 +136,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	}
 	renewed := now.Sub(sess.LastSeenAt) >= touchEvery
 	if renewed {
-		if err := s.touch(ctx, &sess, &c, now); err != nil {
+		if err := s.touch(ctx, &sess, &m.Membership, now); err != nil {
 			return nil, err
 		}
 	}
@@ -138,17 +144,17 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 }
 
 // touch notes a session's use at now: it lasts thirty days from now, and the
-// customer's last visit is now.
-func (s *Service) touch(ctx context.Context, sess *models.PortalSession, c *models.Customer, now time.Time) error {
+// visit of its person, whose place at the customer m is, is now.
+func (s *Service) touch(ctx context.Context, sess *models.PortalSession, m *models.Membership, now time.Time) error {
 	expires := now.Add(SessionFor)
 	if err := s.db.WithContext(ctx).Model(&models.PortalSession{}).Where("id = ?", sess.ID).
 		Updates(map[string]any{"last_seen_at": now, "expires_at": expires}).Error; err != nil {
 		return fmt.Errorf("note the session's use: %w", err)
 	}
-	if err := visited(ctx, s.db, c.ID, now); err != nil {
+	if err := visited(ctx, s.db, m, now); err != nil {
 		return err
 	}
-	sess.LastSeenAt, sess.ExpiresAt, c.PortalVisitedAt = now, expires, &now
+	sess.LastSeenAt, sess.ExpiresAt = now, expires
 	return nil
 }
 

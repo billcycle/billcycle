@@ -54,7 +54,7 @@ func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, nil, now); err != nil {
 		return err
 	}
-	if err := s.invited(ctx, tx, by, c, ActionInvited, nil, now); err != nil {
+	if err := s.invited(ctx, tx, by, c, m, ActionInvited, nil, now); err != nil {
 		return err
 	}
 	s.log.Info("contact invited to the portal", "customer", c.Slug)
@@ -103,7 +103,7 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInSent, by.Name, nil, now); err != nil {
 			return err
 		}
-		if err := s.invited(ctx, tx, by, &c, ActionLinkSent, nil, now); err != nil {
+		if err := s.invited(ctx, tx, by, &c, m, ActionLinkSent, nil, now); err != nil {
 			return err
 		}
 		out = &c
@@ -131,17 +131,17 @@ func contactOf(ctx context.Context, q *gorm.DB, c *models.Customer) (*models.Mem
 	return m, nil
 }
 
-// invited records on c, in tx, that staff sent its contact a way in at now,
-// and on its Activity which and to where, as action, with more details when
-// there is more to say of it.
-func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, action string,
-	more map[string]any, now time.Time) error {
-	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
-		Update("portal_invited_at", now).Error; err != nil {
+// invited records on m, the place at customer c of the person it went to,
+// in tx, that staff sent them a way in at now, and on c's Activity which and
+// to whom, as action, with more details when there is more to say of it.
+func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+	action string, more map[string]any, now time.Time) error {
+	if err := tx.WithContext(ctx).Model(&models.Membership{}).Where("id = ?", m.Membership.ID).
+		Update("invited_at", now).Error; err != nil {
 		return fmt.Errorf("record the invitation: %w", err)
 	}
-	c.PortalInvitedAt = &now
-	details := map[string]any{"name": c.Name, "contact": c.Contact, "to": c.Email}
+	m.Membership.InvitedAt = &now
+	details := map[string]any{"name": c.Name, "contact": m.Person.Named(), "to": m.Person.Email}
 	for k, v := range more {
 		details[k] = v
 	}

@@ -70,8 +70,8 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	if len(links) != 1 || links[0].Purpose != models.SignInAutopay || links[0].Opens != opens {
 		t.Fatalf("links %+v", links)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(c.now()) {
-		t.Fatalf("invited at %v", got.PortalInvitedAt)
+	if got := placeOf(t, gdb, hp); got.InvitedAt == nil || !got.InvitedAt.Equal(c.now()) {
+		t.Fatalf("invited at %v", got.InvitedAt)
 	}
 	if e := lastEntry(t, gdb); e.Action != ActionAutopayLinkSent || e.ActorName != "Sam Ortiz" ||
 		e.Details != `{"contact":"Dana Whitlock","name":"Harbor & Pine Dental","subscription":"Website care",`+
@@ -173,7 +173,7 @@ func TestALinkToTurnOnAutopayThatFails(t *testing.T) {
 		{Op: testsupport.Query, Table: "subscriptions"},
 		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "sign_in_links"},
-		{Op: testsupport.Update, Table: "customers"},
+		{Op: testsupport.Update, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "activity"},
 	} {
 		t.Run(string(f.Op)+" "+f.Table, func(t *testing.T) {
@@ -188,8 +188,8 @@ func TestALinkToTurnOnAutopayThatFails(t *testing.T) {
 			if err == nil {
 				t.Fatal("sent")
 			}
-			if got := reload(t, gdb, hp.ID); got.PortalInvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
-				t.Fatalf("left %v and %d links", got.PortalInvitedAt, len(linksOf(t, gdb, hp.ID)))
+			if got := placeOf(t, gdb, hp); got.InvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
+				t.Fatalf("left %v and %d links", got.InvitedAt, len(linksOf(t, gdb, hp.ID)))
 			}
 		})
 	}

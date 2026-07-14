@@ -228,29 +228,45 @@ func (c *Customer) AutopayDay(fixed string) (string, bool) {
 // Archived reports whether the customer is off the lists.
 func (c *Customer) Archived() bool { return c.ArchivedAt != nil }
 
-// How far a customer's contact has come into the portal
-// (Customer.PortalStanding), as admin's lists filter them.
+// How far a customer's people have come into the portal (PortalStanding), as
+// admin's lists filter customers.
 const (
-	// PortalVisited is a contact who has used the portal.
+	// PortalVisited is a customer one of whose people has used the portal.
 	PortalVisited = "visited"
-	// PortalInvited is a contact staff sent a way in, who has not used it.
+	// PortalInvited is a customer whose people staff sent a way in, none of
+	// whom has used it.
 	PortalInvited = "invited"
-	// PortalNever is a contact who was never sent one, nor signed in.
+	// PortalNever is a customer none of whose people was ever sent one, nor
+	// signed in.
 	PortalNever = "never"
 )
 
-// PortalStanding is how far the contact has come into the portal, and since
-// when: visited, at their last visit; invited, at the latest way in staff
-// sent them; or never, with no time. A visit outweighs an invitation, which
-// matters only until the contact signs in.
-func (c *Customer) PortalStanding() (string, *time.Time) {
+// PortalStanding is how far a customer's people, members, have come into the
+// portal, and since when: visited, at the latest visit of any of them;
+// invited, at the latest way in staff sent any of them; or never, with no
+// time. A visit outweighs an invitation, which matters only until somebody
+// signs in.
+func PortalStanding(members []Member) (string, *time.Time) {
+	var visited, invited *time.Time
+	for _, m := range members {
+		visited = latest(visited, m.Membership.VisitedAt)
+		invited = latest(invited, m.Membership.InvitedAt)
+	}
 	switch {
-	case c.PortalVisitedAt != nil:
-		return PortalVisited, c.PortalVisitedAt
-	case c.PortalInvitedAt != nil:
-		return PortalInvited, c.PortalInvitedAt
+	case visited != nil:
+		return PortalVisited, visited
+	case invited != nil:
+		return PortalInvited, invited
 	}
 	return PortalNever, nil
+}
+
+// latest is the later of two times either of which may be unknown.
+func latest(a, b *time.Time) *time.Time {
+	if b != nil && (a == nil || b.After(*a)) {
+		return b
+	}
+	return a
 }
 
 // Place is where the customer is, in a few words, as a list of customers

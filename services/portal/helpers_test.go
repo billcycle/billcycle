@@ -155,6 +155,17 @@ func withNobody(t *testing.T, gdb *gorm.DB, cust *models.Customer) {
 	}
 }
 
+// placeOf is the place of a customer's contact there, as the database has
+// it, or nothing when the customer has no contact among its people.
+func placeOf(t *testing.T, gdb *gorm.DB, cust *models.Customer) models.Membership {
+	t.Helper()
+	var m models.Membership
+	if err := gdb.Where("customer_id = ? AND contact = ?", cust.ID, true).Limit(1).Find(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
 // personAt is the person at email, as the database has them.
 func personAt(t *testing.T, gdb *gorm.DB, email string) models.Person {
 	t.Helper()
@@ -238,16 +249,19 @@ func detail(err error, key string) any {
 
 // footprint is everything signing in can leave of itself on a customer and
 // its contact, written out so that two readings compare: the person's
-// password and lock, the visit, the sessions, and the links. A sign-in that
-// fails part way must leave it as it found it.
+// password, lock and last sign-in, their visit and invitation, the
+// sessions, and the links. A sign-in that fails part way must leave it as
+// it found it.
 func footprint(t *testing.T, gdb *gorm.DB, id uint64) string {
 	t.Helper()
 	c := reload(t, gdb, id)
 	p := personAt(t, gdb, c.Email)
+	m := placeOf(t, gdb, &c)
 	var b strings.Builder
 	fmt.Fprintf(&b, "password %q set %s\n", p.PasswordHash, stamp(p.PasswordAt))
-	fmt.Fprintf(&b, "%d wrong, the last %s, locked until %s, visited %s\n", p.FailedSignIns, stamp(p.FailedAt),
-		stamp(p.LockedUntil), stamp(c.PortalVisitedAt))
+	fmt.Fprintf(&b, "%d wrong, the last %s, locked until %s, signed in %s\n", p.FailedSignIns, stamp(p.FailedAt),
+		stamp(p.LockedUntil), stamp(p.SignedInAt))
+	fmt.Fprintf(&b, "visited %s, invited %s\n", stamp(m.VisitedAt), stamp(m.InvitedAt))
 	for _, sess := range sessionsOf(t, gdb, id) {
 		fmt.Fprintf(&b, "session %d seen %s ends %s\n", sess.ID, stamp(&sess.LastSeenAt), stamp(&sess.ExpiresAt))
 	}

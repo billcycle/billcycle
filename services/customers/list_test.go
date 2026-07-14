@@ -112,7 +112,7 @@ func TestList(t *testing.T) {
 	}
 }
 
-// The list filters customers by how far their contacts have come into the
+// The list filters customers by how far their people have come into the
 // portal: visited, whether invited or not; invited and not signed in yet; or
 // neither.
 func TestListByPortalUse(t *testing.T) {
@@ -120,11 +120,12 @@ func TestListByPortalUse(t *testing.T) {
 	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge")
 	at := now.Add(-time.Hour)
 	for name, columns := range map[string]map[string]any{
-		"Alder Dental Care": {"portal_visited_at": at},
-		"Birchwood Books":   {"portal_visited_at": at, "portal_invited_at": at},
-		"Harbor Dental":     {"portal_invited_at": at},
+		"Alder Dental Care": {"visited_at": at},
+		"Birchwood Books":   {"visited_at": at, "invited_at": at},
+		"Harbor Dental":     {"invited_at": at},
 	} {
-		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Updates(columns).Error; err != nil {
+		of := w.db.Model(&models.Customer{}).Select("id").Where("name = ?", name)
+		if err := w.db.Model(&models.Membership{}).Where("customer_id IN (?)", of).Updates(columns).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

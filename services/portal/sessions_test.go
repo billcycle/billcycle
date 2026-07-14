@@ -53,15 +53,19 @@ func TestASessionIsFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !p.Session.LastSeenAt.Equal(now) || !p.Session.ExpiresAt.Equal(now.Add(SessionFor)) || !p.Renewed ||
-		p.Customer.PortalVisitedAt == nil || !p.Customer.PortalVisitedAt.Equal(now) {
+		p.Member.VisitedAt == nil || !p.Member.VisitedAt.Equal(now) {
 		t.Fatalf("found %+v", p)
 	}
 	sess := sessionsOf(t, gdb, hp.ID)[0]
 	if !sess.LastSeenAt.Equal(now) || !sess.ExpiresAt.Equal(now.Add(SessionFor)) {
 		t.Fatalf("the session after %+v", sess)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalVisitedAt == nil || !got.PortalVisitedAt.Equal(now) {
-		t.Fatalf("visited %v", got.PortalVisitedAt)
+	if got := placeOf(t, gdb, hp); got.VisitedAt == nil || !got.VisitedAt.Equal(now) {
+		t.Fatalf("visited %v", got.VisitedAt)
+	}
+	// A visit is not a sign-in: the person signed in when the session began.
+	if got := personAt(t, gdb, hp.Email); got.SignedInAt == nil || !got.SignedInAt.Equal(started) {
+		t.Fatalf("signed in at %v", got.SignedInAt)
 	}
 
 	// Used now and then, it goes on; left a month, it ends, and goes.
@@ -259,7 +263,8 @@ func TestSessionsWhenTheDatabaseFails(t *testing.T) {
 		{"reading the person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, 0, false,
 			"read the person's place at the customer", ""},
 		{"noting its use", testsupport.Fault{Op: testsupport.Update, Table: "portal_sessions"}, touchEvery, false, "note the session's use", ""},
-		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, touchEvery, false, "note the visit", ""},
+		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, touchEvery, false,
+			"note the visit", ""},
 		{"deleting one that ended", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, SessionFor, false, "", apierr.CodeUnauthorized},
 		{"deleting an archived customer's", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, 0, true, "", apierr.CodeUnauthorized},
 	}

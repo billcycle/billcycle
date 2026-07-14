@@ -54,7 +54,7 @@ func TestViewingAsTheContact(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	alex, by := addViewer(t, gdb, c)
 	own := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
-	visited := reload(t, gdb, hp.ID).PortalVisitedAt
+	visited := placeOf(t, gdb, hp).VisitedAt
 
 	c.advance(time.Hour)
 	started := c.now()
@@ -85,7 +85,7 @@ func TestViewingAsTheContact(t *testing.T) {
 		!p.Session.LastSeenAt.Equal(started) {
 		t.Fatalf("found %+v", p)
 	}
-	if got := reload(t, gdb, hp.ID).PortalVisitedAt; !got.Equal(*visited) {
+	if got := placeOf(t, gdb, hp).VisitedAt; !got.Equal(*visited) {
 		t.Fatalf("visited %v, want %v still", got, visited)
 	}
 

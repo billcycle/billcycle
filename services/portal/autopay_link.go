@@ -88,7 +88,7 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 			return err
 		}
 		sent = m.Person.Email
-		return s.invited(ctx, tx, by, &c, ActionAutopayLinkSent, map[string]any{"subscription": sub.Name}, now)
+		return s.invited(ctx, tx, by, &c, m, ActionAutopayLinkSent, map[string]any{"subscription": sub.Name}, now)
 	})
 	if err != nil {
 		return "", err

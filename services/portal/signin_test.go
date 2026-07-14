@@ -64,8 +64,9 @@ func TestSigningInWithAPassword(t *testing.T) {
 	if dana.FailedSignIns != 0 || dana.FailedAt != nil || dana.LockedUntil != nil {
 		t.Fatalf("the person after %+v", dana)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalVisitedAt == nil || !got.PortalVisitedAt.Equal(now) {
-		t.Fatalf("the customer after %+v", got)
+	if got := placeOf(t, gdb, hp); got.VisitedAt == nil || !got.VisitedAt.Equal(now) || dana.SignedInAt == nil ||
+		!dana.SignedInAt.Equal(now) {
+		t.Fatalf("visited %v, signed in at %v", got.VisitedAt, dana.SignedInAt)
 	}
 	if sessions := sessionsOf(t, gdb, hp.ID); len(sessions) != 1 || sessions[0].ID != in.Session.ID {
 		t.Fatalf("sessions %+v", sessions)
@@ -568,7 +569,9 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
 		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 		{"starting the session", "start the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}},
-		{"noting the visit", "note the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers"}},
+		{"noting when they signed in", "note when they signed in",
+			testsupport.Fault{Op: testsupport.Update, Table: "people", After: 1}},
+		{"noting the visit", "note the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {

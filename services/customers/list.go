@@ -82,7 +82,7 @@ type ListOptions struct {
 	Status string
 	// Query is found in the name, the contact, the email or the phone.
 	Query string
-	// Portal is how far their contacts have come into the portal: one of
+	// Portal is how far their people have come into the portal: one of
 	// the models.Portal standings, or "" for any.
 	Portal string
 	// Autopay is AutopayOn or AutopayOff, or "" for either.
@@ -102,14 +102,23 @@ func (s *Service) listed(ctx context.Context, o ListOptions) (*gorm.DB, string, 
 		return nil, "", err
 	}
 	q = searching(q, strings.TrimSpace(o.Query))
+	// How far a customer has come into the portal is how far their people
+	// have (models.PortalStanding): any of them having visited, or else any
+	// having been sent a way in.
+	const (
+		visited = "EXISTS (SELECT 1 FROM customer_people WHERE customer_people.customer_id = customers.id " +
+			"AND customer_people.visited_at IS NOT NULL)"
+		invited = "EXISTS (SELECT 1 FROM customer_people WHERE customer_people.customer_id = customers.id " +
+			"AND customer_people.invited_at IS NOT NULL)"
+	)
 	switch o.Portal {
 	case "":
 	case models.PortalVisited:
-		q = q.Where("portal_visited_at IS NOT NULL")
+		q = q.Where(visited)
 	case models.PortalInvited:
-		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NOT NULL")
+		q = q.Where("NOT " + visited + " AND " + invited)
 	case models.PortalNever:
-		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NULL")
+		q = q.Where("NOT " + visited + " AND NOT " + invited)
 	default:
 		return nil, "", apierr.Validation("There is no portal use %q: it is visited, invited or never, or left out for any.", o.Portal)
 	}

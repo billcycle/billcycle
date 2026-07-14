@@ -142,11 +142,15 @@ func TestSigningInWithALink(t *testing.T) {
 	now := c.now()
 	if in.Customer.ID != hp.ID || in.Token == "" || in.Session.TokenHash != utils.HashToken(in.Token) ||
 		!in.Session.ExpiresAt.Equal(now.Add(SessionFor)) || in.Session.IPAddress != laptop.IP ||
-		in.Session.UserAgent != laptop.UserAgent || in.Customer.PortalVisitedAt == nil || !in.Customer.PortalVisitedAt.Equal(now) {
+		in.Session.UserAgent != laptop.UserAgent || in.Member.VisitedAt == nil || !in.Member.VisitedAt.Equal(now) ||
+		in.Person.SignedInAt == nil || !in.Person.SignedInAt.Equal(now) {
 		t.Fatalf("signed in %+v", in)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalVisitedAt == nil || !got.PortalVisitedAt.Equal(now) {
-		t.Fatalf("visited %v", got.PortalVisitedAt)
+	if got := placeOf(t, gdb, hp); got.VisitedAt == nil || !got.VisitedAt.Equal(now) {
+		t.Fatalf("visited %v", got.VisitedAt)
+	}
+	if got := personAt(t, gdb, hp.Email); got.SignedInAt == nil || !got.SignedInAt.Equal(now) {
+		t.Fatalf("signed in at %v", got.SignedInAt)
 	}
 	if links := linksOf(t, gdb, hp.ID); links[0].UsedAt == nil || !links[0].UsedAt.Equal(now) {
 		t.Fatalf("the link %+v", links[0])
@@ -346,7 +350,9 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"reading the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", true},
 		{"spending the link", testsupport.Fault{Op: testsupport.Update, Table: "sign_in_links"}, "spend the sign-in link", true},
 		{"starting the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}, "start the session", true},
-		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, "note the visit", true},
+		{"noting when they signed in", testsupport.Fault{Op: testsupport.Update, Table: "people"},
+			"note when they signed in", true},
+		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, "note the visit", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

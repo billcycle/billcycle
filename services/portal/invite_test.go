@@ -44,8 +44,8 @@ func lastEntry(t *testing.T, gdb *gorm.DB) models.Activity {
 
 // A new customer's contact is invited in the transaction that adds the
 // customer: the invitation's own email, a link that works once within a
-// week, the customer marked invited, and the invitation on its Activity as
-// Sam's.
+// week, the contact marked invited at the customer, and the invitation on
+// its Activity as Sam's.
 func TestInvitingAContact(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
@@ -72,9 +72,8 @@ func TestInvitingAContact(t *testing.T) {
 		links[0].TokenHash != utils.HashToken(token) {
 		t.Fatalf("links %+v", links)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(c.now()) ||
-		hp.PortalInvitedAt == nil || !hp.PortalInvitedAt.Equal(c.now()) {
-		t.Fatalf("invited at %v, the customer given %v", got.PortalInvitedAt, hp.PortalInvitedAt)
+	if got := placeOf(t, gdb, hp); got.InvitedAt == nil || !got.InvitedAt.Equal(c.now()) {
+		t.Fatalf("invited at %v", got.InvitedAt)
 	}
 	e := lastEntry(t, gdb)
 	if e.Action != ActionInvited || e.ActorName != "Sam Ortiz" || e.CustomerID == nil || *e.CustomerID != hp.ID ||
@@ -115,7 +114,7 @@ func TestAnInvitationThatFails(t *testing.T) {
 		{"queueing its email", nil, errors.New("the outbox is full")},
 		{"reading the contact", &testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, nil},
 		{"making its link", &testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, nil},
-		{"marking the customer", &testsupport.Fault{Op: testsupport.Update, Table: "customers"}, nil},
+		{"marking the contact", &testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, nil},
 		{"writing the trail", &testsupport.Fault{Op: testsupport.Create, Table: "activity"}, nil},
 	}
 	for _, tc := range tests {
@@ -135,8 +134,8 @@ func TestAnInvitationThatFails(t *testing.T) {
 			if err == nil {
 				t.Fatal("invited")
 			}
-			if got := reload(t, gdb, hp.ID); got.PortalInvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
-				t.Fatalf("left %v and %d links", got.PortalInvitedAt, len(linksOf(t, gdb, hp.ID)))
+			if got := placeOf(t, gdb, hp); got.InvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
+				t.Fatalf("left %v and %d links", got.InvitedAt, len(linksOf(t, gdb, hp.ID)))
 			}
 		})
 	}
@@ -152,8 +151,8 @@ func TestAnInvitationThatFails(t *testing.T) {
 
 // Staff send a contact a sign-in link from the customer's form: the sign-in
 // email, saying who sent it, which works once within fifteen minutes; the
-// customer is marked invited and answered as it then stands, and Activity
-// says Sam sent it.
+// contact is marked invited at the customer, which is answered, and
+// Activity says Sam sent it.
 func TestSendingAContactALink(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
@@ -163,8 +162,8 @@ func TestSendingAContactALink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != hp.ID || got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(c.now()) {
-		t.Fatalf("answered %+v", got)
+	if invited := placeOf(t, gdb, hp).InvitedAt; got.ID != hp.ID || invited == nil || !invited.Equal(c.now()) {
+		t.Fatalf("answered %+v, invited at %v", got, invited)
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplateSignInLink || m.To.Address != "office@harborpine.example" ||
@@ -239,7 +238,7 @@ func TestALinkStaffSendThatFails(t *testing.T) {
 		{Op: testsupport.Query, Table: "customers"},
 		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "sign_in_links"},
-		{Op: testsupport.Update, Table: "customers"},
+		{Op: testsupport.Update, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "activity"},
 	} {
 		t.Run(string(f.Op)+" "+f.Table, func(t *testing.T) {
@@ -253,8 +252,8 @@ func TestALinkStaffSendThatFails(t *testing.T) {
 			if err == nil || codeOf(err) != "" {
 				t.Fatalf("SendLink = %v, want a failure of its own", err)
 			}
-			if got := reload(t, gdb, hp.ID); got.PortalInvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
-				t.Fatalf("left %v and %d links", got.PortalInvitedAt, len(linksOf(t, gdb, hp.ID)))
+			if got := placeOf(t, gdb, hp); got.InvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
+				t.Fatalf("left %v and %d links", got.InvitedAt, len(linksOf(t, gdb, hp.ID)))
 			}
 		})
 	}

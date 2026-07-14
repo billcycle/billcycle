@@ -202,15 +202,16 @@ type customerResponse struct {
 // visited, invited or never (the models.Portal standings), since At (their
 // last visit, or the latest way in staff sent them; null for never); and
 // whether they have a password beside the emailed links, which always work.
-// The password is a person's, read from the customer's people, members.
+// Each is read from the customer's people, members, of whom the contact is
+// one (models.PortalStanding).
 type portalResponse struct {
 	Standing string     `json:"standing"`
 	At       *time.Time `json:"at"`
 	Password bool       `json:"password"`
 }
 
-func newPortalResponse(c *models.Customer, members []models.Member) portalResponse {
-	standing, at := c.PortalStanding()
+func newPortalResponse(members []models.Member) portalResponse {
+	standing, at := models.PortalStanding(members)
 	password := slices.ContainsFunc(members, func(m models.Member) bool { return m.Person.PasswordHash != "" })
 	return portalResponse{Standing: standing, At: at, Password: password}
 }
@@ -232,7 +233,7 @@ func newCustomerResponse(c *models.Customer, members []models.Member) customerRe
 		Region: c.Region, Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
 		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff, Fees: !c.FeesOff,
-		Portal: newPortalResponse(c, members),
+		Portal: newPortalResponse(members),
 		Since:  c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
