@@ -14,6 +14,7 @@
 package models
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -293,44 +294,57 @@ func (c *Customer) Sent() SentCustomer {
 }
 
 // NameAt is who an email to address reaches at the customer, by name: the
-// contact, at the customer's own address, and nobody named at any other,
-// where who reads it is not known.
-func (c *Customer) NameAt(address string) string {
+// contact at the customer's own address, as its form names them; any other
+// of its people, members, at theirs (Person.Named); and nobody named at an
+// address no person has, where who reads it is not known.
+func (c *Customer) NameAt(address string, members []Member) string {
 	if strings.EqualFold(address, c.Email) {
 		return c.Contact
+	}
+	for _, m := range members {
+		if strings.EqualFold(address, m.Person.Email) {
+			return m.Person.Named()
+		}
 	}
 	return ""
 }
 
 // QuotesTo is where a new quote to the customer goes, to start with: where
-// their invoices go, with the contact's own address among them while their
-// Quotes switch is on, and left out while it is off, wherever their invoices
-// go (QuotesOff).
-func (c *Customer) QuotesTo() []string { return c.withOwn(c.QuotesOff) }
+// their invoices go, with the address of each of its people, members, among
+// them while their Quotes switch is on, and left out while it is off,
+// wherever their invoices go (Membership.QuotesOff).
+func (c *Customer) QuotesTo(members []Member) []string {
+	return c.withOwn(members, func(m Membership) bool { return m.QuotesOff })
+}
 
 // ReceiptsTo is where a receipt for the customer's payment goes: where their
-// invoices go, with the contact's own address among them while their
-// Receipts switch is on, and left out while it is off, wherever their
-// invoices go (ReceiptsOff).
-func (c *Customer) ReceiptsTo() []string { return c.withOwn(c.ReceiptsOff) }
+// invoices go, with the address of each of its people, members, among them
+// while their Receipts switch is on, and left out while it is off, wherever
+// their invoices go (Membership.ReceiptsOff).
+func (c *Customer) ReceiptsTo(members []Member) []string {
+	return c.withOwn(members, func(m Membership) bool { return m.ReceiptsOff })
+}
 
-// withOwn is where the customer's invoices go, with the contact's own address
-// first when they do not go to it, or, when off, without it wherever it is:
-// what a switch of the contact's on the portal's Emails sends to.
-func (c *Customer) withOwn(off bool) []string {
-	out := make([]string, 0, len(c.SendTo)+1)
-	mine := false
+// withOwn is where the customer's invoices go, with the address of each of
+// its people, members, whose switch is on put first, in the order they
+// come, when the invoices do not go to it, and the address of each whose
+// switch off says is off left out wherever it is: what a switch of theirs on
+// the portal's Emails sends to. An address none of them has is kept, as its
+// emails are the business's to send.
+func (c *Customer) withOwn(members []Member, off func(Membership) bool) []string {
+	out := make([]string, 0, len(members)+len(c.SendTo))
+	for _, m := range members {
+		mine := func(a string) bool { return strings.EqualFold(a, m.Person.Email) }
+		if !off(m.Membership) && m.Person.Email != "" && !slices.ContainsFunc(c.SendTo, mine) {
+			out = append(out, m.Person.Email)
+		}
+	}
 	for _, a := range c.SendTo {
-		if strings.EqualFold(a, c.Email) {
-			mine = true
-			if off {
-				continue
-			}
+		i := slices.IndexFunc(members, func(m Member) bool { return strings.EqualFold(a, m.Person.Email) })
+		if i >= 0 && off(members[i].Membership) {
+			continue
 		}
 		out = append(out, a)
-	}
-	if !mine && !off && c.Email != "" {
-		out = append([]string{c.Email}, out...)
 	}
 	return out
 }

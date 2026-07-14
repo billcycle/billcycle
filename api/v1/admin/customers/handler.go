@@ -134,8 +134,8 @@ type customerResponse struct {
 	Email   string   `json:"email"`
 	SendTo  []string `json:"send_to"`
 	// QuotesTo is where a new quote to them goes, to start with: where their
-	// invoices go, with their contact's own address as the contact's Quotes
-	// switch in the portal says (models.Customer.QuotesTo).
+	// invoices go, with the address of each of their people as that person's
+	// Quotes switch in the portal says (models.Customer.QuotesTo).
 	QuotesTo     []string `json:"quotes_to"`
 	Phone        string   `json:"phone"`
 	TaxID        string   `json:"tax_id"`
@@ -228,7 +228,7 @@ func (h *Handler) customerOf(ctx context.Context, c *models.Customer) (customerR
 
 func newCustomerResponse(c *models.Customer, members []models.Member) customerResponse {
 	return customerResponse{
-		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, QuotesTo: c.QuotesTo(),
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, QuotesTo: c.QuotesTo(members),
 		Phone: c.Phone, TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City,
 		Region: c.Region, Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,

@@ -249,9 +249,13 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 		return ComingEmail{}, err
 	}
 	maps.Copy(params, fees)
+	to, err := addressedFirst(ctx, s.db, inv.SendTo, cust)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
 		Message: mailer.Message{
-			Template: template, Language: cust.Language, To: addressed(inv.SendTo[0], cust), Params: params,
+			Template: template, Language: cust.Language, To: to, Params: params,
 			CustomerID: &cust.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
 		},
 		At: c.At, Addresses: len(inv.SendTo), Invoice: inv,
@@ -337,8 +341,12 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		renumbered(send.WrittenFor, number)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
+	to, err := addressedFirst(ctx, s.db, e.to, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
-		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		Message: invoiceMessage(inv, c, to, params, 0, e.attach),
 		At:      send.SendAt, Addresses: len(e.to), Invoice: inv,
 	}
 	if e.attach {
@@ -398,8 +406,12 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 	s.underRule(v, &inv, c)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
+	to, err := addressedFirst(ctx, s.db, e.to, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
-		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		Message: invoiceMessage(inv, c, to, params, 0, e.attach),
 		At:      at, Addresses: len(e.to), Invoice: inv,
 	}
 	if e.attach {

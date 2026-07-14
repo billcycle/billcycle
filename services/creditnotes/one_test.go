@@ -239,6 +239,8 @@ func TestWhenTheDatabaseFails(t *testing.T) {
 			issue(true), "read credit note CN-2026-0003 once applied"},
 		{"reading the invoice once credited", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1},
 			issue(true), "read INV-2026-0432 once credited"},
+		{"whom it is emailed to", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, issue(false),
+			"read the customers' people"},
 		{"its email", testsupport.Fault{Op: testsupport.Create, Table: "emails"}, issue(false), "email"},
 		{"the open invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, workOut,
 			"find Summit Peak HOA's open invoices"},

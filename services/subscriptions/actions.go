@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -445,9 +446,13 @@ func (s *Service) tellOnce(ctx context.Context, tx *gorm.DB, c models.Customer, 
 	if len(to) == 0 {
 		to = []string{c.Email}
 	}
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	for i, address := range to {
 		m := mailer.Message{
-			Template: template, Language: c.Language, To: mail.Address{Name: c.NameAt(address), Address: address},
+			Template: template, Language: c.Language, To: mail.Address{Name: c.NameAt(address, members), Address: address},
 			CustomerID: &c.ID, Params: params,
 		}
 		if key != "" {

@@ -55,60 +55,86 @@ func TestPortalStanding(t *testing.T) {
 	}
 }
 
-// An email to the customer's own address reaches their contact, by name,
-// however the address is written; one to any other address reaches nobody
+// An email to the customer's own address reaches their contact, by the name
+// the customer's form gives them, however the address is written; one to
+// another of the customer's people reaches them by theirs, unless they are
+// known by their address alone; one to any other address reaches nobody
 // known by name.
 func TestNameAt(t *testing.T) {
-	c := Customer{Email: "ines@copperline.example", Contact: "Ines Duarte"}
+	members := []Member{
+		{Person: Person{Name: "Ines Duarte", Email: "ines@copperline.example"}, Membership: Membership{Contact: true}},
+		{Person: Person{Name: "Rui Costa", Email: "rui@copperline.example"}},
+		{Person: Person{Name: "ap@copperline.example", Email: "ap@copperline.example"}},
+	}
 	tests := []struct {
-		address, want string
+		name, contact, address, want string
 	}{
-		{"ines@copperline.example", "Ines Duarte"},
-		{"Ines@Copperline.Example", "Ines Duarte"},
-		{"accounts@copperline.example", ""},
-		{"", ""},
+		{"the contact", "Ines Duarte", "ines@copperline.example", "Ines Duarte"},
+		{"the contact, written otherwise", "Ines Duarte", "Ines@Copperline.Example", "Ines Duarte"},
+		{"a contact with no name", "", "ines@copperline.example", ""},
+		{"another of their people", "Ines Duarte", "Rui@Copperline.example", "Rui Costa"},
+		{"one known by their address", "Ines Duarte", "ap@copperline.example", ""},
+		{"an address nobody has", "Ines Duarte", "accounts@copperline.example", ""},
+		{"no address", "Ines Duarte", "", ""},
 	}
 	for _, tt := range tests {
-		t.Run(tt.address, func(t *testing.T) {
-			if got := c.NameAt(tt.address); got != tt.want {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Customer{Email: "ines@copperline.example", Contact: tt.contact}
+			if got := c.NameAt(tt.address, members); got != tt.want {
 				t.Errorf("NameAt(%q) = %q, want %q", tt.address, got, tt.want)
 			}
 		})
 	}
 }
 
-// A new quote goes where the customer's invoices go, with the contact's own
-// address first when the invoices do not go to it; the contact's Quotes
-// switch leaves their own address out, wherever it is. A receipt goes so by
-// the Receipts switch.
+// A new quote goes where the customer's invoices go, with the address of
+// each of its people whose Quotes switch is on first, in turn, when the
+// invoices do not go to it; a switch turned off leaves that person's address
+// out, wherever it is, and an address nobody has stays. A receipt goes so by
+// the Receipts switches.
 func TestQuotesTo(t *testing.T) {
+	type person struct {
+		email string
+		off   bool
+	}
 	tests := []struct {
 		name   string
 		sendTo []string
-		off    bool
-		email  string
+		people []person
 		want   string
 	}{
-		{"with the invoices", []string{"office@hp.example", "Dana@HP.example"}, false, "dana@hp.example",
+		{"with the invoices", []string{"office@hp.example", "Dana@HP.example"}, []person{{"dana@hp.example", false}},
 			"[office@hp.example Dana@HP.example]"},
-		{"and the contact", []string{"office@hp.example"}, false, "dana@hp.example",
+		{"and the contact", []string{"office@hp.example"}, []person{{"dana@hp.example", false}},
 			"[dana@hp.example office@hp.example]"},
-		{"without the contact", []string{"office@hp.example", "Dana@HP.example"}, true, "dana@hp.example",
+		{"without the contact", []string{"office@hp.example", "Dana@HP.example"}, []person{{"dana@hp.example", true}},
 			"[office@hp.example]"},
-		{"without the contact, who has none", []string{"office@hp.example"}, true, "dana@hp.example",
+		{"without the contact, who has none", []string{"office@hp.example"}, []person{{"dana@hp.example", true}},
 			"[office@hp.example]"},
-		{"with no address of their own", []string{"office@hp.example"}, false, "", "[office@hp.example]"},
+		{"with nobody", []string{"office@hp.example"}, nil, "[office@hp.example]"},
+		{"with no address of their own", []string{"office@hp.example"}, []person{{"", false}}, "[office@hp.example]"},
+		{"each of their people", []string{"office@hp.example"},
+			[]person{{"dana@hp.example", false}, {"lee@hp.example", false}},
+			"[dana@hp.example lee@hp.example office@hp.example]"},
+		{"each by their own switch", []string{"office@hp.example", "lee@hp.example"},
+			[]person{{"dana@hp.example", false}, {"lee@hp.example", true}}, "[dana@hp.example office@hp.example]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := Customer{SendTo: tt.sendTo, QuotesOff: tt.off, Email: tt.email}
-			if got := fmt.Sprint(c.QuotesTo()); got != tt.want {
+			c := Customer{SendTo: tt.sendTo}
+			quotes := make([]Member, len(tt.people))
+			receipts := make([]Member, len(tt.people))
+			for i, p := range tt.people {
+				quotes[i] = Member{Person: Person{Email: p.email}, Membership: Membership{QuotesOff: p.off}}
+				// A receipt goes as a quote does, by the Receipts switch,
+				// which leaves the Quotes switch's addresses as they are.
+				receipts[i] = Member{Person: Person{Email: p.email},
+					Membership: Membership{ReceiptsOff: p.off, QuotesOff: !p.off}}
+			}
+			if got := fmt.Sprint(c.QuotesTo(quotes)); got != tt.want {
 				t.Errorf("QuotesTo() = %s, want %s", got, tt.want)
 			}
-			// A receipt goes as a quote does, by the Receipts switch, which
-			// leaves the Quotes switch's addresses as they are.
-			r := Customer{SendTo: tt.sendTo, ReceiptsOff: tt.off, QuotesOff: !tt.off, Email: tt.email}
-			if got := fmt.Sprint(r.ReceiptsTo()); got != tt.want {
+			if got := fmt.Sprint(c.ReceiptsTo(receipts)); got != tt.want {
 				t.Errorf("ReceiptsTo() = %s, want %s", got, tt.want)
 			}
 		})

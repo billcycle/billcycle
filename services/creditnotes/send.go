@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -114,10 +115,14 @@ func (s *Service) mail(ctx context.Context, tx *gorm.DB, n models.CreditNote, c 
 			params["next"] = utils.FullDay(o.Next.On)
 		}
 	}
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	for i, address := range addressesOf(c) {
 		if err := s.needs.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateCreditNote, Language: c.Language,
-			To: mail.Address{Name: c.NameAt(address), Address: address}, CustomerID: &c.ID, Params: params,
+			To: mail.Address{Name: c.NameAt(address, members), Address: address}, CustomerID: &c.ID, Params: params,
 			Document:  &mailer.Document{Kind: models.DocumentCreditNote, ID: n.ID, AttachPDF: true},
 			DedupeKey: fmt.Sprintf("credit_note:%d:%s:c%d", n.ID, why, i),
 		}); err != nil {

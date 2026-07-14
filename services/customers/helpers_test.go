@@ -153,6 +153,16 @@ func (w *world) members(t *testing.T, id uint64) ([]string, int64) {
 	return out, n
 }
 
+// contact is the contact of the customer with id, as one of its people.
+func (w *world) contact(t *testing.T, id uint64) models.Member {
+	t.Helper()
+	m, err := people.ContactOf(t.Context(), w.db, id)
+	if err != nil || m == nil {
+		t.Fatalf("the contact: %v, %v", m, err)
+	}
+	return *m
+}
+
 // refusal is err as the API error it should be, with the field it names.
 func refusal(t *testing.T, err error) (*apierr.Error, string) {
 	t.Helper()

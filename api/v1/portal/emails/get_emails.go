@@ -17,10 +17,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/models"
 )
 
-// getEmails is the signed-in customer's Emails page.
+// getEmails is the signed-in customer's Emails page, as the person signed in
+// has it.
 func (h *Handler) getEmails(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
-	h.answer(c, &p.Customer)
+	h.answer(c, &p.Customer, &models.Member{Person: p.Person, Membership: p.Member})
 }

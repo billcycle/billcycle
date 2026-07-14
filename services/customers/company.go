@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -140,57 +141,74 @@ func (s *Service) RemoveRecipient(ctx context.Context, by audit.Actor, slug, ema
 	})
 }
 
-// ChooseInvoices puts the contact's own address among those the invoices of
-// the customer whose address name is slug go to, or takes it off, as their
-// contact, by, chooses on Emails. Off is refused while it is the only one, as
-// invoices go somewhere; asking for what is so already changes nothing.
-func (s *Service) ChooseInvoices(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
-	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
-		i := slices.IndexFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, c.Email) })
+// ChooseInvoices puts the address of the person with personID among those
+// the invoices of the customer whose address name is slug go to, or takes it
+// off, as they, by, choose on Emails. Off is refused while it is the only
+// one, as invoices go somewhere; asking for what is so already changes
+// nothing.
+func (s *Service) ChooseInvoices(ctx context.Context, by audit.Actor, slug string, personID uint64, on bool,
+) (*models.Customer, *models.Member, error) {
+	return s.changeMine(ctx, by, slug, personID, func(c *models.Customer, m *models.Member) (string, error) {
+		i := slices.IndexFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, m.Person.Email) })
 		switch {
 		case on && i < 0 && len(c.SendTo) >= models.MaxSendTo:
-			return invalid("invoices", "Invoices can go to %d addresses at most.", models.MaxSendTo)
+			return "", invalid("invoices", "Invoices can go to %d addresses at most.", models.MaxSendTo)
 		case on && i < 0:
-			c.SendTo = append(c.SendTo, c.Email)
+			c.SendTo = append(c.SendTo, m.Person.Email)
 		case !on && i >= 0 && len(c.SendTo) == 1:
-			return apierr.Conflict("Invoices go to one address at least, so yours stays while it is the only one.")
+			return "", apierr.Conflict("Invoices go to one address at least, so yours stays while it is the only one.")
 		case !on && i >= 0:
 			c.SendTo = slices.Delete(c.SendTo, i, i+1)
 		}
-		return nil
+		return "", nil
 	})
 }
 
-// ChooseQuotes puts the contact's own address among those a new quote to the
-// customer whose address name is slug goes to, or leaves it out, as they, by,
-// choose on Emails (models.Customer.QuotesTo). Quotes sent already went where
+// ChooseQuotes puts the address of the person with personID among those a
+// new quote to the customer whose address name is slug goes to, or leaves it
+// out, as they, by, choose on Emails: their Quotes switch, which is theirs at
+// that customer (models.Customer.QuotesTo). Quotes sent already went where
 // they went.
-func (s *Service) ChooseQuotes(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
-	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
-		c.QuotesOff = !on
-		return nil
+func (s *Service) ChooseQuotes(ctx context.Context, by audit.Actor, slug string, personID uint64, on bool,
+) (*models.Customer, *models.Member, error) {
+	return s.changeMine(ctx, by, slug, personID, func(_ *models.Customer, m *models.Member) (string, error) {
+		return turn(&m.Membership.QuotesOff, on, "quotes"), nil
 	})
 }
 
-// ChooseReceipts puts the contact's own address among those a receipt for a
-// payment of the customer whose address name is slug goes to, or leaves it
-// out, as they, by, choose on Emails (models.Customer.ReceiptsTo). Receipts
+// ChooseReceipts puts the address of the person with personID among those a
+// receipt for a payment of the customer whose address name is slug goes to,
+// or leaves it out, as they, by, choose on Emails: their Receipts switch,
+// which is theirs at that customer (models.Customer.ReceiptsTo). Receipts
 // sent already went where they went.
-func (s *Service) ChooseReceipts(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
-	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
-		c.ReceiptsOff = !on
-		return nil
+func (s *Service) ChooseReceipts(ctx context.Context, by audit.Actor, slug string, personID uint64, on bool,
+) (*models.Customer, *models.Member, error) {
+	return s.changeMine(ctx, by, slug, personID, func(_ *models.Customer, m *models.Member) (string, error) {
+		return turn(&m.Membership.ReceiptsOff, on, "receipts"), nil
 	})
 }
 
 // ChooseReminders puts the customer whose address name is slug in reminders,
-// or leaves them out, as their contact, by, chooses on Emails: the switch
-// staff have on the customer's form. Each invoice's own stays as it was.
-func (s *Service) ChooseReminders(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
-	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+// or leaves them out, as the person with personID, by, chooses on Emails:
+// the switch staff have on the customer's form, which is the whole
+// customer's rather than the person's, as staff see it turned there. Each
+// invoice's own stays as it was.
+func (s *Service) ChooseReminders(ctx context.Context, by audit.Actor, slug string, personID uint64, on bool,
+) (*models.Customer, *models.Member, error) {
+	return s.changeMine(ctx, by, slug, personID, func(c *models.Customer, _ *models.Member) (string, error) {
 		c.RemindersOff = !on
-		return nil
+		return "", nil
 	})
+}
+
+// turn sets the switch that off says is off as on says, and names it field
+// when that changed it, or says "" when it was so already.
+func turn(off *bool, on bool, field string) string {
+	if *off == !on {
+		return ""
+	}
+	*off = !on
+	return field
 }
 
 // ChooseCurrency bills the customer whose address name is slug in currency,
@@ -318,6 +336,46 @@ func (s *Service) changeOwnHolding(ctx context.Context, by audit.Actor, slug str
 		return nil, err
 	}
 	return c, nil
+}
+
+// changeMine makes edit at the customer whose address name is slug as the
+// person with personID, signed in as by, makes it on Emails: to the
+// customer, as changeOwn does, and to their place there, which is locked as
+// the customer is and saved when edit names the switch of theirs, field, it
+// turned. The trail names that switch among the customer's fields, as it did
+// when the switches were the customer's. A person no longer one of the
+// customer's people has been signed out of it meanwhile, and is asked to sign
+// in again. It answers with the customer and the person as they now are.
+func (s *Service) changeMine(ctx context.Context, by audit.Actor, slug string, personID uint64,
+	edit func(c *models.Customer, m *models.Member) (string, error),
+) (*models.Customer, *models.Member, error) {
+	var m *models.Member
+	c, err := s.changeOwnHolding(ctx, by, slug, func(tx *gorm.DB, c *models.Customer, now time.Time) ([]string, error) {
+		place, err := people.MembershipOf(ctx, tx, c.ID, personID, true)
+		if err != nil {
+			return nil, err
+		}
+		if place == nil {
+			return nil, apierr.Unauthorized("Sign in to go on.")
+		}
+		var who models.Person
+		if err := tx.WithContext(ctx).Where("id = ?", personID).Take(&who).Error; err != nil {
+			return nil, fmt.Errorf("read the person: %w", err)
+		}
+		m = &models.Member{Person: who, Membership: *place}
+		field, err := edit(c, m)
+		if err != nil || field == "" {
+			return nil, err
+		}
+		if err := people.Change(ctx, tx, &m.Membership, now); err != nil {
+			return nil, err
+		}
+		return []string{field}, nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, m, nil
 }
 
 // nameTaken refuses a company name another customer has, as the portal says

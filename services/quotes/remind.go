@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // remindHour is the hour of the morning, where the business is, at which the
@@ -243,9 +244,13 @@ func (s *Service) ComingReminder(ctx context.Context, number string, within time
 			continue
 		}
 		q, cust := c.Quote, c.Customer
+		members, err := people.Of(ctx, s.db, cust.ID)
+		if err != nil {
+			return Coming{}, mailer.Message{}, err
+		}
 		return c, mailer.Message{
 			Template: mailer.TemplateQuoteReminder, Language: cust.Language,
-			To:     mail.Address{Name: cust.NameAt(q.SendTo[0]), Address: q.SendTo[0]},
+			To:     mail.Address{Name: cust.NameAt(q.SendTo[0], members), Address: q.SendTo[0]},
 			Params: quoteParams(q, &cust, s.settings.Current().General.DateFormat, ""), CustomerID: &cust.ID,
 			Document: &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
 		}, nil

@@ -49,6 +49,7 @@ func TestWhenTheDatabaseFailsReminding(t *testing.T) {
 	failing(t, []sendingFault{
 		{"locking it to remind", q("quotes", 0), remind, "find quote QUO-2026-0002"},
 		{"the reminder's customer", q("customers", 0), remind, "find the quote's customer"},
+		{"naming the reminder's addresses", q("customer_people", 0), remind, "read the customers' people"},
 		{"the reminder's link", on(testsupport.Create, "document_links", 0), remind, "make a link to quote"},
 		{"keeping the reminder", on(testsupport.Update, "quotes", 0), remind,
 			"keep that the customer was reminded of the quote"},
@@ -60,5 +61,6 @@ func TestWhenTheDatabaseFailsReminding(t *testing.T) {
 		{"finding those coming", q("quotes", 0), coming, "find the quotes to remind of"},
 		{"their customers", q("customers", 0), coming, "find the quote's customer"},
 		{"the one coming", q("quotes", 0), comingOne, "find the quotes to remind of"},
+		{"who the one coming goes to", q("customer_people", 0), comingOne, "read the customers' people"},
 	})
 }

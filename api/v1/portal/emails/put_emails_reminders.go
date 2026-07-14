@@ -27,10 +27,10 @@ func (h *Handler) putEmailsReminders(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	saved, err := h.customers.ChooseReminders(c.Request.Context(), p.Actor(), p.Customer.Slug, on)
+	saved, m, err := h.customers.ChooseReminders(c.Request.Context(), p.Actor(), p.Customer.Slug, p.Person.ID, on)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	h.answer(c, saved)
+	h.answer(c, saved, m)
 }

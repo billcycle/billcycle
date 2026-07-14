@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -499,14 +500,18 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice,
 
 // mailEach makes a link to inv for each address in to, and queues through tx
 // the email write makes of it, given the address's place among them, who it
-// goes to (named, when it is the customer's own address), and the link. It
+// goes to (named, when it is one of the customer's people), and the link. It
 // says the key each email was queued under, in the order of the addresses.
 func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, to []string,
 	write func(at int, who mail.Address, l models.DocumentLink) mailer.Message,
 ) ([]string, error) {
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return nil, err
+	}
 	keys := make([]string, 0, len(to))
 	for i, address := range to {
-		who := addressed(address, c)
+		who := addressed(address, c, members)
 		l, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, address, who.Name)
 		if err != nil {
 			return nil, err
@@ -520,10 +525,22 @@ func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice
 	return keys, nil
 }
 
-// addressed is address as an email to c goes to it: by the contact's name
-// when it is the customer's own address, and by the address alone otherwise.
-func addressed(address string, c models.Customer) mail.Address {
-	return mail.Address{Name: c.NameAt(address), Address: address}
+// addressed is address as an email to c goes to it: by the name of the one
+// of c's people, members, who has it (models.Customer.NameAt), and by the
+// address alone otherwise.
+func addressed(address string, c models.Customer, members []models.Member) mail.Address {
+	return mail.Address{Name: c.NameAt(address, members), Address: address}
+}
+
+// addressedFirst is the first address in to as an email to c goes to it
+// (addressed), with c's people read through q: who Coming up shows an email
+// going to.
+func addressedFirst(ctx context.Context, q *gorm.DB, to []string, c models.Customer) (mail.Address, error) {
+	members, err := people.Of(ctx, q, c.ID)
+	if err != nil {
+		return mail.Address{}, err
+	}
+	return addressed(to[0], c, members), nil
 }
 
 // invoiceMessage is the email that carries inv, sent to c, to who with the

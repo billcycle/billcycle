@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -345,6 +346,10 @@ func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quot
 	if !q.SignedCopy {
 		return nil
 	}
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	at := d.DecidedAt.In(s.zone())
 	for i, address := range q.SendTo {
 		params := quoteParams(q, &c, s.settings.Current().General.DateFormat, "")
@@ -353,7 +358,7 @@ func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quot
 		params["when"] = utils.FullDay(d.GivenOn) + " at " + at.Format("3:04 PM")
 		if err := s.outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateQuoteApproved, Language: c.Language,
-			To: mail.Address{Name: c.NameAt(address), Address: address}, CustomerID: &c.ID, Params: params,
+			To: mail.Address{Name: c.NameAt(address, members), Address: address}, CustomerID: &c.ID, Params: params,
 			Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID, AttachPDF: true},
 			DedupeKey: fmt.Sprintf("quote_approved:%d:to%d", q.ID, i),
 		}); err != nil {
