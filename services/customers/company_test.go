@@ -219,17 +219,22 @@ func TestRecipients(t *testing.T) {
 	}
 }
 
-// The contact's Invoices switch puts their own address among those invoices
-// go to, or takes it off, as theirs on the trail; it stays while it is the
-// only one, it is not put past the most, and asking for what is so already
-// changes nothing.
+// The Invoices switch of the person signed in puts their own address among
+// those invoices go to, or takes it off, as theirs on the trail; it stays
+// while it is the only one, it is not put past the most, and asking for what
+// is so already changes nothing.
 func TestChooseInvoices(t *testing.T) {
 	w := newWorld(t, oneCurrency())
 	c := w.dana(t)
-	who := audit.Contact(*c)
+	dana := w.contact(t, c.ID)
+	who := audit.Person(dana.Person, c.ID)
 	choose := func(on bool) (*models.Customer, error) {
 		t.Helper()
-		return w.svc.ChooseInvoices(t.Context(), who, c.Slug, on)
+		got, m, err := w.svc.ChooseInvoices(t.Context(), who, c.Slug, dana.Person.ID, on)
+		if err == nil && m.Person.Email != c.Email {
+			t.Errorf("answered for %s", m.Person.Email)
+		}
+		return got, err
 	}
 
 	if _, err := choose(false); err == nil {
@@ -282,70 +287,116 @@ func TestChooseInvoices(t *testing.T) {
 	}
 }
 
-// The contact's Reminders switch is the customer's own, as staff's form has
-// it, recorded as theirs; each invoice's own stays as it was.
+// The Reminders switch of the person signed in is the customer's own, as
+// staff's form has it, recorded as theirs; each invoice's own stays as it
+// was, and so does the person's place.
 func TestChooseReminders(t *testing.T) {
 	w := newWorld(t, oneCurrency())
 	c := w.dana(t)
-	who := audit.Contact(*c)
+	dana := w.contact(t, c.ID)
+	who := audit.Person(dana.Person, c.ID)
 
-	got, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, false)
+	got, m, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, dana.Person.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.RemindersOff || !w.stored(t, c.ID).RemindersOff {
 		t.Fatal("still in reminders")
 	}
+	if m.Membership != dana.Membership || w.contact(t, c.ID).Membership != dana.Membership {
+		t.Errorf("the person's place changed: %+v", m.Membership)
+	}
 	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["reminders"],"name":"Harbor & Pine Dental"}` {
 		t.Errorf("the trail says %s", said)
 	}
-	if got, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, true); err != nil || got.RemindersOff {
+	if got, _, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, dana.Person.ID, true); err != nil ||
+		got.RemindersOff {
 		t.Fatalf("on again: %v, %v", got, err)
 	}
-	if _, err := w.svc.ChooseReminders(t.Context(), who, "nobody", true); err == nil {
+	if _, _, err := w.svc.ChooseReminders(t.Context(), who, "nobody", dana.Person.ID, true); err == nil {
 		t.Error("chose for a customer there is none of")
 	}
 }
 
-// The contact's Quotes switch leaves their own address out of where new
-// quotes go, or puts it back, recorded as theirs; their Receipts switch does
-// so for receipts, each leaving the other's as it was.
+// The Quotes switch of the person signed in leaves their own address out of
+// where new quotes go, or puts it back, on their place at the customer,
+// recorded as theirs; their Receipts switch does so for receipts, each
+// leaving the other's as it was.
 func TestChooseQuotesAndReceipts(t *testing.T) {
+	type choice func(*customers.Service, context.Context, audit.Actor, string, uint64, bool) (*models.Customer,
+		*models.Member, error)
 	tests := []struct {
 		field  string
-		choose func(*customers.Service, context.Context, audit.Actor, string, bool) (*models.Customer, error)
-		off    func(*models.Customer) bool
-		to     func(*models.Customer) []string
-		other  func(*models.Customer) bool
+		choose choice
+		off    func(models.Membership) bool
+		to     func(*models.Customer, []models.Member) []string
+		other  func(models.Membership) bool
 	}{
-		{"quotes", (*customers.Service).ChooseQuotes, func(c *models.Customer) bool { return c.QuotesOff },
-			(*models.Customer).QuotesTo, func(c *models.Customer) bool { return c.ReceiptsOff }},
-		{"receipts", (*customers.Service).ChooseReceipts, func(c *models.Customer) bool { return c.ReceiptsOff },
-			(*models.Customer).ReceiptsTo, func(c *models.Customer) bool { return c.QuotesOff }},
+		{"quotes", (*customers.Service).ChooseQuotes, func(m models.Membership) bool { return m.QuotesOff },
+			(*models.Customer).QuotesTo, func(m models.Membership) bool { return m.ReceiptsOff }},
+		{"receipts", (*customers.Service).ChooseReceipts, func(m models.Membership) bool { return m.ReceiptsOff },
+			(*models.Customer).ReceiptsTo, func(m models.Membership) bool { return m.QuotesOff }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
 			w := newWorld(t, oneCurrency())
 			c := w.dana(t)
-			who := audit.Contact(*c)
+			dana := w.contact(t, c.ID)
+			who := audit.Person(dana.Person, c.ID)
 
-			got, err := tt.choose(w.svc, t.Context(), who, c.Slug, false)
+			got, m, err := tt.choose(w.svc, t.Context(), who, c.Slug, dana.Person.ID, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			stored := w.stored(t, c.ID)
-			if !tt.off(got) || !tt.off(&stored) || slices.Contains(tt.to(got), c.Email) || tt.other(got) {
-				t.Fatalf("%s still go to %v", tt.field, tt.to(got))
+			stored := w.contact(t, c.ID)
+			if !tt.off(m.Membership) || !tt.off(stored.Membership) || tt.other(m.Membership) ||
+				slices.Contains(tt.to(got, []models.Member{stored}), c.Email) {
+				t.Fatalf("%s still go to %v", tt.field, tt.to(got, []models.Member{stored}))
 			}
 			want := `customer Dana Whitlock customers.changed {"fields":["` + tt.field + `"],"name":"Harbor & Pine Dental"}`
 			if said := w.lastSaid(t); said != want {
 				t.Errorf("the trail says %s", said)
 			}
-			if got, err := tt.choose(w.svc, t.Context(), who, c.Slug, true); err != nil || tt.off(got) {
-				t.Fatalf("on again: %v, %v", got, err)
+			before := len(w.entries(t))
+			if _, m, err := tt.choose(w.svc, t.Context(), who, c.Slug, dana.Person.ID, false); err != nil ||
+				!tt.off(m.Membership) || len(w.entries(t)) != before {
+				t.Fatalf("off again: %v, %v", m, err)
 			}
-			if _, err := tt.choose(w.svc, t.Context(), who, "nobody", true); err == nil {
+			if _, m, err := tt.choose(w.svc, t.Context(), who, c.Slug, dana.Person.ID, true); err != nil ||
+				tt.off(m.Membership) || tt.off(w.contact(t, c.ID).Membership) {
+				t.Fatalf("on again: %v, %v", m, err)
+			}
+			if _, _, err := tt.choose(w.svc, t.Context(), who, "nobody", dana.Person.ID, true); err == nil {
 				t.Error("chose for a customer there is none of")
+			}
+		})
+	}
+}
+
+// A person no longer one of the customer's people, taken out while signed
+// in, is asked to sign in again by each switch, which changes nothing.
+func TestChooseAsSomebodyTakenOut(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	dana := w.contact(t, c.ID)
+	who := audit.Person(dana.Person, c.ID)
+	if err := w.db.Where("id = ?", dana.Membership.ID).Delete(&models.Membership{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	type choice func(*customers.Service, context.Context, audit.Actor, string, uint64, bool) (*models.Customer,
+		*models.Member, error)
+	for name, choose := range map[string]choice{
+		"invoices": (*customers.Service).ChooseInvoices, "quotes": (*customers.Service).ChooseQuotes,
+		"receipts": (*customers.Service).ChooseReceipts, "reminders": (*customers.Service).ChooseReminders,
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := len(w.entries(t))
+			_, _, err := choose(w.svc, t.Context(), who, c.Slug, dana.Person.ID, false)
+			if e, _ := refusal(t, err); e.Code != apierr.CodeUnauthorized {
+				t.Errorf("= %v, want to sign in again", err)
+			}
+			if got := w.stored(t, c.ID); got.RemindersOff || len(got.SendTo) != 1 || len(w.entries(t)) != before {
+				t.Error("a change was made")
 			}
 		})
 	}
@@ -439,6 +490,13 @@ func TestAPortalChangeWhenTheDatabaseFails(t *testing.T) {
 		_, err := w.svc.Fixed(t.Context(), c.ID)
 		return err
 	}
+	// The person signed in is the contact, whom quotes reads before the
+	// fault holds.
+	var person uint64
+	quotes := func(w *world, c *models.Customer) error {
+		_, _, err := w.svc.ChooseQuotes(t.Context(), audit.Contact(*c), c.Slug, person, false)
+		return err
+	}
 	for _, tc := range []struct {
 		name  string
 		fault testsupport.Fault
@@ -453,10 +511,14 @@ func TestAPortalChangeWhenTheDatabaseFails(t *testing.T) {
 		{"whether they have paid, choosing", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, choose, "find whether the customer has paid"},
 		{"whether they were billed", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, fixedBy, "find whether the customer was billed"},
 		{"whether they have paid", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, fixedBy, "find whether the customer has paid"},
+		{"the person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, quotes, "read the person's place at the customer"},
+		{"the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, quotes, "read the person"},
+		{"changing their place", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, quotes, "change what the person is at the customer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, choosing())
 			c := w.dana(t)
+			person = w.contact(t, c.ID).Person.ID
 			before := w.snapshot(t)
 			// The fault holds for the subtest alone, so that what is there
 			// afterwards can be read.

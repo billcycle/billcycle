@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -106,7 +107,11 @@ func (s *Service) Outgoing(ctx context.Context, number string, title *string) (O
 	}
 	to := q.SendTo
 	if len(to) == 0 {
-		to = c.QuotesTo()
+		members, err := people.Of(ctx, s.db, c.ID)
+		if err != nil {
+			return Outgoing{}, err
+		}
+		to = c.QuotesTo(members)
 	}
 	return Outgoing{
 		To: to, Subject: subject, Message: message, AttachPDF: v.Invoicing.AttachPDF,
@@ -414,13 +419,17 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, q *models.Quote, c *
 }
 
 // mailEach makes a link to q for each address in to, and queues through tx
-// the email write makes of it, given who it goes to, named when it is the
-// customer's own address, and the link.
+// the email write makes of it, given who it goes to, named when it is one of
+// the customer's people (models.Customer.NameAt), and the link.
 func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, q *models.Quote, c *models.Customer, to []string,
 	write func(who mail.Address, l models.DocumentLink) mailer.Message,
 ) error {
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	for _, address := range to {
-		who := mail.Address{Name: c.NameAt(address), Address: address}
+		who := mail.Address{Name: c.NameAt(address, members), Address: address}
 		l, err := s.links.Make(ctx, tx, models.LinkQuote, q.ID, address, who.Name)
 		if err != nil {
 			return err

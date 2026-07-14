@@ -15,6 +15,7 @@ package quotes_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,7 +25,9 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // mailed is an email in the outbox as a test reads it, with what its
@@ -139,6 +142,49 @@ func TestOutgoingIsTheTemplatesEmail(t *testing.T) {
 	w := newWorld(t)
 	if _, err := w.svc.Outgoing(t.Context(), "QUO-2026-0404", nil); !isCode(err, apierr.CodeNotFound) {
 		t.Errorf("a quote there is not: %v", err)
+	}
+
+	// To nobody yet, the customer's people are read for where it goes, which
+	// fails as the database does.
+	in := store(w.customer(t, "Northwind Cycles", "Woodstock", "USD"))
+	in.SendTo = nil
+	w.create(t, w.as("sam"), in)
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people"})
+	if _, err := w.svc.Outgoing(t.Context(), "QUO-2026-0001", nil); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "read the customers' people") {
+		t.Errorf("the people unread: %v", err)
+	}
+}
+
+// A new quote goes to the address of each of the customer's people whose
+// Quotes switch is on, beside where their invoices go, and not to that of
+// one whose switch is off, wherever it is.
+func TestOutgoingFollowsEachPersonsSwitch(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	c.SendTo = []string{"northwind-cycles@example.com", "accounts@northwind.example"}
+	if err := w.db.Save(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).Update("quotes_off", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	ana, err := people.Make(t.Context(), w.db, "Ana Ruiz", "ana@northwind.example", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := people.Join(t.Context(), w.db, c.ID, ana, models.MemberOwner, false, "Sam Ortiz", now); err != nil {
+		t.Fatal(err)
+	}
+	in := store(c)
+	in.SendTo = nil
+	w.create(t, w.as("sam"), in)
+	o, err := w.svc.Outgoing(t.Context(), "QUO-2026-0001", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(o.To); got != "[ana@northwind.example accounts@northwind.example]" {
+		t.Errorf("goes to %s", got)
 	}
 }
 

@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -66,12 +67,20 @@ func (s *Service) Fields(ctx context.Context, id uint64) (map[string]any, error)
 	return customfields.Form(held), nil
 }
 
+// Members are the people of each of the customers with ids, by customer,
+// each with their place there (people.OfCustomers): what admin's pages say
+// of how a customer signs in to the portal comes from them.
+func (s *Service) Members(ctx context.Context, ids ...uint64) (map[uint64][]models.Member, error) {
+	return people.OfCustomers(ctx, s.db, ids)
+}
+
 // Add adds a customer, with nothing billed yet, and invites its contact to
 // the portal when in asks, in the same transaction: a customer said to be
 // invited always was, and one whose invitation could not be queued is not
 // added either, for the form to be saved again. What they hold in the
 // business's own fields is kept with them, and a customer without a field
-// required of them is not added.
+// required of them is not added. Their contact is one of their people from
+// the start (people.SetContact), as the invitation is for that person.
 func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Customer, error) {
 	now := s.now()
 	c := &models.Customer{AddedBy: by.Name, Since: s.today(now), CreatedAt: now, UpdatedAt: now}
@@ -109,6 +118,9 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		}); err != nil {
 			return err
 		}
+		if err := people.SetContact(ctx, tx, c, by.Name, now); err != nil {
+			return err
+		}
 		if !in.Invite {
 			return nil
 		}
@@ -129,7 +141,9 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 // and nothing is written when none did. The currency they are billed in
 // stays once anything fixes it (Fixed), as it does when they choose it in
 // the portal. A field required of them that holds nothing refuses the form
-// until it is filled in, as the form marks it.
+// until it is filled in, as the form marks it. A contact renamed is renamed
+// among their people too, and a new address moves the contact to the person
+// who has it (people.SetContact).
 func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -182,6 +196,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 				return errRace
 			}
 			return fmt.Errorf("change the customer: %w", err)
+		}
+		if c.Contact != before.Contact || c.Email != before.Email {
+			if err := people.SetContact(ctx, tx, c, by.Name, now); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
@@ -411,8 +430,6 @@ func changed(before, after *models.Customer) []string {
 		{"fees", before.FeesOff == after.FeesOff},
 		{"reminders", before.RemindersOff == after.RemindersOff},
 		{"late_fees", before.LateFeesOff == after.LateFeesOff},
-		{"quotes", before.QuotesOff == after.QuotesOff},
-		{"receipts", before.ReceiptsOff == after.ReceiptsOff},
 	} {
 		if !f.same {
 			fields = append(fields, f.name)

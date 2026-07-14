@@ -16,6 +16,7 @@ package customers_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -26,13 +27,14 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
 // inviter invites as the portal does, in the transaction it is given, which
-// it shows by marking the customer there: the row is only there inside the
-// transaction that adds it. It writes down whom it invited, and refuses with
-// fail.
+// it shows by marking the contact invited there: the customer, and the
+// contact as one of its people, are only there inside the transaction that
+// adds them. It writes down whom it invited, and refuses with fail.
 type inviter struct {
 	got  []string
 	fail error
@@ -42,10 +44,14 @@ func (i *inviter) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	if i.fail != nil {
 		return i.fail
 	}
-	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).Update("portal_invited_at", now).Error; err != nil {
+	m, err := people.ContactOf(ctx, tx, c.ID)
+	if err != nil || m == nil {
+		return fmt.Errorf("the contact of %s is %v: %w", c.Slug, m, err)
+	}
+	if err := tx.WithContext(ctx).Model(&m.Membership).Update("invited_at", now).Error; err != nil {
 		return err
 	}
-	i.got = append(i.got, by.Name+" invited "+c.Slug)
+	i.got = append(i.got, by.Name+" invited "+m.Person.Email+" of "+c.Slug)
 	return nil
 }
 
@@ -72,11 +78,12 @@ func TestAddingACustomerInvitesTheirContact(t *testing.T) {
 	in := harbor()
 	in.Invite = true
 	c := w.add(t, in)
-	if !slices.Equal(inv.got, []string{"Sam Ortiz invited harbor-pine-dental"}) {
+	if !slices.Equal(inv.got, []string{"Sam Ortiz invited office@harborpine.example of harbor-pine-dental"}) {
 		t.Fatalf("invited %q", inv.got)
 	}
-	if got := w.stored(t, c.ID); got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(now) {
-		t.Fatalf("invited at %v", got.PortalInvitedAt)
+	if m, err := people.ContactOf(t.Context(), w.db, c.ID); err != nil || m.Membership.InvitedAt == nil ||
+		!m.Membership.InvitedAt.Equal(now) {
+		t.Fatalf("the contact invited: %+v, %v", m, err)
 	}
 
 	quiet := customers.Input{Name: "Birchwood Books", Email: "books@birchwood.example"}

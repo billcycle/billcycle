@@ -262,6 +262,15 @@ func TestAComingReminderOpened(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+	t.Run("who it goes to", func(t *testing.T) {
+		// The people are read first for where each reminder goes, then to
+		// name the one opened's first address.
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1})
+		_, err := w.svc.ComingReminder(t.Context(), kestrel, "2026-12-08", weeks)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the customers' people") {
+			t.Fatalf("err = %v", err)
+		}
+	})
 	t.Run("the PDF not drawn", func(t *testing.T) {
 		// The first statement on invoices finds those coming; the next is
 		// the one drawing Harbor's.
@@ -308,6 +317,7 @@ func TestRemindersComingWhenTheDatabaseFails(t *testing.T) {
 		{"invoices", 0, "find the invoices to be reminded"},
 		{"activity", 0, "find the invoices reminded today"},
 		{"customers", 0, "find the invoices' customers"},
+		{"customer_people", 0, "read the customers' people"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
@@ -458,6 +468,7 @@ func TestAComingInvoiceWhenTheDatabaseFails(t *testing.T) {
 		{"invoice_lines", "read the invoice's lines"},
 		{"tax_regions", "find the tax rates"},
 		{"counters", "read the counts"},
+		{"customer_people", "read the customers' people"},
 	} {
 		t.Run(tt.table, func(t *testing.T) {
 			w, _, d := scheduledToKestrel(t)

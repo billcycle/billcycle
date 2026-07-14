@@ -28,14 +28,16 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
 // Coming is a day's reminders of one step, as Emails' Coming up lists them:
 // when they go, at 7:00 where the business is that day; the step, and how
 // many days the day is from the invoices' due date, which they share; the
-// invoices, with their customers, the first numbered first; and how many
-// emails go, one to each address each invoice goes to.
+// invoices, with their customers and where each one's reminder goes, the
+// first numbered first; and how many emails go, one to each of those
+// addresses.
 type Coming struct {
 	At       time.Time
 	Step     string
@@ -117,6 +119,17 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 	if err != nil {
 		return nil, err
 	}
+	whose := make([]uint64, len(all))
+	for i, l := range all {
+		whose[i] = l.Invoice.CustomerID
+	}
+	members, err := people.OfCustomers(ctx, s.db, whose)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		all[i].RemindersTo = all[i].Invoice.RemindersTo(members[all[i].Invoice.CustomerID])
+	}
 
 	type key struct {
 		day   int
@@ -127,9 +140,10 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 		for _, st := range byDue[l.Invoice.DueOn] {
 			// As RemindDue: only from the day after an invoice was sent, and
 			// once a day, today's reminder by hand counting. One that goes to
-			// no address sends nothing, so nothing of it is coming.
+			// no address, or to none whose person is in reminders, sends
+			// nothing, so nothing of it is coming.
 			if d := days[st.day]; !l.Invoice.SentAt.Before(d) || (d.Equal(today) && remindedToday[l.Invoice.ID]) ||
-				len(l.Invoice.SendTo) == 0 {
+				len(l.RemindersTo) == 0 {
 				continue
 			}
 			k := key{st.day, st.r.dueOn}
@@ -143,7 +157,7 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 				rows[k] = row
 			}
 			row.Invoices = append(row.Invoices, l)
-			row.Emails += len(l.Invoice.SendTo)
+			row.Emails += len(l.RemindersTo)
 		}
 	}
 	for _, row := range rows {
@@ -233,7 +247,7 @@ func (s *Service) ComingReminder(ctx context.Context, number, day string, within
 }
 
 // comingEmail is the email of c's step to l's invoice, as queueReminder would
-// queue it to the first address the invoice goes to, with what it would say
+// queue it to the first address its reminder goes to, with what it would say
 // of its late fees now.
 func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEmail, error) {
 	v := s.settings.Current()
@@ -249,12 +263,16 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 		return ComingEmail{}, err
 	}
 	maps.Copy(params, fees)
+	to, err := addressedFirst(ctx, s.db, l.RemindersTo, cust)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
 		Message: mailer.Message{
-			Template: template, Language: cust.Language, To: addressed(inv.SendTo[0], cust), Params: params,
+			Template: template, Language: cust.Language, To: to, Params: params,
 			CustomerID: &cust.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
 		},
-		At: c.At, Addresses: len(inv.SendTo), Invoice: inv,
+		At: c.At, Addresses: len(l.RemindersTo), Invoice: inv,
 	}
 	if attach {
 		a, err := s.Attachment(ctx, models.LinkInvoice, inv.ID)
@@ -337,8 +355,12 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		renumbered(send.WrittenFor, number)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
+	to, err := addressedFirst(ctx, s.db, e.to, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
-		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		Message: invoiceMessage(inv, c, to, params, 0, e.attach),
 		At:      send.SendAt, Addresses: len(e.to), Invoice: inv,
 	}
 	if e.attach {
@@ -398,8 +420,12 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 	s.underRule(v, &inv, c)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
+	to, err := addressedFirst(ctx, s.db, e.to, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
 	out := ComingEmail{
-		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		Message: invoiceMessage(inv, c, to, params, 0, e.attach),
 		At:      at, Addresses: len(e.to), Invoice: inv,
 	}
 	if e.attach {

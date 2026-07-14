@@ -388,6 +388,7 @@ func TestWhenTheDatabaseFailsOnAnAnswer(t *testing.T) {
 			"queue the quote_decided email"},
 		{"telling staff of an approval", on(testsupport.Create, "emails", 0), approve,
 			"queue the quote_decided email"},
+		{"naming the signed copy's addresses", q("customer_people", 0), approveSigned, "read the customers' people"},
 		{"emailing the signed copy", on(testsupport.Create, "emails", 0), approveSigned,
 			"queue the quote_approved email"},
 	})

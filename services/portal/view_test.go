@@ -54,7 +54,7 @@ func TestViewingAsTheContact(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	alex, by := addViewer(t, gdb, c)
 	own := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
-	visited := reload(t, gdb, hp.ID).PortalVisitedAt
+	visited := placeOf(t, gdb, hp).VisitedAt
 
 	c.advance(time.Hour)
 	started := c.now()
@@ -85,7 +85,7 @@ func TestViewingAsTheContact(t *testing.T) {
 		!p.Session.LastSeenAt.Equal(started) {
 		t.Fatalf("found %+v", p)
 	}
-	if got := reload(t, gdb, hp.ID).PortalVisitedAt; !got.Equal(*visited) {
+	if got := placeOf(t, gdb, hp).VisitedAt; !got.Equal(*visited) {
 		t.Fatalf("visited %v, want %v still", got, visited)
 	}
 
@@ -164,6 +164,22 @@ func TestAViewStaffCannotStart(t *testing.T) {
 	}
 }
 
+// A customer with nobody among their people has no portal of theirs to see:
+// staff are told so, and no view starts.
+func TestAViewOfACustomerWithNobody(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c, nil)
+	hp := harbor(t, gdb, c)
+	withNobody(t, gdb, hp)
+	_, by := addViewer(t, gdb, c)
+	if v, err := s.View(t.Context(), by, hp.Slug, staffBrowser); v != nil || codeOf(err) != apierr.CodeConflict {
+		t.Fatalf("View = %+v, %v; want a conflict", v, err)
+	}
+	if rows := sessionsOf(t, gdb, hp.ID); len(rows) != 0 {
+		t.Fatalf("started %+v", rows)
+	}
+}
+
 // A view ends with its viewer's account turned off, or gone, rather than
 // lasting out its hour.
 func TestAViewEndsWithItsViewer(t *testing.T) {
@@ -201,6 +217,7 @@ func TestAViewEndsWithItsViewer(t *testing.T) {
 func TestAViewThatFails(t *testing.T) {
 	for _, f := range []testsupport.Fault{
 		{Op: testsupport.Query, Table: "customers"},
+		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "portal_sessions"},
 		{Op: testsupport.Create, Table: "activity"},
 	} {

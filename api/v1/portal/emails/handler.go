@@ -12,18 +12,19 @@
 // limitations under the License.
 
 // Package emails is a signed-in customer's Emails page in the portal: what
-// their contact gets by email, which they change themselves, and the emails
-// their company was sent, each of which opens as it landed.
+// the person signed in gets by email from that customer, which they change
+// themselves, and the emails the company was sent, each of which opens as it
+// landed.
 //
-// Invoices go to the addresses on Company details, and the contact's own is
+// Invoices go to the addresses on Company details, and the person's own is
 // one of them or not by their switch here. A new quote goes there too, and to
-// the contact's own address while their Quotes switch is on, whatever their
-// Invoices switch says; a receipt goes so by their Receipts switch. Reminders
-// are the customer's own, the switch staff have on the customer's form.
-// Autopay's emails and support codes always go to the account owner, and
-// sign-in links always go, so they have no switch to turn: the page says when
-// autopay emails, as Settings › Autopay & retries has it, and how long a
-// support code works.
+// the person's own address while their Quotes switch is on, whatever their
+// Invoices switch says; a receipt goes so by their Receipts switch. Both are
+// theirs at this customer alone. Reminders are the customer's own, the
+// switch staff have on the customer's form. Autopay's emails and support
+// codes always go to the account owner, and sign-in links always go, so they
+// have no switch to turn: the page says when autopay emails, as Settings ›
+// Autopay & retries has it, and how long a support code works.
 package emails
 
 import (
@@ -83,13 +84,13 @@ func choice(c *gin.Context) (on, ok bool) {
 	return *req.On, true
 }
 
-// emailsResponse is the page: the address the contact gets email at; whether
-// invoices go to it, and whether it is the only address they go to, which
-// keeps them coming; whether new quotes and receipts go to it; whether the
-// customer is in reminders; how many days before each charge autopay emails
-// the account owner, 0 while it does not, and whether it emails them when a
-// charge fails; how many minutes a support code works; and the last
-// sendings to the company, the newest first.
+// emailsResponse is the page: the address the person signed in gets email
+// at; whether invoices go to it, and whether it is the only address they go
+// to, which keeps them coming; whether new quotes and receipts go to it;
+// whether the customer is in reminders; how many days before each charge
+// autopay emails the account owner, 0 while it does not, and whether it
+// emails them when a charge fails; how many minutes a support code works;
+// and the last sendings to the company, the newest first.
 type emailsResponse struct {
 	Email         string            `json:"email"`
 	Invoices      bool              `json:"invoices"`
@@ -163,18 +164,19 @@ func newInvoiceResponse(a mail.About) *invoiceResponse {
 	return &invoiceResponse{Number: a.InvoiceNumber}
 }
 
-// answer is the page for customer c, as each of its endpoints answers.
-func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
+// answer is the page for customer c as m, the person signed in, has it, as
+// each of its endpoints answers.
+func (h *Handler) answer(gc *gin.Context, c *models.Customer, m *models.Member) {
 	sent, err := h.mail.SentTo(gc.Request.Context(), c.ID, sentShown)
 	if err != nil {
 		response.Fail(gc, err)
 		return
 	}
-	mine := slices.ContainsFunc(c.SendTo, func(a string) bool { return strings.EqualFold(a, c.Email) })
+	mine := slices.ContainsFunc(c.SendTo, func(a string) bool { return strings.EqualFold(a, m.Person.Email) })
 	auto := h.settings.Current().Autopay
 	out := emailsResponse{
-		Email: c.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Quotes: !c.QuotesOff,
-		Receipts: !c.ReceiptsOff, Reminders: !c.RemindersOff, AutopayFailed: auto.EmailFailed,
+		Email: m.Person.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Quotes: !m.Membership.QuotesOff,
+		Receipts: !m.Membership.ReceiptsOff, Reminders: !c.RemindersOff, AutopayFailed: auto.EmailFailed,
 		CodeMinutes: int(payments.CodeLasts / time.Minute), Sent: make([]sendingResponse, 0, len(sent)),
 	}
 	if auto.EmailBefore {

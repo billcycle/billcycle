@@ -338,6 +338,10 @@ func TestRemindingChosenInvoicesStopsAtTrouble(t *testing.T) {
 			"find the invoice's customer"},
 		{"reading the trail", &testsupport.Fault{Op: testsupport.Query, Table: "activity", After: 1},
 			"find whether the invoice was reminded today"},
+		// The first's people are read for who is in reminders, then to name
+		// each address.
+		{"reading who is in reminders", &testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 2},
+			"read the customers' people"},
 		{"making the link", &testsupport.Fault{Op: testsupport.Create, Table: "document_links", After: 1}, ""},
 		{"queueing the email", &testsupport.Fault{Op: testsupport.Create, Table: "emails", After: 1},
 			"queue the reminder email"},

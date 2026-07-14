@@ -125,6 +125,7 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"send: the count", nil, q("counters", 0), send, "read the invoice count"},
 		{"send: moving the count on", nil, op(testsupport.Update, "counters", 0), send, "move the invoice count on"},
 		{"send: keeping it as sent", nil, op(testsupport.Update, "invoices", 0), send, "keep the invoice as sent"},
+		{"send: who the addresses are", nil, q("customer_people", 0), send, "read the customers' people"},
 		{"send: the address's link", nil, op(testsupport.Create, "document_links", 0), send, "make a link to invoice"},
 		{"send: the address's email", nil, op(testsupport.Create, "emails", 0), send, "queue the invoice email"},
 		{"send: staff's link", nil, op(testsupport.Create, "document_links", 1), send, "make a link to invoice"},
@@ -163,6 +164,7 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"sent: the payments", paid, q("payments", 0), sent, "find the invoices' payments"},
 		{"sent: what went back of them", paid, testsupport.Fault{Op: testsupport.Row, Table: "refund_allocations"}, sent,
 			"read what went back of the invoices' payments"},
+		{"sent: where its receipts go", nil, q("customer_people", 0), sent, "read the customers' people"},
 		{"sent: its history", nil, q("activity", 0), sent, "read what happened to the invoice"},
 
 		{"outgoing: the draft", nil, q("invoices", 0), outgoing, "find the draft"},

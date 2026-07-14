@@ -33,5 +33,10 @@ func (h *Handler) postCustomer(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newCustomerResponse(added))
+	out, err := h.customerOf(c.Request.Context(), added)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Created(c, out)
 }

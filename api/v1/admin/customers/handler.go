@@ -22,6 +22,7 @@ package customers
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -133,8 +134,8 @@ type customerResponse struct {
 	Email   string   `json:"email"`
 	SendTo  []string `json:"send_to"`
 	// QuotesTo is where a new quote to them goes, to start with: where their
-	// invoices go, with their contact's own address as the contact's Quotes
-	// switch in the portal says (models.Customer.QuotesTo).
+	// invoices go, with the address of each of their people as that person's
+	// Quotes switch in the portal says (models.Customer.QuotesTo).
 	QuotesTo     []string `json:"quotes_to"`
 	Phone        string   `json:"phone"`
 	TaxID        string   `json:"tax_id"`
@@ -201,25 +202,38 @@ type customerResponse struct {
 // visited, invited or never (the models.Portal standings), since At (their
 // last visit, or the latest way in staff sent them; null for never); and
 // whether they have a password beside the emailed links, which always work.
+// Each is read from the customer's people, members, of whom the contact is
+// one (models.PortalStanding).
 type portalResponse struct {
 	Standing string     `json:"standing"`
 	At       *time.Time `json:"at"`
 	Password bool       `json:"password"`
 }
 
-func newPortalResponse(c *models.Customer) portalResponse {
-	standing, at := c.PortalStanding()
-	return portalResponse{Standing: standing, At: at, Password: c.PortalPasswordHash != ""}
+func newPortalResponse(members []models.Member) portalResponse {
+	standing, at := models.PortalStanding(members)
+	password := slices.ContainsFunc(members, func(m models.Member) bool { return m.Person.PasswordHash != "" })
+	return portalResponse{Standing: standing, At: at, Password: password}
 }
 
-func newCustomerResponse(c *models.Customer) customerResponse {
+// customerOf is customer c as admin shows them, with their people read for
+// what the answer says of them.
+func (h *Handler) customerOf(ctx context.Context, c *models.Customer) (customerResponse, error) {
+	members, err := h.customers.Members(ctx, c.ID)
+	if err != nil {
+		return customerResponse{}, err
+	}
+	return newCustomerResponse(c, members[c.ID]), nil
+}
+
+func newCustomerResponse(c *models.Customer, members []models.Member) customerResponse {
 	return customerResponse{
-		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, QuotesTo: c.QuotesTo(),
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, QuotesTo: c.QuotesTo(members),
 		Phone: c.Phone, TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City,
 		Region: c.Region, Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
 		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, LateFees: !c.LateFeesOff, Fees: !c.FeesOff,
-		Portal: newPortalResponse(c),
+		Portal: newPortalResponse(members),
 		Since:  c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
@@ -394,9 +408,9 @@ func monthsLeft(m models.PaymentMethod, today string) *int {
 	return &left
 }
 
-func newListedResponse(c *models.Customer, b custsvc.Balance) listedResponse {
+func newListedResponse(c *models.Customer, b custsvc.Balance, members []models.Member) listedResponse {
 	return listedResponse{
-		customerResponse: newCustomerResponse(c), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue), Credit: b.Credit,
+		customerResponse: newCustomerResponse(c, members), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue), Credit: b.Credit,
 		Autopay: listedAutopayResponse{Status: models.AutopayOff},
 	}
 }

@@ -13,7 +13,11 @@
 
 package models
 
-import "time"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // The states of an invoice. A draft is the only one that can be changed or
 // deleted: sending one gives it its number, and from then on it is kept as
@@ -306,6 +310,22 @@ func (i *Invoice) Standing(today string) string {
 		return InvoiceOverdue
 	}
 	return i.Status
+}
+
+// RemindersTo is where the daily reminders of the invoice go: every address
+// it goes to, less that of each of its customer's people, members, who left
+// themselves out of reminders (Membership.RemindersOff). An address no
+// person has is kept, as the invoice was sent there.
+func (i *Invoice) RemindersTo(members []Member) []string {
+	out := make([]string, 0, len(i.SendTo))
+	for _, a := range i.SendTo {
+		if !slices.ContainsFunc(members, func(m Member) bool {
+			return m.Membership.RemindersOff && strings.EqualFold(a, m.Person.Email)
+		}) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // SentAs is what a sent invoice said beside its lines: who it was from, who

@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // InviteFor is how long an invitation's link works, once: a week, as the
@@ -46,10 +47,14 @@ const (
 // said to be invited always was, and one whose invitation could not be
 // queued is not added either.
 func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, now time.Time) error {
-	if err := s.queueLink(ctx, tx, c, models.SignInInvited, by.Name, nil, now); err != nil {
+	m, err := contactOf(ctx, tx, c)
+	if err != nil {
 		return err
 	}
-	if err := s.invited(ctx, tx, by, c, ActionInvited, nil, now); err != nil {
+	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, nil, now); err != nil {
+		return err
+	}
+	if err := s.invited(ctx, tx, by, c, m, ActionInvited, nil, now); err != nil {
 		return err
 	}
 	s.log.Info("contact invited to the portal", "customer", c.Slug)
@@ -84,17 +89,21 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 		case c.Archived():
 			return apierr.Conflict("%s is archived, so their contact cannot sign in to the portal. Bring them back first.", c.Name)
 		}
+		m, err := contactOf(ctx, tx, &c)
+		if err != nil {
+			return err
+		}
 		if !taken {
-			if !s.limits.Take("portal-link:email:"+c.EmailKey, linksPerAddress, linkWindow) {
+			if !s.limits.Take("portal-link:email:"+m.Person.EmailKey, linksPerAddress, linkWindow) {
 				return apierr.RateLimited("%d sign-in links have gone to %s in the last %d minutes. Wait a few minutes before sending another.",
-					linksPerAddress, c.Email, int(linkWindow/time.Minute))
+					linksPerAddress, m.Person.Email, int(linkWindow/time.Minute))
 			}
 			taken = true
 		}
-		if err := s.queueLink(ctx, tx, &c, models.SignInSent, by.Name, nil, now); err != nil {
+		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInSent, by.Name, nil, now); err != nil {
 			return err
 		}
-		if err := s.invited(ctx, tx, by, &c, ActionLinkSent, nil, now); err != nil {
+		if err := s.invited(ctx, tx, by, &c, m, ActionLinkSent, nil, now); err != nil {
 			return err
 		}
 		out = &c
@@ -107,17 +116,32 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 	return out, nil
 }
 
-// invited records on c, in tx, that staff sent its contact a way in at now,
-// and on its Activity which and to where, as action, with more details when
-// there is more to say of it.
-func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, action string,
-	more map[string]any, now time.Time) error {
-	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
-		Update("portal_invited_at", now).Error; err != nil {
+// contactOf is customer c's contact, read through q, as one of its people:
+// whom staff's invitations and links go to. A customer with no address has
+// none, and is refused as having nobody to send to.
+func contactOf(ctx context.Context, q *gorm.DB, c *models.Customer) (*models.Member, error) {
+	m, err := people.ContactOf(ctx, q, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	if m == nil {
+		return nil, apierr.Conflict("%s has no email address, so nobody can sign in to their portal. Give them one first.",
+			c.Name)
+	}
+	return m, nil
+}
+
+// invited records on m, the place at customer c of the person it went to,
+// in tx, that staff sent them a way in at now, and on c's Activity which and
+// to whom, as action, with more details when there is more to say of it.
+func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+	action string, more map[string]any, now time.Time) error {
+	if err := tx.WithContext(ctx).Model(&models.Membership{}).Where("id = ?", m.Membership.ID).
+		Update("invited_at", now).Error; err != nil {
 		return fmt.Errorf("record the invitation: %w", err)
 	}
-	c.PortalInvitedAt = &now
-	details := map[string]any{"name": c.Name, "contact": c.Contact, "to": c.Email}
+	m.Membership.InvitedAt = &now
+	details := map[string]any{"name": c.Name, "contact": m.Person.Named(), "to": m.Person.Email}
 	for k, v := range more {
 		details[k] = v
 	}

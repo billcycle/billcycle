@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // copperline is Copperline Logistics with a contact, Ines Duarte, at their
@@ -134,19 +135,25 @@ func TestReceiptEmailOfSeveralInvoices(t *testing.T) {
 func TestReceiptNotEmailed(t *testing.T) {
 	tests := []struct {
 		name  string
-		edit  func(*models.Customer)
+		off   bool
 		email bool
 	}{
-		{"not asked for", func(*models.Customer) {}, false},
-		{"nowhere to send it", func(c *models.Customer) { c.SendTo, c.ReceiptsOff = []string{}, true }, true},
+		{"not asked for", false, false},
+		{"nowhere to send it", true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			c := w.customer(t, "Copperline Logistics", "USD")
-			tt.edit(&c)
-			if err := w.db.Save(&c).Error; err != nil {
-				t.Fatal(err)
+			if tt.off {
+				c.SendTo = []string{}
+				if err := w.db.Save(&c).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).
+					Update("receipts_off", true).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
 			inv := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
 			in := check(c, inv, 1000)
@@ -159,31 +166,44 @@ func TestReceiptNotEmailed(t *testing.T) {
 	}
 }
 
-// A receipt goes to the contact's own address beside where their invoices
-// go while their Receipts switch is on, and only where their invoices go
-// while it is off, so the portal's switch is theirs alone.
+// A receipt goes to the address of each of the customer's people whose
+// Receipts switch is on, beside where their invoices go, each by their name,
+// and only where their invoices go for one whose switch is off, so the
+// portal's switch is each person's own.
 func TestReceiptsSwitch(t *testing.T) {
 	tests := []struct {
 		name string
 		off  bool
 		want []string
 	}{
-		{"on", false, []string{"copperline-logistics@example.com", "accounts@copperline.example"}},
-		{"off", true, []string{"accounts@copperline.example"}},
+		{"on", false, []string{"<copperline-logistics@example.com>", "Ana Ruiz <ana@copperline.example>",
+			"<accounts@copperline.example>"}},
+		{"off", true, []string{"Ana Ruiz <ana@copperline.example>", "<accounts@copperline.example>"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			c := w.customer(t, "Copperline Logistics", "USD")
-			c.SendTo, c.ReceiptsOff = []string{"accounts@copperline.example"}, tt.off
+			c.SendTo = []string{"accounts@copperline.example"}
 			if err := w.db.Save(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).
+				Update("receipts_off", tt.off).Error; err != nil {
+				t.Fatal(err)
+			}
+			ana, err := people.Make(t.Context(), w.db, "Ana Ruiz", "ana@copperline.example", now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := people.Join(t.Context(), w.db, c.ID, ana, models.MemberOwner, false, "Sam Ortiz", now); err != nil {
 				t.Fatal(err)
 			}
 			inv := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
 			w.record(t, emailed(check(c, inv, 1000)))
 			var to []string
 			for _, m := range w.outbox(t) {
-				to = append(to, m.ToAddress)
+				to = append(to, strings.TrimSpace(m.ToName+" <"+m.ToAddress+">"))
 			}
 			if !reflect.DeepEqual(to, tt.want) {
 				t.Errorf("emailed %q, want %q", to, tt.want)

@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -42,10 +43,10 @@ const maxVoidReason = 1000
 // happened to it, the latest first, the payments recorded among it; the
 // ways Settings › Payments offers to record a payment towards it by hand,
 // and the business's own fields such a payment must hold, from this
-// customer (customfields.Asked), which recording it asks for; the late fees
-// standing on it, the first added first; and the number of the deposit
-// invoice whose deposit it takes off, as it bills the rest of a quote, ""
-// when it takes none.
+// customer (customfields.Asked), which recording it asks for, and where its
+// receipt goes (models.Customer.ReceiptsTo); the late fees standing on it,
+// the first added first; and the number of the deposit invoice whose deposit
+// it takes off, as it bills the rest of a quote, "" when it takes none.
 type Sent struct {
 	Invoice       models.Invoice
 	Lines         []models.InvoiceLine
@@ -56,6 +57,7 @@ type Sent struct {
 	History       []models.Activity
 	HandMethods   []string
 	PaymentFields []models.CustomField
+	ReceiptsTo    []string
 	Fees          []models.LateFee
 	Deposit       string
 }
@@ -157,6 +159,11 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	if out.PaymentFields, err = customfields.Asked(ctx, tx, models.FieldOnPayment, d.Customer); err != nil {
 		return nil, err
 	}
+	members, err := people.Of(ctx, tx, d.Customer.ID)
+	if err != nil {
+		return nil, err
+	}
+	out.ReceiptsTo = d.Customer.ReceiptsTo(members)
 	ids := make([]uint64, len(out.Payments))
 	for i, p := range out.Payments {
 		ids[i] = p.Payment.ID

@@ -27,15 +27,17 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
-// AskLink emails a link to sign in to the contact whose address email is,
-// when there is one and their customer is not archived. The answer is the
-// same whether a link was sent or not, so the sign-in page says nothing of
-// who is a customer; what was done goes to the log.
+// AskLink emails a link to sign in to the person whose address email is,
+// when there is one and they belong to a customer that is not archived: the
+// link opens the first such customer by name. The answer is the same
+// whether a link was sent or not, so the sign-in page says nothing of who is
+// a customer; what was done goes to the log.
 //
-// The bounds are counted before the customer is looked for, so they too
+// The bounds are counted before the person is looked for, so they too
 // answer alike for an address nobody has. Within them, the answer takes a
 // moment longer when a link is queued; with so few allowed from one network,
 // that is no way to tell who is a customer.
@@ -56,54 +58,52 @@ func (s *Service) AskLink(ctx context.Context, email string, client Client) erro
 		s.log.Warn("sign-in link not sent: asked for too often", "email", email)
 		return nil
 	}
-	c, err := s.byEmail(ctx, key)
+	p, err := people.Find(ctx, s.db, key)
 	if err != nil {
 		return err
 	}
-	if why := cannotSignIn(c); why != "" {
+	if p == nil {
+		s.log.Info("sign-in link asked for, and not sent", "email", email, "why", "nobody has the address")
+		return nil
+	}
+	m, c, why, err := opening(ctx, s.db, p.ID)
+	if err != nil {
+		return err
+	}
+	if why != "" {
 		s.log.Info("sign-in link asked for, and not sent", "email", email, "why", why)
 		return nil
 	}
-	return s.sendLink(ctx, c, models.SignInAsked)
+	return s.sendLink(ctx, &m.Person, c, models.SignInAsked)
 }
 
-// cannotSignIn is why c's contact may not sign in, or "".
-func cannotSignIn(c *models.Customer) string {
-	switch {
-	case c == nil:
-		return "no customer's contact has the address"
-	case c.Archived():
-		return "the customer is archived"
-	}
-	return ""
-}
-
-// sendLink makes a link for c's contact and queues the email that carries
-// it, in one transaction, so that there is never a link without its email,
-// or an email with a link that does not work.
-func (s *Service) sendLink(ctx context.Context, c *models.Customer, purpose string) error {
+// sendLink makes a link for person p to sign in to customer c and queues the
+// email that carries it, in one transaction, so that there is never a link
+// without its email, or an email with a link that does not work.
+func (s *Service) sendLink(ctx context.Context, p *models.Person, c *models.Customer, purpose string) error {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.queueLink(ctx, tx, c, purpose, "", nil, s.now())
+		return s.queueLink(ctx, tx, p, c, purpose, "", nil, s.now())
 	})
 	if err != nil {
 		return err
 	}
-	s.log.Info("sign-in link queued", "customer", c.Slug, "purpose", purpose)
+	s.log.Info("sign-in link queued", "customer", c.Slug, "person", p.ID, "purpose", purpose)
 	return nil
 }
 
-// linkTo is the page of the portal a link opens once it has signed the
-// contact in (models.SignInLink.Opens), as its path, and what the link's
+// linkTo is the page of the portal a link opens once it has signed its
+// person in (models.SignInLink.Opens), as its path, and what the link's
 // email says of it, as the template's params.
 type linkTo struct {
 	path   string
 	params map[string]any
 }
 
-// queueLink makes a link for c's contact in tx and queues the email that
-// carries it, for purpose (one of the models.SignIn constants), sent by the
-// member of staff named by, or by nobody for a link the contact asked for.
-// to is the page it opens, or nil for the overview.
+// queueLink makes a link in tx for person p to sign in to customer c, and
+// queues the email that carries it to them, for purpose (one of the
+// models.SignIn constants), sent by the member of staff named by, or by
+// nobody for a link the person asked for. to is the page it opens, or nil
+// for the overview.
 //
 // A link asked for or sent from the customer's form is the sign-in email,
 // which says who sent it, and works for LinkFor; an invitation is an email
@@ -111,14 +111,14 @@ type linkTo struct {
 // of its own too, which works for LinkFor, as staff send it to a customer
 // who asked for it. Each email expires with its link: a link that ran out
 // before the email could go is not sent at all.
-func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer, purpose, by string, to *linkTo,
-	now time.Time) error {
+func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, c *models.Customer,
+	purpose, by string, to *linkTo, now time.Time) error {
 	if s.mailer == nil {
 		return errors.New("send a sign-in link: the service has no mailer")
 	}
 	token := utils.NewToken()
 	lasts, template := LinkFor, billmail.TemplateSignInLink
-	params := map[string]any{"customer": c.Name, "first": utils.FirstName(c.Contact), "link": s.linkURL + "#" + token, "by": by}
+	params := map[string]any{"customer": c.Name, "first": utils.FirstName(p.Named()), "link": s.linkURL + "#" + token, "by": by}
 	switch purpose {
 	case models.SignInInvited:
 		lasts, template = InviteFor, billmail.TemplatePortalInvite
@@ -138,8 +138,8 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer
 	}
 	expires := now.Add(lasts)
 	if err := tx.WithContext(ctx).Create(&models.SignInLink{
-		CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose, Opens: opens,
-		CreatedAt: now, ExpiresAt: expires,
+		CustomerID: c.ID, PersonID: p.ID, TokenHash: utils.HashToken(token), Email: p.Email, Purpose: purpose,
+		Opens: opens, CreatedAt: now, ExpiresAt: expires,
 	}).Error; err != nil {
 		return fmt.Errorf("make a sign-in link: %w", err)
 	}
@@ -147,7 +147,7 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer
 	return s.mailer.Queue(ctx, tx, billmail.Message{
 		Template:   template,
 		Language:   c.Language,
-		To:         mail.Address{Name: c.Contact, Address: c.Email},
+		To:         mail.Address{Name: p.Named(), Address: p.Email},
 		CustomerID: &id,
 		Params:     params,
 		Expires:    &expires,
@@ -159,16 +159,17 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer
 var errNoLink = errors.New("no sign-in link has this token")
 
 // SignInWithLink signs in with the link token came in, which then works no
-// more, and starts a session.
+// more, and starts a session for its person, on the customer it was sent
+// for.
 //
 // A link that ran out, or was used, says so, with the address it went to,
 // for the page to send a new one to in one click: whoever has the link had
 // the email. A token that was never a link's says only that the link does
 // not work, and counts against the network as a wrong password does: no
 // guesser finds a link, but one trying is slowed as one trying passwords
-// is. So does a link to a customer archived since, or one sent to an
-// address that is no longer the contact's, whose new one is not for the
-// link's holder to learn.
+// is. So does a link to a customer archived since, or one for a person no
+// longer the customer's, such as a contact whose address was changed, whose
+// new one is not for the link's holder to learn.
 func (s *Service) SignInWithLink(ctx context.Context, token string, client Client) (*SignedIn, error) {
 	if err := s.tooManyFrom(client); err != nil {
 		return nil, err
@@ -194,7 +195,14 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 		if err != nil {
 			return err
 		}
-		if cannotSignIn(c) != "" || utils.FoldEmail(l.Email) != c.EmailKey {
+		if c == nil || c.Archived() {
+			return linkExpired("", "")
+		}
+		m, err := people.At(ctx, tx, c.ID, l.PersonID)
+		if err != nil {
+			return err
+		}
+		if m == nil || utils.FoldEmail(l.Email) != m.Person.EmailKey {
 			return linkExpired("", "")
 		}
 		if l.UsedAt != nil || !now.Before(l.ExpiresAt) {
@@ -203,7 +211,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
 			return fmt.Errorf("spend the sign-in link: %w", err)
 		}
-		in, err := s.start(ctx, tx, c, client, now)
+		in, err := s.start(ctx, tx, m, c, client, now)
 		if in != nil {
 			in.Opens = l.Opens
 		}
@@ -217,7 +225,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("signed in to the portal", "customer", out.Customer.Slug, "with", "a link")
+	s.log.Info("signed in to the portal", "customer", out.Customer.Slug, "person", out.Person.ID, "with", "a link")
 	return out, nil
 }
 

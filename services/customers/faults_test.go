@@ -34,17 +34,18 @@ func (w *world) snapshot(t *testing.T) string {
 	t.Helper()
 	var cs []models.Customer
 	var notes []models.CustomerNote
+	var ps []models.Person
+	var ms []models.Membership
 	var n int64
-	if err := w.db.Order("id").Find(&cs).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := w.db.Order("id").Find(&notes).Error; err != nil {
-		t.Fatal(err)
+	for _, rows := range []any{&cs, &notes, &ps, &ms} {
+		if err := w.db.Order("id").Find(rows).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := w.db.Model(&models.Activity{}).Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("%+v\n%+v\n%d entries", cs, notes, n)
+	return fmt.Sprintf("%+v\n%+v\n%+v\n%+v\n%d entries", cs, notes, ps, ms, n)
 }
 
 // Each statement the service sends, failed in turn, is an error that says
@@ -55,6 +56,12 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	rename := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 		in := harbor()
 		in.Name = "Harbor and Pine Dental"
+		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		return err
+	}
+	readdress := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+		in := harbor()
+		in.Email = "front@harborpine.example"
 		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
 		return err
 	}
@@ -73,11 +80,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"add: looking for an address", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2}, add, "look for a free address"},
 		{"add: the customer", testsupport.Fault{Op: testsupport.Create, Table: "customers"}, add, "add the customer"},
 		{"add: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, add, "record customers.added"},
+		{"add: the contact", testsupport.Fault{Op: testsupport.Create, Table: "people"}, add, "make the person"},
 
 		{"change: reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, rename, "read the customer"},
 		{"change: looking for the name", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, rename, "look for a customer with that name"},
 		{"change: the customer", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, rename, "change the customer"},
 		{"change: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, rename, "record customers.changed"},
+		{"change: the contact", testsupport.Fault{Op: testsupport.Create, Table: "people"}, readdress, "make the person"},
 
 		{"archive: reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Archive(t.Context(), sam, c.Slug)

@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/files"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -127,6 +128,39 @@ func (w *world) stored(t *testing.T, id uint64) models.Customer {
 		t.Fatal(err)
 	}
 	return c
+}
+
+// members are the customer with id's people, each as "name <address> role",
+// with " contact" after the contact, and how many people there are in all.
+func (w *world) members(t *testing.T, id uint64) ([]string, int64) {
+	t.Helper()
+	ms, err := people.Of(t.Context(), w.db, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range ms {
+		s := m.Person.Name + " <" + m.Person.Email + "> " + m.Membership.Role
+		if m.Membership.Contact {
+			s += " contact"
+		}
+		out = append(out, s)
+	}
+	var n int64
+	if err := w.db.Model(&models.Person{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return out, n
+}
+
+// contact is the contact of the customer with id, as one of its people.
+func (w *world) contact(t *testing.T, id uint64) models.Member {
+	t.Helper()
+	m, err := people.ContactOf(t.Context(), w.db, id)
+	if err != nil || m == nil {
+		t.Fatalf("the contact: %v, %v", m, err)
+	}
+	return *m
 }
 
 // refusal is err as the API error it should be, with the field it names.

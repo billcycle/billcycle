@@ -72,19 +72,23 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 		case c.Autopay == models.AutopayOn:
 			return apierr.AutopayOn("Autopay is on for %s already.", c.Name)
 		}
+		m, err := contactOf(ctx, tx, &c)
+		if err != nil {
+			return err
+		}
 		if !taken {
-			if !s.limits.Take("portal-link:email:"+c.EmailKey, linksPerAddress, linkWindow) {
+			if !s.limits.Take("portal-link:email:"+m.Person.EmailKey, linksPerAddress, linkWindow) {
 				return apierr.RateLimited("%d sign-in links have gone to %s in the last %d minutes. Wait a few minutes "+
-					"before sending another.", linksPerAddress, c.Email, int(linkWindow/time.Minute))
+					"before sending another.", linksPerAddress, m.Person.Email, int(linkWindow/time.Minute))
 			}
 			taken = true
 		}
 		to := &linkTo{path: fmt.Sprintf("/subscriptions/%d", sub.ID), params: map[string]any{"subscription": sub.Name}}
-		if err := s.queueLink(ctx, tx, &c, models.SignInAutopay, by.Name, to, now); err != nil {
+		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInAutopay, by.Name, to, now); err != nil {
 			return err
 		}
-		sent = c.Email
-		return s.invited(ctx, tx, by, &c, ActionAutopayLinkSent, map[string]any{"subscription": sub.Name}, now)
+		sent = m.Person.Email
+		return s.invited(ctx, tx, by, &c, m, ActionAutopayLinkSent, map[string]any{"subscription": sub.Name}, now)
 	})
 	if err != nil {
 		return "", err

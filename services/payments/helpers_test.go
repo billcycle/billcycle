@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
@@ -349,6 +350,11 @@ func (w *world) customer(t *testing.T, name, currency string) models.Customer {
 		Currency: currency, Language: "en", Since: "2026-01-01", AddedBy: "Sam Ortiz", CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Its contact is one of its people, as every customer's with an address
+	// is, so that their switches are theirs.
+	if err := people.SetContact(t.Context(), w.db, &c, c.AddedBy, now); err != nil {
 		t.Fatal(err)
 	}
 	return c

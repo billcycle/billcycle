@@ -29,5 +29,10 @@ func (h *Handler) putArchive(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newCustomerResponse(archived))
+	out, err := h.customerOf(c.Request.Context(), archived)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, out)
 }

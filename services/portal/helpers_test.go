@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -125,7 +126,8 @@ func newService(gdb *gorm.DB, c *clock, box *postbox) *Service {
 	return New(gdb, opts, testsupport.Logger())
 }
 
-// addCustomer adds a customer whose contact is contact, at email.
+// addCustomer adds a customer whose contact is contact, at email, and makes
+// the contact one of its people, as staff's form does.
 func addCustomer(t *testing.T, gdb *gorm.DB, c *clock, name, contact, email string) *models.Customer {
 	t.Helper()
 	now := c.now()
@@ -138,7 +140,40 @@ func addCustomer(t *testing.T, gdb *gorm.DB, c *clock, name, contact, email stri
 	if err := gdb.Create(cust).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := people.SetContact(t.Context(), gdb, cust, "Sam Ortiz", now); err != nil {
+		t.Fatal(err)
+	}
 	return cust
+}
+
+// withNobody takes every person out of a customer, as a customer with no
+// address has nobody: there is nobody to sign in for them, or to send to.
+func withNobody(t *testing.T, gdb *gorm.DB, cust *models.Customer) {
+	t.Helper()
+	if err := gdb.Where("customer_id = ?", cust.ID).Delete(&models.Membership{}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// placeOf is the place of a customer's contact there, as the database has
+// it, or nothing when the customer has no contact among its people.
+func placeOf(t *testing.T, gdb *gorm.DB, cust *models.Customer) models.Membership {
+	t.Helper()
+	var m models.Membership
+	if err := gdb.Where("customer_id = ? AND contact = ?", cust.ID, true).Limit(1).Find(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// personAt is the person at email, as the database has them.
+func personAt(t *testing.T, gdb *gorm.DB, email string) models.Person {
+	t.Helper()
+	var p models.Person
+	if err := gdb.Where("email_key = ?", utils.FoldEmail(email)).First(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 // harbor is Harbor & Pine Dental, whose contact is Dana Whitlock.
@@ -154,8 +189,8 @@ func choosePassword(t *testing.T, gdb *gorm.DB, c *clock, cust *models.Customer,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := gdb.Model(&models.Customer{}).Where("id = ?", cust.ID).
-		Updates(map[string]any{"portal_password_hash": hash, "portal_password_at": c.now()}).Error; err != nil {
+	if err := gdb.Model(&models.Person{}).Where("email_key = ?", cust.EmailKey).
+		Updates(map[string]any{"password_hash": hash, "password_at": c.now()}).Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -212,17 +247,21 @@ func detail(err error, key string) any {
 	return e.Details[key]
 }
 
-// footprint is everything signing in can leave of itself on a customer,
-// written out so that two readings compare: the portal's columns, the
-// sessions, and the links. A sign-in that fails part way must leave it as it
-// found it.
+// footprint is everything signing in can leave of itself on a customer and
+// its contact, written out so that two readings compare: the person's
+// password, lock and last sign-in, their visit and invitation, the
+// sessions, and the links. A sign-in that fails part way must leave it as
+// it found it.
 func footprint(t *testing.T, gdb *gorm.DB, id uint64) string {
 	t.Helper()
 	c := reload(t, gdb, id)
+	p := personAt(t, gdb, c.Email)
+	m := placeOf(t, gdb, &c)
 	var b strings.Builder
-	fmt.Fprintf(&b, "password %q set %s\n", c.PortalPasswordHash, stamp(c.PortalPasswordAt))
-	fmt.Fprintf(&b, "%d wrong, the last %s, locked until %s, visited %s\n", c.PortalFailedSignIns, stamp(c.PortalFailedAt),
-		stamp(c.PortalLockedUntil), stamp(c.PortalVisitedAt))
+	fmt.Fprintf(&b, "password %q set %s\n", p.PasswordHash, stamp(p.PasswordAt))
+	fmt.Fprintf(&b, "%d wrong, the last %s, locked until %s, signed in %s\n", p.FailedSignIns, stamp(p.FailedAt),
+		stamp(p.LockedUntil), stamp(p.SignedInAt))
+	fmt.Fprintf(&b, "visited %s, invited %s\n", stamp(m.VisitedAt), stamp(m.InvitedAt))
 	for _, sess := range sessionsOf(t, gdb, id) {
 		fmt.Fprintf(&b, "session %d seen %s ends %s\n", sess.ID, stamp(&sess.LastSeenAt), stamp(&sess.ExpiresAt))
 	}
@@ -284,10 +323,10 @@ func cheapHash(plain string) string {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
 }
 
-// setHash stores a password hash on a customer as it is.
+// setHash stores a password hash on a customer's contact as it is.
 func setHash(t *testing.T, gdb *gorm.DB, cust *models.Customer, hash string) {
 	t.Helper()
-	if err := gdb.Model(&models.Customer{}).Where("id = ?", cust.ID).Update("portal_password_hash", hash).Error; err != nil {
+	if err := gdb.Model(&models.Person{}).Where("email_key = ?", cust.EmailKey).Update("password_hash", hash).Error; err != nil {
 		t.Fatal(err)
 	}
 }

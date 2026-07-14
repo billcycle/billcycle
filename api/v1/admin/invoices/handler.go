@@ -547,7 +547,7 @@ func newSentResponse(ctx context.Context, s *invsvc.Sent, today string, logos sh
 		SentAs: sheet.NewSentAs(ctx, inv.SentAs, logos), StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid,
 		AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
-		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.ReceiptsTo(), HandMethods: s.HandMethods,
+		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.ReceiptsTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
 		Deposit: sheet.NewDeposit(inv, s.Deposit), PaymentFields: make([]askedResponse, 0, len(s.PaymentFields)),
 	}

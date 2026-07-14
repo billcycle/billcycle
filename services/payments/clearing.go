@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -176,12 +177,16 @@ func (s *Service) mailStarted(ctx context.Context, tx *gorm.DB, p models.Payment
 	if err != nil {
 		return err
 	}
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	format := s.settings.Current().General.DateFormat
 	clears := ClearsOn(p)
 	for _, address := range c.SendTo {
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateBankStarted, Language: c.Language,
-			To: mail.Address{Name: c.NameAt(address), Address: address}, CustomerID: &c.ID,
+			To: mail.Address{Name: c.NameAt(address, members), Address: address}, CustomerID: &c.ID,
 			Params: map[string]any{
 				"customer": c.Name, "first": utils.FirstName(c.Contact), "payment": p.Number,
 				"amount": utils.Money(p.Gross(), p.Currency), "started": utils.WriteDay(format, p.ReceivedOn),
@@ -450,9 +455,13 @@ func (s *Service) mailReturned(ctx context.Context, tx *gorm.DB, p models.Paymen
 	if err != nil {
 		return err
 	}
+	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
 	format := s.settings.Current().General.DateFormat
 	for _, address := range c.SendTo {
-		who := mail.Address{Name: c.NameAt(address), Address: address}
+		who := mail.Address{Name: c.NameAt(address, members), Address: address}
 		params := map[string]any{
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "payment": p.Number,
 			"amount": utils.Money(p.Gross(), p.Currency), "started": utils.WriteDay(format, p.ReceivedOn),

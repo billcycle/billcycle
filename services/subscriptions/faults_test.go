@@ -172,6 +172,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change: clearing its lines", op(testsupport.Delete, "subscription_lines"), change, "clear the subscription's lines"},
 		{"change: its lines", op(testsupport.Create, "subscription_lines"), change, "write the subscription's lines"},
 		{"change: the trail", op(testsupport.Create, "activity"), change, "record subscriptions.changed"},
+		{"change: whom to tell of a new amount", q("customer_people", 0), reprice, "read the customers' people"},
 		{"change: telling of a new amount", op(testsupport.Create, "emails"), reprice,
 			"queue the subscription_amount email"},
 		{"change to nothing: reading its lines back", q("subscription_lines", 1), same, "read the subscription's lines"},

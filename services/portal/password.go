@@ -31,10 +31,11 @@ import (
 	"github.com/billcycle/billcycle/services/password"
 )
 
-// A contact's password is a second way in beside the emailed link, which
-// always works: Signing in adds one, changes it and takes it away. Neither
-// signs them out anywhere, as a link could sign them back in, and Sign out
-// everywhere else is beside it on the page.
+// A person's password is a second way in beside the emailed link, which
+// always works: Signing in adds one, changes it and takes it away. It is the
+// person's, whichever customer they sign in for. Neither signs them out
+// anywhere, as a link could sign them back in, and Sign out everywhere else
+// is beside it on the page.
 
 // PasswordCheck is what only the server can say of a password being chosen.
 type PasswordCheck struct {
@@ -42,7 +43,7 @@ type PasswordCheck struct {
 	Common bool
 }
 
-// CheckPassword says what only the server can of a password the contact is
+// CheckPassword says what only the server can of a password a person is
 // still typing, for the page to tick the rules off as they go; SetPassword
 // checks every rule again. Its length is counted by the page, and one too
 // short or too long to be chosen is not looked up: the common list holds
@@ -54,10 +55,10 @@ func (s *Service) CheckPassword(plain string) PasswordCheck {
 	return PasswordCheck{Common: password.IsCommon(plain)}
 }
 
-// SetPassword gives p's contact a password to sign in with, or a new one in
+// SetPassword gives p's person a password to sign in with, or a new one in
 // place of theirs, and lifts any lock wrong ones put on it.
 func (s *Service) SetPassword(ctx context.Context, p *Principal, plain string) error {
-	if err := checkNew(plain, p.Customer.Email); err != nil {
+	if err := checkNew(plain, p.Person.Email); err != nil {
 		return err
 	}
 	hash, err := s.hasher.Hash(ctx, plain)
@@ -66,9 +67,9 @@ func (s *Service) SetPassword(ctx context.Context, p *Principal, plain string) e
 	}
 	now := s.now()
 	columns := lockoutColumns(password.Lockout{})
-	maps.Copy(columns, map[string]any{"portal_password_hash": hash, "portal_password_at": now})
+	maps.Copy(columns, map[string]any{"password_hash": hash, "password_at": now, "updated_at": now})
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", p.Customer.ID).
+		if err := tx.WithContext(ctx).Model(&models.Person{}).Where("id = ?", p.Person.ID).
 			Updates(columns).Error; err != nil {
 			return fmt.Errorf("save the password: %w", err)
 		}
@@ -79,21 +80,21 @@ func (s *Service) SetPassword(ctx context.Context, p *Principal, plain string) e
 	if err != nil {
 		return err
 	}
-	s.log.Info("a customer chose a password", "customer", p.Customer.Slug)
+	s.log.Info("a person chose a portal password", "person", p.Person.ID, "customer", p.Customer.Slug)
 	return nil
 }
 
-// RemovePassword takes p's contact's password away, and its lock with it:
+// RemovePassword takes p's person's password away, and its lock with it:
 // they sign in with emailed links alone again. Having none already is no
 // error, as the page may have been open since it went, and nothing is
 // recorded for it.
 func (s *Service) RemovePassword(ctx context.Context, p *Principal) error {
 	now := s.now()
 	columns := lockoutColumns(password.Lockout{})
-	maps.Copy(columns, map[string]any{"portal_password_hash": "", "portal_password_at": nil})
+	maps.Copy(columns, map[string]any{"password_hash": "", "password_at": nil, "updated_at": now})
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		res := tx.WithContext(ctx).Model(&models.Customer{}).
-			Where("id = ? AND portal_password_hash <> ?", p.Customer.ID, "").Updates(columns)
+		res := tx.WithContext(ctx).Model(&models.Person{}).
+			Where("id = ? AND password_hash <> ?", p.Person.ID, "").Updates(columns)
 		if res.Error != nil {
 			return fmt.Errorf("remove the password: %w", res.Error)
 		}
@@ -107,7 +108,7 @@ func (s *Service) RemovePassword(ctx context.Context, p *Principal) error {
 }
 
 // checkNew holds a new password to the rules every password is held to, and
-// to one only the portal knows: it is not the address the contact signs in
+// to one only the portal knows: it is not the address the person signs in
 // with, which anybody who has had an email from them knows.
 func checkNew(plain, email string) error {
 	var p *password.Problem
@@ -126,11 +127,11 @@ func refused(rule, message string) error {
 	return apierr.Validation("%s", message).WithDetails(map[string]any{"field": "password", "rule": rule})
 }
 
-// passwordAt is when c's contact chose the password they have, or nil when
+// passwordAt is when person p chose the password they have, or nil when
 // they have none.
-func passwordAt(c *models.Customer) *time.Time {
-	if c.PortalPasswordHash == "" {
+func passwordAt(p *models.Person) *time.Time {
+	if p.PasswordHash == "" {
 		return nil
 	}
-	return c.PortalPasswordAt
+	return p.PasswordAt
 }

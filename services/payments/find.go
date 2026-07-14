@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // Found is a payment as its page shows it: the payment, the customer it came
@@ -243,6 +244,9 @@ type Open struct {
 	// Next is the number the next payment recorded takes, unless another is
 	// recorded first.
 	Next string
+	// ReceiptsTo is where the receipt for a payment recorded from them goes
+	// (models.Customer.ReceiptsTo), which the page says.
+	ReceiptsTo []string
 }
 
 // Open is the open invoices of the customer whose slug is slug.
@@ -268,6 +272,11 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 	if out.Next, err = s.counters.NextNumber(ctx, models.CounterPayment); err != nil {
 		return nil, err
 	}
+	members, err := people.Of(ctx, s.db, out.Customer.ID)
+	if err != nil {
+		return nil, err
+	}
+	out.ReceiptsTo = out.Customer.ReceiptsTo(members)
 	return out, nil
 }
 

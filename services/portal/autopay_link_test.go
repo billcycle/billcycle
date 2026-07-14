@@ -70,8 +70,8 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	if len(links) != 1 || links[0].Purpose != models.SignInAutopay || links[0].Opens != opens {
 		t.Fatalf("links %+v", links)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(c.now()) {
-		t.Fatalf("invited at %v", got.PortalInvitedAt)
+	if got := placeOf(t, gdb, hp); got.InvitedAt == nil || !got.InvitedAt.Equal(c.now()) {
+		t.Fatalf("invited at %v", got.InvitedAt)
 	}
 	if e := lastEntry(t, gdb); e.Action != ActionAutopayLinkSent || e.ActorName != "Sam Ortiz" ||
 		e.Details != `{"contact":"Dana Whitlock","name":"Harbor & Pine Dental","subscription":"Website care",`+
@@ -112,6 +112,9 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 	gone := addCustomer(t, gdb, c, "Gone Co", "Jo Doe", "jo@gone.example")
 	gones := subscribe(t, gdb, c, gone, "Hosting", models.SubscriptionActive)
 	archive(t, gdb, c, gone)
+	alone := addCustomer(t, gdb, c, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+	bread := subscribe(t, gdb, c, alone, "Bread club", models.SubscriptionActive)
+	withNobody(t, gdb, alone)
 
 	for _, tc := range []struct {
 		name string
@@ -124,6 +127,7 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 		{"another customer's", hp.Slug, fleet.ID, apierr.CodeNotFound},
 		{"ended", hp.Slug, old.ID, apierr.CodeConflict},
 		{"archived", gone.Slug, gones.ID, apierr.CodeConflict},
+		{"nobody to send to", alone.Slug, bread.ID, apierr.CodeConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := s.SendAutopayLink(t.Context(), sam, tc.slug, tc.id); codeOf(err) != tc.want {
@@ -167,8 +171,9 @@ func TestALinkToTurnOnAutopayThatFails(t *testing.T) {
 	for _, f := range []testsupport.Fault{
 		{Op: testsupport.Query, Table: "customers"},
 		{Op: testsupport.Query, Table: "subscriptions"},
+		{Op: testsupport.Query, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "sign_in_links"},
-		{Op: testsupport.Update, Table: "customers"},
+		{Op: testsupport.Update, Table: "customer_people"},
 		{Op: testsupport.Create, Table: "activity"},
 	} {
 		t.Run(string(f.Op)+" "+f.Table, func(t *testing.T) {
@@ -183,8 +188,8 @@ func TestALinkToTurnOnAutopayThatFails(t *testing.T) {
 			if err == nil {
 				t.Fatal("sent")
 			}
-			if got := reload(t, gdb, hp.ID); got.PortalInvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
-				t.Fatalf("left %v and %d links", got.PortalInvitedAt, len(linksOf(t, gdb, hp.ID)))
+			if got := placeOf(t, gdb, hp); got.InvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
+				t.Fatalf("left %v and %d links", got.InvitedAt, len(linksOf(t, gdb, hp.ID)))
 			}
 		})
 	}

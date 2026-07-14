@@ -35,8 +35,9 @@ import (
 //
 // Nothing that keeps the daily reminders from an invoice keeps this one, as a
 // person chose to send it: not the invoice's opt-out or its customer's, nor
-// a reminder having gone today already, nor the customer being archived,
-// whom Send again sends to as well. The daily one does not follow it the
+// that of any of the customer's people, nor a reminder having gone today
+// already, nor the customer being archived, whom Send again sends to as
+// well. The daily one does not follow it the
 // same day, as that one goes only to invoices nothing reminded that day.
 // Only an open invoice is reminded: a void one is owed nothing.
 func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*Sent, error) {
@@ -58,10 +59,10 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the invoice's customer: %w", err)
 		}
-		if err := s.queueReminder(ctx, tx, inv, c, r, byLink(inv.ID)); err != nil {
+		if err := s.queueReminder(ctx, tx, inv, c, r, inv.SendTo, byLink(inv.ID)); err != nil {
 			return err
 		}
-		if err := s.recordReminder(ctx, tx, by, inv, r); err != nil {
+		if err := s.recordReminder(ctx, tx, by, inv, r, inv.SendTo); err != nil {
 			return err
 		}
 		out, err = s.sent(ctx, tx, inv)
@@ -88,9 +89,10 @@ const MaxChosen = 100
 
 // Reminded is what reminding several invoices at once came to: how many were
 // sent a reminder, and how many were passed over, by why. LeftOut were left
-// out of reminders, on their own or with their customer, or their customer
-// is archived; Today were reminded already that day; NotOpen were not owed
-// when it came to them, being drafts, void, or deleted.
+// out of reminders, on their own or with their customer, or by everybody
+// they go to, or their customer is archived; Today were reminded already
+// that day; NotOpen were not owed when it came to them, being drafts, void,
+// or deleted.
 type Reminded struct {
 	Sent, LeftOut, Today, NotOpen int
 }
@@ -104,11 +106,12 @@ const (
 )
 
 // RemindChosen sends each of the invoices with ids a reminder now, as by
-// chose to, as Remind does: the email that fits the day, to each address it
-// goes to. Unlike one sent from an invoice's page, choosing several does not
-// look at each, so the reminders go as the daily ones do: passing over an
-// invoice left out of reminders or reminded already that day, which the
-// answer counts.
+// chose to, as Remind does: the email that fits the day. Unlike one sent from
+// an invoice's page, choosing several does not look at each, so the
+// reminders go as the daily ones do: to the addresses the daily ones go to
+// (models.Invoice.RemindersTo), passing over an invoice left out of
+// reminders, or with none of its addresses left, or reminded already that
+// day, which the answer counts.
 //
 // Each is its own transaction, so that a reminder sent stays sent whatever
 // meets the next. Trouble stops the rest, and is returned; sending them
@@ -191,6 +194,14 @@ func (s *Service) remindOne(ctx context.Context, by audit.Actor, id uint64, toda
 			outcome = outcomeLeftOut
 			return nil
 		}
+		to, err := remindersTo(ctx, tx, &inv)
+		if err != nil {
+			return err
+		}
+		if len(to) == 0 {
+			outcome = outcomeLeftOut
+			return nil
+		}
 		n, err := remindersSince(ctx, tx, &inv, today)
 		if err != nil {
 			return err
@@ -203,10 +214,10 @@ func (s *Service) remindOne(ctx context.Context, by audit.Actor, id uint64, toda
 		if err != nil {
 			return err
 		}
-		if err := s.queueReminder(ctx, tx, &inv, c, r, byLink(inv.ID)); err != nil {
+		if err := s.queueReminder(ctx, tx, &inv, c, r, to, byLink(inv.ID)); err != nil {
 			return err
 		}
-		if err := s.recordReminder(ctx, tx, by, &inv, r); err != nil {
+		if err := s.recordReminder(ctx, tx, by, &inv, r, to); err != nil {
 			return err
 		}
 		outcome = outcomeSent

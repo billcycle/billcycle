@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -34,7 +36,7 @@ import (
 const wrong = "harbor-pine-back-door"
 
 // The right password signs the contact in, however the address is typed, and
-// clears the wrong ones typed before it.
+// clears the wrong ones typed before it, which were counted on the person.
 func TestSigningInWithAPassword(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c, nil)
@@ -52,15 +54,19 @@ func TestSigningInWithAPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := c.now()
-	if in.Customer.ID != hp.ID || in.Token == "" || in.Session.TokenHash != utils.HashToken(in.Token) ||
+	dana := personAt(t, gdb, hp.Email)
+	if in.Customer.ID != hp.ID || in.Person.ID != dana.ID || in.Member.CustomerID != hp.ID || in.Token == "" ||
+		in.Session.TokenHash != utils.HashToken(in.Token) || in.Session.PersonID != dana.ID ||
 		!in.Session.ExpiresAt.Equal(now.Add(SessionFor)) || in.Session.IPAddress != phone.IP ||
-		in.Customer.PortalFailedSignIns != 0 || in.Customer.PortalFailedAt != nil {
+		in.Person.FailedSignIns != 0 || in.Person.FailedAt != nil {
 		t.Fatalf("signed in %+v", in)
 	}
-	got := reload(t, gdb, hp.ID)
-	if got.PortalFailedSignIns != 0 || got.PortalFailedAt != nil || got.PortalLockedUntil != nil ||
-		got.PortalVisitedAt == nil || !got.PortalVisitedAt.Equal(now) {
-		t.Fatalf("the customer after %+v", got)
+	if dana.FailedSignIns != 0 || dana.FailedAt != nil || dana.LockedUntil != nil {
+		t.Fatalf("the person after %+v", dana)
+	}
+	if got := placeOf(t, gdb, hp); got.VisitedAt == nil || !got.VisitedAt.Equal(now) || dana.SignedInAt == nil ||
+		!dana.SignedInAt.Equal(now) {
+		t.Fatalf("visited %v, signed in at %v", got.VisitedAt, dana.SignedInAt)
 	}
 	if sessions := sessionsOf(t, gdb, hp.ID); len(sessions) != 1 || sessions[0].ID != in.Session.ID {
 		t.Fatalf("sessions %+v", sessions)
@@ -80,8 +86,8 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 		if codeOf(err) != apierr.CodeInvalidCredentials || !strings.Contains(err.Error(), "do not match") {
 			t.Fatalf("wrong password %d = %v", i+1, err)
 		}
-		if got := reload(t, gdb, hp.ID); got.PortalFailedSignIns != i+1 || got.PortalLockedUntil != nil {
-			t.Fatalf("after wrong password %d: %d counted, locked until %v", i+1, got.PortalFailedSignIns, got.PortalLockedUntil)
+		if got := personAt(t, gdb, hp.Email); got.FailedSignIns != i+1 || got.LockedUntil != nil {
+			t.Fatalf("after wrong password %d: %d counted, locked until %v", i+1, got.FailedSignIns, got.LockedUntil)
 		}
 	}
 	until := c.now().Add(password.LockFor)
@@ -89,8 +95,8 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 	if codeOf(err) != apierr.CodeAccountLocked || detail(err, "until") != until {
 		t.Fatalf("the fifth = %v, want the password locked until %s", err, until)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalLockedUntil == nil || !got.PortalLockedUntil.Equal(until) {
-		t.Fatalf("locked until %v", got.PortalLockedUntil)
+	if got := personAt(t, gdb, hp.Email); got.LockedUntil == nil || !got.LockedUntil.Equal(until) {
+		t.Fatalf("locked until %v", got.LockedUntil)
 	}
 
 	c.advance(password.LockFor - time.Second)
@@ -103,8 +109,8 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); err != nil {
 		t.Fatalf("after the lock: %v", err)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalFailedSignIns != 0 || got.PortalLockedUntil != nil {
-		t.Fatalf("still %d counted, locked until %v", got.PortalFailedSignIns, got.PortalLockedUntil)
+	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != 0 || got.LockedUntil != nil {
+		t.Fatalf("still %d counted, locked until %v", got.FailedSignIns, got.LockedUntil)
 	}
 }
 
@@ -123,16 +129,82 @@ func TestNoPasswordChosen(t *testing.T) {
 	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", "", laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("no password typed = %v", err)
 	}
-	if got := reload(t, gdb, hp.ID); got.PortalFailedSignIns != password.FailuresToLock-1 {
-		t.Fatalf("%d counted, want %d", got.PortalFailedSignIns, password.FailuresToLock-1)
+	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != password.FailuresToLock-1 {
+		t.Fatalf("%d counted, want %d", got.FailedSignIns, password.FailuresToLock-1)
 	}
 	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("the fifth = %v, want the password locked", err)
 	}
 }
 
+// A person's password, its lock and the devices they sign in on are theirs,
+// whichever of their customers they sign in for. Dana also keeps the books
+// of Alder Dental, which comes first by name: her password signs her in to
+// it, a link sent from Harbor & Pine's form signs her in to Harbor & Pine,
+// both sessions are hers, and five wrong passwords lock her out of both,
+// with nobody else at either customer locked with her.
+func TestAPersonsPasswordSpansTheirCustomers(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	alder := addCustomer(t, gdb, c, "Alder Dental", "Lee Park", "lee@alderdental.example")
+	dana := personAt(t, gdb, hp.Email)
+	if _, err := people.Join(t.Context(), gdb, alder.ID, &dana, models.MemberPays, false, "Sam Ortiz", c.now()); err != nil {
+		t.Fatal(err)
+	}
+	choosePassword(t, gdb, c, hp, danaPassword)
+	choosePassword(t, gdb, c, alder, "alder-front-desk")
+
+	in, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Person.ID != dana.ID || in.Customer.ID != alder.ID {
+		t.Fatalf("signed in as %q to %q, want Dana to Alder Dental, the first of hers by name", in.Person.Name,
+			in.Customer.Name)
+	}
+	if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+		t.Fatal(err)
+	}
+	_, token := box.last(t)
+	sent, err := s.SignInWithLink(t.Context(), token, laptop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent.Person.ID != dana.ID || sent.Customer.ID != hp.ID {
+		t.Fatalf("the link signed in %q to %q, want Dana to Harbor & Pine Dental", sent.Person.Name, sent.Customer.Name)
+	}
+	how, err := s.SigningIn(t.Context(), &sent.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var where []uint64
+	for _, r := range how.Sessions {
+		where = append(where, r.CustomerID)
+	}
+	if !slices.Equal(where, []uint64{hp.ID, alder.ID}) {
+		t.Fatalf("her sessions are on customers %v, want Harbor & Pine's and Alder's", where)
+	}
+
+	for range password.FailuresToLock {
+		_, err = s.SignInWithPassword(t.Context(), hp.Email, wrong, laptop)
+	}
+	if codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the fifth wrong password = %v, want the password locked", err)
+	}
+	if _, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("her password while locked = %v, want it locked for every customer of hers", err)
+	}
+	if lee := personAt(t, gdb, alder.Email); lee.FailedSignIns != 0 || lee.LockedUntil != nil {
+		t.Fatalf("Alder's contact: %d counted, locked until %v", lee.FailedSignIns, lee.LockedUntil)
+	}
+	if _, err := s.SignInWithPassword(t.Context(), alder.Email, "alder-front-desk", laptop); err != nil {
+		t.Fatalf("Alder's contact, with her own password: %v", err)
+	}
+}
+
 // A password for an address nobody has is answered as a wrong one, and five
-// lock the address as five lock a customer's password, with nothing written.
+// lock the address as five lock a person's password, with nothing written.
 func TestAPasswordForNobody(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c, nil)
@@ -156,8 +228,8 @@ func TestAPasswordForNobody(t *testing.T) {
 		t.Fatal("a password refused for the lock alone was counted against the network")
 	}
 	var n int64
-	if err := gdb.Model(&models.Customer{}).Count(&n).Error; err != nil || n != 0 {
-		t.Fatalf("%d customers, %v", n, err)
+	if err := gdb.Model(&models.Person{}).Count(&n).Error; err != nil || n != 0 {
+		t.Fatalf("%d people, %v", n, err)
 	}
 }
 
@@ -270,14 +342,14 @@ func TestACheaperHashIsRedone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := reload(t, gdb, hp.ID)
-			if in.Customer.PortalPasswordHash != got.PortalPasswordHash || (got.PortalPasswordHash != cheap) != tt.redone {
-				t.Fatalf("the hash after = %q, was %q", got.PortalPasswordHash, cheap)
+			got := personAt(t, gdb, hp.Email)
+			if in.Person.PasswordHash != got.PasswordHash || (got.PasswordHash != cheap) != tt.redone {
+				t.Fatalf("the hash after = %q, was %q", got.PasswordHash, cheap)
 			}
-			if tt.redone && password.NeedsRehash(got.PortalPasswordHash) {
-				t.Fatalf("redone at less than today's cost: %q", got.PortalPasswordHash)
+			if tt.redone && password.NeedsRehash(got.PasswordHash) {
+				t.Fatalf("redone at less than today's cost: %q", got.PasswordHash)
 			}
-			if err := password.Verify(tt.plain, got.PortalPasswordHash); err != nil {
+			if err := password.Verify(tt.plain, got.PasswordHash); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -286,19 +358,22 @@ func TestACheaperHashIsRedone(t *testing.T) {
 
 // A sign-in given up while its password waits its turn to be checked, or to
 // be hashed again, is a fault, not a wrong password: nothing is counted
-// against the customer, the address or the network.
+// against the person, the address or the network.
 func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 	tests := []struct {
 		name, email string
 		// rehash stores a hash to be made again, and gives the sign-in up
 		// once the password has been checked, as it waits to hash it again;
-		// otherwise it is given up once the customer, or the lack of one,
-		// has been read, as it waits to check the password.
+		// otherwise it is given up once the person, or the lack of one, has
+		// been read, as it waits to check the password: the people table is
+		// read reads times by then, the person found by the address and
+		// again as one of the customer's people.
 		rehash bool
+		reads  int
 	}{
-		{"a customer's", "office@harborpine.example", false},
-		{"nobody's", "nobody@harborpine.example", false},
-		{"one to hash again", "office@harborpine.example", true},
+		{"a customer's", "office@harborpine.example", false, 2},
+		{"nobody's", "nobody@harborpine.example", false, 1},
+		{"one to hash again", "office@harborpine.example", true, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -316,7 +391,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 					return err
 				})
 			} else {
-				ctx := givenUpAfterReading(t, gdb, "customers", 1)
+				ctx := givenUpAfterReading(t, gdb, "people", tt.reads)
 				allTurnsTaken(s)
 				_, err = s.SignInWithPassword(ctx, tt.email, danaPassword, laptop)
 			}
@@ -334,9 +409,11 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 	}
 }
 
-// A change made to the customer while its password is checked, before the
-// sign-in reads it again to sign in, is answered as that change says, and
-// starts no session.
+// A change made to the person, or to their customer, while the password is
+// checked, before the sign-in reads them again to sign in, is answered as
+// that change says, and starts no session. The people table has been read
+// twice by then: the person found by the address, and again as one of the
+// customer's people.
 func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	c := newClock()
 	other, err := password.Hash("another-good-one-99")
@@ -345,16 +422,28 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	}
 	tests := []struct {
 		name string
-		// change is what another request changes meanwhile; nil deletes the
-		// customer.
-		change map[string]any
+		// change is what another request changes meanwhile, through tx.
+		change func(tx *gorm.DB, hp *models.Customer, dana uint64) error
 		code   apierr.Code
 	}{
-		{"its password changed", map[string]any{"portal_password_hash": other}, apierr.CodeInvalidCredentials},
-		{"its password taken away", map[string]any{"portal_password_hash": ""}, apierr.CodeInvalidCredentials},
-		{"locked", map[string]any{"portal_locked_until": c.now().Add(password.LockFor)}, apierr.CodeAccountLocked},
-		{"archived", map[string]any{"archived_at": c.now()}, apierr.CodeForbidden},
-		{"deleted", nil, apierr.CodeInvalidCredentials},
+		{"its password changed", func(tx *gorm.DB, _ *models.Customer, dana uint64) error {
+			return tx.Model(&models.Person{}).Where("id = ?", dana).Update("password_hash", other).Error
+		}, apierr.CodeInvalidCredentials},
+		{"its password taken away", func(tx *gorm.DB, _ *models.Customer, dana uint64) error {
+			return tx.Model(&models.Person{}).Where("id = ?", dana).Update("password_hash", "").Error
+		}, apierr.CodeInvalidCredentials},
+		{"locked", func(tx *gorm.DB, _ *models.Customer, dana uint64) error {
+			return tx.Model(&models.Person{}).Where("id = ?", dana).Update("locked_until", c.now().Add(password.LockFor)).Error
+		}, apierr.CodeAccountLocked},
+		{"the customer archived", func(tx *gorm.DB, hp *models.Customer, _ uint64) error {
+			return tx.Model(&models.Customer{}).Where("id = ?", hp.ID).Update("archived_at", c.now()).Error
+		}, apierr.CodeForbidden},
+		{"taken out of the customer", func(tx *gorm.DB, hp *models.Customer, dana uint64) error {
+			return tx.Where("customer_id = ? AND person_id = ?", hp.ID, dana).Delete(&models.Membership{}).Error
+		}, apierr.CodeInvalidCredentials},
+		{"deleted", func(tx *gorm.DB, _ *models.Customer, dana uint64) error {
+			return tx.Delete(&models.Person{}, dana).Error
+		}, apierr.CodeInvalidCredentials},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -362,15 +451,9 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 			s := newService(gdb, c, nil)
 			hp := harbor(t, gdb, c)
 			choosePassword(t, gdb, c, hp, danaPassword)
-			onRead(t, gdb, "customers", 2, false, func(*gorm.DB) {
-				q := gdb.Session(&gorm.Session{NewDB: true}).Model(&models.Customer{}).Where("id = ?", hp.ID)
-				var err error
-				if tt.change == nil {
-					err = gdb.Session(&gorm.Session{NewDB: true}).Delete(&models.Customer{}, hp.ID).Error
-				} else {
-					err = q.Updates(tt.change).Error
-				}
-				if err != nil {
+			dana := personAt(t, gdb, hp.Email)
+			onRead(t, gdb, "people", 3, false, func(*gorm.DB) {
+				if err := tt.change(gdb.Session(&gorm.Session{NewDB: true}), hp, dana.ID); err != nil {
 					t.Errorf("the change meanwhile: %v", err)
 				}
 			})
@@ -384,15 +467,16 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	}
 }
 
-// A wrong password for a customer deleted while it was checked is answered
-// as a wrong password, with nothing to count it on.
-func TestAWrongPasswordForACustomerDeletedMeanwhile(t *testing.T) {
+// A wrong password for a person deleted while it was checked is answered as
+// a wrong password, with nothing to count it on.
+func TestAWrongPasswordForAPersonDeletedMeanwhile(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c, nil)
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
-	onRead(t, gdb, "customers", 2, false, func(*gorm.DB) {
-		if err := gdb.Session(&gorm.Session{NewDB: true}).Delete(&models.Customer{}, hp.ID).Error; err != nil {
+	dana := personAt(t, gdb, hp.Email)
+	onRead(t, gdb, "people", 3, false, func(*gorm.DB) {
+		if err := gdb.Session(&gorm.Session{NewDB: true}).Delete(&models.Person{}, dana.ID).Error; err != nil {
 			t.Errorf("delete: %v", err)
 		}
 	})
@@ -411,10 +495,10 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 		name  string
 		fault testsupport.Fault
 	}{
-		// The customer is read to check the password, and again, locked, to
-		// count it.
-		{"reading the customer to count it", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
-		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "customers"}},
+		// The person is read by their address, again as one of the
+		// customer's people, and a third time, locked, to count it.
+		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
+		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
@@ -445,7 +529,7 @@ func TestWrongPasswordsCountedInMemoryLock(t *testing.T) {
 	choosePassword(t, gdb, c, hp, danaPassword)
 	ctx := t.Context()
 	t.Run("writes failing", func(t *testing.T) {
-		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "customers"})
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "people"})
 		for i := 1; i <= password.FailuresToLock; i++ {
 			want := apierr.CodeInvalidCredentials
 			if i == password.FailuresToLock {
@@ -468,18 +552,26 @@ func TestWrongPasswordsCountedInMemoryLock(t *testing.T) {
 }
 
 // The right password that cannot sign in, at whichever step, is a fault, and
-// leaves the customer as it was: no session, and the wrong passwords before
-// it still counted.
+// leaves the customer and the person as they were: no session, and the
+// wrong passwords before it still counted.
 func TestASignInThatCannotBeSaved(t *testing.T) {
 	steps := []struct {
 		name, said string
 		fault      testsupport.Fault
 	}{
-		{"finding the customer", "read the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
-		{"reading it again, locked", "read the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
-		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "customers"}},
+		{"finding the person", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}},
+		{"finding their customers", "read the person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
+		{"finding their place", "read the person's place at the customer",
+			testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}},
+		{"finding them there", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
+		{"finding their customers again", "read the person's customers",
+			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
+		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 		{"starting the session", "start the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}},
-		{"noting the visit", "note the visit", testsupport.Fault{Op: testsupport.Update, Table: "customers", After: 1}},
+		{"noting when they signed in", "note when they signed in",
+			testsupport.Fault{Op: testsupport.Update, Table: "people", After: 1}},
+		{"noting the visit", "note the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {

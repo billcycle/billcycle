@@ -296,6 +296,7 @@ func TestAComingRunsEmail(t *testing.T) {
 		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the state's tax"},
 		{"the number", testsupport.Fault{Op: testsupport.Query, Table: "counters"}, "read the counts"},
 		{"the account credit", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, "find Kestrel Law's account credit"},
+		{"who it goes to", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, "read the customers' people"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			testsupport.Fail(t, w.db, tt.fault)

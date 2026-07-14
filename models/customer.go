@@ -14,6 +14,7 @@
 package models
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -113,27 +114,6 @@ type Customer struct {
 	// it is staff's alone to turn off.
 	LateFeesOff bool `gorm:"column:late_fees_off;not null;default:false"`
 
-	// The contact's way into the portal. PortalPasswordHash is the password
-	// they chose for it, hashed (services/password), or "" while they sign
-	// in with emailed links alone, which always work; PortalPasswordAt is
-	// when they chose it.
-	PortalPasswordHash string     `gorm:"column:portal_password_hash;size:255;not null;default:''"`
-	PortalPasswordAt   *time.Time `gorm:"column:portal_password_at"`
-	// The lock wrong passwords put on it (password.Lockout), on the row as
-	// staff's is: wrong passwords in a row, when the last was typed, and
-	// when a lock they caused ends.
-	PortalFailedSignIns int        `gorm:"column:portal_failed_sign_ins;not null;default:0"`
-	PortalFailedAt      *time.Time `gorm:"column:portal_failed_at"`
-	PortalLockedUntil   *time.Time `gorm:"column:portal_locked_until"`
-	// PortalVisitedAt is when the contact last used the portal: signed in,
-	// or came back to a session they had.
-	PortalVisitedAt *time.Time `gorm:"column:portal_visited_at"`
-	// PortalInvitedAt is when staff last sent the contact a way in: the
-	// invitation when the customer was added, or a sign-in link from the
-	// customer's form. Until they visit, the customer is invited, not yet
-	// signed in.
-	PortalInvitedAt *time.Time `gorm:"column:portal_invited_at"`
-
 	// PaymentProvider and ProviderCustomer are the customer as a payment
 	// provider keeps them, by the provider's name and its ID for them
 	// (Stripe's cus_…): made the first time they save a card or a bank
@@ -158,17 +138,6 @@ type Customer struct {
 	// one day for everyone in Settings › Autopay, and is theirs again when
 	// the fix is undone.
 	AutopayChargeOn string `gorm:"column:autopay_charge_on;size:8;not null;default:'issued'"`
-	// QuotesOff leaves the contact's own address out of where a new quote
-	// goes, as they chose on the portal's Emails: its Quotes switch, which is
-	// theirs, as Invoices is, and says what is turned off for the reason
-	// RemindersOff does. The addresses their invoices go to are not theirs
-	// alone, so the switch leaves those as they are (QuotesTo).
-	QuotesOff bool `gorm:"column:quotes_off;not null;default:false"`
-	// ReceiptsOff leaves the contact's own address out of where a receipt
-	// goes, as they chose on the portal's Emails: its Receipts switch, which
-	// is theirs as Quotes is, and leaves the addresses their invoices go to
-	// as they are (ReceiptsTo).
-	ReceiptsOff bool `gorm:"column:receipts_off;not null;default:false"`
 	// FeesOff waives the processing fees for the customer: no payment of
 	// theirs by card or from a PayPal account costs them more, whatever
 	// Settings › Payments sets, and nothing they are shown or sent speaks of
@@ -228,29 +197,45 @@ func (c *Customer) AutopayDay(fixed string) (string, bool) {
 // Archived reports whether the customer is off the lists.
 func (c *Customer) Archived() bool { return c.ArchivedAt != nil }
 
-// How far a customer's contact has come into the portal
-// (Customer.PortalStanding), as admin's lists filter them.
+// How far a customer's people have come into the portal (PortalStanding), as
+// admin's lists filter customers.
 const (
-	// PortalVisited is a contact who has used the portal.
+	// PortalVisited is a customer one of whose people has used the portal.
 	PortalVisited = "visited"
-	// PortalInvited is a contact staff sent a way in, who has not used it.
+	// PortalInvited is a customer whose people staff sent a way in, none of
+	// whom has used it.
 	PortalInvited = "invited"
-	// PortalNever is a contact who was never sent one, nor signed in.
+	// PortalNever is a customer none of whose people was ever sent one, nor
+	// signed in.
 	PortalNever = "never"
 )
 
-// PortalStanding is how far the contact has come into the portal, and since
-// when: visited, at their last visit; invited, at the latest way in staff
-// sent them; or never, with no time. A visit outweighs an invitation, which
-// matters only until the contact signs in.
-func (c *Customer) PortalStanding() (string, *time.Time) {
+// PortalStanding is how far a customer's people, members, have come into the
+// portal, and since when: visited, at the latest visit of any of them;
+// invited, at the latest way in staff sent any of them; or never, with no
+// time. A visit outweighs an invitation, which matters only until somebody
+// signs in.
+func PortalStanding(members []Member) (string, *time.Time) {
+	var visited, invited *time.Time
+	for _, m := range members {
+		visited = latest(visited, m.Membership.VisitedAt)
+		invited = latest(invited, m.Membership.InvitedAt)
+	}
 	switch {
-	case c.PortalVisitedAt != nil:
-		return PortalVisited, c.PortalVisitedAt
-	case c.PortalInvitedAt != nil:
-		return PortalInvited, c.PortalInvitedAt
+	case visited != nil:
+		return PortalVisited, visited
+	case invited != nil:
+		return PortalInvited, invited
 	}
 	return PortalNever, nil
+}
+
+// latest is the later of two times either of which may be unknown.
+func latest(a, b *time.Time) *time.Time {
+	if b != nil && (a == nil || b.After(*a)) {
+		return b
+	}
+	return a
 }
 
 // Place is where the customer is, in a few words, as a list of customers
@@ -277,44 +262,57 @@ func (c *Customer) Sent() SentCustomer {
 }
 
 // NameAt is who an email to address reaches at the customer, by name: the
-// contact, at the customer's own address, and nobody named at any other,
-// where who reads it is not known.
-func (c *Customer) NameAt(address string) string {
+// contact at the customer's own address, as its form names them; any other
+// of its people, members, at theirs (Person.Named); and nobody named at an
+// address no person has, where who reads it is not known.
+func (c *Customer) NameAt(address string, members []Member) string {
 	if strings.EqualFold(address, c.Email) {
 		return c.Contact
+	}
+	for _, m := range members {
+		if strings.EqualFold(address, m.Person.Email) {
+			return m.Person.Named()
+		}
 	}
 	return ""
 }
 
 // QuotesTo is where a new quote to the customer goes, to start with: where
-// their invoices go, with the contact's own address among them while their
-// Quotes switch is on, and left out while it is off, wherever their invoices
-// go (QuotesOff).
-func (c *Customer) QuotesTo() []string { return c.withOwn(c.QuotesOff) }
+// their invoices go, with the address of each of its people, members, among
+// them while their Quotes switch is on, and left out while it is off,
+// wherever their invoices go (Membership.QuotesOff).
+func (c *Customer) QuotesTo(members []Member) []string {
+	return c.withOwn(members, func(m Membership) bool { return m.QuotesOff })
+}
 
 // ReceiptsTo is where a receipt for the customer's payment goes: where their
-// invoices go, with the contact's own address among them while their
-// Receipts switch is on, and left out while it is off, wherever their
-// invoices go (ReceiptsOff).
-func (c *Customer) ReceiptsTo() []string { return c.withOwn(c.ReceiptsOff) }
+// invoices go, with the address of each of its people, members, among them
+// while their Receipts switch is on, and left out while it is off, wherever
+// their invoices go (Membership.ReceiptsOff).
+func (c *Customer) ReceiptsTo(members []Member) []string {
+	return c.withOwn(members, func(m Membership) bool { return m.ReceiptsOff })
+}
 
-// withOwn is where the customer's invoices go, with the contact's own address
-// first when they do not go to it, or, when off, without it wherever it is:
-// what a switch of the contact's on the portal's Emails sends to.
-func (c *Customer) withOwn(off bool) []string {
-	out := make([]string, 0, len(c.SendTo)+1)
-	mine := false
+// withOwn is where the customer's invoices go, with the address of each of
+// its people, members, whose switch is on put first, in the order they
+// come, when the invoices do not go to it, and the address of each whose
+// switch off says is off left out wherever it is: what a switch of theirs on
+// the portal's Emails sends to. An address none of them has is kept, as its
+// emails are the business's to send.
+func (c *Customer) withOwn(members []Member, off func(Membership) bool) []string {
+	out := make([]string, 0, len(members)+len(c.SendTo))
+	for _, m := range members {
+		mine := func(a string) bool { return strings.EqualFold(a, m.Person.Email) }
+		if !off(m.Membership) && m.Person.Email != "" && !slices.ContainsFunc(c.SendTo, mine) {
+			out = append(out, m.Person.Email)
+		}
+	}
 	for _, a := range c.SendTo {
-		if strings.EqualFold(a, c.Email) {
-			mine = true
-			if off {
-				continue
-			}
+		i := slices.IndexFunc(members, func(m Member) bool { return strings.EqualFold(a, m.Person.Email) })
+		if i >= 0 && off(members[i].Membership) {
+			continue
 		}
 		out = append(out, a)
-	}
-	if !mine && !off && c.Email != "" {
-		out = append([]string{c.Email}, out...)
 	}
 	return out
 }

@@ -142,8 +142,13 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 	if err := a.db.First(&after, hp.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if after.PortalVisitedAt != nil || after.Name != "Harbor & Pine Dental" {
-		t.Fatalf("the customer after %+v", after)
+	var visits int64
+	if err := a.db.Model(&models.Membership{}).Where("customer_id = ? AND visited_at IS NOT NULL", hp.ID).
+		Count(&visits).Error; err != nil {
+		t.Fatal(err)
+	}
+	if visits != 0 || after.Name != "Harbor & Pine Dental" {
+		t.Fatalf("the customer after %+v, %d visits", after, visits)
 	}
 
 	rec = a.do(request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: view})
