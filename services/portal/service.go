@@ -190,11 +190,16 @@ func (p *Principal) Viewing() bool { return p.Session.ViewerID != nil }
 
 // SignedIn is a new session and the token for its cookie, and, for one
 // started with a link that opens a page of the portal, that page's path
-// (models.SignInLink.Opens), or "" for the overview.
+// (models.SignInLink.Opens), or "" for the overview. Choose is whether the
+// person is to choose which customer to open first: signed in from the
+// sign-in page, with a password or a link they asked for there, by somebody
+// who may sign in for two customers or more. An invitation, or a link sent
+// for a customer, opens that customer, which sent it.
 type SignedIn struct {
 	Principal
-	Token string
-	Opens string
+	Token  string
+	Opens  string
+	Choose bool
 }
 
 // Sweep deletes the sessions that ended unseen, and the sign-in links kept

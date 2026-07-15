@@ -160,7 +160,8 @@ var errNoLink = errors.New("no sign-in link has this token")
 
 // SignInWithLink signs in with the link token came in, which then works no
 // more, and starts a session for its person, on the customer it was sent
-// for.
+// for: with them to choose one, for a link asked for on the sign-in page by
+// somebody who may sign in for two customers or more.
 //
 // A link that ran out, or was used, says so, with the address it went to,
 // for the page to send a new one to in one click: whoever has the link had
@@ -214,11 +215,20 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 			return fmt.Errorf("spend the sign-in link: %w", err)
 		}
 		in, err := s.start(ctx, tx, m, c, client, now)
-		if in != nil {
-			in.Opens = l.Opens
+		if err != nil {
+			return err
+		}
+		in.Opens = l.Opens
+		if l.Purpose == models.SignInAsked {
+			// Asked for on the sign-in page, which names no customer.
+			all, _, err := signable(ctx, tx, m.Person.ID)
+			if err != nil {
+				return err
+			}
+			in.Choose = len(all) > 1
 		}
 		out = in
-		return err
+		return nil
 	})
 	if errors.Is(err, errNoLink) {
 		s.countFrom(client)

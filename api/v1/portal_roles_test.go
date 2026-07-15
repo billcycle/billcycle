@@ -90,9 +90,12 @@ var theRoleTable = []portalRoute{
 }
 
 // forAnyone are the portal's routes every person signed in may use,
-// whatever their role, and forVisitors those that need no session.
+// whatever their role: who they are, and the customers they switch between;
+// forVisitors are those that need no session.
 var (
-	forAnyone   = []string{"GET /api/v1/portal/session"}
+	forAnyone = []string{
+		"GET /api/v1/portal/session", "GET /api/v1/portal/accounts", "PUT /api/v1/portal/session/customer",
+	}
 	forVisitors = []string{
 		"POST /api/v1/portal/sign-in-links", "POST /api/v1/portal/sessions", "DELETE /api/v1/portal/sessions/current",
 	}
@@ -199,7 +202,8 @@ func TestWhatEachRoleMayDoInThePortal(t *testing.T) {
 	for _, r := range forAnyone {
 		method, path, _ := strings.Cut(r, " ")
 		for _, cookie := range signedIn {
-			expect(t, a.do(request{method: method, path: path, cookie: cookie}), http.StatusOK, "")
+			rec := a.do(request{method: method, path: path, body: map[string]string{"slug": hp.Slug}, cookie: cookie})
+			expect(t, rec, http.StatusOK, "")
 		}
 	}
 

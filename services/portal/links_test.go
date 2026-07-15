@@ -352,6 +352,8 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"noting when they signed in", testsupport.Fault{Op: testsupport.Update, Table: "people"},
 			"note when they signed in", true},
 		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, "note the visit", true},
+		{"finding their customers to choose from", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			"read the person's customers", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -22,7 +22,8 @@ import (
 
 // postSessions signs in with a link's token, or else with an email and
 // password, and sets the session's cookie. The answer says which page the
-// link opens, when it opens one.
+// link opens, when it opens one, and whether the person is to choose which
+// of their customers to open.
 func (h *Handler) postSessions(c *gin.Context) {
 	var req signInRequest
 	if !response.Bind(c, &req) {
@@ -42,5 +43,14 @@ func (h *Handler) postSessions(c *gin.Context) {
 		return
 	}
 	h.cookies.SetCustomerSession(c, in.Token)
-	response.Created(c, signedInResponse{sessionResponse: newSessionResponse(&in.Principal), Opens: in.Opens})
+	// Signed in, the session stands whatever comes next: what the frame says
+	// of it is asked again with GET /portal/session should it fail here.
+	about, err := h.portal.About(c.Request.Context(), &in.Principal)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.Created(c, signedInResponse{
+		sessionResponse: newSessionResponse(&in.Principal, about), Opens: in.Opens, Choose: in.Choose,
+	})
 }

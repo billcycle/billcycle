@@ -22,19 +22,23 @@ import (
 
 	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/utils"
 )
 
-// Handler serves the portal's sign-in.
+// Handler serves the portal's sign-in, and the customers a person switches
+// between with it.
 type Handler struct {
-	portal  *portal.Service
-	cookies middlewares.Cookies
+	portal   *portal.Service
+	invoices *invoices.Service
+	cookies  middlewares.Cookies
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *portal.Service, cookies middlewares.Cookies) *Handler {
-	return &Handler{portal: s, cookies: cookies}
+func NewHandler(s *portal.Service, inv *invoices.Service, cookies middlewares.Cookies) *Handler {
+	return &Handler{portal: s, invoices: inv, cookies: cookies}
 }
 
 // linkRequest is the address a sign-in link is asked for.
@@ -57,13 +61,21 @@ type signInRequest struct {
 }
 
 // PersonResponse is who is signed in: a person, by the name and address they
-// sign in with, or the contact staff see the portal as. FirstName is what
-// the portal calls them, worked out here by the one rule the emails follow;
-// both names are "" for a person known only by their address.
+// sign in with, and the firm they work for, "" for none; or the person staff
+// see the portal as. FirstName is what the portal calls them, worked out
+// here by the one rule the emails follow; both names are "" for a person
+// known only by their address.
 type PersonResponse struct {
 	Name      string `json:"name"`
 	FirstName string `json:"first_name"`
 	Email     string `json:"email"`
+	Firm      string `json:"firm"`
+}
+
+// newPersonResponse maps a person.
+func newPersonResponse(p models.Person) PersonResponse {
+	name := p.Named()
+	return PersonResponse{Name: name, FirstName: utils.FirstName(name), Email: p.Email, Firm: p.Firm}
 }
 
 // CustomerResponse is the customer they are signed in for, as the portal's
@@ -85,32 +97,98 @@ type viewingResponse struct {
 	EndsAt time.Time `json:"ends_at"`
 }
 
+// sessionResponse is who is signed in, and for which customer. Role is what
+// they are there, "owner", "pays" or "quotes", and Can what that lets them
+// do (services/portal/roles.go), which the portal's menus and router
+// follow. Accounts is how many customers they may sign in for, which the
+// frame offers to switch between from two (GET /portal/accounts). Contact is
+// the customer's contact, who decides what each person can do there, as No
+// access names them, and null for a customer with none.
 type sessionResponse struct {
-	Person   PersonResponse   `json:"person"`
-	Customer CustomerResponse `json:"customer"`
-	// Viewing is set while staff view the portal as the contact sees it,
-	// and null for the contact signed in.
+	Person   PersonResponse      `json:"person"`
+	Customer CustomerResponse    `json:"customer"`
+	Role     string              `json:"role"`
+	Can      []portal.Capability `json:"can"`
+	Accounts int                 `json:"accounts"`
+	Contact  *PersonResponse     `json:"contact"`
+	// Viewing is set while staff view the portal as somebody sees it, and
+	// null for a person signed in.
 	Viewing *viewingResponse `json:"viewing"`
 }
 
 // signedInResponse is a session just started, as sessionResponse says it,
 // with the page of the portal the link it was started with opens, as its
 // path, or "" for the overview: the page goes there once it has signed in.
+// Choose is whether the person is to choose which of their customers to
+// open first (Choose an account), which they are only when signed in from
+// the sign-in page.
 type signedInResponse struct {
 	sessionResponse
-	Opens string `json:"opens"`
+	Opens  string `json:"opens"`
+	Choose bool   `json:"choose"`
 }
 
 // newSessionResponse maps a signed-in person, or staff viewing the portal
-// as the contact.
-func newSessionResponse(p *portal.Principal) sessionResponse {
-	c, name := p.Customer, p.Person.Named()
+// as somebody, and what the frame says of them (portal.About).
+func newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
+	c := p.Customer
 	out := sessionResponse{
-		Person:   PersonResponse{Name: name, FirstName: utils.FirstName(name), Email: p.Person.Email},
+		Person:   newPersonResponse(p.Person),
 		Customer: CustomerResponse{Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
+		Role:     p.Member.Role, Can: p.Capabilities(), Accounts: a.Accounts,
+	}
+	if a.Contact != nil {
+		contact := newPersonResponse(*a.Contact)
+		out.Contact = &contact
 	}
 	if p.Viewing() {
 		out.Viewing = &viewingResponse{Back: ui.AdminPath + "/customers/" + c.Slug, EndsAt: p.Session.ExpiresAt}
+	}
+	return out
+}
+
+// switchRequest is the customer to open, by its address name.
+type switchRequest struct {
+	Slug string `json:"slug"`
+}
+
+// owedResponse is what open invoices come to in one currency, in its minor
+// units.
+type owedResponse struct {
+	Currency string `json:"currency"`
+	Total    int64  `json:"total"`
+}
+
+// accountResponse is a customer the person may sign in for, as Choose an
+// account and the switcher list it: by its address name, which opens it;
+// what the person is there; whether it is the one open; and where it
+// stands, what is left to pay in each currency, its own first and none
+// when nothing is owed, how many invoices are late, and whether a bank
+// payment is clearing.
+type accountResponse struct {
+	Slug     string         `json:"slug"`
+	Name     string         `json:"name"`
+	Role     string         `json:"role"`
+	Open     bool           `json:"open"`
+	Owed     []owedResponse `json:"owed"`
+	Overdue  int            `json:"overdue"`
+	Clearing bool           `json:"clearing"`
+}
+
+// newAccountResponses maps the accounts of the person signed in as p, with
+// where each stands.
+func newAccountResponses(p *portal.Principal, all []portal.Account, st map[uint64]invoices.Standing) []accountResponse {
+	out := make([]accountResponse, 0, len(all))
+	for _, a := range all {
+		s := st[a.Customer.ID]
+		r := accountResponse{
+			Slug: a.Customer.Slug, Name: a.Customer.Name, Role: a.Member.Role, Open: a.Customer.ID == p.Customer.ID,
+			Owed: make([]owedResponse, 0, len(s.Owed)), Overdue: s.Overdue, Clearing: s.Clearing,
+		}
+		for _, o := range s.Owed {
+			r.Owed = append(r.Owed, owedResponse{Currency: o.Currency, Total: o.Total})
+		}
+		out = append(out, r)
 	}
 	return out
 }

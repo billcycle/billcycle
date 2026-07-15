@@ -177,6 +177,8 @@ type Deps struct {
 //	customer  a portal session: a person signed in for one of the
 //	          customers they belong to, or staff viewing the portal as one of
 //	          its people sees it
+//	acting    customer, but not staff viewing it: switching between the
+//	          customers a person signs in for, which every role may
 //	may(c)    customer, and a role at the customer that allows c
 //	          (services/portal/roles.go)
 //	acts(c)   may(c), but not staff viewing it: whatever changes something
@@ -203,6 +205,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	site := api.Group("")
 	visitor := site.Group("/portal", middlewares.OptionalCustomer(d.Portal, cookies))
 	customer := site.Group("/portal", middlewares.RequireCustomer(d.Portal, cookies))
+	acting := customer.Group("", middlewares.RefuseViewing())
 	may := func(c portal.Capability) *gin.RouterGroup {
 		return customer.Group("", middlewares.RequireCan(c))
 	}
@@ -269,7 +272,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admincreditnotes.NewHandler(d.CreditNotes))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments, d.Brand))
 	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes, d.Brand))
-	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
+	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies))
 	portaloverview.RegisterRoutes(may(portal.SeeInvoices), portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))
 	portalstatement.RegisterRoutes(may(portal.SeeInvoices), portalstatement.NewHandler(d.Invoices))

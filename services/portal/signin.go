@@ -32,7 +32,7 @@ import (
 
 // SignInWithPassword checks an email and the password its person chose, and
 // starts a session, on the first of their customers by name that they may
-// sign in for (signable).
+// sign in for (signable), with them to choose one when there are more.
 //
 // A wrong password counts towards the person's lock; so does one for an
 // address nobody has, towards a lock kept in memory, after a password check
@@ -112,7 +112,7 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 		if l := lockoutOf(cur); l.Locked(now) {
 			return passwordLocked(l.LockedUntil)
 		}
-		m, c, why, err := opening(ctx, tx, cur)
+		all, why, err := signable(ctx, tx, cur.ID)
 		switch {
 		case err != nil:
 			return err
@@ -121,6 +121,7 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 		case why == allArchived:
 			return archived()
 		}
+		m, c := &models.Member{Person: *cur, Membership: all[0].Member}, &all[0].Customer
 		updates := lockoutColumns(password.Lockout{})
 		if rehash != "" {
 			updates["password_hash"] = rehash
@@ -133,6 +134,9 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 			m.Person.PasswordHash = rehash
 		}
 		in, err := s.start(ctx, tx, m, c, client, now)
+		if in != nil {
+			in.Choose = len(all) > 1
+		}
 		out = in
 		return err
 	})
