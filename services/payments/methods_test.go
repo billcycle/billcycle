@@ -822,9 +822,15 @@ func TestWhatPaymentMethodsShows(t *testing.T) {
 		got.Offer.FeePercent != 3 || got.Offer.FeeFixed != 30:
 		t.Errorf("saving another takes %+v", got.Offer)
 	}
-	toPay, err := svc.ToPay(t.Context(), harbor)
+	toPay, err := svc.ToPay(t.Context(), harbor, true)
 	if err != nil || len(toPay.Saved) != 2 || toPay.Saved[0].ID != acct.ID {
 		t.Fatalf("Pay offers %+v, %v", toPay, err)
+	}
+	// Whoever may not pay with a saved one is offered what is owed, and
+	// none of them.
+	if mine, err := svc.ToPay(t.Context(), harbor, false); err != nil || len(mine.Saved) != 0 ||
+		len(mine.Invoices) != len(toPay.Invoices) || mine.Owed != toPay.Owed {
+		t.Fatalf("without the saved ones, Pay offers %+v, %v", mine, err)
 	}
 
 	w.rules.v.Payments.OfferBankAccounts = false
@@ -832,7 +838,7 @@ func TestWhatPaymentMethodsShows(t *testing.T) {
 		!slices.Equal(got.Offer.Methods, []string{models.MethodCard}) {
 		t.Errorf("with bank accounts no longer offered, the page shows %+v, %v", got, err)
 	}
-	if toPay, err := svc.ToPay(t.Context(), harbor); err != nil || len(toPay.Saved) != 1 || toPay.Saved[0].ID != visa.ID {
+	if toPay, err := svc.ToPay(t.Context(), harbor, true); err != nil || len(toPay.Saved) != 1 || toPay.Saved[0].ID != visa.ID {
 		t.Errorf("with bank accounts no longer offered, Pay offers %+v, %v", toPay, err)
 	}
 	if inv := svc.ToPayInvoice(w.reread(t, later), harbor); inv.Saved == nil || len(inv.Saved) != 0 {
@@ -849,7 +855,9 @@ func TestWhatPaymentMethodsShows(t *testing.T) {
 // which decides the way they pay whatever the choice says: the provider is
 // asked to charge it for the customer it is kept with, with no token for a
 // field to have made. Another customer's is not found, and one taken off at
-// the provider since, in its dashboard, is refused with a way on.
+// the provider since, in its dashboard, is refused with a way on. Whoever
+// may not pay with a saved one is refused as their caller says, with nothing
+// tried.
 func TestPayingWithASavedMethod(t *testing.T) {
 	w := newWorld(t)
 	harbor, _, _ := harborOwes(t, w)
@@ -893,6 +901,15 @@ func TestPayingWithASavedMethod(t *testing.T) {
 
 	_, err = payWith(lumen, "INV-2026-0440", models.MethodCard, visa.ID)
 	refusedAs(t, err, http.StatusNotFound, apierr.CodeNotFound, "There is no such card or bank account saved.")
+
+	tried := len(asked)
+	notYours := apierr.Forbidden("Your sign-in lets you pay invoices, but not with a saved payment method.")
+	_, err = svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, payments.OnlineChoice{
+		Choice: payments.Choice{Invoices: []string{"INV-2026-0441"}}, Saved: visa.ID, SavedRefused: notYours,
+	})
+	if !errors.Is(err, notYours) || len(asked) != tried {
+		t.Fatalf("a saved card refused to whoever pays = %v, with %d asked of the provider", err, len(asked)-tried)
+	}
 
 	if err := prov.RemoveMethod(t.Context(), visa.ProviderMethod); err != nil {
 		t.Fatal(err)
@@ -1095,7 +1112,7 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 			return err
 		},
 		"show Pay": func(a a) error {
-			_, err := a.svc.ToPay(t.Context(), a.harbor)
+			_, err := a.svc.ToPay(t.Context(), a.harbor, true)
 			return err
 		},
 		"pay": func(a a) error {

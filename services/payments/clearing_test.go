@@ -275,7 +275,7 @@ func TestWhatIsClearingIsNotAskedForAgain(t *testing.T) {
 	landings[0].land(t, w, prov, box, svc, harbor, part, partRes)
 	sooner, later = w.reread(t, sooner), w.reread(t, later)
 
-	pay, err := svc.ToPay(t.Context(), harbor)
+	pay, err := svc.ToPay(t.Context(), harbor, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -775,7 +775,7 @@ func TestABankPaymentReturned(t *testing.T) {
 		e.Details["code"] != "insufficient_funds" {
 		t.Errorf("asked after it: %v", err)
 	}
-	pay, err := svc.ToPay(t.Context(), harbor)
+	pay, err := svc.ToPay(t.Context(), harbor, true)
 	if err != nil || len(pay.Invoices) != 2 || pay.Owed != 429480 {
 		t.Errorf("the Pay page offers %+v, %v", pay, err)
 	}

@@ -150,3 +150,18 @@ func TestARefusalInTheRolesWords(t *testing.T) {
 		}
 	}
 }
+
+// A check made beyond a route's own reads the same table: nothing for what
+// the role allows, and the role's refusal for what it does not.
+func TestARefusalBeyondTheRoute(t *testing.T) {
+	pays := &Principal{Member: models.Membership{Role: models.MemberPays}}
+	if err := pays.Refusal(PaySaved); err != nil {
+		t.Fatalf("Pays invoices paying with a saved one = %v", err)
+	}
+	quotes := &Principal{Member: models.Membership{Role: models.MemberQuotes}}
+	e, ok := apierr.As(quotes.Refusal(PaySaved))
+	if !ok || e.Code != apierr.CodeForbidden || e.Details["can"] != string(PaySaved) ||
+		e.Details["role"] != models.MemberQuotes {
+		t.Fatalf("Approves quotes paying with a saved one = %v", e)
+	}
+}

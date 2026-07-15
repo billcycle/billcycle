@@ -125,8 +125,8 @@ func RequireCan(c portal.Capability) gin.HandlerFunc {
 			response.Fail(ctx, apierr.Unauthorized("Sign in to go on."))
 			return
 		}
-		if !p.Can(c) {
-			response.Fail(ctx, portal.Refused(p.Member.Role, c))
+		if err := p.Refusal(c); err != nil {
+			response.Fail(ctx, err)
 			return
 		}
 		ctx.Next()

@@ -118,7 +118,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	// portal is the customer's payments as the portal lists them, and
 	// portalReceipt the receipt of theirs it offers.
 	toPay := func(w *world) error {
-		_, err := w.svc.ToPay(t.Context(), w.named(t, "copperline-logistics"))
+		_, err := w.svc.ToPay(t.Context(), w.named(t, "copperline-logistics"), true)
 		return err
 	}
 	// start writes down a try at paying the invoice each world starts with

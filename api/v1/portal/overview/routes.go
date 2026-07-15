@@ -15,7 +15,7 @@ package overview
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the overview, which needs a customer signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
-	customer.GET("/overview", h.getOverview)
+// RegisterRoutes adds the overview, for whoever sees the invoices.
+func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
+	see.GET("/overview", h.getOverview)
 }

@@ -15,7 +15,8 @@ package creditnotes
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's credit notes, which need them signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
-	customer.GET("/credit-notes/:number/pdf", h.getCreditNotePDF)
+// RegisterRoutes adds a customer's credit notes to see, which whoever sees
+// the invoices they credit may.
+func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
+	see.GET("/credit-notes/:number/pdf", h.getCreditNotePDF)
 }

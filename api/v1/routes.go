@@ -174,10 +174,13 @@ type Deps struct {
 //	site      no credential at all, outside admin: the site's own pages'
 //	visitor   site, under the portal, reading a portal session if there is
 //	          one: signing in to the portal, and out of it
-//	customer  a portal session: a customer's contact, signed in, or staff
-//	          viewing the portal as the contact sees it
-//	acting    customer, but not staff viewing it: whatever changes
-//	          something in the portal
+//	customer  a portal session: a person signed in for one of the
+//	          customers they belong to, or staff viewing the portal as one of
+//	          its people sees it
+//	may(c)    customer, and a role at the customer that allows c
+//	          (services/portal/roles.go)
+//	acts(c)   may(c), but not staff viewing it: whatever changes something
+//	          in the portal
 //	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
@@ -200,7 +203,12 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	site := api.Group("")
 	visitor := site.Group("/portal", middlewares.OptionalCustomer(d.Portal, cookies))
 	customer := site.Group("/portal", middlewares.RequireCustomer(d.Portal, cookies))
-	acting := customer.Group("", middlewares.RefuseViewing())
+	may := func(c portal.Capability) *gin.RouterGroup {
+		return customer.Group("", middlewares.RequireCan(c))
+	}
+	acts := func(c portal.Capability) *gin.RouterGroup {
+		return may(c).Group("", middlewares.RefuseViewing())
+	}
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
 	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
@@ -262,19 +270,27 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments, d.Brand))
 	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes, d.Brand))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
-	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
-	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices, d.Brand))
-	portalstatement.RegisterRoutes(customer, portalstatement.NewHandler(d.Invoices))
-	portalsubscriptions.RegisterRoutes(customer, acting, portalsubscriptions.NewHandler(d.Subscriptions))
-	portalpayments.RegisterRoutes(customer, acting, portalpayments.NewHandler(d.Payments))
-	portalpay.RegisterRoutes(customer, portalpay.NewHandler(d.Payments))
-	portalcreditnotes.RegisterRoutes(customer, portalcreditnotes.NewHandler(d.CreditNotes))
-	portalquotes.RegisterRoutes(customer, acting, portalquotes.NewHandler(d.Quotes, d.Brand))
-	portalmethods.RegisterRoutes(customer, acting, portalmethods.NewHandler(d.Payments))
-	portalautopay.RegisterRoutes(customer, acting, portalautopay.NewHandler(d.Payments))
-	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
-	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
-	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail, d.Settings))
+	portaloverview.RegisterRoutes(may(portal.SeeInvoices), portaloverview.NewHandler(d.Invoices))
+	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))
+	portalstatement.RegisterRoutes(may(portal.SeeInvoices), portalstatement.NewHandler(d.Invoices))
+	portalcreditnotes.RegisterRoutes(may(portal.SeeInvoices), portalcreditnotes.NewHandler(d.CreditNotes))
+	portalpay.RegisterRoutes(may(portal.Pay), portalpay.NewHandler(d.Payments))
+	portalpayments.RegisterRoutes(may(portal.SeePayments), acts(portal.Pay), portalpayments.NewHandler(d.Payments))
+	// Whoever sees the subscriptions sees what autopay pays of them, as the
+	// bookkeeper's overview says it; changing either is the account owners'.
+	portalsubscriptions.RegisterRoutes(may(portal.SeeSubscriptions), acts(portal.ManageAccount),
+		portalsubscriptions.NewHandler(d.Subscriptions))
+	portalautopay.RegisterRoutes(may(portal.SeeSubscriptions), acts(portal.ManageMethods),
+		portalautopay.NewHandler(d.Payments))
+	portalquotes.RegisterRoutes(may(portal.AnswerQuotes), acts(portal.AnswerQuotes),
+		portalquotes.NewHandler(d.Quotes, d.Brand))
+	portalmethods.RegisterRoutes(may(portal.ManageMethods), acts(portal.ManageMethods),
+		portalmethods.NewHandler(d.Payments))
+	portalaccount.RegisterRoutes(may(portal.ManageAccount), acts(portal.ManageAccount),
+		portalaccount.NewHandler(d.Customers))
+	portalsignin.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn), portalsignin.NewHandler(d.Portal))
+	portalemails.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn),
+		portalemails.NewHandler(d.Customers, d.Mail, d.Settings))
 
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 

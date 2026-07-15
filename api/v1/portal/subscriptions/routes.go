@@ -15,13 +15,13 @@ package subscriptions
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's subscriptions, which need them signed in
-// to read, and acting for themselves to cancel, keep or ask to change: staff
-// viewing the portal as the customer decide nothing for them.
-func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
-	customer.GET("/subscriptions", h.getSubscriptions)
-	customer.GET("/subscriptions/:id", h.getSubscription)
-	acting.POST("/subscriptions/:id/cancel", h.postCancel)
-	acting.POST("/subscriptions/:id/keep", h.postKeep)
-	acting.POST("/subscriptions/:id/change", h.postChange)
+// RegisterRoutes adds a customer's subscriptions: see may read them, and
+// change may cancel, keep or ask to change one, which the account owners
+// decide, and staff viewing the portal as them never do.
+func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+	see.GET("/subscriptions", h.getSubscriptions)
+	see.GET("/subscriptions/:id", h.getSubscription)
+	change.POST("/subscriptions/:id/cancel", h.postCancel)
+	change.POST("/subscriptions/:id/keep", h.postKeep)
+	change.POST("/subscriptions/:id/change", h.postChange)
 }

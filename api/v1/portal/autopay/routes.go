@@ -15,11 +15,12 @@ package autopay
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's autopay, which needs them signed in to
-// read, and acting for themselves to change: staff viewing the portal as the
-// customer agree to nothing for them.
-func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
-	customer.GET("/autopay", h.getAutopay)
-	acting.PUT("/autopay", h.putAutopay)
-	acting.DELETE("/autopay", h.deleteAutopay)
+// RegisterRoutes adds a customer's autopay: see may read it, which whoever
+// sees the subscriptions it pays may, and change may turn it on or off, which
+// is the account owners' to do, and never staff viewing the portal as them,
+// who agree to nothing for the customer.
+func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+	see.GET("/autopay", h.getAutopay)
+	change.PUT("/autopay", h.putAutopay)
+	change.DELETE("/autopay", h.deleteAutopay)
 }

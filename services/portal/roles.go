@@ -114,6 +114,17 @@ func (p *Principal) Can(c Capability) bool { return Allows(p.Member.Role, c) }
 // portal is open, in the table's order.
 func (p *Principal) Capabilities() []Capability { return Capabilities(p.Member.Role) }
 
+// Refusal is nil when the person signed in may do what c allows, and their
+// role's refusal of it otherwise (Refused), for a check made beyond the
+// route's own: paying with a saved method is one, as the route pays either
+// way.
+func (p *Principal) Refusal(c Capability) error {
+	if p.Can(c) {
+		return nil
+	}
+	return Refused(p.Member.Role, c)
+}
+
 // roleAllows are the words for what each role that signs in lets a person
 // do, as a refusal and the portal's No access page put it: "Your sign-in
 // lets you see and pay invoices, but not change payment methods." An account
