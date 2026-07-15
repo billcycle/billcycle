@@ -496,6 +496,8 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
 		{"a person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			func() error { _, err := people.CustomersOf(t.Context(), gdb, 1); return err }},
+		{"a person's places", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			func() error { _, err := people.PlacesOf(t.Context(), gdb, 1); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -513,7 +515,8 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 
 // A person at a customer is found with their place there while they belong
 // to it, and not once they have left it, nor when they are gone; and a
-// person's customers are every one they belong to, by name, archived or not.
+// person's customers are every one they belong to, by name, archived or not,
+// with their place at each.
 func TestAPersonAndTheirCustomers(t *testing.T) {
 	gdb := openDB(t)
 	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
@@ -570,5 +573,17 @@ func TestAPersonAndTheirCustomers(t *testing.T) {
 	}
 	if none, err := people.CustomersOf(t.Context(), gdb, 404); err != nil || len(none) != 0 {
 		t.Errorf("nobody's customers: %v, %v", none, err)
+	}
+
+	places, err := people.PlacesOf(t.Context(), gdb, jamie.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(places) != 2 || places[harbor.ID].Role != models.MemberPays || places[alder.ID].Role != models.MemberOwner ||
+		places[harbor.ID].PersonID != jamie.ID {
+		t.Errorf("Jamie's places: %+v", places)
+	}
+	if none, err := people.PlacesOf(t.Context(), gdb, 404); err != nil || len(none) != 0 {
+		t.Errorf("nobody's places: %v, %v", none, err)
 	}
 }

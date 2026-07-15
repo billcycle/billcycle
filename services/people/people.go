@@ -199,6 +199,20 @@ func CustomersOf(ctx context.Context, q *gorm.DB, personID uint64) ([]models.Cus
 	return out, nil
 }
 
+// PlacesOf is every place the person with personID has, read through q, by
+// the customer it is at.
+func PlacesOf(ctx context.Context, q *gorm.DB, personID uint64) (map[uint64]models.Membership, error) {
+	var places []models.Membership
+	if err := q.WithContext(ctx).Where("person_id = ?", personID).Find(&places).Error; err != nil {
+		return nil, fmt.Errorf("read the person's places: %w", err)
+	}
+	out := make(map[uint64]models.Membership, len(places))
+	for _, m := range places {
+		out[m.CustomerID] = m
+	}
+	return out, nil
+}
+
 // Of is the people of the customer with customerID, each with their place
 // there: the contact first, then by name.
 func Of(ctx context.Context, q *gorm.DB, customerID uint64) ([]models.Member, error) {

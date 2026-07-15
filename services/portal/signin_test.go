@@ -203,6 +203,78 @@ func TestAPersonsPasswordSpansTheirCustomers(t *testing.T) {
 	}
 }
 
+// Email only gets copies by email and cannot sign in. Jamie keeps the books
+// of Harbor & Pine, and only gets copies from Alder Dental, which comes
+// first by name: her password and her links open Harbor & Pine. Made Email
+// only there too, she is answered as an address nobody has: her password is
+// a wrong one, a link she asks for is not sent, one sent before no longer
+// works, and the session she had ends when it is next used.
+func TestEmailOnlyCannotSignIn(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	alder := addCustomer(t, gdb, c, "Alder Dental", "Lee Park", "lee@alderdental.example")
+	jamie, err := people.Make(t.Context(), gdb, "Jamie Cole", "jamie.cole@bookkeeping.example", c.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := people.Join(t.Context(), gdb, alder.ID, jamie, models.MemberEmail, false, "Sam Ortiz", c.now()); err != nil {
+		t.Fatal(err)
+	}
+	place, err := people.Join(t.Context(), gdb, hp.ID, jamie, models.MemberPays, false, "Sam Ortiz", c.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := password.Hash("cole-bookkeeping-books")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Model(jamie).Update("password_hash", hash).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	byLink := askAndSignIn(t, s, box, jamie.Email, laptop)
+	byPassword, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", phone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []*SignedIn{byLink, byPassword} {
+		if in.Person.ID != jamie.ID || in.Customer.ID != hp.ID || in.Member.Role != models.MemberPays {
+			t.Fatalf("signed in to %q as %q, want Harbor & Pine as Pays invoices", in.Customer.Name, in.Member.Role)
+		}
+	}
+	if err := s.AskLink(t.Context(), jamie.Email, laptop); err != nil {
+		t.Fatal(err)
+	}
+	_, unused := box.last(t)
+
+	place.Role = models.MemberEmail
+	if err := people.Change(t.Context(), gdb, place, c.now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(t.Context(), byLink.Token); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("her session = %v, want it ended", err)
+	}
+	if _, err := s.SignInWithLink(t.Context(), unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
+		t.Fatalf("the link sent before = %v, want it expired", err)
+	}
+	if _, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+		t.Fatalf("her password = %v, want it answered as a wrong one", err)
+	}
+	sent := len(box.all())
+	if err := s.AskLink(t.Context(), jamie.Email, laptop); err != nil {
+		t.Fatal(err)
+	}
+	if len(box.all()) != sent {
+		t.Fatal("a link was sent to Email only")
+	}
+	for _, sess := range sessionsOf(t, gdb, hp.ID) {
+		if sess.ID == byLink.Session.ID {
+			t.Fatal("the session ended is still there")
+		}
+	}
+}
+
 // A password for an address nobody has is answered as a wrong one, and five
 // lock the address as five lock a person's password, with nothing written.
 func TestAPasswordForNobody(t *testing.T) {
@@ -364,16 +436,18 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 		name, email string
 		// rehash stores a hash to be made again, and gives the sign-in up
 		// once the password has been checked, as it waits to hash it again;
-		// otherwise it is given up once the person, or the lack of one, has
-		// been read, as it waits to check the password: the people table is
-		// read reads times by then, the person found by the address and
-		// again as one of the customer's people.
+		// otherwise it is given up as it waits to check the password, once
+		// table has been read reads times, the last read before it: for a
+		// customer's person, their places, read for their customers and
+		// again on their own; for an address nobody has, the person not
+		// found.
 		rehash bool
+		table  string
 		reads  int
 	}{
-		{"a customer's", "office@harborpine.example", false, 2},
-		{"nobody's", "nobody@harborpine.example", false, 1},
-		{"one to hash again", "office@harborpine.example", true, 0},
+		{"a customer's", "office@harborpine.example", false, "customer_people", 2},
+		{"nobody's", "nobody@harborpine.example", false, "people", 1},
+		{"one to hash again", "office@harborpine.example", true, "", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -391,7 +465,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 					return err
 				})
 			} else {
-				ctx := givenUpAfterReading(t, gdb, "people", tt.reads)
+				ctx := givenUpAfterReading(t, gdb, tt.table, tt.reads)
 				allTurnsTaken(s)
 				_, err = s.SignInWithPassword(ctx, tt.email, danaPassword, laptop)
 			}
@@ -412,8 +486,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 // A change made to the person, or to their customer, while the password is
 // checked, before the sign-in reads them again to sign in, is answered as
 // that change says, and starts no session. The people table has been read
-// twice by then: the person found by the address, and again as one of the
-// customer's people.
+// once by then: the person found by the address.
 func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	c := newClock()
 	other, err := password.Hash("another-good-one-99")
@@ -452,7 +525,7 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 			hp := harbor(t, gdb, c)
 			choosePassword(t, gdb, c, hp, danaPassword)
 			dana := personAt(t, gdb, hp.Email)
-			onRead(t, gdb, "people", 3, false, func(*gorm.DB) {
+			onRead(t, gdb, "people", 2, false, func(*gorm.DB) {
 				if err := tt.change(gdb.Session(&gorm.Session{NewDB: true}), hp, dana.ID); err != nil {
 					t.Errorf("the change meanwhile: %v", err)
 				}
@@ -475,7 +548,7 @@ func TestAWrongPasswordForAPersonDeletedMeanwhile(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
 	dana := personAt(t, gdb, hp.Email)
-	onRead(t, gdb, "people", 3, false, func(*gorm.DB) {
+	onRead(t, gdb, "people", 2, false, func(*gorm.DB) {
 		if err := gdb.Session(&gorm.Session{NewDB: true}).Delete(&models.Person{}, dana.ID).Error; err != nil {
 			t.Errorf("delete: %v", err)
 		}
@@ -495,9 +568,9 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 		name  string
 		fault testsupport.Fault
 	}{
-		// The person is read by their address, again as one of the
-		// customer's people, and a third time, locked, to count it.
-		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
+		// The person is read by their address, and again, locked, to count
+		// it.
+		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
 		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 	}
 	for _, tt := range steps {
@@ -561,12 +634,13 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 	}{
 		{"finding the person", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}},
 		{"finding their customers", "read the person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
-		{"finding their place", "read the person's place at the customer",
+		{"finding their places", "read the person's places",
 			testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}},
-		{"finding them there", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
-		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
+		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
 		{"finding their customers again", "read the person's customers",
 			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
+		{"finding their places again", "read the person's places",
+			testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1}},
 		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 		{"starting the session", "start the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}},
 		{"noting when they signed in", "note when they signed in",

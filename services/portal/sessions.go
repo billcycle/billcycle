@@ -71,9 +71,9 @@ func visited(ctx context.Context, q *gorm.DB, m *models.Membership, now time.Tim
 
 // Authenticate finds who a portal cookie belongs to. A session ends thirty
 // days after it was last used, with its customer archived, and with its
-// person no longer the customer's. Staff's view of the portal ends when its
-// hour is up, however it is used, and with the account of whoever is
-// looking turned off.
+// person no longer the customer's, or there as Email only, which cannot
+// sign in. Staff's view of the portal ends when its hour is up, however it
+// is used, and with the account of whoever is looking turned off.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" || len(token) > maxToken {
@@ -111,9 +111,10 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	if err != nil {
 		return nil, err
 	}
-	if m == nil {
-		// Taking a person out of a customer ends their sessions on it; one
-		// that slipped past, started as they were taken out, ends here.
+	if m == nil || !CanSignIn(m.Membership.Role) {
+		// Taking a person out of a customer, or making them Email only
+		// there, ends their sessions on it; one that slipped past, started
+		// meanwhile, ends here.
 		if err := s.db.WithContext(ctx).Delete(&models.PortalSession{}, sess.ID).Error; err != nil {
 			s.log.Warn("could not end the portal session of somebody no longer the customer's", "error", err)
 		}

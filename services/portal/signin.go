@@ -31,17 +31,18 @@ import (
 )
 
 // SignInWithPassword checks an email and the password its person chose, and
-// starts a session, on the first of their customers by name that is not
-// archived.
+// starts a session, on the first of their customers by name that they may
+// sign in for (signable).
 //
 // A wrong password counts towards the person's lock; so does one for an
 // address nobody has, towards a lock kept in memory, after a password check
-// that takes as long as a real one. An address whose person belongs to no
+// that takes as long as a real one. An address whose person signs in for no
 // customer is answered as one nobody has: it stopped reaching the customer
-// when the contact moved on from it. A person who never chose a password is
-// checked the same way, against none. Whichever it is, the answer is the
-// same, and says nothing of who is a customer. That every customer of
-// theirs is archived is said only to somebody who typed their password.
+// when the contact moved on from it, or it only ever gets copies by email
+// (Email only). A person who never chose a password is checked the same
+// way, against none. Whichever it is, the answer is the same, and says
+// nothing of who is a customer. That every customer of theirs is archived
+// is said only to somebody who typed their password.
 func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, client Client) (*SignedIn, error) {
 	email = strings.TrimSpace(email)
 	if email == "" || len(email) > maxEmail || plain == "" || len(plain) > password.MaxLength {
@@ -58,7 +59,7 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 	}
 	why := notACustomer
 	if p != nil {
-		if _, _, why, err = opening(ctx, s.db, p.ID); err != nil {
+		if _, _, why, err = opening(ctx, s.db, p); err != nil {
 			return nil, err
 		}
 	}
@@ -111,7 +112,7 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 		if l := lockoutOf(cur); l.Locked(now) {
 			return passwordLocked(l.LockedUntil)
 		}
-		m, c, why, err := opening(ctx, tx, cur.ID)
+		m, c, why, err := opening(ctx, tx, cur)
 		switch {
 		case err != nil:
 			return err
@@ -142,41 +143,69 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 	return out, nil
 }
 
-// Why a person found by their address may not sign in (opening).
+// Why a person found by their address may not sign in (signable).
 const (
-	// notACustomer is a person who belongs to no customer, answered as an
-	// address nobody has is.
-	notACustomer = "they belong to no customer"
-	// allArchived is a person whose every customer is archived.
+	// notACustomer is a person who belongs to no customer, or only gets
+	// copies by email from those they belong to, answered as an address
+	// nobody has is.
+	notACustomer = "they sign in for no customer"
+	// allArchived is a person whose every customer they could sign in for
+	// is archived.
 	allArchived = "every customer of theirs is archived"
 )
 
-// opening is the customer the person with personID signs in to from the
-// sign-in page, read through q, with their place there: the first of theirs
-// by name that is not archived. When there is none, it is nil, with why.
-func opening(ctx context.Context, q *gorm.DB, personID uint64) (*models.Member, *models.Customer, string, error) {
+// Account is a customer a person may sign in for, and their place there.
+type Account struct {
+	Customer models.Customer
+	Member   models.Membership
+}
+
+// signable are the customers the person with personID may sign in for, read
+// through q, by name, each with their place there: those not archived where
+// their role is more than Email only, which only ever gets copies by email.
+// When there are none, why says so.
+func signable(ctx context.Context, q *gorm.DB, personID uint64) ([]Account, string, error) {
 	theirs, err := people.CustomersOf(ctx, q, personID)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, "", err
 	}
-	for i := range theirs {
-		if theirs[i].Archived() {
-			continue
-		}
-		m, err := people.At(ctx, q, theirs[i].ID, personID)
+	places, err := people.PlacesOf(ctx, q, personID)
+	if err != nil {
+		return nil, "", err
+	}
+	var out []Account
+	archived := false
+	for _, c := range theirs {
+		// A place gone since the customers were read was taken away
+		// meanwhile, and is no way in.
+		m, ok := places[c.ID]
 		switch {
-		case err != nil:
-			return nil, nil, "", err
-		case m == nil:
-			// Taken out of the customer since its list was read.
-			return nil, nil, notACustomer, nil
+		case !ok || !CanSignIn(m.Role):
+		case c.Archived():
+			archived = true
+		default:
+			out = append(out, Account{Customer: c, Member: m})
 		}
-		return m, &theirs[i], "", nil
 	}
-	if len(theirs) == 0 {
-		return nil, nil, notACustomer, nil
+	switch {
+	case len(out) > 0:
+		return out, "", nil
+	case archived:
+		return nil, allArchived, nil
 	}
-	return nil, nil, allArchived, nil
+	return nil, notACustomer, nil
+}
+
+// opening is the customer person p signs in to from the sign-in page, read
+// through q, with their place there: the first of those they may sign in
+// for, by name. When there is none, it is nil, with why.
+func opening(ctx context.Context, q *gorm.DB, p *models.Person) (*models.Member, *models.Customer, string, error) {
+	all, why, err := signable(ctx, q, p.ID)
+	if err != nil || why != "" {
+		return nil, nil, why, err
+	}
+	first := all[0]
+	return &models.Member{Person: *p, Membership: first.Member}, &first.Customer, "", nil
 }
 
 // refuseUnknown answers a password for an address nobody has as a wrong one
