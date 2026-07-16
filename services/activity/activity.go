@@ -249,6 +249,10 @@ var actions = map[string]string{
 	customers.ActionNoteAdded:    AreaCustomers,
 	customers.ActionNotePinned:   AreaCustomers,
 	customers.ActionNoteUnpinned: AreaCustomers,
+	// A customer's people are the customer's news, whoever added them.
+	customers.ActionPersonAdded:   AreaCustomers,
+	customers.ActionPersonChanged: AreaCustomers,
+	customers.ActionPersonRemoved: AreaCustomers,
 
 	portal.ActionViewed: AreaPortal,
 

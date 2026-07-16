@@ -116,17 +116,7 @@ func (s *Service) View(ctx context.Context, by audit.Actor, slug string, personI
 // staff are told why: no address at all, or only people who get copies.
 func viewedAs(ctx context.Context, q *gorm.DB, c *models.Customer, personID uint64) (*models.Member, error) {
 	if personID != 0 {
-		m, err := people.At(ctx, q, c.ID, personID)
-		switch {
-		case err != nil:
-			return nil, err
-		case m == nil:
-			return nil, apierr.NotFound("That person is not one of %s's people.", c.Name)
-		case !CanSignIn(m.Membership.Role):
-			return nil, apierr.Conflict("%s only gets copies by email and cannot sign in, so there is nothing to see as them.",
-				m.Person.Named())
-		}
-		return m, nil
+		return signerAt(ctx, q, c, personID)
 	}
 	all, err := people.Of(ctx, q, c.ID)
 	if err != nil {

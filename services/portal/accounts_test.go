@@ -178,7 +178,7 @@ func TestWhoChoosesACustomer(t *testing.T) {
 		c.now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+	if _, err := s.SendLink(t.Context(), sam, hp.Slug, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)

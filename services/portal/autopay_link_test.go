@@ -87,7 +87,7 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	}
 
 	// Any other link opens the overview.
-	if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+	if _, err := s.SendLink(t.Context(), sam, hp.Slug, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, token = box.last(t)

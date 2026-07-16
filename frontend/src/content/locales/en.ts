@@ -343,6 +343,33 @@ export const en = {
     staff: "Staff",
     viewer: "Viewer",
   },
+  // What each of a customer's people can do there, by the names the API gives them (services/portal/roles.go): its title
+  // and what it allows, as the People tab, its dialog, the portal and Activity say them; what it does, after a name
+  // ("Jamie Cole, who pays invoices"); and what of a person a change changed ("role and emails").
+  people: {
+    can: {
+      owner: {
+        title: "Account owner",
+        about: "Everything: pays, approves quotes, and manages payment methods, autopay, details and people.",
+      },
+      pays: { title: "Pays invoices", about: "Sees and pays invoices, and sees payments and receipts." },
+      quotes: { title: "Approves quotes", about: "Sees invoices and quotes, and approves or declines quotes." },
+      email: { title: "Email only", about: "Gets copies by email, and cannot sign in." },
+    },
+    does: {
+      owner: "owns the account",
+      pays: "pays invoices",
+      quotes: "approves quotes",
+      email: "gets copies by email",
+    },
+    fields: {
+      name: "name",
+      firm: "firm",
+      title: "title",
+      role: "role",
+      emails: "emails",
+    },
+  },
   // A browser a session is in, as the API tells them apart by its user agent.
   devices: {
     computer: "Computer",
@@ -2689,6 +2716,10 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      // One of their people, by name: "Sam Ortiz added Jamie Cole, who pays invoices".
+      person_added: "{who} added {person}, who {does}",
+      person_changed: "{who} changed {person}’s {fields}",
+      person_removed: "{who} took {person} off their people",
       // A draft invoice, by what it comes to, and by what it is for when it says; once sent, by its number, and by
       // what it is for when it says.
       invoices: {
@@ -2729,6 +2760,9 @@ export const en = {
         signed_out_elsewhere: "{who} signed out of the portal everywhere else",
         invited: "{who} invited the contact to the portal, at {to}",
         link_sent: "{who} sent the contact a sign-in link, at {to}",
+        // The same, to one of their people other than the contact, by name.
+        invitedPerson: "{who} invited {person} to the portal, at {to}",
+        link_sentPerson: "{who} sent {person} a sign-in link, at {to}",
         autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
         // Since a look may be as any of the customer's people who can sign in: "Sam Ortiz viewed the portal as Jamie
@@ -7351,6 +7385,11 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+        // One of a customer's people, by their name: "added Jamie Cole to Harbor & Pine Dental’s people", with what
+        // they can do there under it.
+        person_added: "added {person} to {customer}’s people",
+        person_changed: "changed {person}’s {fields} at {customer}",
+        person_removed: "took {person} off {customer}’s people",
       },
       // How a customer's contact gets into the portal, after the name of whoever did it: the contact choosing how they
       // sign in ("Dana Whitlock chose a password for Harbor & Pine Dental’s portal"), or staff inviting them to it, or
@@ -7363,6 +7402,9 @@ export const en = {
         link_sent: "sent {customer}’s contact a sign-in link",
         autopay_link_sent: "sent {customer}’s contact a link to turn on autopay",
         viewed: "viewed the portal as {customer}",
+        // The same, to one of the customer's people other than the contact, by their name.
+        invitedPerson: "invited {person} to {customer}’s portal",
+        link_sentPerson: "sent {person} a sign-in link to {customer}’s portal",
       },
       // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
       // for Northwind Cycles", changed while it is a draft, and a draft thrown away.

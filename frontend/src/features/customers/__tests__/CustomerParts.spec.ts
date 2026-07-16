@@ -818,6 +818,27 @@ describe("what happened with a customer", () => {
     expect(li.classes()).toEqual(["warn"]);
   });
 
+  it("says what was done with their people, by name, and a way in sent to one who is not the contact", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "customers.person_added", { details: { person: "Jamie Cole", role: "pays" } }),
+          entry(4, "customers.person_changed", { details: { person: "Jamie Cole", fields: ["title", "emails"] } }),
+          entry(3, "customers.person_removed", { details: { person: "Front desk", role: "email" } }),
+          entry(2, "portal.invited", { details: { person: "Jamie Cole", to: "jamie@cole.example" } }),
+          entry(1, "portal.link_sent", { details: { person: "Jamie Cole", to: "jamie@cole.example" } }),
+        ],
+      },
+    });
+    expect(wrapper.findAll("li").map((li) => li.text().replace(li.get(".when").text(), ""))).toEqual([
+      "Sam Ortiz added Jamie Cole, who pays invoices",
+      "Sam Ortiz changed Jamie Cole’s title and emails",
+      "Sam Ortiz took Front desk off their people",
+      "Sam Ortiz invited Jamie Cole to the portal, at jamie@cole.example",
+      "Sam Ortiz sent Jamie Cole a sign-in link, at jamie@cole.example",
+    ]);
+  });
+
   it("names whom staff viewed the portal as, once a look records it", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

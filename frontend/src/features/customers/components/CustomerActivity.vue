@@ -22,11 +22,19 @@ const payment = usePaymentWords();
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-// fields are the fields a change names, in the words' order of them: "name, address and terms".
+// fields are the fields a change names, in the words' order of them: "name, address and terms"; for a change to one of
+// their people, what of the person it changed: "role and emails".
 function fields(e: Entry): string {
   const named = Array.isArray(e.details.fields) ? e.details.fields.filter((f) => typeof f === "string") : [];
-  const words = named.map((f) => (te(`customers.fields.${f}`) ? t(`customers.fields.${f}`) : f));
+  const area = e.action === "customers.person_changed" ? "people.fields" : "customers.fields";
+  const words = named.map((f) => (te(`${area}.${f}`) ? t(`${area}.${f}`) : f));
   return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
+}
+
+// does is what one of their people does there, as an entry about them recorded it: "pays invoices".
+function does(e: Entry): string {
+  const key = `people.does.${text(e.details.role)}`;
+  return te(key) ? t(key) : "";
 }
 
 // total is what an invoice came to, in its currency, as the entry recorded it.
@@ -88,6 +96,10 @@ function when(e: Entry): string {
 function keypath(e: Entry): string {
   if (e.action === "portal.viewed" && text(e.details.person)) {
     return "customers.entries.portal.viewedAs";
+  }
+  // A way in sent to one of their people other than the contact names them.
+  if ((e.action === "portal.invited" || e.action === "portal.link_sent") && text(e.details.person)) {
+    return `customers.entries.${e.action}Person`;
   }
   if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
     return "customers.entries.payments.charged";
@@ -153,6 +165,7 @@ function keypath(e: Entry): string {
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
         <template #person>{{ text(e.details.person) }}</template>
+        <template #does>{{ does(e) }}</template>
         <template #subscription>{{ text(e.details.subscription) || text(e.details.name) }}</template>
         <template #amount>{{ amount(e) }}</template>
         <template #how>{{ how(e) }}</template>

@@ -124,6 +124,15 @@ func Leave(ctx context.Context, tx *gorm.DB, customerID, personID uint64) error 
 		Delete(&models.Membership{}).Error; err != nil {
 		return fmt.Errorf("take the person out of the customer: %w", err)
 	}
+	return SignOut(ctx, tx, customerID, personID)
+}
+
+// SignOut signs the person with personID out of every session they have
+// open on the customer with customerID, through tx, staff's views of it as
+// them among them: for one who leaves it, or who stays only to get copies
+// and so may no longer sign in. Their sessions on other customers of theirs
+// go on.
+func SignOut(ctx context.Context, tx *gorm.DB, customerID, personID uint64) error {
 	if err := tx.WithContext(ctx).Where("customer_id = ? AND person_id = ?", customerID, personID).
 		Delete(&models.PortalSession{}).Error; err != nil {
 		return fmt.Errorf("sign the person out of the customer: %w", err)
@@ -209,6 +218,49 @@ func PlacesOf(ctx context.Context, q *gorm.DB, personID uint64) (map[uint64]mode
 	out := make(map[uint64]models.Membership, len(places))
 	for _, m := range places {
 		out[m.CustomerID] = m
+	}
+	return out, nil
+}
+
+// Place is one of a person's customers, with their place there.
+type Place struct {
+	Customer   models.Customer
+	Membership models.Membership
+}
+
+// Elsewhere is, for each person with an ID in ids, the customers other than
+// the one with customerID that they belong to, read through q, by name, with
+// their place at each: whom else the people on one customer's People tab
+// are there for. Archived customers are left out, as nobody signs in for
+// them; a person with nowhere else is not in it.
+func Elsewhere(ctx context.Context, q *gorm.DB, customerID uint64, ids []uint64) (map[uint64][]Place, error) {
+	out := map[uint64][]Place{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var places []models.Membership
+	if err := q.WithContext(ctx).Where("person_id IN ? AND customer_id <> ?", ids, customerID).
+		Find(&places).Error; err != nil {
+		return nil, fmt.Errorf("read where the people are elsewhere: %w", err)
+	}
+	if len(places) == 0 {
+		return out, nil
+	}
+	at := make([]uint64, 0, len(places))
+	for _, m := range places {
+		at = append(at, m.CustomerID)
+	}
+	var found []models.Customer
+	if err := q.WithContext(ctx).Where("id IN ? AND archived_at IS NULL", at).Order("name_key").Order("id").
+		Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("read where the people are elsewhere: %w", err)
+	}
+	for _, c := range found {
+		for _, m := range places {
+			if m.CustomerID == c.ID {
+				out[m.PersonID] = append(out[m.PersonID], Place{Customer: c, Membership: m})
+			}
+		}
 	}
 	return out, nil
 }

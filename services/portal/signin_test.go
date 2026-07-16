@@ -163,7 +163,7 @@ func TestAPersonsPasswordSpansTheirCustomers(t *testing.T) {
 		t.Fatalf("signed in as %q to %q, want Dana to Alder Dental, the first of hers by name", in.Person.Name,
 			in.Customer.Name)
 	}
-	if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+	if _, err := s.SendLink(t.Context(), sam, hp.Slug, 0); err != nil {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
