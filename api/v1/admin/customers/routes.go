@@ -20,7 +20,7 @@ import "github.com/gin-gonic/gin"
 // of the certificate of one who is exempt, archive them and bring them back,
 // write and pin notes, and send their contact a way into the portal; records
 // may read what happened with them; and viewAs may open the portal as their
-// contact sees it.
+// contact, or any other of their people who can sign in, sees it.
 func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers", h.getCustomers)
 	see.GET("/customers/:slug", h.getCustomer)

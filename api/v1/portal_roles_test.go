@@ -111,7 +111,7 @@ var pathParams = map[string]string{
 
 // joins adds the person named name at email to customer c as role, as staff
 // add them on the customer's People tab.
-func (a *api) joins(c models.Customer, name, email, role string) {
+func (a *api) joins(c models.Customer, name, email, role string) *models.Person {
 	a.t.Helper()
 	now := time.Now()
 	p, err := people.Make(a.t.Context(), a.db, name, email, now)
@@ -121,6 +121,7 @@ func (a *api) joins(c models.Customer, name, email, role string) {
 	if _, err := people.Join(a.t.Context(), a.db, c.ID, p, role, false, "Sam Ortiz", now); err != nil {
 		a.t.Fatal(err)
 	}
+	return p
 }
 
 // personSignIn signs the person at email in to the portal with a link they

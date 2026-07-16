@@ -2731,6 +2731,9 @@ export const en = {
         link_sent: "{who} sent the contact a sign-in link, at {to}",
         autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
+        // Since a look may be as any of the customer's people who can sign in: "Sam Ortiz viewed the portal as Jamie
+        // Cole".
+        viewedAs: "{who} viewed the portal as {person}",
       },
       // A quote, by its number: "Alex Rivera sent quote QUO-2026-0090", as drawn; while it is a draft, made, changed and
       // thrown away.
@@ -7557,6 +7560,8 @@ export const en = {
       sentBy: "Sent by {name}",
       to: "To {to}",
       role: "As {role}",
+      // Under staff's look at a customer's portal, whom they saw it as: "As Jamie Cole sees it".
+      seenAs: "As {name} sees it",
       server: "On the server",
       turnedOn: "Turned back on",
       section: "Settings › {section}",

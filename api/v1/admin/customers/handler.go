@@ -202,18 +202,29 @@ type customerResponse struct {
 // visited, invited or never (the models.Portal standings), since At (their
 // last visit, or the latest way in staff sent them; null for never); and
 // whether they have a password beside the emailed links, which always work.
+// People is how many people the customer has, which the People tab counts,
+// and Signers how many of them can sign in: View as customer is offered
+// only while there is somebody to see the portal as.
 // Each is read from the customer's people, members, of whom the contact is
 // one (models.PortalStanding).
 type portalResponse struct {
 	Standing string     `json:"standing"`
 	At       *time.Time `json:"at"`
 	Password bool       `json:"password"`
+	People   int        `json:"people"`
+	Signers  int        `json:"signers"`
 }
 
 func newPortalResponse(members []models.Member) portalResponse {
 	standing, at := models.PortalStanding(members)
 	password := slices.ContainsFunc(members, func(m models.Member) bool { return m.Person.PasswordHash != "" })
-	return portalResponse{Standing: standing, At: at, Password: password}
+	out := portalResponse{Standing: standing, At: at, Password: password, People: len(members)}
+	for _, m := range members {
+		if portalsvc.CanSignIn(m.Membership.Role) {
+			out.Signers++
+		}
+	}
+	return out
 }
 
 // customerOf is customer c as admin shows them, with their people read for
@@ -587,6 +598,12 @@ func newFeeResponse(fee *custsvc.Fee) *feeResponse {
 		return nil
 	}
 	return &feeResponse{Percent: fee.Percent, Fixed: fee.Fixed}
+}
+
+// viewRequest is whom staff view the portal as: one of the customer's
+// people, by their ID, or 0, as no body says, for its contact.
+type viewRequest struct {
+	Person uint64 `json:"person"`
 }
 
 // viewResponse is staff's view of the portal, started: when it ends, as

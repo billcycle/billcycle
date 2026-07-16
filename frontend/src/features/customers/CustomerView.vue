@@ -87,7 +87,9 @@ const canRecord = computed(() => session.can("payments.record"));
 const canCharge = computed(() => session.can("payments.charge"));
 const canTurnOn = computed(() => session.can("autopay.turn_on"));
 const canSeeActivity = computed(() => session.can("records.read"));
-const canViewAs = computed(() => session.can("customers.view_as"));
+// View as customer is offered while somebody at the customer can sign in: there is no portal to see for a customer whose
+// people only get copies, or who has nobody, and a button that only refuses would say so too late.
+const canViewAs = computed(() => session.can("customers.view_as") && (customer.data.value?.portal.signers ?? 0) > 0);
 const viewing = useViewAsCustomer();
 
 // The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices, Quotes and Payments

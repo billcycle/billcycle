@@ -90,11 +90,14 @@ export type PortalStanding = "visited" | "invited" | "never";
 
 // PortalUse is how a customer's contact gets into the portal (portalResponse): how far they have come, since when (their
 // last visit, or the latest way in staff sent them; null for never), and whether they have a password beside the
-// emailed links, which always work.
+// emailed links, which always work. People is how many people the customer has, and signers how many of them can sign
+// in: View as customer is offered only while somebody can.
 export interface PortalUse {
   standing: PortalStanding;
   at: string | null;
   password: boolean;
+  people: number;
+  signers: number;
 }
 
 // CustomerForm is the customer form as it is sent: every field, each time. Left out, the terms, the currency and the
@@ -377,11 +380,11 @@ export function sendSignInLink(slug: string): Promise<Customer> {
   return call<Customer>("POST", `${path(slug)}/sign-in-links`);
 }
 
-// viewAsCustomer starts staff's view of the customer's portal, as their contact sees it, for an hour (api/v1/admin/
-// customers, viewResponse). The server sets the view's cookie, which the portal reads, as admin and the portal are one
-// site: all the page has to do then is go there.
-export function viewAsCustomer(slug: string): Promise<{ ends_at: string }> {
-  return call<{ ends_at: string }>("POST", `${path(slug)}/views`);
+// viewAsCustomer starts staff's view of the customer's portal, for an hour, as the person with the ID given sees it, or
+// as their contact (api/v1/admin/customers, viewRequest and viewResponse). The server sets the view's cookie, which the
+// portal reads, as admin and the portal are one site: all the page has to do then is go there.
+export function viewAsCustomer(slug: string, person?: number): Promise<{ ends_at: string }> {
+  return call<{ ends_at: string }>("POST", `${path(slug)}/views`, person === undefined ? undefined : { person });
 }
 
 export function archiveCustomer(slug: string): Promise<Customer> {

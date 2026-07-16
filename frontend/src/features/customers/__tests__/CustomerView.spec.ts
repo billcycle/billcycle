@@ -503,6 +503,15 @@ describe("a customer's page", () => {
     expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
   });
 
+  it("offers no view of a portal nobody at the customer can sign in to", async () => {
+    const may: Staff = { ...admin, permissions: [...admin.permissions, "customers.view_as"] };
+    await open("/customers/harbor-pine-dental", may, {
+      [`GET ${HARBOR}`]: { ...harbor, portal: { ...harbor.portal, people: 2, signers: 0 } },
+    });
+    expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
+  });
+
   it("opens their statement as its PDF, in a tab of its own, for everybody who sees them", async () => {
     await open("/customers/harbor-pine-dental/invoices", viewer);
     const statement = wrapper!.get(".card .bc-acts a");

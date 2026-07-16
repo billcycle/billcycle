@@ -33,7 +33,7 @@ export const harbor: Customer = {
   reminders: true,
   late_fees: true,
   fees: true,
-  portal: { standing: "visited", at: "2026-12-04T19:12:00Z", password: false },
+  portal: { standing: "visited", at: "2026-12-04T19:12:00Z", password: false, people: 1, signers: 1 },
   tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
 
@@ -54,7 +54,7 @@ export const juniper: Customer = {
   postcode: "",
   country: "",
   terms_days: 0,
-  portal: { standing: "never", at: null, password: false },
+  portal: { standing: "never", at: null, password: false, people: 1, signers: 1 },
   tax: { by: "location", rates: [], none: "no_place" },
 };
 

@@ -368,6 +368,11 @@ export function useEntryWords() {
           parts.push(t("activity.detail.to", { to: text(d.to) }));
         }
         break;
+      case "portal.viewed":
+        if (text(d.person)) {
+          parts.push(t("activity.detail.seenAs", { name: text(d.person) }));
+        }
+        break;
       case "staff.added":
         if (text(d.role)) {
           parts.push(t("activity.detail.role", { role: role(d.role) }));

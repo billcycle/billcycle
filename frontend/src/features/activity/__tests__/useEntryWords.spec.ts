@@ -302,6 +302,12 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "staff viewing a customer's portal as one of their people sees it",
+      entry(1, "portal.viewed", { customer: juniper, details: { name: juniper.name, person: "Jamie Cole" } }),
+      "viewed the portal as Juniper Ridge Veterinary",
+      "As Jamie Cole sees it",
+    ],
+    [
       "a customer signing out of the portal everywhere else",
       entry(1, "portal.signed_out_elsewhere", { ...byJuniper, customer: juniper, details: { sessions: 2 } }),
       "signed out of Juniper Ridge Veterinary’s portal everywhere else",

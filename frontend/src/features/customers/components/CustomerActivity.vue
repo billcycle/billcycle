@@ -84,7 +84,11 @@ function when(e: Entry): string {
 // that was disputed, which no card holder's bank did, and so does autopay's try PayPal declined, and asking for its
 // account to be updated, or for another bank account, as the emails name them; so do autopay and a subscription paused
 // after autopay's last try at an invoice was declined; and so does autopay turned on with a PayPal account, as drawn.
+// Staff's look at the portal names whom they saw it as, once a look records it.
 function keypath(e: Entry): string {
+  if (e.action === "portal.viewed" && text(e.details.person)) {
+    return "customers.entries.portal.viewedAs";
+  }
   if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
     return "customers.entries.payments.charged";
   }
@@ -148,6 +152,7 @@ function keypath(e: Entry): string {
         <template #day>{{ day(e) }}</template>
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
+        <template #person>{{ text(e.details.person) }}</template>
         <template #subscription>{{ text(e.details.subscription) || text(e.details.name) }}</template>
         <template #amount>{{ amount(e) }}</template>
         <template #how>{{ how(e) }}</template>

@@ -9,14 +9,15 @@ import { leaveFor } from "@/utils/leave";
 // customer. The button is in a page's head, with no room beside it for an alert, so what went wrong is a toast.
 export function useViewAsCustomer() {
   const toasts = useToastsStore();
-  const action = useAction(async (slug: string, page: string) => {
-    await viewAsCustomer(slug);
+  const action = useAction(async (slug: string, page: string, person?: number) => {
+    await viewAsCustomer(slug, person);
     leaveFor(page);
   });
 
-  // open views the portal as the customer whose address name is slug, at page: "/" for the overview.
-  async function open(slug: string, page = "/"): Promise<void> {
-    if (!(await action.run(slug, page))) {
+  // open views the portal of the customer whose address name is slug, at page ("/" for the overview), as the person
+  // with the ID given sees it (What Jamie sees), or as their contact.
+  async function open(slug: string, page = "/", person?: number): Promise<void> {
+    if (!(await action.run(slug, page, person))) {
       toasts.error(action.error.value);
     }
   }

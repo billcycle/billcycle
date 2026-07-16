@@ -59,7 +59,7 @@ describe("a list of customers", () => {
     const invited: Listed = {
       ...juniperListed,
       slug: "maple-street-yoga",
-      portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+      portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false, people: 1, signers: 1 },
     };
     const wrapper = mount(CustomerTable, {
       props: { customers: [harborListed, invited, juniperListed], empty: "" },
@@ -513,7 +513,10 @@ describe("a customer's details", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
     const wrapper = mount(CustomerDetails, {
       props: {
-        customer: { ...juniper, portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false } },
+        customer: {
+          ...juniper,
+          portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false, people: 1, signers: 1 },
+        },
         canEdit: false,
       },
       global: { plugins: [makeRouter()] },
@@ -812,6 +815,17 @@ describe("what happened with a customer", () => {
     });
     const li = wrapper.get("li");
     expect(li.text().replace(li.get(".when").text(), "")).toBe("Sam Ortiz viewed the portal as the customer");
+    expect(li.classes()).toEqual(["warn"]);
+  });
+
+  it("names whom staff viewed the portal as, once a look records it", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [entry(1, "portal.viewed", { details: { name: "Harbor & Pine Dental", person: "Jamie Cole" } })],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "")).toBe("Sam Ortiz viewed the portal as Jamie Cole");
     expect(li.classes()).toEqual(["warn"]);
   });
 

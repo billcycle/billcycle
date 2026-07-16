@@ -203,7 +203,7 @@ func TestAViewSwitchesNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, by := addViewer(t, gdb, c)
-	v, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 	if err != nil {
 		t.Fatal(err)
 	}

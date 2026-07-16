@@ -58,7 +58,7 @@ func TestViewingAsTheContact(t *testing.T) {
 
 	c.advance(time.Hour)
 	started := c.now()
-	v, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestAViewStaffCannotStart(t *testing.T) {
 			if by.Kind == "" {
 				by = alex
 			}
-			v, err := s.View(t.Context(), by, tt.slug, staffBrowser)
+			v, err := s.View(t.Context(), by, tt.slug, 0, staffBrowser)
 			if v != nil || err == nil || codeOf(err) != tt.code {
 				t.Fatalf("View = %+v, %v; want %q", v, err, tt.code)
 			}
@@ -172,12 +172,95 @@ func TestAViewOfACustomerWithNobody(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	withNobody(t, gdb, hp)
 	_, by := addViewer(t, gdb, c)
-	if v, err := s.View(t.Context(), by, hp.Slug, staffBrowser); v != nil || codeOf(err) != apierr.CodeConflict {
+	if v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser); v != nil || codeOf(err) != apierr.CodeConflict {
 		t.Fatalf("View = %+v, %v; want a conflict", v, err)
 	}
 	if rows := sessionsOf(t, gdb, hp.ID); len(rows) != 0 {
 		t.Fatalf("started %+v", rows)
 	}
+}
+
+// Staff may see the portal as any of a customer's people who can sign in,
+// with that person's role: Jamie Cole, who pays Harbor & Pine's invoices,
+// sees what she may and nothing more, and the entry names her. Somebody who
+// only gets copies has nothing to see, and somebody of another customer's is
+// not found; with nobody chosen, a customer with no contact is seen as the
+// first who can sign in, and one whose people all get copies cannot be seen.
+func TestViewingAsOneOfTheirPeople(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c, nil)
+	hp := harbor(t, gdb, c)
+	kestrel := addCustomer(t, gdb, c, "Kestrel Law", "Ivy Moss", "billing@kestrel.example")
+	_, by := addViewer(t, gdb, c)
+	jamie := bookkeeper(t, gdb, c, map[*models.Customer]string{hp: models.MemberPays})
+	ana := join(t, gdb, c, hp, "Ana Ruiz", "ana@harborpine.example", models.MemberEmail)
+	ivy := personAt(t, gdb, "billing@kestrel.example")
+
+	v, err := s.View(t.Context(), by, hp.Slug, jamie.ID, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Person.ID != jamie.ID || v.Member.Role != models.MemberPays || !v.Can(Pay) || v.Can(ManageMethods) ||
+		v.Session.PersonID != jamie.ID || v.Customer.ID != hp.ID {
+		t.Fatalf("View as Jamie = %+v", v.Principal)
+	}
+	if e := lastEntry(t, gdb); !strings.Contains(e.Details, `"person":"Jamie Cole"`) {
+		t.Fatalf("the entry says %s", e.Details)
+	}
+	p, err := s.Authenticate(t.Context(), v.Token)
+	if err != nil || p.Person.ID != jamie.ID || p.Member.Role != models.MemberPays {
+		t.Fatalf("Authenticate = %+v, %v; want Jamie, as Pays invoices", p, err)
+	}
+
+	refused := []struct {
+		name     string
+		slug     string
+		personID uint64
+		code     apierr.Code
+		words    string
+	}{
+		{"one who only gets copies", hp.Slug, ana.ID, apierr.CodeConflict, "Ana Ruiz only gets copies"},
+		{"another customer's", hp.Slug, ivy.ID, apierr.CodeNotFound, "not one of Harbor & Pine Dental's people"},
+		{"nobody at all", hp.Slug, 999999, apierr.CodeNotFound, "not one of"},
+		{"one at a customer of theirs, by the other's address", kestrel.Slug, jamie.ID, apierr.CodeNotFound, "Kestrel Law"},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			before := len(sessionsOf(t, gdb, hp.ID)) + len(sessionsOf(t, gdb, kestrel.ID))
+			v, err := s.View(t.Context(), by, tt.slug, tt.personID, staffBrowser)
+			if v != nil || codeOf(err) != tt.code || !strings.Contains(err.Error(), tt.words) {
+				t.Fatalf("View = %+v, %v; want %q saying %q", v, err, tt.code, tt.words)
+			}
+			if after := len(sessionsOf(t, gdb, hp.ID)) + len(sessionsOf(t, gdb, kestrel.ID)); after != before {
+				t.Fatalf("started a session: %d, then %d", before, after)
+			}
+		})
+	}
+
+	t.Run("the contact, with nobody chosen", func(t *testing.T) {
+		v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
+		if err != nil || v.Person.Email != "office@harborpine.example" || v.Member.Role != models.MemberOwner {
+			t.Fatalf("View = %+v, %v; want Dana Whitlock, the owner", v, err)
+		}
+	})
+	t.Run("the first who can sign in, with no contact", func(t *testing.T) {
+		if err := gdb.Where("customer_id = ? AND contact = ?", hp.ID, true).Delete(&models.Membership{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
+		if err != nil || v.Person.ID != jamie.ID {
+			t.Fatalf("View = %+v, %v; want Jamie", v, err)
+		}
+	})
+	t.Run("nobody who can sign in", func(t *testing.T) {
+		if err := gdb.Where("customer_id = ? AND person_id = ?", hp.ID, jamie.ID).Delete(&models.Membership{}).Error; err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
+		if v != nil || codeOf(err) != apierr.CodeConflict || !strings.Contains(err.Error(), "only gets copies") {
+			t.Fatalf("View = %+v, %v; want a conflict saying everyone only gets copies", v, err)
+		}
+	})
 }
 
 // A view ends with its viewer's account turned off, or gone, rather than
@@ -189,7 +272,7 @@ func TestAViewEndsWithItsViewer(t *testing.T) {
 			s := newService(gdb, c, nil)
 			hp := harbor(t, gdb, c)
 			alex, by := addViewer(t, gdb, c)
-			v, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+			v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -215,19 +298,30 @@ func TestAViewEndsWithItsViewer(t *testing.T) {
 // A view that cannot be started or recorded leaves nothing: no session
 // without its entry, nor an entry for a view that never was.
 func TestAViewThatFails(t *testing.T) {
-	for _, f := range []testsupport.Fault{
-		{Op: testsupport.Query, Table: "customers"},
-		{Op: testsupport.Query, Table: "customer_people"},
-		{Op: testsupport.Create, Table: "portal_sessions"},
-		{Op: testsupport.Create, Table: "activity"},
+	for _, tt := range []struct {
+		fault testsupport.Fault
+		// asJamie views the portal as Jamie Cole, who pays its invoices,
+		// rather than as its contact.
+		asJamie bool
+	}{
+		{testsupport.Fault{Op: testsupport.Query, Table: "customers"}, false},
+		{testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, false},
+		{testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, true},
+		{testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}, false},
+		{testsupport.Fault{Op: testsupport.Create, Table: "activity"}, false},
 	} {
-		t.Run(string(f.Op)+" "+f.Table, func(t *testing.T) {
+		f := tt.fault
+		t.Run(string(f.Op)+" "+f.Table+map[bool]string{true: " as Jamie"}[tt.asJamie], func(t *testing.T) {
 			gdb, c := openDB(t), newClock()
 			s := newService(gdb, c, nil)
 			hp := harbor(t, gdb, c)
 			_, by := addViewer(t, gdb, c)
+			var as uint64
+			if tt.asJamie {
+				as = bookkeeper(t, gdb, c, map[*models.Customer]string{hp: models.MemberPays}).ID
+			}
 			err := whileFailing(t, gdb, f, func() error {
-				_, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+				_, err := s.View(t.Context(), by, hp.Slug, as, staffBrowser)
 				return err
 			})
 			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" {
@@ -253,7 +347,7 @@ func TestViewingWhenTheDatabaseFails(t *testing.T) {
 		s := newService(gdb, c, nil)
 		hp := harbor(t, gdb, c)
 		_, by := addViewer(t, gdb, c)
-		v, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+		v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -270,7 +364,7 @@ func TestViewingWhenTheDatabaseFails(t *testing.T) {
 		s := newService(gdb, c, nil)
 		hp := harbor(t, gdb, c)
 		alex, by := addViewer(t, gdb, c)
-		v, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+		v, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -297,14 +391,14 @@ func TestSigningOutOfAView(t *testing.T) {
 	_, by := addViewer(t, gdb, c)
 	own := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
 
-	live, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	live, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if viewing, err := s.SignOut(t.Context(), live.Token); err != nil || !viewing {
 		t.Fatalf("stopping a view = %v, %v", viewing, err)
 	}
-	ended, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	ended, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
 	if err != nil {
 		t.Fatal(err)
 	}
