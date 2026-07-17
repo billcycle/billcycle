@@ -492,6 +492,19 @@ export const en = {
     signingIn: "Signing you in…",
     linkProblem: "This sign-in link could not be used",
     back: "Back to sign-in",
+    // Choose an account, for somebody who signs in for several customers, as a bookkeeper does: who is signed in, the
+    // name bold, with their firm when they have one; the customers they sign in for; and where they switch later. One
+    // whose role does not pay at every one of them (Approves quotes) signs in for them rather than pays for them.
+    chooseTitle: "Choose an account",
+    signedInAs: "Signed in as {name}.",
+    signedInAsOf: "Signed in as {name}, {firm}.",
+    youPayFor: "You pay for these customers of {business}.",
+    youPayForNoName: "You pay for these customers.",
+    youSignInFor: "You sign in for these customers of {business}.",
+    youSignInForNoName: "You sign in for these customers.",
+    switchLater: "Switch between them at any time from the account card.",
+    eachOwn: "Each customer added you on its own, and sees only its own account.",
+    notYou: "Not you? {signOut}",
   },
   // The portal's frame: its bar, the account card and the places down the side.
   portal: {
@@ -522,6 +535,18 @@ export const en = {
       stop: "Stop viewing",
     },
     accountSince: "Account since {month}",
+    // The account card's head for somebody who signs in for several customers: under the customer's name, the button
+    // that lists them.
+    switchAccount: "Switch account",
+    // Where a customer stands, under its name in Choose an account and the switcher: "$340.00 due · 1 overdue",
+    // "$650.00, a bank payment clearing", "$4,294.80 due" or "Nothing to pay". What is owed in several currencies is
+    // said in each: "$120.00 and €80.00 due".
+    standing: {
+      nothing: "Nothing to pay",
+      overdue: "{amount} due · {n} overdue",
+      clearing: "{amount}, a bank payment clearing",
+      due: "{amount} due",
+    },
     balanceDue: "Balance due",
     // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".
     alsoOwed: "plus {amounts}",

@@ -8,6 +8,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
+import PortalSwitcher from "@/components/PortalSwitcher.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useBusinessStore } from "@/stores/business";
@@ -28,10 +29,14 @@ import { leaveFor } from "@/utils/leave";
 // menu has them.
 // The foot's Language waits for a second language to choose.
 //
-// Staff viewing the portal as the contact sees it (View as customer, in admin) see the drawing's amber strip over the
-// bar, saying so, with Stop viewing, which ends the view and goes back to the customer in admin; Sign out does the same
-// while they look, and so does the view running out its hour. Each page that changes something keeps its controls off
-// while they look, as the server refuses the change.
+// Somebody who signs in for several customers, as a bookkeeper does, switches between them from the account card's head
+// (PortalSwitcher). A switch opens the other in this session: the frame then asks afresh for everything it shows, and
+// the page under it is drawn anew for the customer now open, as nothing said of the last one is theirs.
+//
+// Staff viewing the portal as one of the customer's people sees it (View as customer, in admin) see the drawing's amber
+// strip over the bar, saying so, with Stop viewing, which ends the view and goes back to the customer in admin; Sign
+// out does the same while they look, and so does the view running out its hour. Each page that changes something keeps
+// its controls off while they look, as the server refuses the change.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const quotes = usePortalQuotesStore();
@@ -42,12 +47,30 @@ const { t } = useI18n();
 
 // Where the customer stands, and autopay, which the card shows beside every page, are asked once for the frame, as is
 // how many quotes wait, which the nav counts; the business's facts are for the foot.
-onMounted(() => {
+function fill(): void {
   void account.load();
   void account.loadAutopay();
   void quotes.load();
+}
+onMounted(() => {
+  fill();
   void business.load();
 });
+
+// The switcher is offered from two customers, and never to staff viewing the portal, whose view is of one.
+const switching = computed(() => !!session.me && session.me.accounts > 1 && !session.me.viewing);
+
+// A switch to another customer forgets what was said of the last one, and asks again for the one now open.
+watch(
+  () => session.me?.customer.slug,
+  (now, before) => {
+    if (now && before && now !== before) {
+      account.forget();
+      quotes.forget();
+      fill();
+    }
+  },
+);
 
 // How many invoices there are to pay, beside Invoices, while there are any.
 const toPay = computed(() => account.overview?.open.length ?? 0);
@@ -179,7 +202,11 @@ function signOut(): void {
           :payable="account.payable"
           :autopay="account.autopay"
           :billing="account.billing"
-        />
+        >
+          <template v-if="switching" #head>
+            <PortalSwitcher :customer="session.me.customer" />
+          </template>
+        </PortalAccountCard>
         <nav class="bc-snav" :aria-label="t('portal.nav')">
           <RouterLink :to="{ name: 'portal-home' }">
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>
@@ -220,7 +247,9 @@ function signOut(): void {
         </nav>
       </aside>
       <main id="main" class="min-w-0" tabindex="-1">
-        <RouterView />
+        <RouterView v-slot="{ Component }">
+          <component :is="Component" :key="session.me.customer.slug" />
+        </RouterView>
       </main>
     </div>
     <footer class="bc-pfoot">

@@ -112,8 +112,8 @@ func TestOneSignInSwitchesBetweenCustomers(t *testing.T) {
 		body: map[string]string{"slug": "kestrel-law"}})
 	expect(t, rec, http.StatusOK, "")
 	now := decode[roleSessionBody](t, rec)
-	if now.Customer.Name != "Kestrel Law" || now.Role != models.MemberPays || now.Contact == nil ||
-		now.Contact.Name != "Maya Brooks" || now.Accounts != 2 ||
+	if now.Customer.Name != "Kestrel Law" || now.Customer.Slug != "kestrel-law" || now.Role != models.MemberPays ||
+		now.Contact == nil || now.Contact.Name != "Maya Brooks" || now.Accounts != 2 ||
 		!reflect.DeepEqual(now.Can, []string{"invoices", "pay", "pay_saved", "payments", "subscriptions", "own"}) {
 		t.Fatalf("switched: %s", rec.Body)
 	}

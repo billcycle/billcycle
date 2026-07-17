@@ -119,6 +119,14 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/features/portal-signin/PortalLinkView.vue"),
     meta: { title: "portalSignIn.title" },
   },
+  // Choosing which customer to open, for somebody who signs in for several, as a bookkeeper does, once they have signed
+  // in from the sign-in page, drawn in the bare shell as signing in is.
+  {
+    path: "/accounts",
+    name: "portal-accounts",
+    component: () => import("@/features/portal-signin/PortalAccountsView.vue"),
+    meta: { customer: true, title: "portalSignIn.chooseTitle" },
+  },
   // An invoice opened from the link in its email, by the token in the link, without signing in.
   { path: "/i/:token", name: "invoice-link", component: () => import("@/features/links/InvoiceLinkView.vue") },
   // A quote opened from the link in its email, by the token in the link, without signing in.

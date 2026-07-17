@@ -8,43 +8,79 @@ import { onScopeDispose, ref } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
 
-// PortalPerson is who is signed in: the customer's contact, until people of their own come with the People page
-// (api/v1/portal/session, PersonResponse). first_name is what the portal calls them, by the rule the emails follow, and
-// "" when no contact is named.
+// PortalPerson is a person, as the portal names them (api/v1/portal/session, PersonResponse): who is signed in, or the
+// customer's contact. first_name is what the portal calls them, by the rule the emails follow; both names are "" for a
+// person known only by their address. firm is the business they work for when it is not the customer, "" for none.
 export interface PortalPerson {
   name: string;
   first_name: string;
   email: string;
+  firm: string;
 }
 
-// PortalCustomer is the customer they are signed in for, as the portal's frame shows it (CustomerResponse). since is the
-// day the business started billing them, for "Account since Apr 2023".
+// PortalCustomer is the customer they are signed in for, as the portal's frame shows it (CustomerResponse): by its
+// address name, which changes when they switch to another, and its name. since is the day the business started billing
+// them, for "Account since Apr 2023".
 export interface PortalCustomer {
+  slug: string;
   name: string;
   since: string;
   currency: string;
   language: string;
 }
 
-// PortalViewing is staff viewing the portal as the contact sees it (viewingResponse): back is the customer's page in
-// admin, where stopping goes, and ends_at when the view ends by itself, an hour after it started.
+// PortalViewing is staff viewing the portal as one of the customer's people sees it (viewingResponse): back is the
+// customer's page in admin, where stopping goes, and ends_at when the view ends by itself, an hour after it started.
 export interface PortalViewing {
   back: string;
   ends_at: string;
 }
 
-// PortalSession is who is signed in, and for which customer (sessionResponse); viewing is set while staff view the
-// portal as them, and null for the contact signed in.
+// PortalRole is what a person is at the customer (services/portal/roles.go): an account owner, one who pays invoices,
+// or one who approves quotes. Those who only get copies by email cannot sign in, so are never anybody's session.
+export type PortalRole = "owner" | "pays" | "quotes";
+
+// Capability is a thing a role lets a person do in the portal, by the names the API gives them
+// (services/portal/roles.go): see invoices and the overview; pay them; pay with a saved method; see payments and
+// receipts; see subscriptions; see and answer quotes; manage payment methods and autopay; manage the company's details,
+// its people and its subscriptions; and choose how they sign in and what they get by email.
+export type Capability =
+  "invoices" | "pay" | "pay_saved" | "payments" | "subscriptions" | "quotes" | "methods" | "account" | "own";
+
+// PortalSession is who is signed in, and for which customer (sessionResponse): what they are there, and what that lets
+// them do, which the menus and the router follow; how many customers they sign in for, the switcher's from two; and the
+// customer's contact, who decides what each person can do, null for a customer with none. viewing is set while staff
+// view the portal as them, and null for a person signed in.
 export interface PortalSession {
   person: PortalPerson;
   customer: PortalCustomer;
+  role: PortalRole;
+  can: Capability[];
+  accounts: number;
+  contact: PortalPerson | null;
   viewing: PortalViewing | null;
 }
 
-// SignedIn is a session just started with a link, as the server answers it: with the page of the portal the link opens,
-// as its path, or "" for the overview.
+// SignedIn is a session just started, as the server answers it: with the page of the portal a link opens, as its path,
+// or "" for the overview; and whether the person is to choose which customer to open (Choose an account), as somebody
+// who signs in for several does from the sign-in page.
 interface SignedIn extends PortalSession {
   opens?: string;
+  choose?: boolean;
+}
+
+// Account is a customer the person signs in for, as Choose an account and the switcher list it (api/v1/portal/session,
+// accountResponse): by its address name, which opens it; what they are there; whether it is the one open; and where it
+// stands, what is left to pay in each currency, its own first and none when nothing is, how many invoices are late,
+// and whether a bank payment is clearing.
+export interface Account {
+  slug: string;
+  name: string;
+  role: PortalRole;
+  open: boolean;
+  owed: { currency: string; total: number }[];
+  overdue: number;
+  clearing: boolean;
 }
 
 export const usePortalSessionStore = defineStore("portalSession", () => {
@@ -87,16 +123,44 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     return session;
   }
 
-  // signInWithLink signs in with the token after the "#" in an emailed link, which then works no more, and is the page of
-  // the portal the link opens, as its path, or "" for the overview.
-  async function signInWithLink(token: string): Promise<string> {
-    const { opens, ...session } = await call<SignedIn>("POST", "/portal/sessions", { token });
+  // started keeps the session a sign-in started, and says where it goes: the page of the portal a link opens, as its
+  // path, or "" for the overview; and whether to choose a customer first.
+  function started({ opens, choose, ...session }: SignedIn): { opens: string; choose: boolean } {
     keep(session);
-    return opens ?? "";
+    return { opens: opens ?? "", choose: !!choose };
   }
 
-  async function signInWithPassword(email: string, password: string): Promise<PortalSession> {
-    return keep(await call<PortalSession>("POST", "/portal/sessions", { email, password }));
+  // signInWithLink signs in with the token after the "#" in an emailed link, which then works no more.
+  async function signInWithLink(token: string): Promise<{ opens: string; choose: boolean }> {
+    return started(await call<SignedIn>("POST", "/portal/sessions", { token }));
+  }
+
+  // signInWithPassword signs in with an address and a password.
+  async function signInWithPassword(email: string, password: string): Promise<{ opens: string; choose: boolean }> {
+    return started(await call<SignedIn>("POST", "/portal/sessions", { email, password }));
+  }
+
+  // can is whether the person signed in, or the person staff view the portal as, may do c at the customer open.
+  function can(c: Capability): boolean {
+    return me.value?.can.includes(c) ?? false;
+  }
+
+  // accounts are the customers the person signs in for, as the server last listed them, and null until it has.
+  const accounts = ref<Account[] | null>(null);
+  async function loadAccounts(): Promise<Account[]> {
+    const { items } = await call<{ items: Account[] }>("GET", "/portal/accounts");
+    accounts.value = items;
+    return items;
+  }
+
+  // switchTo opens another of the person's customers in this session, the one whose address name is slug, and keeps who
+  // the server then says is signed in, as their role there.
+  async function switchTo(slug: string): Promise<PortalSession> {
+    const session = keep(await call<PortalSession>("PUT", "/portal/session/customer", { slug }));
+    if (accounts.value) {
+      accounts.value = accounts.value.map((a) => ({ ...a, open: a.slug === slug }));
+    }
+    return session;
   }
 
   async function signOut(): Promise<void> {
@@ -124,6 +188,7 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
   // forget says nobody is signed in: after signing out, or when the server ends the session.
   function forget(byServer: boolean): void {
     me.value = null;
+    accounts.value = null;
     known.value = true;
     ended.value = byServer;
   }
@@ -137,7 +202,22 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }),
   );
 
-  return { me, known, ended, whoami, signInWithLink, signInWithPassword, signOut, stopViewing, forget, renamed };
+  return {
+    me,
+    known,
+    ended,
+    accounts,
+    whoami,
+    can,
+    signInWithLink,
+    signInWithPassword,
+    loadAccounts,
+    switchTo,
+    signOut,
+    stopViewing,
+    forget,
+    renamed,
+  };
 });
 
 if (import.meta.hot) {

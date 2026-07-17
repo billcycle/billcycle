@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { call } from "@/api/http";
-import { dana, viewed } from "@/__tests__/portal";
+import { dana, jamie, jamiesAccounts, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
-import { usePortalSessionStore } from "@/stores/portalSession";
+import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -89,6 +89,61 @@ describe("who is signed in to the portal", () => {
     session.renamed("Harbor & Pine Family Dental");
     expect(session.me?.customer.name).toBe("Harbor & Pine Family Dental");
     expect(dana.customer.name).toBe("Harbor & Pine Dental");
+  });
+
+  it("says what the person may do at the customer open, and nothing while nobody is signed in", async () => {
+    const session = usePortalSessionStore();
+    expect(session.can("invoices")).toBe(false);
+    fetchMock.mockImplementation(() => Promise.resolve(json(jamie)));
+    await session.whoami();
+    expect([session.can("invoices"), session.can("pay"), session.can("methods"), session.can("quotes")]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("says where a sign-in goes on to: the page a link opens, or Choose an account first", async () => {
+    const session = usePortalSessionStore();
+    fetchMock.mockImplementation(() => Promise.resolve(json({ ...jamie, opens: "", choose: true }, 201)));
+    expect(await session.signInWithPassword("jamie.cole@bookkeeping.example", "cole-books")).toEqual({
+      opens: "",
+      choose: true,
+    });
+    expect(session.me).toEqual(jamie);
+    fetchMock.mockImplementation(() => Promise.resolve(json({ ...dana, opens: "/subscriptions/7" }, 201)));
+    expect(await session.signInWithLink("an-autopay-link")).toEqual({ opens: "/subscriptions/7", choose: false });
+    fetchMock.mockImplementation(() => Promise.resolve(json(dana, 201)));
+    expect(await session.signInWithLink("a-token")).toEqual({ opens: "", choose: false });
+  });
+
+  it("lists the customers the person signs in for, switches to one, and forgets them on signing out", async () => {
+    const session = usePortalSessionStore();
+    fetchMock.mockImplementation(() => Promise.resolve(json({ items: jamiesAccounts })));
+    expect(await session.loadAccounts()).toEqual(jamiesAccounts);
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/v1/portal/accounts");
+
+    const bluebird: PortalSession = {
+      ...jamie,
+      customer: { ...jamie.customer, slug: "bluebird-bakery", name: "Bluebird Bakery" },
+    };
+    fetchMock.mockImplementation(() => Promise.resolve(json(bluebird)));
+    expect((await session.switchTo("bluebird-bakery")).customer.name).toBe("Bluebird Bakery");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/v1/portal/session/customer");
+    expect(fetchMock.mock.calls.at(-1)![1]!.method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1]!.body as string)).toEqual({ slug: "bluebird-bakery" });
+    expect(session.me).toEqual(bluebird);
+    expect(session.accounts!.filter((a) => a.open).map((a) => a.slug)).toEqual(["bluebird-bakery"]);
+
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await session.signOut();
+    expect(session.accounts).toBeNull();
+
+    // A switch made before the list was asked for has no list to mark.
+    fetchMock.mockImplementation(() => Promise.resolve(json(bluebird)));
+    await session.switchTo("bluebird-bakery");
+    expect([session.me?.customer.slug, session.accounts]).toEqual(["bluebird-bakery", null]);
   });
 
   it("is forgotten when any of the portal's calls is answered 401, which the server did, and not for admin's", async () => {

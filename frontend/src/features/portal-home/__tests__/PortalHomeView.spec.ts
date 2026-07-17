@@ -139,7 +139,7 @@ describe("the customer's overview", () => {
   });
 
   it("greets a contact with no name named", () => {
-    const nameless = { ...dana, person: { name: "", first_name: "", email: "office@harborpine.example" } };
+    const nameless = { ...dana, person: { name: "", first_name: "", email: "office@harborpine.example", firm: "" } };
     expect(open(owing, nameless).get("h1").text()).toBe("Hello");
     expect(open(fresh, nameless).get("h1").text()).toBe("Welcome");
   });

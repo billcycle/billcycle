@@ -12,7 +12,8 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // The page a sign-in link opens. Its token is after the "#", which a browser never sends to a server, so it is in no log
 // on the way; the page sends it to sign in, and then leaves in place of itself, so that the link is not left in the
 // history to be opened again: for the page the link opens, such as the subscription a link to turn autopay on was sent
-// from, or else the overview. Only a path of the portal's own is gone to.
+// from, or else the overview. Only a path of the portal's own is gone to. A link asked for on the sign-in page by
+// somebody who signs in for several customers leaves for Choose an account instead, as a password does.
 //
 // A link that no longer works, used or run out, leaves for the sign-in page, which says so, with the address it went to
 // when the server says it, and whether it was the invitation, which works for longer, kept in the history entry rather
@@ -42,7 +43,11 @@ onMounted(async () => {
     return;
   }
   try {
-    const opens = await session.signInWithLink(token);
+    const { opens, choose } = await session.signInWithLink(token);
+    if (choose) {
+      await router.replace({ name: "portal-accounts" });
+      return;
+    }
     await router.replace(/^\/[a-z0-9][a-z0-9/-]*$/i.test(opens) ? opens : { name: "portal-home" });
   } catch (e) {
     if (isRefusal(e, "sign_in_link_expired")) {

@@ -39,6 +39,8 @@ describe("the portal's guard", () => {
       dana,
       "/ portal-home",
     ],
+    ["nobody, to Choose an account", "/accounts", null, "/sign-in?next=/accounts portal-signin"],
+    ["somebody, to Choose an account", "/accounts", dana, "/accounts portal-accounts"],
     ["anybody, to a link's page", "/sign-in/link", null, "/sign-in/link portal-signin-link"],
     ["anybody, to an invoice's link", "/i/a-token", null, "/i/a-token invoice-link"],
     ["anybody, to an address that leads nowhere", "/nowhere", null, "/nowhere not-found"],

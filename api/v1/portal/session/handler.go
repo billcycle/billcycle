@@ -79,8 +79,10 @@ func newPersonResponse(p models.Person) PersonResponse {
 }
 
 // CustomerResponse is the customer they are signed in for, as the portal's
-// shell shows it.
+// shell shows it, by its address name too, which tells the frame that a
+// switch opened another.
 type CustomerResponse struct {
+	Slug string `json:"slug"`
 	Name string `json:"name"`
 	// Since is the day the business started billing them, for "Account
 	// since Apr 2023".
@@ -89,9 +91,10 @@ type CustomerResponse struct {
 	Language string `json:"language"`
 }
 
-// viewingResponse is staff viewing the portal as the contact sees it, for
-// the strip that says so: Back is the customer's page in admin, where
-// Stopping viewing goes, and EndsAt when the view ends by itself.
+// viewingResponse is staff viewing the portal as one of the customer's
+// people sees it, for the strip that says so: Back is the customer's page in
+// admin, where Stopping viewing goes, and EndsAt when the view ends by
+// itself.
 type viewingResponse struct {
 	Back   string    `json:"back"`
 	EndsAt time.Time `json:"ends_at"`
@@ -134,7 +137,7 @@ func newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
 	c := p.Customer
 	out := sessionResponse{
 		Person:   newPersonResponse(p.Person),
-		Customer: CustomerResponse{Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
+		Customer: CustomerResponse{Slug: c.Slug, Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
 		Role:     p.Member.Role, Can: p.Capabilities(), Accounts: a.Accounts,
 	}
 	if a.Contact != nil {

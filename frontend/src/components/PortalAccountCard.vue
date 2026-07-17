@@ -14,7 +14,8 @@ import { bankName, cardName, payPalName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The account card at the top of the portal's side (the drawings' layout B): the customer, since when the business has
-// billed them, and the one large figure in the portal, what they owe, with how many invoices that is and when the next
+// billed them, or for somebody who signs in for several customers the switcher between them in its place (the head
+// slot), and the one large figure in the portal, what they owe, with how many invoices that is and when the next
 // falls due; and under it their balance over the last year, drawn small, once they have been sent an invoice.
 //
 // The drawing's card says "next due" even of a day gone by; when any invoice is late, this says how many and since when
@@ -134,15 +135,17 @@ const standing = computed(() => {
 <template>
   <div class="card bc-acard">
     <div class="card-body">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <OrgTile :name="customer.name" />
-        <div class="min-w-0">
-          <div class="fw-semibold text-truncate">{{ customer.name }}</div>
-          <div class="small text-body-secondary">
-            {{ t("portal.accountSince", { month: monthAndYear(customer.since) }) }}
+      <slot name="head">
+        <div class="d-flex align-items-center gap-2 mb-3">
+          <OrgTile :name="customer.name" />
+          <div class="min-w-0">
+            <div class="fw-semibold text-truncate">{{ customer.name }}</div>
+            <div class="small text-body-secondary">
+              {{ t("portal.accountSince", { month: monthAndYear(customer.since) }) }}
+            </div>
           </div>
         </div>
-      </div>
+      </slot>
       <div class="bc-label">{{ t("portal.balanceDue") }}</div>
       <template v-if="overview">
         <div class="bc-figure">{{ figure }}</div>

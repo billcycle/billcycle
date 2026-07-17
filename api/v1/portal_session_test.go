@@ -34,6 +34,7 @@ type portalSessionBody struct {
 		Email     string `json:"email"`
 	} `json:"person"`
 	Customer struct {
+		Slug     string `json:"slug"`
 		Name     string `json:"name"`
 		Since    string `json:"since"`
 		Currency string `json:"currency"`

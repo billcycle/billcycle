@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalLinkView from "@/features/portal-signin/PortalLinkView.vue";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -25,6 +25,7 @@ async function open(path: string) {
       { path: "/", name: "portal-home", component: Blank },
       { path: "/sign-in", name: "portal-signin", component: Blank },
       { path: "/sign-in/link", name: "portal-signin-link", component: PortalLinkView },
+      { path: "/accounts", name: "portal-accounts", component: Blank },
       { path: "/subscriptions/:id", name: "portal-subscription", component: Blank },
     ],
   });
@@ -49,6 +50,13 @@ describe("the page a sign-in link opens", () => {
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
     // What the answer says of the link is not kept with who is signed in.
     expect(usePortalSessionStore().me).toEqual(dana);
+  });
+
+  it("leaves for Choose an account when somebody who signs in for several asked for the link", async () => {
+    answer(fetchMock, { "POST /portal/sessions": () => json({ ...jamie, opens: "", choose: true }, 201) });
+    const { router } = await open("/sign-in/link#a-token-asked-for");
+    expect(router.currentRoute.value.name).toBe("portal-accounts");
+    expect(usePortalSessionStore().me).toEqual(jamie);
   });
 
   it("leaves for the overview when what a link opens is no path of the portal's own", async () => {

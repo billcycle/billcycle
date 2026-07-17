@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalSignInView from "@/features/portal-signin/PortalSignInView.vue";
 import { useBusinessStore } from "@/stores/business";
@@ -37,6 +37,7 @@ async function open(path = "/sign-in", state: Record<string, string | boolean> =
     history: createMemoryHistory(),
     routes: [
       { path: "/sign-in", name: "portal-signin", component: PortalSignInView },
+      { path: "/accounts", name: "portal-accounts", component: Blank },
       { path: "/:rest(.*)*", component: Blank },
     ],
   });
@@ -171,6 +172,27 @@ describe("the customers' sign-in", () => {
       password: "harbor-pine-front-desk",
     });
     expect(router.currentRoute.value.fullPath).toBe("/invoices");
+  });
+
+  it("goes to Choose an account after a password, for somebody who signs in for several, and on from it after", async () => {
+    for (const [from, to] of [
+      ["/sign-in?next=/invoices", "/accounts?next=/invoices"],
+      ["/sign-in", "/accounts"],
+    ] as const) {
+      fetchMock.mockReset();
+      answer(fetchMock, { "POST /portal/sessions": () => json({ ...jamie, choose: true }, 201) });
+      const { wrapper, router } = await open(from);
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Sign in with a password")!
+        .trigger("click");
+      await wrapper.get('input[type="email"]').setValue("jamie.cole@bookkeeping.example");
+      await wrapper.get('input[type="password"]').setValue("cole-bookkeeping-ledger");
+      await wrapper.get("form").trigger("submit");
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe(to);
+      wrapper.unmount();
+    }
   });
 
   it("says a wrong password in one message, and empties it", async () => {
