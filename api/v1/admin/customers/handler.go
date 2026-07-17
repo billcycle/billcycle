@@ -600,6 +600,75 @@ func newFeeResponse(fee *custsvc.Fee) *feeResponse {
 	return &feeResponse{Percent: fee.Percent, Fixed: fee.Fixed}
 }
 
+// personRequest is a person as Add a person and Edit send them
+// (custsvc.PersonInput): their name, address, title and firm; what they can
+// do, one of the models.Member roles; and what they get by email. The
+// address is read only when they are added.
+type personRequest struct {
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Title     string `json:"title"`
+	Firm      string `json:"firm"`
+	Role      string `json:"role"`
+	Invoices  bool   `json:"invoices"`
+	Receipts  bool   `json:"receipts"`
+	Quotes    bool   `json:"quotes"`
+	Reminders bool   `json:"reminders"`
+}
+
+func (r personRequest) input() custsvc.PersonInput {
+	return custsvc.PersonInput{
+		Name: r.Name, Email: r.Email, Title: r.Title, Firm: r.Firm, Role: r.Role,
+		Invoices: r.Invoices, Receipts: r.Receipts, Quotes: r.Quotes, Reminders: r.Reminders,
+	}
+}
+
+// personResponse is one of a customer's people as its People tab lists
+// them, by the ID of the person, which the tab's actions name: their name,
+// empty for one known only by their address; their address, firm and title
+// there; what they can do, whether they are the contact, and whether they
+// can sign in at all; what they get by email; their last visit, null for
+// none; and every other customer they sign in for with the same sign-in, by
+// name, with what they can do there.
+type personResponse struct {
+	ID        uint64         `json:"id"`
+	Name      string         `json:"name"`
+	Email     string         `json:"email"`
+	Firm      string         `json:"firm"`
+	Title     string         `json:"title"`
+	Role      string         `json:"role"`
+	Contact   bool           `json:"contact"`
+	SignsIn   bool           `json:"signs_in"`
+	Invoices  bool           `json:"invoices"`
+	Receipts  bool           `json:"receipts"`
+	Quotes    bool           `json:"quotes"`
+	Reminders bool           `json:"reminders"`
+	VisitedAt *time.Time     `json:"visited_at"`
+	Also      []alsoResponse `json:"also"`
+}
+
+// alsoResponse is another customer one of a customer's people signs in for:
+// its address name and name, and what they can do there.
+type alsoResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+}
+
+func newPersonResponse(p custsvc.Person) personResponse {
+	m := p.Membership
+	out := personResponse{
+		ID: p.Person.ID, Name: p.Person.Named(), Email: p.Person.Email, Firm: p.Person.Firm, Title: m.Title,
+		Role: m.Role, Contact: m.Contact, SignsIn: portalsvc.CanSignIn(m.Role), Invoices: p.Invoices,
+		Receipts: !m.ReceiptsOff, Quotes: !m.QuotesOff, Reminders: !m.RemindersOff, VisitedAt: m.VisitedAt,
+		Also: make([]alsoResponse, 0, len(p.Also)),
+	}
+	for _, a := range p.Also {
+		out.Also = append(out.Also, alsoResponse{Slug: a.Customer.Slug, Name: a.Customer.Name, Role: a.Membership.Role})
+	}
+	return out
+}
+
 // viewRequest is whom staff view the portal as: one of the customer's
 // people, by their ID, or 0, as no body says, for its contact.
 type viewRequest struct {

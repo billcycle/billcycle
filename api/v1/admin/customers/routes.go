@@ -16,10 +16,11 @@ package customers
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the customers. see may read them, their notes, their
-// statements and where they stand; edit may add and change them, with a copy
-// of the certificate of one who is exempt, archive them and bring them back,
-// write and pin notes, and send their contact a way into the portal; records
-// may read what happened with them; and viewAs may open the portal as their
+// statements, where they stand and their people; edit may add and change
+// them, with a copy of the certificate of one who is exempt, archive them and
+// bring them back, write and pin notes, add, change and remove their people,
+// and send any of them who can sign in a way into the portal; records may
+// read what happened with them; and viewAs may open the portal as their
 // contact, or any other of their people who can sign in, sees it.
 func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers", h.getCustomers)
@@ -27,6 +28,7 @@ func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers/:slug/notes", h.getNotes)
 	see.GET("/customers/:slug/statement", h.getCustomerStatement)
 	see.GET("/customers/:slug/account", h.getAccount)
+	see.GET("/customers/:slug/people", h.getPeople)
 	records.GET("/customers/:slug/activity", h.getActivity)
 	edit.GET("/customers/choices", h.getChoices)
 	edit.POST("/customers", h.postCustomer)
@@ -38,5 +40,9 @@ func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	edit.POST("/customers/:slug/notes", h.postNote)
 	edit.PATCH("/customers/:slug/notes/:id", h.patchNote)
 	edit.POST("/customers/:slug/sign-in-links", h.postSignInLink)
+	edit.POST("/customers/:slug/people", h.postPerson)
+	edit.PUT("/customers/:slug/people/:id", h.putPerson)
+	edit.DELETE("/customers/:slug/people/:id", h.deletePerson)
+	edit.POST("/customers/:slug/people/:id/sign-in-links", h.postPersonSignInLink)
 	viewAs.POST("/customers/:slug/views", h.postView)
 }
