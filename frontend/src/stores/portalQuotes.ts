@@ -2,12 +2,14 @@
 // How many quotes wait for the signed-in customer, which the portal's side nav counts beside Quotes: those sent to them
 // and not yet answered, up to the last day each is valid. The frame asks once it is drawn, and Quotes puts in how many
 // it listed each time it lists them. It is asked here rather than through the quotes' own calls because the frame,
-// which shows it, sits below the features.
+// which shows it, sits below the features. It is asked only of a person whose role at the customer answers quotes, as
+// the server refuses anybody else; until somebody is known, it is asked, and the server answers for itself.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { ref } from "vue";
 
 import { call } from "@/api/http";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 export const usePortalQuotesStore = defineStore("portalQuotes", () => {
   // What the server last said, and nothing until it has said.
@@ -16,8 +18,14 @@ export const usePortalQuotesStore = defineStore("portalQuotes", () => {
   // one that arrives after forget does not bring back what was forgotten.
   let asking = 0;
 
+  const session = usePortalSessionStore();
+
   async function load(): Promise<void> {
     const n = ++asking;
+    if (session.me && !session.can("quotes")) {
+      count.value = 0;
+      return;
+    }
     try {
       const answer = await call<{ count: number }>("GET", "/portal/quotes/waiting");
       if (n === asking) {

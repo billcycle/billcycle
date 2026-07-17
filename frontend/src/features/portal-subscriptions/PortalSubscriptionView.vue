@@ -75,6 +75,11 @@ import {
 //
 // Another customer's subscription, or an address with no number in it, is the not-found page, at the address asked
 // for.
+//
+// A person whose role at the customer does not change its subscriptions, as a bookkeeper's does not, sees the page
+// without Ask for a change, Keep my subscription or Cancel at any time; one whose role does not manage autopay sees the
+// Autopay card without its buttons; and one whose role does not answer quotes sees neither a quote waiting to change it
+// nor the quote that made it (services/portal/roles.go).
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -328,7 +333,10 @@ const standing = (inv: SubscriptionInvoice): string =>
         <span>{{ sub.name }}</span>
         <StatusBadge :tone="words.tone(standingOf(sub))">{{ words.status(standingOf(sub)) }}</StatusBadge>
       </template>
-      <template v-if="!cancelled && (sub.status === 'active' || sub.status === 'paused')" #actions>
+      <template
+        v-if="!cancelled && (sub.status === 'active' || sub.status === 'paused') && session.can('account')"
+        #actions
+      >
         <button
           type="button"
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -345,7 +353,7 @@ const standing = (inv: SubscriptionInvoice): string =>
         <b>{{ cancelledNotice.head }}</b>
         {{ cancelledNotice.body }}
       </div>
-      <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+      <div v-if="session.can('account')" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
         <button type="button" class="btn btn-sm btn-primary" :disabled="viewing || keeping" @click="keep">
           {{ t("portalSubscriptions.keep") }}
         </button>
@@ -431,12 +439,21 @@ const standing = (inv: SubscriptionInvoice): string =>
             :turn-on="route.query.autopay === 'on'"
             :pay-pal-back="payPalBack"
             :business="business.facts?.name ?? ''"
+            :manage="session.can('methods')"
             @changed="change"
           />
         </div>
       </div>
-      <WaitingQuote v-for="q in sub.waiting" :key="q.number" :quote="q" :amount="sub.amount" :currency="sub.currency" />
-      <WhatsInIt v-if="sub.quote" :quote="sub.quote" />
+      <template v-if="session.can('quotes')">
+        <WaitingQuote
+          v-for="q in sub.waiting"
+          :key="q.number"
+          :quote="q"
+          :amount="sub.amount"
+          :currency="sub.currency"
+        />
+        <WhatsInIt v-if="sub.quote" :quote="sub.quote" />
+      </template>
       <div class="card" data-test="invoices">
         <div class="card-header">
           <div class="min-w-0">
@@ -489,7 +506,7 @@ const standing = (inv: SubscriptionInvoice): string =>
           </EmptyState>
         </div>
       </div>
-      <div v-if="sub.cancel_ends && !cancelled" class="card" data-test="cancel">
+      <div v-if="sub.cancel_ends && !cancelled && session.can('account')" class="card" data-test="cancel">
         <div class="card-body">
           <div class="d-flex flex-wrap align-items-center gap-3">
             <div class="flex-grow-1 min-w-0" style="flex-basis: 16rem">
@@ -503,7 +520,7 @@ const standing = (inv: SubscriptionInvoice): string =>
         </div>
       </div>
     </div>
-    <template v-if="!viewing">
+    <template v-if="!viewing && session.can('account')">
       <CancelModal
         v-if="sub.cancel_ends && !cancelled"
         v-model:open="cancelling"

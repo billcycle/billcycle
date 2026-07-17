@@ -58,6 +58,10 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 //
 // Staff viewing the portal as the customer's contact sees it see the page as the customer would, but Pay stays off, as
 // the strip over the page says, and the server would refuse the payment.
+//
+// A person whose role does not keep the payment methods, as a bookkeeper's does not, is told only that paying saves
+// nothing, without the way to Payment methods, which is not theirs to open. Whether they may pay with one the customer
+// saved is the server's to say (services/portal/roles.go): it lists none for a role that may not.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -522,7 +526,7 @@ const sub = computed(() => {
               <p v-if="using === PAYPAL" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-box-arrow-up-right flex-none mt-1" aria-hidden="true"></i>
                 <I18nT
-                  v-if="pay.paypal_saving && !palSaved"
+                  v-if="pay.paypal_saving && !palSaved && session.can('methods')"
                   keypath="portalPay.paypal.opensSave"
                   tag="span"
                   scope="global"
@@ -536,6 +540,7 @@ const sub = computed(() => {
               <p v-if="using === 0 && fieldWays.length > 0" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
                 <I18nT
+                  v-if="session.can('methods')"
                   :keypath="tab === 'card' ? 'portalPay.notSavedCard' : 'portalPay.notSavedBank'"
                   tag="span"
                   scope="global"
@@ -544,6 +549,9 @@ const sub = computed(() => {
                     <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
                   </template>
                 </I18nT>
+                <span v-else>{{
+                  tab === "card" ? t("portalPay.notSavedCardOnly") : t("portalPay.notSavedBankOnly")
+                }}</span>
               </p>
             </div>
           </div>

@@ -11,11 +11,17 @@
 // pages have them (api/v1/portal/autopay and api/v1/portal/subscriptions), which the overview's Subscription card and
 // the Payments page's By autopay read too. They are asked for apart (loadAutopay), by the frame as it opens and by a
 // page that changes autopay, as nothing else changes them.
+//
+// Each part is asked only of a person whose role at the customer sees it (services/portal/roles.go): what can be paid
+// online of one who pays, and autopay and the subscriptions of one who sees them. The server refuses the rest, so the
+// card leaves out what was not asked, as it does what could not be told. Until somebody is known, everything is asked,
+// and the server answers for itself.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, ref } from "vue";
 
 import { call, errorMessage } from "@/api/http";
+import { usePortalSessionStore, type Capability } from "@/stores/portalSession";
 
 // Owed is what open invoices come to in one currency, in its minor units (api/v1/portal/overview, owedResponse).
 export interface Owed {
@@ -123,6 +129,9 @@ export interface Billing {
 }
 
 export const usePortalAccountStore = defineStore("portalAccount", () => {
+  const session = usePortalSessionStore();
+  const may = (c: Capability): boolean => !session.me || session.can(c);
+
   // What the server last said, and null until it has said.
   const overview = ref<PortalOverview | null>(null);
   // problem is why the last question went unanswered, for the overview to say, and "" when it was answered.
@@ -141,7 +150,7 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
   async function load(): Promise<void> {
     const n = ++asking;
     const standing = call<PortalOverview>("GET", "/portal/overview");
-    const offered = call<PayOffer>("GET", "/portal/pay").catch(() => null);
+    const offered = may("pay") ? call<PayOffer>("GET", "/portal/pay").catch(() => null) : Promise.resolve(null);
     try {
       const answer = await standing;
       if (n === asking) {
@@ -161,6 +170,11 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
 
   async function loadAutopay(): Promise<void> {
     const n = ++glancing;
+    if (!may("subscriptions")) {
+      autopay.value = null;
+      billing.value = null;
+      return;
+    }
     const [a, b] = await Promise.all([
       call<AutopayGlance>("GET", "/portal/autopay").catch(() => null),
       call<Billing>("GET", "/portal/subscriptions").catch(() => null),

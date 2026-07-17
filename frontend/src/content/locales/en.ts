@@ -57,6 +57,36 @@ export const en = {
     },
     askAnAdmin: "An Admin can change your role.",
   },
+  // A page of the portal the person's role at the customer does not open, under noAccess's title: what their sign-in
+  // lets them do and what it does not, as the server's refusal says it (services/portal/roles.go), and who decides it.
+  portalNoAccess: {
+    // "You're signed in as Jamie Cole for Harbor & Pine Dental. Your sign-in lets you see and pay invoices, but not
+    // change payment methods.", the name bold.
+    signedInAs: "You're signed in as {name} for {customer}. Your sign-in lets you {allows}, but not {refused}.",
+    allows: {
+      owner: "do everything here",
+      pays: "see and pay invoices",
+      quotes: "see invoices and quotes, and approve or decline quotes",
+    },
+    refused: {
+      invoices: "see invoices",
+      pay: "pay invoices",
+      pay_saved: "pay with a saved payment method",
+      payments: "see payments and receipts",
+      subscriptions: "see subscriptions",
+      quotes: "see or answer quotes",
+      methods: "change payment methods",
+      account: "change the company's details, its people or its subscriptions",
+      own: "change how you sign in",
+    },
+    // Who decides, the customer's contact, and how to ask: "Dana Whitlock decides what each person can do. Ask Dana, or
+    // write to billing@fjord.example."
+    decides: "{name} decides what each person can do.",
+    askOrWrite: "Ask {first}, or write to {email}.",
+    ask: "Ask {first}.",
+    write: "Write to {email} to ask.",
+    toInvoices: "Go to invoices",
+  },
   // An invoice opened from the link in its email, without signing in, and the page a link that has run out opens.
   links: {
     bar: "Opened from your email link",
@@ -850,6 +880,9 @@ export const en = {
       "Paying doesn't save this card. To keep one for next time, add it in {methods}, or when you turn on autopay.",
     notSavedBank:
       "Paying doesn't save this bank account. To keep one for next time, add it in {methods}, or when you turn on autopay.",
+    // The same for a person whose role does not save payment methods, which the account's owners do.
+    notSavedCardOnly: "Paying doesn't save this card.",
+    notSavedBankOnly: "Paying doesn't save this bank account.",
     // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
     savedCard: "Expires {expiry} · saved",
     savedBank: "US bank account · saved",

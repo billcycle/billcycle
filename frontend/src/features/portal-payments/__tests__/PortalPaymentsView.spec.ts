@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana, offered, owing, viewed } from "@/__tests__/portal";
+import { dana, jamie, offered, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirCredit, TheirPayment } from "@/features/portal-payments/api";
 import PortalPaymentsView from "@/features/portal-payments/PortalPaymentsView.vue";
@@ -329,6 +329,12 @@ describe("Payments and autopay", () => {
     expect(w.get(".bc-kpi .sub a").attributes("href")).toBe("/payment-methods");
     // The payment autopay made says so under how it came.
     expect(cells(w)[0]![2]).toEqual(["VISAVisa ••4242", "Autopay"]);
+
+    // A person whose role does not keep the payment methods is told the same, with no way there.
+    usePortalSessionStore().me = jamie;
+    await flushPromises();
+    expect(tiles(w)[2]).toEqual(["Card fees", "$28.50", "bi-credit-card", "A bank account has none"]);
+    expect(w.find(".bc-kpi .sub a").exists()).toBe(false);
   });
 
   it("names a bank account autopay charges, and that autopay is paused or off", async () => {

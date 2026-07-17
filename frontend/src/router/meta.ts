@@ -4,6 +4,7 @@
 // it, which suits them: they sit below the router and must not import it. tsconfig.app.json reaches this file through
 // its glob over src/. tsconfig.vitest.json names it, because a test program holds only the files its tests import.
 import type { Permission } from "@/stores/adminSession";
+import type { Capability } from "@/stores/portalSession";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -14,6 +15,9 @@ declare module "vue-router" {
 
     // The site's alone: the page needs a customer's contact signed in to the portal (router/portalGuards.ts).
     customer?: boolean;
+    // The site's alone: the page needs a role at the customer that allows this (services/portal/roles.go), or it says
+    // No access at the address asked for.
+    can?: Capability;
 
     // Admin's alone, from here down.
     // The page needs somebody signed in to admin; the pages within it inherit it.

@@ -127,7 +127,7 @@ const old: Billing["subscriptions"][number] = {
 const billing: Billing = { subscriptions: [care, old], today: "2026-12-13" };
 
 describe("autopay on the account card", () => {
-  async function glance(autopay: AutopayGlance | null, b: Billing | null = billing) {
+  async function glance(autopay: AutopayGlance | null, b: Billing | null = billing, manage = true) {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -138,7 +138,7 @@ describe("autopay on the account card", () => {
     });
     await router.push("/");
     return mount(PortalAccountCard, {
-      props: { customer: dana.customer, overview: owing, autopay, billing: b },
+      props: { customer: dana.customer, overview: owing, autopay, billing: b, manage },
       global: { plugins: [router] },
     });
   }
@@ -212,6 +212,13 @@ describe("autopay on the account card", () => {
     w = await glance({ ...on, status: "off", method: null }, { subscriptions: [care, { ...care, id: 9 }], today: "x" });
     expect(said(w)).toEqual(["Autopay off", "Turn it on to pay your subscriptions automatically."]);
     expect(w.get('[data-test="account-autopay"] a').attributes("href")).toBe("/subscriptions");
+  });
+
+  it("only says where it stands to a person whose role does not manage autopay, as a bookkeeper's does not", async () => {
+    expect(said(await glance({ ...on, status: "off", method: null }, billing, false))).toEqual(["Autopay off"]);
+    const w = await glance({ ...on, status: "paused", method: null }, billing, false);
+    expect(said(w)).toEqual(["Autopay paused"]);
+    expect(w.find('[data-test="account-autopay"] a').exists()).toBe(false);
   });
 
   it("says it waits for a method, with the way to choose one", async () => {

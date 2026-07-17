@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type RouteLocationRaw } from "vue-router";
 
-import { dana } from "@/__tests__/portal";
+import { dana, jamie, nora } from "@/__tests__/portal";
 import { portalGuard } from "@/router/portalGuards";
 import { routes } from "@/router/routes";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
@@ -41,6 +41,22 @@ describe("the portal's guard", () => {
     ],
     ["nobody, to Choose an account", "/accounts", null, "/sign-in?next=/accounts portal-signin"],
     ["somebody, to Choose an account", "/accounts", dana, "/accounts portal-accounts"],
+    ["somebody, to a page their role opens", "/payments", jamie, "/payments portal-payments"],
+    ["somebody, to a page their role does not open", "/payment-methods", jamie, "/payment-methods portal-no-access"],
+    ["somebody, to such a page with a query", "/quotes?show=all", jamie, "/quotes?show=all portal-no-access"],
+    [
+      "somebody who approves quotes, to an invoice",
+      "/invoices/INV-2026-0406",
+      nora,
+      "/invoices/INV-2026-0406 portal-invoice",
+    ],
+    ["somebody who approves quotes, to Payments", "/payments", nora, "/payments portal-no-access"],
+    [
+      "somebody who approves quotes, to a payment's page",
+      "/paid/PAY-2026-0415",
+      nora,
+      "/paid/PAY-2026-0415 portal-no-access",
+    ],
     ["anybody, to a link's page", "/sign-in/link", null, "/sign-in/link portal-signin-link"],
     ["anybody, to an invoice's link", "/i/a-token", null, "/i/a-token invoice-link"],
     ["anybody, to an address that leads nowhere", "/nowhere", null, "/nowhere not-found"],

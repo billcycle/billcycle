@@ -4,15 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
+import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalMessage } from "@/features/portal-emails/api";
 import PortalEmailView from "@/features/portal-emails/PortalEmailView.vue";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  usePortalSessionStore().me = dana;
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -123,6 +126,15 @@ describe("an email as it landed, in the portal", () => {
     const [button, pdf] = [...(await load(w)).contentDocument!.querySelectorAll("a")];
     expect(button!.hasAttribute("href")).toBe(false);
     expect(pdf!.getAttribute("href")).toBe("/api/v1/portal/quotes/QUO-2026-0090/pdf");
+  });
+
+  it("leads to neither the quote nor its PDF for a person whose role does not see quotes", async () => {
+    usePortalSessionStore().me = jamie;
+    const w = await open({ "GET /portal/emails/38": quote }, "/emails/38");
+    expect(head(w)[4]).toEqual(["Link", "Its button works from the email itself, not here."]);
+    expect(w.find(".bc-mail-head a").exists()).toBe(false);
+    const [, pdf] = [...(await load(w)).contentDocument!.querySelectorAll("a")];
+    expect(pdf!.hasAttribute("href")).toBe(false);
   });
 
   it("leads nowhere from an email whose invoice is void, and dates an email not sent yet when it was written", async () => {

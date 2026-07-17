@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana, viewed } from "@/__tests__/portal";
+import { dana, jamie, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
@@ -827,5 +827,35 @@ describe("cancelling a subscription in the portal", () => {
     fetchMock.mockReset();
     await open({ "GET /portal/subscriptions/7": cancelledPage }, "/subscriptions/7", viewed);
     expect(button("Keep my subscription").attributes("disabled")).toBeDefined();
+  });
+
+  it("leaves changing it to the roles that may, and autopay's buttons and its quotes to theirs", async () => {
+    await open(
+      {
+        "GET /portal/subscriptions/7": {
+          ...carePage,
+          waiting: [{ number: "QUO-2026-0090", monthly: 39_000 }],
+          quote: { number: "QUO-2026-0091", title: "Website", approved_by: "Dana Whitlock", approved_on: "2026-12-01" },
+        },
+        "GET /portal/autopay": autopayOn,
+      },
+      "/subscriptions/7",
+      jamie,
+    );
+    const w = wrapper!;
+    expect(w.findAll("button").map((b) => b.text())).not.toContain("Ask for a change");
+    expect(w.find('[data-test="cancel"]').exists()).toBe(false);
+    expect(w.find('[data-test="waiting"]').exists()).toBe(false);
+    expect(w.getComponent(AutopayCard).props("manage")).toBe(false);
+    const titles = [...document.body.querySelectorAll(".modal-title")].map((m) => m.textContent);
+    expect(titles).not.toContain("Cancel Website care?");
+    expect(titles).not.toContain("Ask for a change");
+    expect(w.find('[data-test="whats-in"]').exists()).toBe(false);
+    expect(asked(fetchMock)).not.toContain("GET /portal/quotes/QUO-2026-0091");
+    w.unmount();
+    fetchMock.mockReset();
+    await open({ "GET /portal/subscriptions/7": cancelledPage }, "/subscriptions/7", jamie);
+    expect(wrapper!.findAll("button").map((b) => b.text())).not.toContain("Keep my subscription");
+    expect(wrapper!.text()).toContain("Cancelled");
   });
 });

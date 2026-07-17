@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { autopayOff, autopayOn, visa } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
@@ -139,6 +139,11 @@ describe("the portal's subscriptions", () => {
     expect(alerts[0]!.element.previousElementSibling).toBe(w.findAll('[data-test="subscription"]')[0]!.element);
     expect(alerts[0]!.get("b").text()).toBe("QUO-2026-0090");
     expect(alerts[0]!.get("a").attributes("href")).toBe("/quotes/QUO-2026-0090");
+
+    // Not for a person whose role does not answer quotes.
+    usePortalSessionStore().me = jamie;
+    await flushPromises();
+    expect(w.find('[data-test="waiting"]').exists()).toBe(false);
   });
 
   it("says how many of the invoices paid this year autopay paid: all, some, or none", async () => {
@@ -238,6 +243,14 @@ describe("the portal's subscriptions", () => {
       const w = await open([care, old], { "GET /portal/autopay": autopayOn });
       expect(w.get('[data-test="how-autopay"] h2').text()).toBe("How autopay works");
       expect(how(w)).toEqual(drawn);
+      expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods");
+      // A person whose role does not keep the payment methods is told the same, without the way there.
+      usePortalSessionStore().me = jamie;
+      await flushPromises();
+      expect(how(w)[2]).toBe("A card adds the 3% card fee, $28.50 a month here. A bank account has none.");
+      expect(w.find('[data-test="how-fee"] a').exists()).toBe(false);
+      usePortalSessionStore().me = dana;
+      await flushPromises();
       expect(icons(w)).toEqual(["bi-envelope", "bi-arrow-repeat", "bi-credit-card", "bi-toggle-off"]);
       expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods");
       // It comes after the subscriptions.

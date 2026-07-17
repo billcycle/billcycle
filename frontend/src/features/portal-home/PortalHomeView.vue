@@ -56,6 +56,10 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // approved each and when, each opening its page.
 //
 // What waits on later work is left out: the step that adds people, with the People page.
+//
+// Each part is for a person whose role at the customer sees it (services/portal/roles.go), and is asked for only then:
+// Waiting for you for one who answers quotes, the payments for one who sees them, and the steps that make a new
+// customer's first invoice easy, every one of which is the account owners' to take, for an owner.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -65,7 +69,11 @@ const words = usePaymentWords();
 const subWords = useSubscriptionWords();
 
 const payments = useLoad(() => getPayments());
-onMounted(payments.load);
+onMounted(() => {
+  if (session.can("payments")) {
+    void payments.load();
+  }
+});
 
 const waitingCount = usePortalQuotesStore();
 const quotes = useLoad(async () => {
@@ -73,7 +81,11 @@ const quotes = useLoad(async () => {
   waitingCount.count = p.waiting.length;
   return p;
 });
-onMounted(quotes.load);
+onMounted(() => {
+  if (session.can("quotes")) {
+    void quotes.load();
+  }
+});
 const waiting = computed(() => quotes.data.value?.waiting ?? []);
 const recent = computed(() => (payments.data.value?.payments ?? []).slice(0, 3));
 // How a payment came, under its amount: by autopay, as the drawing says it, or its way.
@@ -105,7 +117,9 @@ function subLine(s: Sub): string {
 }
 
 // ---- a new customer's first invoice, and the steps that make it easy
-const coming = computed(() => (account.overview?.invoiced === false ? account.coming : null));
+const coming = computed(() =>
+  account.overview?.invoiced === false && session.can("methods") && session.can("account") ? account.coming : null,
+);
 // Their company details are read for the steps alone, once the card shows.
 const details = useLoad(() => getAccount());
 watch(

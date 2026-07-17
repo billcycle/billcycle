@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
 import { northeast } from "@/__tests__/brand";
-import { dana, jamie, jamiesAccounts, owing, viewed } from "@/__tests__/portal";
+import { dana, jamie, jamiesAccounts, nora, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalLayout from "@/components/PortalLayout.vue";
@@ -224,6 +224,40 @@ describe("the portal's frame", () => {
     expect(emails!.attributes("aria-current")).toBe("page");
   });
 
+  it("has the places a person's role opens, as the drawing's bookkeeper has them, and asks only what it sees", async () => {
+    const places = () =>
+      wrapper!
+        .get('nav[aria-label="Your account"]')
+        .findAll("a, hr")
+        .map((e) => (e.element.tagName === "HR" ? "—" : e.text()));
+    const menu = () =>
+      wrapper!
+        .get(".bc-acct-menu")
+        .findAll("li")
+        .map((li) => (li.find("hr").exists() ? "—" : li.text()));
+    await open("/", { ...jamie, accounts: 1 });
+    expect(places()).toEqual([
+      "Overview",
+      "Invoices22 to pay",
+      "Subscriptions",
+      "Payments",
+      "—",
+      "Signing in",
+      "Emails",
+    ]);
+    expect(menu()).toEqual(["Jamie Cole Harbor & Pine Dental", "—", "Signing in", "Emails", "—", "Sign out"]);
+    expect(wrapper!.getComponent(PortalAccountCard).props("manage")).toBe(false);
+    expect(asked(fetchMock)).not.toContain("GET /portal/quotes/waiting");
+    wrapper!.unmount();
+
+    fetchMock.mockClear();
+    await open("/", nora);
+    expect(places()).toEqual(["Overview", "Invoices22 to pay", "Quotes11 waiting", "—", "Signing in", "Emails"]);
+    expect(menu()).toEqual(["Dr. Nora Fields Harbor & Pine Dental", "—", "Signing in", "Emails", "—", "Sign out"]);
+    expect(asked(fetchMock)).not.toContain("GET /portal/pay");
+    expect(asked(fetchMock)).not.toContain("GET /portal/autopay");
+  });
+
   it("counts the invoices to pay beside Invoices, while there are any", async () => {
     await open("/");
     const invoices = wrapper!.findAll('nav[aria-label="Your account"] a')[1]!;
@@ -313,7 +347,7 @@ describe("the portal's frame for somebody who signs in for several customers", (
     await usePortalSessionStore().switchTo("bluebird-bakery");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a === "GET /portal/overview")).toHaveLength(2);
-    expect(asked(fetchMock).filter((a) => a === "GET /portal/quotes/waiting")).toHaveLength(2);
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/pay")).toHaveLength(2);
     expect(wrapper!.get(".bc-pbar").text()).toContain("Billing for Bluebird Bakery");
     expect(wrapper!.get("main#main p").element).not.toBe(page);
   });

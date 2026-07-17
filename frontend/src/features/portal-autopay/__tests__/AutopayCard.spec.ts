@@ -35,6 +35,7 @@ async function open(
   sub = carePage,
   viewing = false,
   payPalBack: PayPalBack | null = null,
+  manage = true,
 ): Promise<VueWrapper> {
   answer(fetchMock, more);
   const router = createRouter({
@@ -46,7 +47,7 @@ async function open(
   });
   await router.push("/");
   wrapper = mount(AutopayCard, {
-    props: { autopay, sub, viewing, business: "Fjord Works", payPalBack },
+    props: { autopay, sub, viewing, business: "Fjord Works", payPalBack, manage },
     global: { plugins: [router] },
   });
   await flushPromises();
@@ -324,6 +325,31 @@ describe("the Autopay card", () => {
       "Autopay is off for this subscription Each invoice of this subscription is emailed for you to pay. " +
         "Autopay pays your other subscriptions with Visa ••4242.",
     );
+  });
+
+  it("tells a person whose role does not manage autopay where it stands, with nothing to press or choose", async () => {
+    await open(autopayOn, {}, carePage, false, null, false);
+    expect(said(card().get("fieldset"))).toBe(
+      "When it charges Fjord Works charges every invoice on the day it is issued.",
+    );
+    expect(card().findAll("input")).toHaveLength(0);
+    expect(card().findAll("a, button")).toHaveLength(0);
+    expect(card().find('[data-test="agreed"]').exists()).toBe(true);
+    wrapper!.unmount();
+
+    for (const a of [autopayOff, { ...autopayOn, status: "paused" as const, method: null, agreement: null }]) {
+      await open(a, {}, carePage, false, null, false);
+      expect(card().findAll("a, button")).toHaveLength(0);
+      wrapper!.unmount();
+    }
+    expect(document.body.textContent).not.toContain("Pay Website care automatically");
+
+    // Payment methods is named, not linked, once the subscription has ended.
+    await open(autopayOn, {}, { ...carePage, status: "ended", next: null }, false, null, false);
+    expect(card().get(".card-body .small").text()).toBe(
+      "Visa ••4242 is not charged for this subscription again. It stays saved in Payment methods.",
+    );
+    expect(card().find("a").exists()).toBe(false);
   });
 
   it("shows staff viewing the portal everything, with every button and choice off", async () => {

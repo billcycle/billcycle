@@ -26,7 +26,8 @@ import { leaveFor } from "@/utils/leave";
 // page is in, Quotes with how many wait for the customer, which a quote's own page is in, Subscriptions, which a
 // subscription's own page is in, and Payments; then under a rule the account's own, Payment methods, Company details,
 // Signing in and Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's open
-// menu has them.
+// menu has them. Each is there for a person whose role at the customer opens it (services/portal/roles.go), as the
+// drawing's bookkeeper, who pays invoices, has no Quotes, Payment methods or Company details.
 // The foot's Language waits for a second language to choose.
 //
 // Somebody who signs in for several customers, as a bookkeeper does, switches between them from the account card's head
@@ -46,7 +47,8 @@ const router = useRouter();
 const { t } = useI18n();
 
 // Where the customer stands, and autopay, which the card shows beside every page, are asked once for the frame, as is
-// how many quotes wait, which the nav counts; the business's facts are for the foot.
+// how many quotes wait, which the nav counts; the business's facts are for the foot. The stores ask each only of a
+// person whose role there sees it.
 function fill(): void {
   void account.load();
   void account.loadAutopay();
@@ -159,13 +161,13 @@ function signOut(): void {
               </h6>
             </li>
             <li><hr class="dropdown-divider" /></li>
-            <li>
+            <li v-if="session.can('methods')">
               <RouterLink :to="{ name: 'portal-methods' }" class="dropdown-item d-flex align-items-center gap-2">
                 <i class="bi bi-credit-card" aria-hidden="true"></i
                 ><span class="flex-grow-1">{{ t("portal.methods") }}</span>
               </RouterLink>
             </li>
-            <li>
+            <li v-if="session.can('account')">
               <RouterLink :to="{ name: 'portal-account' }" class="dropdown-item d-flex align-items-center gap-2">
                 <i class="bi bi-building" aria-hidden="true"></i
                 ><span class="flex-grow-1">{{ t("portal.account") }}</span>
@@ -202,6 +204,7 @@ function signOut(): void {
           :payable="account.payable"
           :autopay="account.autopay"
           :billing="account.billing"
+          :manage="session.can('methods')"
         >
           <template v-if="switching" #head>
             <PortalSwitcher :customer="session.me.customer" />
@@ -218,24 +221,32 @@ function signOut(): void {
               ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
             >
           </RouterLink>
-          <RouterLink :to="{ name: 'portal-quotes' }" :aria-current="onQuotes ? 'page' : undefined">
+          <RouterLink
+            v-if="session.can('quotes')"
+            :to="{ name: 'portal-quotes' }"
+            :aria-current="onQuotes ? 'page' : undefined"
+          >
             <i class="bi bi-file-earmark-text" aria-hidden="true"></i><span>{{ t("portal.quotes") }}</span>
             <span v-if="quotes.count > 0" class="badge rounded-pill text-bg-primary"
               ><span aria-hidden="true">{{ quotes.count }}</span
               ><span class="visually-hidden">{{ t("portal.quotesWaiting", { n: quotes.count }) }}</span></span
             >
           </RouterLink>
-          <RouterLink :to="{ name: 'portal-subscriptions' }" :aria-current="onSubscriptions ? 'page' : undefined">
+          <RouterLink
+            v-if="session.can('subscriptions')"
+            :to="{ name: 'portal-subscriptions' }"
+            :aria-current="onSubscriptions ? 'page' : undefined"
+          >
             <i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>{{ t("portal.subscriptions") }}</span>
           </RouterLink>
-          <RouterLink :to="{ name: 'portal-payments' }">
+          <RouterLink v-if="session.can('payments')" :to="{ name: 'portal-payments' }">
             <i class="bi bi-clock-history" aria-hidden="true"></i><span>{{ t("portal.payments") }}</span>
           </RouterLink>
           <hr />
-          <RouterLink :to="{ name: 'portal-methods' }">
+          <RouterLink v-if="session.can('methods')" :to="{ name: 'portal-methods' }">
             <i class="bi bi-credit-card" aria-hidden="true"></i><span>{{ t("portal.methods") }}</span>
           </RouterLink>
-          <RouterLink :to="{ name: 'portal-account' }">
+          <RouterLink v-if="session.can('account')" :to="{ name: 'portal-account' }">
             <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>
           </RouterLink>
           <RouterLink :to="{ name: 'portal-security' }">

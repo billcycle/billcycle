@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked } from "@/__tests__/answer";
-import { offered, owing, paid } from "@/__tests__/portal";
+import { dana, jamie, nora, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -154,5 +155,42 @@ describe("where the signed-in customer stands", () => {
     account.forget();
     await older;
     expect([account.autopay, account.billing]).toEqual([null, null]);
+  });
+
+  it("asks only what the role of the person signed in sees, as the server refuses the rest", async () => {
+    const autopay = { status: "on", method: null, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+    const billing = { subscriptions: [], today: "2026-12-13" };
+    const answers = {
+      "GET /portal/overview": owing,
+      "GET /portal/pay": offered,
+      "GET /portal/autopay": autopay,
+      "GET /portal/subscriptions": billing,
+    };
+    const cases = [
+      {
+        me: dana,
+        want: ["GET /portal/overview", "GET /portal/pay", "GET /portal/autopay", "GET /portal/subscriptions"],
+      },
+      {
+        me: jamie,
+        want: ["GET /portal/overview", "GET /portal/pay", "GET /portal/autopay", "GET /portal/subscriptions"],
+      },
+      { me: nora, want: ["GET /portal/overview"] },
+    ];
+    for (const c of cases) {
+      fetchMock.mockReset();
+      answer(fetchMock, answers);
+      usePortalSessionStore().me = c.me;
+      const account = usePortalAccountStore();
+      account.forget();
+      await account.load();
+      await account.loadAutopay();
+      expect(asked(fetchMock)).toEqual(c.want);
+      expect(account.overview).toEqual(owing);
+      const sees = c.me !== nora;
+      expect([account.offer, account.autopay, account.billing]).toEqual(
+        sees ? [offered, autopay, billing] : [null, null, null],
+      );
+    }
   });
 });

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, fresh, late, offered, owing, paid } from "@/__tests__/portal";
+import { dana, fresh, late, nora, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirPayment } from "@/features/portal-payments/api";
 import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
@@ -675,5 +675,27 @@ describe("a new customer's first invoice", () => {
       w.unmount();
     }
     expect(asked(fetchMock)).not.toContain("GET /portal/account");
+  });
+
+  it("is an account owner's, whose steps those are", async () => {
+    answer(fetchMock, { "GET /portal/quotes": quotes() });
+    const account = usePortalAccountStore();
+    account.billing = billing(maple);
+    account.autopay = glance("off");
+    const w = open(fresh, nora);
+    await flushPromises();
+    expect(w.find('[data-test="first-invoice"]').exists()).toBe(false);
+    expect(asked(fetchMock)).not.toContain("GET /portal/account");
+  });
+});
+
+describe("the overview for each role", () => {
+  it("asks only for what the person's role sees: quotes for one who approves them, and no payments", async () => {
+    answer(fetchMock, { "GET /portal/quotes": quotes(office) });
+    const w = open(owing, nora);
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["GET /portal/quotes"]);
+    expect(w.find('[data-test="waiting"]').exists()).toBe(true);
+    expect(w.text()).not.toContain("Recent payments");
   });
 });

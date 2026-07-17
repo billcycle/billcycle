@@ -29,17 +29,25 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
 //
+// A person whose role at the customer does not manage autopay (manage), as a bookkeeper's does not, sees where it
+// stands and what it charges, with no button and no choice: the day it charges is said, as when an Admin fixes it, and
+// Payment methods is named rather than linked, as it is not theirs to open.
+//
 // turnOn opens Turning autopay on as the card is shown, for an address that asks for it, while autopay is off and Turn
 // on autopay could open it. payPalBack is the customer back from PayPal's page, having gone there to save a PayPal
 // account from Turning autopay on, which asks after it.
-const props = defineProps<{
-  autopay: Autopay;
-  sub: SubscriptionPage;
-  viewing: boolean;
-  business: string;
-  turnOn?: boolean;
-  payPalBack?: PayPalBack | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    autopay: Autopay;
+    sub: SubscriptionPage;
+    viewing: boolean;
+    business: string;
+    turnOn?: boolean;
+    payPalBack?: PayPalBack | null;
+    manage?: boolean;
+  }>(),
+  { turnOn: false, payPalBack: null, manage: true },
+);
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t } = useI18n();
 const words = useAutopayWords();
@@ -97,7 +105,9 @@ async function choose(): Promise<void> {
 // Something can be chosen: a new card or bank account, a new PayPal account, or one saved that has not run out.
 const canTurnOn = computed(
   () =>
-    !props.viewing && (a.value.ready || a.value.kinds.includes("paypal") || a.value.methods.some((m) => !expired(m))),
+    !props.viewing &&
+    props.manage &&
+    (a.value.ready || a.value.kinds.includes("paypal") || a.value.methods.some((m) => !expired(m))),
 );
 const turning = ref(props.turnOn === true && a.value.status === "off" && !ended.value && canTurnOn.value);
 
@@ -156,7 +166,8 @@ async function turnOff(): Promise<void> {
           >
             <template #method>{{ named }}</template>
             <template #methods>
-              <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
+              <RouterLink v-if="manage" :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
+              <template v-else>{{ t("portal.methods") }}</template>
             </template>
           </I18nT>
         </div>
@@ -178,9 +189,9 @@ async function turnOff(): Promise<void> {
             <div class="small text-body-secondary">{{ t("portalAutopay.onSub", { method: named }) }}</div>
           </div>
         </div>
-        <fieldset class="mt-3" :aria-describedby="a.fixed ? ids.when : undefined">
+        <fieldset class="mt-3" :aria-describedby="a.fixed || !manage ? ids.when : undefined">
           <legend class="fs-6 small fw-semibold mb-2">{{ t("portalAutopay.when") }}</legend>
-          <p v-if="a.fixed" :id="ids.when" class="small mb-0">
+          <p v-if="a.fixed || !manage" :id="ids.when" class="small mb-0">
             {{
               business
                 ? t(`portalAutopay.fixed.${a.charge_on}`, { business })
@@ -215,7 +226,7 @@ async function turnOff(): Promise<void> {
           <div class="fw-semibold mb-1">{{ t("portalAutopay.agreed") }}</div>
           <AgreedWords :words="a.agreement.words" />
         </div>
-        <div class="d-flex flex-wrap gap-2 mt-3">
+        <div v-if="manage" class="d-flex flex-wrap gap-2 mt-3">
           <RouterLink v-if="!viewing" :to="{ name: 'portal-methods' }" class="btn btn-outline-secondary btn-sm">{{
             t("portalAutopay.another")
           }}</RouterLink>
@@ -237,7 +248,7 @@ async function turnOff(): Promise<void> {
             </div>
           </div>
         </div>
-        <div class="d-flex flex-wrap gap-2 mt-3">
+        <div v-if="manage" class="d-flex flex-wrap gap-2 mt-3">
           <button type="button" class="btn btn-primary btn-sm" :disabled="viewing" @click="turning = true">
             {{ t("portalAutopay.choose") }}
           </button>
@@ -247,21 +258,27 @@ async function turnOff(): Promise<void> {
         </div>
       </template>
       <template v-else>
-        <div class="d-flex gap-2 align-items-start mb-3">
+        <div class="d-flex gap-2 align-items-start" :class="{ 'mb-3': manage }">
           <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
           <div class="min-w-0">
             <div class="fw-semibold">{{ t("portalAutopay.off") }}</div>
             <div class="small text-body-secondary">{{ t("portalAutopay.offSub") }}</div>
           </div>
         </div>
-        <button type="button" class="btn btn-primary w-100" :disabled="!canTurnOn" @click="turning = true">
+        <button
+          v-if="manage"
+          type="button"
+          class="btn btn-primary w-100"
+          :disabled="!canTurnOn"
+          @click="turning = true"
+        >
           {{ t("portalAutopay.turnOn") }}
         </button>
       </template>
     </div>
   </div>
   <TurnOnModal
-    v-if="!ended"
+    v-if="!ended && manage"
     v-model:open="turning"
     :autopay="a"
     :sub="sub"
