@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, fresh, late, nora, offered, owing, paid } from "@/__tests__/portal";
+import { dana, fresh, jamie, late, nora, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirPayment } from "@/features/portal-payments/api";
 import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
@@ -697,5 +697,81 @@ describe("the overview for each role", () => {
     expect(asked(fetchMock)).toEqual(["GET /portal/quotes"]);
     expect(w.find('[data-test="waiting"]').exists()).toBe(true);
     expect(w.text()).not.toContain("Recent payments");
+  });
+});
+
+describe("the overview of a person who pays the invoices", () => {
+  it("says for whom they pay, that one sign-in pays for several, and what is to pay with Pay all, as drawn", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    const account = usePortalAccountStore();
+    account.offer = offered;
+    account.billing = billing(care);
+    const w = open(owing, jamie);
+    await flushPromises();
+    expect(w.get("h1").text()).toBe("Hello, Jamie");
+    expect(w.text()).toContain("Paying for Harbor & Pine Dental · Cole Bookkeeping");
+    const line = w.get('[data-test="one-sign-in"]');
+    expect(line.classes()).toEqual(["small", "text-body-secondary", "d-flex", "gap-2", "mb-4"]);
+    expect(line.find(".bi-people").exists()).toBe(true);
+    expect(line.text()).toBe(
+      "You pay for 3 customers of Fjord Works with this one sign-in, and each sees only its own account. " +
+        "Switch between them from the account card.",
+    );
+    // No balance chart and no Subscription card, as drawn; the payments under what is to pay, the page's width.
+    expect(w.findComponent(StepsChart).exists()).toBe(false);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["To pay", "Recent payments"]);
+    const pay = w.findAll(".card").at(0)!.get(".bc-acts a");
+    expect([pay.text(), pay.attributes("href"), pay.classes()]).toEqual([
+      "Pay all, $4,294.80",
+      "/pay",
+      ["btn", "btn-sm", "btn-primary"],
+    ]);
+    expect(w.findComponent(PortalInvoiceTable).props("invoices")).toEqual(owing.open);
+    expect(w.get('[data-test="recent-payments"]').classes()).toEqual(["col-12"]);
+    // Quotes are not theirs, so none are asked for.
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments"]);
+  });
+
+  it("leaves the firm out without one, and the line about several customers with one, or while staff view", () => {
+    const one = { ...jamie, person: { ...jamie.person, firm: "" }, accounts: 1 };
+    let w = open(owing, one);
+    expect(w.text()).toContain("Paying for Harbor & Pine Dental");
+    expect(w.text()).not.toContain("·");
+    expect(w.find('[data-test="one-sign-in"]').exists()).toBe(false);
+    w = open(owing, { ...jamie, viewing: { back: "/admin/customers/harbor-pine-dental", ends_at: "" } });
+    expect(w.find('[data-test="one-sign-in"]').exists()).toBe(false);
+  });
+
+  it("says the line without the business's name before setup gives it one", () => {
+    usePortalSessionStore().me = jamie;
+    const w = mount(PortalHomeView, {
+      global: {
+        plugins: [createRouter({ history: createMemoryHistory(), routes: [{ path: "/:p(.*)", component: Blank }] })],
+      },
+    });
+    expect(w.get('[data-test="one-sign-in"]').text()).toBe(
+      "You pay for 3 customers with this one sign-in, and each sees only its own account. " +
+        "Switch between them from the account card.",
+    );
+  });
+
+  it("offers All invoices while nothing can be paid online", () => {
+    const w = open(owing, jamie);
+    const all = w.findAll(".card").at(0)!.get(".bc-acts a");
+    expect([all.text(), all.attributes("href")]).toEqual(["All invoices", "/invoices"]);
+  });
+
+  it("welcomes them to a customer not yet invoiced without the owner's steps, or the quotes that are not theirs", async () => {
+    const account = usePortalAccountStore();
+    account.billing = billing(maple);
+    account.autopay = glance("off");
+    const w = open(fresh, jamie);
+    await flushPromises();
+    expect(w.get("h1").text()).toBe("Welcome, Jamie");
+    expect(w.text()).toContain("Paying for Harbor & Pine Dental · Cole Bookkeeping");
+    expect(w.findComponent(EmptyState).exists()).toBe(true);
+    expect(w.find('[data-test="first-invoice"]').exists()).toBe(false);
+    expect(w.find('[data-test="quotes"]').exists()).toBe(false);
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments"]);
   });
 });

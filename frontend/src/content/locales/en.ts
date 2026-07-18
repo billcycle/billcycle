@@ -644,6 +644,16 @@ export const en = {
     welcome: "Welcome, {name}",
     welcomeNoName: "Welcome",
     billsYou: "{customer} · {business} bills you here",
+    // To a person who pays the customer's invoices, as a bookkeeper does: for whom, and their firm, under the greeting;
+    // and with one sign-in for several customers, that it pays for each, and where to switch between them.
+    payingFor: "Paying for {customer}",
+    payingForFirm: "Paying for {customer} · {firm}",
+    oneSignIn:
+      "You pay for {n} customers of {business} with this one sign-in, and each sees only its own account. Switch between them from the account card.",
+    oneSignInNoName:
+      "You pay for {n} customers with this one sign-in, and each sees only its own account. Switch between them from the account card.",
+    // Their To pay offers what can be paid online, all at once: "Pay all, $4,294.80".
+    payAll: "Pay all, {amount}",
     chartTitle: "Your balance over the last twelve months",
     upAndDown: "Up when an invoice is sent, down when it is paid.",
     nextDue: "The next is due {day}.",
