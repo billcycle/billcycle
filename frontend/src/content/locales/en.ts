@@ -2479,6 +2479,7 @@ export const en = {
     payments: "Payments",
     paymentMethods: "Payment methods",
     creditTab: "Credit",
+    peopleTab: "People",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -3094,6 +3095,71 @@ export const en = {
       formNever: "not invited yet",
       sendLink: "Send a sign-in link",
       sent: "A sign-in link is on its way to {email}. It works once, within 15 minutes.",
+      // Under the contact, where the rest of the customer's people are: "Who else signs in, and what each gets, is on
+      // the People tab.", the tab's name a link to it.
+      others: "Who else signs in, and what each gets, is on the {tab} tab.",
+      othersTab: "People",
+    },
+    // The People tab: who signs in to the portal for the customer, what each can do and gets by email, and their last
+    // visit, with Add a person; and the window that adds one, or changes what somebody is there.
+    people: {
+      title: "People",
+      sub: "Who signs in to the portal for {name}, and what each gets. The portal's People page keeps the same list.",
+      add: "Add a person",
+      person: "Person",
+      can: "Can",
+      gets: "Gets by email",
+      lastVisit: "Last visit",
+      // Under each name, their address and what they are there: "Outside bookkeeper, Cole Bookkeeping".
+      titleAtFirm: "{title}, {firm}",
+      // What they get by email, in a list that starts with a capital: "Invoices, receipts, quotes and reminders".
+      emails: {
+        invoices: "invoices",
+        receipts: "receipts",
+        quotes: "quotes",
+        reminders: "reminders",
+      },
+      getsNothing: "Nothing",
+      notYet: "Not yet",
+      cannot: "Can't sign in",
+      // Under somebody who signs in for other customers with the same sign-in, as a bookkeeper does: "Also pays for
+      // Bluebird Bakery and Ember & Oak Bistro, with the same sign-in · What Jamie sees". One who pays for none of them
+      // signs in for them.
+      alsoPays: "Also pays for {names}, with the same sign-in",
+      alsoSigns: "Also signs in for {names}, with the same sign-in",
+      sees: "What {name} sees",
+      sendLink: "Send a sign-in link",
+      edit: "Edit",
+      // The window, to add somebody or change them: Edit names them.
+      addTitle: "Add a person",
+      editTitle: "Edit {name}",
+      name: "Name",
+      namePlaceholder: "Full name",
+      email: "Email",
+      emailPlaceholder: "name{'@'}company.example",
+      emailFixed: "An address stays as it was added. Add another person for a new one.",
+      personTitle: "Title",
+      firm: "Firm",
+      optional: "(optional)",
+      canLegend: "What they can do",
+      getsLegend: "What they get by email",
+      checks: {
+        invoices: "Invoices",
+        receipts: "Receipts",
+        quotes: "Quotes",
+        reminders: "Reminders",
+      },
+      // Under a new person who can sign in, what happens once they are added.
+      invites:
+        "They get an email to sign in, with no password to set up. If they already sign in for another customer, as a bookkeeper might, {name} is added to that sign-in.",
+      sendInvitation: "Send invitation",
+      addOnly: "Add",
+      save: "Save",
+      remove: "Remove",
+      added: "Added {name}.",
+      invited: "Added {name}. An invitation to sign in is on its way to {email}.",
+      saved: "Saved {name}.",
+      removed: "Took {name} off {customer}’s people.",
     },
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",

@@ -598,7 +598,8 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
 // ---- the portal
 // Who signs in is the contact, or the email alone when the customer names none; the line under them says the address,
 // whether a password works as well as a link, and how far they have come. A link sent makes them invited, if they had
-// not visited, so the customer is put back as the server has them; what is typed in the form is kept.
+// not visited, so the customer is put back as the server has them; what is typed in the form is kept. Under them, as
+// drawn, a line leads to the People tab, where everybody else who signs in is.
 const contactName = computed(() => c.value?.contact.trim() || c.value?.email || "");
 const portalLine = computed(() => {
   const x = c.value;
@@ -1227,6 +1228,18 @@ function turnedOff(now: StaffAutopay): void {
               <div v-if="linking.error.value" class="alert alert-danger small mt-3 mb-0" role="alert">
                 {{ linking.error.value }}
               </div>
+              <I18nT
+                keypath="customers.portal.others"
+                tag="p"
+                class="small text-body-secondary mt-3 mb-0"
+                scope="global"
+              >
+                <template #tab
+                  ><RouterLink :to="{ name: 'admin-customer-people', params: { slug: c.slug } }">{{
+                    t("customers.portal.othersTab")
+                  }}</RouterLink></template
+                >
+              </I18nT>
             </template>
             <div v-else class="form-check form-switch">
               <input

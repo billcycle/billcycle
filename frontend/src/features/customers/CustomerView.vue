@@ -11,7 +11,7 @@ import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getAccount, getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
+import { getAccount, getActivity, getCustomer, getPeople, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerAutopay from "@/features/customers/components/CustomerAutopay.vue";
 import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
@@ -22,6 +22,7 @@ import CustomerMethods from "@/features/customers/components/CustomerMethods.vue
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
+import CustomerPeople from "@/features/customers/components/CustomerPeople.vue";
 import CustomerQuotes from "@/features/customers/components/CustomerQuotes.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
@@ -50,7 +51,9 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // issued to them, read each time it is opened, as an invoice's page may have spent some since, or a credit note been
 // issued; Payment methods (/customers/{slug}/payment-methods), with how many they
 // have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove, and
-// their autopay, which the same role may turn off; Notes
+// their autopay, which the same role may turn off; People (/customers/{slug}/people), with how many they have, who
+// signs in to the portal for them and what each gets by email, which a role that may change customers adds, changes and
+// takes off, read each time it is opened, as the portal's People page may have changed it since; Notes
 // (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
 // starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
@@ -77,6 +80,7 @@ const TABS: Record<string, string> = {
   "admin-customer-payments": "payments",
   "admin-customer-credit": "credit",
   "admin-customer-methods": "methods",
+  "admin-customer-people": "people",
   "admin-customer-notes": "notes",
 };
 const tab = computed(() => TABS[String(route.name)] ?? "overview");
@@ -181,6 +185,8 @@ const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f
 const credit = useLoad(() => getCredit(slug.value));
 const notesFrom = ref(0);
 const notes = useLoad(() => getCreditNotes({ customer: slug.value, limit: NOTES, offset: notesFrom.value }));
+// Their people, for the People tab, whose count is the customer's own.
+const people = useLoad(() => getPeople(slug.value));
 function pageNotes(to: number): void {
   notesFrom.value = to;
   void notes.load();
@@ -200,6 +206,9 @@ watch(
     if (now && on === "credit") {
       void credit.load();
       void notes.load();
+    }
+    if (now && on === "people") {
+      void people.load();
     }
   },
   { immediate: true },
@@ -293,6 +302,12 @@ const tabs = computed(() => [
     to: { name: "admin-customer-methods", params: { slug: slug.value } },
     count: kept.data.value?.saved.length,
   },
+  {
+    id: "people",
+    label: t("customers.peopleTab"),
+    to: { name: "admin-customer-people", params: { slug: slug.value } },
+    count: c.value?.portal.people,
+  },
   { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
 ]);
 
@@ -320,6 +335,14 @@ function removedMethod(): void {
   void kept.load();
   void autopay.load();
   void subscriptions.load();
+  noted();
+}
+
+// Somebody added, changed, taken off or sent a sign-in link is read again with the customer, whose count of people,
+// and of those who can sign in, View as customer goes by; and it is on the trail.
+function changedPeople(): void {
+  void people.load();
+  void customer.load();
   noted();
 }
 
@@ -478,6 +501,18 @@ function noted(): void {
         :turn-on="canTurnOn"
         @removed="removedMethod"
         @autopay="changedAutopay"
+      />
+    </template>
+
+    <template v-else-if="tab === 'people'">
+      <div v-if="people.error.value" class="alert alert-danger" role="alert">{{ people.error.value }}</div>
+      <CustomerPeople
+        v-if="people.data.value"
+        :customer="c"
+        :people="people.data.value.items"
+        :can-edit="canEdit"
+        :can-view-as="session.can('customers.view_as')"
+        @changed="changedPeople"
       />
     </template>
 

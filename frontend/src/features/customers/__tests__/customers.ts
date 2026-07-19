@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Customers for the tests of the customer pages, as the API sends them.
 
-import type { Account, Choices, Customer, Entry, Listed, Note } from "@/features/customers/api";
+import type { Account, Choices, Customer, Entry, Listed, Note, Person } from "@/features/customers/api";
 
 // harbor is a customer in Maine, with a second address for their invoices, who pays Maine's sales tax.
 export const harbor: Customer = {
@@ -167,3 +167,66 @@ export const entry = (id: number, action: string, more: Partial<Entry> = {}): En
   details: {},
   ...more,
 });
+
+// Harbor & Pine Dental's people, as its People tab lists them, as drawn: Dana Whitfield, the contact, who owns the
+// account; Dr. Nora Fields, who approves quotes; Jamie Cole of Cole Bookkeeping, who pays the invoices, and pays two
+// other customers' with the same sign-in; and the front desk, who gets copies of the invoices alone.
+const person = (id: number, over: Partial<Person>): Person => ({
+  id,
+  name: "",
+  email: "",
+  firm: "",
+  title: "",
+  role: "pays",
+  contact: false,
+  signs_in: true,
+  invoices: false,
+  receipts: false,
+  quotes: false,
+  reminders: false,
+  visited_at: null,
+  also: [],
+  ...over,
+});
+export const danaPerson = person(1, {
+  name: "Dana Whitfield",
+  email: "billing@harborpine.example",
+  title: "Office manager",
+  role: "owner",
+  contact: true,
+  invoices: true,
+  receipts: true,
+  quotes: true,
+  reminders: true,
+  visited_at: "2026-12-06T14:12:00Z",
+});
+export const noraPerson = person(2, {
+  name: "Dr. Nora Fields",
+  email: "nora@harborpine.example",
+  title: "Practice owner",
+  role: "quotes",
+  quotes: true,
+  visited_at: "2026-12-01T16:00:00Z",
+});
+export const jamiePerson = person(3, {
+  name: "Jamie Cole",
+  email: "jamie.cole@bookkeeping.example",
+  firm: "Cole Bookkeeping",
+  title: "Outside bookkeeper",
+  invoices: true,
+  receipts: true,
+  reminders: true,
+  visited_at: "2026-11-02T15:30:00Z",
+  also: [
+    { slug: "bluebird-bakery", name: "Bluebird Bakery", role: "pays" },
+    { slug: "ember-oak-bistro", name: "Ember & Oak Bistro", role: "owner" },
+  ],
+});
+export const frontDesk = person(4, {
+  name: "Front desk",
+  email: "frontdesk@harborpine.example",
+  role: "email",
+  signs_in: false,
+  invoices: true,
+});
+export const harborPeople = (): Person[] => [danaPerson, noraPerson, jamiePerson, frontDesk];
