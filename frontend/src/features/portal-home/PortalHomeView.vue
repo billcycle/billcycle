@@ -56,6 +56,19 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // approved each and when, each opening its page.
 //
 // What waits on later work is left out: the step that adds people, with the People page.
+//
+// Each part is for a person whose role at the customer sees it (services/portal/roles.go), and is asked for only then:
+// Waiting for you for one who answers quotes, the payments for one who sees them, and the steps that make a new
+// customer's first invoice easy, every one of which is the account owners' to take, for an owner. The Quotes card beside
+// a new customer's invoices opens quotes, so is for one who answers them too.
+//
+// A person who pays the customer's invoices (the role Pays invoices), as a bookkeeper does, has the drawing's
+// portal-home:bookkeeper instead: for whom they pay, and their firm, under the greeting ("Paying for Harbor & Pine
+// Dental · Cole Bookkeeping"); with two customers or more, that this one sign-in pays for them all, each seeing only its
+// own account, and that the account card switches between them; then what is to pay, with Pay all for whatever can be
+// paid online, and the last payments under it, the width of the page. The balance chart and the Subscription card are
+// the account's own business, so are left out, as drawn. With nothing to pay online, To pay offers All invoices, as an
+// owner's does. Staff viewing the portal as such a person see the one customer viewed, so are not told of the others.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -64,8 +77,15 @@ const { t } = useI18n();
 const words = usePaymentWords();
 const subWords = useSubscriptionWords();
 
+// paying is whether the person pays the customer's invoices, as a bookkeeper does, whose overview is drawn apart.
+const paying = computed(() => session.me?.role === "pays");
+
 const payments = useLoad(() => getPayments());
-onMounted(payments.load);
+onMounted(() => {
+  if (session.can("payments")) {
+    void payments.load();
+  }
+});
 
 const waitingCount = usePortalQuotesStore();
 const quotes = useLoad(async () => {
@@ -73,15 +93,21 @@ const quotes = useLoad(async () => {
   waitingCount.count = p.waiting.length;
   return p;
 });
-onMounted(quotes.load);
+onMounted(() => {
+  if (session.can("quotes")) {
+    void quotes.load();
+  }
+});
 const waiting = computed(() => quotes.data.value?.waiting ?? []);
 const recent = computed(() => (payments.data.value?.payments ?? []).slice(0, 3));
 // How a payment came, under its amount: by autopay, as the drawing says it, or its way.
 const how = (p: TheirPayment): string => (p.autopay ? t("portalHome.byAutopay") : words.how(p));
 
 type Sub = Billing["subscriptions"][number];
-// The subscriptions the Subscription card shows: all but those that ended.
-const subs = computed(() => (account.billing?.subscriptions ?? []).filter((s) => s.status !== "ended"));
+// The subscriptions the Subscription card shows: all but those that ended, and none to a person who pays the invoices.
+const subs = computed(() =>
+  paying.value ? [] : (account.billing?.subscriptions ?? []).filter((s) => s.status !== "ended"),
+);
 const tab = (s: Sub) => standing({ status: s.status, cancelled: s.cancelled ?? null });
 // subLine is a subscription's line under its name: what each invoice bills and how often, without the day of the month,
 // as the drawing has it, and the day of its next invoice (its first before it starts) or the day it ends once
@@ -105,7 +131,9 @@ function subLine(s: Sub): string {
 }
 
 // ---- a new customer's first invoice, and the steps that make it easy
-const coming = computed(() => (account.overview?.invoiced === false ? account.coming : null));
+const coming = computed(() =>
+  account.overview?.invoiced === false && session.can("methods") && session.can("account") ? account.coming : null,
+);
 // Their company details are read for the steps alone, once the card shows.
 const details = useLoad(() => getAccount());
 watch(
@@ -185,8 +213,11 @@ const steps = computed((): Step[] => {
 });
 const done = computed(() => steps.value.filter((s) => s.done).length);
 const progress = computed(() => Math.round((done.value / steps.value.length) * 100));
-// The quotes that made their subscriptions, each once.
+// The quotes that made their subscriptions, each once, to a person who sees quotes.
 const madeBy = computed(() => {
+  if (!session.can("quotes")) {
+    return [];
+  }
   const out = new Map<string, NonNullable<Coming["quote"]>>();
   for (const s of account.billing?.subscriptions ?? []) {
     if (s.quote && !out.has(s.quote.number)) {
@@ -210,9 +241,33 @@ const greeting = computed(() => {
 
 const sub = computed(() => {
   const name = business.facts?.name ?? "";
+  if (paying.value) {
+    const firm = session.me?.person.firm ?? "";
+    return firm
+      ? t("portalHome.payingForFirm", { customer: customer.value, firm })
+      : t("portalHome.payingFor", { customer: customer.value });
+  }
   return overview.value?.invoiced === false && name
     ? t("portalHome.billsYou", { customer: customer.value, business: name })
     : customer.value;
+});
+
+// The line under it, to a person who pays for several customers with one sign-in, and can switch between them.
+const oneSignIn = computed(() => {
+  const n = session.me?.accounts ?? 0;
+  if (!paying.value || n < 2 || session.me?.viewing) {
+    return "";
+  }
+  const name = business.facts?.name ?? "";
+  return name ? t("portalHome.oneSignIn", { n, business: name }) : t("portalHome.oneSignInNoName", { n });
+});
+
+// Pay all, for whatever can be paid online, as the bookkeeper's To pay offers it: "Pay all, $4,294.80".
+const payAll = computed(() => {
+  const o = account.offer;
+  return paying.value && account.payable && o
+    ? t("portalHome.payAll", { amount: words.amount(o.owed, o.currency) })
+    : "";
 });
 
 // What the chart's line says after how it moves: since when they are late, when the next is due, or that all is paid.
@@ -230,6 +285,9 @@ const outlook = computed(() => {
 
 <template>
   <PageHead :title="greeting" :sub="sub" />
+  <p v-if="oneSignIn" class="small text-body-secondary d-flex gap-2 mb-4" data-test="one-sign-in">
+    <i class="bi bi-people flex-none mt-1" aria-hidden="true"></i><span>{{ oneSignIn }}</span>
+  </p>
   <div v-if="account.problem && !overview" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
     <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
     <div class="flex-grow-1 min-w-0">{{ account.problem }}</div>
@@ -238,7 +296,7 @@ const outlook = computed(() => {
     </button>
   </div>
   <template v-else-if="overview?.invoiced">
-    <div class="card mb-4">
+    <div v-if="!paying" class="card mb-4">
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("portalHome.chartTitle") }}</h2>
@@ -256,7 +314,10 @@ const outlook = computed(() => {
           <h2>{{ t("portalHome.toPay") }}</h2>
         </div>
         <div class="bc-acts">
-          <RouterLink :to="{ name: 'portal-invoices' }" class="btn btn-sm btn-outline-secondary">{{
+          <RouterLink v-if="payAll" :to="{ name: 'portal-pay' }" class="btn btn-sm btn-primary">{{
+            payAll
+          }}</RouterLink>
+          <RouterLink v-else :to="{ name: 'portal-invoices' }" class="btn btn-sm btn-outline-secondary">{{
             t("portalHome.allInvoices")
           }}</RouterLink>
         </div>
@@ -315,7 +376,7 @@ const outlook = computed(() => {
             </ul>
           </div>
         </div>
-        <div v-if="recent.length > 0" class="col-md-6">
+        <div v-if="recent.length > 0" :class="paying ? 'col-12' : 'col-md-6'" data-test="recent-payments">
           <div class="card">
             <div class="card-header">
               <div class="min-w-0">

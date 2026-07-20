@@ -342,7 +342,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 	}
 	svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
 		payments.Options{Cards: online{name: "stripe", key: "pk_test_51Pharbor", ready: true}}, testsupport.Logger())
-	got, err := svc.ToPay(t.Context(), harbor)
+	got, err := svc.ToPay(t.Context(), harbor, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		}
 		// A customer not billed yet pays in the business's currency.
 		fresh := w.customer(t, "Saltmarsh Notary", "")
-		got, err := w.svc.ToPay(t.Context(), fresh)
+		got, err := w.svc.ToPay(t.Context(), fresh, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -382,12 +382,12 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 
 	t.Run("in euros, by card alone", func(t *testing.T) {
 		w.rules.v.Payments = settings.Payments{OfferCards: true, OfferBankAccounts: true}
-		got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Brulée", "EUR"))
+		got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Brulée", "EUR"), true)
 		if err != nil || got.Currency != "EUR" || !reflect.DeepEqual(got.Methods, []string{models.MethodCard}) {
 			t.Errorf("ToPay = %+v, %v; want euros by card", got, err)
 		}
 		w.rules.v.Payments = settings.Payments{OfferBankAccounts: true}
-		if got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Dorée", "EUR")); err != nil ||
+		if got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Dorée", "EUR"), true); err != nil ||
 			!reflect.DeepEqual(got.Methods, []string{}) {
 			t.Errorf("with bank accounts alone offered, ToPay = %+v, %v; want no way", got, err)
 		}
@@ -395,7 +395,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 
 	t.Run("a part of any amount", func(t *testing.T) {
 		w.rules.v.Payments = settings.Payments{OfferCards: true, PartPayments: true}
-		got, err := w.svc.ToPay(t.Context(), harbor)
+		got, err := w.svc.ToPay(t.Context(), harbor, true)
 		if err != nil {
 			t.Fatal(err)
 		}

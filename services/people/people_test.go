@@ -496,6 +496,8 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
 		{"a person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			func() error { _, err := people.CustomersOf(t.Context(), gdb, 1); return err }},
+		{"a person's places", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			func() error { _, err := people.PlacesOf(t.Context(), gdb, 1); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -513,7 +515,8 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 
 // A person at a customer is found with their place there while they belong
 // to it, and not once they have left it, nor when they are gone; and a
-// person's customers are every one they belong to, by name, archived or not.
+// person's customers are every one they belong to, by name, archived or not,
+// with their place at each.
 func TestAPersonAndTheirCustomers(t *testing.T) {
 	gdb := openDB(t)
 	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
@@ -570,5 +573,67 @@ func TestAPersonAndTheirCustomers(t *testing.T) {
 	}
 	if none, err := people.CustomersOf(t.Context(), gdb, 404); err != nil || len(none) != 0 {
 		t.Errorf("nobody's customers: %v, %v", none, err)
+	}
+
+	places, err := people.PlacesOf(t.Context(), gdb, jamie.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(places) != 2 || places[harbor.ID].Role != models.MemberPays || places[alder.ID].Role != models.MemberOwner ||
+		places[harbor.ID].PersonID != jamie.ID {
+		t.Errorf("Jamie's places: %+v", places)
+	}
+	if none, err := people.PlacesOf(t.Context(), gdb, 404); err != nil || len(none) != 0 {
+		t.Errorf("nobody's places: %v, %v", none, err)
+	}
+}
+
+// Where the people of one customer are elsewhere is each other customer they
+// belong to, by name, with their place there; archived customers are left
+// out, as is a person with nowhere else, and asking about nobody reads
+// nothing.
+func TestWhereItsPeopleAreElsewhere(t *testing.T) {
+	gdb := openDB(t)
+	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+	kestrel := addCustomer(t, gdb, "Kestrel Law", "Ivy Moss", "billing@kestrel.example")
+	bluebird := addCustomer(t, gdb, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+	alder := addCustomer(t, gdb, "Alder Street Clinic", "Rae Kim", "rae@alder.example")
+	if err := gdb.Model(alder).Update("archived_at", now).Error; err != nil {
+		t.Fatal(err)
+	}
+	jamie := newPerson(t, gdb, "Jamie Cole", "jamie.cole@bookkeeping.example")
+	dana := newPerson(t, gdb, "Dana Whitlock", "office@harborpine.example")
+	for c, role := range map[*models.Customer]string{
+		harbor: models.MemberPays, kestrel: models.MemberOwner, bluebird: models.MemberQuotes, alder: models.MemberPays,
+	} {
+		join(t, gdb, c, jamie, role, false)
+	}
+	join(t, gdb, harbor, dana, models.MemberOwner, true)
+
+	got, err := people.Elsewhere(t.Context(), gdb, harbor.ID, []uint64{jamie.ID, dana.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var places []string
+	for _, p := range got[jamie.ID] {
+		places = append(places, p.Customer.Name+" "+p.Membership.Role)
+	}
+	if len(got) != 1 || strings.Join(places, "; ") != "Bluebird Bakery quotes; Kestrel Law owner" {
+		t.Fatalf("elsewhere: %v (%d people)", places, len(got))
+	}
+	if none, err := people.Elsewhere(t.Context(), gdb, harbor.ID, nil); err != nil || len(none) != 0 {
+		t.Fatalf("nobody's elsewhere: %v, %v", none, err)
+	}
+	for _, table := range []string{"customer_people", "customers"} {
+		t.Run("failing to read "+table, func(t *testing.T) {
+			var err error
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: table})
+				_, err = people.Elsewhere(t.Context(), gdb, harbor.ID, []uint64{jamie.ID})
+			})
+			if !errors.Is(err, testsupport.ErrInjected) {
+				t.Fatalf("err = %v, want the failure", err)
+			}
+		})
 	}
 }

@@ -15,6 +15,7 @@ import WaitingQuote from "@/features/portal-subscriptions/components/WaitingQuot
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { daysApart, fromToday, longDay } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
@@ -37,10 +38,14 @@ import { every } from "@/utils/ways";
 //
 // What waits on later work is left out: the line about a quote waiting for an answer that would change the amount
 // (quotes). A customer billed on no schedule is told it shows here when they are.
+//
+// A person whose role at the customer does not answer quotes sees no quote waiting, and one whose role does not keep
+// the payment methods is told a bank account has no fee without the way to add one (services/portal/roles.go).
 const { t, te, locale } = useI18n();
 const words = usePortalSubscriptionWords();
 const subWords = useSubscriptionWords();
 const business = useBusinessStore();
+const session = usePortalSessionStore();
 
 // The page reads the subscriptions and autopay together.
 const load = useLoad(async () => {
@@ -259,7 +264,9 @@ const how = computed(() => {
             </div>
           </div>
         </div>
-        <WaitingQuote v-for="q in s.waiting" :key="q.number" :quote="q" :amount="s.amount" :currency="s.currency" />
+        <template v-if="session.can('quotes')">
+          <WaitingQuote v-for="q in s.waiting" :key="q.number" :quote="q" :amount="s.amount" :currency="s.currency" />
+        </template>
       </template>
       <div v-if="how" class="card" data-test="how-autopay">
         <div class="card-header">
@@ -281,10 +288,13 @@ const how = computed(() => {
               ><span
                 >{{ how.fee.said
                 }}<template v-if="how.fee.bank"
-                  >{{ " " + t("portalSubscriptions.how.noBankFee") + " "
-                  }}<RouterLink :to="{ name: 'portal-methods' }">{{
-                    t("portalSubscriptions.how.addBank")
-                  }}</RouterLink></template
+                  >{{ " " + t("portalSubscriptions.how.noBankFee")
+                  }}<template v-if="session.can('methods')"
+                    >{{ " "
+                    }}<RouterLink :to="{ name: 'portal-methods' }">{{
+                      t("portalSubscriptions.how.addBank")
+                    }}</RouterLink></template
+                  ></template
                 ></span
               >
             </li>

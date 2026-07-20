@@ -339,9 +339,8 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"finding the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", false},
 		{"finding their customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			"read the person's customers", false},
-		{"finding their place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
-			"read the person's place at the customer", false},
-		{"finding them there", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}, "read the person", false},
+		{"finding their places", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"read the person's places", false},
 		{"making the link", testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, "make a sign-in link", false},
 		{"reading the link", testsupport.Fault{Op: testsupport.Query, Table: "sign_in_links"}, "read the sign-in link", true},
 		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read the customer", true},
@@ -353,6 +352,8 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"noting when they signed in", testsupport.Fault{Op: testsupport.Update, Table: "people"},
 			"note when they signed in", true},
 		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, "note the visit", true},
+		{"finding their customers to choose from", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			"read the person's customers", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

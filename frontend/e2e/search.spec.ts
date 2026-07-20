@@ -184,6 +184,9 @@ test("staff find a payment by its check's number or the invoice it paid, and fin
   await field.press("Enter");
   await expect(page).toHaveURL(`/admin/payments/${paid}`);
   await expect(box).toBeHidden();
+  // The page notes the payment among what was opened lately once it has loaded, so its title is waited for
+  // before the box is opened again.
+  await expect(page.getByRole("heading", { level: 1, name: paid })).toBeVisible();
 
   // It is first among what was opened lately; the invoice's number finds the invoice, paid today, and the payment
   // towards it.

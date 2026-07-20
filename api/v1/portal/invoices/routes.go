@@ -15,9 +15,9 @@ package invoices
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's invoices, which need them signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
-	customer.GET("/invoices", h.getInvoices)
-	customer.GET("/invoices/:number", h.getInvoice)
-	customer.GET("/invoices/:number/pdf", h.getInvoicePDF)
+// RegisterRoutes adds a customer's invoices to see.
+func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
+	see.GET("/invoices", h.getInvoices)
+	see.GET("/invoices/:number", h.getInvoice)
+	see.GET("/invoices/:number/pdf", h.getInvoicePDF)
 }

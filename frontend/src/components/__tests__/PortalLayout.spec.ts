@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
 import { northeast } from "@/__tests__/brand";
-import { dana, owing, viewed } from "@/__tests__/portal";
+import { dana, jamie, jamiesAccounts, nora, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalLayout from "@/components/PortalLayout.vue";
@@ -224,6 +224,40 @@ describe("the portal's frame", () => {
     expect(emails!.attributes("aria-current")).toBe("page");
   });
 
+  it("has the places a person's role opens, as the drawing's bookkeeper has them, and asks only what it sees", async () => {
+    const places = () =>
+      wrapper!
+        .get('nav[aria-label="Your account"]')
+        .findAll("a, hr")
+        .map((e) => (e.element.tagName === "HR" ? "—" : e.text()));
+    const menu = () =>
+      wrapper!
+        .get(".bc-acct-menu")
+        .findAll("li")
+        .map((li) => (li.find("hr").exists() ? "—" : li.text()));
+    await open("/", { ...jamie, accounts: 1 });
+    expect(places()).toEqual([
+      "Overview",
+      "Invoices22 to pay",
+      "Subscriptions",
+      "Payments",
+      "—",
+      "Signing in",
+      "Emails",
+    ]);
+    expect(menu()).toEqual(["Jamie Cole Harbor & Pine Dental", "—", "Signing in", "Emails", "—", "Sign out"]);
+    expect(wrapper!.getComponent(PortalAccountCard).props("manage")).toBe(false);
+    expect(asked(fetchMock)).not.toContain("GET /portal/quotes/waiting");
+    wrapper!.unmount();
+
+    fetchMock.mockClear();
+    await open("/", nora);
+    expect(places()).toEqual(["Overview", "Invoices22 to pay", "Quotes11 waiting", "—", "Signing in", "Emails"]);
+    expect(menu()).toEqual(["Dr. Nora Fields Harbor & Pine Dental", "—", "Signing in", "Emails", "—", "Sign out"]);
+    expect(asked(fetchMock)).not.toContain("GET /portal/pay");
+    expect(asked(fetchMock)).not.toContain("GET /portal/autopay");
+  });
+
   it("counts the invoices to pay beside Invoices, while there are any", async () => {
     await open("/");
     const invoices = wrapper!.findAll('nav[aria-label="Your account"] a')[1]!;
@@ -236,7 +270,7 @@ describe("the portal's frame", () => {
   });
 
   it("names the contact by their address when the customer names none", async () => {
-    await open("/", { ...dana, person: { name: "", first_name: "", email: "office@harborpine.example" } });
+    await open("/", { ...dana, person: { name: "", first_name: "", email: "office@harborpine.example", firm: "" } });
     expect(wrapper!.get(".bc-acct b").text()).toBe("office@harborpine.example");
   });
 
@@ -277,6 +311,45 @@ describe("the portal's frame", () => {
     usePortalSessionStore().forget(true);
     await flushPromises();
     expect(home.currentRoute.value.fullPath).toBe("/sign-in");
+  });
+});
+
+// Somebody who signs in for several customers with one sign-in, as a bookkeeper does.
+describe("the portal's frame for somebody who signs in for several customers", () => {
+  const several = {
+    "GET /portal/overview": owing,
+    "GET /portal/quotes/waiting": { count: 1 },
+    "GET /business": business,
+    "GET /portal/accounts": { items: jamiesAccounts },
+    "PUT /portal/session/customer": {
+      ...jamie,
+      customer: { ...jamie.customer, slug: "bluebird-bakery", name: "Bluebird Bakery" },
+    },
+  };
+
+  it("puts the switcher at the head of the account card, for them alone and not for staff viewing", async () => {
+    answer(fetchMock, several);
+    await open("/", jamie);
+    expect(wrapper!.get(".bc-acard .dropdown > button").text()).toBe("HPHarbor & Pine DentalSwitch account");
+    expect(wrapper!.get(".bc-acard").text()).not.toContain("Account since");
+    for (const me of [dana, { ...jamie, viewing: viewed.viewing }]) {
+      wrapper!.unmount();
+      await open("/", me);
+      expect(wrapper!.find(".bc-acard .dropdown").exists()).toBe(false);
+      expect(wrapper!.get(".bc-acard").text()).toContain("Account since Apr 2023");
+    }
+  });
+
+  it("asks afresh for everything it shows once another customer is open, and draws the page anew", async () => {
+    answer(fetchMock, several);
+    await open("/invoices", jamie);
+    const page = wrapper!.get("main#main p").element;
+    await usePortalSessionStore().switchTo("bluebird-bakery");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/overview")).toHaveLength(2);
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/pay")).toHaveLength(2);
+    expect(wrapper!.get(".bc-pbar").text()).toContain("Billing for Bluebird Bakery");
+    expect(wrapper!.get("main#main p").element).not.toBe(page);
   });
 });
 

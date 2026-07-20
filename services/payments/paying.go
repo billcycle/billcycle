@@ -50,6 +50,10 @@ type OnlineChoice struct {
 	// account they pay with in place of one the field gave (Token); 0 for
 	// none. What it is decides the way they pay, whatever the choice says.
 	Saved uint64
+	// SavedRefused is why whoever pays may not pay with a saved one, which
+	// their role at the customer decides (services/portal/roles.go), or nil
+	// when they may. A payment with one is refused with it.
+	SavedRefused error
 	// ReturnTo is the page a bank's own approval page sends the customer
 	// back to, "" for the portal's Pay page: the page they paid on, which
 	// the server says, never the browser (returnTo).
@@ -94,6 +98,8 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	token := strings.TrimSpace(in.Token)
 	var saved *models.PaymentMethod
 	switch {
+	case in.Saved != 0 && in.SavedRefused != nil:
+		return nil, in.SavedRefused
 	case in.Saved != 0:
 		m, err := s.Method(ctx, c.ID, in.Saved)
 		if err != nil {

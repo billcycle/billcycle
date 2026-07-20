@@ -22,7 +22,6 @@ package customers
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -163,7 +162,8 @@ type customerResponse struct {
 	// account take the processing fees Settings › Payments sets; false once
 	// the fees are waived for them.
 	Fees bool `json:"fees"`
-	// Portal is how their contact gets into the portal.
+	// Portal is how far their people have come into the portal, and how
+	// their contact gets into it.
 	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
@@ -198,13 +198,29 @@ type customerResponse struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
-// portalResponse is how far a customer's contact has come into the portal:
-// visited, invited or never (the models.Portal standings), since At (their
-// last visit, or the latest way in staff sent them; null for never); and
-// whether they have a password beside the emailed links, which always work.
-// Each is read from the customer's people, members, of whom the contact is
-// one (models.PortalStanding).
+// portalResponse is how far a customer's people have come into the portal:
+// visited, invited or never (the models.Portal standings), since At (the
+// latest visit of any of them, or the latest way in staff sent any of them;
+// null for never), as admin's lists show and find customers
+// (models.PortalStanding). Contact is the same of the contact alone, as the
+// form says it under their name: once others sign in for the customer, a
+// bookkeeper's visit is not the contact's. People is how many people the
+// customer has, which the People tab counts, and Signers how many of them
+// can sign in: View as customer is offered only while there is somebody to
+// see the portal as.
 type portalResponse struct {
+	Standing string          `json:"standing"`
+	At       *time.Time      `json:"at"`
+	Contact  contactResponse `json:"contact"`
+	People   int             `json:"people"`
+	Signers  int             `json:"signers"`
+}
+
+// contactResponse is how far a customer's contact has come into the portal,
+// as portalResponse says it of everybody, and whether they have a password
+// beside the emailed links, which always work. A customer without a contact
+// has never.
+type contactResponse struct {
 	Standing string     `json:"standing"`
 	At       *time.Time `json:"at"`
 	Password bool       `json:"password"`
@@ -212,8 +228,18 @@ type portalResponse struct {
 
 func newPortalResponse(members []models.Member) portalResponse {
 	standing, at := models.PortalStanding(members)
-	password := slices.ContainsFunc(members, func(m models.Member) bool { return m.Person.PasswordHash != "" })
-	return portalResponse{Standing: standing, At: at, Password: password}
+	out := portalResponse{Standing: standing, At: at, Contact: contactResponse{Standing: models.PortalNever},
+		People: len(members)}
+	for _, m := range members {
+		if portalsvc.CanSignIn(m.Membership.Role) {
+			out.Signers++
+		}
+		if m.Membership.Contact {
+			out.Contact.Standing, out.Contact.At = models.PortalStanding([]models.Member{m})
+			out.Contact.Password = m.Person.PasswordHash != ""
+		}
+	}
+	return out
 }
 
 // customerOf is customer c as admin shows them, with their people read for
@@ -587,6 +613,81 @@ func newFeeResponse(fee *custsvc.Fee) *feeResponse {
 		return nil
 	}
 	return &feeResponse{Percent: fee.Percent, Fixed: fee.Fixed}
+}
+
+// personRequest is a person as Add a person and Edit send them
+// (custsvc.PersonInput): their name, address, title and firm; what they can
+// do, one of the models.Member roles; and what they get by email. The
+// address is read only when they are added.
+type personRequest struct {
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Title     string `json:"title"`
+	Firm      string `json:"firm"`
+	Role      string `json:"role"`
+	Invoices  bool   `json:"invoices"`
+	Receipts  bool   `json:"receipts"`
+	Quotes    bool   `json:"quotes"`
+	Reminders bool   `json:"reminders"`
+}
+
+func (r personRequest) input() custsvc.PersonInput {
+	return custsvc.PersonInput{
+		Name: r.Name, Email: r.Email, Title: r.Title, Firm: r.Firm, Role: r.Role,
+		Invoices: r.Invoices, Receipts: r.Receipts, Quotes: r.Quotes, Reminders: r.Reminders,
+	}
+}
+
+// personResponse is one of a customer's people as its People tab lists
+// them, by the ID of the person, which the tab's actions name: their name,
+// empty for one known only by their address; their address, firm and title
+// there; what they can do, whether they are the contact, and whether they
+// can sign in at all; what they get by email; their last visit, null for
+// none; and every other customer they sign in for with the same sign-in, by
+// name, with what they can do there.
+type personResponse struct {
+	ID        uint64         `json:"id"`
+	Name      string         `json:"name"`
+	Email     string         `json:"email"`
+	Firm      string         `json:"firm"`
+	Title     string         `json:"title"`
+	Role      string         `json:"role"`
+	Contact   bool           `json:"contact"`
+	SignsIn   bool           `json:"signs_in"`
+	Invoices  bool           `json:"invoices"`
+	Receipts  bool           `json:"receipts"`
+	Quotes    bool           `json:"quotes"`
+	Reminders bool           `json:"reminders"`
+	VisitedAt *time.Time     `json:"visited_at"`
+	Also      []alsoResponse `json:"also"`
+}
+
+// alsoResponse is another customer one of a customer's people signs in for:
+// its address name and name, and what they can do there.
+type alsoResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+}
+
+func newPersonResponse(p custsvc.Person) personResponse {
+	m := p.Membership
+	out := personResponse{
+		ID: p.Person.ID, Name: p.Person.Named(), Email: p.Person.Email, Firm: p.Person.Firm, Title: m.Title,
+		Role: m.Role, Contact: m.Contact, SignsIn: portalsvc.CanSignIn(m.Role), Invoices: p.Invoices,
+		Receipts: !m.ReceiptsOff, Quotes: !m.QuotesOff, Reminders: !m.RemindersOff, VisitedAt: m.VisitedAt,
+		Also: make([]alsoResponse, 0, len(p.Also)),
+	}
+	for _, a := range p.Also {
+		out.Also = append(out.Also, alsoResponse{Slug: a.Customer.Slug, Name: a.Customer.Name, Role: a.Membership.Role})
+	}
+	return out
+}
+
+// viewRequest is whom staff view the portal as: one of the customer's
+// people, by their ID, or 0, as no body says, for its contact.
+type viewRequest struct {
+	Person uint64 `json:"person"`
 }
 
 // viewResponse is staff's view of the portal, started: when it ends, as

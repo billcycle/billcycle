@@ -99,7 +99,7 @@ func TestThePortalsSigningIn(t *testing.T) {
 		t.Helper()
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental", cookie: sam})
 		expect(t, rec, http.StatusOK, "")
-		return decode[customerBody](t, rec).Portal.Password
+		return decode[customerBody](t, rec).Portal.Contact.Password
 	}
 	if passwordShown() {
 		t.Fatal("staff are shown a password before there is one")

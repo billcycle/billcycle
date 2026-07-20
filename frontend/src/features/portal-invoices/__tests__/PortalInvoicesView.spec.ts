@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { fresh, late, offered, owing, paid as paidUp } from "@/__tests__/portal";
+import { dana, fresh, jamie, late, offered, owing, paid as paidUp } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import type { PaidInvoice } from "@/features/portal-invoices/api";
@@ -12,6 +12,7 @@ import PaidInvoiceTable from "@/features/portal-invoices/components/PaidInvoiceT
 import PortalInvoicesView from "@/features/portal-invoices/PortalInvoicesView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type PortalOverview } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 // harbor is Harbor & Pine Dental's paid invoices, the latest paid first: two this year, by card and by check, and one
 // last year, billed in euros.
@@ -68,6 +69,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 6, 9, 2));
   answer(fetchMock, { "GET /portal/invoices": { paid: harbor } });
+  usePortalSessionStore().me = dana;
 });
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -272,6 +274,13 @@ describe("the customer's invoices", () => {
     expect(wrapper!.getComponent(EmptyState).text()).toContain(
       "Your first invoice comes on January 1, 2027: $679.00, for Website care. It arrives by email too.",
     );
+    expect(wrapper!.find('[data-test="pay-automatically"]').exists()).toBe(false);
+
+    // Autopay off, for a person whose role does not manage it.
+    account.autopay = { ...account.autopay, status: "off" };
+    usePortalSessionStore().me = jamie;
+    await open(fresh);
+    expect(wrapper!.getComponent(EmptyState).text()).toContain("Your first invoice comes on January 1, 2027");
     expect(wrapper!.find('[data-test="pay-automatically"]').exists()).toBe(false);
   });
 

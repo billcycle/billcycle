@@ -64,10 +64,12 @@ type Settings interface {
 	Current() settings.Values
 }
 
-// Inviter invites a customer's contact to the portal (services/portal), in
-// the transaction that adds the customer.
+// Inviter invites a customer's people to the portal (services/portal): its
+// contact, in the transaction that adds the customer, and anyone added later
+// who can sign in, in the transaction that adds them.
 type Inviter interface {
 	Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, now time.Time) error
+	InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member, now time.Time) error
 }
 
 // Files keep the copy of an exempt customer's certificate (services/files):
@@ -82,8 +84,8 @@ type Files interface {
 // Options configure the service.
 type Options struct {
 	// Inviter invites a new customer's contact to the portal when the form
-	// asks; nil refuses to add a customer with an invitation, as none could
-	// be sent.
+	// asks, and anyone added to its people who can sign in; nil refuses to
+	// add either, as no invitation could be sent.
 	Inviter Inviter
 	// Files keep the copies of the certificates of exempt customers; nil
 	// refuses a copy, as none could be kept.

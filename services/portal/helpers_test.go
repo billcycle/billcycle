@@ -146,6 +146,20 @@ func addCustomer(t *testing.T, gdb *gorm.DB, c *clock, name, contact, email stri
 	return cust
 }
 
+// join adds the person at email, made with name when there is none, to a
+// customer's people as role, as staff do, and returns them.
+func join(t *testing.T, gdb *gorm.DB, c *clock, cust *models.Customer, name, email, role string) *models.Person {
+	t.Helper()
+	p, err := people.Make(t.Context(), gdb, name, email, c.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := people.Join(t.Context(), gdb, cust.ID, p, role, false, "Sam Ortiz", c.now()); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // withNobody takes every person out of a customer, as a customer with no
 // address has nobody: there is nobody to sign in for them, or to send to.
 func withNobody(t *testing.T, gdb *gorm.DB, cust *models.Customer) {

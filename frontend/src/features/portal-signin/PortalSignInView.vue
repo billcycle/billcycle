@@ -138,8 +138,11 @@ async function signIn(): Promise<void> {
   busy.value = true;
   problem.value = null;
   try {
-    await session.signInWithPassword(email.value.trim(), password.value);
-    await router.replace(safeNext(route.query.next));
+    const { choose } = await session.signInWithPassword(email.value.trim(), password.value);
+    // Somebody who signs in for several customers chooses which to open first, and goes on to the page asked for
+    // after, when they keep the one opened.
+    const next = safeNext(route.query.next);
+    await router.replace(choose ? { name: "portal-accounts", query: next === "/" ? {} : { next } } : next);
   } catch (e) {
     if (isRefusal(e, "invalid_credentials")) {
       password.value = "";

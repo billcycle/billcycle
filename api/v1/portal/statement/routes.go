@@ -15,7 +15,7 @@ package statement
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the statement, which needs a customer signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
-	customer.GET("/statement", h.getStatement)
+// RegisterRoutes adds the statement, for whoever sees the invoices.
+func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
+	see.GET("/statement", h.getStatement)
 }

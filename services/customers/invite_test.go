@@ -55,6 +55,18 @@ func (i *inviter) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	return nil
 }
 
+func (i *inviter) InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+	now time.Time) error {
+	if i.fail != nil {
+		return i.fail
+	}
+	if err := tx.WithContext(ctx).Model(&m.Membership).Update("invited_at", now).Error; err != nil {
+		return err
+	}
+	i.got = append(i.got, by.Name+" invited "+m.Person.Email+" of "+c.Slug)
+	return nil
+}
+
 // newInvitingWorld is a world whose service invites through inv, or through
 // nothing when inv is nil.
 func newInvitingWorld(t *testing.T, inv customers.Inviter) *world {

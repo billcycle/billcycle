@@ -20,8 +20,14 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getSession says who is signed in, and for which customer.
+// getSession says who is signed in, for which customer, and what they may
+// do there.
 func (h *Handler) getSession(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
-	response.OK(c, newSessionResponse(p))
+	about, err := h.portal.About(c.Request.Context(), p)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, newSessionResponse(p, about))
 }

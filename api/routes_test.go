@@ -67,6 +67,7 @@ func TestRouteTable(t *testing.T) {
 	want := []string{
 		"DELETE /api/v1/admin/custom-fields/:id",
 		"DELETE /api/v1/admin/customers/:slug/archive",
+		"DELETE /api/v1/admin/customers/:slug/people/:id",
 		"DELETE /api/v1/admin/invoices/:number/late-fees/:fee",
 		"DELETE /api/v1/admin/invoices/drafts/:id",
 		"DELETE /api/v1/admin/invoices/drafts/:id/schedule",
@@ -102,6 +103,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/customers/:slug/account",
 		"GET /api/v1/admin/customers/:slug/activity",
 		"GET /api/v1/admin/customers/:slug/notes",
+		"GET /api/v1/admin/customers/:slug/people",
 		"GET /api/v1/admin/customers/:slug/statement",
 		"GET /api/v1/admin/customers/choices",
 		"GET /api/v1/admin/emails",
@@ -167,6 +169,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/links/:token/pdf",
 		"GET /api/v1/links/:token/receipts/:number",
 		"GET /api/v1/portal/account",
+		"GET /api/v1/portal/accounts",
 		"GET /api/v1/portal/autopay",
 		"GET /api/v1/portal/credit-notes/:number/pdf",
 		"GET /api/v1/portal/emails",
@@ -217,6 +220,8 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/custom-fields",
 		"POST /api/v1/admin/customers",
 		"POST /api/v1/admin/customers/:slug/notes",
+		"POST /api/v1/admin/customers/:slug/people",
+		"POST /api/v1/admin/customers/:slug/people/:id/sign-in-links",
 		"POST /api/v1/admin/customers/:slug/sign-in-links",
 		"POST /api/v1/admin/customers/:slug/views",
 		"POST /api/v1/admin/customers/checks",
@@ -303,6 +308,7 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/admin/custom-fields/:id",
 		"PUT /api/v1/admin/customers/:slug",
 		"PUT /api/v1/admin/customers/:slug/archive",
+		"PUT /api/v1/admin/customers/:slug/people/:id",
 		"PUT /api/v1/admin/emails/:id/handled",
 		"PUT /api/v1/admin/first-password",
 		"PUT /api/v1/admin/invoices/:number/void",
@@ -324,6 +330,7 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/portal/emails/quotes",
 		"PUT /api/v1/portal/emails/receipts",
 		"PUT /api/v1/portal/emails/reminders",
+		"PUT /api/v1/portal/session/customer",
 		"PUT /api/v1/portal/signing-in/password",
 	}
 

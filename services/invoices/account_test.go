@@ -312,3 +312,51 @@ func TestWhereACustomerStandsWhenTheDatabaseFails(t *testing.T) {
 		})
 	}
 }
+
+// A list of somebody's customers says beside each what is left to pay in
+// each currency, their own first, how many invoices are late, and whether a
+// bank payment is clearing; one who owes nothing is left out, and so is
+// whatever is not open: a draft, a paid invoice, a void one.
+func TestWhereEachCustomerStands(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	lakeshore := w.customer(t, "Lakeshore Realty Group", "Burlington", "VT", func(c *models.Customer) { c.Currency = "CAD" })
+	ember := w.customer(t, "Ember & Oak Bistro", "Burlington", "VT")
+	kestrel := w.kestrel(t)
+	w.kept(t, harbor, 1, "2026-10-21", "2026-11-20", 120000, func(inv *models.Invoice) { inv.AmountPaid = 20000 })
+	w.kept(t, harbor, 2, "2026-11-08", today, 45000)
+	w.kept(t, harbor, 3, "2026-11-01", "2026-12-01", 99900, voidedAt(now.Add(-24*time.Hour)))
+	w.kept(t, lakeshore, 4, "2026-12-01", "2026-12-31", 65000, billedIn("CAD"), func(inv *models.Invoice) {
+		inv.AmountClearing = 65000
+	})
+	w.kept(t, lakeshore, 5, "2026-11-15", "2026-12-15", 80000, billedIn("EUR"))
+	w.kept(t, ember, 6, "2026-10-15", "2026-11-14", 17000, func(inv *models.Invoice) {
+		inv.Status, inv.AmountPaid = models.InvoicePaid, 17000
+	})
+	w.kept(t, ember, 7, "2026-12-01", "2026-12-31", 30000, func(inv *models.Invoice) {
+		inv.Status, inv.Number, inv.SentAt = models.InvoiceDraft, nil, nil
+	})
+	w.kept(t, kestrel, 8, "2026-11-01", "2026-11-15", 50000)
+
+	got, err := w.svc.Standings(t.Context(), []models.Customer{*harbor, *lakeshore, *ember})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint64]invoices.Standing{
+		// Due today is not late until tomorrow.
+		harbor.ID:    {Owed: []invoices.Owed{{Currency: "USD", Total: 145000}}, Overdue: 1},
+		lakeshore.ID: {Owed: []invoices.Owed{{Currency: "CAD", Total: 65000}, {Currency: "EUR", Total: 80000}}, Clearing: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if none, err := w.svc.Standings(t.Context(), nil); err != nil || len(none) != 0 {
+		t.Errorf("nobody's: %+v, %v", none, err)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+	if _, err := w.svc.Standings(t.Context(), []models.Customer{*harbor}); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "find what the customers owe") {
+		t.Fatalf("with the database failing: %v", err)
+	}
+}

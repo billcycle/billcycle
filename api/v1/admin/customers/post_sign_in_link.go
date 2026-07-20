@@ -25,7 +25,7 @@ import (
 // with the customer as it then stands, invited if they had not signed in.
 func (h *Handler) postSignInLink(c *gin.Context) {
 	p, _ := middlewares.Staff(c)
-	sent, err := h.portal.SendLink(c.Request.Context(), p.Actor(), c.Param("slug"))
+	sent, err := h.portal.SendLink(c.Request.Context(), p.Actor(), c.Param("slug"), 0)
 	if err != nil {
 		response.Fail(c, err)
 		return

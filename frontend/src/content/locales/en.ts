@@ -57,6 +57,36 @@ export const en = {
     },
     askAnAdmin: "An Admin can change your role.",
   },
+  // A page of the portal the person's role at the customer does not open, under noAccess's title: what their sign-in
+  // lets them do and what it does not, as the server's refusal says it (services/portal/roles.go), and who decides it.
+  portalNoAccess: {
+    // "You're signed in as Jamie Cole for Harbor & Pine Dental. Your sign-in lets you see and pay invoices, but not
+    // change payment methods.", the name bold.
+    signedInAs: "You're signed in as {name} for {customer}. Your sign-in lets you {allows}, but not {refused}.",
+    allows: {
+      owner: "do everything here",
+      pays: "see and pay invoices",
+      quotes: "see invoices and quotes, and approve or decline quotes",
+    },
+    refused: {
+      invoices: "see invoices",
+      pay: "pay invoices",
+      pay_saved: "pay with a saved payment method",
+      payments: "see payments and receipts",
+      subscriptions: "see subscriptions",
+      quotes: "see or answer quotes",
+      methods: "change payment methods",
+      account: "change the company's details, its people or its subscriptions",
+      own: "change how you sign in",
+    },
+    // Who decides, the customer's contact, and how to ask: "Dana Whitlock decides what each person can do. Ask Dana, or
+    // write to billing@fjord.example."
+    decides: "{name} decides what each person can do.",
+    askOrWrite: "Ask {first}, or write to {email}.",
+    ask: "Ask {first}.",
+    write: "Write to {email} to ask.",
+    toInvoices: "Go to invoices",
+  },
   // An invoice opened from the link in its email, without signing in, and the page a link that has run out opens.
   links: {
     bar: "Opened from your email link",
@@ -343,6 +373,33 @@ export const en = {
     staff: "Staff",
     viewer: "Viewer",
   },
+  // What each of a customer's people can do there, by the names the API gives them (services/portal/roles.go): its title
+  // and what it allows, as the People tab, its dialog, the portal and Activity say them; what it does, after a name
+  // ("Jamie Cole, who pays invoices"); and what of a person a change changed ("role and emails").
+  people: {
+    can: {
+      owner: {
+        title: "Account owner",
+        about: "Everything: pays, approves quotes, and manages payment methods, autopay, details and people.",
+      },
+      pays: { title: "Pays invoices", about: "Sees and pays invoices, and sees payments and receipts." },
+      quotes: { title: "Approves quotes", about: "Sees invoices and quotes, and approves or declines quotes." },
+      email: { title: "Email only", about: "Gets copies by email, and cannot sign in." },
+    },
+    does: {
+      owner: "owns the account",
+      pays: "pays invoices",
+      quotes: "approves quotes",
+      email: "gets copies by email",
+    },
+    fields: {
+      name: "name",
+      firm: "firm",
+      title: "title",
+      role: "role",
+      emails: "emails",
+    },
+  },
   // A browser a session is in, as the API tells them apart by its user agent.
   devices: {
     computer: "Computer",
@@ -465,6 +522,19 @@ export const en = {
     signingIn: "Signing you in…",
     linkProblem: "This sign-in link could not be used",
     back: "Back to sign-in",
+    // Choose an account, for somebody who signs in for several customers, as a bookkeeper does: who is signed in, the
+    // name bold, with their firm when they have one; the customers they sign in for; and where they switch later. One
+    // whose role does not pay at every one of them (Approves quotes) signs in for them rather than pays for them.
+    chooseTitle: "Choose an account",
+    signedInAs: "Signed in as {name}.",
+    signedInAsOf: "Signed in as {name}, {firm}.",
+    youPayFor: "You pay for these customers of {business}.",
+    youPayForNoName: "You pay for these customers.",
+    youSignInFor: "You sign in for these customers of {business}.",
+    youSignInForNoName: "You sign in for these customers.",
+    switchLater: "Switch between them at any time from the account card.",
+    eachOwn: "Each customer added you on its own, and sees only its own account.",
+    notYou: "Not you? {signOut}",
   },
   // The portal's frame: its bar, the account card and the places down the side.
   portal: {
@@ -495,6 +565,18 @@ export const en = {
       stop: "Stop viewing",
     },
     accountSince: "Account since {month}",
+    // The account card's head for somebody who signs in for several customers: under the customer's name, the button
+    // that lists them.
+    switchAccount: "Switch account",
+    // Where a customer stands, under its name in Choose an account and the switcher: "$340.00 due · 1 overdue",
+    // "$650.00, a bank payment clearing", "$4,294.80 due" or "Nothing to pay". What is owed in several currencies is
+    // said in each: "$120.00 and €80.00 due".
+    standing: {
+      nothing: "Nothing to pay",
+      overdue: "{amount} due · {n} overdue",
+      clearing: "{amount}, a bank payment clearing",
+      due: "{amount} due",
+    },
     balanceDue: "Balance due",
     // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".
     alsoOwed: "plus {amounts}",
@@ -562,6 +644,16 @@ export const en = {
     welcome: "Welcome, {name}",
     welcomeNoName: "Welcome",
     billsYou: "{customer} · {business} bills you here",
+    // To a person who pays the customer's invoices, as a bookkeeper does: for whom, and their firm, under the greeting;
+    // and with one sign-in for several customers, that it pays for each, and where to switch between them.
+    payingFor: "Paying for {customer}",
+    payingForFirm: "Paying for {customer} · {firm}",
+    oneSignIn:
+      "You pay for {n} customers of {business} with this one sign-in, and each sees only its own account. Switch between them from the account card.",
+    oneSignInNoName:
+      "You pay for {n} customers with this one sign-in, and each sees only its own account. Switch between them from the account card.",
+    // Their To pay offers what can be paid online, all at once: "Pay all, $4,294.80".
+    payAll: "Pay all, {amount}",
     chartTitle: "Your balance over the last twelve months",
     upAndDown: "Up when an invoice is sent, down when it is paid.",
     nextDue: "The next is due {day}.",
@@ -798,6 +890,9 @@ export const en = {
       "Paying doesn't save this card. To keep one for next time, add it in {methods}, or when you turn on autopay.",
     notSavedBank:
       "Paying doesn't save this bank account. To keep one for next time, add it in {methods}, or when you turn on autopay.",
+    // The same for a person whose role does not save payment methods, which the account's owners do.
+    notSavedCardOnly: "Paying doesn't save this card.",
+    notSavedBankOnly: "Paying doesn't save this bank account.",
     // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
     savedCard: "Expires {expiry} · saved",
     savedBank: "US bank account · saved",
@@ -2384,6 +2479,7 @@ export const en = {
     payments: "Payments",
     paymentMethods: "Payment methods",
     creditTab: "Credit",
+    peopleTab: "People",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -2689,6 +2785,10 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      // One of their people, by name: "Sam Ortiz added Jamie Cole, who pays invoices".
+      person_added: "{who} added {person}, who {does}",
+      person_changed: "{who} changed {person}’s {fields}",
+      person_removed: "{who} took {person} off their people",
       // A draft invoice, by what it comes to, and by what it is for when it says; once sent, by its number, and by
       // what it is for when it says.
       invoices: {
@@ -2729,8 +2829,14 @@ export const en = {
         signed_out_elsewhere: "{who} signed out of the portal everywhere else",
         invited: "{who} invited the contact to the portal, at {to}",
         link_sent: "{who} sent the contact a sign-in link, at {to}",
+        // The same, to one of their people other than the contact, by name.
+        invitedPerson: "{who} invited {person} to the portal, at {to}",
+        link_sentPerson: "{who} sent {person} a sign-in link, at {to}",
         autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
+        // Since a look may be as any of the customer's people who can sign in: "Sam Ortiz viewed the portal as Jamie
+        // Cole".
+        viewedAs: "{who} viewed the portal as {person}",
       },
       // A quote, by its number: "Alex Rivera sent quote QUO-2026-0090", as drawn; while it is a draft, made, changed and
       // thrown away.
@@ -2989,6 +3095,71 @@ export const en = {
       formNever: "not invited yet",
       sendLink: "Send a sign-in link",
       sent: "A sign-in link is on its way to {email}. It works once, within 15 minutes.",
+      // Under the contact, where the rest of the customer's people are: "Who else signs in, and what each gets, is on
+      // the People tab.", the tab's name a link to it.
+      others: "Who else signs in, and what each gets, is on the {tab} tab.",
+      othersTab: "People",
+    },
+    // The People tab: who signs in to the portal for the customer, what each can do and gets by email, and their last
+    // visit, with Add a person; and the window that adds one, or changes what somebody is there.
+    people: {
+      title: "People",
+      sub: "Who signs in to the portal for {name}, and what each gets. The portal's People page keeps the same list.",
+      add: "Add a person",
+      person: "Person",
+      can: "Can",
+      gets: "Gets by email",
+      lastVisit: "Last visit",
+      // Under each name, their address and what they are there: "Outside bookkeeper, Cole Bookkeeping".
+      titleAtFirm: "{title}, {firm}",
+      // What they get by email, in a list that starts with a capital: "Invoices, receipts, quotes and reminders".
+      emails: {
+        invoices: "invoices",
+        receipts: "receipts",
+        quotes: "quotes",
+        reminders: "reminders",
+      },
+      getsNothing: "Nothing",
+      notYet: "Not yet",
+      cannot: "Can't sign in",
+      // Under somebody who signs in for other customers with the same sign-in, as a bookkeeper does: "Also pays for
+      // Bluebird Bakery and Ember & Oak Bistro, with the same sign-in · What Jamie sees". One who pays for none of them
+      // signs in for them.
+      alsoPays: "Also pays for {names}, with the same sign-in",
+      alsoSigns: "Also signs in for {names}, with the same sign-in",
+      sees: "What {name} sees",
+      sendLink: "Send a sign-in link",
+      edit: "Edit",
+      // The window, to add somebody or change them: Edit names them.
+      addTitle: "Add a person",
+      editTitle: "Edit {name}",
+      name: "Name",
+      namePlaceholder: "Full name",
+      email: "Email",
+      emailPlaceholder: "name{'@'}company.example",
+      emailFixed: "An address stays as it was added. Add another person for a new one.",
+      personTitle: "Title",
+      firm: "Firm",
+      optional: "(optional)",
+      canLegend: "What they can do",
+      getsLegend: "What they get by email",
+      checks: {
+        invoices: "Invoices",
+        receipts: "Receipts",
+        quotes: "Quotes",
+        reminders: "Reminders",
+      },
+      // Under a new person who can sign in, what happens once they are added.
+      invites:
+        "They get an email to sign in, with no password to set up. If they already sign in for another customer, as a bookkeeper might, {name} is added to that sign-in.",
+      sendInvitation: "Send invitation",
+      addOnly: "Add",
+      save: "Save",
+      remove: "Remove",
+      added: "Added {name}.",
+      invited: "Added {name}. An invitation to sign in is on its way to {email}.",
+      saved: "Saved {name}.",
+      removed: "Took {name} off {customer}’s people.",
     },
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
@@ -7348,6 +7519,11 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+        // One of a customer's people, by their name: "added Jamie Cole to Harbor & Pine Dental’s people", with what
+        // they can do there under it.
+        person_added: "added {person} to {customer}’s people",
+        person_changed: "changed {person}’s {fields} at {customer}",
+        person_removed: "took {person} off {customer}’s people",
       },
       // How a customer's contact gets into the portal, after the name of whoever did it: the contact choosing how they
       // sign in ("Dana Whitlock chose a password for Harbor & Pine Dental’s portal"), or staff inviting them to it, or
@@ -7360,6 +7536,9 @@ export const en = {
         link_sent: "sent {customer}’s contact a sign-in link",
         autopay_link_sent: "sent {customer}’s contact a link to turn on autopay",
         viewed: "viewed the portal as {customer}",
+        // The same, to one of the customer's people other than the contact, by their name.
+        invitedPerson: "invited {person} to {customer}’s portal",
+        link_sentPerson: "sent {person} a sign-in link to {customer}’s portal",
       },
       // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
       // for Northwind Cycles", changed while it is a draft, and a draft thrown away.
@@ -7557,6 +7736,8 @@ export const en = {
       sentBy: "Sent by {name}",
       to: "To {to}",
       role: "As {role}",
+      // Under staff's look at a customer's portal, whom they saw it as: "As Jamie Cole sees it".
+      seenAs: "As {name} sees it",
       server: "On the server",
       turnedOn: "Turned back on",
       section: "Settings › {section}",

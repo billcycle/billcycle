@@ -32,10 +32,10 @@ import (
 )
 
 // AskLink emails a link to sign in to the person whose address email is,
-// when there is one and they belong to a customer that is not archived: the
-// link opens the first such customer by name. The answer is the same
-// whether a link was sent or not, so the sign-in page says nothing of who is
-// a customer; what was done goes to the log.
+// when there is one and they may sign in for a customer that is not
+// archived: the link opens the first such customer by name. The answer is
+// the same whether a link was sent or not, so the sign-in page says nothing
+// of who is a customer; what was done goes to the log.
 //
 // The bounds are counted before the person is looked for, so they too
 // answer alike for an address nobody has. Within them, the answer takes a
@@ -66,7 +66,7 @@ func (s *Service) AskLink(ctx context.Context, email string, client Client) erro
 		s.log.Info("sign-in link asked for, and not sent", "email", email, "why", "nobody has the address")
 		return nil
 	}
-	m, c, why, err := opening(ctx, s.db, p.ID)
+	m, c, why, err := opening(ctx, s.db, p)
 	if err != nil {
 		return err
 	}
@@ -160,7 +160,8 @@ var errNoLink = errors.New("no sign-in link has this token")
 
 // SignInWithLink signs in with the link token came in, which then works no
 // more, and starts a session for its person, on the customer it was sent
-// for.
+// for: with them to choose one, for a link asked for on the sign-in page by
+// somebody who may sign in for two customers or more.
 //
 // A link that ran out, or was used, says so, with the address it went to,
 // for the page to send a new one to in one click: whoever has the link had
@@ -202,7 +203,9 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 		if err != nil {
 			return err
 		}
-		if m == nil || utils.FoldEmail(l.Email) != m.Person.EmailKey {
+		// One whose role here no longer lets them sign in, made Email
+		// only since, is answered as one no longer the customer's.
+		if m == nil || utils.FoldEmail(l.Email) != m.Person.EmailKey || !CanSignIn(m.Membership.Role) {
 			return linkExpired("", "")
 		}
 		if l.UsedAt != nil || !now.Before(l.ExpiresAt) {
@@ -212,11 +215,20 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 			return fmt.Errorf("spend the sign-in link: %w", err)
 		}
 		in, err := s.start(ctx, tx, m, c, client, now)
-		if in != nil {
-			in.Opens = l.Opens
+		if err != nil {
+			return err
+		}
+		in.Opens = l.Opens
+		if l.Purpose == models.SignInAsked {
+			// Asked for on the sign-in page, which names no customer.
+			all, _, err := signable(ctx, tx, m.Person.ID)
+			if err != nil {
+				return err
+			}
+			in.Choose = len(all) > 1
 		}
 		out = in
-		return err
+		return nil
 	})
 	if errors.Is(err, errNoLink) {
 		s.countFrom(client)

@@ -14,7 +14,8 @@ import { bankName, cardName, payPalName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The account card at the top of the portal's side (the drawings' layout B): the customer, since when the business has
-// billed them, and the one large figure in the portal, what they owe, with how many invoices that is and when the next
+// billed them, or for somebody who signs in for several customers the switcher between them in its place (the head
+// slot), and the one large figure in the portal, what they owe, with how many invoices that is and when the next
 // falls due; and under it their balance over the last year, drawn small, once they have been sent an invoice.
 //
 // The drawing's card says "next due" even of a day gone by; when any invoice is late, this says how many and since when
@@ -27,20 +28,25 @@ import { money } from "@/utils/money";
 // and the next charge, what the soonest invoice of a subscription that bills comes to with the card fee, or PayPal's,
 // and the day autopay charges it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when
 // there are several. Waiting for a method (not drawn), it says so, with the way to choose one, a PayPal account among
-// them while autopay may charge one. A customer with no subscription to pay hears nothing of autopay while it is off.
-// Once every subscription autopay would charge is cancelled, the next charge gives way to no more, by the day the last
-// ends, as drawn.
+// them while autopay may charge one. Both ways are for a person whose role manages autopay (manage); anybody else is
+// told only where autopay stands, as the account's owners decide it. A customer with no subscription to pay hears
+// nothing of autopay while it is off. Once every subscription autopay would charge is cancelled, the next charge gives
+// way to no more, by the day the last ends, as drawn.
 //
 // An invoice a subscription sent that autopay is still to charge, waiting for its day or to be tried again, is a
 // charge to come as much as the next run's, and the sooner of the two is the next charge: so a cancelled or ended one's
 // last invoice, which stays owed and is paid as usual, is said in place of no more charges until it is paid.
-const props = defineProps<{
-  customer: PortalCustomer;
-  overview: PortalOverview | null;
-  payable?: boolean;
-  autopay?: AutopayGlance | null;
-  billing?: Billing | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    customer: PortalCustomer;
+    overview: PortalOverview | null;
+    payable?: boolean;
+    autopay?: AutopayGlance | null;
+    billing?: Billing | null;
+    manage?: boolean;
+  }>(),
+  { autopay: null, billing: null, manage: true },
+);
 const { t, locale } = useI18n();
 
 const figure = computed(() => {
@@ -134,15 +140,17 @@ const standing = computed(() => {
 <template>
   <div class="card bc-acard">
     <div class="card-body">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <OrgTile :name="customer.name" />
-        <div class="min-w-0">
-          <div class="fw-semibold text-truncate">{{ customer.name }}</div>
-          <div class="small text-body-secondary">
-            {{ t("portal.accountSince", { month: monthAndYear(customer.since) }) }}
+      <slot name="head">
+        <div class="d-flex align-items-center gap-2 mb-3">
+          <OrgTile :name="customer.name" />
+          <div class="min-w-0">
+            <div class="fw-semibold text-truncate">{{ customer.name }}</div>
+            <div class="small text-body-secondary">
+              {{ t("portal.accountSince", { month: monthAndYear(customer.since) }) }}
+            </div>
           </div>
         </div>
-      </div>
+      </slot>
       <div class="bc-label">{{ t("portal.balanceDue") }}</div>
       <template v-if="overview">
         <div class="bc-figure">{{ figure }}</div>
@@ -185,6 +193,7 @@ const standing = computed(() => {
             >{{ glance.paused ? t("portal.autopayPaused") : t("portal.autopayOff") }}
           </div>
           <I18nT
+            v-if="manage"
             :keypath="glance.paused ? 'portal.chooseToPay' : 'portal.turnOnToPay'"
             :plural="glance.n"
             tag="div"

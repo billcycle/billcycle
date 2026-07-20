@@ -16,6 +16,7 @@ package v1_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,70 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view}),
 		http.StatusUnauthorized, "unauthorized")
+}
+
+// Staff may see the portal as any of a customer's people who can sign in:
+// What Jamie sees starts a view as Jamie Cole, who pays Harbor & Pine's
+// invoices, and the portal holds the view to her role as it would hold her.
+// Somebody who only gets copies has nothing to see, and the customer's page
+// counts who can sign in, so that View as customer is offered only when
+// somebody can.
+func TestViewingThePortalAsOneOfTheirPeople(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	jamie := a.joins(hp, "Jamie Cole", "jamie@colebookkeeping.example", models.MemberPays)
+	desk := a.joins(hp, "Front desk", "desk@harborpine.example", models.MemberEmail)
+	views := "/api/v1/admin/customers/harbor-pine-dental/views"
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	counted := decode[struct {
+		Portal struct {
+			People  int `json:"people"`
+			Signers int `json:"signers"`
+		} `json:"portal"`
+	}](t, rec).Portal
+	if counted.People != 3 || counted.Signers != 2 {
+		t.Fatalf("the portal counts %+v, want 3 people, 2 who sign in", counted)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: views, cookie: sam, body: map[string]any{"person": jamie.ID}})
+	expect(t, rec, http.StatusCreated, "")
+	view := viewCookie(rec)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[roleSessionBody](t, rec)
+	if got.Person.Name != "Jamie Cole" || got.Role != models.MemberPays || slices.Contains(got.Can, "methods") {
+		t.Fatalf("the view is of %+v", got)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/payment-methods", cookie: view}),
+		http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: view}), http.StatusOK, "")
+	var entry models.Activity
+	if err := a.db.Where("action = ?", "portal.viewed").Order("id DESC").First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(entry.Details, `"person":"Jamie Cole"`) {
+		t.Fatalf("the entry says %s", entry.Details)
+	}
+
+	for _, tt := range []struct {
+		name string
+		body any
+		code string
+	}{
+		{"one who only gets copies", map[string]any{"person": desk.ID}, "conflict"},
+		{"nobody of theirs", map[string]any{"person": 99999}, "not_found"},
+		{"not a person", map[string]any{"person": "Jamie"}, "validation_failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPost, path: views, cookie: sam, body: tt.body})
+			if rec.Code < 400 || !strings.Contains(rec.Body.String(), `"`+tt.code+`"`) || viewCookie(rec) != nil {
+				t.Fatalf("POST views = %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
 }
 
 // A view comes before the browser's own portal session, and stopping it

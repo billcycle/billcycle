@@ -16,11 +16,12 @@ package methods
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds a customer's saved cards, bank accounts and PayPal
-// account, which need them signed in to read, and acting for themselves to
-// change: staff viewing the portal as the customer save and remove nothing.
-func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
-	customer.GET("/payment-methods", h.getPaymentMethods)
-	acting.POST("/payment-methods", h.postPaymentMethods)
-	acting.POST("/payment-methods/setups/:setup", h.postPaymentMethodSetup)
-	acting.DELETE("/payment-methods/:id", h.deletePaymentMethod)
+// account, which are its account owners': see may read them, and change may
+// save and remove them, which staff viewing the portal as the customer never
+// do.
+func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+	see.GET("/payment-methods", h.getPaymentMethods)
+	change.POST("/payment-methods", h.postPaymentMethods)
+	change.POST("/payment-methods/setups/:setup", h.postPaymentMethodSetup)
+	change.DELETE("/payment-methods/:id", h.deletePaymentMethod)
 }

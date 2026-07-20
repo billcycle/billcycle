@@ -18,12 +18,15 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/portal"
 )
 
-// getPay is what the signed-in customer can pay online, and how.
+// getPay is what the signed-in customer can pay online, and how: with the
+// customer's saved methods only for a person whose role lets them pay with
+// one.
 func (h *Handler) getPay(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
-	toPay, err := h.payments.ToPay(c.Request.Context(), p.Customer)
+	toPay, err := h.payments.ToPay(c.Request.Context(), p.Customer, p.Can(portal.PaySaved))
 	if err != nil {
 		response.Fail(c, err)
 		return

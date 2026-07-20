@@ -28,7 +28,8 @@ import { money } from "@/utils/money";
 // off having made a payment this year, which it says too; the others are not drawn, and have no figure for it. Card
 // fees is for a customer who paid any this year, the business adding none being a figure of nothing; its link is there
 // while a bank account can be added, autopay does not charge one already, and a card still costs them a fee, which it
-// does not once their fees are waived.
+// does not once their fees are waived; for a person whose role does not keep the payment methods, it is the words
+// alone.
 //
 // A customer with account credit has the drawing's Credit card above the payments: how much, where it came from, and
 // what using it on their invoice owed that is due first would do, with the button that does it. The drawing draws
@@ -215,7 +216,10 @@ async function use(): Promise<void> {
       <div v-if="fees" class="col-sm-6 col-lg-4">
         <KpiTile :label="fees.label" :icon="fees.icon" :value="fees.value" :extra="fees.extra">
           <template v-if="fees.bank" #sub>
-            <RouterLink :to="{ name: 'portal-methods' }">{{ t("portalPayments.bankHasNone") }}</RouterLink>
+            <RouterLink v-if="session.can('methods')" :to="{ name: 'portal-methods' }">{{
+              t("portalPayments.bankHasNone")
+            }}</RouterLink>
+            <template v-else>{{ t("portalPayments.bankHasNone") }}</template>
           </template>
         </KpiTile>
       </div>

@@ -302,19 +302,23 @@ func (s *Service) paymentsFor(c models.Customer) settings.Payments {
 	return p
 }
 
-// ToPay is what customer c can pay online (ToPay), and the saved cards, bank
-// accounts and PayPal accounts they can pay it with. It is read whether or
+// ToPay is what customer c can pay online (ToPay), and, with withSaved, the
+// saved cards, bank accounts and PayPal accounts they can pay it with: those
+// are left out for whoever asks without, whose role at the customer does not
+// let them pay with one (services/portal/roles.go). It is read whether or
 // not a provider takes payments now, for the page to say which.
-func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
+func (s *Service) ToPay(ctx context.Context, c models.Customer, withSaved bool) (*ToPay, error) {
 	out := s.payable(c, s.currencyOf(c))
 	out.PayPalSaving = s.canSavePayPal(out.Currency)
-	saved, err := s.Methods(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range saved {
-		if slices.Contains(out.Methods, m.Kind) {
-			out.Saved = append(out.Saved, m)
+	if withSaved {
+		saved, err := s.Methods(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range saved {
+			if slices.Contains(out.Methods, m.Kind) {
+				out.Saved = append(out.Saved, m)
+			}
 		}
 	}
 	var open []models.Invoice

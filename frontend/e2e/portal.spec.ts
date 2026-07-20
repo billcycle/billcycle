@@ -1158,10 +1158,11 @@ test("staff view a customer's portal as its contact sees it, change nothing, and
   expect(refused.status()).toBe(403);
   expect(((await refused.json()) as { code: string }).code).toBe("viewing_only");
 
-  // Stop viewing goes back to the customer, whose Activity says who looked, and whose contact has still not visited.
+  // Stop viewing goes back to the customer, whose Activity says who looked and as whom, and whose contact has still not
+  // visited.
   await strip.getByRole("button", { name: "Stop viewing" }).click();
   await expect(page).toHaveURL(`/admin/customers/${slug}`);
-  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} viewed the portal as the customer`);
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} viewed the portal as Dana Whitlock`);
   const details = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Details" }) });
   await expect(details).not.toContainText("Last visit");
 

@@ -47,7 +47,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 	lumen := p.customer(t, "Lumen Studio", "USD")
 	harbor := p.waived(t, p.harbor)
 	inv := p.reread(t, p.invoice(t, harbor, "INV-2026-0440", 9900, "2027-01-20"))
-	to, err := p.svc.ToPay(t.Context(), harbor)
+	to, err := p.svc.ToPay(t.Context(), harbor, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 		t.Errorf("an invoice sent to them now says %+v", got)
 	}
 
-	to, err = p.svc.ToPay(t.Context(), lumen)
+	to, err = p.svc.ToPay(t.Context(), lumen, true)
 	if err != nil || to.FeesOff || to.FeePercent != 3 || to.FeeFixed != 30 || to.FeeWording != "Cards cost more." ||
 		to.PayPalFeePercent != 3.5 || to.PayPalFeeWording != "PayPal costs more." {
 		t.Errorf("everybody else is offered %+v, %v", to, err)

@@ -264,6 +264,10 @@ export function useEntryWords() {
     if (e.action === "payments.autopay_on" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_on_paypal";
     }
+    // A way in sent to one of a customer's people other than its contact names them.
+    if ((e.action === "portal.invited" || e.action === "portal.link_sent") && text(e.details.person)) {
+      return `activity.entries.${e.action}Person`;
+    }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
@@ -279,6 +283,9 @@ export function useEntryWords() {
     }
     if (e.action === "products.changed") {
       return and(strings(e.details.fields).map((f) => known(`activity.productFields.${f}`, f)));
+    }
+    if (e.action === "customers.person_changed") {
+      return and(strings(e.details.fields).map((f) => known(`people.fields.${f}`, f)));
     }
     return and(strings(e.details.fields).map((f) => known(`customers.fields.${f}`, f)));
   }
@@ -301,6 +308,7 @@ export function useEntryWords() {
       product: e.product?.name || text(e.details.name),
       subscription: e.subscription?.name || text(e.details.name),
       fields: fields(e),
+      person: text(e.details.person),
       settings: settings(e),
       before: taxes ? rate(e.details.before) : role(e.details.before),
       after: taxes ? rate(e.details.after) : role(e.details.after),
@@ -366,6 +374,18 @@ export function useEntryWords() {
       case "portal.autopay_link_sent":
         if (text(d.to)) {
           parts.push(t("activity.detail.to", { to: text(d.to) }));
+        }
+        break;
+      case "portal.viewed":
+        if (text(d.person)) {
+          parts.push(t("activity.detail.seenAs", { name: text(d.person) }));
+        }
+        break;
+      case "customers.person_added":
+      case "customers.person_changed":
+      case "customers.person_removed":
+        if (te(`people.can.${text(d.role)}.title`)) {
+          parts.push(t(`people.can.${text(d.role)}.title`));
         }
         break;
       case "staff.added":

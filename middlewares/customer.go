@@ -111,6 +111,28 @@ func OptionalCustomer(s *portal.Service, k Cookies) gin.HandlerFunc {
 	}
 }
 
+// RequireCan answers 403 unless the person signed in may do what c allows
+// at the customer whose portal is open, by their role there
+// (services/portal/roles.go), in their role's words: Pays invoices opening
+// Payment methods is told that their sign-in lets them see and pay invoices,
+// but not change payment methods. Staff viewing the portal as somebody are
+// held to that person's role, as they see what that person sees. It goes
+// beneath RequireCustomer.
+func RequireCan(c portal.Capability) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		p, ok := Customer(ctx)
+		if !ok {
+			response.Fail(ctx, apierr.Unauthorized("Sign in to go on."))
+			return
+		}
+		if err := p.Refusal(c); err != nil {
+			response.Fail(ctx, err)
+			return
+		}
+		ctx.Next()
+	}
+}
+
 // RefuseViewing answers 403 to staff viewing the portal as a customer sees
 // it, on the routes that change something: they see what is the customer's,
 // and none of it is theirs to change. It goes beneath RequireCustomer.

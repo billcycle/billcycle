@@ -17,6 +17,7 @@ import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
 import { receiptPDF } from "@/features/portal-payments/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear, monthDay } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
@@ -60,11 +61,16 @@ import { every } from "@/utils/ways";
 // overdue, a line under the box warns of the fee it takes next if it stays unpaid, and the day, with the business's
 // phone for questions while it has one: "another" once a fee stands. An invoice the customer does not have (a void one
 // is no longer theirs to see) is the not-found page, at the address asked for.
+//
+// What the person's role at the customer does not allow is left out (services/portal/roles.go): Pay, for a role that
+// does not pay, as the frame then has nothing to offer; the receipt, for one that does not see payments; and Manage
+// autopay, for one that does not manage it, the line still saying what autopay did.
 const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
 const router = useRouter();
 const account = usePortalAccountStore();
+const session = usePortalSessionStore();
 const business = useBusinessStore();
 const words = useInvoiceWords();
 
@@ -400,7 +406,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                   >{{ t("portalInvoice.pay", { amount: amount(toPay, inv.currency) }) }}</RouterLink
                 >
                 <a
-                  v-if="single && !single.credit"
+                  v-if="single && !single.credit && session.can('payments')"
                   :href="receiptPDF(single.number)"
                   class="btn btn-primary d-inline-flex align-items-center gap-2"
                 >
@@ -418,8 +424,10 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
           <template v-if="clearing || least || autopaid || waits || nextFee">
             <hr class="my-3" />
             <p v-if="autopaid" class="small text-body-secondary mb-0" data-test="autopaid">
-              <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid + " "
-              }}<RouterLink :to="manage">{{ t("portalInvoice.manageAutopay") }}</RouterLink>
+              <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid
+              }}<template v-if="session.can('methods')"
+                >{{ " " }}<RouterLink :to="manage">{{ t("portalInvoice.manageAutopay") }}</RouterLink></template
+              >
             </p>
             <p v-if="clearing" class="small text-body-secondary mb-0">
               <i class="bi bi-hourglass-split text-primary me-1" aria-hidden="true"></i>{{ clearing }}

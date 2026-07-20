@@ -27,7 +27,7 @@ import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
-import { entry, harbor, harborAccount, notes } from "./customers";
+import { entry, harbor, harborAccount, harborPeople, notes } from "./customers";
 
 // Opening the portal is a new page, which a test cannot make: it is watched instead.
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -124,6 +124,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/payments", name: "admin-customer-payments", component: CustomerView },
       { path: "/customers/:slug/credit", name: "admin-customer-credit", component: CustomerView },
       { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
+      { path: "/customers/:slug/people", name: "admin-customer-people", component: CustomerView },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/credit-notes/new", name: "admin-credit-note-new", component: Blank },
@@ -163,6 +164,7 @@ describe("a customer's page", () => {
       "Payments 0",
       "Credit",
       "Payment methods 1",
+      "People 1",
       "Notes",
     ]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
@@ -172,7 +174,8 @@ describe("a customer's page", () => {
     expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
     expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
     expect(tabs[6]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
-    expect(tabs[7]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[7]!.attributes("href")).toBe("/customers/harbor-pine-dental/people");
+    expect(tabs[8]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     // Where they stand down the wide column: the balance, then the invoices open.
@@ -275,7 +278,7 @@ describe("a customer's page", () => {
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[7]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[8]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -501,6 +504,15 @@ describe("a customer's page", () => {
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", admin);
     expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
+  });
+
+  it("offers no view of a portal nobody at the customer can sign in to", async () => {
+    const may: Staff = { ...admin, permissions: [...admin.permissions, "customers.view_as"] };
+    await open("/customers/harbor-pine-dental", may, {
+      [`GET ${HARBOR}`]: { ...harbor, portal: { ...harbor.portal, people: 2, signers: 0 } },
+    });
+    expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
   });
 
   it("opens their statement as its PDF, in a tab of its own, for everybody who sees them", async () => {
@@ -1473,6 +1485,52 @@ describe("a customer's account credit", () => {
       [NOTES]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
     });
     expect(wrapper!.findAll(".alert-danger").map((a) => a.text())).toEqual(["Something went wrong."]);
+    expect(wrapper!.find(".card h2").exists()).toBe(false);
+  });
+});
+
+describe("a customer's people", () => {
+  const PEOPLE = `GET ${HARBOR}/people`;
+  const LINK = `POST ${HARBOR}/people/1/sign-in-links`;
+  const withFour = { ...harbor, portal: { ...harbor.portal, people: 4, signers: 3 } };
+
+  it("lists who signs in for them on the People tab, counted, read as the tab opens", async () => {
+    await open("/customers/harbor-pine-dental");
+    expect(asked(fetchMock)).not.toContain(PEOPLE);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/customers/harbor-pine-dental/people", admin, {
+      [`GET ${HARBOR}`]: withFour,
+      [PEOPLE]: { items: harborPeople() },
+    });
+    const tab = wrapper!.findAll(".bc-tabs a")[7]!;
+    expect([tab.text(), tab.attributes("aria-current")]).toEqual(["People 4", "page"]);
+    expect(wrapper!.get(".card-header h2").text()).toBe("People");
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(4);
+    // A role that may change the customer adds and changes them.
+    expect(wrapper!.get(".card-header .bc-acts button").text()).toBe("Add a person");
+  });
+
+  it("reads them again with the customer and what happened once somebody changed", async () => {
+    await open("/customers/harbor-pine-dental/people", admin, {
+      [PEOPLE]: { items: harborPeople() },
+      [LINK]: () => new Response(null, { status: 204 }),
+    });
+    fetchMock.mockClear();
+    await wrapper!.findAll("tbody tr")[0]!.get(".d-none.d-md-inline button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([LINK, PEOPLE, `GET ${HARBOR}`, `GET ${HARBOR}/activity?limit=20`]);
+  });
+
+  it("lists them alone for a viewer, and says when they could not be read", async () => {
+    await open("/customers/harbor-pine-dental/people", viewer, { [PEOPLE]: { items: harborPeople() } });
+    expect(wrapper!.find(".card-header .bc-acts").exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/customers/harbor-pine-dental/people", admin, {
+      [PEOPLE]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".card h2").exists()).toBe(false);
   });
 });

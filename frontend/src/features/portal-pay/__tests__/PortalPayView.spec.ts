@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { viewed } from "@/__tests__/portal";
+import { dana, jamie, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
 import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   // Stripe.js is loading until a test says it has loaded.
   vi.mocked(stripeFor).mockReturnValue(new Promise(() => {}));
+  usePortalSessionStore().me = dana;
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -858,6 +859,21 @@ describe("paying with PayPal", () => {
       "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account: to have autopay use it, add it in Payment methods.",
     );
     expect(line.get("a").attributes("href")).toBe("/payment-methods");
+  });
+
+  it("tells a person whose role does not keep payment methods only that paying saves nothing", async () => {
+    usePortalSessionStore().me = jamie;
+    const w = await open({ ...withPayPal, paypal_saving: true });
+    await way(w, "PayPal").get("input").setValue();
+    let line = w.findAll(".col-lg-7 p.small").at(-1)!;
+    expect(line.text()).toBe(
+      "PayPal's button opens PayPal, where you sign in and confirm. Then you come back here. Paying doesn't save your PayPal account.",
+    );
+    expect(line.find("a").exists()).toBe(false);
+    await way(w, "Card").get("input").setValue();
+    line = w.findAll(".col-lg-7 p.small").at(-1)!;
+    expect(said(line)).toBe("Paying doesn't save this card.");
+    expect(line.find("a").exists()).toBe(false);
   });
 
   it("pays with PayPal by no token, then leaves for PayPal's page, waiting until the browser has gone", async () => {

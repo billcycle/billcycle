@@ -88,10 +88,22 @@ export interface CertificateCopy {
 // and have not used it yet, or neither.
 export type PortalStanding = "visited" | "invited" | "never";
 
-// PortalUse is how a customer's contact gets into the portal (portalResponse): how far they have come, since when (their
-// last visit, or the latest way in staff sent them; null for never), and whether they have a password beside the
-// emailed links, which always work.
+// PortalUse is how far a customer's people have come into the portal (portalResponse): how far any of them has come,
+// since when (the latest visit of any of them, or the latest way in staff sent any; null for never), as the lists show
+// and find customers; and the same of the contact alone, which the form says under their name. People is how many
+// people the customer has, and signers how many of them can sign in: View as customer is offered only while somebody
+// can.
 export interface PortalUse {
+  standing: PortalStanding;
+  at: string | null;
+  contact: ContactPortal;
+  people: number;
+  signers: number;
+}
+
+// ContactPortal is how far a customer's contact has come into the portal (contactResponse), since when, and whether they
+// have a password beside the emailed links, which always work.
+export interface ContactPortal {
   standing: PortalStanding;
   at: string | null;
   password: boolean;
@@ -377,12 +389,80 @@ export function sendSignInLink(slug: string): Promise<Customer> {
   return call<Customer>("POST", `${path(slug)}/sign-in-links`);
 }
 
-// viewAsCustomer starts staff's view of the customer's portal, as their contact sees it, for an hour (api/v1/admin/
-// customers, viewResponse). The server sets the view's cookie, which the portal reads, as admin and the portal are one
-// site: all the page has to do then is go there.
-export function viewAsCustomer(slug: string): Promise<{ ends_at: string }> {
-  return call<{ ends_at: string }>("POST", `${path(slug)}/views`);
+// viewAsCustomer starts staff's view of the customer's portal, for an hour, as the person with the ID given sees it, or
+// as their contact (api/v1/admin/customers, viewRequest and viewResponse). The server sets the view's cookie, which the
+// portal reads, as admin and the portal are one site: all the page has to do then is go there.
+export function viewAsCustomer(slug: string, person?: number): Promise<{ ends_at: string }> {
+  return call<{ ends_at: string }>("POST", `${path(slug)}/views`, person === undefined ? undefined : { person });
 }
+
+// MemberRole is what one of a customer's people can do there (services/portal/roles.go): everything, pay its invoices,
+// answer its quotes, or only get copies by email, which cannot sign in.
+export type MemberRole = "owner" | "pays" | "quotes" | "email";
+
+// Person is one of a customer's people as its People tab lists them (personResponse), by the ID of the person, which
+// the tab's actions name: their name, empty for one known only by their address; their address, firm and title there;
+// what they can do, whether they are the contact, and whether they can sign in at all; what they get by email; their
+// last visit, null for none; and every other customer they sign in for with the same sign-in, by name, with what they
+// can do there.
+export interface Person {
+  id: number;
+  name: string;
+  email: string;
+  firm: string;
+  title: string;
+  role: MemberRole;
+  contact: boolean;
+  signs_in: boolean;
+  invoices: boolean;
+  receipts: boolean;
+  quotes: boolean;
+  reminders: boolean;
+  visited_at: string | null;
+  also: { slug: string; name: string; role: MemberRole }[];
+}
+
+// PersonForm is a person as Add a person and Edit send them (personRequest): the address is read only when they are
+// added.
+export interface PersonForm {
+  name: string;
+  email: string;
+  title: string;
+  firm: string;
+  role: MemberRole;
+  invoices: boolean;
+  receipts: boolean;
+  quotes: boolean;
+  reminders: boolean;
+}
+
+// getPeople is the customer's people, the contact first, then by name.
+export function getPeople(slug: string, signal?: AbortSignal): Promise<{ items: Person[] }> {
+  return call<{ items: Person[] }>("GET", `${path(slug)}/people`, undefined, signal);
+}
+
+// addPerson adds a person to the customer's people, or the customer to the sign-in of somebody who has one already,
+// and invites them when they can sign in.
+export function addPerson(slug: string, form: PersonForm): Promise<Person> {
+  return call<Person>("POST", `${path(slug)}/people`, form);
+}
+
+// changePerson changes what the person with the ID given is at the customer.
+export function changePerson(slug: string, id: number, form: PersonForm): Promise<Person> {
+  return call<Person>("PUT", personPath(slug, id), form);
+}
+
+// removePerson takes the person with the ID given off the customer's people, which signs them out of it.
+export function removePerson(slug: string, id: number): Promise<void> {
+  return call<void>("DELETE", personPath(slug, id));
+}
+
+// sendPersonLink emails the person with the ID given, one who can sign in, a link to sign in to the customer's portal.
+export function sendPersonLink(slug: string, id: number): Promise<void> {
+  return call<void>("POST", `${personPath(slug, id)}/sign-in-links`);
+}
+
+const personPath = (slug: string, id: number): string => `${path(slug)}/people/${encodeURIComponent(String(id))}`;
 
 export function archiveCustomer(slug: string): Promise<Customer> {
   return call<Customer>("PUT", `${path(slug)}/archive`);

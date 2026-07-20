@@ -64,6 +64,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/new", name: "admin-customer-new", component: CustomerEditView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: CustomerEditView },
+      { path: "/customers/:slug/people", name: "admin-customer-people", component: Blank },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
@@ -710,6 +711,10 @@ describe("the form for a customer being changed", () => {
     expect(card().get(".small").text()).toBe(
       "billing@harborpine.example · signs in with an emailed link · last visit Dec 4",
     );
+    // Under them, as drawn, the way to everybody else who signs in.
+    const others = card().get("p.small");
+    expect(others.text()).toBe("Who else signs in, and what each gets, is on the People tab.");
+    expect(others.get("a").attributes("href")).toBe("/customers/harbor-pine-dental/people");
     await field("Company name").setValue("Harbor & Pine Dental Group");
     await card().get("button").trigger("click");
     await flushPromises();
@@ -725,14 +730,31 @@ describe("the form for a customer being changed", () => {
 
   it.each([
     [
-      "invited and not signed in yet, with a password",
-      { portal: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true } },
+      "invited and not signed in yet, with a password, whoever else has visited",
+      {
+        portal: {
+          standing: "visited" as const,
+          at: "2026-12-12T15:00:00Z",
+          contact: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true },
+          people: 2,
+          signers: 2,
+        },
+      },
       "Dana Whitfield",
       "billing@harborpine.example · signs in with a password or an emailed link · invited Dec 8, not signed in yet",
     ],
     [
       "never invited, with no contact named",
-      { contact: "", portal: { standing: "never" as const, at: null, password: false } },
+      {
+        contact: "",
+        portal: {
+          standing: "never" as const,
+          at: null,
+          contact: { standing: "never" as const, at: null, password: false },
+          people: 0,
+          signers: 0,
+        },
+      },
       "billing@harborpine.example",
       "signs in with an emailed link · not invited yet",
     ],

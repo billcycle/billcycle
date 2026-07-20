@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { offered, owing } from "@/__tests__/portal";
+import { dana, jamie, nora, offered, owing } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
@@ -13,12 +13,14 @@ import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type AutopayGlance, type PayOffer } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 8, 9, 2));
+  usePortalSessionStore().me = dana;
 });
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -401,6 +403,21 @@ describe("an invoice in the portal", () => {
     );
     expect(foot.get("i").classes()).toContain("bi-arrow-repeat");
     expect(foot.get("a").attributes("href")).toBe("/subscriptions/7");
+  });
+
+  it("leaves the receipt to a role that sees payments, and Manage autopay to one that manages it", async () => {
+    usePortalSessionStore().me = nora;
+    await open({ [`GET ${INVOICE}`]: paidInFull(paidBy(412, "2026-12-06", "check", "2901", 103869)) });
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    wrapper!.unmount();
+
+    usePortalSessionStore().me = jamie;
+    const paid = paidInFull(byAutopay("2026-12-07", ["office@harborpine.example"]));
+    await open({ [`GET ${INVOICE}`]: { ...paid, paid_on: "2026-12-07", subscription: 7 } });
+    expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Download PDF"]);
+    const foot = box().get('[data-test="autopaid"]');
+    expect(foot.text()).toBe("Autopay paid it the day it was sent, and the receipt went to office@harborpine.example.");
+    expect(foot.find("a").exists()).toBe(false);
   });
 
   it("says when autopay paid it, and nothing of a receipt that went nowhere, managed from the subscriptions for one made by hand", async () => {

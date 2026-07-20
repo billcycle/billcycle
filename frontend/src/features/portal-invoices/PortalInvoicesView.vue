@@ -12,6 +12,7 @@ import { getInvoices, statementPDF } from "@/features/portal-invoices/api";
 import PaidInvoiceTable from "@/features/portal-invoices/components/PaidInvoiceTable.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { longDay } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped } from "@/utils/money";
 
@@ -20,8 +21,8 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // and When; the invoices to pay, the soonest due first; and the paid ones, the latest paid first, each with when and how
 // it was paid and its PDF. Each row opens its invoice. A customer who has not been sent an invoice yet is told their
 // invoices will show here, or once a subscription's first invoice is coming, when and what it bills, with the setup
-// from their quote, and Pay it automatically, which opens Turning autopay on, while autopay is off; one who owes
-// nothing is told that all is paid.
+// from their quote, and Pay it automatically, which opens Turning autopay on, while autopay is off and the person's role
+// manages it; one who owes nothing is told that all is paid.
 //
 // The invoices to pay are the overview's, which the frame asks for once, so this list and the card beside it always
 // agree; the paid ones are asked for here, every one, as the Payments page asks for every payment, and narrowed to a
@@ -34,6 +35,7 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // only those are shown. The search narrows both lists. By autopay, and the month a subscription's invoice is for, wait
 // for subscriptions.
 const account = usePortalAccountStore();
+const session = usePortalSessionStore();
 const business = useBusinessStore();
 const route = useRoute();
 const router = useRouter();
@@ -54,7 +56,9 @@ const firstSaid = computed(() => {
   return (s.next!.lines ?? []).some((l) => l.once) ? t("portal.firstComesSetup", said) : t("portal.firstComes", said);
 });
 // A subscription charges itself only while autopay is on (charge_itself), so while it is off, any may be paid by it.
-const offersAutopay = computed(() => first.value !== null && account.autopay?.status === "off");
+const offersAutopay = computed(
+  () => first.value !== null && account.autopay?.status === "off" && session.can("methods"),
+);
 
 const paid = useLoad(() => getInvoices());
 onMounted(paid.load);

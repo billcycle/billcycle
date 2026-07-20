@@ -302,6 +302,57 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "staff viewing a customer's portal as one of their people sees it",
+      entry(1, "portal.viewed", { customer: juniper, details: { name: juniper.name, person: "Jamie Cole" } }),
+      "viewed the portal as Juniper Ridge Veterinary",
+      "As Jamie Cole sees it",
+    ],
+    [
+      "staff adding one of a customer's people",
+      entry(1, "customers.person_added", {
+        customer: juniper,
+        details: { name: juniper.name, person: "Jamie Cole", role: "pays" },
+      }),
+      "added Jamie Cole to Juniper Ridge Veterinary’s people",
+      "Pays invoices",
+    ],
+    [
+      "staff changing what one of a customer's people is there",
+      entry(1, "customers.person_changed", {
+        customer: juniper,
+        details: { name: juniper.name, person: "Jamie Cole", role: "quotes", fields: ["role", "emails"] },
+      }),
+      "changed Jamie Cole’s role and emails at Juniper Ridge Veterinary",
+      "Approves quotes",
+    ],
+    [
+      "staff taking one of a customer's people off",
+      entry(1, "customers.person_removed", {
+        customer: juniper,
+        details: { name: juniper.name, person: "Front desk", role: "email" },
+      }),
+      "took Front desk off Juniper Ridge Veterinary’s people",
+      "Email only",
+    ],
+    [
+      "staff inviting one of a customer's people other than the contact",
+      entry(1, "portal.invited", {
+        customer: juniper,
+        details: { name: juniper.name, person: "Jamie Cole", to: "jamie@cole.example" },
+      }),
+      "invited Jamie Cole to Juniper Ridge Veterinary’s portal",
+      "To jamie@cole.example",
+    ],
+    [
+      "staff sending one of a customer's people other than the contact a link",
+      entry(1, "portal.link_sent", {
+        customer: juniper,
+        details: { name: juniper.name, person: "Jamie Cole", to: "jamie@cole.example" },
+      }),
+      "sent Jamie Cole a sign-in link to Juniper Ridge Veterinary’s portal",
+      "To jamie@cole.example",
+    ],
+    [
       "a customer signing out of the portal everywhere else",
       entry(1, "portal.signed_out_elsewhere", { ...byJuniper, customer: juniper, details: { sessions: 2 } }),
       "signed out of Juniper Ridge Veterinary’s portal everywhere else",

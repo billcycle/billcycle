@@ -59,7 +59,13 @@ describe("a list of customers", () => {
     const invited: Listed = {
       ...juniperListed,
       slug: "maple-street-yoga",
-      portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+      portal: {
+        standing: "invited",
+        at: "2026-12-08T15:00:00Z",
+        contact: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+        people: 1,
+        signers: 1,
+      },
     };
     const wrapper = mount(CustomerTable, {
       props: { customers: [harborListed, invited, juniperListed], empty: "" },
@@ -513,7 +519,16 @@ describe("a customer's details", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
     const wrapper = mount(CustomerDetails, {
       props: {
-        customer: { ...juniper, portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false } },
+        customer: {
+          ...juniper,
+          portal: {
+            standing: "invited",
+            at: "2026-12-08T15:00:00Z",
+            contact: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+            people: 1,
+            signers: 1,
+          },
+        },
         canEdit: false,
       },
       global: { plugins: [makeRouter()] },
@@ -812,6 +827,38 @@ describe("what happened with a customer", () => {
     });
     const li = wrapper.get("li");
     expect(li.text().replace(li.get(".when").text(), "")).toBe("Sam Ortiz viewed the portal as the customer");
+    expect(li.classes()).toEqual(["warn"]);
+  });
+
+  it("says what was done with their people, by name, and a way in sent to one who is not the contact", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "customers.person_added", { details: { person: "Jamie Cole", role: "pays" } }),
+          entry(4, "customers.person_changed", { details: { person: "Jamie Cole", fields: ["title", "emails"] } }),
+          entry(3, "customers.person_removed", { details: { person: "Front desk", role: "email" } }),
+          entry(2, "portal.invited", { details: { person: "Jamie Cole", to: "jamie@cole.example" } }),
+          entry(1, "portal.link_sent", { details: { person: "Jamie Cole", to: "jamie@cole.example" } }),
+        ],
+      },
+    });
+    expect(wrapper.findAll("li").map((li) => li.text().replace(li.get(".when").text(), ""))).toEqual([
+      "Sam Ortiz added Jamie Cole, who pays invoices",
+      "Sam Ortiz changed Jamie Cole’s title and emails",
+      "Sam Ortiz took Front desk off their people",
+      "Sam Ortiz invited Jamie Cole to the portal, at jamie@cole.example",
+      "Sam Ortiz sent Jamie Cole a sign-in link, at jamie@cole.example",
+    ]);
+  });
+
+  it("names whom staff viewed the portal as, once a look records it", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [entry(1, "portal.viewed", { details: { name: "Harbor & Pine Dental", person: "Jamie Cole" } })],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "")).toBe("Sam Ortiz viewed the portal as Jamie Cole");
     expect(li.classes()).toEqual(["warn"]);
   });
 

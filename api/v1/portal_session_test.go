@@ -34,6 +34,7 @@ type portalSessionBody struct {
 		Email     string `json:"email"`
 	} `json:"person"`
 	Customer struct {
+		Slug     string `json:"slug"`
 		Name     string `json:"name"`
 		Since    string `json:"since"`
 		Currency string `json:"currency"`
@@ -293,6 +294,31 @@ func TestThePortalsSignInWhenTheDatabaseFails(t *testing.T) {
 		{"signing out", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
 			func(_ string, cookie *http.Cookie) request {
 				return request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: cookie}
+			}},
+		// The customer is read once to find the session; the person's
+		// customers are read after it, for how many they switch between.
+		{"saying who is signed in", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie}
+			}},
+		{"listing the customers to switch between", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodGet, path: "/api/v1/portal/accounts", cookie: cookie}
+			}},
+		{"saying where each stands", testsupport.Fault{Op: testsupport.Query, Table: "invoices"},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodGet, path: "/api/v1/portal/accounts", cookie: cookie}
+			}},
+		// Signing in reads the customer, and the person's customers to say
+		// whether they choose, before saying who signed in.
+		{"saying who signed in", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2},
+			func(token string, _ *http.Cookie) request {
+				return request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}
+			}},
+		{"saying who is signed in after switching", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodPut, path: "/api/v1/portal/session/customer", cookie: cookie,
+					body: map[string]string{"slug": "harbor-pine-dental"}}
 			}},
 	}
 	for _, tt := range tests {

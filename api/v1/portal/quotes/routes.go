@@ -15,16 +15,16 @@ package quotes
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the customer's quotes to customer, a portal session,
-// which staff viewing as the customer have too: reading a quote as them views
-// nothing. Answering one is on acting, which refuses staff viewing: a quote is
-// the customer's to answer. A number always has a digit in it, so it is never
-// the word beside it here.
-func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
-	customer.GET("/quotes", h.getQuotes)
-	customer.GET("/quotes/waiting", h.getWaiting)
-	customer.GET("/quotes/:number", h.getQuote)
-	customer.GET("/quotes/:number/pdf", h.getQuotePDF)
-	acting.POST("/quotes/:number/approve", h.postApprove)
-	acting.POST("/quotes/:number/decline", h.postDecline)
+// RegisterRoutes adds the customer's quotes to see, which staff viewing as
+// the customer may too: reading a quote as them views nothing. Answering one
+// is on answer, which refuses staff viewing: a quote is the customer's to
+// answer. A number always has a digit in it, so it is never the word beside
+// it here.
+func RegisterRoutes(see, answer *gin.RouterGroup, h *Handler) {
+	see.GET("/quotes", h.getQuotes)
+	see.GET("/quotes/waiting", h.getWaiting)
+	see.GET("/quotes/:number", h.getQuote)
+	see.GET("/quotes/:number/pdf", h.getQuotePDF)
+	answer.POST("/quotes/:number/approve", h.postApprove)
+	answer.POST("/quotes/:number/decline", h.postDecline)
 }

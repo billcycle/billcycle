@@ -420,7 +420,7 @@ func TestPayingWithASavedPayPalAccount(t *testing.T) {
 			Choice: payments.Choice{Invoices: []string{invoice}, Method: models.MethodCard}, Saved: id, From: savedFrom,
 		})
 	}
-	toPay, err := p.svc.ToPay(t.Context(), p.harbor)
+	toPay, err := p.svc.ToPay(t.Context(), p.harbor, true)
 	if err != nil || len(toPay.Saved) != 1 || toPay.Saved[0].ID != m.ID {
 		t.Fatalf("ToPay = %+v, %v", toPay, err)
 	}
@@ -468,7 +468,7 @@ func TestPayingWithASavedPayPalAccount(t *testing.T) {
 		"Payments can't be taken online just now. Try again later.")
 
 	p.rules.v.Payments.OfferPayPal = false
-	if toPay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || len(toPay.Saved) != 0 {
+	if toPay, err := p.svc.ToPay(t.Context(), p.harbor, true); err != nil || len(toPay.Saved) != 0 {
 		t.Errorf("ToPay with PayPal not offered = %+v, %v", toPay, err)
 	}
 	_, err = pay(p.svc, *later.Number, declined.ID)
@@ -567,11 +567,11 @@ func TestSavingPayPalOffered(t *testing.T) {
 		strings.Join(kept.Offer.Methods, ",") != "card,paypal,bank_account" || kept.Offer.PayPalFeePercent != 3.5 {
 		t.Errorf("Kept = %+v, %v", kept, err)
 	}
-	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || !pay.PayPalSaving {
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor, true); err != nil || !pay.PayPalSaving {
 		t.Errorf("ToPay = %+v, %v, want PayPal accounts saved", pay, err)
 	}
 	p.rules.v.Payments.PayPalSaving = false
-	if pay, err := p.svc.ToPay(t.Context(), p.harbor); err != nil || pay.PayPalSaving {
+	if pay, err := p.svc.ToPay(t.Context(), p.harbor, true); err != nil || pay.PayPalSaving {
 		t.Errorf("ToPay with saving off = %+v, %v", pay, err)
 	}
 	if saving, err := p.svc.Saving(t.Context(), p.harbor); err != nil ||

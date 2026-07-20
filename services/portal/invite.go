@@ -51,28 +51,42 @@ func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	if err != nil {
 		return err
 	}
+	return s.InvitePerson(ctx, tx, by, c, m, now)
+}
+
+// InvitePerson emails m, one of the people of customer c, just added by by,
+// a link to sign in to the portal: the invitation, which names c and opens
+// it, whatever other customers the same sign-in has. It runs in tx, the
+// transaction that adds them, so that a person said to be invited always
+// was. Only somebody who can sign in is invited; one who only gets copies
+// has no portal to come to, and asking is a mistake in the caller.
+func (s *Service) InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+	now time.Time) error {
+	if !CanSignIn(m.Membership.Role) {
+		return errors.New("invite a person to the portal: they cannot sign in")
+	}
 	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, nil, now); err != nil {
 		return err
 	}
 	if err := s.invited(ctx, tx, by, c, m, ActionInvited, nil, now); err != nil {
 		return err
 	}
-	s.log.Info("contact invited to the portal", "customer", c.Slug)
+	s.log.Info("invited to the portal", "customer", c.Slug, "contact", m.Membership.Contact)
 	return nil
 }
 
-// SendLink emails the contact of the customer whose address name is slug a
-// link to sign in to the portal, as staff, by, send it from the customer's
-// form: the sign-in email, saying who sent it, which works once within
-// LinkFor, as one the contact asks for does, since they are most often on
-// the phone, waiting for it. It answers with the customer as it then
-// stands.
+// SendLink emails the person with personID among the people of the customer
+// whose address name is slug, or its contact when personID is 0, a link to
+// sign in to the portal, as staff, by, send it from the customer's form or
+// its People tab: the sign-in email, saying who sent it, which works once
+// within LinkFor, as one they ask for does, since they are most often on the
+// phone, waiting for it. It answers with the customer as it then stands.
 //
-// An archived customer's contact may not sign in, so none is sent them. Nor
-// is one sent past the bound on links to one address that asking for them
-// has, which keeps the button from filling the contact's inbox: the two
-// count together.
-func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+// An archived customer's people may not sign in, so none is sent them, nor
+// one who only gets copies. Nor is one sent past the bound on links to one
+// address that asking for them has, which keeps the button from filling
+// anybody's inbox: the two count together.
+func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string, personID uint64) (*models.Customer, error) {
 	now := s.now()
 	var out *models.Customer
 	// The link is counted once, however many times the transaction is
@@ -89,7 +103,7 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 		case c.Archived():
 			return apierr.Conflict("%s is archived, so their contact cannot sign in to the portal. Bring them back first.", c.Name)
 		}
-		m, err := contactOf(ctx, tx, &c)
+		m, err := sentTo(ctx, tx, &c, personID)
 		if err != nil {
 			return err
 		}
@@ -114,6 +128,33 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 	}
 	s.log.Info("sign-in link sent by staff", "customer", out.Slug)
 	return out, nil
+}
+
+// sentTo is whom a way in to customer c's portal goes to, read through q:
+// the person with personID among its people, or its contact when personID
+// is 0 (contactOf).
+func sentTo(ctx context.Context, q *gorm.DB, c *models.Customer, personID uint64) (*models.Member, error) {
+	if personID == 0 {
+		return contactOf(ctx, q, c)
+	}
+	return signerAt(ctx, q, c, personID)
+}
+
+// signerAt is the person with personID among customer c's people, read
+// through q, who must be one who can sign in: somebody not among them is not
+// found, and one who only gets copies is refused, as there is no portal of
+// theirs to send them to or to see as them.
+func signerAt(ctx context.Context, q *gorm.DB, c *models.Customer, personID uint64) (*models.Member, error) {
+	m, err := people.At(ctx, q, c.ID, personID)
+	switch {
+	case err != nil:
+		return nil, err
+	case m == nil:
+		return nil, apierr.NotFound("That person is not one of %s's people.", c.Name)
+	case !CanSignIn(m.Membership.Role):
+		return nil, apierr.Conflict("%s only gets copies by email, and cannot sign in.", m.Person.Named())
+	}
+	return m, nil
 }
 
 // contactOf is customer c's contact, read through q, as one of its people:
@@ -141,7 +182,13 @@ func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *m
 		return fmt.Errorf("record the invitation: %w", err)
 	}
 	m.Membership.InvitedAt = &now
-	details := map[string]any{"name": c.Name, "contact": m.Person.Named(), "to": m.Person.Email}
+	// The contact is named as the contact, as the customer's form knows
+	// them; anyone else as one of its people.
+	who := "person"
+	if m.Membership.Contact {
+		who = "contact"
+	}
+	details := map[string]any{"name": c.Name, who: m.Person.Named(), "to": m.Person.Email}
 	for k, v := range more {
 		details[k] = v
 	}

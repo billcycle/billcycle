@@ -351,7 +351,7 @@ func TestSweepingWithoutPayPal(t *testing.T) {
 // cards still pay through their own provider beside it.
 func TestWhenPayPalIsOffered(t *testing.T) {
 	p := withPayPal(t)
-	to, err := p.svc.ToPay(t.Context(), p.harbor)
+	to, err := p.svc.ToPay(t.Context(), p.harbor, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,16 +373,16 @@ func TestWhenPayPalIsOffered(t *testing.T) {
 	payByCard(t, p.svc, p.harbor, "INV-2026-0440")
 
 	p.rules.v.Payments.PayPalFee = false
-	if to, _ := p.svc.ToPay(t.Context(), p.harbor); to.PayPalFeePercent != 0 || !slices.Contains(to.Methods, models.MethodPayPal) {
+	if to, _ := p.svc.ToPay(t.Context(), p.harbor, true); to.PayPalFeePercent != 0 || !slices.Contains(to.Methods, models.MethodPayPal) {
 		t.Errorf("with no fee, ToPay = %+v", to)
 	}
 	p.rules.v.Payments.OfferPayPal = false
-	if to, _ := p.svc.ToPay(t.Context(), p.harbor); slices.Contains(to.Methods, models.MethodPayPal) {
+	if to, _ := p.svc.ToPay(t.Context(), p.harbor, true); slices.Contains(to.Methods, models.MethodPayPal) {
 		t.Errorf("not offered, ToPay = %+v", to)
 	}
 	p.rules.v.Payments.OfferPayPal = true
 	gone := p.service(t, p.cards, provider.NewSwitch(devpaypal.Name, nil), payPage)
-	if to, _ := gone.ToPay(t.Context(), p.harbor); slices.Contains(to.Methods, models.MethodPayPal) {
+	if to, _ := gone.ToPay(t.Context(), p.harbor, true); slices.Contains(to.Methods, models.MethodPayPal) {
 		t.Errorf("PayPal taking nothing, ToPay = %+v", to)
 	}
 	_, err = gone.Start(t.Context(), p.harbor, payments.Choice{Invoices: []string{"INV-2026-0406"}, Method: models.MethodPayPal})
@@ -392,7 +392,7 @@ func TestWhenPayPalIsOffered(t *testing.T) {
 
 	forints := p.customer(t, "Kertész Fogászat", "HUF")
 	p.invoice(t, forints, "INV-2026-0441", 990000, "2027-01-20")
-	if to, _ := p.svc.ToPay(t.Context(), forints); slices.Contains(to.Methods, models.MethodPayPal) {
+	if to, _ := p.svc.ToPay(t.Context(), forints, true); slices.Contains(to.Methods, models.MethodPayPal) {
 		t.Errorf("in forints, ToPay = %+v", to)
 	}
 	_, err = p.svc.Start(t.Context(), forints, payments.Choice{Invoices: []string{"INV-2026-0441"}, Method: models.MethodPayPal})

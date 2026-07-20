@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -50,5 +52,19 @@ describe("the portal's quotes waiting", () => {
     late(json({ count: 4 }));
     await asked;
     expect(quotes.count).toBe(0);
+  });
+
+  it("asks only for a person whose role answers quotes, and counts none for anybody else", async () => {
+    fetchMock.mockResolvedValue(json({ count: 1 }));
+    const session = usePortalSessionStore();
+    const quotes = usePortalQuotesStore();
+    session.me = jamie;
+    quotes.count = 2;
+    await quotes.load();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(quotes.count).toBe(0);
+    session.me = dana;
+    await quotes.load();
+    expect(quotes.count).toBe(1);
   });
 });

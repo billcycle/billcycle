@@ -21,13 +21,18 @@ import (
 	portalsvc "github.com/billcycle/billcycle/services/portal"
 )
 
-// postView starts staff's view of the portal as a customer's contact sees
-// it, for View as customer and Open the portal, and sets its cookie: the
-// browser then opens the portal, which reads it. Admin and the portal are
-// one site, so the token goes no further than the cookie.
+// postView starts staff's view of the portal as one of a customer's people
+// sees it, its contact unless the body names another, for View as customer,
+// Open the portal and What Jamie sees, and sets its cookie: the browser then
+// opens the portal, which reads it. Admin and the portal are one site, so the
+// token goes no further than the cookie.
 func (h *Handler) postView(c *gin.Context) {
+	var req viewRequest
+	if c.Request.ContentLength != 0 && !response.Bind(c, &req) {
+		return
+	}
 	p, _ := middlewares.Staff(c)
-	v, err := h.portal.View(c.Request.Context(), p.Actor(), c.Param("slug"),
+	v, err := h.portal.View(c.Request.Context(), p.Actor(), c.Param("slug"), req.Person,
 		portalsvc.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()})
 	if err != nil {
 		response.Fail(c, err)

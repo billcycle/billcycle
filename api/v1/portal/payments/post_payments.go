@@ -18,17 +18,21 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/portal"
 )
 
 // postPayments pays what the signed-in customer chose online, by the card
-// the provider's field gave, and answers what came of it.
+// the provider's field gave, or one saved when the person's role lets them
+// pay with it, and answers what came of it.
 func (h *Handler) postPayments(c *gin.Context) {
 	var req payRequest
 	if !response.Bind(c, &req) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	out, err := h.payments.PayOnline(c.Request.Context(), p.Actor(), p.Customer, req.choice(c.ClientIP()))
+	choice := req.choice(c.ClientIP())
+	choice.SavedRefused = p.Refusal(portal.PaySaved)
+	out, err := h.payments.PayOnline(c.Request.Context(), p.Actor(), p.Customer, choice)
 	if err != nil {
 		response.Fail(c, err)
 		return

@@ -3,14 +3,101 @@
 // them. The day is the drawing's, December 6, 2026.
 
 import type { PayOffer, PortalOverview } from "@/stores/portalAccount";
-import type { PortalSession } from "@/stores/portalSession";
+import type { Account, Capability, PortalPerson, PortalSession } from "@/stores/portalSession";
 
-// dana is Harbor & Pine Dental's contact, signed in to its portal.
+// everything is all an account owner may do.
+export const everything: Capability[] = [
+  "invoices",
+  "pay",
+  "pay_saved",
+  "payments",
+  "subscriptions",
+  "quotes",
+  "methods",
+  "account",
+  "own",
+];
+
+// danaWhitlock is Harbor & Pine Dental's contact, as the portal names her.
+const danaWhitlock: PortalPerson = {
+  name: "Dana Whitlock",
+  first_name: "Dana",
+  email: "office@harborpine.example",
+  firm: "",
+};
+
+// dana is Harbor & Pine Dental's contact, signed in to its portal, its one account owner.
 export const dana: PortalSession = {
-  person: { name: "Dana Whitlock", first_name: "Dana", email: "office@harborpine.example" },
-  customer: { name: "Harbor & Pine Dental", since: "2023-04-11", currency: "USD", language: "en" },
+  person: danaWhitlock,
+  customer: {
+    slug: "harbor-pine-dental",
+    name: "Harbor & Pine Dental",
+    since: "2023-04-11",
+    currency: "USD",
+    language: "en",
+  },
+  role: "owner",
+  can: everything,
+  accounts: 1,
+  contact: danaWhitlock,
   viewing: null,
 };
+
+// jamie is Jamie Cole of Cole Bookkeeping, who pays the invoices of Harbor & Pine Dental and two other customers with
+// one sign-in, signed in to Harbor & Pine's portal.
+export const jamie: PortalSession = {
+  ...dana,
+  person: {
+    name: "Jamie Cole",
+    first_name: "Jamie",
+    email: "jamie.cole@bookkeeping.example",
+    firm: "Cole Bookkeeping",
+  },
+  role: "pays",
+  can: ["invoices", "pay", "pay_saved", "payments", "subscriptions", "own"],
+  accounts: 3,
+};
+
+// nora is Dr. Nora Fields, who approves Harbor & Pine Dental's quotes, signed in to its portal.
+export const nora: PortalSession = {
+  ...dana,
+  person: { name: "Dr. Nora Fields", first_name: "Nora", email: "nora@harborpine.example", firm: "" },
+  role: "quotes",
+  can: ["invoices", "quotes", "own"],
+};
+
+// jamiesAccounts are the customers Jamie pays for, as Choose an account and the switcher list them: Harbor & Pine
+// Dental open, owing two invoices one of them late; Bluebird Bakery with a bank payment clearing; and Ember & Oak Bistro
+// with nothing to pay.
+export const jamiesAccounts: Account[] = [
+  {
+    slug: "bluebird-bakery",
+    name: "Bluebird Bakery",
+    role: "pays",
+    open: false,
+    owed: [{ currency: "USD", total: 64000 }],
+    overdue: 0,
+    clearing: true,
+  },
+  {
+    slug: "ember-oak-bistro",
+    name: "Ember & Oak Bistro",
+    role: "pays",
+    open: false,
+    owed: [],
+    overdue: 0,
+    clearing: false,
+  },
+  {
+    slug: "harbor-pine-dental",
+    name: "Harbor & Pine Dental",
+    role: "pays",
+    open: true,
+    owed: [{ currency: "USD", total: 429480 }],
+    overdue: 1,
+    clearing: false,
+  },
+];
 
 // viewed is Harbor & Pine Dental's portal as staff see it, viewing it as Dana does from the customer's page in admin.
 export const viewed: PortalSession = {
