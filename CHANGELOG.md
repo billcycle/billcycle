@@ -254,6 +254,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Custom fields of six types on customers, invoices, quotes and payments, shown where you choose.
 * [FEATURE] Settings › Branding: your logo, a logo for dark grounds, an icon and an accent colour, on documents, emails and the portal.
 * [FEATURE] Attach the proof of an approval given for a customer, and a copy of a tax exemption certificate.
+* [FEATURE] Each person at a customer signs in with their own role and email choices, and one sign-in switches between every customer that added them.
 
 ## 0.1.0 / 2026-12-07
 
