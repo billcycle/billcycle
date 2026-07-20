@@ -68,7 +68,8 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // PDF prints, in a tab of its own, for everybody who sees it; More holds Void, for a role that may void them. A void
 // invoice is said to be so over everything else, with why, and is sent no more. Send a reminder, under what is owed,
 // sends an open invoice the reminder that fits the day now, for a role that may send invoices: a person chose it, so it
-// goes even to an invoice or customer left out of reminders, and History says who sent it.
+// goes even to an invoice or customer left out of reminders, though not to the customer's people who turned their own
+// reminders off, and History says who sent it.
 // The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
 // days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
 // asked for. View as customer opens the invoice in the customer's portal as their contact sees it, for a role that may,
@@ -250,7 +251,7 @@ function sentAgain(s: Sent): void {
 const reminding = useAction(async () => {
   const s = await remind(number.value);
   invoice.data.value = s;
-  toasts.success(t("invoices.view.reminded", { number: s.number, to: and(s.send_to) }));
+  toasts.success(t("invoices.view.reminded", { number: s.number, to: and(s.reminder_to) }));
 });
 
 // ---- recording a payment

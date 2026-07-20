@@ -20,7 +20,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// putEmailsReminders turns the customer's Reminders switch.
+// putEmailsReminders turns the Reminders switch of the person signed in,
+// which is theirs at this customer, as their Receipts and Quotes are.
 func (h *Handler) putEmailsReminders(c *gin.Context) {
 	on, ok := choice(c)
 	if !ok {

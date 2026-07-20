@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -275,12 +276,13 @@ func (w *world) sentTo(t *testing.T) []string {
 	return out
 }
 
-// The daily reminders, and those staff send to several invoices at once, go
-// to the addresses an invoice went to but those of the customer's people who
-// left themselves out of reminders, as the trail and Coming up say; an
-// invoice none of whose addresses is left is not reminded, and is passed over
-// as left out. One sent from the invoice's page goes to every address all
-// the same, as it goes whatever the customer chose.
+// The daily reminders, those staff send to several invoices at once and one
+// sent from an invoice's page go to the addresses an invoice went to but
+// those of the customer's people who left themselves out of reminders, as
+// the trail, Coming up and the invoice's page say: what a person chose for
+// themselves holds whoever sends the reminder. An invoice none of whose
+// addresses is left is not reminded: it is passed over as left out among
+// several, and refused from its page, saying why.
 func TestRemindersLeaveOutWhoLeftThemselvesOut(t *testing.T) {
 	const day = 24 * time.Hour
 	t.Run("daily", func(t *testing.T) {
@@ -320,15 +322,29 @@ func TestRemindersLeaveOutWhoLeftThemselvesOut(t *testing.T) {
 		}
 	})
 	t.Run("by hand", func(t *testing.T) {
-		w, _, harbor := optedOut(t)
-		if _, err := w.svc.Remind(t.Context(), sam, *harbor.Number); err != nil {
+		w, kestrel, harbor := optedOut(t)
+		page, err := w.svc.Remind(t.Context(), sam, *kestrel.Number)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if got := w.sentTo(t); !slices.Equal(got, []string{"Harbor: harbor-dental@example.com"}) {
+		if got := w.sentTo(t); !slices.Equal(got, []string{"Kestrel: billing@kestrel.example"}) {
 			t.Fatalf("reminded %q", got)
 		}
-		if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != `["harbor-dental@example.com"]` {
+		if e := w.reminded(t); len(e) != 1 || said(t, e[0].Details["to"]) != `["billing@kestrel.example"]` {
 			t.Fatalf("the trail says %+v", e)
+		}
+		if !slices.Equal(page.RemindersTo, []string{"billing@kestrel.example"}) {
+			t.Fatalf("the page says reminders go to %q", page.RemindersTo)
+		}
+
+		before := w.snapshot(t)
+		_, err = w.svc.Remind(t.Context(), sam, *harbor.Number)
+		if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != "Everybody "+*harbor.Number+
+			" goes to turned their reminders off, so it is sent no reminder." {
+			t.Fatalf("Remind of an invoice nobody takes reminders of = %v", err)
+		}
+		if w.snapshot(t) != before {
+			t.Fatal("the reminder refused changed something")
 		}
 	})
 }

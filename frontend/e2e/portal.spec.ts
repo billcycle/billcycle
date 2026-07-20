@@ -1080,7 +1080,9 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(page.getByText(`Sent to ${email}.`)).toBeVisible();
 
   // Invoices keep coming to the only address they go to, and autopay's emails, support codes and sign-in links always
-  // go; receipts turn off and on again, and reminders turn off, which staff then see, and on again.
+  // go; receipts turn off and on again, and reminders turn off, and on again. The Reminders switch is the person's own,
+  // as Receipts and Quotes are, so staff see it off on the person and not on the whole customer, whose switch on the
+  // customer's form is staff's: one person's choice leaves everybody else's reminders as they were.
   const invoices = page.getByRole("switch", { name: "Invoices" });
   await expect(invoices).toBeChecked();
   await expect(invoices).toBeDisabled();
@@ -1104,7 +1106,11 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(reminders).toBeEnabled();
   const api = await staff();
   const customer = (await (await api.get(`/api/v1/admin/customers/${slug}`)).json()) as { reminders: boolean };
-  expect(customer.reminders).toBe(false);
+  expect(customer.reminders).toBe(true);
+  const { items: people } = (await (await api.get(`/api/v1/admin/customers/${slug}/people`)).json()) as {
+    items: { email: string; reminders: boolean }[];
+  };
+  expect(people.map((p) => [p.email, p.reminders])).toEqual([[email, false]]);
   await api.dispose();
   await page.reload();
   await expect(reminders).not.toBeChecked();

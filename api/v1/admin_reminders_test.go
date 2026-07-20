@@ -40,8 +40,9 @@ func (a *api) remindersQueued() []string {
 
 // A reminder sent from an invoice's page is the email that fits the day,
 // before its due date and after it, and the page comes back with it first
-// in its history, saying who sent it and which step it was. A void invoice
-// is refused one, and an invoice nobody has is not found.
+// in its history, saying who sent it and which step it was, and where
+// reminders go. A void invoice is refused one, as is one whose only person
+// turned their reminders off, and an invoice nobody has is not found.
 func TestRemindingThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -59,7 +60,7 @@ func TestRemindingThroughTheAPI(t *testing.T) {
 	rec := a.do(request{method: http.MethodPost, path: page + "/reminders", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[sentBody](t, rec)
-	if got.Number != sent.Number || got.Status != "due" ||
+	if got.Number != sent.Number || got.Status != "due" || !slices.Equal(got.ReminderTo, got.SendTo) ||
 		!slices.Equal(historyOf(got), []string{"invoices.reminded", "invoices.sent", "invoices.draft_made"}) {
 		t.Fatalf("reminded: %s", rec.Body)
 	}
@@ -77,6 +78,23 @@ func TestRemindingThroughTheAPI(t *testing.T) {
 	}
 	if q := a.remindersQueued(); !slices.Equal(q, []string{"reminder", "overdue"}) {
 		t.Fatalf("queued %q", q)
+	}
+
+	// Maya Brooks, the only one it goes to, turns her reminders off: it is
+	// refused, saying why, and the page says reminders go nowhere.
+	if err := a.db.Model(&models.Membership{}).Where("reminders_off = ?", false).
+		Update("reminders_off", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodPost, path: page + "/reminders", cookie: sam})
+	expect(t, rec, http.StatusConflict, "conflict")
+	if e := decode[errorBody](t, rec); e.Error != "Everybody "+sent.Number+
+		" goes to turned their reminders off, so it is sent no reminder." {
+		t.Errorf("refused: %s", rec.Body)
+	}
+	if got := decode[sentBody](t, a.do(request{method: http.MethodGet, path: page, cookie: sam})); got.ReminderTo == nil ||
+		len(got.ReminderTo) != 0 {
+		t.Errorf("reminders go to %q, want an empty list", got.ReminderTo)
 	}
 
 	expect(t, a.do(request{method: http.MethodPut, path: page + "/void", cookie: sam,

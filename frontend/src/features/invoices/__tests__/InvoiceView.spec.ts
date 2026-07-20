@@ -456,14 +456,16 @@ describe("an invoice sent", () => {
   });
 
   it("sends a reminder from under what is owed, says to whom, and puts who sent it first in History", async () => {
+    // Dana turned her reminders off, so it went to the billing address alone, which the toast says.
     const reminded = sentInvoice({
+      reminder_to: ["billing@harborpine.example"],
       history: [
         {
           occurred_at: "2026-12-08T17:00:00Z",
           actor_kind: "staff",
           actor_name: "Sam Ortiz",
           action: "invoices.reminded",
-          details: { step: "before", days: 14, to: ["billing@harborpine.example", "dana@harborpine.example"] },
+          details: { step: "before", days: 14, to: ["billing@harborpine.example"] },
         },
         ...due.history,
       ],
@@ -482,9 +484,7 @@ describe("an invoice sent", () => {
     expect(button.attributes("disabled")).toBeDefined();
     await flushPromises();
     expect(asked(fetchMock)).toContain(`POST ${INVOICE}/reminders`);
-    expect(toasts()).toEqual([
-      "Sent a reminder for INV-2026-0004 to billing@harborpine.example and dana@harborpine.example.",
-    ]);
+    expect(toasts()).toEqual(["Sent a reminder for INV-2026-0004 to billing@harborpine.example."]);
     expect(history()[0]).toBe("Reminder sent by Sam Ortiz: due in 14 days | Today, 12:00 PM");
     expect(button.attributes("disabled")).toBeUndefined();
   });

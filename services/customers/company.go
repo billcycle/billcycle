@@ -188,16 +188,18 @@ func (s *Service) ChooseReceipts(ctx context.Context, by audit.Actor, slug strin
 	})
 }
 
-// ChooseReminders puts the customer whose address name is slug in reminders,
-// or leaves them out, as the person with personID, by, chooses on Emails:
-// the switch staff have on the customer's form, which is the whole
-// customer's rather than the person's, as staff see it turned there. Each
-// invoice's own stays as it was.
+// ChooseReminders puts the address of the person with personID among those
+// the reminders of the customer whose address name is slug go to, or leaves
+// it out, as they, by, choose on Emails: their Reminders switch, which is
+// theirs at that customer (models.Invoice.RemindersTo), as their Receipts
+// and Quotes are. It is not the switch on the customer's form, which leaves
+// the whole customer out of reminders and is staff's: one person's choice
+// leaves everybody else's reminders as they were, and staff's stays theirs
+// to turn. Each invoice's own stays as it was.
 func (s *Service) ChooseReminders(ctx context.Context, by audit.Actor, slug string, personID uint64, on bool,
 ) (*models.Customer, *models.Member, error) {
-	return s.changeMine(ctx, by, slug, personID, func(c *models.Customer, _ *models.Member) (string, error) {
-		c.RemindersOff = !on
-		return "", nil
+	return s.changeMine(ctx, by, slug, personID, func(_ *models.Customer, m *models.Member) (string, error) {
+		return turn(&m.Membership.RemindersOff, on, "reminders"), nil
 	})
 }
 

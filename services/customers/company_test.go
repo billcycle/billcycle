@@ -287,55 +287,34 @@ func TestChooseInvoices(t *testing.T) {
 	}
 }
 
-// The Reminders switch of the person signed in is the customer's own, as
-// staff's form has it, recorded as theirs; each invoice's own stays as it
-// was, and so does the person's place.
-func TestChooseReminders(t *testing.T) {
-	w := newWorld(t, oneCurrency())
-	c := w.dana(t)
-	dana := w.contact(t, c.ID)
-	who := audit.Person(dana.Person, c.ID)
-
-	got, m, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, dana.Person.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.RemindersOff || !w.stored(t, c.ID).RemindersOff {
-		t.Fatal("still in reminders")
-	}
-	if m.Membership != dana.Membership || w.contact(t, c.ID).Membership != dana.Membership {
-		t.Errorf("the person's place changed: %+v", m.Membership)
-	}
-	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["reminders"],"name":"Harbor & Pine Dental"}` {
-		t.Errorf("the trail says %s", said)
-	}
-	if got, _, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, dana.Person.ID, true); err != nil ||
-		got.RemindersOff {
-		t.Fatalf("on again: %v, %v", got, err)
-	}
-	if _, _, err := w.svc.ChooseReminders(t.Context(), who, "nobody", dana.Person.ID, true); err == nil {
-		t.Error("chose for a customer there is none of")
-	}
-}
-
 // The Quotes switch of the person signed in leaves their own address out of
 // where new quotes go, or puts it back, on their place at the customer,
-// recorded as theirs; their Receipts switch does so for receipts, each
-// leaving the other's as it was.
-func TestChooseQuotesAndReceipts(t *testing.T) {
+// recorded as theirs; their Receipts switch does so for receipts, and their
+// Reminders switch for the reminders of the customer's invoices, each
+// leaving the others as they were. None is the switch on the customer's
+// form, which leaves the whole customer out of reminders and stays staff's.
+func TestChooseQuotesReceiptsAndReminders(t *testing.T) {
 	type choice func(*customers.Service, context.Context, audit.Actor, string, uint64, bool) (*models.Customer,
 		*models.Member, error)
+	// reminded is where the reminders of an invoice to every address the
+	// customer's invoices go to would go.
+	reminded := func(c *models.Customer, ms []models.Member) []string {
+		inv := models.Invoice{SendTo: c.SendTo}
+		return inv.RemindersTo(ms)
+	}
 	tests := []struct {
 		field  string
 		choose choice
 		off    func(models.Membership) bool
 		to     func(*models.Customer, []models.Member) []string
-		other  func(models.Membership) bool
+		others func(models.Membership) bool
 	}{
 		{"quotes", (*customers.Service).ChooseQuotes, func(m models.Membership) bool { return m.QuotesOff },
-			(*models.Customer).QuotesTo, func(m models.Membership) bool { return m.ReceiptsOff }},
+			(*models.Customer).QuotesTo, func(m models.Membership) bool { return m.ReceiptsOff || m.RemindersOff }},
 		{"receipts", (*customers.Service).ChooseReceipts, func(m models.Membership) bool { return m.ReceiptsOff },
-			(*models.Customer).ReceiptsTo, func(m models.Membership) bool { return m.QuotesOff }},
+			(*models.Customer).ReceiptsTo, func(m models.Membership) bool { return m.QuotesOff || m.RemindersOff }},
+		{"reminders", (*customers.Service).ChooseReminders, func(m models.Membership) bool { return m.RemindersOff },
+			reminded, func(m models.Membership) bool { return m.QuotesOff || m.ReceiptsOff }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
@@ -349,9 +328,12 @@ func TestChooseQuotesAndReceipts(t *testing.T) {
 				t.Fatal(err)
 			}
 			stored := w.contact(t, c.ID)
-			if !tt.off(m.Membership) || !tt.off(stored.Membership) || tt.other(m.Membership) ||
+			if !tt.off(m.Membership) || !tt.off(stored.Membership) || tt.others(m.Membership) ||
 				slices.Contains(tt.to(got, []models.Member{stored}), c.Email) {
 				t.Fatalf("%s still go to %v", tt.field, tt.to(got, []models.Member{stored}))
+			}
+			if got.RemindersOff || w.stored(t, c.ID).RemindersOff {
+				t.Fatal("the customer was left out of reminders")
 			}
 			want := `customer Dana Whitlock customers.changed {"fields":["` + tt.field + `"],"name":"Harbor & Pine Dental"}`
 			if said := w.lastSaid(t); said != want {

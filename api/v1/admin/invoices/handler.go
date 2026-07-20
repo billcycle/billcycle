@@ -443,12 +443,15 @@ type sentResponse struct {
 	PaidOn       string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
 	// much of it went here; ReceiptTo is every address a payment's receipt
-	// is emailed to now (models.Customer.ReceiptsTo); HandMethods are the
-	// ways recording a payment towards it offers; and PaymentFields are the
-	// business's own fields such a payment from its customer must hold,
-	// which recording it asks for.
+	// is emailed to now (models.Customer.ReceiptsTo), and ReminderTo every
+	// address a reminder of it is, which leaves out the customer's people
+	// who turned their reminders off (models.Invoice.RemindersTo);
+	// HandMethods are the ways recording a payment towards it offers; and
+	// PaymentFields are the business's own fields such a payment from its
+	// customer must hold, which recording it asks for.
 	Payments      []paidByResponse  `json:"payments"`
 	ReceiptTo     []string          `json:"receipt_to"`
+	ReminderTo    []string          `json:"reminder_to"`
 	HandMethods   []string          `json:"hand_methods"`
 	PaymentFields []askedResponse   `json:"payment_fields"`
 	History       []historyResponse `json:"history"`
@@ -550,6 +553,7 @@ func newSentResponse(ctx context.Context, s *invsvc.Sent, today string, logos sh
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.ReceiptsTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
 		Deposit: sheet.NewDeposit(inv, s.Deposit), PaymentFields: make([]askedResponse, 0, len(s.PaymentFields)),
+		ReminderTo: s.RemindersTo,
 	}
 	for _, f := range s.PaymentFields {
 		out.PaymentFields = append(out.PaymentFields, askedResponse{

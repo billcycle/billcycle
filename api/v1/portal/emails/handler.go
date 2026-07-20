@@ -19,12 +19,14 @@
 // Invoices go to the addresses on Company details, and the person's own is
 // one of them or not by their switch here. A new quote goes there too, and to
 // the person's own address while their Quotes switch is on, whatever their
-// Invoices switch says; a receipt goes so by their Receipts switch. Both are
-// theirs at this customer alone. Reminders are the customer's own, the
-// switch staff have on the customer's form. Autopay's emails and support
-// codes always go to the account owner, and sign-in links always go, so they
-// have no switch to turn: the page says when autopay emails, as Settings ›
-// Autopay & retries has it, and how long a support code works.
+// Invoices switch says; a receipt goes so by their Receipts switch, and a
+// reminder of an invoice that went to their address by their Reminders
+// switch, whoever sends it. All three are theirs at this customer alone: the
+// switch staff have on the customer's form, which leaves the whole customer
+// out of reminders, is staff's, and none here turns it. Autopay's emails and
+// support codes always go to the account owner, and sign-in links always go,
+// so they have no switch to turn: the page says when autopay emails, as
+// Settings › Autopay & retries has it, and how long a support code works.
 package emails
 
 import (
@@ -86,8 +88,8 @@ func choice(c *gin.Context) (on, ok bool) {
 
 // emailsResponse is the page: the address the person signed in gets email
 // at; whether invoices go to it, and whether it is the only address they go
-// to, which keeps them coming; whether new quotes and receipts go to it;
-// whether the customer is in reminders; how many days before each charge
+// to, which keeps them coming; whether new quotes, receipts and reminders go
+// to it; how many days before each charge
 // autopay emails the account owner, 0 while it does not, and whether it
 // emails them when a charge fails; how many minutes a support code works;
 // and the last sendings to the company, the newest first.
@@ -176,7 +178,7 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer, m *models.Member) 
 	auto := h.settings.Current().Autopay
 	out := emailsResponse{
 		Email: m.Person.Email, Invoices: mine, Only: mine && len(c.SendTo) == 1, Quotes: !m.Membership.QuotesOff,
-		Receipts: !m.Membership.ReceiptsOff, Reminders: !c.RemindersOff, AutopayFailed: auto.EmailFailed,
+		Receipts: !m.Membership.ReceiptsOff, Reminders: !m.Membership.RemindersOff, AutopayFailed: auto.EmailFailed,
 		CodeMinutes: int(payments.CodeLasts / time.Minute), Sent: make([]sendingResponse, 0, len(sent)),
 	}
 	if auto.EmailBefore {

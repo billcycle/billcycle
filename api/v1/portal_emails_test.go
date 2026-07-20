@@ -66,8 +66,9 @@ type portalMessageBody struct {
 // A signed-in customer sees what they get by email and what was sent to
 // them, the newest first, with when autopay emails them, as Settings has it
 // on a first start (when a charge fails, and not before one), and how long a
-// support code works; turns reminders and receipts off and on, each change
-// on the trail as their contact's; keeps invoices coming to their address
+// support code works; turns their reminders and receipts off and on, each
+// their own rather than the customer's, which staff's form turns, and each
+// change on the trail as their contact's; keeps invoices coming to their address
 // while it is the only one, and stops and starts them once there is another;
 // and opens an email as it landed, with the invoice it carried.
 func TestThePortalsEmails(t *testing.T) {
@@ -101,6 +102,18 @@ func TestThePortalsEmails(t *testing.T) {
 
 	if off := put("reminders", false); off.Reminders || !off.Invoices || len(off.Sent) != 2 {
 		t.Fatalf("reminders off: %+v", off)
+	}
+	var staffs models.Customer
+	var maya models.Membership
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&staffs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Where("customer_id = ?", staffs.ID).Take(&maya).Error; err != nil {
+		t.Fatal(err)
+	}
+	if staffs.RemindersOff || !maya.RemindersOff {
+		t.Fatalf("reminders off for the customer %v, for Maya %v; want hers alone", staffs.RemindersOff,
+			maya.RemindersOff)
 	}
 	var e models.Activity
 	if err := a.db.Order("id DESC").Take(&e).Error; err != nil {

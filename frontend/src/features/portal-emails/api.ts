@@ -20,8 +20,8 @@ export interface Sending {
 }
 
 // PortalEmails is the page (emailsResponse): the contact's address; whether invoices go to it, and whether it is the
-// only address they go to, which keeps them coming; whether new quotes and receipts go to it; whether the customer
-// gets reminders; how many days before each autopay charge the account owner is emailed, 0 while they are not, and
+// only address they go to, which keeps them coming; whether new quotes, receipts and reminders go to it, each the
+// person's own choice; how many days before each autopay charge the account owner is emailed, 0 while they are not, and
 // whether they are emailed when a charge fails, as Settings has it; how many minutes a support code works; and the
 // last emails sent, the newest first.
 export interface PortalEmails {

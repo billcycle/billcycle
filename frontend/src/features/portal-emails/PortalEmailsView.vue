@@ -22,8 +22,9 @@ import { useToastsStore } from "@/stores/toasts";
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
 // get: a switch for each kind of email, in the drawing's order. Invoices come to the contact's address while it is
 // among those Company details sends them to, which this switch adds it to or takes it off; while it is the only one,
-// the switch stays on, as invoices must go somewhere. A new quote, and a receipt, come to it while their switch is on,
-// whatever the Invoices switch says. Reminders are the customer's own, the switch staff have on the customer's form.
+// the switch stays on, as invoices must go somewhere. A new quote, a receipt and a reminder come to it while their
+// switch is on, whatever the Invoices switch says; each is the person's own, and none is the switch staff have on the
+// customer's form, which leaves the whole customer out of reminders.
 // Autopay's emails and support codes go to the account owner whatever anyone chooses, as the charge and the code are
 // theirs, and sign-in links always go out, so those switches cannot be turned; Autopay's says which emails Settings
 // sends. Under it, the last 10 emails sent to the company, each opening as it landed.

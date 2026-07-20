@@ -420,8 +420,10 @@ export interface Sent {
   clearing: number;
   paid_on: string;
   payments: PaidBy[];
-  // Every address the customer's invoices go to now, where a payment's receipt is emailed.
+  // Every address the customer's invoices go to now, where a payment's receipt is emailed; and every address it goes to
+  // but those of the customer's people who turned their reminders off, where a reminder of it is emailed.
   receipt_to: string[];
+  reminder_to: string[];
   // The ways Settings › Payments offers a payment towards it to be recorded by hand, and the business's own fields such a
   // payment from its customer must hold, which recording one asks for: each required of it, whatever it depends on.
   hand_methods: Method[];
