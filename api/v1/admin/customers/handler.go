@@ -22,7 +22,6 @@ package customers
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
@@ -163,7 +162,8 @@ type customerResponse struct {
 	// account take the processing fees Settings › Payments sets; false once
 	// the fees are waived for them.
 	Fees bool `json:"fees"`
-	// Portal is how their contact gets into the portal.
+	// Portal is how far their people have come into the portal, and how
+	// their contact gets into it.
 	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
@@ -198,30 +198,45 @@ type customerResponse struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
-// portalResponse is how far a customer's contact has come into the portal:
-// visited, invited or never (the models.Portal standings), since At (their
-// last visit, or the latest way in staff sent them; null for never); and
-// whether they have a password beside the emailed links, which always work.
-// People is how many people the customer has, which the People tab counts,
-// and Signers how many of them can sign in: View as customer is offered
-// only while there is somebody to see the portal as.
-// Each is read from the customer's people, members, of whom the contact is
-// one (models.PortalStanding).
+// portalResponse is how far a customer's people have come into the portal:
+// visited, invited or never (the models.Portal standings), since At (the
+// latest visit of any of them, or the latest way in staff sent any of them;
+// null for never), as admin's lists show and find customers
+// (models.PortalStanding). Contact is the same of the contact alone, as the
+// form says it under their name: once others sign in for the customer, a
+// bookkeeper's visit is not the contact's. People is how many people the
+// customer has, which the People tab counts, and Signers how many of them
+// can sign in: View as customer is offered only while there is somebody to
+// see the portal as.
 type portalResponse struct {
+	Standing string          `json:"standing"`
+	At       *time.Time      `json:"at"`
+	Contact  contactResponse `json:"contact"`
+	People   int             `json:"people"`
+	Signers  int             `json:"signers"`
+}
+
+// contactResponse is how far a customer's contact has come into the portal,
+// as portalResponse says it of everybody, and whether they have a password
+// beside the emailed links, which always work. A customer without a contact
+// has never.
+type contactResponse struct {
 	Standing string     `json:"standing"`
 	At       *time.Time `json:"at"`
 	Password bool       `json:"password"`
-	People   int        `json:"people"`
-	Signers  int        `json:"signers"`
 }
 
 func newPortalResponse(members []models.Member) portalResponse {
 	standing, at := models.PortalStanding(members)
-	password := slices.ContainsFunc(members, func(m models.Member) bool { return m.Person.PasswordHash != "" })
-	out := portalResponse{Standing: standing, At: at, Password: password, People: len(members)}
+	out := portalResponse{Standing: standing, At: at, Contact: contactResponse{Standing: models.PortalNever},
+		People: len(members)}
 	for _, m := range members {
 		if portalsvc.CanSignIn(m.Membership.Role) {
 			out.Signers++
+		}
+		if m.Membership.Contact {
+			out.Contact.Standing, out.Contact.At = models.PortalStanding([]models.Member{m})
+			out.Contact.Password = m.Person.PasswordHash != ""
 		}
 	}
 	return out

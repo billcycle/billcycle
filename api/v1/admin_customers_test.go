@@ -51,7 +51,11 @@ type customerBody struct {
 	Portal     struct {
 		Standing string  `json:"standing"`
 		At       *string `json:"at"`
-		Password bool    `json:"password"`
+		Contact  struct {
+			Standing string  `json:"standing"`
+			At       *string `json:"at"`
+			Password bool    `json:"password"`
+		} `json:"contact"`
 	} `json:"portal"`
 }
 

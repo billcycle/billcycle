@@ -597,21 +597,23 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
 
 // ---- the portal
 // Who signs in is the contact, or the email alone when the customer names none; the line under them says the address,
-// whether a password works as well as a link, and how far they have come. A link sent makes them invited, if they had
-// not visited, so the customer is put back as the server has them; what is typed in the form is kept. Under them, as
-// drawn, a line leads to the People tab, where everybody else who signs in is.
+// whether a password works as well as a link, and how far they have come: their own way in and visits, not a
+// bookkeeper's. A link sent makes them invited, if they had not visited, so the customer is put back as the server has
+// them; what is typed in the form is kept. Under them, as drawn, a line leads to the People tab, where everybody else
+// who signs in is.
 const contactName = computed(() => c.value?.contact.trim() || c.value?.email || "");
 const portalLine = computed(() => {
   const x = c.value;
   if (!x) {
     return "";
   }
-  const how = t(x.portal.password ? "customers.portal.passwordOrLink" : "customers.portal.link");
+  const own = x.portal.contact;
+  const how = t(own.password ? "customers.portal.passwordOrLink" : "customers.portal.link");
   const standing =
-    x.portal.standing === "visited" && x.portal.at
-      ? t("customers.portal.formVisited", { day: shortDay(x.portal.at) })
-      : x.portal.standing === "invited" && x.portal.at
-        ? t("customers.portal.formInvited", { day: shortDay(x.portal.at) })
+    own.standing === "visited" && own.at
+      ? t("customers.portal.formVisited", { day: shortDay(own.at) })
+      : own.standing === "invited" && own.at
+        ? t("customers.portal.formInvited", { day: shortDay(own.at) })
         : t("customers.portal.formNever");
   return [x.contact.trim() ? x.email : "", how, standing].filter(Boolean).join(" · ");
 });

@@ -88,16 +88,25 @@ export interface CertificateCopy {
 // and have not used it yet, or neither.
 export type PortalStanding = "visited" | "invited" | "never";
 
-// PortalUse is how a customer's contact gets into the portal (portalResponse): how far they have come, since when (their
-// last visit, or the latest way in staff sent them; null for never), and whether they have a password beside the
-// emailed links, which always work. People is how many people the customer has, and signers how many of them can sign
-// in: View as customer is offered only while somebody can.
+// PortalUse is how far a customer's people have come into the portal (portalResponse): how far any of them has come,
+// since when (the latest visit of any of them, or the latest way in staff sent any; null for never), as the lists show
+// and find customers; and the same of the contact alone, which the form says under their name. People is how many
+// people the customer has, and signers how many of them can sign in: View as customer is offered only while somebody
+// can.
 export interface PortalUse {
   standing: PortalStanding;
   at: string | null;
-  password: boolean;
+  contact: ContactPortal;
   people: number;
   signers: number;
+}
+
+// ContactPortal is how far a customer's contact has come into the portal (contactResponse), since when, and whether they
+// have a password beside the emailed links, which always work.
+export interface ContactPortal {
+  standing: PortalStanding;
+  at: string | null;
+  password: boolean;
 }
 
 // CustomerForm is the customer form as it is sent: every field, each time. Left out, the terms, the currency and the

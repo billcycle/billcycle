@@ -51,7 +51,8 @@ func TestInvitingACustomersContact(t *testing.T) {
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: invited})
 	expect(t, rec, http.StatusCreated, "")
 	hp := decode[customerBody](t, rec)
-	if hp.Portal.Standing != models.PortalInvited || hp.Portal.At == nil || hp.Portal.Password {
+	if hp.Portal.Standing != models.PortalInvited || hp.Portal.At == nil || hp.Portal.Contact.Standing != models.PortalInvited ||
+		hp.Portal.Contact.At == nil || hp.Portal.Contact.Password {
 		t.Fatalf("added: %s", rec.Body)
 	}
 	if templates, kept := a.emailsTo("billing@harborpine.example"); len(templates) != 1 || templates[0] != "portal_invite" ||
@@ -107,6 +108,41 @@ func TestInvitingACustomersContact(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers?portal=sometimes", cookie: sam}),
 		http.StatusUnprocessableEntity, "validation_failed")
+}
+
+// Once others sign in for a customer, how far it has come into the portal
+// is how far any of its people have, as the lists find it, while what the
+// form says under the contact is the contact's own: the bookkeeper's visit
+// and password are not theirs, and a link sent to them makes them invited.
+func TestTheContactsOwnUseOfThePortal(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	jamie := a.joins(hp, "Jamie Cole", "jamie@colebookkeeping.example", models.MemberPays)
+	a.personSignIn(hp.ID, "jamie@colebookkeeping.example")
+	if err := a.db.Model(jamie).Update("password_hash", "a hash of Jamie's").Error; err != nil {
+		t.Fatal(err)
+	}
+	read := func() customerBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[customerBody](t, rec)
+	}
+
+	got := read().Portal
+	if got.Standing != models.PortalVisited || got.At == nil {
+		t.Fatalf("the customer's: %+v", got)
+	}
+	if got.Contact.Standing != models.PortalNever || got.Contact.At != nil || got.Contact.Password {
+		t.Fatalf("the contact's own: %+v", got.Contact)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/harbor-pine-dental/sign-in-links",
+		cookie: sam}), http.StatusOK, "")
+	if got = read().Portal; got.Standing != models.PortalVisited || got.Contact.Standing != models.PortalInvited ||
+		got.Contact.At == nil {
+		t.Fatalf("after a link to the contact: %+v", got)
+	}
 }
 
 // Only those who change customers send a link; none goes for a customer

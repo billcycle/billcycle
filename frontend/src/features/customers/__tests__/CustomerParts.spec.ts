@@ -59,7 +59,13 @@ describe("a list of customers", () => {
     const invited: Listed = {
       ...juniperListed,
       slug: "maple-street-yoga",
-      portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false, people: 1, signers: 1 },
+      portal: {
+        standing: "invited",
+        at: "2026-12-08T15:00:00Z",
+        contact: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+        people: 1,
+        signers: 1,
+      },
     };
     const wrapper = mount(CustomerTable, {
       props: { customers: [harborListed, invited, juniperListed], empty: "" },
@@ -515,7 +521,13 @@ describe("a customer's details", () => {
       props: {
         customer: {
           ...juniper,
-          portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false, people: 1, signers: 1 },
+          portal: {
+            standing: "invited",
+            at: "2026-12-08T15:00:00Z",
+            contact: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+            people: 1,
+            signers: 1,
+          },
         },
         canEdit: false,
       },

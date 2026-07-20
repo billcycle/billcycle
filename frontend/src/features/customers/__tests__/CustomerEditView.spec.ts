@@ -730,14 +730,31 @@ describe("the form for a customer being changed", () => {
 
   it.each([
     [
-      "invited and not signed in yet, with a password",
-      { portal: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true, people: 1, signers: 1 } },
+      "invited and not signed in yet, with a password, whoever else has visited",
+      {
+        portal: {
+          standing: "visited" as const,
+          at: "2026-12-12T15:00:00Z",
+          contact: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true },
+          people: 2,
+          signers: 2,
+        },
+      },
       "Dana Whitfield",
       "billing@harborpine.example · signs in with a password or an emailed link · invited Dec 8, not signed in yet",
     ],
     [
       "never invited, with no contact named",
-      { contact: "", portal: { standing: "never" as const, at: null, password: false, people: 0, signers: 0 } },
+      {
+        contact: "",
+        portal: {
+          standing: "never" as const,
+          at: null,
+          contact: { standing: "never" as const, at: null, password: false },
+          people: 0,
+          signers: 0,
+        },
+      },
       "billing@harborpine.example",
       "signs in with an emailed link · not invited yet",
     ],
