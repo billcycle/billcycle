@@ -101,7 +101,7 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 		got.Viewing.Back != "/admin/customers/harbor-pine-dental" || !sameMoment(got.Viewing.EndsAt, started.EndsAt) {
 		t.Fatalf("session %+v, viewing %+v", got, got.Viewing)
 	}
-	for _, path := range []string{"/overview", "/account", "/emails", "/signing-in", "/statement"} {
+	for _, path := range []string{"/overview", "/account", "/people", "/emails", "/signing-in", "/statement"} {
 		expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal" + path, cookie: view}), http.StatusOK, "")
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/signing-in/password/checks", cookie: view,
@@ -115,6 +115,9 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 		{http.MethodPost, "/account/addresses", map[string]any{"email": "front@harborpine.example"}},
 		{http.MethodDelete, "/account/addresses/billing@harborpine.example", nil},
 		{http.MethodPut, "/account/currency", map[string]any{"currency": "CAD"}},
+		{http.MethodPost, "/people", map[string]any{"email": "front@harborpine.example", "role": "pays"}},
+		{http.MethodPut, "/people/1", map[string]any{"role": "pays"}},
+		{http.MethodDelete, "/people/1", nil},
 		{http.MethodPut, "/emails/invoices", map[string]any{"on": false}},
 		{http.MethodPut, "/emails/reminders", map[string]any{"on": false}},
 		{http.MethodPut, "/signing-in/password", map[string]any{"password": "harbor-pine-front-desk"}},
