@@ -60,12 +60,18 @@ func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 // transaction that adds them, so that a person said to be invited always
 // was. Only somebody who can sign in is invited; one who only gets copies
 // has no portal to come to, and asking is a mistake in the caller.
+//
+// One added by somebody at c, an account owner on the portal's People, is
+// told so, as they did not hear of the business from its staff: the
+// invitation names the owner as the one at c who added them (the template's
+// added).
 func (s *Service) InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
 	now time.Time) error {
 	if !CanSignIn(m.Membership.Role) {
 		return errors.New("invite a person to the portal: they cannot sign in")
 	}
-	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, nil, now); err != nil {
+	to := &linkTo{params: map[string]any{"added": by.Kind == models.ActorCustomer}}
+	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, to, now); err != nil {
 		return err
 	}
 	if err := s.invited(ctx, tx, by, c, m, ActionInvited, nil, now); err != nil {

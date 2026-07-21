@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/files"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -90,6 +91,9 @@ type Options struct {
 	// Files keep the copies of the certificates of exempt customers; nil
 	// refuses a copy, as none could be kept.
 	Files Files
+	// Limits counts the people each customer adds in the portal, shared
+	// with the rest of the server's limits; nil gives the service its own.
+	Limits *ratelimit.Memory
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -100,6 +104,7 @@ type Service struct {
 	settings Settings
 	inviter  Inviter
 	files    Files
+	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -110,8 +115,12 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 	if now == nil {
 		now = db.Now
 	}
+	limits := opts.Limits
+	if limits == nil {
+		limits = ratelimit.NewMemory(now)
+	}
 	return &Service{
-		db: gdb, settings: st, inviter: opts.Inviter, files: opts.Files, now: now,
+		db: gdb, settings: st, inviter: opts.Inviter, files: opts.Files, limits: limits, now: now,
 		log: log.With("component", "customers"),
 	}
 }

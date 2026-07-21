@@ -87,7 +87,8 @@ const (
 	// TemplatePortalInvite welcomes a new customer's contact to the portal
 	// with a link to sign in, which they did not ask for: params customer,
 	// first, days (how long the link works), by (the member of staff who
-	// added the customer) and link (not kept).
+	// added the customer or the person, or the person at the customer who
+	// added them, when added is true) and link (not kept).
 	TemplatePortalInvite = "portal_invite"
 	// TemplateReceipt is a payment's receipt, sent to the customer when it
 	// is recorded, or when a bank payment clears: params customer, first,

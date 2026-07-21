@@ -186,6 +186,36 @@ func TestSendingAContactALink(t *testing.T) {
 	}
 }
 
+// Somebody an account owner adds in the portal is invited as those staff add
+// are, but the invitation says that the owner, at the customer, added them
+// (added), as they did not hear of the business from its staff; and the
+// trail says the owner invited them.
+func TestInvitingSomebodyAnOwnerAdded(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	nora := join(t, gdb, c, hp, "Dr. Nora Fields", "nora@harborpine.example", models.MemberQuotes)
+	dana := audit.Person(personAt(t, gdb, "office@harborpine.example"), hp.ID)
+	place, err := people.At(t.Context(), gdb, hp.ID, nora.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Transaction(func(tx *gorm.DB) error {
+		return s.InvitePerson(t.Context(), tx, dana, hp, place, c.now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := box.last(t)
+	if m.Template != billmail.TemplatePortalInvite || m.To.Address != nora.Email || m.Params["by"] != "Dana Whitlock" ||
+		m.Params["added"] != true || m.Params["customer"] != "Harbor & Pine Dental" {
+		t.Fatalf("queued %+v", m)
+	}
+	if e := lastEntry(t, gdb); e.Action != ActionInvited || e.ActorKind != models.ActorCustomer ||
+		e.ActorName != "Dana Whitlock" || !strings.Contains(e.Details, `"person":"Dr. Nora Fields"`) {
+		t.Fatalf("the trail: %+v", e)
+	}
+}
+
 // Anyone staff add who can sign in is invited as the contact is, naming the
 // customer that added them, whose portal the invitation opens though they
 // sign in for another customer too; and staff may send any of them a link.
@@ -210,7 +240,7 @@ func TestInvitingAndSendingLinksToItsPeople(t *testing.T) {
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplatePortalInvite || m.To.Address != jamie.Email || m.Params["customer"] != "Harbor & Pine Dental" ||
-		m.Params["first"] != "Jamie" {
+		m.Params["first"] != "Jamie" || m.Params["by"] != "Sam Ortiz" || m.Params["added"] != false {
 		t.Fatalf("queued %+v", m)
 	}
 	if e := lastEntry(t, gdb); e.Action != ActionInvited ||

@@ -45,13 +45,17 @@ const (
 
 // Person is one of a customer's people as its People tab lists them: who
 // they are and their place there; whether its invoices go to their address
-// (the customer's SendTo), which is their Invoices; and, for one who can
-// sign in, every other customer they sign in for with the same sign-in, by
-// name, with their place at each, which is the tab's "Also pays for".
+// (the customer's SendTo), which is their Invoices; for one who can sign
+// in, every other customer they sign in for with the same sign-in, by name,
+// with their place at each, which is the tab's "Also pays for"; and whether
+// they belong to another customer at all, archived or not, signing in there
+// or not (Shared), whose name and firm are then theirs there too, which the
+// portal's People leaves as they are.
 type Person struct {
 	models.Member
 	Invoices bool
 	Also     []people.Place
+	Shared   bool
 }
 
 // PersonInput is a person as Add a person and Edit send them: their name,
@@ -122,8 +126,9 @@ func (s *Service) People(ctx context.Context, slug string) (*models.Customer, []
 // alone, and only those places that sign in count: somebody who only gets
 // copies from another customer does not sign in for it.
 func listPeople(ctx context.Context, q *gorm.DB, c *models.Customer, all []models.Member) ([]Person, error) {
-	var signers []uint64
+	var signers, ids []uint64
 	for _, m := range all {
+		ids = append(ids, m.Person.ID)
 		if portalsvc.CanSignIn(m.Membership.Role) {
 			signers = append(signers, m.Person.ID)
 		}
@@ -132,9 +137,15 @@ func listPeople(ctx context.Context, q *gorm.DB, c *models.Customer, all []model
 	if err != nil {
 		return nil, err
 	}
+	shared, err := sharedPeople(ctx, q, c.ID, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Person, 0, len(all))
 	for _, m := range all {
-		p := Person{Member: m, Invoices: slices.ContainsFunc(c.SendTo, sameAddress(m.Person.Email))}
+		p := Person{
+			Member: m, Invoices: slices.ContainsFunc(c.SendTo, sameAddress(m.Person.Email)), Shared: shared[m.Person.ID],
+		}
 		for _, pl := range elsewhere[m.Person.ID] {
 			if portalsvc.CanSignIn(pl.Membership.Role) {
 				p.Also = append(p.Also, pl)
@@ -160,6 +171,32 @@ func listPeople(ctx context.Context, q *gorm.DB, c *models.Customer, all []model
 // is sent nothing. An archived customer takes nobody, as nobody signs in for
 // it.
 func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in PersonInput) (*Person, error) {
+	return s.addPerson(ctx, by, slug, in, adding{
+		open: s.openFor,
+		already: func(p *models.Person, c *models.Customer) error {
+			return invalid("email", "%s is one of %s's people already.", named(p), c.Name)
+		},
+	})
+}
+
+// adding is what adding a person differs in, between staff's People tab and
+// the portal's People: open reads and locks the customer they are added to,
+// refusing one that takes nobody; already refuses an address that is one of
+// its people already; and allow, when there is one, is asked last, once
+// everything else has gone through, so that an add refused for anything
+// else does not count against it, and its refusal undoes the rest. It is
+// asked as often as the transaction is tried.
+type adding struct {
+	open    func(ctx context.Context, tx *gorm.DB, slug string) (*models.Customer, error)
+	already func(p *models.Person, c *models.Customer) error
+	allow   func(c *models.Customer) error
+}
+
+// addPerson adds the person at in's address to the people of the customer
+// whose address name is slug, as by adds them, as AddPerson says, by the
+// rules how gives.
+func (s *Service) addPerson(ctx context.Context, by audit.Actor, slug string, in PersonInput, how adding,
+) (*Person, error) {
 	v, err := in.read()
 	if err != nil {
 		return nil, err
@@ -176,7 +213,7 @@ func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in
 	}
 	var out *Person
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		c, err := s.openFor(ctx, tx, slug)
+		c, err := how.open(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -191,10 +228,13 @@ func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in
 				return err
 			}
 			if there != nil {
-				return invalid("email", "%s is one of %s's people already.", named(p), c.Name)
+				return how.already(p, c)
 			}
-		} else if p, err = s.makePerson(ctx, tx, v, email, now); err != nil {
-			return err
+		}
+		if p == nil {
+			if p, err = s.makePerson(ctx, tx, v, email, now); err != nil {
+				return err
+			}
 		}
 		place, err := people.Join(ctx, tx, c.ID, p, v.role, false, by.Name, now)
 		if err != nil {
@@ -219,6 +259,11 @@ func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in
 			Details: map[string]any{"name": c.Name, "person": named(p), "role": v.role},
 		}); err != nil {
 			return err
+		}
+		if how.allow != nil {
+			if err := how.allow(c); err != nil {
+				return err
+			}
 		}
 		out, err = s.asListed(ctx, tx, c, m)
 		return err
@@ -282,36 +327,47 @@ func (s *Service) ChangePerson(ctx context.Context, by audit.Actor, slug string,
 		if err != nil {
 			return err
 		}
-		place := &m.Membership
-		before := *place
-		place.Role, place.Title = v.role, v.title
-		place.ReceiptsOff, place.QuotesOff, place.RemindersOff = !in.Receipts, !in.Quotes, !in.Reminders
-		if place.Role != before.Role {
-			fields = append(fields, "role")
-		}
-		if place.Title != before.Title {
-			fields = append(fields, "title")
-		}
-		sent, err := s.sendInvoices(ctx, tx, c, m.Person.Email, in.Invoices, now)
-		if err != nil {
-			return err
-		}
-		if sent || place.ReceiptsOff != before.ReceiptsOff || place.QuotesOff != before.QuotesOff ||
-			place.RemindersOff != before.RemindersOff {
-			fields = append(fields, "emails")
-		}
-		if len(fields) > 0 {
-			if err := s.changed(ctx, tx, by, c, m, before, fields, now); err != nil {
-				return err
-			}
-		}
-		out, err = s.asListed(ctx, tx, c, m)
+		out, err = s.placed(ctx, tx, by, c, m, v, in, fields, now)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// placed makes m, one of customer c's people, what v and in say they are
+// there, through tx, at now, after their name and firm, whose changes
+// fields names already: their role and title, whether the invoices go to
+// them, and their own switches. When anything changed it is saved and
+// recorded as by's (changed). It answers with them as the People tab lists
+// them.
+func (s *Service) placed(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+	v placeInput, in PersonInput, fields []string, now time.Time) (*Person, error) {
+	place := &m.Membership
+	before := *place
+	place.Role, place.Title = v.role, v.title
+	place.ReceiptsOff, place.QuotesOff, place.RemindersOff = !in.Receipts, !in.Quotes, !in.Reminders
+	if place.Role != before.Role {
+		fields = append(fields, "role")
+	}
+	if place.Title != before.Title {
+		fields = append(fields, "title")
+	}
+	sent, err := s.sendInvoices(ctx, tx, c, m.Person.Email, in.Invoices, now)
+	if err != nil {
+		return nil, err
+	}
+	if sent || place.ReceiptsOff != before.ReceiptsOff || place.QuotesOff != before.QuotesOff ||
+		place.RemindersOff != before.RemindersOff {
+		fields = append(fields, "emails")
+	}
+	if len(fields) > 0 {
+		if err := s.changed(ctx, tx, by, c, m, before, fields, now); err != nil {
+			return nil, err
+		}
+	}
+	return s.asListed(ctx, tx, c, m)
 }
 
 // changed saves what m is at customer c now, through tx, at now, after
@@ -392,28 +448,36 @@ func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string,
 			return apierr.Conflict("%s is the contact of %s, so stays. Change the email on its form to make somebody else the contact.",
 				named(&m.Person), c.Name)
 		}
-		if err := people.Leave(ctx, tx, c.ID, personID); err != nil {
-			return err
-		}
-		now := s.now()
-		if i := slices.IndexFunc(c.SendTo, sameAddress(m.Person.Email)); i >= 0 {
-			c.SendTo = slices.Delete(c.SendTo, i, i+1)
-			if len(c.SendTo) == 0 && c.Email != "" {
-				c.SendTo = []string{c.Email}
-			}
-			if err := saveSendTo(ctx, tx, c, now); err != nil {
-				return err
-			}
-		}
-		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionPersonRemoved, About: audit.Customer(c.ID),
-			Details: map[string]any{"name": c.Name, "person": named(&m.Person), "role": m.Membership.Role},
-		}); err != nil {
-			return err
-		}
-		s.log.Info("person removed from a customer", "customer", slug, "by", by.Name)
-		return nil
+		return s.takeOff(ctx, tx, by, c, m)
 	})
+}
+
+// takeOff takes m off customer c's people through tx, as by takes them off,
+// as RemovePerson says: signed out of it, its invoices no longer going to
+// their address, and recorded.
+func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+) error {
+	if err := people.Leave(ctx, tx, c.ID, m.Person.ID); err != nil {
+		return err
+	}
+	now := s.now()
+	if i := slices.IndexFunc(c.SendTo, sameAddress(m.Person.Email)); i >= 0 {
+		c.SendTo = slices.Delete(c.SendTo, i, i+1)
+		if len(c.SendTo) == 0 && c.Email != "" {
+			c.SendTo = []string{c.Email}
+		}
+		if err := saveSendTo(ctx, tx, c, now); err != nil {
+			return err
+		}
+	}
+	if err := audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: ActionPersonRemoved, About: audit.Customer(c.ID),
+		Details: map[string]any{"name": c.Name, "person": named(&m.Person), "role": m.Membership.Role},
+	}); err != nil {
+		return err
+	}
+	s.log.Info("person removed from a customer", "customer", c.Slug, "by", by.Name)
+	return nil
 }
 
 // openFor is the customer whose address name is slug, locked through tx, for
@@ -481,6 +545,23 @@ func (s *Service) asListed(ctx context.Context, tx *gorm.DB, c *models.Customer,
 		return nil, err
 	}
 	return &all[0], nil
+}
+
+// sharedPeople is which of the people with ids belong to a customer other
+// than the one with customerID too, archived or not, read through q: whose
+// name and firm are theirs there as well. Every customer has its contact
+// among its people, so ids is never empty.
+func sharedPeople(ctx context.Context, q *gorm.DB, customerID uint64, ids []uint64) (map[uint64]bool, error) {
+	out := map[uint64]bool{}
+	var shared []uint64
+	if err := q.WithContext(ctx).Model(&models.Membership{}).Where("person_id IN ? AND customer_id <> ?", ids, customerID).
+		Pluck("person_id", &shared).Error; err != nil {
+		return nil, fmt.Errorf("read who belongs to other customers: %w", err)
+	}
+	for _, id := range shared {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // sameAddress is whether an address is email, whatever its case.
