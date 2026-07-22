@@ -27,15 +27,20 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/portal"
 )
 
 // Theirs is a customer's quotes as the portal's Quotes lists them: those
 // waiting for them, which have not run out, the soonest to run out first;
 // and the earlier ones, answered or run out, the last sent first. A draft is
-// not theirs yet, and is in neither.
+// not theirs yet, and is in neither. Approvers are the customer's people
+// whose role lets them approve a quote (portal.AnswerQuotes), as People
+// lists them, the contact first, whom the card of those waiting names.
 type Theirs struct {
-	Waiting []models.Quote
-	Earlier []models.Quote
+	Waiting   []models.Quote
+	Earlier   []models.Quote
+	Approvers []models.Person
 }
 
 // Theirs is the quotes sent to the customer with id.
@@ -45,7 +50,16 @@ func (s *Service) Theirs(ctx context.Context, id uint64) (Theirs, error) {
 		Order("sent_at DESC, id DESC").Find(&sent).Error; err != nil {
 		return Theirs{}, fmt.Errorf("read the customer's quotes: %w", err)
 	}
-	out := Theirs{Waiting: []models.Quote{}, Earlier: []models.Quote{}}
+	members, err := people.Of(ctx, s.db, id)
+	if err != nil {
+		return Theirs{}, err
+	}
+	out := Theirs{Waiting: []models.Quote{}, Earlier: []models.Quote{}, Approvers: []models.Person{}}
+	for _, m := range members {
+		if portal.Allows(m.Membership.Role, portal.AnswerQuotes) {
+			out.Approvers = append(out.Approvers, m.Person)
+		}
+	}
 	today := s.Today()
 	for _, q := range sent {
 		if q.Standing(today) == models.QuotePending {

@@ -43,6 +43,14 @@ type portalEmailsBody struct {
 		To       []string `json:"to"`
 		Status   string   `json:"status"`
 	} `json:"sent"`
+	Others []struct {
+		Name      string `json:"name"`
+		Email     string `json:"email"`
+		Invoices  bool   `json:"invoices"`
+		Receipts  bool   `json:"receipts"`
+		Quotes    bool   `json:"quotes"`
+		Reminders bool   `json:"reminders"`
+	} `json:"others"`
 }
 
 // portalMessageBody is an email as the portal shows it, as it landed.
@@ -257,4 +265,56 @@ func TestThePortalsEmailsWhenTheDatabaseFails(t *testing.T) {
 			failed(t, a.do(tc.req))
 		})
 	}
+}
+
+// An account owner's Emails lists everyone else at the company with what
+// each gets, as People has it, which nobody else's does: a bookkeeper's has
+// no such list, as People is not theirs to open.
+func TestEveryoneElseOnThePortalsEmails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	maya := a.kestrelSignedIn()
+	page := func(cookie *http.Cookie) (portalEmailsBody, string) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/emails", cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return decode[portalEmailsBody](t, rec), rec.Body.String()
+	}
+	if got, body := page(maya); got.Others == nil || len(got.Others) != 0 {
+		t.Fatalf("with nobody else: %s", body)
+	}
+	for _, p := range []map[string]any{
+		{"name": "Jamie Cole", "email": "jamie@colebookkeeping.example", "role": "pays", "invoices": true,
+			"receipts": true, "reminders": true},
+		{"name": "Front desk", "email": "desk@kestrel.example", "role": "email", "quotes": true},
+	} {
+		expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/people", cookie: sam,
+			body: p}), http.StatusCreated, "")
+	}
+	got, body := page(maya)
+	var others []string
+	for _, o := range got.Others {
+		others = append(others, fmt.Sprintf("%s <%s> %v %v %v %v", o.Name, o.Email, o.Invoices, o.Receipts, o.Quotes,
+			o.Reminders))
+	}
+	if want := []string{
+		"Front desk <desk@kestrel.example> false false true false",
+		"Jamie Cole <jamie@colebookkeeping.example> true true false true",
+	}; !reflect.DeepEqual(others, want) {
+		t.Fatalf("everyone else: %q in %s", others, body)
+	}
+
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, body := page(a.personSignIn(kestrel.ID, "jamie@colebookkeeping.example")); got.Others != nil ||
+		!strings.Contains(body, `"others":null`) {
+		t.Fatalf("the bookkeeper's page: %s", body)
+	}
+
+	// The list unread when the database fails, after the session read the
+	// customer's people, fails the page.
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1})
+	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/emails", cookie: maya}))
 }

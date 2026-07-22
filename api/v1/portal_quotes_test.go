@@ -15,6 +15,7 @@ package v1_test
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,9 +25,10 @@ import (
 )
 
 // The portal lists the quotes sent to its customer and counts those
-// waiting; each opens, and its PDF, and reading one views it unless staff
-// are looking. The contact leaves their own address out of new quotes with
-// the Quotes switch, which staff see in where new quotes go.
+// waiting, naming who can approve them; each opens, and its PDF, and
+// reading one views it unless staff are looking. The contact leaves their
+// own address out of new quotes with the Quotes switch, which staff see in
+// where new quotes go.
 func TestTheirQuotesInThePortal(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -49,6 +51,14 @@ func TestTheirQuotesInThePortal(t *testing.T) {
 		t.Errorf("staff looking viewed it")
 	}
 
+	// Nora approves quotes and Jamie pays; neither takes new quotes by
+	// email, so that where they go is the contact's alone.
+	nora := a.joins(kestrel, "Nora Fields", "nora@kestrel.example", models.MemberQuotes)
+	jamie := a.joins(kestrel, "Jamie Cole", "jamie@colebookkeeping.example", models.MemberPays)
+	if err := a.db.Model(&models.Membership{}).Where("person_id IN ?", []uint64{nora.ID, jamie.ID}).
+		Update("quotes_off", true).Error; err != nil {
+		t.Fatal(err)
+	}
 	maya := a.portalSignIn(kestrel)
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/quotes", cookie: maya})
 	expect(t, rec, http.StatusOK, "")
@@ -60,10 +70,11 @@ func TestTheirQuotesInThePortal(t *testing.T) {
 		Earlier []struct {
 			Number string `json:"number"`
 		} `json:"earlier"`
-		Today string `json:"today"`
+		Today     string   `json:"today"`
+		Approvers []string `json:"approvers"`
 	}](t, rec)
 	if len(listed.Waiting) != 1 || listed.Waiting[0].Number != number || listed.Waiting[0].SentOn != listed.Today ||
-		len(listed.Earlier) != 0 {
+		len(listed.Earlier) != 0 || !slices.Equal(listed.Approvers, []string{"Maya Brooks", "Nora Fields"}) {
 		t.Errorf("listed %+v", listed)
 	}
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/quotes/waiting", cookie: maya})
