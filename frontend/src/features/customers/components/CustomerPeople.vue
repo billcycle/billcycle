@@ -9,6 +9,7 @@ import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { sendPersonLink, type Customer, type Person } from "@/features/customers/api";
 import PersonModal from "@/features/customers/components/PersonModal.vue";
+import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
@@ -35,20 +36,13 @@ const viewing = useViewAsCustomer();
 const open = computed(() => !props.customer.archived_at);
 const changes = computed(() => props.canEdit && open.value);
 
-const named = (p: Person): string => p.name || p.email;
-const first = (p: Person): string => (p.name || p.email).replace(/^\S+\.\s+/, "").split(/\s+/)[0]!;
+const { named, first, gets } = usePersonWords();
 // What they are there, after their address: their title, at their firm.
 function about(p: Person): string {
   if (p.title && p.firm) {
     return t("customers.people.titleAtFirm", { title: p.title, firm: p.firm });
   }
   return p.title || p.firm;
-}
-// What they get by email, as one list that starts with a capital, as drawn.
-function gets(p: Person): string {
-  const on = (["invoices", "receipts", "quotes", "reminders"] as const).filter((g) => p[g]);
-  const said = list(on.map((g) => t(`customers.people.emails.${g}`)));
-  return said ? said.charAt(0).toUpperCase() + said.slice(1) : t("customers.people.getsNothing");
 }
 // The other customers they sign in for: "Also pays for …" when they pay at each, else "Also signs in for …".
 function also(p: Person): string {

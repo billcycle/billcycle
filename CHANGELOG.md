@@ -256,6 +256,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Attach the proof of an approval given for a customer, and a copy of a tax exemption certificate.
 * [FEATURE] Each person at a customer signs in with their own role and email choices, and one sign-in switches between every customer that added them.
 * [ENHANCEMENT] Reminders, on the portal's Emails, are each person's own, as Receipts and Quotes are: no reminder goes to a person who turned theirs off, whoever sends it, and the switch on the customer's form stays staff's, for the whole customer.
+* [FEATURE] The portal's People page: account owners add and remove people, and choose what each gets by email.
 
 ## 0.1.0 / 2026-12-07
 

@@ -25,9 +25,9 @@ import { leaveFor } from "@/utils/leave";
 // The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
 // page is in, Quotes with how many wait for the customer, which a quote's own page is in, Subscriptions, which a
 // subscription's own page is in, and Payments; then under a rule the account's own, Payment methods, Company details,
-// Signing in and Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's open
-// menu has them. Each is there for a person whose role at the customer opens it (services/portal/roles.go), as the
-// drawing's bookkeeper, who pays invoices, has no Quotes, Payment methods or Company details.
+// People, Signing in and Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's
+// open menu has them. Each is there for a person whose role at the customer opens it (services/portal/roles.go), as the
+// drawing's bookkeeper, who pays invoices, has no Quotes, Payment methods, Company details or People.
 // The foot's Language waits for a second language to choose.
 //
 // Somebody who signs in for several customers, as a bookkeeper does, switches between them from the account card's head
@@ -173,6 +173,11 @@ function signOut(): void {
                 ><span class="flex-grow-1">{{ t("portal.account") }}</span>
               </RouterLink>
             </li>
+            <li v-if="session.can('account')">
+              <RouterLink :to="{ name: 'portal-people' }" class="dropdown-item d-flex align-items-center gap-2">
+                <i class="bi bi-people" aria-hidden="true"></i><span class="flex-grow-1">{{ t("portal.people") }}</span>
+              </RouterLink>
+            </li>
             <li>
               <RouterLink :to="{ name: 'portal-security' }" class="dropdown-item d-flex align-items-center gap-2">
                 <i class="bi bi-shield-lock" aria-hidden="true"></i
@@ -248,6 +253,9 @@ function signOut(): void {
           </RouterLink>
           <RouterLink v-if="session.can('account')" :to="{ name: 'portal-account' }">
             <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>
+          </RouterLink>
+          <RouterLink v-if="session.can('account')" :to="{ name: 'portal-people' }">
+            <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("portal.people") }}</span>
           </RouterLink>
           <RouterLink :to="{ name: 'portal-security' }">
             <i class="bi bi-shield-lock" aria-hidden="true"></i><span>{{ t("portal.security") }}</span>

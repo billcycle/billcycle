@@ -548,6 +548,7 @@ export const en = {
     payments: "Payments",
     methods: "Payment methods",
     account: "Company details",
+    people: "People",
     security: "Signing in",
     emails: "Emails",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
@@ -1934,6 +1935,65 @@ export const en = {
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
     currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
+  },
+  // The portal's People: who signs in for the company, what each can do and what each gets by email, which its account
+  // owners change. A person's roles and the emails they can get are the words staff's People tab uses (people.can,
+  // customers.people).
+  portalPeople: {
+    title: "People",
+    sub: "Who can sign in for your company, and what each gets by email.",
+    // The list's title: "4 people at Harbor & Pine Dental".
+    count: "{n} people at {customer} | {n} person at {customer} | {n} people at {customer}",
+    add: "Add someone",
+    person: "Person",
+    can: "Can",
+    gets: "Gets by email",
+    lastSignedIn: "Last signed in",
+    // After the name of the person signed in.
+    you: "(you)",
+    // Under somebody who signs in for other customers of the business with the same sign-in, after their firm: "Cole
+    // Bookkeeping · one sign-in for every customer that adds them", or alone, for one with no firm.
+    oneSignIn: "{firm} · one sign-in for every customer that adds them",
+    oneSignInAlone: "One sign-in for every customer that adds them",
+    // Under the list, for each of them: "Jamie Cole pays for other customers of Fjord Works too, and switches between
+    // them with the same sign-in. Harbor & Pine Dental sees only its own account, and Jamie sees here only what Pays
+    // invoices allows." One who does anything else at one of them signs in for them.
+    alsoPays: "{name} pays for other customers of {business} too, and switches between them with the same sign-in.",
+    alsoPaysNoName: "{name} pays for other customers too, and switches between them with the same sign-in.",
+    alsoSigns:
+      "{name} signs in for other customers of {business} too, and switches between them with the same sign-in.",
+    alsoSignsNoName: "{name} signs in for other customers too, and switches between them with the same sign-in.",
+    seesOnly: "{customer} sees only its own account, and {first} sees here only what {role} allows.",
+    notYet: "Not yet",
+    cannot: "Can't sign in",
+    edit: "Edit",
+    roles: "What each can do",
+    // The window, to add somebody or change them: Edit names them.
+    addTitle: "Add someone",
+    editTitle: "Edit {name}",
+    name: "Name",
+    namePlaceholder: "Full name",
+    email: "Email",
+    emailPlaceholder: "name{'@'}company.example",
+    // Under a name or an address that stays as it is.
+    nameFixed: "{name} belongs to other customers of {business} too, so keeps the name they have there.",
+    nameFixedNoName: "{name} belongs to other customers too, so keeps the name they have there.",
+    emailFixed: "An address stays as it was added. Add someone else for a new one.",
+    canLegend: "What they can do",
+    getsLegend: "What they get by email",
+    // Under a new person who can sign in, what happens once they are added.
+    invites:
+      "They get an email to sign in, with no password to set up. If they already sign in for another customer of {business}, as a bookkeeper might, your account is added to that sign-in. {business} is told too.",
+    invitesNoName:
+      "They get an email to sign in, with no password to set up. If they already sign in for another customer, as a bookkeeper might, your account is added to that sign-in. Staff are told too.",
+    sendInvitation: "Send invitation",
+    addOnly: "Add",
+    save: "Save",
+    remove: "Remove",
+    added: "Added {name}.",
+    invited: "Added {name}. An invitation to sign in is on its way to {email}.",
+    saved: "Saved {name}.",
+    removed: "{name} is no longer one of your people.",
   },
   // The portal's Signing in: the link emailed, which always works; a password beside it, added, changed and taken away;
   // and the devices the contact is signed in on.

@@ -82,6 +82,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { can: "account", title: "portalAccount.title" },
       },
       {
+        path: "people",
+        name: "portal-people",
+        component: () => import("@/features/portal-people/PortalPeopleView.vue"),
+        meta: { can: "account", title: "portalPeople.title" },
+      },
+      {
         path: "signing-in",
         name: "portal-security",
         component: () => import("@/features/portal-security/PortalSecurityView.vue"),
