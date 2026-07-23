@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { dana, viewed } from "@/__tests__/portal";
@@ -24,7 +25,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// harbor is Harbor & Pine Dental's company as the drawing has it, its one currency the business's.
+// harbor is Harbor & Pine Dental's company as the drawing has it, its one currency the business's, its invoices going to
+// Dana Whitlock, its office manager.
 const harbor: Account = {
   name: "Harbor & Pine Dental",
   address_line1: "48 Commercial Street",
@@ -45,6 +47,7 @@ const harbor: Account = {
   billed: true,
   updated_at: "2026-12-01T15:00:00Z",
   fields: [],
+  whose: [{ email: "office@harborpine.example", name: "Dana Whitlock", title: "Office manager" }],
 };
 
 // shown are the business's own fields on customers that the portal shows Harbor & Pine: PO required, a PO contact
@@ -117,9 +120,23 @@ async function open(account: Account = harbor, answers: Answers = {}, name = "Fj
   };
   usePortalSessionStore().me = structuredClone(dana);
   answer(fetchMock, { "GET /portal/account": account, ...answers });
-  wrapper = mount(PortalAccountView);
+  wrapper = await mountPage();
   await flushPromises();
   return wrapper;
+}
+
+// mountPage shows Company details at its address, among the pages it leads to.
+async function mountPage(): Promise<VueWrapper> {
+  const Page = { template: "<p>page</p>" };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/account", name: "portal-account", component: PortalAccountView },
+      { path: "/people", name: "portal-people", component: Page },
+    ],
+  });
+  await router.push("/account");
+  return mount(PortalAccountView, { global: { plugins: [router] } });
 }
 
 const field = (w: VueWrapper, id: string) => w.get<HTMLInputElement>(`#${id}`);
@@ -354,7 +371,7 @@ describe("Company details", () => {
       brand: null,
     };
     usePortalSessionStore().me = structuredClone(dana);
-    wrapper = mount(PortalAccountView);
+    wrapper = await mountPage();
     await flushPromises();
     expect(wrapper.get(".alert-danger").text()).toContain("The server is having a moment.");
     expect(wrapper.find("form").exists()).toBe(false);
@@ -499,15 +516,43 @@ describe("the business's own fields", () => {
 });
 
 describe("where invoices go", () => {
-  it("lists each address, naming the contact's, and keeps the last one", async () => {
+  it("lists each address, naming the person at it, and keeps the last one", async () => {
     const w = await open();
     expect(addresses(w)).toEqual(["office@harborpine.example"]);
-    expect(w.get(".list-group-item .small").text()).toBe("Dana Whitlock");
+    expect(w.get(".list-group-item .small").text()).toBe("Dana Whitlock, office manager");
     const remove = w.get(".list-group-item button");
     expect(remove.text()).toBe("Remove");
     expect(remove.attributes("aria-label")).toBe("Stop sending invoices to office@harborpine.example");
     expect(remove.attributes("disabled")).toBeDefined();
-    expect(w.findAll(".card")[1]!.get(".bc-sub").text()).toBe("Every invoice goes to each address here.");
+    const sub = w.findAll(".card")[1]!.get(".bc-sub");
+    expect(sub.text()).toBe(
+      "Every invoice goes to each address here. People sets what else each person gets, such as receipts and reminders.",
+    );
+    expect(sub.get("a").text()).toBe("People");
+    expect(sub.get("a").attributes("href")).toBe("/people");
+  });
+
+  it("names each person by the title they have, and nobody at an address that is nobody's", async () => {
+    const w = await open({
+      ...harbor,
+      send_to: [
+        "office@harborpine.example",
+        "jamie.cole@bookkeeping.example",
+        "NORA@harborpine.example",
+        "frontdesk@harborpine.example",
+      ],
+      whose: [
+        { email: "office@harborpine.example", name: "Dana Whitlock", title: "" },
+        { email: "jamie.cole@bookkeeping.example", name: "Jamie Cole", title: "Outside Bookkeeper" },
+        { email: "nora@harborpine.example", name: "Dr. Nora Fields", title: "CFO" },
+      ],
+    });
+    expect(w.findAll(".list-group-item").map((li) => li.find(".small").exists() && li.get(".small").text())).toEqual([
+      "Dana Whitlock",
+      "Jamie Cole, outside bookkeeper",
+      "Dr. Nora Fields, CFO",
+      false,
+    ]);
   });
 
   it("adds an address, and takes one off", async () => {

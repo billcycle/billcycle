@@ -24,11 +24,13 @@ export interface PortalQuote {
 }
 
 // PortalQuotes is Quotes (quotesResponse): the quotes waiting for the customer, the soonest to run out first, and the
-// earlier ones, the last sent first, on today, the business's day.
+// earlier ones, the last sent first, on today, the business's day; and who at the customer can approve a quote, by
+// name, or by address for one with none of their own, the contact first.
 export interface PortalQuotes {
   waiting: PortalQuote[];
   earlier: PortalQuote[];
   today: string;
+  approvers: string[];
 }
 
 const quotePath = (number: string): string => `/portal/quotes/${encodeURIComponent(number)}`;

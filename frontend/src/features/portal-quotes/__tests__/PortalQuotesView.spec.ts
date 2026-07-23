@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, nora } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
 import PortalQuotesView from "@/features/portal-quotes/PortalQuotesView.vue";
@@ -79,7 +79,13 @@ const earlier: PortalQuote[] = [
     deposit: 0,
   },
 ];
-const drawn: PortalQuotes = { waiting: [waiting], earlier, today: "2026-12-08" };
+// Those who can approve them are the drawing's: Dana Whitlock, the account owner, and Dr. Nora Fields.
+const drawn: PortalQuotes = {
+  waiting: [waiting],
+  earlier,
+  today: "2026-12-08",
+  approvers: ["Dana Whitlock", "Dr. Nora Fields"],
+};
 
 async function open(answers: Answers): Promise<Router> {
   useBusinessStore().facts = {
@@ -96,6 +102,7 @@ async function open(answers: Answers): Promise<Router> {
     routes: [
       { path: "/quotes", name: "portal-quotes", component: PortalQuotesView },
       { path: "/quotes/:number", name: "portal-quote", component: { template: "<p>quote</p>" } },
+      { path: "/people", name: "portal-people", component: { template: "<p>people</p>" } },
     ],
   });
   await router.push("/quotes");
@@ -114,8 +121,12 @@ describe("the portal's quotes", () => {
     expect(asked(fetchMock)).toEqual(["GET /portal/quotes"]);
     expect(w.get("h1").text()).toBe("Quotes");
     expect(w.get(".bc-head .bc-sub").text()).toBe("Approve or decline the quotes Fjord Works sends you.");
-    expect(w.get(".card-footer").text()).toBe("Dana Whitlock can approve quotes for Harbor & Pine Dental.");
+    expect(w.get(".card-footer").text()).toBe(
+      "Dana Whitlock and Dr. Nora Fields can approve quotes for Harbor & Pine Dental. Change who",
+    );
     expect(w.get(".card-footer i").classes()).toEqual(["bi", "bi-people", "me-1"]);
+    expect(w.get(".card-footer a").text()).toBe("Change who");
+    expect(w.get(".card-footer a").attributes("href")).toBe("/people");
     expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Waiting for you 1", "Earlier quotes"]);
     expect(w.get(".card-header h2 .badge").classes()).toEqual(["badge", "rounded-pill", "text-bg-primary", "ms-1"]);
     expect(w.get(".card-header .bc-sub").text()).toBe("Kept here with their PDFs, whatever was decided.");
@@ -184,6 +195,24 @@ describe("the portal's quotes", () => {
       ["Then every month", "$390.00"],
       ["Deposit on approval, 25%", "$2,284.74"],
     ]);
+  });
+
+  it("names everybody who can approve them, without Change who for somebody who does not manage the account", async () => {
+    usePortalSessionStore().me = nora;
+    await open({
+      "GET /portal/quotes": { ...drawn, approvers: ["Dana Whitlock", "Dr. Nora Fields", "ap@harborpine.example"] },
+    });
+    const foot = wrapper!.get(".card-footer");
+    expect(foot.text()).toBe(
+      "Dana Whitlock, Dr. Nora Fields and ap@harborpine.example can approve quotes for Harbor & Pine Dental.",
+    );
+    expect(foot.find("a").exists()).toBe(false);
+  });
+
+  it("names nobody while nobody can approve them", async () => {
+    usePortalSessionStore().me = dana;
+    await open({ "GET /portal/quotes": { ...drawn, approvers: [] } });
+    expect(wrapper!.find(".card-footer").exists()).toBe(false);
   });
 
   it("says when nothing waits, and leaves Earlier quotes out while there are none", async () => {

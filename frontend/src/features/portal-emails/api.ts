@@ -23,7 +23,8 @@ export interface Sending {
 // only address they go to, which keeps them coming; whether new quotes, receipts and reminders go to it, each the
 // person's own choice; how many days before each autopay charge the account owner is emailed, 0 while they are not, and
 // whether they are emailed when a charge fails, as Settings has it; how many minutes a support code works; and the
-// last emails sent, the newest first.
+// last emails sent, the newest first. others are the customer's other people, for an account owner, who changes what
+// they get on People, and null for anybody else.
 export interface PortalEmails {
   email: string;
   invoices: boolean;
@@ -35,6 +36,18 @@ export interface PortalEmails {
   autopay_failed: boolean;
   code_minutes: number;
   sent: Sending[];
+  others: OtherPerson[] | null;
+}
+
+// OtherPerson is another of the customer's people as Everyone else lists them (otherResponse): their name, empty for
+// one known only by their address, their address, and what they get by email, as People says it.
+export interface OtherPerson {
+  name: string;
+  email: string;
+  invoices: boolean;
+  receipts: boolean;
+  quotes: boolean;
+  reminders: boolean;
 }
 
 // PortalMessage is an email as it landed (messageResponse): who it was from and to, its subject and when, what it said

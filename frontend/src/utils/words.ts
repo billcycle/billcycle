@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Words put where a sentence starts.
+// Words put where a sentence starts, or inside one.
 
 // startSentence is words written to go inside a sentence, put at the start of one or of a cell: the server's words
 // after a colon, such as why an email was not sent, or a day ("today, 9:12 AM"). Its first word is put in capitals
@@ -14,4 +14,13 @@ export function startSentence(words: string): string {
 // is a host name to leave as it is.
 export function upperFirst(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// inSentence is words written to stand alone, as a person's title is ("Office manager"), put inside a sentence, after a
+// comma: "office manager". A word in capitals, as "CFO" or "VP" is, stays as it is.
+export function inSentence(words: string): string {
+  return words
+    .split(" ")
+    .map((w) => (w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase() ? w : w.toLowerCase()))
+    .join(" ");
 }

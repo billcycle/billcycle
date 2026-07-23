@@ -57,6 +57,7 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/quotes/:number", name: "portal-quote", component: Blank },
       { path: "/payment-methods", name: "portal-methods", component: Blank },
       { path: "/account", name: "portal-account", component: Blank },
+      { path: "/people", name: "portal-people", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -437,7 +438,12 @@ const office: PortalQuote = {
   deposit_percent: 0,
   deposit: 0,
 };
-const quotes = (...waiting: PortalQuote[]): PortalQuotes => ({ waiting, earlier: [], today: "2026-12-06" });
+const quotes = (...waiting: PortalQuote[]): PortalQuotes => ({
+  waiting,
+  earlier: [],
+  today: "2026-12-06",
+  approvers: ["Dana Whitlock"],
+});
 const waitingCard = (w: ReturnType<typeof open>) => w.get('[data-test="waiting"]');
 
 describe("the overview's Waiting for you", () => {
@@ -530,6 +536,15 @@ const glance = (status: string, methods: { id: number }[] = []) => ({
   paypal_fee: { percent: 0, fixed: 0 },
 });
 const details = (address_line1: string) => ({ name: "Maple Street Yoga", address_line1, city: "Burlington" });
+// people are Maple Street Yoga's people as People lists them: Hannah Lee, its account owner, and whoever else.
+const person = (id: number, name: string) => ({
+  id,
+  name,
+  email: `${name.split(" ")[0]!.toLowerCase()}@maple.example`,
+});
+const people = (...others: string[]) => ({
+  items: [person(1, "Hannah Lee"), ...others.map((name, i) => person(i + 2, name))],
+});
 const firstCard = (w: ReturnType<typeof open>) => w.get('[data-test="first-invoice"]');
 // steps are each step's title, what it says, and its way to it, or Done.
 const steps = (w: ReturnType<typeof open>): string[][] =>
@@ -550,6 +565,7 @@ describe("a new customer's first invoice", () => {
       "GET /portal/payments": { ...paying, payments: [] },
       "GET /portal/quotes": quotes(),
       "GET /portal/account": details("12 Maple Street"),
+      "GET /portal/people": people(),
     });
     const account = usePortalAccountStore();
     account.billing = billing(maple);
@@ -559,11 +575,11 @@ describe("a new customer's first invoice", () => {
     const card = firstCard(w);
     expect(card.get("h2").text()).toBe("Your first invoice comes on January 1, 2027");
     expect(card.get("p.text-body-secondary").text()).toBe(
-      "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3. Three things make it easy:",
+      "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3. Four things make it easy:",
     );
     const bar = card.get('[role="progressbar"]');
-    expect([bar.attributes("aria-label"), bar.attributes("aria-valuenow")]).toEqual(["Getting set up", "33"]);
-    expect(card.get("p.small").text()).toBe("1 of 3 done");
+    expect([bar.attributes("aria-label"), bar.attributes("aria-valuenow")]).toEqual(["Getting set up", "25"]);
+    expect(card.get("p.small").text()).toBe("1 of 4 done");
     expect(steps(w)).toEqual([
       [
         "Add a payment method",
@@ -576,6 +592,13 @@ describe("a new customer's first invoice", () => {
         "Turn on /subscriptions/8?autopay=on",
       ],
       ["Check your company details", "The name and address on your invoices.", "Done"],
+      ["Add people", "Anyone else who should get invoices, or approve quotes.", "Add /people"],
+    ]);
+    expect(firstCard(w).get('[data-test="step-people"] i').classes()).toEqual([
+      "bi",
+      "flex-none",
+      "bi-people",
+      "text-body-secondary",
     ]);
     expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Invoices", "Quotes"]);
     const quotesCard = w.get('[data-test="quotes"]');
@@ -590,6 +613,7 @@ describe("a new customer's first invoice", () => {
       "GET /portal/payments": { ...paying, payments: [] },
       "GET /portal/quotes": quotes(),
       "GET /portal/account": details("12 Maple Street"),
+      "GET /portal/people": people("Sam Patel"),
     });
     const account = usePortalAccountStore();
     account.autopay = glance("on", [{ id: 4 }]);
@@ -604,9 +628,9 @@ describe("a new customer's first invoice", () => {
       account.billing = billing(sub);
       const w = open(fresh);
       await flushPromises();
-      expect(firstCard(w).get("p.text-body-secondary").text()).toBe(`${said} Three things make it easy:`);
-      expect(firstCard(w).get("p.small").text()).toBe("3 of 3 done");
-      expect(steps(w).map((s) => s[2])).toEqual(["Done", "Done", "Done"]);
+      expect(firstCard(w).get("p.text-body-secondary").text()).toBe(`${said} Four things make it easy:`);
+      expect(firstCard(w).get("p.small").text()).toBe("4 of 4 done");
+      expect(steps(w).map((s) => s[2])).toEqual(["Done", "Done", "Done", "Done"]);
       expect(w.find('[data-test="quotes"]').exists()).toBe(false);
       const invoices = w.findAll(".card-header h2").find((h) => h.text() === "Invoices")!;
       expect(invoices.element.closest(".card")!.parentElement!.className).toBe("col-12");
@@ -646,6 +670,7 @@ describe("a new customer's first invoice", () => {
         "GET /portal/payments": { ...paying, payments: [] },
         "GET /portal/quotes": quotes(),
         "GET /portal/account": read,
+        "GET /portal/people": people("Sam Patel"),
       });
       const w = open(fresh);
       await flushPromises();
@@ -653,6 +678,29 @@ describe("a new customer's first invoice", () => {
         "Add /payment-methods",
         "Turn on /subscriptions/8?autopay=on",
         "Check /account",
+        "Done",
+      ]);
+      w.unmount();
+    }
+  });
+
+  it("leaves people to add while the owner is the only one, or when they cannot be read", async () => {
+    const account = usePortalAccountStore();
+    account.billing = billing(maple);
+    account.autopay = glance("off");
+    for (const read of [people(), () => json({ error: { code: "internal", message: "No." } }, 500)]) {
+      answer(fetchMock, {
+        "GET /portal/payments": { ...paying, payments: [] },
+        "GET /portal/quotes": quotes(),
+        "GET /portal/account": details("12 Maple Street"),
+        "GET /portal/people": read,
+      });
+      const w = open(fresh);
+      await flushPromises();
+      expect(steps(w)[3]).toEqual([
+        "Add people",
+        "Anyone else who should get invoices, or approve quotes.",
+        "Add /people",
       ]);
       w.unmount();
     }
@@ -675,6 +723,7 @@ describe("a new customer's first invoice", () => {
       w.unmount();
     }
     expect(asked(fetchMock)).not.toContain("GET /portal/account");
+    expect(asked(fetchMock)).not.toContain("GET /portal/people");
   });
 
   it("is an account owner's, whose steps those are", async () => {
@@ -686,6 +735,7 @@ describe("a new customer's first invoice", () => {
     await flushPromises();
     expect(w.find('[data-test="first-invoice"]').exists()).toBe(false);
     expect(asked(fetchMock)).not.toContain("GET /portal/account");
+    expect(asked(fetchMock)).not.toContain("GET /portal/people");
   });
 });
 

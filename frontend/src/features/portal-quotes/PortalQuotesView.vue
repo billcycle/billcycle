@@ -6,6 +6,7 @@ import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
+import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { getQuotes, quotePDF, type PortalQuote } from "@/features/portal-quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
@@ -20,18 +21,14 @@ import { calendarDay, dayAndYear, fromToday, longDay } from "@/utils/dates";
 // and its PDF; and Earlier quotes, the rest, the last sent first, each opening its own page. How many wait is put in the
 // side nav's count each time the page lists them.
 //
-// Under the quotes waiting, the drawing's footer names who can approve them: the person signed in, who is the
-// customer's contact until the People page lets others in, and which leaves Change who out until then.
+// Under the quotes waiting, the drawing's footer names who can approve them: everybody whose role at the customer lets
+// them, as People lists them; and, for an account owner, Change who, which opens People.
 const { t } = useI18n();
 const router = useRouter();
 const words = useQuoteWords();
 const business = useBusinessStore();
 const waiting = usePortalQuotesStore();
 const session = usePortalSessionStore();
-
-const approvers = computed(() =>
-  session.me ? t("portalQuotes.canApprove", { name: session.me.person.name, customer: session.me.customer.name }) : "",
-);
 
 const load = useLoad(async () => {
   const p = await getQuotes();
@@ -40,6 +37,14 @@ const load = useLoad(async () => {
 });
 onMounted(() => void load.load());
 const page = computed(() => load.data.value);
+
+const list = useDayList();
+const approvers = computed(() => {
+  const names = page.value?.approvers ?? [];
+  return names.length > 0 && session.me
+    ? t("portalQuotes.canApprove", { names: list(names), customer: session.me.customer.name })
+    : "";
+});
 
 const sub = computed(() => {
   if (!business.facts) {
@@ -129,7 +134,11 @@ const about = (q: PortalQuote, today: string): string =>
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalQuotes.noneWaiting") }}</p>
       <div v-if="page.waiting.length > 0 && approvers" class="card-footer bg-transparent">
         <span class="small text-body-secondary"
-          ><i class="bi bi-people me-1" aria-hidden="true"></i>{{ approvers }}</span
+          ><i class="bi bi-people me-1" aria-hidden="true"></i>{{ approvers
+          }}<template v-if="session.can('account')"
+            >{{ " "
+            }}<RouterLink :to="{ name: 'portal-people' }">{{ t("portalQuotes.changeWho") }}</RouterLink></template
+          ></span
         >
       </div>
     </div>

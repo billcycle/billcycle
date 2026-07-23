@@ -2,10 +2,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
+import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
   chooseInvoices,
   chooseQuotes,
@@ -29,7 +32,9 @@ import { useToastsStore } from "@/stores/toasts";
 // theirs, and sign-in links always go out, so those switches cannot be turned; Autopay's says which emails Settings
 // sends. Under it, the last 10 emails sent to the company, each opening as it landed.
 //
-// The drawing's Everyone else card joins with the People page; the card it stands beside keeps its width, as drawn.
+// Beside it, for an account owner, the drawing's Everyone else: each of the customer's other people, by their initials
+// and name, with what they get by email, as People says it, and Change, which opens People, where they are changed.
+// Anybody else has What you get alone, at the width it has beside it, as People is not theirs to open.
 //
 // Each switch answers with the page as it then stands. One that fails is said in a notice, the switch is put back,
 // and the page is read again, as what it showed may be out of date. Staff viewing the portal as the contact sees it
@@ -39,6 +44,7 @@ const session = usePortalSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
+const { named, gets } = usePersonWords();
 
 const load = useLoad(() => getEmails());
 onMounted(load.load);
@@ -181,6 +187,32 @@ const customer = computed(() => session.me?.customer.name ?? "");
               </li>
             </ul>
           </fieldset>
+        </div>
+      </div>
+      <div v-if="page.others" class="col-lg-5">
+        <div class="card" data-testid="everyone">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("portalEmails.everyone") }}</h2>
+            </div>
+            <div class="bc-acts">
+              <RouterLink :to="{ name: 'portal-people' }" class="btn btn-outline-secondary btn-sm">{{
+                t("portalEmails.change")
+              }}</RouterLink>
+            </div>
+          </div>
+          <div class="card-body">
+            <ul v-if="page.others.length > 0" class="list-group list-group-flush">
+              <li v-for="p in page.others" :key="p.email" class="list-group-item d-flex align-items-center gap-3 px-0">
+                <StaffAvatar :name="named(p)" />
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold text-break">{{ named(p) }}</div>
+                  <div class="small text-body-secondary">{{ gets(p) }}</div>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="text-body-secondary mb-0">{{ t("portalEmails.nobodyElse", { customer }) }}</p>
+          </div>
         </div>
       </div>
     </div>

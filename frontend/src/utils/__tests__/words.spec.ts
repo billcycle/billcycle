@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { startSentence, upperFirst } from "@/utils/words";
+import { inSentence, startSentence, upperFirst } from "@/utils/words";
 
 describe("startSentence", () => {
   it.each([
@@ -33,5 +33,18 @@ describe("upperFirst", () => {
     ["", ""],
   ])("starts %j with a capital", (words, want) => {
     expect(upperFirst(words)).toBe(want);
+  });
+});
+
+describe("inSentence", () => {
+  it.each([
+    ["Office manager", "office manager"],
+    ["Outside Bookkeeper", "outside bookkeeper"],
+    ["CFO", "CFO"],
+    ["VP of Finance", "VP of finance"],
+    ["A partner", "a partner"],
+    ["", ""],
+  ])("puts %j inside a sentence", (words, want) => {
+    expect(inSentence(words)).toBe(want);
   });
 });
