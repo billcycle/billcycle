@@ -199,3 +199,45 @@ func TestAPortalLengthIsText(t *testing.T) {
 		t.Fatalf("saving minutes as a number = %v, want it refused", err)
 	}
 }
+
+// Each switch turns off only its own: what it names is refused, naming the
+// business and the setting, and every other switch still allows its own. A
+// name that is no switch's allows nothing.
+func TestEachSwitchTurnsOffItsOwn(t *testing.T) {
+	all := []Switch{SwitchPay, SwitchApprove, SwitchSaveMethods, SwitchAutopay, SwitchCompanyDetails, SwitchPeople,
+		SwitchCancel}
+	for _, sw := range all {
+		t.Run(string(sw), func(t *testing.T) {
+			v := defaults()
+			v.General.BusinessName = "Fjord Works"
+			if err := v.TurnedOff(sw); err != nil {
+				t.Fatalf("on, it is refused: %v", err)
+			}
+			s := newService(t, openDB(t), Options{})
+			saved, err := s.Save(t.Context(), edit(SectionPortal, map[string]any{string(sw): false}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			v = saved.Values
+			v.General.BusinessName = "Fjord Works"
+			e, ok := apierr.As(v.TurnedOff(sw))
+			if !ok || e.Code != apierr.CodeTurnedOff || e.Message != "Fjord Works has turned this off in the portal." ||
+				e.Details["setting"] != string(sw) {
+				t.Fatalf("off, it is answered %v", e)
+			}
+			for _, other := range all {
+				if other != sw && !v.Portal.Allows(other) {
+					t.Errorf("turning %s off turned %s off too", sw, other)
+				}
+			}
+		})
+	}
+	if defaults().Portal.Allows("notice") {
+		t.Error("a name that is no switch's allows something")
+	}
+	v := defaults()
+	v.Portal.Pay = false
+	if e, ok := apierr.As(v.TurnedOff(SwitchPay)); !ok || e.Message != "This is turned off in the portal." {
+		t.Errorf("before the business has a name, it is answered %v", e)
+	}
+}

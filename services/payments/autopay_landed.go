@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -437,7 +438,8 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice
 // account for autopay: what autopay could not charge, why in the
 // bank's words, and when it tries again, with their payment methods to choose
 // another at. The trail says so, about the invoice. Only an invoice autopay
-// was declined at is asked about: one it is retrying, or gave up on.
+// was declined at is asked about: one it is retrying, or gave up on; and
+// only while Settings › Customer portal lets customers save a method.
 func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string) error {
 	inv, err := s.openInvoice(ctx, number)
 	if err != nil {
@@ -460,6 +462,9 @@ func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string)
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, locked.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the customer of %s: %w", number, err)
+		}
+		if !s.settings.Current().Portal.Allows(settings.SwitchSaveMethods) {
+			return savingOff(c)
 		}
 		last, err := lastTry(ctx, tx, locked.ID)
 		if err != nil {

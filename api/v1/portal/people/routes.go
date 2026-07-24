@@ -17,7 +17,8 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the customer's people, which are its account owners'
 // to manage: see may list them, and change, which staff viewing the portal
-// are not, may add, change and remove them.
+// are not, may add, change and remove them while Settings › Customer portal
+// lets customers do it. Turned off, the list stays for them to read.
 func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
 	see.GET("/people", h.getPeople)
 	change.POST("/people", h.postPerson)

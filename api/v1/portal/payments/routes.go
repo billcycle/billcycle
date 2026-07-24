@@ -16,13 +16,16 @@ package payments
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds a customer's payments and their receipts to see, and
-// paying online and using account credit to pay: staff viewing the portal as
-// the customer pay nothing.
-func RegisterRoutes(see, pay *gin.RouterGroup, h *Handler) {
+// paying online and using account credit to pay, while Settings › Customer
+// portal lets customers pay; finish asks after a payment begun, which goes
+// on to its end even once paying is turned off, as the customer has said yes
+// to it at their bank or at PayPal. Staff viewing the portal as the customer
+// pay nothing.
+func RegisterRoutes(see, pay, finish *gin.RouterGroup, h *Handler) {
 	see.GET("/payments", h.getPayments)
 	see.GET("/payments/:number", h.getPayment)
 	see.GET("/payments/:number/receipt", h.getPaymentReceipt)
 	pay.POST("/payments", h.postPayments)
 	pay.POST("/payments/credit", h.postCredit)
-	pay.POST("/payments/:reference/returns", h.postPaymentReturns)
+	finish.POST("/payments/:reference/returns", h.postPaymentReturns)
 }

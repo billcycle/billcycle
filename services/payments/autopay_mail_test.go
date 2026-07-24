@@ -55,6 +55,16 @@ func TestAskingForANewCard(t *testing.T) {
 		`There is no invoice "INV-2026-9999".`)
 	pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
 
+	// While customers may not save a method, there is no card to ask for.
+	w.rules.v.Portal.SaveMethods = false
+	refusedAs(t, svc.AskForCard(t.Context(), sam, "INV-2026-0434"), http.StatusConflict, apierr.CodeConflict,
+		"Harbor Pine Dental can't add a payment method in the portal now: Settings › Customer portal does not let "+
+			"customers save one.")
+	if asked := w.mailsOf(t, mail.TemplateAutopayNewCard); len(asked) != 0 {
+		t.Fatalf("asked all the same: %+v", asked)
+	}
+	w.rules.v.Portal.SaveMethods = true
+
 	if err := svc.AskForCard(t.Context(), sam, " INV-2026-0434 "); err != nil {
 		t.Fatal(err)
 	}

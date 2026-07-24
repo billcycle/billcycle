@@ -611,6 +611,61 @@ func (v Values) Shows(now time.Time) bool {
 	return (p.NoticeFrom == "" || p.NoticeFrom <= today) && (p.NoticeUntil == "" || today <= p.NoticeUntil)
 }
 
+// Switch names one of the things Settings › Customer portal lets customers
+// do for themselves, or not, by its setting's name. Each governs some of the
+// portal's routes, which refuse it while it is off (api/v1/routes.go), and
+// the portal's pages leave it out.
+type Switch string
+
+// The switches, one for each of Portal's own.
+const (
+	SwitchPay            Switch = "pay"
+	SwitchApprove        Switch = "approve"
+	SwitchSaveMethods    Switch = "save_methods"
+	SwitchAutopay        Switch = "autopay"
+	SwitchCompanyDetails Switch = "company_details"
+	SwitchPeople         Switch = "people"
+	SwitchCancel         Switch = "cancel"
+)
+
+// Allows reports whether customers may do what sw names in the portal; a
+// name that is no switch's allows nothing.
+func (p Portal) Allows(sw Switch) bool {
+	switch sw {
+	case SwitchPay:
+		return p.Pay
+	case SwitchApprove:
+		return p.Approve
+	case SwitchSaveMethods:
+		return p.SaveMethods
+	case SwitchAutopay:
+		return p.Autopay
+	case SwitchCompanyDetails:
+		return p.CompanyDetails
+	case SwitchPeople:
+		return p.People
+	case SwitchCancel:
+		return p.Cancel
+	}
+	return false
+}
+
+// TurnedOff is nil while customers may do what sw names in the portal, and
+// otherwise the refusal they are given, which names the business: "Fjord
+// Works has turned this off in the portal.", or, before it has a name, "This
+// is turned off in the portal." The page that asked says, in its own words,
+// that staff can do it for them.
+func (v Values) TurnedOff(sw Switch) error {
+	if v.Portal.Allows(sw) {
+		return nil
+	}
+	e := apierr.TurnedOff("This is turned off in the portal.")
+	if name := v.General.BusinessName; name != "" {
+		e = apierr.TurnedOff("%s has turned this off in the portal.", name)
+	}
+	return e.WithDetails(map[string]any{"setting": string(sw)})
+}
+
 // Mail is how BillCycle sends its email: who it is from and where replies
 // go, the server it leaves through, and how long to keep trying when that
 // server is down.

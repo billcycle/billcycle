@@ -15,7 +15,8 @@ package pay
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds what can be paid online, for whoever may pay.
+// RegisterRoutes adds what can be paid online, for whoever may pay, while
+// Settings › Customer portal lets customers pay.
 func RegisterRoutes(pay *gin.RouterGroup, h *Handler) {
 	pay.GET("/pay", h.getPay)
 }

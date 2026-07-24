@@ -184,6 +184,8 @@ type Deps struct {
 //	          (services/portal/roles.go)
 //	acts(c)   may(c), but not staff viewing it: whatever changes something
 //	          in the portal
+//	on(g, s)  g, while Settings › Customer portal lets customers do what
+//	          the switch s names for themselves (settings.Switch)
 //	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
@@ -212,6 +214,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	}
 	acts := func(c portal.Capability) *gin.RouterGroup {
 		return may(c).Group("", middlewares.RefuseViewing())
+	}
+	on := func(g *gin.RouterGroup, s settings.Switch) *gin.RouterGroup {
+		return g.Group("", middlewares.RequireOn(d.Settings, s))
 	}
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
@@ -278,21 +283,28 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))
 	portalstatement.RegisterRoutes(may(portal.SeeInvoices), portalstatement.NewHandler(d.Invoices))
 	portalcreditnotes.RegisterRoutes(may(portal.SeeInvoices), portalcreditnotes.NewHandler(d.CreditNotes))
-	portalpay.RegisterRoutes(may(portal.Pay), portalpay.NewHandler(d.Payments))
-	portalpayments.RegisterRoutes(may(portal.SeePayments), acts(portal.Pay), portalpayments.NewHandler(d.Payments))
+	// What Settings › Customer portal turns off is refused on the routes
+	// that do it, beneath the role's own refusal: a role that may not pay is
+	// told so whatever the switch says. Reading what is there, undoing it,
+	// and finishing what was begun stay with the role alone.
+	portalpay.RegisterRoutes(on(may(portal.Pay), settings.SwitchPay), portalpay.NewHandler(d.Payments))
+	portalpayments.RegisterRoutes(may(portal.SeePayments), on(acts(portal.Pay), settings.SwitchPay), acts(portal.Pay),
+		portalpayments.NewHandler(d.Payments))
 	// Whoever sees the subscriptions sees what autopay pays of them, as the
 	// bookkeeper's overview says it; changing either is the account owners'.
-	portalsubscriptions.RegisterRoutes(may(portal.SeeSubscriptions), acts(portal.ManageAccount),
+	portalsubscriptions.RegisterRoutes(may(portal.SeeSubscriptions),
+		on(acts(portal.ManageAccount), settings.SwitchCancel), acts(portal.ManageAccount),
 		portalsubscriptions.NewHandler(d.Subscriptions))
-	portalautopay.RegisterRoutes(may(portal.SeeSubscriptions), acts(portal.ManageMethods),
+	portalautopay.RegisterRoutes(may(portal.SeeSubscriptions), on(acts(portal.ManageMethods), settings.SwitchAutopay),
 		portalautopay.NewHandler(d.Payments))
-	portalquotes.RegisterRoutes(may(portal.AnswerQuotes), acts(portal.AnswerQuotes),
+	portalquotes.RegisterRoutes(may(portal.AnswerQuotes), on(acts(portal.AnswerQuotes), settings.SwitchApprove),
 		portalquotes.NewHandler(d.Quotes, d.Brand))
-	portalmethods.RegisterRoutes(may(portal.ManageMethods), acts(portal.ManageMethods),
-		portalmethods.NewHandler(d.Payments))
-	portalaccount.RegisterRoutes(may(portal.ManageAccount), acts(portal.ManageAccount),
+	portalmethods.RegisterRoutes(may(portal.ManageMethods), on(acts(portal.ManageMethods), settings.SwitchSaveMethods),
+		acts(portal.ManageMethods), portalmethods.NewHandler(d.Payments))
+	portalaccount.RegisterRoutes(may(portal.ManageAccount),
+		on(acts(portal.ManageAccount), settings.SwitchCompanyDetails), acts(portal.ManageAccount),
 		portalaccount.NewHandler(d.Customers))
-	portalpeople.RegisterRoutes(may(portal.ManageAccount), acts(portal.ManageAccount),
+	portalpeople.RegisterRoutes(may(portal.ManageAccount), on(acts(portal.ManageAccount), settings.SwitchPeople),
 		portalpeople.NewHandler(d.Customers))
 	portalsignin.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn), portalsignin.NewHandler(d.Portal))
 	portalemails.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn),

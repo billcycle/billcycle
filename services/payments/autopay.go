@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/documents"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -549,12 +550,16 @@ func (s *Service) chargedByAutopay(ctx context.Context, c models.Customer, m mod
 
 // canAgree refuses, before a method of kind is saved for customer c with
 // autopay to charge it (in; nil is no autopay, which needs nothing), what
-// agree would refuse once it is saved: a kind autopay may not charge, a day
-// not offered, or words that are no longer the business's. The card is then
-// never saved at the provider for an agreement that cannot be kept.
+// agree would refuse once it is saved: autopay while Settings › Customer
+// portal does not let customers turn it on, a kind autopay may not charge, a
+// day not offered, or words that are no longer the business's. The card is
+// then never saved at the provider for an agreement that cannot be kept.
 func (s *Service) canAgree(ctx context.Context, c models.Customer, kind string, in *AutopayChoice) error {
 	if in == nil {
 		return nil
+	}
+	if err := s.settings.Current().TurnedOff(settings.SwitchAutopay); err != nil {
+		return err
 	}
 	if err := s.db.WithContext(ctx).Take(&c, c.ID).Error; err != nil {
 		return fmt.Errorf("read customer %d: %w", c.ID, err)

@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -34,6 +35,14 @@ import (
 // account owner, by email, to add a payment method in the portal, about the
 // customer.
 const ActionMethodAsked = "payments.method_asked"
+
+// savingOff is the refusal to staff asking customer c for a payment method
+// while Settings › Customer portal does not let customers save one: asking
+// would send them to a page that may not.
+func savingOff(c models.Customer) error {
+	return apierr.Conflict("%s can't add a payment method in the portal now: Settings › Customer portal does not "+
+		"let customers save one.", c.Name)
+}
 
 // AskForMethod emails the account owner of the customer whose slug is slug,
 // as by, a member of staff, asked, to add a card, bank account or PayPal
@@ -46,7 +55,9 @@ const ActionMethodAsked = "payments.method_asked"
 // customer.
 //
 // None is asked of a customer archived, who cannot sign in to the portal,
-// of one with no address to ask at, or of one who can add nothing now.
+// of one with no address to ask at, or of one who can add nothing now: while
+// Settings › Customer portal does not let customers save a method, or
+// Settings › Payments offers none they can save.
 func (s *Service) AskForMethod(ctx context.Context, by audit.Actor, slug string) (string, error) {
 	c, err := s.customerBySlug(ctx, slug)
 	if err != nil {
@@ -58,6 +69,8 @@ func (s *Service) AskForMethod(ctx context.Context, by audit.Actor, slug string)
 			"first.", c.Name)
 	case strings.TrimSpace(c.Email) == "":
 		return "", apierr.NoOwnerAddress("%s has no email address to ask at. Add one to their details.", c.Name)
+	case !s.settings.Current().Portal.Allows(settings.SwitchSaveMethods):
+		return "", savingOff(c)
 	case s.receipts.Outbox == nil:
 		return "", fmt.Errorf("ask %s for a payment method: the service has no outbox", c.Name)
 	}

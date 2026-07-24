@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -147,6 +148,17 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 	}
 	if _, err := s.SendAutopayLink(t.Context(), sam, cl.Slug, fleet.ID); err != nil {
 		t.Fatalf("with autopay paused: %v", err)
+	}
+
+	// While customers may not turn autopay on in the portal, the page the
+	// link opens would refuse them, so none is sent.
+	r := newRules()
+	r.set(func(p *settings.Portal) { p.Autopay = false })
+	off := newServiceWith(gdb, c, box, r)
+	_, err := off.SendAutopayLink(t.Context(), sam, hp.Slug, care.ID)
+	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeConflict || e.Message != "Harbor & Pine Dental can't "+
+		"turn autopay on in the portal now: Settings › Customer portal does not let customers do it." {
+		t.Fatalf("with autopay turned off: %v", err)
 	}
 
 	if err := s.AskLink(t.Context(), hp.Email, false, laptop); err != nil {

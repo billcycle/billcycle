@@ -378,6 +378,19 @@ func TestSavingAMethodForAutopay(t *testing.T) {
 	})
 	refusedAs(t, err, http.StatusUnprocessableEntity, apierr.CodeValidation, "Choose when autopay charges.")
 
+	// Turning autopay on as a card is saved is turning it on, which
+	// Settings › Customer portal can keep with staff: nothing is saved.
+	w.rules.v.Portal.Autopay = false
+	_, err = svc.SaveMethod(t.Context(), audit.Contact(harbor), harbor, payments.MethodChoice{
+		Method: models.MethodCard, Token: card(cardPays),
+		Autopay: &payments.AutopayChoice{ChargeOn: models.ChargeOnIssued, Words: either},
+	})
+	refusedAs(t, err, http.StatusForbidden, apierr.CodeTurnedOff, "Fjord Works has turned this off in the portal.")
+	if got := savedOf(t, svc, harbor); len(got) != 0 {
+		t.Fatalf("autopay turned off saved %q", got)
+	}
+	w.rules.v.Portal.Autopay = true
+
 	// With bank accounts allowed, the words shown before the customer chose
 	// a card name either.
 	w.rules.v.Autopay.BankAccounts = true

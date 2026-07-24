@@ -21,6 +21,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 const (
@@ -135,6 +136,29 @@ func RequireCan(c portal.Capability) gin.HandlerFunc {
 			return
 		}
 		ctx.Next()
+	}
+}
+
+// Rules is where RequireOn reads what Settings › Customer portal lets
+// customers do: the settings as they stand now.
+type Rules interface {
+	Current() settings.Values
+}
+
+// RequireOn answers 403 turned_off while Settings › Customer portal does not
+// let customers do what sw names for themselves (settings.Switch), naming
+// the business that turned it off. It is read on every request, so that
+// turning a switch off refuses at once a page opened before, whose control
+// is still showing. It goes beneath RequireCan, on the group of the routes
+// sw governs: the routes that read what is there, and those that undo or
+// finish what was begun, stay with groups of their own.
+func RequireOn(rules Rules, sw settings.Switch) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if err := rules.Current().TurnedOff(sw); err != nil {
+			response.Fail(c, err)
+			return
+		}
+		c.Next()
 	}
 }
 

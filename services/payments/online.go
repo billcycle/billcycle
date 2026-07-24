@@ -104,10 +104,15 @@ func offeredMethods(p settings.Payments, currency string) []string {
 // note on paying says (invoices.Paying): at the portal's address, by the ways
 // offered for it whose provider takes payments now, in onlineMethods' order,
 // a card with the fee Settings › Payments sets, and PayPal, while it is among
-// them, with its own. It is nil while none of them can be paid, or the portal
-// has no address to name.
+// them, with its own. It is nil while none of them can be paid, the portal
+// has no address to name, or Settings › Customer portal does not let
+// customers pay there: an invoice then says only how to pay by check.
 func (s *Service) Paying(currency string) *models.SentPaying {
-	return s.paying(s.settings.Current().Payments, currency)
+	v := s.settings.Current()
+	if !v.Portal.Allows(settings.SwitchPay) {
+		return nil
+	}
+	return s.paying(v.Payments, currency)
 }
 
 // PayingFor is how an invoice to customer c in currency sent now can be paid
@@ -115,6 +120,9 @@ func (s *Service) Paying(currency string) *models.SentPaying {
 // (paymentsFor): what an invoice to them says as it is sent, and what its
 // emails say.
 func (s *Service) PayingFor(c models.Customer, currency string) *models.SentPaying {
+	if !s.settings.Current().Portal.Allows(settings.SwitchPay) {
+		return nil
+	}
 	return s.paying(s.paymentsFor(c), currency)
 }
 
