@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { answer, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import type { Setting, Settings, Value } from "@/features/settings/api";
+import PortalView from "@/features/settings/PortalView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  // A day is said without its year when it is this year's.
+  vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
+const now = { at: "2026-12-09T15:00:00Z", by: "Sam Ortiz" };
+
+// setting is a setting at its default, as the server sends it.
+const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setting => ({
+  name,
+  kind: typeof value === "boolean" ? "boolean" : "text",
+  value,
+  default: value,
+  secret: false,
+  set: false,
+  recent: false,
+  choices: null,
+  required: false,
+  pinned: "",
+  changed: null,
+  ...more,
+});
+const length = (name: string, value: string, choices: string[]) =>
+  setting(name, value, { kind: "duration", recent: true, choices });
+
+// settings are Settings › Customer portal as first start leaves it: everything customers can do on, staff told of a
+// cancellation at the billing email under General, new customers invited, sign-in links that last 15 minutes, passwords
+// taken, a device that stays signed in for 30 days, links in emails that last 90 days and pay and approve, and no notice.
+function settings(change: Record<string, Partial<Setting>> = {}): Settings {
+  const portal = [
+    setting("pay", true),
+    setting("approve", true),
+    setting("save_methods", true),
+    setting("autopay", true),
+    setting("company_details", true),
+    setting("people", true),
+    setting("cancel", true),
+    setting("tell_staff_at", ""),
+    setting("invite", true),
+    length("link_for", "15m", ["10m", "15m", "30m", "1h"]),
+    setting("passwords", true),
+    length("stay_for", "720h", ["24h", "168h", "720h", "2160h"]),
+    length("links_for", "2160h", ["720h", "1440h", "2160h", "8760h"]),
+    setting("approve_from_link", true),
+    setting("pay_from_link", true),
+    setting("notice", ""),
+    setting("notice_from", ""),
+    setting("notice_until", ""),
+  ].map((s) => ({ ...s, ...change[s.name] }));
+  return {
+    sections: [
+      {
+        name: "general",
+        settings: [
+          setting("billing_email", "billing@fjord.example"),
+          setting("time_zone", "America/New_York", { required: true }),
+        ],
+      },
+      { name: "portal", settings: portal },
+    ],
+    health: {},
+    debug_ends_at: null,
+    in_use: { currencies: {}, languages: {}, terms: {} },
+    stripe: { webhook_url: "", events: [], last_event_at: null },
+    paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0, ready: false, saving: false, autopay: 0 },
+    online: false,
+    paying: null,
+    expiring: [],
+    late_fee_figures: { count: 0, totals: [], example: null },
+    pictures: { logo: "", logo_dark: "", icon: "" },
+    last_code: null,
+  };
+}
+
+const SAVE = "PATCH /admin/settings/portal";
+// saved answers a save with the settings as they then stand.
+const saved = (values: Record<string, Value>) =>
+  json({
+    changed: Object.keys(values),
+    cleared: [],
+    settings: settings(
+      Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: now }])),
+    ),
+  });
+
+const Blank = { template: "<p>page</p>" };
+async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, { "GET /admin/settings": settings(), ...more });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      ...[
+        "general",
+        "branding",
+        "invoicing",
+        "taxes",
+        "payments",
+        "autopay",
+        "late-fees",
+        "custom-fields",
+        "mail",
+        "team",
+        "roles",
+        "server",
+      ].map((name) => ({ path: `/settings/${name}`, name: `admin-settings-${name}`, component: Blank })),
+      { path: "/settings/portal", name: "admin-settings-portal", component: PortalView },
+    ],
+  });
+  await router.push("/settings/portal");
+  wrapper = mount(PortalView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return wrapper;
+}
+
+// row is the row titled title.
+function row(w: VueWrapper, title: string) {
+  const found = w.findAll(".bc-set").find((r) => r.find("h3").text().startsWith(title));
+  if (!found) {
+    throw new Error(`no row ${title}`);
+  }
+  return found;
+}
+const bar = (w: VueWrapper) => w.get(".bc-savebar").text();
+
+describe("Settings › Customer portal", () => {
+  it("shows what customers can do, how they sign in, the links in emails and the notice, as drawn", async () => {
+    const w = await open();
+    expect(w.findAll(".bc-sec-head h2").map((h) => h.text())).toEqual([
+      "What customers can do",
+      "Signing in",
+      "Links in emails",
+      "Notice to customers",
+    ]);
+    expect(w.findAll(".bc-set h3 > span:first-child").map((h) => h.text())).toEqual([
+      "Pay invoices",
+      "Approve and decline quotes",
+      "Save payment methods",
+      "Autopay",
+      "Company details",
+      "People",
+      "Cancel subscriptions",
+      "Invite new customers",
+      "Sign-in links last",
+      "Passwords",
+      "Stay signed in",
+      "Links last",
+      "Approve from the link",
+      "Pay from the link",
+      "Notice",
+      "Show",
+    ]);
+    expect(w.findAll(".form-switch label").map((l) => l.text())).toEqual([
+      "Pay online",
+      "Approve and decline",
+      "Save payment methods",
+      "Turn autopay on and off",
+      "Change company details",
+      "Add and remove people",
+      "Customers can cancel their subscriptions",
+      "Send an invitation",
+      "Customers may set a password",
+      "Approve and decline from the link",
+      "Pay from the link",
+    ]);
+    expect(w.findAll<HTMLInputElement>(".form-switch input").every((i) => i.element.checked)).toBe(true);
+    expect(row(w, "Pay invoices").get("p").text()).toBe("By card, bank account or PayPal, as Payments allows.");
+    expect(row(w, "Pay invoices").get("p a").attributes("href")).toBe("/settings/payments");
+    expect(row(w, "Autopay").get("p a").attributes("href")).toBe("/settings/autopay");
+    expect(row(w, "Pay invoices").get(".src").text()).toBe("Default: on");
+
+    // Staff are told at the billing email under General until another is typed.
+    const tell = row(w, "Cancel subscriptions").get<HTMLInputElement>("input[type=email]");
+    expect(tell.element.value).toBe("");
+    expect(tell.attributes("placeholder")).toBe("billing@fjord.example");
+
+    // The lengths are offered in words, and ask for the password again.
+    const offered = (title: string) =>
+      row(w, title)
+        .findAll("option")
+        .map((o) => o.text());
+    expect(offered("Sign-in links last")).toEqual(["10 minutes", "15 minutes", "30 minutes", "1 hour"]);
+    expect(offered("Stay signed in")).toEqual(["1 day", "7 days", "30 days", "90 days"]);
+    expect(offered("Links last")).toEqual(["30 days", "60 days", "90 days", "1 year"]);
+    expect(row(w, "Links last").get(".src").text()).toBe("Default: 90 days");
+    expect(w.findAll(".bc-recent").length).toBe(3);
+    expect(row(w, "Stay signed in").find(".bc-recent").exists()).toBe(true);
+    expect(row(w, "Passwords").find(".bc-recent").exists()).toBe(false);
+
+    expect(row(w, "Notice").get(".src").text()).toBe("Default: none");
+    expect(row(w, "Notice").get("textarea").attributes("placeholder")).toBe("None");
+    expect(row(w, "Show").get(".src").text()).toBe("Default: now, until taken down");
+    expect(bar(w)).toContain("Every change here is saved when you press Save");
+    // It is Customers' second, after Custom fields.
+    const nav = w.findAll(".bc-sidenav a").map((a) => a.text());
+    expect(nav.indexOf("Customer portal")).toBe(nav.indexOf("Custom fields") + 1);
+    expect(w.get(".bc-sidenav a.router-link-active").text()).toBe("Customer portal");
+    expect(w.get(".bc-sidenav a.router-link-active i").classes()).toContain("bi-window");
+  });
+
+  it("saves what was changed, counting the cancel switch and its address as one", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ pay: false, cancel: false, tell_staff_at: "desk@fjord.example", link_for: "1h" }),
+    });
+    await row(w, "Pay invoices").get("input").setValue(false);
+    await row(w, "Cancel subscriptions").get("input[type=email]").setValue("desk@fjord.example");
+    await row(w, "Cancel subscriptions").get("input[role=switch]").setValue(false);
+    expect(bar(w)).toContain("2 unsaved changes");
+    expect(row(w, "Cancel subscriptions").get(".src").text()).toBe("Not saved yet· was on");
+    await row(w, "Sign-in links last").get("select").setValue("1h");
+    expect(bar(w)).toContain("3 unsaved changes");
+
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      pay: false,
+      cancel: false,
+      tell_staff_at: "desk@fjord.example",
+      link_for: "1h",
+    });
+    expect(useToastsStore().items.map((i) => i.message)).toEqual(["Saved."]);
+    expect(row(w, "Pay invoices").get(".src").text()).toBe("Changed by Sam Ortiz, Dec 9 · default onReset");
+    expect(row(w, "Cancel subscriptions").get(".src").text()).toContain("Changed by Sam Ortiz, Dec 9 · default on");
+    expect(row(w, "Sign-in links last").get(".src").text()).toContain("default 15 minutes");
+  });
+
+  it("says where staff are told, once an address is saved, and puts the default back", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({ tell_staff_at: { value: "desk@fjord.example", changed: now } }),
+    });
+    await row(w, "Cancel subscriptions").get("input[role=switch]").setValue(false);
+    expect(row(w, "Cancel subscriptions").get(".src").text()).toBe("Not saved yet· was on, told at desk@fjord.example");
+    await w.get(".bc-savebar .btn-outline-secondary").trigger("click");
+    await row(w, "Cancel subscriptions").get(".src button").trigger("click");
+    expect(row(w, "Cancel subscriptions").get<HTMLInputElement>("input[type=email]").element.value).toBe("");
+    expect(bar(w)).toContain("1 unsaved change");
+  });
+
+  it("says when a notice is shown, as customers will see it", async () => {
+    const w = await open();
+    await row(w, "Notice").get("textarea").setValue("Our office is closed December 24 to January 1.");
+    expect(bar(w)).toBe("1 unsaved change · shown at onceDiscardSave changes");
+    await row(w, "Show").get("input").setValue("2026-12-20");
+    expect(bar(w)).toContain("2 unsaved changes · shown from Dec 20");
+    expect(row(w, "Show").get(".src").text()).toBe("Not saved yet· was now, until taken down");
+    await row(w, "Show").findAll("input")[1]!.setValue("2027-01-02");
+    expect(bar(w)).toContain("2 unsaved changes · shown from Dec 20");
+    // A first day already come shows it at once.
+    await row(w, "Show").get("input").setValue("2026-12-09");
+    expect(bar(w)).toContain("shown at once");
+    // Days alone, without a notice, say nothing of one.
+    await row(w, "Notice").get("textarea").setValue("");
+    expect(bar(w)).toBe("1 unsaved changeDiscardSave changes");
+  });
+
+  it("says a notice taken down is taken down at once, and what it was", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({
+        notice: { value: "Closed for the holidays.", changed: now },
+        notice_from: { value: "2026-12-20", changed: now },
+        notice_until: { value: "2027-01-02", changed: now },
+      }),
+    });
+    expect(row(w, "Show").get(".src").text()).toContain("Changed by Sam Ortiz, Dec 9 · default now, until taken down");
+    await row(w, "Notice").get("textarea").setValue("");
+    expect(bar(w)).toContain("1 unsaved change · taken down at once");
+    expect(row(w, "Notice").get(".src").text()).toBe("Not saved yet· was Closed for the holidays.");
+    await row(w, "Show").get("input").setValue("");
+    expect(row(w, "Show").get(".src").text()).toBe("Not saved yet· was from Dec 20, until Jan 2, 2027");
+  });
+
+  it("says a refusal under the setting it names, and any other above the bar", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "The address staff are told at must be an email address, such as billing@example.com.",
+            code: "validation",
+            details: { setting: "tell_staff_at" },
+          },
+          400,
+        ),
+    });
+    await row(w, "Cancel subscriptions").get("input[type=email]").setValue("desk");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    const cancel = row(w, "Cancel subscriptions");
+    expect(cancel.get(".invalid-feedback").text()).toBe(
+      "The address staff are told at must be an email address, such as billing@example.com.",
+    );
+    expect(cancel.get("input[type=email]").classes()).toContain("is-invalid");
+
+    answer(fetchMock, {
+      "GET /admin/settings": settings(),
+      [SAVE]: () => json({ error: "Your role cannot change settings.", code: "forbidden" }, 403),
+    });
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("Your role cannot change settings.");
+  });
+
+  it("lets a role that may only look see the settings, not change them", async () => {
+    const w = await open({}, viewer);
+    expect(w.get("form > fieldset").attributes("disabled")).toBeDefined();
+    expect(bar(w)).toBe("Your role can look at these settings, not change them.");
+    await w.get("form").trigger("submit");
+    expect(sent(fetchMock, SAVE)).toBeUndefined();
+  });
+
+  it("says when the settings could not be read", async () => {
+    const w = await open({
+      "GET /admin/settings": () => json({ error: "The database is not answering.", code: "unavailable" }, 503),
+    });
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.find("form").exists()).toBe(false);
+  });
+});

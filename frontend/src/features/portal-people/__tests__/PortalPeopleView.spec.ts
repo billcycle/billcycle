@@ -9,7 +9,7 @@ import { json } from "@/__tests__/staff";
 import { button, control, once, submit, win } from "@/features/custom-fields/__tests__/fields";
 import type { PortalPerson } from "@/features/portal-people/api";
 import PortalPeopleView from "@/features/portal-people/PortalPeopleView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -44,6 +44,7 @@ async function open(people: PortalPerson[] = harborPeople(), answers: Answers = 
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, { "GET /portal/people": { items: people }, ...answers });
   const router = createRouter({

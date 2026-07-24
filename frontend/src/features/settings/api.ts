@@ -211,6 +211,7 @@ export type SectionName =
   | "paypal"
   | "autopay"
   | "late_fees"
+  | "portal"
   | "mail"
   | "server";
 

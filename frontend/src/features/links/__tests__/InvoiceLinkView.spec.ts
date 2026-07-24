@@ -8,7 +8,7 @@ import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import type { LinkPaid, LinkPay, Linked } from "@/features/links/api";
 import InvoiceLinkView from "@/features/links/InvoiceLinkView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -67,6 +67,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, answers);
   const router = createRouter({

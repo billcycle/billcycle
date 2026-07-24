@@ -12,7 +12,7 @@ import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autop
 import { care, hosting, line, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionView from "@/features/portal-subscriptions/PortalSubscriptionView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -81,6 +81,7 @@ async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   usePortalSessionStore().me = me;
   answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });

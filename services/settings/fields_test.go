@@ -66,6 +66,11 @@ func TestTheSettings(t *testing.T) {
 		"late_fees.skip_autopay boolean", "late_fees.skip_clearing boolean", "late_fees.add_fees boolean",
 		"late_fees.fee_percent number", "late_fees.fee_least integer", "late_fees.fee_after integer",
 		"late_fees.fee_every integer", "late_fees.fee_most integer", "late_fees.tell_customer boolean",
+		"portal.pay boolean", "portal.approve boolean", "portal.save_methods boolean", "portal.autopay boolean",
+		"portal.company_details boolean", "portal.people boolean", "portal.cancel boolean", "portal.tell_staff_at text",
+		"portal.invite boolean", "portal.link_for duration", "portal.passwords boolean", "portal.stay_for duration",
+		"portal.links_for duration", "portal.approve_from_link boolean", "portal.pay_from_link boolean",
+		"portal.notice text", "portal.notice_from text", "portal.notice_until text",
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
@@ -167,6 +172,7 @@ func TestSecretAndRecentSettings(t *testing.T) {
 	if want := []string{
 		"stripe.stripe_publishable_key", "stripe.stripe_secret_key", "stripe.stripe_webhook_secret",
 		"paypal.paypal_client_id", "paypal.paypal_secret",
+		"portal.link_for", "portal.stay_for", "portal.links_for",
 		"mail.smtp_host", "mail.smtp_password",
 	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)

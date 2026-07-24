@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import { button, control, footer, once, submit, win } from "@/features/custom-fields/__tests__/fields";
 import type { PortalPerson } from "@/features/portal-people/api";
 import PortalPersonModal from "@/features/portal-people/components/PortalPersonModal.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 import { frontDesk, jamie, nora } from "./people";
@@ -35,6 +35,7 @@ async function open(person: PortalPerson | null, answers: Answers = {}, name = "
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, answers);
   wrapper = mount(PortalPersonModal, { props: { open: false, person }, attachTo: document.body });

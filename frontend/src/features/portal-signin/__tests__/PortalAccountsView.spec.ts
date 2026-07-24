@@ -7,7 +7,7 @@ import { answer, asked, sent } from "@/__tests__/answer";
 import { jamie, jamiesAccounts } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalAccountsView from "@/features/portal-signin/PortalAccountsView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -25,6 +25,7 @@ const business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
 };
 
 // bluebird is Jamie signed in to Bluebird Bakery's portal, as the server answers a switch to it.

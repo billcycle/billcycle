@@ -7,7 +7,7 @@ import { answer, asked, sent } from "@/__tests__/answer";
 import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalSignInView from "@/features/portal-signin/PortalSignInView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -29,6 +29,7 @@ const business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
 };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.

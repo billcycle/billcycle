@@ -14,7 +14,7 @@ import PortalMethodsView from "@/features/portal-methods/PortalMethodsView.vue";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { care, hosting, old } from "@/features/portal-subscriptions/__tests__/subscriptions";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
@@ -134,6 +134,7 @@ async function open(methods: Methods | (() => Response) = harbor, more: Answers 
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({

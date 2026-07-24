@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked } from "@/__tests__/answer";
 import { jamie, nora, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { leaveFor } from "@/utils/leave";
 import PortalNoAccessView from "@/views/PortalNoAccessView.vue";
@@ -44,6 +44,7 @@ async function open(path: string, me: PortalSession, email = "billing@fjord.exam
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   const router: Router = createRouter({
     history: createMemoryHistory(),

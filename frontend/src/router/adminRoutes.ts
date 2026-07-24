@@ -523,6 +523,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/portal",
+        name: "admin-settings-portal",
+        component: () => import("@/features/settings/PortalView.vue"),
+        meta: {
+          title: "settings.portal",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/mail",
         name: "admin-settings-mail",
         component: () => import("@/features/settings/MailView.vue"),

@@ -20,7 +20,8 @@ import "github.com/gin-gonic/gin"
 // customers, and the pictures it uploads for that (Settings › Branding), how
 // its invoices are
 // numbered and drawn (Settings › Invoices & quotes), how it charges tax
-// (Settings › Taxes) and when reminders go (Settings › Late fees); payments
+// (Settings › Taxes), when reminders go (Settings › Late fees) and what its
+// customers can do in the portal (Settings › Customer portal); payments
 // may change how customers pay (Settings › Payments, but for the providers'
 // keys) and how autopay charges them (Settings › Autopay & retries);
 // providers may change how mail is sent (Settings › Sending mail), which
@@ -37,6 +38,7 @@ func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, 
 	billing.PATCH("/settings/invoicing", h.patchInvoicing)
 	billing.PATCH("/settings/taxes", h.patchTaxes)
 	billing.PATCH("/settings/late-fees", h.patchLateFees)
+	billing.PATCH("/settings/portal", h.patchPortal)
 	payments.PATCH("/settings/payments", h.patchPayments)
 	payments.PATCH("/settings/autopay", h.patchAutopay)
 	providers.PATCH("/settings/mail", h.patchMail)

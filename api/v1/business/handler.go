@@ -14,16 +14,21 @@
 // Package business is what the foot of every page says of the business and of
 // BillCycle: the business's name and how to reach it, the version running, and
 // the address customers sign in at, which a quote tells them they can answer
-// it at; and how the business looks, its logo and accent, which the site's
-// pages show.
+// it at; how the business looks, its logo and accent, which the site's pages
+// show; and what Settings › Customer portal lets customers do there, and how
+// long their sign-in and links last, which the portal's pages follow.
 //
 // It is public, because the pages it is for are the ones open to anybody: the
-// sign-in pages, setup, and the system's own pages. Nothing in it is more than
-// every invoice and email the business sends already prints, and the version
-// is what /health reports to anybody who asks.
+// sign-in pages, setup, the pages a link in an email opens, and the system's
+// own pages. Nothing in it is more than every invoice and email the business
+// sends already prints, or its pages show to whoever opens them, and the
+// version is what /health reports to anybody who asks.
 package business
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -53,6 +58,48 @@ type businessResponse struct {
 	// Brand is how the business looks; null when it could not be read, and
 	// the page is BillCycle's.
 	Brand *brandResponse `json:"brand"`
+	// Portal is what customers can do in the portal, and how long their
+	// sign-in and links last, as Settings › Customer portal has it now.
+	Portal portalResponse `json:"portal"`
+}
+
+// portalResponse is Settings › Customer portal as the portal's pages follow
+// it: each switch of what customers can do, whether passwords are taken and
+// new customers invited, what an emailed link may do, and the three lengths
+// as lengths of time are written ("15m", "720h"). Where staff are told of a
+// cancellation is staff's own, and is left out.
+type portalResponse struct {
+	Pay             bool   `json:"pay"`
+	Approve         bool   `json:"approve"`
+	SaveMethods     bool   `json:"save_methods"`
+	Autopay         bool   `json:"autopay"`
+	CompanyDetails  bool   `json:"company_details"`
+	People          bool   `json:"people"`
+	Cancel          bool   `json:"cancel"`
+	Invite          bool   `json:"invite"`
+	Passwords       bool   `json:"passwords"`
+	LinkFor         string `json:"link_for"`
+	StayFor         string `json:"stay_for"`
+	LinksFor        string `json:"links_for"`
+	ApproveFromLink bool   `json:"approve_from_link"`
+	PayFromLink     bool   `json:"pay_from_link"`
+}
+
+func newPortalResponse(p settings.Portal) portalResponse {
+	return portalResponse{
+		Pay: p.Pay, Approve: p.Approve, SaveMethods: p.SaveMethods, Autopay: p.Autopay, CompanyDetails: p.CompanyDetails,
+		People: p.People, Cancel: p.Cancel, Invite: p.Invite, Passwords: p.Passwords, LinkFor: length(p.LinkFor),
+		StayFor: length(p.StayFor), LinksFor: length(p.LinksFor), ApproveFromLink: p.ApproveFromLink,
+		PayFromLink: p.PayFromLink,
+	}
+}
+
+// length is a length of time as the settings write one: "15m", "1h", "720h".
+func length(d time.Duration) string {
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", d/time.Hour)
+	}
+	return fmt.Sprintf("%dm", d/time.Minute)
 }
 
 // brandResponse is how the business looks, as the site's pages show it:

@@ -197,6 +197,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
       { path: "/settings/autopay", name: "admin-settings-autopay", component: AutopayView },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },

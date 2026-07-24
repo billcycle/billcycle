@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
 import BarePage from "@/components/BarePage.vue";
-import { useBusinessStore, type Business } from "@/stores/business";
+import { type Business, firstStart, useBusinessStore } from "@/stores/business";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -23,6 +23,7 @@ const larkspur: Business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
 };
 
 const router = () =>
@@ -66,7 +67,15 @@ describe("the foot of a bare page", () => {
   });
 
   it("says which BillCycle this is until the business has a name", async () => {
-    const before = { name: "", email: "", phone: "", version: "1.0.0", site: "billing.fjord.example", brand: null };
+    const before = {
+      name: "",
+      email: "",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: firstStart,
+    };
     expect(await foot(before)).toBe("BillCycle 1.0.0");
     expect(await foot(before, "business")).toBe("BillCycle 1.0.0");
     expect(await foot({ ...before, version: "", site: "billing.fjord.example" }, "version")).toBe("BillCycle");

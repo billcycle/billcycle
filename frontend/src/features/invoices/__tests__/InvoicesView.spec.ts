@@ -48,6 +48,7 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
     ],
   });
   await router.push(at);

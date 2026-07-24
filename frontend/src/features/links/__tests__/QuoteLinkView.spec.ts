@@ -8,7 +8,7 @@ import { json } from "@/__tests__/staff";
 import type { OpenedQuote } from "@/features/links/api";
 import QuoteLinkView from "@/features/links/QuoteLinkView.vue";
 import { sentQuote } from "@/features/quotes/__tests__/quotes";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -121,6 +121,7 @@ async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, answers);
   const router = createRouter({

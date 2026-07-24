@@ -46,6 +46,7 @@ const (
 	SectionPayPal    = "paypal"
 	SectionAutopay   = "autopay"
 	SectionLateFees  = "late_fees"
+	SectionPortal    = "portal"
 	SectionMail      = "mail"
 	SectionServer    = "server"
 )
@@ -53,7 +54,7 @@ const (
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
 	SectionGeneral, SectionBranding, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionPayPal,
-	SectionAutopay, SectionLateFees, SectionMail, SectionServer,
+	SectionAutopay, SectionLateFees, SectionPortal, SectionMail, SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -89,6 +90,7 @@ type Values struct {
 	PayPal    PayPal    `section:"paypal"`
 	Autopay   Autopay   `section:"autopay"`
 	LateFees  LateFees  `section:"late_fees"`
+	Portal    Portal    `section:"portal"`
 	Mail      Mail      `section:"mail"`
 	Server    Server    `section:"server"`
 }
@@ -507,6 +509,108 @@ func (l LateFees) After() []int {
 	return days
 }
 
+// Portal is the customer side's rules: what customers can do for themselves
+// in the portal, how they sign in to it, how long the links in their emails
+// open what they were sent, and a notice for them.
+type Portal struct {
+	// What customers can do, signed in, each of which staff can always do
+	// for them. Turned off, the portal leaves it out and refuses it, and
+	// what was done before keeps working: a method saved stays saved,
+	// autopay that is on stays on, and the people added stay.
+	//
+	// Pay is paying invoices online, as Settings › Payments offers it.
+	Pay bool `setting:"pay"`
+	// Approve is approving and declining quotes, with a typed name and the
+	// terms.
+	Approve bool `setting:"approve"`
+	// SaveMethods is saving a card, a bank account or a PayPal account.
+	SaveMethods bool `setting:"save_methods"`
+	// Autopay is turning autopay on and off.
+	Autopay bool `setting:"autopay"`
+	// CompanyDetails is changing the name, address and tax ID their
+	// invoices print, and the addresses invoices go to.
+	CompanyDetails bool `setting:"company_details"`
+	// People is adding and removing the customer's people, and changing
+	// what each can do.
+	People bool `setting:"people"`
+	// Cancel is cancelling a subscription, which then runs to the end of
+	// the period already paid for.
+	Cancel bool `setting:"cancel"`
+	// TellStaffAt is the address staff are emailed at when a customer
+	// cancels a subscription; empty, the billing email (General).
+	TellStaffAt string `setting:"tell_staff_at"`
+
+	// Invite is where the new customer form's switch to invite the
+	// contact to the portal starts, on or off.
+	Invite bool `setting:"invite"`
+	// LinkFor is how long a sign-in link works, once, one of LinkFors: the
+	// link a person asks for by email, or one staff send them.
+	LinkFor time.Duration `setting:"link_for,recent"`
+	// Passwords lets a person choose a password to sign in with, beside
+	// the link they can always have emailed. Off, no password signs anybody
+	// in, and those chosen are kept for when it is on again.
+	Passwords bool `setting:"passwords"`
+	// StayFor is how long a device a person ticked as their own stays
+	// signed in after it was last used, one of StayFors. One they did not
+	// tick is signed out when the browser closes, or after a few hours
+	// unused (services/portal).
+	StayFor time.Duration `setting:"stay_for,recent"`
+
+	// LinksFor is how long the link in a document's email opens it, one of
+	// LinksFors: after that, the link offers to email a fresh one.
+	LinksFor time.Duration `setting:"links_for,recent"`
+	// ApproveFromLink lets a quote's link approve and decline it, as the
+	// portal does. Off, the link shows the quote, and approving it needs a
+	// sign-in.
+	ApproveFromLink bool `setting:"approve_from_link"`
+	// PayFromLink lets an invoice's link pay it. Off, the link shows the
+	// invoice, and paying it needs a sign-in.
+	PayFromLink bool `setting:"pay_from_link"`
+
+	// Notice is a line shown under the portal's bar on every page, and on
+	// the pages the links in emails open: for a holiday, or mail running
+	// late. Empty, there is none.
+	Notice string `setting:"notice"`
+	// NoticeFrom and NoticeUntil are the first and last days it is shown,
+	// as 2006-01-02, where the business is (General.TimeZone): empty, from
+	// now, and until it is taken down.
+	NoticeFrom  string `setting:"notice_from"`
+	NoticeUntil string `setting:"notice_until"`
+}
+
+// The portal's lengths offered, and the most a notice may say. Their choices
+// are written as lengths of time are kept ("15m", "720h").
+var (
+	// LinkFors are how long a sign-in link may work: ten, fifteen and thirty
+	// minutes, and an hour.
+	LinkFors = []time.Duration{10 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour}
+	// StayFors are how long a device may stay signed in unused: a day, a
+	// week, thirty days and ninety.
+	StayFors = []time.Duration{24 * time.Hour, 7 * 24 * time.Hour, 30 * 24 * time.Hour, 90 * 24 * time.Hour}
+	// LinksFors are how long a document's link may open it: thirty, sixty
+	// and ninety days, and a year.
+	LinksFors = []time.Duration{30 * 24 * time.Hour, 60 * 24 * time.Hour, 90 * 24 * time.Hour, 365 * 24 * time.Hour}
+)
+
+// maxNotice is the most a notice may say: a line under a bar, not a letter.
+const maxNotice = 300
+
+// Shows reports whether the notice is shown at now: there is one, and the
+// day it is where the business is falls from its first day to its last,
+// both included.
+func (v Values) Shows(now time.Time) bool {
+	p := v.Portal
+	if p.Notice == "" {
+		return false
+	}
+	zone, err := time.LoadLocation(v.General.TimeZone)
+	if err != nil {
+		zone = time.UTC
+	}
+	today := now.In(zone).Format(time.DateOnly)
+	return (p.NoticeFrom == "" || p.NoticeFrom <= today) && (p.NoticeUntil == "" || today <= p.NoticeUntil)
+}
+
 // Mail is how BillCycle sends its email: who it is from and where replies
 // go, the server it leaves through, and how long to keep trying when that
 // server is down.
@@ -678,6 +782,9 @@ var choices = map[string][]string{
 	"autopay.after_last":           AfterLasts,
 	"autopay.expiry_reminder":      numbers(ExpiryReminders),
 	"late_fees.remind_before_days": numbers(RemindBeforeDaysOffered),
+	"portal.link_for":              lengths(LinkFors),
+	"portal.stay_for":              lengths(StayFors),
+	"portal.links_for":             lengths(LinksFors),
 	"mail.smtp_security":           SMTPSecurities,
 	"mail.keep_trying":             KeepTryingFor,
 	"server.log_level":             LogLevels,
@@ -690,6 +797,16 @@ func numbers(list []int) []string {
 	out := make([]string, len(list))
 	for i, n := range list {
 		out[i] = strconv.Itoa(n)
+	}
+	return out
+}
+
+// lengths are lengths of time as the choices of a setting are given: as
+// text, as the table keeps every value ("15m", "720h").
+func lengths(list []time.Duration) []string {
+	out := make([]string, len(list))
+	for i, d := range list {
+		out[i] = formatDuration(d)
 	}
 	return out
 }
@@ -732,6 +849,14 @@ func numbers(list []int) []string {
 // before tax and tax is rounded on the total, as an American customer
 // expects, each rate's percentage is printed, and an exempt customer's
 // certificate is asked for.
+//
+// In the portal customers may do everything staff may do for them, from
+// paying to cancelling a subscription, and are invited when they are added;
+// staff are told of a cancellation at the billing email. A sign-in link works
+// for 15 minutes, a device a person ticked as their own stays signed in for
+// 30 days unused, and passwords may be chosen. The link in a document's email
+// opens it for 90 days, and may pay an invoice or approve a quote. There is no
+// notice.
 //
 // There is no mail server until one is set, as nothing here can know it. The
 // port and security are the submission port with STARTTLS, which is what
@@ -790,6 +915,11 @@ func FromConfig(cfg config.Config) Values {
 			AfterLast:       "uncollectible",
 			TellStaff:       true,
 			ExpiryReminder:  30,
+		},
+		Portal: Portal{
+			Pay: true, Approve: true, SaveMethods: true, Autopay: true, CompanyDetails: true, People: true,
+			Cancel: true, Invite: true, LinkFor: 15 * time.Minute, Passwords: true, StayFor: 30 * 24 * time.Hour,
+			LinksFor: 90 * 24 * time.Hour, ApproveFromLink: true, PayFromLink: true,
 		},
 		LateFees: LateFees{
 			RemindBefore:     true,
@@ -885,6 +1015,13 @@ func tidy(v Values) Values {
 	ap.AfterLast = strings.ToLower(strings.TrimSpace(ap.AfterLast))
 
 	v.LateFees.RemindAfter = tidyDays(v.LateFees.RemindAfter)
+
+	// The notice is one line under a bar, whatever Returns were typed in
+	// it, and an address the same in any case.
+	po := &v.Portal
+	po.TellStaffAt = strings.ToLower(strings.TrimSpace(po.TellStaffAt))
+	po.Notice = strings.Join(strings.Fields(po.Notice), " ")
+	po.NoticeFrom, po.NoticeUntil = strings.TrimSpace(po.NoticeFrom), strings.TrimSpace(po.NoticeUntil)
 
 	// The password is kept as typed: spaces may be part of it.
 	m := &v.Mail
@@ -1023,6 +1160,8 @@ func check(section string, v Values) error {
 		return checkAutopay(v.Autopay)
 	case SectionLateFees:
 		return checkLateFees(v.LateFees)
+	case SectionPortal:
+		return checkPortal(v.Portal)
 	case SectionMail:
 		return checkMail(v.Mail)
 	case SectionServer:
@@ -1532,6 +1671,38 @@ func checkPayPal(p PayPal) error {
 	return nil
 }
 
+// checkPortal refuses an address to tell staff at that is not one, a length
+// that is not offered, a notice longer than a line, and days to show it that
+// are not days or end before they start.
+func checkPortal(p Portal) error {
+	if p.TellStaffAt != "" && (len(p.TellStaffAt) > maxEmail || !isAddress(p.TellStaffAt)) {
+		return invalid(SectionPortal, "tell_staff_at", "%s must be an email address, such as billing@example.com.")
+	}
+	for _, c := range []struct {
+		name  string
+		value time.Duration
+	}{{"link_for", p.LinkFor}, {"stay_for", p.StayFor}, {"links_for", p.LinksFor}} {
+		if err := oneOf(SectionPortal, c.name, formatDuration(c.value)); err != nil {
+			return err
+		}
+	}
+	if utf8.RuneCountInString(p.Notice) > maxNotice {
+		return invalid(SectionPortal, "notice", "%s is at most %d characters.", maxNotice)
+	}
+	for _, d := range []struct{ name, value string }{{"notice_from", p.NoticeFrom}, {"notice_until", p.NoticeUntil}} {
+		if d.value == "" {
+			continue
+		}
+		if _, err := time.Parse(time.DateOnly, d.value); err != nil {
+			return invalid(SectionPortal, d.name, "%s must be a day, such as 2026-12-20.")
+		}
+	}
+	if p.NoticeFrom != "" && p.NoticeUntil != "" && p.NoticeUntil < p.NoticeFrom {
+		return invalid(SectionPortal, "notice_until", "%s cannot be before the first day it is shown.")
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -1651,6 +1822,24 @@ var labels = map[string]string{
 	"late_fees.fee_every":               "The days between late fees",
 	"late_fees.fee_most":                "The most late fees on one invoice",
 	"late_fees.tell_customer":           "Whether the customer is emailed a late fee",
+	"portal.pay":                        "Whether customers pay invoices in the portal",
+	"portal.approve":                    "Whether customers approve and decline quotes in the portal",
+	"portal.save_methods":               "Whether customers save payment methods",
+	"portal.autopay":                    "Whether customers turn autopay on and off",
+	"portal.company_details":            "Whether customers change their company details",
+	"portal.people":                     "Whether customers add and remove people",
+	"portal.cancel":                     "Whether customers cancel their subscriptions",
+	"portal.tell_staff_at":              "The address staff are told at",
+	"portal.invite":                     "Whether new customers are invited",
+	"portal.link_for":                   "How long sign-in links last",
+	"portal.passwords":                  "Whether customers may set a password",
+	"portal.stay_for":                   "How long a device stays signed in",
+	"portal.links_for":                  "How long links in emails last",
+	"portal.approve_from_link":          "Whether quotes are approved from the link",
+	"portal.pay_from_link":              "Whether invoices are paid from the link",
+	"portal.notice":                     "The notice",
+	"portal.notice_from":                "The first day the notice is shown",
+	"portal.notice_until":               "The last day the notice is shown",
 	"mail.from_name":                    "The from name",
 	"mail.from_address":                 "The from address",
 	"mail.reply_to":                     "The reply-to address",

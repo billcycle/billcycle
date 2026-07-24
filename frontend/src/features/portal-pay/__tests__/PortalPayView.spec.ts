@@ -10,7 +10,7 @@ import { fakeStripe } from "@/__tests__/stripe";
 import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { leaveFor } from "@/utils/leave";
 
@@ -65,6 +65,7 @@ async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({

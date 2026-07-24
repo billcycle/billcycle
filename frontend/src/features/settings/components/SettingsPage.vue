@@ -69,6 +69,9 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
       <RouterLink :to="{ name: 'admin-settings-custom-fields' }">
         <i class="bi bi-ui-checks" aria-hidden="true"></i><span>{{ t("settings.custom_fields") }}</span>
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-settings-portal' }">
+        <i class="bi bi-window" aria-hidden="true"></i><span>{{ t("settings.portal") }}</span>
+      </RouterLink>
       <h6>{{ t("settings.groups.system") }}</h6>
       <RouterLink :to="{ name: 'admin-settings-mail' }">
         <i class="bi bi-send" aria-hidden="true"></i><span>{{ t("settings.mail") }}</span>

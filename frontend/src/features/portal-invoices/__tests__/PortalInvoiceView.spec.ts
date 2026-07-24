@@ -11,7 +11,7 @@ import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import type { LateFee } from "@/features/invoices/api";
 import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type AutopayGlance, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
@@ -233,6 +233,7 @@ describe("an invoice in the portal", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
     };
     await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-11-28")) }, undefined, undefined, payable());
     expect(box().get(".bc-figure-plain").text()).toBe("$1,063.69");

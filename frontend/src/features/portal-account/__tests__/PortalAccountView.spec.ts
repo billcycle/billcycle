@@ -8,7 +8,7 @@ import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Account, AccountField } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -117,6 +117,7 @@ async function open(account: Account = harbor, answers: Answers = {}, name = "Fj
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   usePortalSessionStore().me = structuredClone(dana);
   answer(fetchMock, { "GET /portal/account": account, ...answers });
@@ -369,6 +370,7 @@ describe("Company details", () => {
       version: "1.0.0",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
     };
     usePortalSessionStore().me = structuredClone(dana);
     wrapper = await mountPage();

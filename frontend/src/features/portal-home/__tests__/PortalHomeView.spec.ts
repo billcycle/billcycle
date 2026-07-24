@@ -12,7 +12,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import PortalHomeView from "@/features/portal-home/PortalHomeView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PortalOverview } from "@/stores/portalAccount";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
@@ -35,6 +35,7 @@ const business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
 };
 
 const Blank = { template: "<p>page</p>" };

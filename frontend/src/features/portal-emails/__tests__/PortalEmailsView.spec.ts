@@ -8,7 +8,7 @@ import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { OtherPerson, PortalEmails, Sending } from "@/features/portal-emails/api";
 import PortalEmailsView from "@/features/portal-emails/PortalEmailsView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -121,6 +121,7 @@ async function open(
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
   };
   answer(fetchMock, { "GET /portal/emails": page, ...answers });
   const router = createRouter({

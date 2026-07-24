@@ -10,7 +10,7 @@ import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import type { PaidInvoice } from "@/features/portal-invoices/api";
 import PaidInvoiceTable from "@/features/portal-invoices/components/PaidInvoiceTable.vue";
 import PortalInvoicesView from "@/features/portal-invoices/PortalInvoicesView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type PortalOverview } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 
@@ -87,6 +87,7 @@ const business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
 };
 const Page = { template: "<p>page</p>" };
 
