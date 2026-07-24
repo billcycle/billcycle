@@ -314,7 +314,7 @@ func TestALinkStaffCannotSend(t *testing.T) {
 		!strings.Contains(err.Error(), "Bluebird Bakery has no email address") {
 		t.Fatalf("for a customer with nobody: %v", err)
 	}
-	if err := s.AskLink(t.Context(), hp.Email, laptop); err != nil {
+	if err := s.AskLink(t.Context(), hp.Email, false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

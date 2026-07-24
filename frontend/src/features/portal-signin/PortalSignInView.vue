@@ -33,13 +33,17 @@ import { safeNext } from "@/utils/links";
 // (?next=), or to the overview.
 //
 // The drawing's line under the title says "to see and pay your invoices": paying joins it with payments.
+//
+// "Keep me signed in on this device", which the drawing has not, goes above the button in both ways in: ticked, the
+// device the link opens, or the one the password is typed on, stays signed in as long as Settings › Customer portal
+// keeps one; unticked, until the browser closes, or a working day at the most. Send it again asks as the first ask did.
 const route = useRoute();
 const router = useRouter();
 const session = usePortalSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
-const ids = { email: useId(), password: useId(), emailError: useId() };
+const ids = { email: useId(), password: useId(), emailError: useId(), remember: useId() };
 
 const name = computed(() => business.facts?.name ?? "");
 
@@ -51,9 +55,11 @@ const remembered = router.options.history.state.email;
 const email = ref(expired.value && typeof remembered === "string" ? remembered : "");
 const invitation = expired.value && router.options.history.state.invited === true;
 const password = ref("");
+const remember = ref(false);
 const busy = ref(false);
-// sent is the address a link was last asked for, and how long it works.
-const sent = ref<{ email: string; minutes: number } | null>(null);
+// sent is the address a link was last asked for, how long it works, and whether it keeps the device it opens on signed
+// in.
+const sent = ref<{ email: string; minutes: number; remember: boolean } | null>(null);
 
 type Problem =
   | { kind: "wrong" }
@@ -97,8 +103,8 @@ async function sendLink(): Promise<void> {
   problem.value = null;
   const to = email.value.trim();
   try {
-    const asked = await askLink(to);
-    sent.value = { email: to, minutes: asked.minutes };
+    const asked = await askLink(to, remember.value);
+    sent.value = { email: to, minutes: asked.minutes, remember: remember.value };
     mode.value = "sent";
     password.value = "";
     forgetExpired();
@@ -119,7 +125,7 @@ async function sendAgain(): Promise<void> {
   busy.value = true;
   problem.value = null;
   try {
-    await askLink(sent.value.email);
+    await askLink(sent.value.email, sent.value.remember);
     toasts.success(t("portalSignIn.sentAgain"));
   } catch (e) {
     problem.value = { kind: "other", message: errorMessage(e) };
@@ -138,7 +144,7 @@ async function signIn(): Promise<void> {
   busy.value = true;
   problem.value = null;
   try {
-    const { choose } = await session.signInWithPassword(email.value.trim(), password.value);
+    const { choose } = await session.signInWithPassword(email.value.trim(), password.value, remember.value);
     // Somebody who signs in for several customers chooses which to open first, and goes on to the page asked for
     // after, when they keep the one opened.
     const next = safeNext(route.query.next);
@@ -296,6 +302,10 @@ function otherEmail(): void {
                 {{ t("portalSignIn.forgot") }}
               </button>
             </p>
+            <div class="form-check mb-3">
+              <input :id="ids.remember" v-model="remember" class="form-check-input" type="checkbox" />
+              <label class="form-check-label" :for="ids.remember">{{ t("portalSignIn.remember") }}</label>
+            </div>
             <button type="submit" class="btn btn-primary w-100" :disabled="busy || locked">
               {{ t("portalSignIn.submit") }}
             </button>
@@ -309,6 +319,10 @@ function otherEmail(): void {
             </button>
           </template>
           <template v-else>
+            <div class="form-check mb-3">
+              <input :id="ids.remember" v-model="remember" class="form-check-input" type="checkbox" />
+              <label class="form-check-label" :for="ids.remember">{{ t("portalSignIn.remember") }}</label>
+            </div>
             <button type="submit" class="btn btn-primary w-100" :disabled="busy">
               {{ expired ? t("portalSignIn.sendNewLink") : t("portalSignIn.sendLink") }}
             </button>

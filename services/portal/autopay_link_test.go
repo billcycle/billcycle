@@ -149,7 +149,7 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 		t.Fatalf("with autopay paused: %v", err)
 	}
 
-	if err := s.AskLink(t.Context(), hp.Email, laptop); err != nil {
+	if err := s.AskLink(t.Context(), hp.Email, false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

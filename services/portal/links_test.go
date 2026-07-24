@@ -37,7 +37,7 @@ func TestALinkIsSent(t *testing.T) {
 	hp := harbor(t, gdb, c)
 
 	// Typed with spaces round it, and in capitals, as people do.
-	if err := s.AskLink(t.Context(), "  Office@HarborPine.example ", laptop); err != nil {
+	if err := s.AskLink(t.Context(), "  Office@HarborPine.example ", false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	m, token := box.last(t)
@@ -65,7 +65,7 @@ func TestALinkIsNotSentToNobody(t *testing.T) {
 	gone := addCustomer(t, gdb, c, "Copperline Logistics", "Marcus Bell", "ap@copperline.example")
 	archive(t, gdb, c, gone)
 	for _, email := range []string{"nobody@harborpine.example", "ap@copperline.example"} {
-		if err := s.AskLink(t.Context(), email, laptop); err != nil {
+		if err := s.AskLink(t.Context(), email, false, laptop); err != nil {
 			t.Fatalf("AskLink(%s) = %v, want the answer a link sent has", email, err)
 		}
 	}
@@ -82,7 +82,7 @@ func TestALinkNeedsAnAddress(t *testing.T) {
 	s := newService(openDB(t), newClock(), &postbox{})
 	for _, email := range []string{"", "   ", "harborpine.example", "Dana <office@harborpine.example>",
 		strings.Repeat("a", 250) + "@harborpine.example"} {
-		err := s.AskLink(t.Context(), email, laptop)
+		err := s.AskLink(t.Context(), email, false, laptop)
 		if codeOf(err) != apierr.CodeValidation || detail(err, "field") != "email" {
 			t.Fatalf("AskLink(%q) = %v, want the email refused", email, err)
 		}
@@ -97,7 +97,7 @@ func TestLinksAskedForAreBounded(t *testing.T) {
 	s := newService(gdb, c, box)
 	harbor(t, gdb, c)
 	for i := range linksPerAddress + 2 {
-		if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+		if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 			t.Fatalf("ask %d: %v", i+1, err)
 		}
 	}
@@ -106,16 +106,16 @@ func TestLinksAskedForAreBounded(t *testing.T) {
 	}
 	// The rest of the network's ten, to addresses nobody has, then one more.
 	for i := linksPerAddress + 2; i < linksPerNetwork; i++ {
-		if err := s.AskLink(t.Context(), "nobody@harborpine.example", laptop); err != nil {
+		if err := s.AskLink(t.Context(), "nobody@harborpine.example", false, laptop); err != nil {
 			t.Fatalf("ask %d: %v", i+1, err)
 		}
 	}
-	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); codeOf(err) != apierr.CodeRateLimited {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); codeOf(err) != apierr.CodeRateLimited {
 		t.Fatalf("ask %d = %v, want the network told to wait", linksPerNetwork+1, err)
 	}
 	// Another network, after the quarter of an hour, gets one again.
 	c.advance(linkWindow)
-	if err := s.AskLink(t.Context(), "office@harborpine.example", phone); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, phone); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(box.all()); n != linksPerAddress+1 {
@@ -129,7 +129,7 @@ func TestSigningInWithALink(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
-	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
@@ -141,7 +141,7 @@ func TestSigningInWithALink(t *testing.T) {
 	}
 	now := c.now()
 	if in.Customer.ID != hp.ID || in.Token == "" || in.Session.TokenHash != utils.HashToken(in.Token) ||
-		!in.Session.ExpiresAt.Equal(now.Add(SessionFor)) || in.Session.IPAddress != laptop.IP ||
+		!in.Session.ExpiresAt.Equal(now.Add(unremembered)) || in.Session.Remember || in.Session.IPAddress != laptop.IP ||
 		in.Session.UserAgent != laptop.UserAgent || in.Member.VisitedAt == nil || !in.Member.VisitedAt.Equal(now) ||
 		in.Person.SignedInAt == nil || !in.Person.SignedInAt.Equal(now) {
 		t.Fatalf("signed in %+v", in)
@@ -173,7 +173,7 @@ func TestALinkThatDoesNotWork(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
-	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
@@ -243,7 +243,7 @@ func TestALinkWhoseCustomerChanged(t *testing.T) {
 			gdb, c, box := openDB(t), newClock(), &postbox{}
 			s := newService(gdb, c, box)
 			hp := harbor(t, gdb, c)
-			if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+			if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 				t.Fatal(err)
 			}
 			_, token := box.last(t)
@@ -267,7 +267,7 @@ func TestALinkForAPersonTakenOutMeanwhile(t *testing.T) {
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
 	onRead(t, gdb, "customers", 1, true, func(*gorm.DB) { withNobody(t, gdb.Session(&gorm.Session{NewDB: true}), hp) })
-	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(box.all()); n != 0 {
@@ -286,7 +286,7 @@ func TestALinkFromABusyNetwork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.AskLink(t.Context(), "office@harborpine.example", phone); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, phone); err != nil {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
@@ -315,7 +315,7 @@ func TestALinkThatCannotBeSent(t *testing.T) {
 			gdb, c := openDB(t), newClock()
 			s := newService(gdb, c, tt.box)
 			hp := harbor(t, gdb, c)
-			err := s.AskLink(t.Context(), "office@harborpine.example", laptop)
+			err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop)
 			if err == nil || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
 				t.Fatalf("AskLink = %v, want a fault saying %q", err, tt.said)
 			}
@@ -360,7 +360,7 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 			gdb, c, box := openDB(t), newClock(), &postbox{}
 			s := newService(gdb, c, box)
 			hp := harbor(t, gdb, c)
-			ask := func() error { return s.AskLink(t.Context(), "office@harborpine.example", laptop) }
+			ask := func() error { return s.AskLink(t.Context(), "office@harborpine.example", false, laptop) }
 			call := ask
 			if tt.sign {
 				if err := ask(); err != nil {

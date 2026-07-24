@@ -21,7 +21,8 @@ import "time"
 // As with a staff session, the cookie holds a random token and the row only
 // its hash, so a copy of the database cannot be used to sign in. A session
 // ends at ExpiresAt, which each use moves on (services/portal): one in use
-// stays signed in, and one left alone ends.
+// stays signed in, and one left alone ends. It ends sooner when the settings
+// now keep a device signed in for less than they did when it was last used.
 //
 // It has no foreign key to customers, as staff sessions have none to staff:
 // a customer is never deleted, and an archived one's sessions end when they
@@ -50,6 +51,12 @@ type PortalSession struct {
 	// customer of theirs that is open. 0, the column's default, is nobody:
 	// a session that names nobody ends when it is next used.
 	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_portal_sessions_person_id"`
+	// Remember is whether the person ticked "Keep me signed in on this
+	// device" as they signed in: such a session lasts as long as Settings ›
+	// Customer portal keeps a device signed in, and one on a device nobody
+	// ticked as their own a few hours, its cookie ending with the browser
+	// (services/portal). Staff's views are never remembered.
+	Remember bool `gorm:"column:remember;not null;default:false"`
 }
 
 // TableName is the portal sessions table.
@@ -100,6 +107,11 @@ type SignInLink struct {
 	// customer it opens. 0, the column's default, is nobody: a link that
 	// names nobody opens nothing.
 	PersonID uint64 `gorm:"column:person_id;not null;default:0;index:idx_sign_in_links_person_id"`
+	// Remember is whether the person who asked for it ticked "Keep me
+	// signed in on this device": the session it starts is remembered
+	// (PortalSession.Remember). A link nobody asked for on the sign-in
+	// page, such as an invitation or one staff sent, never is.
+	Remember bool `gorm:"column:remember;not null;default:false"`
 }
 
 // TableName is the sign-in links table.

@@ -71,7 +71,7 @@ func (s *Service) InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor,
 		return errors.New("invite a person to the portal: they cannot sign in")
 	}
 	to := &linkTo{params: map[string]any{"added": by.Kind == models.ActorCustomer}}
-	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, to, now); err != nil {
+	if err := s.queueLink(ctx, tx, &m.Person, c, models.SignInInvited, by.Name, to, false, now); err != nil {
 		return err
 	}
 	if err := s.invited(ctx, tx, by, c, m, ActionInvited, nil, now); err != nil {
@@ -120,7 +120,7 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string, per
 			}
 			taken = true
 		}
-		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInSent, by.Name, nil, now); err != nil {
+		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInSent, by.Name, nil, false, now); err != nil {
 			return err
 		}
 		if err := s.invited(ctx, tx, by, &c, m, ActionLinkSent, nil, now); err != nil {

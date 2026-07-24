@@ -494,6 +494,8 @@ export const en = {
     or: "or",
     withPassword: "Sign in with a password",
     forgot: "Forgot it? Email me a sign-in link",
+    // Ticked, the device stays signed in as long as the business keeps one; unticked, until the browser closes.
+    remember: "Keep me signed in on this device",
     submit: "Sign in",
     linkInstead: "Email me a sign-in link instead",
     fromEmail: "Have an email with an invoice or a quote? Its link opens it without signing in.",

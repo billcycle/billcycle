@@ -43,13 +43,13 @@ func TestSigningInWithAPassword(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
 	for range 2 {
-		if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+		if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatal(err)
 		}
 	}
 	c.advance(time.Minute)
 
-	in, err := s.SignInWithPassword(t.Context(), " OFFICE@harborpine.example\t", danaPassword, phone)
+	in, err := s.SignInWithPassword(t.Context(), " OFFICE@harborpine.example\t", danaPassword, false, phone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestSigningInWithAPassword(t *testing.T) {
 	dana := personAt(t, gdb, hp.Email)
 	if in.Customer.ID != hp.ID || in.Person.ID != dana.ID || in.Member.CustomerID != hp.ID || in.Token == "" ||
 		in.Session.TokenHash != utils.HashToken(in.Token) || in.Session.PersonID != dana.ID ||
-		!in.Session.ExpiresAt.Equal(now.Add(SessionFor)) || in.Session.IPAddress != phone.IP ||
+		!in.Session.ExpiresAt.Equal(now.Add(unremembered)) || in.Session.Remember || in.Session.IPAddress != phone.IP ||
 		in.Person.FailedSignIns != 0 || in.Person.FailedAt != nil {
 		t.Fatalf("signed in %+v", in)
 	}
@@ -82,7 +82,7 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
 	for i := range password.FailuresToLock - 1 {
-		_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop)
+		_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop)
 		if codeOf(err) != apierr.CodeInvalidCredentials || !strings.Contains(err.Error(), "do not match") {
 			t.Fatalf("wrong password %d = %v", i+1, err)
 		}
@@ -91,7 +91,7 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 		}
 	}
 	until := c.now().Add(password.LockFor)
-	_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop)
+	_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop)
 	if codeOf(err) != apierr.CodeAccountLocked || detail(err, "until") != until {
 		t.Fatalf("the fifth = %v, want the password locked until %s", err, until)
 	}
@@ -100,13 +100,13 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 	}
 
 	c.advance(password.LockFor - time.Second)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("the right password while locked = %v", err)
 	}
 	askAndSignIn(t, s, box, "office@harborpine.example", laptop)
 
 	c.advance(time.Second)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); err != nil {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); err != nil {
 		t.Fatalf("after the lock: %v", err)
 	}
 	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != 0 || got.LockedUntil != nil {
@@ -121,18 +121,18 @@ func TestNoPasswordChosen(t *testing.T) {
 	s := newService(gdb, c, nil)
 	hp := harbor(t, gdb, c)
 	for range password.FailuresToLock - 1 {
-		if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+		if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatal(err)
 		}
 	}
 	// Nothing typed is not even a wrong password: it is not counted.
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", "", laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", "", false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("no password typed = %v", err)
 	}
 	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != password.FailuresToLock-1 {
 		t.Fatalf("%d counted, want %d", got.FailedSignIns, password.FailuresToLock-1)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("the fifth = %v, want the password locked", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestAPersonsPasswordSpansTheirCustomers(t *testing.T) {
 	choosePassword(t, gdb, c, hp, danaPassword)
 	choosePassword(t, gdb, c, alder, "alder-front-desk")
 
-	in, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop)
+	in, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, false, laptop)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,18 +187,18 @@ func TestAPersonsPasswordSpansTheirCustomers(t *testing.T) {
 	}
 
 	for range password.FailuresToLock {
-		_, err = s.SignInWithPassword(t.Context(), hp.Email, wrong, laptop)
+		_, err = s.SignInWithPassword(t.Context(), hp.Email, wrong, false, laptop)
 	}
 	if codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("the fifth wrong password = %v, want the password locked", err)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+	if _, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, false, laptop); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("her password while locked = %v, want it locked for every customer of hers", err)
 	}
 	if lee := personAt(t, gdb, alder.Email); lee.FailedSignIns != 0 || lee.LockedUntil != nil {
 		t.Fatalf("Alder's contact: %d counted, locked until %v", lee.FailedSignIns, lee.LockedUntil)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), alder.Email, "alder-front-desk", laptop); err != nil {
+	if _, err := s.SignInWithPassword(t.Context(), alder.Email, "alder-front-desk", false, laptop); err != nil {
 		t.Fatalf("Alder's contact, with her own password: %v", err)
 	}
 }
@@ -234,7 +234,7 @@ func TestEmailOnlyCannotSignIn(t *testing.T) {
 	}
 
 	byLink := askAndSignIn(t, s, box, jamie.Email, laptop)
-	byPassword, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", phone)
+	byPassword, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", false, phone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestEmailOnlyCannotSignIn(t *testing.T) {
 			t.Fatalf("signed in to %q as %q, want Harbor & Pine as Pays invoices", in.Customer.Name, in.Member.Role)
 		}
 	}
-	if err := s.AskLink(t.Context(), jamie.Email, laptop); err != nil {
+	if err := s.AskLink(t.Context(), jamie.Email, false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	_, unused := box.last(t)
@@ -258,11 +258,11 @@ func TestEmailOnlyCannotSignIn(t *testing.T) {
 	if _, err := s.SignInWithLink(t.Context(), unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
 		t.Fatalf("the link sent before = %v, want it expired", err)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("her password = %v, want it answered as a wrong one", err)
 	}
 	sent := len(box.all())
-	if err := s.AskLink(t.Context(), jamie.Email, laptop); err != nil {
+	if err := s.AskLink(t.Context(), jamie.Email, false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	if len(box.all()) != sent {
@@ -281,16 +281,16 @@ func TestAPasswordForNobody(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c, nil)
 	for range password.FailuresToLock - 1 {
-		if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+		if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatal(err)
 		}
 	}
 	until := c.now().Add(password.LockFor)
-	if _, err := s.SignInWithPassword(t.Context(), "Nobody@HarborPine.example", wrong, laptop); codeOf(err) != apierr.CodeAccountLocked ||
+	if _, err := s.SignInWithPassword(t.Context(), "Nobody@HarborPine.example", wrong, false, laptop); codeOf(err) != apierr.CodeAccountLocked ||
 		detail(err, "until") != until {
 		t.Fatalf("the fifth = %v, want the address locked until %s", err, until)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, phone); codeOf(err) != apierr.CodeAccountLocked {
+	if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, false, phone); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("while locked = %v", err)
 	}
 	if !s.limits.Full(networkKey(laptop), password.FailuresToLock, failureWindow) {
@@ -313,11 +313,11 @@ func TestAnArchivedCustomersPassword(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
 	archive(t, gdb, c, hp)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("a wrong password = %v", err)
 	}
 	before := footprint(t, gdb, hp.ID)
-	_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop)
+	_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop)
 	if codeOf(err) != apierr.CodeForbidden || !strings.Contains(err.Error(), "closed") {
 		t.Fatalf("the right password = %v, want the account closed", err)
 	}
@@ -340,7 +340,7 @@ func TestWhatIsNotAPassword(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := s.SignInWithPassword(t.Context(), tt.email, tt.plain, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+			if _, err := s.SignInWithPassword(t.Context(), tt.email, tt.plain, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 				t.Fatalf("SignInWithPassword = %v", err)
 			}
 		})
@@ -362,17 +362,17 @@ func TestPasswordsFromABusyNetwork(t *testing.T) {
 	// address locks after five, and is then refused without being counted.
 	for i := range failuresPerNetwork {
 		email := fmt.Sprintf("nobody%d@harborpine.example", i)
-		if _, err := s.SignInWithPassword(t.Context(), email, wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+		if _, err := s.SignInWithPassword(t.Context(), email, wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatalf("%s = %v", email, err)
 		}
 		c.advance(time.Second)
 	}
 	before := footprint(t, gdb, hp.ID)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeRateLimited {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeRateLimited {
 		t.Fatalf("SignInWithPassword = %v, want the network told to wait", err)
 	}
 	unchanged(t, gdb, hp.ID, before)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, phone); err != nil {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, phone); err != nil {
 		t.Fatalf("from another network = %v", err)
 	}
 }
@@ -385,7 +385,7 @@ func TestAHashThatCannotBeRead(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	setHash(t, gdb, hp, "$argon2id$v=19$not-a-hash")
 	before := footprint(t, gdb, hp.ID)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("SignInWithPassword = %v", err)
 	}
 	unchanged(t, gdb, hp.ID, before)
@@ -410,7 +410,7 @@ func TestACheaperHashIsRedone(t *testing.T) {
 			hp := harbor(t, gdb, c)
 			cheap := cheapHash(tt.plain)
 			setHash(t, gdb, hp, cheap)
-			in, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", tt.plain, laptop)
+			in, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", tt.plain, false, laptop)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -461,13 +461,13 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 				setHash(t, gdb, hp, cheapHash(danaPassword))
 				before = footprint(t, gdb, hp.ID)
 				err = givenUpAfterHashing(t, s, 1, func(ctx context.Context) error {
-					_, err := s.SignInWithPassword(ctx, tt.email, danaPassword, laptop)
+					_, err := s.SignInWithPassword(ctx, tt.email, danaPassword, false, laptop)
 					return err
 				})
 			} else {
 				ctx := givenUpAfterReading(t, gdb, tt.table, tt.reads)
 				allTurnsTaken(s)
-				_, err = s.SignInWithPassword(ctx, tt.email, danaPassword, laptop)
+				_, err = s.SignInWithPassword(ctx, tt.email, danaPassword, false, laptop)
 			}
 			if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
 				t.Fatalf("SignInWithPassword = %v, want it given up", err)
@@ -530,7 +530,7 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 					t.Errorf("the change meanwhile: %v", err)
 				}
 			})
-			if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != tt.code {
+			if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != tt.code {
 				t.Fatalf("SignInWithPassword = %v, want %s", err, tt.code)
 			}
 			if n := len(sessionsOf(t, gdb, hp.ID)); n != 0 {
@@ -553,7 +553,7 @@ func TestAWrongPasswordForAPersonDeletedMeanwhile(t *testing.T) {
 			t.Errorf("delete: %v", err)
 		}
 	})
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("SignInWithPassword = %v", err)
 	}
 }
@@ -581,7 +581,7 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 			choosePassword(t, gdb, c, hp, danaPassword)
 			before := footprint(t, gdb, hp.ID)
 			err := whileFailing(t, gdb, tt.fault, func() error {
-				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop)
+				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop)
 				return err
 			})
 			if codeOf(err) != apierr.CodeInvalidCredentials {
@@ -608,18 +608,18 @@ func TestWrongPasswordsCountedInMemoryLock(t *testing.T) {
 			if i == password.FailuresToLock {
 				want = apierr.CodeAccountLocked
 			}
-			_, known := s.SignInWithPassword(ctx, "office@harborpine.example", wrong, laptop)
-			_, unknown := s.SignInWithPassword(ctx, "nobody@harborpine.example", wrong, phone)
+			_, known := s.SignInWithPassword(ctx, "office@harborpine.example", wrong, false, laptop)
+			_, unknown := s.SignInWithPassword(ctx, "nobody@harborpine.example", wrong, false, phone)
 			if codeOf(known) != want || codeOf(unknown) != want {
 				t.Fatalf("wrong password %d: %v and %v, want %s for both", i, known, unknown, want)
 			}
 		}
 	})
-	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("the right password while locked = %v", err)
 	}
 	c.advance(time.Hour)
-	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, laptop); err != nil {
+	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, false, laptop); err != nil {
 		t.Fatalf("once the lock has ended = %v", err)
 	}
 }
@@ -653,13 +653,13 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 			s := newService(gdb, c, nil)
 			hp := harbor(t, gdb, c)
 			choosePassword(t, gdb, c, hp, danaPassword)
-			if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+			if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 				t.Fatal(err)
 			}
 			c.advance(time.Minute)
 			before := footprint(t, gdb, hp.ID)
 			err := whileFailing(t, gdb, tt.fault, func() error {
-				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop)
+				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop)
 				return err
 			})
 			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {

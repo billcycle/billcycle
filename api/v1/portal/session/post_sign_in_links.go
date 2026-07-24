@@ -30,7 +30,7 @@ func (h *Handler) postSignInLinks(c *gin.Context) {
 	if !response.Bind(c, &req) {
 		return
 	}
-	if err := h.portal.AskLink(c.Request.Context(), req.Email, client(c)); err != nil {
+	if err := h.portal.AskLink(c.Request.Context(), req.Email, req.Remember, client(c)); err != nil {
 		response.Fail(c, err)
 		return
 	}

@@ -14,6 +14,8 @@
 package middlewares
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -34,11 +36,14 @@ const (
 	customerKey = "billcycle.customer"
 )
 
-// SetCustomerSession writes the portal session cookie, to last as long as the
-// session does from now. It is written again whenever the session's end
-// moves, so that a customer who comes back now and then stays signed in.
-func (k Cookies) SetCustomerSession(c *gin.Context, token string) {
-	k.Set(c, portalCookie, token, portal.SessionFor)
+// SetCustomerSession writes the portal session cookie, to last for lasts from
+// now, as long as the session does (portal.Service.CookieFor), or, for
+// nothing, until the browser closes: a session on a device nobody ticked as
+// their own ends with the browser. It is written again whenever the
+// session's end moves, so that a customer who comes back now and then stays
+// signed in.
+func (k Cookies) SetCustomerSession(c *gin.Context, token string, lasts time.Duration) {
+	k.Set(c, portalCookie, token, lasts)
 }
 
 // ClearCustomerSession removes it.
@@ -81,7 +86,7 @@ func customer(c *gin.Context, s *portal.Service, k Cookies) (*portal.Principal, 
 		return nil, err
 	}
 	if p.Renewed {
-		k.SetCustomerSession(c, token)
+		k.SetCustomerSession(c, token, s.CookieFor(&p.Session))
 	}
 	return p, nil
 }

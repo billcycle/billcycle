@@ -84,7 +84,7 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 			taken = true
 		}
 		to := &linkTo{path: fmt.Sprintf("/subscriptions/%d", sub.ID), params: map[string]any{"subscription": sub.Name}}
-		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInAutopay, by.Name, to, now); err != nil {
+		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInAutopay, by.Name, to, false, now); err != nil {
 			return err
 		}
 		sent = m.Person.Email

@@ -85,7 +85,10 @@ describe("the customers' sign-in", () => {
     await wrapper.get('input[type="email"]').setValue("  Office@HarborPine.example ");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({ email: "Office@HarborPine.example" });
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "Office@HarborPine.example",
+      remember: false,
+    });
     expect(wrapper.get("h1").text()).toBe("Check your email");
     expect(wrapper.get("p b").text()).toBe("Office@HarborPine.example");
     expect(wrapper.text()).toContain(
@@ -171,8 +174,56 @@ describe("the customers' sign-in", () => {
     expect(sent(fetchMock, "POST /portal/sessions")).toEqual({
       email: "office@harborpine.example",
       password: "harbor-pine-front-desk",
+      remember: false,
     });
     expect(router.currentRoute.value.fullPath).toBe("/invoices");
+  });
+
+  it("keeps the device signed in when asked to, by a link or a password", async () => {
+    answer(fetchMock, { ...linkAsked, "POST /portal/sessions": () => json(dana, 201) });
+    const { wrapper } = await open();
+    const tick = () => wrapper.get<HTMLInputElement>('input[type="checkbox"]');
+    expect(wrapper.get(`label[for="${tick().attributes("id")}"]`).text()).toBe("Keep me signed in on this device");
+    expect(tick().element.checked).toBe(false);
+    // It is above the button that sends the link.
+    expect(tick().element.compareDocumentPosition(wrapper.get('button[type="submit"]').element)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await tick().setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: true,
+    });
+    // Send it again asks as the first ask did.
+    fetchMock.mockClear();
+    await wrapper.get(".card button.btn-outline-secondary").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: true,
+    });
+
+    await wrapper.get(".card button.btn-link").trigger("click");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Sign in with a password")!
+      .trigger("click");
+    expect(tick().element.compareDocumentPosition(wrapper.get('button[type="submit"]').element)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
+    await tick().setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sessions")).toEqual({
+      email: "office@harborpine.example",
+      password: "harbor-pine-front-desk",
+      remember: true,
+    });
   });
 
   it("goes to Choose an account after a password, for somebody who signs in for several, and on from it after", async () => {
@@ -250,7 +301,10 @@ describe("the customers' sign-in", () => {
       .find((b) => b.text() === "Forgot it? Email me a sign-in link")!
       .trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({ email: "office@harborpine.example" });
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: false,
+    });
     expect(wrapper.get("h1").text()).toBe("Check your email");
   });
 

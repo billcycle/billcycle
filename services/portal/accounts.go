@@ -73,7 +73,7 @@ func (s *Service) About(ctx context.Context, p *Principal) (*About, error) {
 // Switch opens the portal of the customer whose address name is slug, one
 // the person signed in as p may sign in for, in the session they have: their
 // sign-in is theirs whichever customer is open. It notes the visit there,
-// and the session lasts thirty days from now, as using it does, and answers
+// and the session lasts from now as using it does (lasting), and answers
 // who is signed in, for the customer now open. Any other customer is not
 // found, whether there is one or not; staff viewing the portal find none
 // but the one viewed.
@@ -95,7 +95,7 @@ func (s *Service) Switch(ctx context.Context, p *Principal, slug string) (*Princ
 		return p, nil
 	}
 	now := s.now()
-	expires := now.Add(SessionFor)
+	expires := now.Add(s.lasting(p.Session.Remember))
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		res := tx.WithContext(ctx).Model(&models.PortalSession{}).Where("id = ?", p.Session.ID).
 			Updates(map[string]any{"customer_id": to.Customer.ID, "last_seen_at": now, "expires_at": expires})

@@ -33,7 +33,9 @@ import (
 
 // AskLink emails a link to sign in to the person whose address email is,
 // when there is one and they may sign in for a customer that is not
-// archived: the link opens the first such customer by name. The answer is
+// archived: the link opens the first such customer by name, and keeps the
+// device that opens it signed in when they ticked it as their own
+// (remember). The answer is
 // the same whether a link was sent or not, so the sign-in page says nothing
 // of who is a customer; what was done goes to the log.
 //
@@ -41,7 +43,7 @@ import (
 // answer alike for an address nobody has. Within them, the answer takes a
 // moment longer when a link is queued; with so few allowed from one network,
 // that is no way to tell who is a customer.
-func (s *Service) AskLink(ctx context.Context, email string, client Client) error {
+func (s *Service) AskLink(ctx context.Context, email string, remember bool, client Client) error {
 	email = strings.TrimSpace(email)
 	switch {
 	case email == "":
@@ -74,20 +76,22 @@ func (s *Service) AskLink(ctx context.Context, email string, client Client) erro
 		s.log.Info("sign-in link asked for, and not sent", "email", email, "why", why)
 		return nil
 	}
-	return s.sendLink(ctx, &m.Person, c, models.SignInAsked)
+	return s.sendLink(ctx, &m.Person, c, remember)
 }
 
-// sendLink makes a link for person p to sign in to customer c and queues the
-// email that carries it, in one transaction, so that there is never a link
-// without its email, or an email with a link that does not work.
-func (s *Service) sendLink(ctx context.Context, p *models.Person, c *models.Customer, purpose string) error {
+// sendLink makes the link person p asked for to sign in to customer c, kept
+// signed in on the device that opens it when they ticked it as their own
+// (remember), and queues the email that carries it, in one transaction, so
+// that there is never a link without its email, or an email with a link that
+// does not work.
+func (s *Service) sendLink(ctx context.Context, p *models.Person, c *models.Customer, remember bool) error {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.queueLink(ctx, tx, p, c, purpose, "", nil, s.now())
+		return s.queueLink(ctx, tx, p, c, models.SignInAsked, "", nil, remember, s.now())
 	})
 	if err != nil {
 		return err
 	}
-	s.log.Info("sign-in link queued", "customer", c.Slug, "person", p.ID, "purpose", purpose)
+	s.log.Info("sign-in link queued", "customer", c.Slug, "person", p.ID, "purpose", models.SignInAsked)
 	return nil
 }
 
@@ -103,7 +107,9 @@ type linkTo struct {
 // queues the email that carries it to them, for purpose (one of the
 // models.SignIn constants), sent by the member of staff named by, or by
 // nobody for a link the person asked for. to is the page it opens, or nil
-// for the overview.
+// for the overview; remember is whether the person who asked for it ticked
+// "Keep me signed in on this device", which a link nobody asked for on the
+// sign-in page never is.
 //
 // A link asked for or sent from the customer's form is the sign-in email,
 // which says who sent it, and works for LinkFor; an invitation is an email
@@ -112,7 +118,7 @@ type linkTo struct {
 // who asked for it. Each email expires with its link: a link that ran out
 // before the email could go is not sent at all.
 func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, c *models.Customer,
-	purpose, by string, to *linkTo, now time.Time) error {
+	purpose, by string, to *linkTo, remember bool, now time.Time) error {
 	if s.mailer == nil {
 		return errors.New("send a sign-in link: the service has no mailer")
 	}
@@ -139,7 +145,7 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, 
 	expires := now.Add(lasts)
 	if err := tx.WithContext(ctx).Create(&models.SignInLink{
 		CustomerID: c.ID, PersonID: p.ID, TokenHash: utils.HashToken(token), Email: p.Email, Purpose: purpose,
-		Opens: opens, CreatedAt: now, ExpiresAt: expires,
+		Opens: opens, CreatedAt: now, ExpiresAt: expires, Remember: remember,
 	}).Error; err != nil {
 		return fmt.Errorf("make a sign-in link: %w", err)
 	}
@@ -161,7 +167,9 @@ var errNoLink = errors.New("no sign-in link has this token")
 // SignInWithLink signs in with the link token came in, which then works no
 // more, and starts a session for its person, on the customer it was sent
 // for: with them to choose one, for a link asked for on the sign-in page by
-// somebody who may sign in for two customers or more.
+// somebody who may sign in for two customers or more. The session is kept
+// signed in on this device when the person who asked for the link ticked
+// it as their own.
 //
 // A link that ran out, or was used, says so, with the address it went to,
 // for the page to send a new one to in one click: whoever has the link had
@@ -214,7 +222,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
 			return fmt.Errorf("spend the sign-in link: %w", err)
 		}
-		in, err := s.start(ctx, tx, m, c, client, now)
+		in, err := s.start(ctx, tx, m, c, client, l.Remember, now)
 		if err != nil {
 			return err
 		}

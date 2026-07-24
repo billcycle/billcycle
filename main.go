@@ -369,7 +369,7 @@ func runContext(ctx context.Context) error {
 	// Customers sign in to the portal with a link emailed to them, which
 	// opens the site's sign-in page, or with a password of their own.
 	portalService := portal.New(gdb, portal.Options{
-		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
+		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
 	// the support codes that no longer work and the files nothing came to

@@ -32,7 +32,8 @@ import (
 
 // SignInWithPassword checks an email and the password its person chose, and
 // starts a session, on the first of their customers by name that they may
-// sign in for (signable), with them to choose one when there are more.
+// sign in for (signable), with them to choose one when there are more, kept
+// signed in on this device when they ticked it as their own (remember).
 //
 // A wrong password counts towards the person's lock; so does one for an
 // address nobody has, towards a lock kept in memory, after a password check
@@ -43,7 +44,8 @@ import (
 // way, against none. Whichever it is, the answer is the same, and says
 // nothing of who is a customer. That every customer of theirs is archived
 // is said only to somebody who typed their password.
-func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, client Client) (*SignedIn, error) {
+func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, remember bool,
+	client Client) (*SignedIn, error) {
 	email = strings.TrimSpace(email)
 	if email == "" || len(email) > maxEmail || plain == "" || len(plain) > password.MaxLength {
 		return nil, wrongPassword()
@@ -133,7 +135,7 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 		if rehash != "" {
 			m.Person.PasswordHash = rehash
 		}
-		in, err := s.start(ctx, tx, m, c, client, now)
+		in, err := s.start(ctx, tx, m, c, client, remember, now)
 		if in != nil {
 			in.Choose = len(all) > 1
 		}

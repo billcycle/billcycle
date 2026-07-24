@@ -102,7 +102,7 @@ func TestSettingAPassword(t *testing.T) {
 	if n := len(sessionsOf(t, gdb, hp.ID)); n != 2 {
 		t.Fatalf("%d sessions, want both still signed in", n)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); err != nil {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); err != nil {
 		t.Fatalf("signing in with it: %v", err)
 	}
 
@@ -113,10 +113,10 @@ func TestSettingAPassword(t *testing.T) {
 	if got := personAt(t, gdb, hp.Email); !got.PasswordAt.Equal(c.now()) {
 		t.Fatalf("chosen again at %v", got.PasswordAt)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("the one before = %v", err)
 	}
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", "maple-and-granite-front-desk", laptop); err != nil {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", "maple-and-granite-front-desk", false, laptop); err != nil {
 		t.Fatalf("the new one: %v", err)
 	}
 }
@@ -196,7 +196,7 @@ func TestRemovingThePassword(t *testing.T) {
 		t.Fatalf("trail %+v", trail)
 	}
 	byDana(t, trail[0], ActionPasswordRemoved, hp.ID)
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("signing in with it after = %v", err)
 	}
 	askAndSignIn(t, s, box, "office@harborpine.example", phone)

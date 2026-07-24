@@ -25,12 +25,18 @@
 // they lock staff's; a link still works. The password, its lock and the
 // devices signed in are the person's, whichever customer they sign in for.
 //
-// A session lasts thirty days from when it was last used, so a customer who
-// comes back now and then stays signed in, and a device left alone for a
-// month is signed out. It is the person's, on one of their customers: the one
-// a link from staff was sent for, or else the first by name. An archived
-// customer is signed in no more, and nor is a person who is no longer the
-// customer's.
+// A session on a device the person ticked as their own ("Keep me signed in
+// on this device") lasts as long from when it was last used as Settings ›
+// Customer portal keeps a device signed in, thirty days at first, so a
+// customer who comes back now and then stays signed in, and a device left
+// alone that long is signed out. One on a device nobody ticked lasts twelve
+// hours from its last use, and its cookie ends with the browser, so that a
+// shared or borrowed computer does not keep anybody signed in. Shortening
+// the setting ends the sessions it no longer covers at once; lengthening it
+// applies to each session from its next use. A session is the person's, on
+// one of their customers: the one a link from staff was sent for, or else
+// the first by name. An archived customer is signed in no more, and nor is a
+// person who is no longer the customer's.
 //
 // Staff open the portal as a contact sees it with a session of its own
 // kind (View), which may change nothing and lasts an hour.
@@ -44,12 +50,14 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // The limits on sign-in links, sessions and passwords.
@@ -62,8 +70,10 @@ const (
 	// the page an old link opens can say it ran out, and to which address a
 	// new one goes, rather than that it never was.
 	linkKept = 7 * 24 * time.Hour
-	// SessionFor is how long a session lasts from its last use.
-	SessionFor = 30 * 24 * time.Hour
+	// unremembered is how long a session on a device nobody ticked as their
+	// own lasts from its last use: a working day at the most, its cookie
+	// ending with the browser before that when it is closed.
+	unremembered = 12 * time.Hour
 	// touchEvery bounds how often a busy session's use is written: it moves
 	// the session's end, and the customer's last visit, at most once a
 	// minute.
@@ -108,6 +118,12 @@ type Mailer interface {
 	Queue(ctx context.Context, tx *gorm.DB, m billmail.Message) error
 }
 
+// Settings is where the service reads Settings › Customer portal: how long
+// a device stays signed in.
+type Settings interface {
+	Current() settings.Values
+}
+
 // Options configure the service.
 type Options struct {
 	// Limits counts links asked for and wrong passwords by address, shared
@@ -123,20 +139,24 @@ type Options struct {
 	// server's access log on the way. Without a Mailer no link can be sent.
 	Mailer  Mailer
 	LinkURL string
+	// Settings are the business's rules for the portal. Nil keeps them as
+	// first start leaves them.
+	Settings Settings
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
 
 // Service signs customers in to the portal.
 type Service struct {
-	db      *gorm.DB
-	limits  *ratelimit.Memory
-	hasher  *password.Hasher
-	mailer  Mailer
-	linkURL string
-	now     func() time.Time
-	log     *slog.Logger
-	unknown *password.UnknownLocks
+	db       *gorm.DB
+	settings Settings
+	limits   *ratelimit.Memory
+	hasher   *password.Hasher
+	mailer   Mailer
+	linkURL  string
+	now      func() time.Time
+	log      *slog.Logger
+	unknown  *password.UnknownLocks
 }
 
 // New returns the service.
@@ -153,11 +173,24 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if hasher == nil {
 		hasher = password.NewHasher(password.HashesAtOnce)
 	}
+	rules := opts.Settings
+	if rules == nil {
+		rules = firstStart{}
+	}
 	return &Service{
-		db: gdb, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL, now: now,
+		db: gdb, settings: rules, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL, now: now,
 		log: log.With("component", "portal"), unknown: password.NewUnknownLocks(),
 	}
 }
+
+// firstStart is the settings as first start leaves them, for a service given
+// none.
+type firstStart struct{}
+
+func (firstStart) Current() settings.Values { return settings.FromConfig(config.Config{}) }
+
+// rules are Settings › Customer portal as they stand now.
+func (s *Service) rules() settings.Portal { return s.settings.Current().Portal }
 
 // Client is the browser asking.
 type Client struct {
@@ -176,7 +209,8 @@ type Principal struct {
 	Session  models.PortalSession
 	// Renewed is whether finding the session moved its end, so that the
 	// cookie is written again to last as long: written once, it would end
-	// thirty days after signing in however often it was used.
+	// as long after signing in as the session lasts, however often it was
+	// used.
 	Renewed bool
 }
 

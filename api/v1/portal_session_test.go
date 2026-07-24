@@ -146,8 +146,10 @@ func TestSigningInToThePortal(t *testing.T) {
 	signIn := request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}
 	rec = a.do(signIn)
 	expect(t, rec, http.StatusCreated, "")
+	// Asked for without "Keep me signed in on this device", the cookie ends
+	// with the browser.
 	cookie := portalCookie(rec)
-	if cookie == nil || cookie.Name != "billcycle_portal" || cookie.MaxAge != 30*24*60*60 || !cookie.HttpOnly ||
+	if cookie == nil || cookie.Name != "billcycle_portal" || cookie.MaxAge != 0 || !cookie.HttpOnly ||
 		cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" {
 		t.Fatalf("cookie %+v", cookie)
 	}
@@ -230,23 +232,41 @@ func TestSigningInToThePortalWithAPassword(t *testing.T) {
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
 		body: map[string]string{"email": " billing@harborpine.example", "password": "harbor-pine-front-desk"}})
 	expect(t, rec, http.StatusCreated, "")
-	// Over https the cookie is one only this site can set.
+	// Over https the cookie is one only this site can set; without "Keep me
+	// signed in on this device", it ends with the browser.
 	cookie := portalCookie(rec)
-	if cookie == nil || cookie.Name != "__Host-billcycle_portal" || !cookie.Secure {
+	if cookie == nil || cookie.Name != "__Host-billcycle_portal" || !cookie.Secure || cookie.MaxAge != 0 {
 		t.Fatalf("cookie %+v", cookie)
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie}), http.StatusOK, "")
+
+	// With it, the cookie lasts as long as the settings keep a device signed
+	// in.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]any{"email": "billing@harborpine.example", "password": "harbor-pine-front-desk", "remember": true}})
+	expect(t, rec, http.StatusCreated, "")
+	if kept := portalCookie(rec); kept == nil || kept.MaxAge != 30*24*60*60 {
+		t.Fatalf("kept signed in, the cookie %+v", kept)
+	}
 }
 
-// A session used after a minute lasts thirty days from then, and its cookie
-// is written again to last as long.
+// A session on a device the person ticked as their own, used after a
+// minute, lasts thirty days from then, and its cookie is written again to
+// last as long. One on a device nobody ticked lasts twelve hours from its
+// last use, and its cookie, written again, still ends with the browser.
 func TestThePortalCookieSlides(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	hp := a.harborCustomer()
-	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
-		body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links",
+		body: map[string]any{"email": "billing@harborpine.example", "remember": true}}), http.StatusOK, "")
+	link, _ := a.signInLink(hp.ID)
+	_, token, _ := strings.Cut(link, "#")
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}})
 	expect(t, rec, http.StatusCreated, "")
 	cookie := portalCookie(rec)
+	if cookie == nil || cookie.MaxAge != 30*24*60*60 {
+		t.Fatalf("kept signed in, the cookie %+v", cookie)
+	}
 
 	// As if it had last been used ten days ago.
 	ago := time.Now().UTC().Add(-10 * 24 * time.Hour)
@@ -264,8 +284,32 @@ func TestThePortalCookieSlides(t *testing.T) {
 	if err := a.db.Where("customer_id = ?", hp.ID).First(&sess).Error; err != nil {
 		t.Fatal(err)
 	}
-	if time.Until(sess.ExpiresAt) < 30*24*time.Hour-time.Minute {
+	if time.Until(sess.ExpiresAt) < 30*24*time.Hour-time.Minute || !sess.Remember {
 		t.Fatalf("the session ends %v", sess.ExpiresAt)
+	}
+
+	// Without the tick: last used ten hours ago, it goes on, for twelve
+	// hours from now; thirteen hours unused, it has ended.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+	expect(t, rec, http.StatusCreated, "")
+	once := portalCookie(rec)
+	for _, tt := range []struct {
+		ago  time.Duration
+		code int
+	}{{10 * time.Hour, http.StatusOK}, {13 * time.Hour, http.StatusUnauthorized}} {
+		ago := time.Now().UTC().Add(-tt.ago)
+		if err := a.db.Model(&models.PortalSession{}).Where("customer_id = ? AND remember = ?", hp.ID, false).
+			Updates(map[string]any{"last_seen_at": ago, "expires_at": ago.Add(12 * time.Hour)}).Error; err != nil {
+			t.Fatal(err)
+		}
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: once})
+		if rec.Code != tt.code {
+			t.Fatalf("last used %v ago: %d %s", tt.ago, rec.Code, rec.Body)
+		}
+		if again := portalCookie(rec); tt.code == http.StatusOK && (again == nil || again.MaxAge != 0) {
+			t.Fatalf("not kept, the cookie written again as %+v", again)
+		}
 	}
 }
 

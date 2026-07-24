@@ -26,13 +26,14 @@ import (
 )
 
 // A session's cookie finds its customer. Used within a minute of when it was
-// last noted it writes nothing; used later, it lasts thirty days from then,
-// and the customer's visit is then.
+// last noted it writes nothing; used later, it lasts from then as long as it
+// lasts, thirty days on a device the person ticked as their own, as first
+// start leaves the settings, and the customer's visit is then.
 func TestASessionIsFound(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
-	in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
+	in := askAndKeep(t, s, box, "office@harborpine.example", laptop)
 	started := c.now()
 
 	c.advance(touchEvery - time.Second)
@@ -41,7 +42,7 @@ func TestASessionIsFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Customer.ID != hp.ID || p.Session.ID != in.Session.ID || !p.Session.ExpiresAt.Equal(started.Add(SessionFor)) || p.Renewed {
+	if p.Customer.ID != hp.ID || p.Session.ID != in.Session.ID || !p.Session.ExpiresAt.Equal(started.Add(thirtyDays)) || p.Renewed {
 		t.Fatalf("found %+v", p)
 	}
 	unchanged(t, gdb, hp.ID, before)
@@ -52,12 +53,12 @@ func TestASessionIsFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Session.LastSeenAt.Equal(now) || !p.Session.ExpiresAt.Equal(now.Add(SessionFor)) || !p.Renewed ||
+	if !p.Session.LastSeenAt.Equal(now) || !p.Session.ExpiresAt.Equal(now.Add(thirtyDays)) || !p.Renewed ||
 		p.Member.VisitedAt == nil || !p.Member.VisitedAt.Equal(now) {
 		t.Fatalf("found %+v", p)
 	}
 	sess := sessionsOf(t, gdb, hp.ID)[0]
-	if !sess.LastSeenAt.Equal(now) || !sess.ExpiresAt.Equal(now.Add(SessionFor)) {
+	if !sess.LastSeenAt.Equal(now) || !sess.ExpiresAt.Equal(now.Add(thirtyDays)) {
 		t.Fatalf("the session after %+v", sess)
 	}
 	if got := placeOf(t, gdb, hp); got.VisitedAt == nil || !got.VisitedAt.Equal(now) {
@@ -69,11 +70,11 @@ func TestASessionIsFound(t *testing.T) {
 	}
 
 	// Used now and then, it goes on; left a month, it ends, and goes.
-	c.advance(SessionFor - time.Second)
+	c.advance(thirtyDays - time.Second)
 	if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
 		t.Fatalf("used again within thirty days: %v", err)
 	}
-	c.advance(SessionFor)
+	c.advance(thirtyDays)
 	if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("thirty days unused = %v", err)
 	}
@@ -205,10 +206,10 @@ func TestTheCleanUp(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
 	hp := harbor(t, gdb, c)
-	old := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
-	c.advance(SessionFor / 2)
-	kept := askAndSignIn(t, s, box, "office@harborpine.example", phone)
-	c.advance(SessionFor / 2)
+	old := askAndKeep(t, s, box, "office@harborpine.example", laptop)
+	c.advance(thirtyDays / 2)
+	kept := askAndKeep(t, s, box, "office@harborpine.example", phone)
+	c.advance(thirtyDays / 2)
 	if err := s.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestTheCleanUp(t *testing.T) {
 	}
 	// The first link ran out a month ago, the second a fortnight ago: both
 	// go. One sent now stays, used or not, to say where it went.
-	if err := s.AskLink(t.Context(), "office@harborpine.example", laptop); err != nil {
+	if err := s.AskLink(t.Context(), "office@harborpine.example", false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Sweep(t.Context()); err != nil {
@@ -265,7 +266,7 @@ func TestSessionsWhenTheDatabaseFails(t *testing.T) {
 		{"noting its use", testsupport.Fault{Op: testsupport.Update, Table: "portal_sessions"}, touchEvery, false, "note the session's use", ""},
 		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, touchEvery, false,
 			"note the visit", ""},
-		{"deleting one that ended", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, SessionFor, false, "", apierr.CodeUnauthorized},
+		{"deleting one that ended", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, unremembered, false, "", apierr.CodeUnauthorized},
 		{"deleting an archived customer's", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"}, 0, true, "", apierr.CodeUnauthorized},
 	}
 	for _, tt := range tests {
@@ -328,7 +329,7 @@ func TestEndingSessionsWhenTheDatabaseFails(t *testing.T) {
 			s := newService(gdb, c, box)
 			hp := harbor(t, gdb, c)
 			in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
-			c.advance(SessionFor + linkKept)
+			c.advance(unremembered + linkKept)
 			before := footprint(t, gdb, hp.ID)
 			err := whileFailing(t, gdb, tt.fault, func() error { return tt.call(s, in) })
 			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {

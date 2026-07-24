@@ -9,7 +9,8 @@ export interface LinkAsked {
   minutes: number;
 }
 
-// askLink emails a link to sign in to the contact with the address, if there is one who may sign in.
-export function askLink(email: string): Promise<LinkAsked> {
-  return call<LinkAsked>("POST", "/portal/sign-in-links", { email });
+// askLink emails a link to sign in to the contact with the address, if there is one who may sign in, which keeps the
+// device it opens on signed in when remember is ticked.
+export function askLink(email: string, remember = false): Promise<LinkAsked> {
+  return call<LinkAsked>("POST", "/portal/sign-in-links", { email, remember });
 }

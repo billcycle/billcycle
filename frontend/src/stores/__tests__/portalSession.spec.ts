@@ -52,7 +52,11 @@ describe("who is signed in to the portal", () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)).toEqual({
       email: "office@harborpine.example",
       password: "harbor-pine-front-desk",
+      remember: false,
     });
+    // Ticked "Keep me signed in on this device", it says so.
+    await session.signInWithPassword("office@harborpine.example", "harbor-pine-front-desk", true);
+    expect(JSON.parse(fetchMock.mock.calls[2]![1]!.body as string)).toMatchObject({ remember: true });
 
     fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
     await session.signOut();
