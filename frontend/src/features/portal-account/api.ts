@@ -9,7 +9,7 @@ import type { FieldShape, FieldValue, FieldValues } from "@/utils/customFields";
 // does not change; the contact invoices name under the company; the addresses invoices go to; and what they are written
 // to and billed in. currencies are those offered, the business's one or those customers choose from (choose), and
 // billed is whether they have been sent an invoice, after which the currency stays. fields are the business's own fields
-// on customers that the portal shows them.
+// on customers that the portal shows them, and whose the people at the addresses invoices go to.
 export interface Account {
   name: string;
   address_line1: string;
@@ -30,6 +30,16 @@ export interface Account {
   billed: boolean;
   updated_at: string;
   fields: AccountField[];
+  whose: AccountWhose[];
+}
+
+// AccountWhose is the person whose address is one of those invoices go to, by the address (whoseResponse): their name,
+// and their title at the customer, "" for none. An address that is nobody's, or that of somebody known only by it, has
+// none.
+export interface AccountWhose {
+  email: string;
+  name: string;
+  title: string;
 }
 
 // AccountField is one of the business's own fields on customers as Company details shows it (fieldResponse): what a

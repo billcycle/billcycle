@@ -15,6 +15,7 @@ import { getAccount } from "@/features/portal-account/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPayments, receiptPDF, type TheirPayment } from "@/features/portal-payments/api";
 import WaitingQuotes from "@/features/portal-home/components/WaitingQuotes.vue";
+import { getPeople } from "@/features/portal-people/api";
 import { getQuotes } from "@/features/portal-quotes/api";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
@@ -51,11 +52,10 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // A customer not yet invoiced whose subscription's first invoice is coming has the drawing's portal-home:new: when it
 // comes, and what it bills, with the setup from the quote they approved; the steps that make it easy, each with the way
 // to it, or Done: a payment method saved, a PayPal account named among them while one can be saved; autopay on for the
-// subscription, whose Turn on opens Turning autopay on; and their company details' name and address filled in, as
-// Company details keeps them. Beside the invoices, the Quotes card names the quotes that made their subscriptions, who
-// approved each and when, each opening its page.
-//
-// What waits on later work is left out: the step that adds people, with the People page.
+// subscription, whose Turn on opens Turning autopay on; their company details' name and address filled in, as Company
+// details keeps them; and anybody else among their people, as People lists them, whose Add opens it. Beside the
+// invoices, the Quotes card names the quotes that made their subscriptions, who approved each and when, each opening its
+// page.
 //
 // Each part is for a person whose role at the customer sees it (services/portal/roles.go), and is asked for only then:
 // Waiting for you for one who answers quotes, the payments for one who sees them, and the steps that make a new
@@ -134,13 +134,17 @@ function subLine(s: Sub): string {
 const coming = computed(() =>
   account.overview?.invoiced === false && session.can("methods") && session.can("account") ? account.coming : null,
 );
-// Their company details are read for the steps alone, once the card shows.
+// Their company details and their people are read for the steps alone, once the card shows.
 const details = useLoad(() => getAccount());
+const people = useLoad(async () => (await getPeople()).items);
 watch(
   () => coming.value !== null,
   (shown) => {
     if (shown && !details.data.value) {
       void details.load();
+    }
+    if (shown && !people.data.value) {
+      void people.load();
     }
   },
   { immediate: true },
@@ -208,6 +212,15 @@ const steps = computed((): Step[] => {
       done: !!d && d.address_line1.trim() !== "" && d.city.trim() !== "",
       to: { name: "portal-account" },
       go: t("portalHome.detailsStepGo"),
+    },
+    {
+      key: "people",
+      icon: "people",
+      title: t("portalHome.peopleStep"),
+      sub: t("portalHome.peopleStepSub"),
+      done: (people.data.value ?? []).length > 1,
+      to: { name: "portal-people" },
+      go: t("portalHome.peopleStepGo"),
     },
   ];
 });

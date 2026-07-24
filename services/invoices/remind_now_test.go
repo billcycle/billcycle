@@ -94,11 +94,13 @@ func TestARemindSentByHand(t *testing.T) {
 	}
 }
 
-// A person chose to send it, so nothing that keeps the daily reminders from
-// an invoice keeps one sent by hand: the invoice's opt-out or its customer's,
-// the customer being archived, or reminders having gone that day. Each sent
-// goes, however many; and the worker, coming after it that day, sends
-// nothing more, as the customer has been reminded.
+// A person on staff chose to send it, so nothing staff chose that keeps the
+// daily reminders from an invoice keeps one sent by hand: the invoice's
+// opt-out or its customer's, the customer being archived, or reminders
+// having gone that day. Each sent goes, however many; and the worker, coming
+// after it that day, sends nothing more, as the customer has been reminded.
+// What the customer's people chose for themselves still holds, which
+// TestRemindersLeaveOutWhoLeftThemselvesOut follows.
 func TestARemindByHandGoesWhateverLeavesItOut(t *testing.T) {
 	w := reminding(t)
 	to := []string{"billing@kestrel.example"}
@@ -201,6 +203,8 @@ func TestARemindByHandThatFailsLeavesNothing(t *testing.T) {
 		{"locking the invoice", &testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the invoice"},
 		{"reading the customer", &testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			"find the invoice's customer"},
+		{"reading who is in reminders", &testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"read the customers' people"},
 		{"making the link", &testsupport.Fault{Op: testsupport.Create, Table: "document_links"}, ""},
 		{"queueing the email", &testsupport.Fault{Op: testsupport.Create, Table: "emails"}, "queue the reminder email"},
 		{"keeping the entry", &testsupport.Fault{Op: testsupport.Create, Table: "activity"}, ""},

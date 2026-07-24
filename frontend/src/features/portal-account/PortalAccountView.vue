@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
@@ -24,6 +25,7 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/utils/customFields";
 import { longDay, timeOfDay } from "@/utils/dates";
+import { inSentence } from "@/utils/words";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
 // as an invoice prints it, as it is typed, and saves with the card's foot, which counts what is not saved yet. Under it,
@@ -37,9 +39,11 @@ import { longDay, timeOfDay } from "@/utils/dates";
 // The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
 // are more. The currency is chosen here only when the business lets customers choose, and only before their first
 // invoice, whose day it names, as drawn, once a subscription's is coming, as the frame's subscriptions have it; with
-// one for everyone it says so. Who each address belongs to, and People, which sets what else each person gets, wait for
-// People. The box prints the address as invoices do: its second line under the street, and the country. Staff viewing
-// the portal as the contact sees it find every control off, as the server would refuse the change.
+// one for everyone it says so. Each address names the person it belongs to, with their title there, as drawn, and the
+// card's line leads to People, which sets what else each person gets: an address taken off here takes that person's
+// invoices with it, and one added that is a person's sends them theirs. The box prints the address as invoices do: its
+// second line under the street, and the country. Staff viewing the portal as the contact sees it find every control off,
+// as the server would refuse the change.
 //
 // The business's own fields on customers that Settings › Custom fields shows in the portal join the card. The drawing's
 // are all for staff alone, so its card has none; one shown in the portal is asked for after Phone, in the list's order,
@@ -229,10 +233,14 @@ function discard(): void {
   saveError.value = "";
 }
 
-// Who an address belongs to: the contact, for theirs. Everyone else is named once People comes.
+// Who an address belongs to, as the server names the person at it, with their title there after a comma: "Dana
+// Whitlock, office manager". An address that is nobody's, or that of somebody known only by it, names nobody.
 function whose(email: string): string {
-  const a = account.value!;
-  return a.contact && a.email.toLowerCase() === email.toLowerCase() ? a.contact : "";
+  const w = account.value!.whose.find((x) => x.email.toLowerCase() === email.toLowerCase());
+  if (!w) {
+    return "";
+  }
+  return w.title ? t("portalAccount.whose", { name: w.name, title: inSentence(w.title) }) : w.name;
 }
 
 // Adding and taking off an address, and choosing the currency: each saved as it is made, with what went wrong said
@@ -500,7 +508,13 @@ const currencyHelp = computed(() => {
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("portalAccount.invoicesAndEmails") }}</h2>
-          <p class="bc-sub">{{ t("portalAccount.invoicesSub") }}</p>
+          <p class="bc-sub">
+            <I18nT keypath="portalAccount.invoicesSub" scope="global">
+              <template #people>
+                <RouterLink :to="{ name: 'portal-people' }">{{ t("portalAccount.people") }}</RouterLink>
+              </template>
+            </I18nT>
+          </p>
         </div>
       </div>
       <div class="card-body">

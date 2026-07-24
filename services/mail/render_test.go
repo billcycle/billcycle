@@ -86,7 +86,7 @@ var samples = map[string]map[string]any{
 	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
-		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
+		"added": false, "link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplateReceipt: receiptSample(),
 	TemplateBankStarted: {
 		"customer": "Bluebird Bakery", "first": "Rosa", "payment": "PAY-2026-0416", "amount": "$1,250.00",
@@ -824,7 +824,9 @@ func TestABankPaymentReturned(t *testing.T) {
 
 // The invitation welcomes the contact to the business's billing, says what
 // the account is for and how long the link works, and how to sign in after;
-// its foot says who invited them, or the business when nobody is named.
+// its foot says who invited them, or the business when nobody is named. One
+// that somebody at the customer added in the portal says that they did, at
+// the customer, rather than at the business.
 func TestThePortalInvitation(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
@@ -855,6 +857,24 @@ func TestThePortalInvitation(t *testing.T) {
 	}
 	if !strings.Contains(nobody.Text, "Hello,") || !strings.Contains(nobody.Text, "Sent because Fjord Works invited you") {
 		t.Fatalf("with nobody named: %q", nobody.Text)
+	}
+
+	params = maps.Clone(samples[TemplatePortalInvite])
+	params["by"], params["first"], params["added"] = "Dana Whitlock", "Jamie", true
+	added, err := r.Render(t.Context(), "en", TemplatePortalInvite, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{added.Text, added.HTML} {
+		for _, want := range []string{"Hi Jamie,", "Dana Whitlock added you to the billing account Fjord Works keeps for Harbor &",
+			"Sent because Dana Whitlock at Harbor &", "Pine Dental added you to its billing account with Fjord Works, at billing.fjord.example."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+		if strings.Contains(part, "has set up a billing account") || strings.Contains(part, "invited you") {
+			t.Fatalf("added by the customer, it still says the business invited them: %q", part)
+		}
 	}
 }
 

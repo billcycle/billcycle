@@ -14,6 +14,8 @@
 package quotes
 
 import (
+	"cmp"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
@@ -21,7 +23,8 @@ import (
 )
 
 // getQuotes is the signed-in customer's quotes: those waiting for them, and
-// the earlier ones.
+// the earlier ones, with who can approve them, each by their name or, for
+// one with none of their own, their address.
 func (h *Handler) getQuotes(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
 	t, err := h.quotes.Theirs(c.Request.Context(), p.Customer.ID)
@@ -29,6 +32,12 @@ func (h *Handler) getQuotes(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	approvers := make([]string, 0, len(t.Approvers))
+	for _, a := range t.Approvers {
+		approvers = append(approvers, cmp.Or(a.Named(), a.Email))
+	}
 	today := h.quotes.Today()
-	response.OK(c, quotesResponse{Waiting: h.listed(t.Waiting, today), Earlier: h.listed(t.Earlier, today), Today: today})
+	response.OK(c, quotesResponse{
+		Waiting: h.listed(t.Waiting, today), Earlier: h.listed(t.Earlier, today), Today: today, Approvers: approvers,
+	})
 }

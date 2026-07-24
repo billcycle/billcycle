@@ -330,6 +330,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     paid_on: "",
     payments: [],
     receipt_to: ["office@harborpine.example", "dana@harborpine.example", "frontdesk@harborpine.example"],
+    reminder_to: ["billing@harborpine.example", "dana@harborpine.example"],
     hand_methods: ["check", "transfer", "other"],
     payment_fields: [],
     history: [

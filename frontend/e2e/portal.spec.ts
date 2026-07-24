@@ -1080,7 +1080,9 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(page.getByText(`Sent to ${email}.`)).toBeVisible();
 
   // Invoices keep coming to the only address they go to, and autopay's emails, support codes and sign-in links always
-  // go; receipts turn off and on again, and reminders turn off, which staff then see, and on again.
+  // go; receipts turn off and on again, and reminders turn off, and on again. The Reminders switch is the person's own,
+  // as Receipts and Quotes are, so staff see it off on the person and not on the whole customer, whose switch on the
+  // customer's form is staff's: one person's choice leaves everybody else's reminders as they were.
   const invoices = page.getByRole("switch", { name: "Invoices" });
   await expect(invoices).toBeChecked();
   await expect(invoices).toBeDisabled();
@@ -1104,7 +1106,11 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(reminders).toBeEnabled();
   const api = await staff();
   const customer = (await (await api.get(`/api/v1/admin/customers/${slug}`)).json()) as { reminders: boolean };
-  expect(customer.reminders).toBe(false);
+  expect(customer.reminders).toBe(true);
+  const { items: people } = (await (await api.get(`/api/v1/admin/customers/${slug}/people`)).json()) as {
+    items: { email: string; reminders: boolean }[];
+  };
+  expect(people.map((p) => [p.email, p.reminders])).toEqual([[email, false]]);
   await api.dispose();
   await page.reload();
   await expect(reminders).not.toBeChecked();
@@ -1399,7 +1405,8 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
   const email = mine("autopay-declined");
   const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} declined`;
   const slug = await addCustomer(name, email);
-  // A subscription that starts today, whose invoice is emailed on the day.
+  // A subscription whose invoice is emailed on the day it runs. It starts next month while the customer turns autopay
+  // on, so that no other test's run of the day's subscriptions issues its invoice before autopay is on.
   const api = await staff();
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
   const made = await api.post("/api/v1/admin/subscriptions", {
@@ -1410,7 +1417,7 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
       every_count: 1,
       every_unit: "months",
       on_day: 1,
-      starts_on: today,
+      starts_on: firstOf(today, 1),
       terms_days: 15,
       ends: "never",
       send_itself: true,
@@ -1430,10 +1437,10 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
   await expect(turning).toBeHidden();
   await expect(autopay).toContainText("Autopay is on");
 
-  // The day's runs issue its invoice, which autopay charges the day it is issued, and the bank declines it. The other
-  // browser's pass, run at the same time, may be the one that charges it, leaving this one nothing to do while the
-  // decline lands, so Home is read once the decline is kept.
-  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  // Run now starts it today and issues its invoice, which autopay charges the day it is issued, and the bank declines
+  // it. The other browser's pass, run at the same time, may be the one that charges it, leaving this one nothing to
+  // do while the decline lands, so Home is read once the decline is kept.
+  expect((await api.post(`/api/v1/admin/subscriptions/${id}/run-now`)).status()).toBe(200);
   const number = await firstInvoiceOf(api, id);
   expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
   await expect

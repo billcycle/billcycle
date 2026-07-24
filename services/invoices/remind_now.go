@@ -33,13 +33,16 @@ import (
 // is not late yet, which on its due date says it is due today, and the
 // overdue email once it is.
 //
-// Nothing that keeps the daily reminders from an invoice keeps this one, as a
-// person chose to send it: not the invoice's opt-out or its customer's, nor
-// that of any of the customer's people, nor a reminder having gone today
-// already, nor the customer being archived, whom Send again sends to as
-// well. The daily one does not follow it the
-// same day, as that one goes only to invoices nothing reminded that day.
-// Only an open invoice is reminded: a void one is owed nothing.
+// What staff chose does not keep this one from going, as a person on staff
+// chose to send it: not the invoice's opt-out or its customer's, nor a
+// reminder having gone today already, nor the customer being archived, whom
+// Send again sends to as well. What each of the customer's people chose for
+// themselves does: one who turned their reminders off is no more sent this
+// one than the daily ones (models.Invoice.RemindersTo), as nobody but they
+// may turn them back on; so an invoice everybody it goes to left themselves
+// out of is refused, saying why. The daily one does not follow it the same
+// day, as that one goes only to invoices nothing reminded that day. Only an
+// open invoice is reminded: a void one is owed nothing.
 func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*Sent, error) {
 	today := s.midnight()
 	var out *Sent
@@ -59,10 +62,17 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the invoice's customer: %w", err)
 		}
-		if err := s.queueReminder(ctx, tx, inv, c, r, inv.SendTo, byLink(inv.ID)); err != nil {
+		to, err := remindersTo(ctx, tx, inv)
+		if err != nil {
 			return err
 		}
-		if err := s.recordReminder(ctx, tx, by, inv, r, inv.SendTo); err != nil {
+		if len(to) == 0 {
+			return apierr.Conflict("Everybody %s goes to turned their reminders off, so it is sent no reminder.", number)
+		}
+		if err := s.queueReminder(ctx, tx, inv, c, r, to, byLink(inv.ID)); err != nil {
+			return err
+		}
+		if err := s.recordReminder(ctx, tx, by, inv, r, to); err != nil {
 			return err
 		}
 		out, err = s.sent(ctx, tx, inv)
@@ -72,7 +82,7 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 		return nil, err
 	}
 	s.log.Info("reminder sent", "invoice", out.Invoice.ID, "number", number, "step", r.step, "days", r.days,
-		"to", len(out.Invoice.SendTo), "by", by.Name)
+		"to", len(out.RemindersTo), "by", by.Name)
 	return out, nil
 }
 
@@ -106,10 +116,10 @@ const (
 )
 
 // RemindChosen sends each of the invoices with ids a reminder now, as by
-// chose to, as Remind does: the email that fits the day. Unlike one sent from
+// chose to, as Remind does: the email that fits the day, to the addresses
+// the daily ones go to (models.Invoice.RemindersTo). Unlike one sent from
 // an invoice's page, choosing several does not look at each, so the
-// reminders go as the daily ones do: to the addresses the daily ones go to
-// (models.Invoice.RemindersTo), passing over an invoice left out of
+// reminders go as the daily ones do, passing over an invoice left out of
 // reminders, or with none of its addresses left, or reminded already that
 // day, which the answer counts.
 //

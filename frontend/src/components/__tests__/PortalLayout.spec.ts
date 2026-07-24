@@ -64,6 +64,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "payments", name: "portal-payments", component: Page },
           { path: "payment-methods", name: "portal-methods", component: Page },
           { path: "account", name: "portal-account", component: Page },
+          { path: "people", name: "portal-people", component: Page },
           { path: "signing-in", name: "portal-security", component: Page },
           { path: "emails", name: "portal-emails", component: Page },
         ],
@@ -185,14 +186,17 @@ describe("the portal's frame", () => {
       "—",
       "Payment methods",
       "Company details",
+      "People",
       "Signing in",
       "Emails",
     ]);
-    const [methods, account, security, emails] = nav.findAll("a").slice(5);
+    const [methods, account, people, security, emails] = nav.findAll("a").slice(5);
     expect(methods!.attributes("href")).toBe("/payment-methods");
     expect(methods!.find(".bi-credit-card").exists()).toBe(true);
     expect(account!.attributes("href")).toBe("/account");
     expect(account!.find(".bi-building").exists()).toBe(true);
+    expect(people!.attributes("href")).toBe("/people");
+    expect(people!.find(".bi-people").exists()).toBe(true);
     expect(security!.attributes("href")).toBe("/signing-in");
     expect(security!.find(".bi-shield-lock").exists()).toBe(true);
     expect(emails!.attributes("href")).toBe("/emails");
@@ -203,6 +207,7 @@ describe("the portal's frame", () => {
       "—",
       "Payment methods",
       "Company details",
+      "People",
       "Signing in",
       "Emails",
       "—",
@@ -211,6 +216,7 @@ describe("the portal's frame", () => {
     expect(menu.findAll("a.dropdown-item").map((a) => [a.attributes("href"), a.get(".bi").classes().at(-1)])).toEqual([
       ["/payment-methods", "bi-credit-card"],
       ["/account", "bi-building"],
+      ["/people", "bi-people"],
       ["/signing-in", "bi-shield-lock"],
       ["/emails", "bi-envelope"],
     ]);

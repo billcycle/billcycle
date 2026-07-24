@@ -2,10 +2,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
+import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
   chooseInvoices,
   chooseQuotes,
@@ -22,13 +25,16 @@ import { useToastsStore } from "@/stores/toasts";
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
 // get: a switch for each kind of email, in the drawing's order. Invoices come to the contact's address while it is
 // among those Company details sends them to, which this switch adds it to or takes it off; while it is the only one,
-// the switch stays on, as invoices must go somewhere. A new quote, and a receipt, come to it while their switch is on,
-// whatever the Invoices switch says. Reminders are the customer's own, the switch staff have on the customer's form.
+// the switch stays on, as invoices must go somewhere. A new quote, a receipt and a reminder come to it while their
+// switch is on, whatever the Invoices switch says; each is the person's own, and none is the switch staff have on the
+// customer's form, which leaves the whole customer out of reminders.
 // Autopay's emails and support codes go to the account owner whatever anyone chooses, as the charge and the code are
 // theirs, and sign-in links always go out, so those switches cannot be turned; Autopay's says which emails Settings
 // sends. Under it, the last 10 emails sent to the company, each opening as it landed.
 //
-// The drawing's Everyone else card joins with the People page; the card it stands beside keeps its width, as drawn.
+// Beside it, for an account owner, the drawing's Everyone else: each of the customer's other people, by their initials
+// and name, with what they get by email, as People says it, and Change, which opens People, where they are changed.
+// Anybody else has What you get alone, at the width it has beside it, as People is not theirs to open.
 //
 // Each switch answers with the page as it then stands. One that fails is said in a notice, the switch is put back,
 // and the page is read again, as what it showed may be out of date. Staff viewing the portal as the contact sees it
@@ -38,6 +44,7 @@ const session = usePortalSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
+const { named, gets } = usePersonWords();
 
 const load = useLoad(() => getEmails());
 onMounted(load.load);
@@ -180,6 +187,32 @@ const customer = computed(() => session.me?.customer.name ?? "");
               </li>
             </ul>
           </fieldset>
+        </div>
+      </div>
+      <div v-if="page.others" class="col-lg-5">
+        <div class="card" data-testid="everyone">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("portalEmails.everyone") }}</h2>
+            </div>
+            <div class="bc-acts">
+              <RouterLink :to="{ name: 'portal-people' }" class="btn btn-outline-secondary btn-sm">{{
+                t("portalEmails.change")
+              }}</RouterLink>
+            </div>
+          </div>
+          <div class="card-body">
+            <ul v-if="page.others.length > 0" class="list-group list-group-flush">
+              <li v-for="p in page.others" :key="p.email" class="list-group-item d-flex align-items-center gap-3 px-0">
+                <StaffAvatar :name="named(p)" />
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold text-break">{{ named(p) }}</div>
+                  <div class="small text-body-secondary">{{ gets(p) }}</div>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="text-body-secondary mb-0">{{ t("portalEmails.nobodyElse", { customer }) }}</p>
+          </div>
         </div>
       </div>
     </div>

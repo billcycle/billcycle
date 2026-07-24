@@ -75,11 +75,13 @@ func (h *Handler) listed(qs []models.Quote, today string) []listedResponse {
 
 // quotesResponse is Quotes: those waiting for the customer, the soonest to
 // run out first, and the earlier ones, the last sent first, on today, the
-// business's day as 2026-12-31.
+// business's day as 2026-12-31; and who at the customer can approve a
+// quote, by name, the contact first, whom the card of those waiting names.
 type quotesResponse struct {
-	Waiting []listedResponse `json:"waiting"`
-	Earlier []listedResponse `json:"earlier"`
-	Today   string           `json:"today"`
+	Waiting   []listedResponse `json:"waiting"`
+	Earlier   []listedResponse `json:"earlier"`
+	Today     string           `json:"today"`
+	Approvers []string         `json:"approvers"`
 }
 
 // waitingResponse is how many quotes wait for the customer.

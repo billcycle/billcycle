@@ -13,7 +13,8 @@
 
 // Package account is a signed-in customer's company in the portal: its name,
 // address, tax ID and phone as their invoices print them, the addresses their
-// invoices go to, and the currency they are billed in.
+// invoices go to, each with the person it belongs to, and the currency they
+// are billed in.
 //
 // Every change is the customer's contact's, recorded as theirs, which is how
 // staff are told of it. The language they are written to in is shown and not
@@ -21,6 +22,8 @@
 package account
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -82,7 +85,9 @@ type currencyRequest struct {
 // Currencies are those the page offers, the business's one or those offered
 // when customers choose (Choose), and Billed whether they have been sent an
 // invoice or have paid, after which their currency stays. Fields are the
-// business's own fields on customers that the portal shows them.
+// business's own fields on customers that the portal shows them. Whose are
+// the people at the addresses invoices go to, whom the page names under
+// each.
 type accountResponse struct {
 	Name         string          `json:"name"`
 	AddressLine1 string          `json:"address_line1"`
@@ -103,6 +108,17 @@ type accountResponse struct {
 	Billed       bool            `json:"billed"`
 	UpdatedAt    time.Time       `json:"updated_at"`
 	Fields       []fieldResponse `json:"fields"`
+	Whose        []whoseResponse `json:"whose"`
+}
+
+// whoseResponse is the person whose address is one of those invoices go
+// to, by the address: their name, and their title at the customer, "" for
+// none. An address that is nobody's, or the address of somebody with no
+// name of their own, has none.
+type whoseResponse struct {
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
 }
 
 // fieldResponse is one of the business's own fields on customers as Company
@@ -152,12 +168,31 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 		response.Fail(gc, err)
 		return
 	}
+	members, err := h.customers.Members(gc.Request.Context(), c.ID)
+	if err != nil {
+		response.Fail(gc, err)
+		return
+	}
 	choices := h.customers.Choices()
 	response.OK(gc, accountResponse{
 		Name: c.Name, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TaxID: c.TaxID, Phone: c.Phone, Contact: c.Contact, Email: c.Email,
 		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Currency: c.Currency,
 		Currencies: choices.Currencies, Choose: choices.Choose, Billed: fixed != "", UpdatedAt: c.UpdatedAt,
-		Fields: newFields(fields),
+		Fields: newFields(fields), Whose: whose(c.SendTo, members[c.ID]),
 	})
+}
+
+// whose names the person of all, a customer's people, at each of the
+// addresses in to that is somebody's, in to's order.
+func whose(to []string, all []models.Member) []whoseResponse {
+	out := []whoseResponse{}
+	for _, a := range to {
+		i := slices.IndexFunc(all, func(m models.Member) bool { return strings.EqualFold(m.Person.Email, a) })
+		if i < 0 || all[i].Person.Named() == "" {
+			continue
+		}
+		out = append(out, whoseResponse{Email: a, Name: all[i].Person.Named(), Title: all[i].Membership.Title})
+	}
+	return out
 }

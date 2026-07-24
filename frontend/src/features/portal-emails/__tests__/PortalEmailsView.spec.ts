@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
-import type { PortalEmails, Sending } from "@/features/portal-emails/api";
+import type { OtherPerson, PortalEmails, Sending } from "@/features/portal-emails/api";
 import PortalEmailsView from "@/features/portal-emails/PortalEmailsView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -59,6 +59,36 @@ const reminder: Sending = {
   status: "queued",
 };
 
+// everyoneElse is Harbor & Pine Dental's other people as the drawing has them, for Dana, its account owner: Dr. Nora
+// Fields, who gets quotes; Jamie Cole, who gets invoices, receipts and reminders; and the front desk, which gets
+// invoices.
+const everyoneElse: OtherPerson[] = [
+  {
+    name: "Dr. Nora Fields",
+    email: "nora@harborpine.example",
+    invoices: false,
+    receipts: false,
+    quotes: true,
+    reminders: false,
+  },
+  {
+    name: "Jamie Cole",
+    email: "jamie.cole@bookkeeping.example",
+    invoices: true,
+    receipts: true,
+    quotes: false,
+    reminders: true,
+  },
+  {
+    name: "Front desk",
+    email: "frontdesk@harborpine.example",
+    invoices: true,
+    receipts: false,
+    quotes: false,
+    reminders: false,
+  },
+];
+
 // onlyOffice is Dana's address the only one invoices go to, so their switch stays on, with autopay emailing her three
 // days before each charge and when one fails, as the drawing's Settings has it.
 const onlyOffice: PortalEmails = {
@@ -72,6 +102,7 @@ const onlyOffice: PortalEmails = {
   autopay_failed: true,
   code_minutes: 30,
   sent: [signIn, invoice],
+  others: everyoneElse,
 };
 const withOthers: PortalEmails = { ...onlyOffice, only: false };
 
@@ -97,6 +128,7 @@ async function open(
     routes: [
       { path: "/emails", name: "portal-emails", component: PortalEmailsView },
       { path: "/emails/:id(\\d+)", name: "portal-email", component: Page },
+      { path: "/people", name: "portal-people", component: Page },
     ],
   });
   await router.push("/emails");
@@ -107,7 +139,7 @@ async function open(
 
 // kinds is What you get as it reads: each kind's title and what it says, whether it is on, and whether it can be turned.
 const kinds = (w: VueWrapper) =>
-  w.findAll(".list-group-item").map((li) => {
+  w.findAll(".col-lg-7 .list-group-item").map((li) => {
     const box = li.get<HTMLInputElement>("input[role=switch]");
     return [li.get(".fw-semibold").text(), li.get(".small").text(), box.element.checked, !box.element.disabled];
   });
@@ -120,7 +152,11 @@ describe("Emails", () => {
     const { w } = await open();
     expect(w.get("h1").text()).toBe("Emails");
     expect(w.get(".bc-head .bc-sub").text()).toBe("What you get by email, and what has been sent.");
-    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["What you get", "Sent to Harbor & Pine Dental"]);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "What you get",
+      "Everyone else",
+      "Sent to Harbor & Pine Dental",
+    ]);
     expect(w.findAll(".card-header .bc-sub").map((p) => p.text())).toEqual([
       "Sent to office@harborpine.example.",
       "The last 10. Open one to see it as it was sent.",
@@ -342,6 +378,53 @@ describe("Emails", () => {
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(kinds(w)).toHaveLength(7);
+  });
+
+  it("lists what everyone else gets beside it, for an account owner, with Change opening People", async () => {
+    const { w, router } = await open();
+    const card = w.get("[data-testid=everyone]");
+    expect(card.element.parentElement!.className).toBe("col-lg-5");
+    expect(
+      card
+        .findAll(".list-group-item")
+        .map((li) => [li.get(".bc-av").text(), li.get(".fw-semibold").text(), li.get(".small").text()]),
+    ).toEqual([
+      ["NF", "Dr. Nora Fields", "Quotes"],
+      ["JC", "Jamie Cole", "Invoices, receipts and reminders"],
+      ["FD", "Front desk", "Invoices"],
+    ]);
+    const change = card.get(".card-header a");
+    expect(change.text()).toBe("Change");
+    expect(change.classes()).toEqual(expect.arrayContaining(["btn", "btn-outline-secondary", "btn-sm"]));
+    await change.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("portal-people");
+  });
+
+  it("names somebody known only by their address by it, and says when they get nothing", async () => {
+    const { w } = await open({
+      ...onlyOffice,
+      others: [
+        { name: "", email: "ap@harborpine.example", invoices: false, receipts: false, quotes: false, reminders: false },
+      ],
+    });
+    const li = w.get("[data-testid=everyone] .list-group-item");
+    expect([li.get(".fw-semibold").text(), li.get(".small").text()]).toEqual(["ap@harborpine.example", "Nothing"]);
+  });
+
+  it("says when nobody else gets emails, still with Change", async () => {
+    const { w } = await open({ ...onlyOffice, others: [] });
+    const card = w.get("[data-testid=everyone]");
+    expect(card.find(".list-group").exists()).toBe(false);
+    expect(card.get(".card-body").text()).toBe("Nobody else at Harbor & Pine Dental gets emails yet.");
+    expect(card.get(".card-header a").text()).toBe("Change");
+  });
+
+  it("leaves Everyone else out for somebody who does not manage the account", async () => {
+    const { w } = await open({ ...onlyOffice, others: null });
+    expect(w.find("[data-testid=everyone]").exists()).toBe(false);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["What you get", "Sent to Harbor & Pine Dental"]);
+    expect(w.find(".row.g-4 > .col-lg-7 .card").exists()).toBe(true);
   });
 
   it("keeps the switches off for staff viewing the portal as the contact sees it, and the emails to open", async () => {

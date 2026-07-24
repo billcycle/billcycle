@@ -22,13 +22,16 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // The portal lists the quotes sent to its customer, those waiting first,
 // the soonest to run out first, and the others under them, the last sent
 // first; drafts and other customers' are in neither, and the count beside
-// Quotes is of those waiting. Opened by the contact, a quote is viewed;
-// opened by staff viewing the portal as them, it is not.
+// Quotes is of those waiting. Who can approve them are the customer's
+// account owners and those who approve quotes, the contact first. Opened by
+// the contact, a quote is viewed; opened by staff viewing the portal as
+// them, it is not.
 func TestTheirQuotes(t *testing.T) {
 	w := newWorld(t)
 	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
@@ -44,6 +47,20 @@ func TestTheirQuotes(t *testing.T) {
 	w.stood(t, "QUO-2026-0004", models.QuotePending, "2026-12-01")
 	w.create(t, w.as("sam"), store(c))
 	w.sent(t, w.create(t, w.as("sam"), store(k)).Quote.Number, "owner@kestrel-law.example")
+	for _, p := range []struct{ name, email, role string }{
+		{"Ana Ruiz", "ana@northwind-cycles.example", models.MemberQuotes},
+		{"Jamie Cole", "jamie@bookkeeping.example", models.MemberPays},
+		{"Bo Lind", "bo@northwind-cycles.example", models.MemberOwner},
+		{"Front desk", "desk@northwind-cycles.example", models.MemberEmail},
+	} {
+		person, err := people.Make(t.Context(), w.db, p.name, p.email, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := people.Join(t.Context(), w.db, c.ID, person, p.role, false, "Sam Ortiz", now); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	theirs, err := w.svc.Theirs(t.Context(), c.ID)
 	if err != nil {
@@ -64,6 +81,13 @@ func TestTheirQuotes(t *testing.T) {
 	}
 	if n, err := w.svc.WaitingFor(t.Context(), c.ID); err != nil || n != 2 {
 		t.Errorf("waiting for them: %d, %v", n, err)
+	}
+	var approvers []string
+	for _, p := range theirs.Approvers {
+		approvers = append(approvers, p.Name)
+	}
+	if want := []string{"Gerald Park", "Ana Ruiz", "Bo Lind"}; !slices.Equal(approvers, want) {
+		t.Errorf("approvers %q, want %q", approvers, want)
 	}
 
 	contact := audit.Contact(c)

@@ -21,7 +21,8 @@ import (
 )
 
 // postReminder sends the open invoice with the number a reminder now, the
-// email that fits the day, to each address it goes to, and answers with the
+// email that fits the day, to each address it goes to but those of the
+// customer's people who turned their reminders off, and answers with the
 // invoice as its page shows it, the reminder in its history. Reminding a
 // customer is writing to them about an invoice, so it takes what sending
 // takes.

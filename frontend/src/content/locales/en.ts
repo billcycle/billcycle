@@ -548,6 +548,7 @@ export const en = {
     payments: "Payments",
     methods: "Payment methods",
     account: "Company details",
+    people: "People",
     security: "Signing in",
     emails: "Emails",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
@@ -687,13 +688,13 @@ export const en = {
     subAlone: "{amount} {every}",
     // A new customer whose first invoice is coming: when, what it bills, and the steps that make it easy, each with
     // the way to it or Done: "Website care, $79.00 a month, and the $600.00 setup from the quote you approved on Dec 3.
-    // Three things make it easy:". People join the steps with the People page.
+    // Four things make it easy:".
     firstComes: "Your first invoice comes on {day}",
     firstBills: "{name}, {each}.",
     firstBillsSetup: "{name}, {each}, and the {setup} setup from your quote.",
     firstBillsQuote: "{name}, {each}, and the {setup} setup from the quote you approved on {day}.",
-    steps: "Three things make it easy:",
-    // The progress bar, heard as its name, and under it: "1 of 3 done".
+    steps: "Four things make it easy:",
+    // The progress bar, heard as its name, and under it: "1 of 4 done".
     gettingSet: "Getting set up",
     stepsDone: "{done} of {n} done",
     stepDone: "Done",
@@ -709,6 +710,9 @@ export const en = {
     detailsStep: "Check your company details",
     detailsStepSub: "The name and address on your invoices.",
     detailsStepGo: "Check",
+    peopleStep: "Add people",
+    peopleStepSub: "Anyone else who should get invoices, or approve quotes.",
+    peopleStepGo: "Add",
     // Beside the invoices, the quotes that made their subscriptions: "QUO-2026-0091 · approved Dec 3 by Hannah Lee".
     quotes: "Quotes",
     quoteApproved: "{number} · approved {day} by {name}",
@@ -773,8 +777,10 @@ export const en = {
     // Opens the quote, heard with its number ("Review and approve QUO-2026-0090"), as is the link that saves its PDF.
     review: "Review and approve",
     pdf: "PDF",
-    // Under the quotes waiting: "Dana Whitlock can approve quotes for Harbor & Pine Dental."
-    canApprove: "{name} can approve quotes for {customer}.",
+    // Under the quotes waiting, everybody whose role approves quotes, then for an account owner the way to People:
+    // "Dana Whitlock and Dr. Nora Fields can approve quotes for Harbor & Pine Dental. Change who".
+    canApprove: "{names} can approve quotes for {customer}.",
+    changeWho: "Change who",
     earlier: "Earlier quotes",
     earlierSub: "Kept here with their PDFs, whatever was decided.",
     quote: "Quote",
@@ -1902,7 +1908,13 @@ export const en = {
       changes: "your changes",
     },
     invoicesAndEmails: "Invoices and emails",
-    invoicesSub: "Every invoice goes to each address here.",
+    // People is the way to the People page.
+    invoicesSub:
+      "Every invoice goes to each address here. {people} sets what else each person gets, such as receipts and reminders.",
+    people: "People",
+    // Under an address, the person it belongs to, with their title there written to follow a comma: "Dana Whitlock,
+    // office manager".
+    whose: "{name}, {title}",
     remove: "Remove",
     // Remove, as a screen reader hears it: "Stop sending invoices to office@harborpine.example".
     removeAbout: "Stop sending invoices to {email}",
@@ -1934,6 +1946,65 @@ export const en = {
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice, on {day}; after that it stays.",
     currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
+  },
+  // The portal's People: who signs in for the company, what each can do and what each gets by email, which its account
+  // owners change. A person's roles and the emails they can get are the words staff's People tab uses (people.can,
+  // customers.people).
+  portalPeople: {
+    title: "People",
+    sub: "Who can sign in for your company, and what each gets by email.",
+    // The list's title: "4 people at Harbor & Pine Dental".
+    count: "{n} people at {customer} | {n} person at {customer} | {n} people at {customer}",
+    add: "Add someone",
+    person: "Person",
+    can: "Can",
+    gets: "Gets by email",
+    lastSignedIn: "Last signed in",
+    // After the name of the person signed in.
+    you: "(you)",
+    // Under somebody who signs in for other customers of the business with the same sign-in, after their firm: "Cole
+    // Bookkeeping · one sign-in for every customer that adds them", or alone, for one with no firm.
+    oneSignIn: "{firm} · one sign-in for every customer that adds them",
+    oneSignInAlone: "One sign-in for every customer that adds them",
+    // Under the list, for each of them: "Jamie Cole pays for other customers of Fjord Works too, and switches between
+    // them with the same sign-in. Harbor & Pine Dental sees only its own account, and Jamie sees here only what Pays
+    // invoices allows." One who does anything else at one of them signs in for them.
+    alsoPays: "{name} pays for other customers of {business} too, and switches between them with the same sign-in.",
+    alsoPaysNoName: "{name} pays for other customers too, and switches between them with the same sign-in.",
+    alsoSigns:
+      "{name} signs in for other customers of {business} too, and switches between them with the same sign-in.",
+    alsoSignsNoName: "{name} signs in for other customers too, and switches between them with the same sign-in.",
+    seesOnly: "{customer} sees only its own account, and {first} sees here only what {role} allows.",
+    notYet: "Not yet",
+    cannot: "Can't sign in",
+    edit: "Edit",
+    roles: "What each can do",
+    // The window, to add somebody or change them: Edit names them.
+    addTitle: "Add someone",
+    editTitle: "Edit {name}",
+    name: "Name",
+    namePlaceholder: "Full name",
+    email: "Email",
+    emailPlaceholder: "name{'@'}company.example",
+    // Under a name or an address that stays as it is.
+    nameFixed: "{name} belongs to other customers of {business} too, so keeps the name they have there.",
+    nameFixedNoName: "{name} belongs to other customers too, so keeps the name they have there.",
+    emailFixed: "An address stays as it was added. Add someone else for a new one.",
+    canLegend: "What they can do",
+    getsLegend: "What they get by email",
+    // Under a new person who can sign in, what happens once they are added.
+    invites:
+      "They get an email to sign in, with no password to set up. If they already sign in for another customer of {business}, as a bookkeeper might, your account is added to that sign-in. {business} is told too.",
+    invitesNoName:
+      "They get an email to sign in, with no password to set up. If they already sign in for another customer, as a bookkeeper might, your account is added to that sign-in. Staff are told too.",
+    sendInvitation: "Send invitation",
+    addOnly: "Add",
+    save: "Save",
+    remove: "Remove",
+    added: "Added {name}.",
+    invited: "Added {name}. An invitation to sign in is on its way to {email}.",
+    saved: "Saved {name}.",
+    removed: "{name} is no longer one of your people.",
   },
   // The portal's Signing in: the link emailed, which always works; a password beside it, added, changed and taken away;
   // and the devices the contact is signed in on.
@@ -2033,6 +2104,10 @@ export const en = {
     sent: "Sent to {customer}",
     sentSub: "The last 10. Open one to see it as it was sent.",
     noneSent: "Nothing has been sent to {customer} yet.",
+    // Beside What you get, for an account owner, what each of the customer's other people gets, which People changes.
+    everyone: "Everyone else",
+    change: "Change",
+    nobodyElse: "Nobody else at {customer} gets emails yet.",
     when: "Sent",
     email: "Email",
     to: "To",

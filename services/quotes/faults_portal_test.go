@@ -45,6 +45,7 @@ func TestWhenTheDatabaseFailsInThePortal(t *testing.T) {
 	}
 	failing(t, []sendingFault{
 		{"their quotes", q("quotes", 0), theirs, "read the customer's quotes"},
+		{"who approves them", q("customer_people", 0), theirs, "read the customers' people"},
 		{"counting theirs", q("quotes", 0), waitingFor, "count the quotes waiting for the customer"},
 		{"finding theirs", q("quotes", 0), their, "find quote QUO-2026-0002"},
 		{"keeping their view", on(testsupport.Update, "quotes", 0), their, "keep that the quote was viewed"},
