@@ -50,7 +50,7 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 		return nil, err
 	}
 	if !s.sending.Links.Opens(l) {
-		return nil, expired(l, inv)
+		return nil, s.expired(l, inv)
 	}
 	return s.drawn(ctx, s.db, inv)
 }

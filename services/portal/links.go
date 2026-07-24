@@ -112,18 +112,19 @@ type linkTo struct {
 // sign-in page never is.
 //
 // A link asked for or sent from the customer's form is the sign-in email,
-// which says who sent it, and works for LinkFor; an invitation is an email
-// of its own, and works for InviteFor; and a link to turn autopay on is one
-// of its own too, which works for LinkFor, as staff send it to a customer
-// who asked for it. Each email expires with its link: a link that ran out
-// before the email could go is not sent at all.
+// which says who sent it, and works for as long as the settings say
+// (LinkFor); an invitation is an email of its own, and works for InviteFor;
+// and a link to turn autopay on is one of its own too, which works as long
+// as a sign-in link, as staff send it to a customer who asked for it. Each
+// email expires with its link: a link that ran out before the email could go
+// is not sent at all.
 func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, c *models.Customer,
 	purpose, by string, to *linkTo, remember bool, now time.Time) error {
 	if s.mailer == nil {
 		return errors.New("send a sign-in link: the service has no mailer")
 	}
 	token := utils.NewToken()
-	lasts, template := LinkFor, billmail.TemplateSignInLink
+	lasts, template := s.LinkFor(), billmail.TemplateSignInLink
 	params := map[string]any{"customer": c.Name, "first": utils.FirstName(p.Named()), "link": s.linkURL + "#" + token, "by": by}
 	switch purpose {
 	case models.SignInInvited:
@@ -131,9 +132,9 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, 
 		params["days"] = int(InviteFor / (24 * time.Hour))
 	case models.SignInAutopay:
 		template = billmail.TemplateAutopayLink
-		params["minutes"] = int(LinkFor / time.Minute)
+		params["minutes"] = int(lasts / time.Minute)
 	default:
-		params["minutes"] = int(LinkFor / time.Minute)
+		params["minutes"] = int(lasts / time.Minute)
 	}
 	opens := ""
 	if to != nil {
@@ -173,7 +174,9 @@ var errNoLink = errors.New("no sign-in link has this token")
 //
 // A link that ran out, or was used, says so, with the address it went to,
 // for the page to send a new one to in one click: whoever has the link had
-// the email. A token that was never a link's says only that the link does
+// the email. A link runs out at the end it was made with, or sooner when the
+// settings now give sign-in links less time from when it was made
+// (linkEnds). A token that was never a link's says only that the link does
 // not work, and counts against the network as a wrong password does: no
 // guesser finds a link, but one trying is slowed as one trying passwords
 // is. So does a link to a customer archived since, or one for a person no
@@ -185,7 +188,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	}
 	if token == "" || len(token) > maxToken {
 		s.countFrom(client)
-		return nil, linkExpired("", "")
+		return nil, s.linkExpired("", "")
 	}
 	now := s.now()
 	var out *SignedIn
@@ -205,7 +208,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 			return err
 		}
 		if c == nil || c.Archived() {
-			return linkExpired("", "")
+			return s.linkExpired("", "")
 		}
 		m, err := people.At(ctx, tx, c.ID, l.PersonID)
 		if err != nil {
@@ -214,10 +217,10 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 		// One whose role here no longer lets them sign in, made Email
 		// only since, is answered as one no longer the customer's.
 		if m == nil || utils.FoldEmail(l.Email) != m.Person.EmailKey || !CanSignIn(m.Membership.Role) {
-			return linkExpired("", "")
+			return s.linkExpired("", "")
 		}
-		if l.UsedAt != nil || !now.Before(l.ExpiresAt) {
-			return linkExpired(l.Email, l.Purpose)
+		if l.UsedAt != nil || !now.Before(s.linkEnds(&l)) {
+			return s.linkExpired(l.Email, l.Purpose)
 		}
 		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
 			return fmt.Errorf("spend the sign-in link: %w", err)
@@ -240,7 +243,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	})
 	if errors.Is(err, errNoLink) {
 		s.countFrom(client)
-		return nil, linkExpired("", "")
+		return nil, s.linkExpired("", "")
 	}
 	if err != nil {
 		return nil, err
@@ -249,12 +252,25 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	return out, nil
 }
 
+// linkEnds is when the sign-in link l stops working: at the end it was made
+// with, or sooner when the settings now give sign-in links less time from
+// when it was made. An invitation keeps its week, which no setting changes.
+func (s *Service) linkEnds(l *models.SignInLink) time.Time {
+	if l.Purpose == models.SignInInvited {
+		return l.ExpiresAt
+	}
+	if by := l.CreatedAt.Add(s.LinkFor()); by.Before(l.ExpiresAt) {
+		return by
+	}
+	return l.ExpiresAt
+}
+
 // linkExpired is the answer to a sign-in link that no longer works, with the
 // address it went to when that may be said, or "", and why it was sent: an
 // invitation says it was one, as it lasted days, not minutes.
-func linkExpired(email, purpose string) error {
+func (s *Service) linkExpired(email, purpose string) error {
 	e := apierr.SignInLinkExpired("That sign-in link has expired. A link works once, within %d minutes of being sent.",
-		int(LinkFor/time.Minute))
+		int(s.LinkFor()/time.Minute))
 	details := map[string]any{}
 	if purpose == models.SignInInvited {
 		e = apierr.SignInLinkExpired("That invitation has expired. An invitation works once, within %d days of being sent.",

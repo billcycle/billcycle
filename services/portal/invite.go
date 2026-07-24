@@ -85,7 +85,7 @@ func (s *Service) InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor,
 // whose address name is slug, or its contact when personID is 0, a link to
 // sign in to the portal, as staff, by, send it from the customer's form or
 // its People tab: the sign-in email, saying who sent it, which works once
-// within LinkFor, as one they ask for does, since they are most often on the
+// as long as one they ask for does (LinkFor), since they are most often on the
 // phone, waiting for it. It answers with the customer as it then stands.
 //
 // An archived customer's people may not sign in, so none is sent them, nor

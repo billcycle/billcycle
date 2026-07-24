@@ -47,8 +47,12 @@ const danaPassword = "harbor-pine-front-desk"
 const linkPage = "https://billing.fjord.example/sign-in/link"
 
 // thirtyDays is how long a device the person ticked as their own stays
-// signed in, as first start leaves the settings.
-const thirtyDays = 30 * 24 * time.Hour
+// signed in, and fifteenMinutes how long a sign-in link works, as first start
+// leaves the settings.
+const (
+	thirtyDays     = 30 * 24 * time.Hour
+	fifteenMinutes = 15 * time.Minute
+)
 
 // laptop and phone are the browsers customers sign in from.
 var (

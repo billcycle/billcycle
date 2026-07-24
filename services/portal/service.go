@@ -17,8 +17,9 @@
 // A person signs in at their own address (models.Person) for a customer they
 // are one of the people of (models.Membership, services/people), as each
 // customer's contact is. They sign in with a link emailed to them, which
-// works once within fifteen minutes and needs nothing remembered, or with a
-// password, which is theirs to choose. Asking for a link answers alike
+// works once, within as long as Settings › Customer portal says, fifteen
+// minutes at first, and needs nothing remembered, or with a password, which
+// is theirs to choose. Asking for a link answers alike
 // whether one was sent or not, and a wrong password alike whoever it was
 // typed for, so that the sign-in page says nothing of who is a customer.
 // Five wrong passwords in a row lock the password for fifteen minutes, as
@@ -62,10 +63,6 @@ import (
 
 // The limits on sign-in links, sessions and passwords.
 const (
-	// LinkFor is how long a sign-in link works, once: long enough to find
-	// the email, short enough that one left lying in an inbox is soon no
-	// use, as the sign-in page and the email say.
-	LinkFor = 15 * time.Minute
 	// linkKept is how long a link's row is kept after it runs out, so that
 	// the page an old link opens can say it ran out, and to which address a
 	// new one goes, rather than that it never was.
@@ -191,6 +188,12 @@ func (firstStart) Current() settings.Values { return settings.FromConfig(config.
 
 // rules are Settings › Customer portal as they stand now.
 func (s *Service) rules() settings.Portal { return s.settings.Current().Portal }
+
+// LinkFor is how long a sign-in link works, once, as the settings now have
+// it: long enough to find the email, short enough that one left lying in an
+// inbox is soon no use, as the sign-in page and the email say. An invitation
+// works for InviteFor.
+func (s *Service) LinkFor() time.Duration { return s.rules().LinkFor }
 
 // Client is the browser asking.
 type Client struct {

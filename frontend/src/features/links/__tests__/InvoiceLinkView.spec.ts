@@ -590,6 +590,19 @@ describe("an invoice opened from its email", () => {
     );
   });
 
+  it("says links in emails work as long as the business has them work", async () => {
+    await open({
+      [`GET ${LINK}`]: expired("d•••a@harborpine.example"),
+      [`POST ${LINK}/renewals`]: { sent_to: "d•••a@harborpine.example" },
+    });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, links_for: "8760h" } };
+    await flushPromises();
+    expect(wrapper!.get(".card-body > p").text()).toMatch(/Links in emails work for 1 year\.$/);
+    await wrapper!.get(".card button").trigger("click");
+    await flushPromises();
+    expect(wrapper!.get(".card-body > p").text()).toMatch(/It works for 1 year\.$/);
+  });
+
   it("says when a fresh link could not be sent, and lets it be asked for again", async () => {
     await open({
       [`GET ${LINK}`]: expired("d•••a@harborpine.example"),

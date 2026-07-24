@@ -340,6 +340,18 @@ describe("the customers' sign-in", () => {
     expect(wrapper.get('[role="alert"]').text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 
+  it("says how long a link works as the business has it, and as the server said when one was asked for", async () => {
+    answer(fetchMock, { "POST /portal/sign-in-links": { minutes: 60 } });
+    const { wrapper } = await open("/sign-in?link=expired");
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, link_for: "30m" } };
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("A link works once, within 30 minutes of being sent.");
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("It works once, within 1 hour, on any device.");
+  });
+
   it("says a link has expired, with the address it went to filled in, for a new one in one click", async () => {
     answer(fetchMock, linkAsked);
     const { wrapper, router } = await open("/sign-in?link=expired&next=/invoices", {

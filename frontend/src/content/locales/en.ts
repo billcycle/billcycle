@@ -165,14 +165,15 @@ export const en = {
     pdf: "Download PDF",
     // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
     expired: "This link has expired",
-    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for 90 days.",
+    // How long links in emails work follows Settings › Customer portal: "90 days", "1 year".
+    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for {length}.",
     still: "The invoice is still there. We can email a fresh link to {address}, the address it was sent to.",
     // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
     stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
     renew: "Email me a new link",
     signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
-    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for {length}.",
     // A quote's link: the quote as it was sent, beside what it comes to once and then every month, and the last day it
     // can be approved: "Dec 30 · in 3 weeks". Questions go to the business, by reply or by its phone when it has one.
     quote: {
@@ -198,11 +199,11 @@ export const en = {
       ask: "Ask for a new quote",
       askSubject: "A new quote in place of {number}",
       // A link that has run out, as an invoice's says it.
-      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for 90 days.",
+      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for {length}.",
       still: "The quote is still there. We can email a fresh link to {address}, the address it was sent to.",
       stillAsk: "The quote is still there. Ask whoever gave you this link for a fresh one.",
       signInAll: "Sign in to see all your quotes",
-      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for 90 days.",
+      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for {length}.",
     },
     // A receipt's link, which opens the receipt's PDF in the browser.
     receipt: {
@@ -210,7 +211,7 @@ export const en = {
       title: "Receipt {number}",
       opening: "Opening receipt {number}…",
       open: "Open the receipt",
-      stopped: "The link to receipt {number} stopped working on {date}. Links in emails work for 90 days.",
+      stopped: "The link to receipt {number} stopped working on {date}. Links in emails work for {length}.",
       still: "The receipt is still there. Sign in to see your account, or ask whoever sent it for it again.",
       signIn: "Sign in",
     },
@@ -500,17 +501,18 @@ export const en = {
     linkInstead: "Email me a sign-in link instead",
     fromEmail: "Have an email with an invoice or a quote? Its link opens it without signing in.",
     sentTitle: "Check your email",
-    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold.
+    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold,
+    // and how long it works as the server said it: "15 minutes", "1 hour".
     sentBody:
-      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {length}, on any device.",
     sentBodyNoName:
-      "If {email} has an account, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+      "If {email} has an account, a sign-in link is on its way. It works once, within {length}, on any device.",
     sentMore: "Nothing after a few minutes? Look in your spam folder, or send it again.",
     sendAgain: "Send it again",
     sentAgain: "Another link is on its way.",
     otherEmail: "Use a different email",
     expiredLead: "That sign-in link has expired.",
-    expiredRest: "A link works once, within 15 minutes of being sent. Send yourself a new one.",
+    expiredRest: "A link works once, within {length} of being sent. Send yourself a new one.",
     invitationExpiredLead: "That invitation has expired.",
     invitationExpiredRest: "An invitation works once, within 7 days of being sent. Send yourself a sign-in link.",
     wrongLead: "That email and password do not match.",
@@ -2015,7 +2017,7 @@ export const en = {
     sub: "How you sign in, and where you are signed in now.",
     how: "How you sign in",
     link: "A link we email you",
-    linkSub: "To {email}. Each link works once, within 15 minutes.",
+    linkSub: "To {email}. Each link works once, within {length}.",
     on: "On",
     password: "A password",
     passwordNone: "Optional, for when email is slow to arrive. The link keeps working too.",
@@ -2036,7 +2038,8 @@ export const en = {
     saved: "Password saved. Sign in with it, or with a link by email.",
     removed: "Password removed. Sign in with a link by email.",
     where: "Where you're signed in",
-    whereSub: "Each stays signed in for 30 days after it was last used.",
+    // A device ticked "Keep me signed in on this device" stays so as long as Settings › Customer portal says: "30 days".
+    whereSub: "Each stays signed in for {length} on a device you marked as your own.",
     signOutOthers: "Sign out everywhere else",
     thisDevice: "This device",
     // Under each device: where it signed in from, which is its address, and when.
@@ -3171,7 +3174,7 @@ export const en = {
       formInvited: "invited {day}, not signed in yet",
       formNever: "not invited yet",
       sendLink: "Send a sign-in link",
-      sent: "A sign-in link is on its way to {email}. It works once, within 15 minutes.",
+      sent: "A sign-in link is on its way to {email}. It works once, within {length}.",
       // Under the contact, where the rest of the customer's people are: "Who else signs in, and what each gets, is on
       // the People tab.", the tab's name a link to it.
       others: "Who else signs in, and what each gets, is on the {tab} tab.",
@@ -4130,8 +4133,8 @@ export const en = {
       linkAbout: "Opens this invoice only, without signing in. Safe to forward.",
       // As drawn, while it can be paid online.
       linkAboutPay: "Opens this invoice only, to view, download and pay. Safe to forward.",
-      // When every link to it has run out: links last 90 days.
-      noLink: "Its links work for 90 days, and every one has run out.",
+      // When every link to it has run out: links last as long as Settings › Customer portal says, "90 days".
+      noLink: "Its links work for {length}, and every one has run out.",
       makeLink: "Make a new link",
       linkMade: "A new link is ready to copy.",
       history: "History",

@@ -167,7 +167,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	}, log)
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn, Files: kept}, log)
 
-	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
+	linked := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
 	// Who takes payments online, as main sets it up: on a development server
 	// the stand-in, which answers for the customer's bank too, and on any

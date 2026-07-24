@@ -136,7 +136,7 @@ func newWorld(t *testing.T) *world {
 	outbox := mail.NewOutbox(keys, renderer, clock)
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	w.pays = payments.New(gdb, w.rules, counts, payments.Receipts{
-		Documents: docs, Links: links.New(gdb, keys, site, clock), Outbox: outbox,
+		Documents: docs, Links: links.New(gdb, keys, site, clock, nil), Outbox: outbox,
 	}, payments.Options{Now: clock}, testsupport.Logger())
 	w.svc = creditnotes.New(gdb, w.rules, creditnotes.Needs{
 		Taxes: w.taxes, Counters: counts, Credit: w.pays, Documents: docs, Outbox: outbox,

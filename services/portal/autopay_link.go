@@ -39,7 +39,7 @@ const ActionAutopayLinkSent = "portal.autopay_link_sent"
 // code back. It answers with the address the link went to.
 //
 // The link is the sign-in email's in all but what it opens and says: it
-// works once, within LinkFor, and counts with sign-in links against the
+// works once, as long as a sign-in link, and counts with them against the
 // bound on links to one address. None is sent for a subscription that has
 // ended, which autopay has nothing of to pay, to a customer archived, who
 // cannot sign in, or to one whose autopay is on already.

@@ -18,6 +18,7 @@ import {
   type OpenedQuote,
   type Stopped,
 } from "@/features/links/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import QuoteApproveForm from "@/features/portal-quotes/components/QuoteApproveForm.vue";
 import QuoteDeclineModal from "@/features/portal-quotes/components/QuoteDeclineModal.vue";
 import QuoteStarts from "@/features/portal-quotes/components/QuoteStarts.vue";
@@ -47,6 +48,7 @@ import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/da
 // link staff copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead. A link
 // that opens nothing is the not-found page, at the address asked for.
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const words = useQuoteWords();
@@ -390,7 +392,11 @@ const renewing = useAction(async () => {
       <div class="card-body">
         <template v-if="sentTo">
           <EntryHead icon="envelope-check" tone="primary" :title="t('links.renewed')" />
-          <p class="mb-0">{{ t("links.quote.renewedBody", { number: stopped.number, address: sentTo }) }}</p>
+          <p class="mb-0">
+            {{
+              t("links.quote.renewedBody", { number: stopped.number, address: sentTo, length: lengths.linksFor.value })
+            }}
+          </p>
         </template>
         <template v-else>
           <EntryHead icon="link-45deg" tone="warning" :title="t('links.expired')" />
@@ -399,6 +405,7 @@ const renewing = useAction(async () => {
               ><b class="text-nowrap">{{ stopped.number }}</b></template
             >
             <template #date>{{ stopped.stopped_at ? longDay(localDay(stopped.stopped_at)) : "" }}</template>
+            <template #length>{{ lengths.linksFor.value }}</template>
           </I18nT>
           <p class="mb-4">
             {{ stopped.sent_to ? t("links.quote.still", { address: stopped.sent_to }) : t("links.quote.stillAsk") }}

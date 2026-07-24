@@ -55,7 +55,7 @@ func (s *Service) Open(ctx context.Context, token string) (*Shown, error) {
 			return err
 		}
 		if !s.links.Opens(l) {
-			return expired(l, q)
+			return s.expired(l, q)
 		}
 		if _, err := s.links.Seen(ctx, tx, &l); err != nil {
 			return err
@@ -89,7 +89,7 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 		return nil, err
 	}
 	if !s.links.Opens(l) {
-		return nil, expired(l, q)
+		return nil, s.expired(l, q)
 	}
 	return s.pdf(ctx, s.db, &q)
 }
@@ -213,14 +213,11 @@ func noLink() error {
 	return apierr.NotFound("This link opens nothing. Check that it was copied whole from the email.")
 }
 
-// expired is the refusal of l, which has run out, to q.
-func expired(l models.DocumentLink, q models.Quote) error {
-	stopped := l.ExpiresAt
-	if l.RevokedAt != nil && l.RevokedAt.Before(stopped) {
-		stopped = *l.RevokedAt
-	}
+// expired is the refusal of l, which has run out, to q, saying when it
+// stopped.
+func (s *Service) expired(l models.DocumentLink, q models.Quote) error {
 	return apierr.LinkExpired("This link to quote %s has run out.", q.Number).WithDetails(map[string]any{
-		"number": q.Number, "stopped_at": stopped, "sent_to": links.Mask(l.Email),
+		"number": q.Number, "stopped_at": s.links.Stops(l), "sent_to": links.Mask(l.Email),
 	})
 }
 

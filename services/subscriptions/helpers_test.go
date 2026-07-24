@@ -101,7 +101,7 @@ func newWorld(t *testing.T) *world {
 	}
 	sending := invoices.Sending{
 		Counters: counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger()),
-		Links:    links.New(gdb, keys, site, clock), Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
+		Links:    links.New(gdb, keys, site, clock, nil), Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
 		Words: renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
 	}
 	w.invoices = invoices.New(gdb, w.rules, tx, sending, invoices.Options{Now: clock}, testsupport.Logger())

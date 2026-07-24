@@ -419,8 +419,9 @@ func runContext(ctx context.Context) error {
 	counterService := counters.New(gdb, store, counters.Options{}, log)
 
 	// The links that open one document without signing in, signed with a
-	// key of their own from SECRET_KEY and opening on the public site.
-	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil)
+	// key of their own from SECRET_KEY and opening on the public site, for
+	// as long as Settings › Customer portal says.
+	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
 	// Documents drawn as PDFs, in the typefaces and words built into the
 	// binary, read once here.

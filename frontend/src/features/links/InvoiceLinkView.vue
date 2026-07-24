@@ -9,6 +9,7 @@ import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import {
@@ -54,6 +55,7 @@ import { feeTerms } from "@/utils/fees";
 // An overdue invoice with a late fee standing says, after how late it is, as drawn, the fee and the day it was added;
 // with several, what they come to and the day the last was.
 const { t, locale } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const words = useInvoiceWords();
@@ -379,7 +381,9 @@ const renewing = useAction(async () => {
       <div class="card-body">
         <template v-if="sentTo">
           <EntryHead icon="envelope-check" tone="primary" :title="t('links.renewed')" />
-          <p class="mb-0">{{ t("links.renewedBody", { number: stopped.number, address: sentTo }) }}</p>
+          <p class="mb-0">
+            {{ t("links.renewedBody", { number: stopped.number, address: sentTo, length: lengths.linksFor.value }) }}
+          </p>
         </template>
         <template v-else>
           <EntryHead icon="link-45deg" tone="warning" :title="t('links.expired')" />
@@ -388,6 +392,7 @@ const renewing = useAction(async () => {
               ><b class="text-nowrap">{{ stopped.number }}</b></template
             >
             <template #date>{{ stopped.stopped_at ? longDay(localDay(stopped.stopped_at)) : "" }}</template>
+            <template #length>{{ lengths.linksFor.value }}</template>
           </I18nT>
           <p class="mb-4">
             {{ stopped.sent_to ? t("links.still", { address: stopped.sent_to }) : t("links.stillAsk") }}

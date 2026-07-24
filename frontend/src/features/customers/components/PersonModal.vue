@@ -14,6 +14,7 @@ import {
   type Person,
   type PersonForm,
 } from "@/features/customers/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { useToastsStore } from "@/stores/toasts";
 
 // Add a person, and Edit, one window (the drawing's Add someone, as staff have it): their name and address side by
@@ -31,6 +32,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ slug: string; customer: string; person: Person | null }>();
 const emit = defineEmits<{ saved: [person: Person]; removed: [] }>();
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const toasts = useToastsStore();
 const ids = {
   name: useId(),
@@ -148,7 +150,7 @@ const link = () =>
   run(async () => {
     const p = props.person!;
     await sendPersonLink(props.slug, p.id);
-    toasts.success(t("customers.portal.sent", { email: p.email }));
+    toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
   });
 
 const FIELDS = ["name", "email", "title", "firm", "role"];

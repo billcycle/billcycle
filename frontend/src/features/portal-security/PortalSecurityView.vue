@@ -15,6 +15,7 @@ import {
   type PortalDevice,
   type SigningIn,
 } from "@/features/portal-security/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import PortalDevices from "@/features/portal-security/components/PortalDevices.vue";
 import PortalPasswordForm from "@/features/portal-security/components/PortalPasswordForm.vue";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
@@ -29,12 +30,14 @@ import { useToastsStore } from "@/stores/toasts";
 // Each change answers with the page as it then stands. One that fails is said in a notice, and the page is read again,
 // as what it showed may be out of date: a device signed out of elsewhere, a password taken away in another tab.
 //
-// The drawing says each device stays signed in "on a device you marked as your own", which no page asks; every session
-// lasts 30 days after it was last used, and the line says so.
+// A device stays signed in "on a device you marked as your own", as the drawing says, for as long as Settings › Customer
+// portal keeps one: marked with the sign-in page's "Keep me signed in on this device". Any other is signed in until its
+// browser closes, which the line leaves unsaid, as the drawing does.
 //
 // Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change; the
 // devices are the contact's own, without staff's view among them.
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const { moment } = useSecurityWords();
 const toasts = useToastsStore();
 const session = usePortalSessionStore();
@@ -105,7 +108,9 @@ const endOthers = () => change(endOtherSessions);
           <div class="flex-grow-1 min-w-0 d-flex flex-wrap align-items-start justify-content-between gap-2">
             <div class="min-w-0">
               <div class="fw-semibold">{{ t("portalSecurity.link") }}</div>
-              <div class="small text-body-secondary">{{ t("portalSecurity.linkSub", { email: page.email }) }}</div>
+              <div class="small text-body-secondary">
+                {{ t("portalSecurity.linkSub", { email: page.email, length: lengths.linkFor.value }) }}
+              </div>
             </div>
             <BaseChip tone="success">{{ t("portalSecurity.on") }}</BaseChip>
           </div>

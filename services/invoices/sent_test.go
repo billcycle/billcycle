@@ -23,7 +23,6 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
-	"github.com/billcycle/billcycle/services/links"
 )
 
 // A sent invoice's page shows it as it was sent, whatever has changed since,
@@ -122,8 +121,8 @@ func TestSentShowsTheInvoiceAsItWasSent(t *testing.T) {
 	if made.StaffLink != w.links.URL(ls[3]) || !strings.HasPrefix(made.StaffLink, site+"/i/") {
 		t.Errorf("made %q, want %q", made.StaffLink, w.links.URL(ls[3]))
 	}
-	if !ls[3].ExpiresAt.Equal(w.clock.AddDate(0, 0, links.Days)) {
-		t.Errorf("the fresh link stops at %v, want %d days on", ls[3].ExpiresAt, links.Days)
+	if !ls[3].ExpiresAt.Equal(w.clock.AddDate(0, 0, 90)) {
+		t.Errorf("the fresh link stops at %v, want 90 days on", ls[3].ExpiresAt)
 	}
 
 	// Staff making links is not news to anybody, so the trail says nothing.

@@ -7,6 +7,8 @@ import { useRoute, useRouter } from "vue-router";
 import { ApiError, errorMessage, isRefusal, refusedField } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import { useLengthWords } from "@/composables/useLengthWords";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { askLink } from "@/features/portal-signin/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -14,9 +16,10 @@ import { useToastsStore } from "@/stores/toasts";
 import { timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
-// How a customer's contact signs in to the portal: with a link emailed to them, which works once within fifteen
-// minutes and needs nothing remembered, or with a password, if they chose one. The page has three states, as the drawing
-// does, at one address: the email to send a link to, the email and a password, and Link sent.
+// How a customer's contact signs in to the portal: with a link emailed to them, which works once within as long as
+// Settings › Customer portal says, and needs nothing remembered, or with a password, if they chose one. The page has
+// three states, as the drawing does, at one address: the email to send a link to, the email and a password, and Link
+// sent.
 //
 // Link sent never says whether the address has an account, as the server does not: the page cannot be used to find out
 // who is a customer. Send it again asks again for the same address, which the server bounds as it bounds any ask.
@@ -43,6 +46,8 @@ const session = usePortalSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
+const lengthWords = useLengthWords();
+const lengths = usePortalLengths();
 const ids = { email: useId(), password: useId(), emailError: useId(), remember: useId() };
 
 const name = computed(() => business.facts?.name ?? "");
@@ -196,7 +201,7 @@ function otherEmail(): void {
               <b class="text-break">{{ sent.email }}</b>
             </template>
             <template #business>{{ name }}</template>
-            <template #minutes>{{ sent.minutes }}</template>
+            <template #length>{{ lengthWords(`${sent.minutes}m`) }}</template>
           </Translation>
           <p class="small text-body-secondary">{{ t("portalSignIn.sentMore") }}</p>
           <div v-if="problem" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="alert">
@@ -228,7 +233,8 @@ function otherEmail(): void {
                 <b>{{ t("portalSignIn.invitationExpiredLead") }}</b> {{ t("portalSignIn.invitationExpiredRest") }}
               </template>
               <template v-else>
-                <b>{{ t("portalSignIn.expiredLead") }}</b> {{ t("portalSignIn.expiredRest") }}
+                <b>{{ t("portalSignIn.expiredLead") }}</b>
+                {{ t("portalSignIn.expiredRest", { length: lengths.linkFor.value }) }}
               </template>
             </div>
           </div>

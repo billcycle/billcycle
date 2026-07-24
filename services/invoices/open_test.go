@@ -21,7 +21,6 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
-	"github.com/billcycle/billcycle/services/links"
 )
 
 // sentToKestrel is a world with the redesign sent to Kestrel Law's billing
@@ -190,7 +189,7 @@ func TestRenew(t *testing.T) {
 	}
 	fresh := all[3]
 	if fresh.Email != "kestrel-law@example.com" || fresh.Name != "Dr. Nora Fields" ||
-		!fresh.ExpiresAt.Equal(w.clock.AddDate(0, 0, links.Days)) || !w.links.Opens(fresh) {
+		!fresh.ExpiresAt.Equal(w.clock.AddDate(0, 0, 90)) || !w.links.Opens(fresh) {
 		t.Errorf("fresh link %+v", fresh)
 	}
 	mail := w.outbox(t)

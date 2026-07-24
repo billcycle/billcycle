@@ -43,7 +43,7 @@ func TestALinkIsSent(t *testing.T) {
 	m, token := box.last(t)
 	if m.Template != billmail.TemplateSignInLink || m.Language != "en" || m.To.Name != "Dana Whitlock" ||
 		m.To.Address != "office@harborpine.example" || m.CustomerID == nil || *m.CustomerID != hp.ID || m.StaffID != nil ||
-		m.Expires == nil || !m.Expires.Equal(c.now().Add(LinkFor)) {
+		m.Expires == nil || !m.Expires.Equal(c.now().Add(fifteenMinutes)) {
 		t.Fatalf("queued %+v", m)
 	}
 	if m.Params["customer"] != "Harbor & Pine Dental" || m.Params["first"] != "Dana" || m.Params["minutes"] != 15 ||
@@ -52,7 +52,7 @@ func TestALinkIsSent(t *testing.T) {
 	}
 	links := linksOf(t, gdb, hp.ID)
 	if len(links) != 1 || links[0].TokenHash != utils.HashToken(token) || links[0].Email != "office@harborpine.example" ||
-		links[0].Purpose != models.SignInAsked || !links[0].ExpiresAt.Equal(c.now().Add(LinkFor)) || links[0].UsedAt != nil {
+		links[0].Purpose != models.SignInAsked || !links[0].ExpiresAt.Equal(c.now().Add(fifteenMinutes)) || links[0].UsedAt != nil {
 		t.Fatalf("links %+v", links)
 	}
 }
@@ -177,7 +177,7 @@ func TestALinkThatDoesNotWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
-	c.advance(LinkFor)
+	c.advance(fifteenMinutes)
 	before := footprint(t, gdb, hp.ID)
 	_, err := s.SignInWithLink(t.Context(), token, laptop)
 	if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != "office@harborpine.example" ||

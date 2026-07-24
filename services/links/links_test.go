@@ -45,7 +45,7 @@ func newLinks(t *testing.T, fill byte) (*links.Service, *gorm.DB, *at) {
 		t.Fatal(err)
 	}
 	clock := &at{now: time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)}
-	return links.New(gdb, mustSecrets(t, fill), site, clock.clock), gdb, clock
+	return links.New(gdb, mustSecrets(t, fill), site, clock.clock, nil), gdb, clock
 }
 
 // A link is made for its address and lasts 90 days; its token finds it again,
@@ -59,8 +59,8 @@ func TestALinkIsMadeAndFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	if l.ID == 0 || l.Email != "billing@harborpine.example" || l.Name != "Dana Whitfield" || !l.CreatedAt.Equal(clock.now) ||
-		!l.ExpiresAt.Equal(clock.now.AddDate(0, 0, links.Days)) || l.IsStaffs() {
-		t.Fatalf("Make = %+v, want it to the address, lasting %d days", l, links.Days)
+		!l.ExpiresAt.Equal(clock.now.AddDate(0, 0, 90)) || l.IsStaffs() || svc.Lasts() != 90*24*time.Hour {
+		t.Fatalf("Make = %+v, want it to the address, lasting 90 days", l)
 	}
 	token := svc.Token(l)
 	if svc.Token(l) != token || !strings.HasPrefix(svc.URL(l), site+"/i/") || !strings.HasSuffix(svc.URL(l), token) {
@@ -108,7 +108,7 @@ func TestATokenThatNamesNoLink(t *testing.T) {
 	}
 	token := svc.Token(l)
 	id, mac, _ := strings.Cut(token, "-")
-	other := links.New(gdb, mustSecrets(t, 2), site, clock.clock)
+	other := links.New(gdb, mustSecrets(t, 2), site, clock.clock, nil)
 	gone := l
 	gone.ID = l.ID + 1000
 	flipped := []byte(mac)
@@ -155,7 +155,7 @@ func TestATokenThatNamesNoLink(t *testing.T) {
 // With no clock given, a link is made by the server's.
 func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
 	_, gdb, _ := newLinks(t, 1)
-	svc := links.New(gdb, mustSecrets(t, 1), site, nil)
+	svc := links.New(gdb, mustSecrets(t, 1), site, nil, nil)
 	before := time.Now().UTC()
 	l, err := svc.Make(t.Context(), gdb, models.LinkInvoice, 1, "", "")
 	if err != nil {

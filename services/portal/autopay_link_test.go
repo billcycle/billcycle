@@ -60,7 +60,7 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplateAutopayLink || m.To.Address != "office@harborpine.example" ||
-		m.Expires == nil || !m.Expires.Equal(c.now().Add(LinkFor)) || m.Params["by"] != "Sam Ortiz" ||
+		m.Expires == nil || !m.Expires.Equal(c.now().Add(fifteenMinutes)) || m.Params["by"] != "Sam Ortiz" ||
 		m.Params["minutes"] != 15 || m.Params["subscription"] != "Website care" ||
 		m.Params["link"] != linkPage+"#"+token {
 		t.Fatalf("queued %+v", m)

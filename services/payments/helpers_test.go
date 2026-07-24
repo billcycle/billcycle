@@ -124,7 +124,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.links = links.New(gdb, keys, site, clock)
+	w.links = links.New(gdb, keys, site, clock, nil)
 	w.counts = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	w.receipts = payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)}
 	w.svc = payments.New(gdb, w.rules, w.counts, w.receipts, payments.Options{Now: clock}, testsupport.Logger())

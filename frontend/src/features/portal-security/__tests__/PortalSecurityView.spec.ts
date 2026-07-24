@@ -7,6 +7,7 @@ import { json } from "@/__tests__/staff";
 import type { PortalDevice, SigningIn } from "@/features/portal-security/api";
 import { viewed } from "@/__tests__/portal";
 import PortalSecurityView from "@/features/portal-security/PortalSecurityView.vue";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -109,13 +110,32 @@ async function type(w: VueWrapper, password: string, check?: { is_common: boolea
 }
 
 describe("Signing in", () => {
+  it("says how long a link works, and a device stays signed in, as the business has them", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, link_for: "1h", stay_for: "2160h" },
+    };
+    const w = await open();
+    expect(w.get(".card-header .bc-sub").text()).toBe(
+      "Each stays signed in for 90 days on a device you marked as your own.",
+    );
+    expect(w.get(".card-body > .d-flex .small").text()).toBe(
+      "To office@harborpine.example. Each link works once, within 1 hour.",
+    );
+  });
+
   it("shows the link on and no password, and where they are signed in, this device first", async () => {
     const w = await open();
     expect(w.get("h1").text()).toBe("Signing in");
     expect(w.get(".bc-head .bc-sub").text()).toBe("How you sign in, and where you are signed in now.");
     expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["How you sign in", "Where you're signed in"]);
     expect(w.findAll(".card-header .bc-sub").map((p) => p.text())).toEqual([
-      "Each stays signed in for 30 days after it was last used.",
+      "Each stays signed in for 30 days on a device you marked as your own.",
     ]);
     const link = w.get(".card-body > .d-flex");
     expect(link.get(".fw-semibold").text()).toBe("A link we email you");

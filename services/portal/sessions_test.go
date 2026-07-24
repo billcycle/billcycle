@@ -228,7 +228,7 @@ func TestTheCleanUp(t *testing.T) {
 	if len(links) != 1 || links[0].UsedAt != nil {
 		t.Fatalf("links %+v", links)
 	}
-	c.advance(LinkFor + linkKept - time.Second)
+	c.advance(fifteenMinutes + linkKept - time.Second)
 	if err := s.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}

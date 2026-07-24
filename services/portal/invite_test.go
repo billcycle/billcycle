@@ -168,12 +168,12 @@ func TestSendingAContactALink(t *testing.T) {
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplateSignInLink || m.To.Address != "office@harborpine.example" ||
-		m.Expires == nil || !m.Expires.Equal(c.now().Add(LinkFor)) || m.Params["by"] != "Sam Ortiz" ||
+		m.Expires == nil || !m.Expires.Equal(c.now().Add(fifteenMinutes)) || m.Params["by"] != "Sam Ortiz" ||
 		m.Params["minutes"] != 15 || m.Params["link"] != linkPage+"#"+token {
 		t.Fatalf("queued %+v", m)
 	}
 	links := linksOf(t, gdb, hp.ID)
-	if len(links) != 1 || links[0].Purpose != models.SignInSent || !links[0].ExpiresAt.Equal(c.now().Add(LinkFor)) {
+	if len(links) != 1 || links[0].Purpose != models.SignInSent || !links[0].ExpiresAt.Equal(c.now().Add(fifteenMinutes)) {
 		t.Fatalf("links %+v", links)
 	}
 	if e := lastEntry(t, gdb); e.Action != ActionLinkSent || e.ActorName != "Sam Ortiz" ||

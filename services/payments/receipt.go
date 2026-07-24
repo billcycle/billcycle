@@ -136,12 +136,8 @@ func (s *Service) linked(ctx context.Context, token string) (models.Payment, err
 		return p, fmt.Errorf("find the linked payment: %w", err)
 	}
 	if !s.receipts.Links.Opens(l) {
-		stopped := l.ExpiresAt
-		if l.RevokedAt != nil && l.RevokedAt.Before(stopped) {
-			stopped = *l.RevokedAt
-		}
 		return p, apierr.LinkExpired("This link to receipt %s has run out.", p.Receipt()).WithDetails(map[string]any{
-			"number": p.Receipt(), "stopped_at": stopped, "sent_to": links.Mask(l.Email),
+			"number": p.Receipt(), "stopped_at": s.receipts.Links.Stops(l), "sent_to": links.Mask(l.Email),
 		})
 	}
 	return p, nil

@@ -29,6 +29,7 @@ import {
   type ProcessingFee,
   uploadExemptionCopy,
 } from "@/features/customers/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { getCustomFields } from "@/features/custom-fields/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -74,6 +75,7 @@ import { feeTerms } from "@/utils/fees";
 // is yes says so under it, as drawn: "When yes, an invoice cannot be sent without a PO number." Every field is sent each
 // time, as the rest of the form is, and one the server refuses says why under it.
 const { t, te, locale } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -620,7 +622,7 @@ const portalLine = computed(() => {
 const linking = useAction(async () => {
   const updated = await sendSignInLink(slug.value);
   customer.data.value = updated;
-  toasts.success(t("customers.portal.sent", { email: updated.email }));
+  toasts.success(t("customers.portal.sent", { email: updated.email, length: lengths.linkFor.value }));
 });
 
 // ---- autopay
