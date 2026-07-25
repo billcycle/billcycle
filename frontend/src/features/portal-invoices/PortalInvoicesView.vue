@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router"
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { getInvoices, statementPDF } from "@/features/portal-invoices/api";
 import PaidInvoiceTable from "@/features/portal-invoices/components/PaidInvoiceTable.vue";
@@ -55,10 +56,14 @@ const firstSaid = computed(() => {
   const said = { day: longDay(s.next!.on), amount: money(s.next!.total, s.currency, locale.value), name: s.name };
   return (s.next!.lines ?? []).some((l) => l.once) ? t("portal.firstComesSetup", said) : t("portal.firstComes", said);
 });
-// A subscription charges itself only while autopay is on (charge_itself), so while it is off, any may be paid by it.
+// A subscription charges itself only while autopay is on (charge_itself), so while it is off, any may be paid by it;
+// turning it on is offered while Settings › Customer portal lets customers do it.
 const offersAutopay = computed(
-  () => first.value !== null && account.autopay?.status === "off" && session.can("methods"),
+  () => first.value !== null && account.autopay?.status === "off" && session.can("methods") && business.portal.autopay,
 );
+// payOff is whether To pay says whom to write to, as Settings › Customer portal has paying turned off: for a person
+// whose role pays, while something is owed.
+const payOff = computed(() => !business.portal.pay && session.can("pay") && (overview.value?.open.length ?? 0) > 0);
 
 const paid = useLoad(() => getInvoices());
 onMounted(paid.load);
@@ -265,6 +270,7 @@ const paidEmpty = computed(() => {
           :payable="account.payableInvoice"
         />
         <p v-else class="text-body-secondary m-0 p-3">{{ t("portalInvoices.noneToPay") }}</p>
+        <PortalTurnedOff v-if="payOff" what="pay" class="border-top p-3" />
       </div>
       <div v-if="show !== 'to-pay' && (paid.data.value || paid.error.value)" class="card">
         <div class="card-header">

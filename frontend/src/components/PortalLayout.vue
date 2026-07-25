@@ -209,7 +209,7 @@ function signOut(): void {
           :payable="account.payable"
           :autopay="account.autopay"
           :billing="account.billing"
-          :manage="session.can('methods')"
+          :manage="session.can('methods') && business.portal.autopay"
         >
           <template v-if="switching" #head>
             <PortalSwitcher :customer="session.me.customer" />

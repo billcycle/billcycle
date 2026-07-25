@@ -10,7 +10,7 @@ import { fakeStripe } from "@/__tests__/stripe";
 import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
-import { firstStart, useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { leaveFor } from "@/utils/leave";
 
@@ -57,7 +57,12 @@ const harbor: ToPay = {
 
 const Page = { template: "<p>page</p>" };
 let router: Router;
-async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}, at = "/pay"): Promise<VueWrapper> {
+async function open(
+  toPay: ToPay | (() => Response) = harbor,
+  more: Answers = {},
+  at = "/pay",
+  portal: Portal = firstStart,
+): Promise<VueWrapper> {
   useBusinessStore().facts = {
     name: "Fjord Works",
     email: "billing@fjord.example",
@@ -65,7 +70,7 @@ async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
-    portal: firstStart,
+    portal,
   };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({
@@ -126,6 +131,15 @@ describe("paying invoices", () => {
     expect(said(payButton(w))).toBe("Pay $4,423.64");
     expect(said(w.get(".col-lg-5 p.small"))).toBe("A bank account has no fee: it would save you $128.84 here.");
     expect(said(w.get(".bc-secure"))).toBe("Card and bank details go straight to Stripe. Fjord Works never sees them.");
+  });
+
+  it("says whom to write to while paying is turned off, and asks the server nothing", async () => {
+    const w = await open(harbor, {}, "/pay", { ...firstStart, pay: false });
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "To pay, write to billing@fjord.example: Fjord Works takes payment for you.",
+    );
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
+    expect(asked(fetchMock)).not.toContain("GET /portal/pay");
   });
 
   it("drops the fee by bank account, and says it takes days to clear", async () => {

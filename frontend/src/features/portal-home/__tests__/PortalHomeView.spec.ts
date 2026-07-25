@@ -609,6 +609,35 @@ describe("a new customer's first invoice", () => {
     expect(quotesCard.get(".small").text()).toBe("QUO-2026-0091 · approved Dec 3 by Hannah Lee");
   });
 
+  it("leaves out the steps whose pages Settings has turned off", async () => {
+    answer(fetchMock, {
+      "GET /portal/payments": { ...paying, payments: [] },
+      "GET /portal/quotes": quotes(),
+      "GET /portal/account": details("12 Maple Street"),
+      "GET /portal/people": people("Sam Patel"),
+    });
+    const account = usePortalAccountStore();
+    account.autopay = glance("off", []);
+    account.billing = billing({ ...maple, quote: null });
+    const w = open(fresh);
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, save_methods: false, autopay: false } };
+    await flushPromises();
+    expect(firstCard(w).get("p.text-body-secondary").text()).toBe(
+      "Website care, $79.00 a month, and the $600.00 setup from your quote. Two things make it easy:",
+    );
+    expect(firstCard(w).get("p.small").text()).toBe("2 of 2 done");
+    useBusinessStore().facts = {
+      ...business,
+      portal: { ...firstStart, save_methods: false, autopay: false, company_details: false, people: false },
+    };
+    await flushPromises();
+    expect(firstCard(w).get("p.text-body-secondary").text()).toBe(
+      "Website care, $79.00 a month, and the $600.00 setup from your quote.",
+    );
+    expect(firstCard(w).find(".progress").exists()).toBe(false);
+    expect(firstCard(w).find(".list-group").exists()).toBe(false);
+  });
+
   it("marks each step done as it is, and says what it bills without a setup, or the quote's day", async () => {
     answer(fetchMock, {
       "GET /portal/payments": { ...paying, payments: [] },
@@ -781,6 +810,19 @@ describe("the overview of a person who pays the invoices", () => {
     expect(w.get('[data-test="recent-payments"]').classes()).toEqual(["col-12"]);
     // Quotes are not theirs, so none are asked for.
     expect(asked(fetchMock)).toEqual(["GET /portal/payments"]);
+  });
+
+  it("says whom to write to under To pay while paying is turned off, with nothing to pay online", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    usePortalAccountStore().offer = null;
+    const w = open(owing, jamie);
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, pay: false } };
+    await flushPromises();
+    const pay = w.findAll(".card").at(0)!;
+    expect(pay.get(".bc-acts a").text()).toBe("All invoices");
+    expect(pay.get('[data-test="turned-off"]').text()).toBe(
+      "To pay, write to billing@fjord.example: Fjord Works takes payment for you.",
+    );
   });
 
   it("leaves the firm out without one, and the line about several customers with one, or while staff view", () => {

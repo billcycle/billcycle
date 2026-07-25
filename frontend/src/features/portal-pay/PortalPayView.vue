@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -38,7 +39,8 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // while PayPal takes payments, which is Another PayPal account while one is saved, and Another card or bank account,
 // which opens the ways as Stripe's Payment Element draws them (PayElement): Stripe's own fields under Stripe, told the
 // total, and BillCycle's under the development stand-in. With nothing saved and no PayPal, the field is all there is.
-// Paying saves nothing, as the line under the field says, with the way to Payment methods, where one is saved. A card
+// Paying saves nothing, as the line under the field says, with the way to Payment methods, where one is saved, while
+// Settings › Customer portal lets customers save one. A card
 // and a bank account are offered, saved or not, while their provider takes payments, and PayPal, saved or not, while
 // PayPal does, whichever the other is doing.
 //
@@ -48,6 +50,9 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // bank's own page does, and the payment is asked after, which captures it; back without having paid there
 // (cancelled=1), the page says nothing was charged, with PayPal chosen again, and asks after nothing. A saved PayPal
 // account PayPal wants approved once more leaves for PayPal's page the same way.
+//
+// While Settings › Customer portal has paying turned off, the page says whom to write to in place of the ways to pay,
+// and asks the server for nothing, which would refuse it.
 //
 // Pay pays what the summary says (usePayOnline), and the page after paying follows: a bank payment's says it is on its
 // way, as it takes days to clear. A card the bank declines is said plainly inside How you pay, with the number marked,
@@ -152,7 +157,9 @@ onMounted(async () => {
       void paying.returned(back, fromPayPal ? "paypal" : "card");
     }
   }
-  await load.load();
+  if (business.portal.pay) {
+    await load.load();
+  }
 });
 
 const ticked = computed(() => (pay.value?.invoices ?? []).filter((i) => chosen.value.includes(i.number)));
@@ -345,14 +352,19 @@ const sub = computed(() => {
     </RouterLink>
   </div>
   <PageHead :title="t('portalPay.title')" :sub="sub" />
-  <div v-if="load.error.value && !pay" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+  <div v-if="!business.portal.pay" class="card">
+    <div class="card-body">
+      <PortalTurnedOff what="pay" />
+    </div>
+  </div>
+  <div v-else-if="load.error.value && !pay" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
     <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
     <div class="flex-grow-1 min-w-0">{{ load.error.value }}</div>
     <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="load.load()">
       {{ t("portal.tryAgain") }}
     </button>
   </div>
-  <template v-if="pay">
+  <template v-if="pay && business.portal.pay">
     <div v-if="ways.length === 0" class="alert alert-info d-flex gap-2 align-items-start">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="min-w-0">
@@ -526,7 +538,7 @@ const sub = computed(() => {
               <p v-if="using === PAYPAL" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-box-arrow-up-right flex-none mt-1" aria-hidden="true"></i>
                 <I18nT
-                  v-if="pay.paypal_saving && !palSaved && session.can('methods')"
+                  v-if="pay.paypal_saving && !palSaved && session.can('methods') && business.portal.save_methods"
                   keypath="portalPay.paypal.opensSave"
                   tag="span"
                   scope="global"
@@ -540,7 +552,7 @@ const sub = computed(() => {
               <p v-if="using === 0 && fieldWays.length > 0" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
                 <I18nT
-                  v-if="session.can('methods')"
+                  v-if="session.can('methods') && business.portal.save_methods"
                   :keypath="tab === 'card' ? 'portalPay.notSavedCard' : 'portalPay.notSavedBank'"
                   tag="span"
                   scope="global"

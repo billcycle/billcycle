@@ -55,6 +55,10 @@ export interface Portal {
   pay_from_link: boolean;
 }
 
+// Switch names one of the things Settings › Customer portal lets customers do for themselves, or not, as Portal's own
+// (settings.Switch): turned off, the server refuses it, and the portal's pages leave it out.
+export type Switch = "pay" | "approve" | "save_methods" | "autopay" | "company_details" | "people" | "cancel";
+
 // firstStart is Settings › Customer portal as first start leaves it (services/settings): everything on, sign-in links
 // that last 15 minutes, a device that stays signed in for 30 days, and links in emails that last 90.
 export const firstStart: Portal = {

@@ -194,6 +194,23 @@ describe("Company details", () => {
     ]);
   });
 
+  it("is the box alone, with no Add or Remove, while changing details is turned off, and says whom to write to", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, company_details: false } };
+    await flushPromises();
+    expect(w.find("#pa-name").exists()).toBe(false);
+    expect(w.find(".card-footer").exists()).toBe(false);
+    expect(w.find('[data-testid="bill-to"]').exists()).toBe(true);
+    expect(w.findAll("li button")).toHaveLength(0);
+    expect(w.find('input[type="email"]').exists()).toBe(false);
+    expect(w.findAll('[data-test="turned-off"]').map((l) => l.text())).toEqual([
+      "To change these details, write to billing@fjord.example: Fjord Works changes them for you.",
+      "To change these details, write to billing@fjord.example: Fjord Works changes them for you.",
+    ]);
+    // The currency is not the company's details, and stays.
+    expect(w.find("#pa-currency").exists()).toBe(true);
+  });
+
   it("counts what is typed, shows it in the box as it is typed, and puts it back with Discard", async () => {
     const w = await open();
     await field(w, "pa-tax").setValue("  01-2345678 ");

@@ -8,6 +8,7 @@ import { errorMessage, isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getAutopay, type ChargeOn } from "@/features/portal-autopay/api";
@@ -50,7 +51,8 @@ import { money } from "@/utils/money";
 // which follow the way and the day: on while autopay is on, moving it, or while it is off and a subscription would
 // have it pay, turning it on, with the day it charges to choose (the drawing's window for a PayPal account); off at
 // first when replacing one autopay does not charge, so that replacing leaves autopay where it was. A way autopay may
-// not charge (a bank account, while Settings › Autopay keeps to cards) has no switch. A card the bank wants approved opens the bank's window (Stripe's, or the stand-in's DevBankWindow), with
+// not charge (a bank account, while Settings › Autopay keeps to cards), or any while Settings › Customer portal has
+// autopay turned off, has no switch. A card the bank wants approved opens the bank's window (Stripe's, or the stand-in's DevBankWindow), with
 // the page's own put away while it is open, as Bootstrap's hold on the keyboard would keep the customer from answering
 // their bank; a bank whose approval is a page of its own sends the customer back here with Stripe's setup_intent, which
 // is asked after as the page opens. One not saved is said in the window, which comes back to say it.
@@ -62,6 +64,10 @@ import { money } from "@/utils/money";
 // (?saving=), which the page asks after once it has read what is saved, and says the account saved, and that autopay
 // charges it when it does; or, given up on PayPal's page (cancelled=1), or not saved, opens the window again saying
 // so. Words that changed meanwhile are said so, and the page is read again for the words as they are now.
+//
+// While Settings › Customer portal has saving turned off, nothing new is saved: Add, Replace, the nudge and the amber
+// line's Replace card are left out, and the Saved card says whom to write to instead. What is saved stays, and Remove
+// still removes it.
 //
 // Remove removes at once, and says so, as only the customer saves one again. Staff viewing the portal as the
 // customer's contact sees it see the page as the customer would, with every button off, as the strip over the page
@@ -201,7 +207,12 @@ const palFeeSaid = computed(() => {
 // account and may charge a bank account, it says autopay can use one instead, as the drawing's do.
 const nudge = computed(() => {
   const d = data.value;
-  if (!d || !offered.value.includes("bank_account") || d.saved.some((m) => m.method === "bank_account")) {
+  if (
+    !d ||
+    !business.portal.save_methods ||
+    !offered.value.includes("bank_account") ||
+    d.saved.some((m) => m.method === "bank_account")
+  ) {
     return null;
   }
   const card = feeOn.value ? d.card_fees : 0;
@@ -233,7 +244,7 @@ const savedSub = computed(() => {
   const key = withPayPal.value ? "savedSubPayPal" : "savedSub";
   return bizName.value ? t(`portalMethods.${key}`, { business: bizName.value }) : t(`portalMethods.${key}NoName`);
 });
-const addable = computed(() => fieldOffered.value.length > 0 || addPayPal.value);
+const addable = computed(() => business.portal.save_methods && (fieldOffered.value.length > 0 || addPayPal.value));
 
 // ---- the window one is saved in
 // adding is what the window is open for: the saved method the one saved takes the place of, 0 for none; null while it
@@ -260,6 +271,7 @@ const autopayOffered = computed(() => {
   const a = auto.value;
   return (
     !!a &&
+    business.portal.autopay &&
     (payPalOpen.value || !!adding.value) &&
     a.kinds.includes(way.value) &&
     (a.status !== "off" || paying.value.length > 0)
@@ -502,7 +514,10 @@ onMounted(async () => {
     <div class="flex-grow-1 min-w-0">
       <b>{{ atStake.title }}</b> {{ atStake.more }}
     </div>
-    <div v-if="offered.length > 0" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+    <div
+      v-if="offered.length > 0 && business.portal.save_methods"
+      class="flex-none d-flex flex-wrap gap-2 bc-alert-act"
+    >
       <button type="button" class="btn btn-sm btn-primary" :disabled="viewing" @click="add('card', atStake.method.id)">
         {{ t("portalMethods.replaceCard") }}
       </button>
@@ -522,7 +537,7 @@ onMounted(async () => {
             v-for="m in data.saved"
             :key="m.id"
             :method="m"
-            :replaceable="fieldOffered.length > 0"
+            :replaceable="fieldOffered.length > 0 && business.portal.save_methods"
             :off="viewing || removing !== 0"
             :removing="removing === m.id"
             :autopay="charges(m)"
@@ -567,6 +582,7 @@ onMounted(async () => {
         <p v-else-if="offered.length === 0" class="small text-body-secondary mt-3 mb-0">
           {{ bizName ? t("portalMethods.notOnline", { business: bizName }) : t("portalMethods.notOnlineNoName") }}
         </p>
+        <PortalTurnedOff v-else-if="!business.portal.save_methods" what="save_methods" class="mt-3" />
       </div>
     </div>
     <div v-if="nudge" class="card">

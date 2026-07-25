@@ -198,6 +198,21 @@ const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
 const declinedAlert = () => said(dialog().get(".modal-body .alert-danger"));
 
 describe("payment methods", () => {
+  it("adds and replaces nothing while saving is turned off, says whom to write to, and still removes", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, save_methods: false } };
+    await flushPromises();
+    expect(rows(w)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved Dec 3 Remove",
+      "Ledyard Bank ••3307 US bank account · saved Nov 20 Remove",
+      "AMEX American Express ••0005 Expired Expired 10/26 · saved Jun 2, 2025 Remove",
+    ]);
+    expect(w.findAll(".card-body > .d-flex > button")).toHaveLength(0);
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "Payment methods are not saved here. To change how you pay, write to billing@fjord.example.",
+    );
+  });
+
   it("lists what is saved, the newest first, each to replace or remove, and the ways another can be saved", async () => {
     const w = await open();
     expect(w.get("h1").text()).toBe("Payment methods");

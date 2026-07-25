@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-rout
 
 import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -141,6 +142,9 @@ const single = computed(() => (paid.value && inv.value?.payments.length === 1 ? 
 // Whether this invoice can be paid online now, which offers Pay, and what the ways to pay cost; and what can be paid of
 // it, which leaves out what bank payments are clearing.
 const payable = computed(() => !!inv.value && inv.value.balance > 0 && account.payableInvoice(inv.value.number));
+// payOff is whether the page says whom to write to where Pay would be, as Settings › Customer portal has paying turned
+// off: for a person whose role pays, while the invoice is owed.
+const payOff = computed(() => !!inv.value && inv.value.balance > 0 && !business.portal.pay && session.can("pay"));
 const offer = computed(() => account.offer);
 const toPay = computed(() => (inv.value ? Math.max(inv.value.balance - inv.value.clearing, 0) : 0));
 
@@ -421,8 +425,9 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
-          <template v-if="clearing || least || autopaid || waits || nextFee">
+          <template v-if="clearing || least || autopaid || waits || nextFee || payOff">
             <hr class="my-3" />
+            <PortalTurnedOff v-if="payOff" what="pay" class="mb-1" />
             <p v-if="autopaid" class="small text-body-secondary mb-0" data-test="autopaid">
               <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid
               }}<template v-if="session.can('methods')"

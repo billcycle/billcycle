@@ -562,6 +562,17 @@ export const en = {
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
+    // The one line a page shows where a control is that Settings › Customer portal has turned off, the business's email
+    // a link: "To pay, write to billing@fjord.example: Fjord Works takes payment for you."
+    turnedOff: {
+      pay: "To pay, write to {email}: {business} takes payment for you.",
+      approve: "To approve or decline, write to {email}: {business} records your answer for you.",
+      save_methods: "Payment methods are not saved here. To change how you pay, write to {email}.",
+      autopay: "To turn autopay on or off, write to {email}: {business} does it for you.",
+      company_details: "To change these details, write to {email}: {business} changes them for you.",
+      people: "To add or remove someone, or change what they get, write to {email}: {business} does it for you.",
+      cancel: "To cancel, write to {email}: {business} cancels it for you.",
+    },
     // The amber strip over the bar while staff view the portal as the customer's contact sees it, the first sentence in
     // bold: "Viewing as Harbor & Pine Dental. You see what Dana Whitlock sees. …"
     viewing: {
@@ -697,7 +708,11 @@ export const en = {
     firstBills: "{name}, {each}.",
     firstBillsSetup: "{name}, {each}, and the {setup} setup from your quote.",
     firstBillsQuote: "{name}, {each}, and the {setup} setup from the quote you approved on {day}.",
+    // How many things make a first invoice easy, as many as Settings › Customer portal leaves customers to do.
     steps: "Four things make it easy:",
+    stepsThree: "Three things make it easy:",
+    stepsTwo: "Two things make it easy:",
+    stepsOne: "One thing makes it easy:",
     // The progress bar, heard as its name, and under it: "1 of 4 done".
     gettingSet: "Getting set up",
     stepsDone: "{done} of {n} done",

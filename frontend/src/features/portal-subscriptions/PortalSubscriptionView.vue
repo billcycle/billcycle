@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-rout
 import { errorMessage, isRefusal } from "@/api/http";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -67,7 +68,8 @@ import {
 //
 // Ask for a change, in the head, sends staff a change asked for, in a window, while it runs or is paused. Cancel at any
 // time, under the invoices while it runs, cancels it once its window has asked: it then runs to the end of the period
-// billed for and ends. Once cancelled, the page says so over it all, with Keep my subscription until that day; its next
+// billed for and ends; while Settings › Customer portal has cancelling turned off, its button is left out, and the card
+// says whom to write to instead. Once cancelled, the page says so over it all, with Keep my subscription until that day; its next
 // invoice card says there are no more, by the last it sent and the one it does not; and autopay has nothing more to pay.
 // While autopay is still to charge an invoice it sent (not drawn), which stays owed and is paid as usual, the notice
 // and Cancel at any time say that autopay charges only what is owed rather than nothing more, and the Autopay card says
@@ -513,16 +515,23 @@ const standing = (inv: SubscriptionInvoice): string =>
               <div class="fw-semibold">{{ t("portalSubscriptions.cancelAny") }}</div>
               <div class="small text-body-secondary">{{ cancelAny }}</div>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-danger" :disabled="viewing" @click="cancelling = true">
+            <button
+              v-if="business.portal.cancel"
+              type="button"
+              class="btn btn-sm btn-outline-danger"
+              :disabled="viewing"
+              @click="cancelling = true"
+            >
               {{ t("portalSubscriptions.cancel") }}
             </button>
           </div>
+          <PortalTurnedOff v-if="!business.portal.cancel" what="cancel" class="mt-2" />
         </div>
       </div>
     </div>
     <template v-if="!viewing && session.can('account')">
       <CancelModal
-        v-if="sub.cancel_ends && !cancelled"
+        v-if="sub.cancel_ends && !cancelled && business.portal.cancel"
         v-model:open="cancelling"
         :sub="sub"
         :autopay="autopay"

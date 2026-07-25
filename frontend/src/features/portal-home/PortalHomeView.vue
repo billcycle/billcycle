@@ -7,6 +7,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -18,7 +19,7 @@ import WaitingQuotes from "@/features/portal-home/components/WaitingQuotes.vue";
 import { getPeople } from "@/features/portal-people/api";
 import { getQuotes } from "@/features/portal-quotes/api";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
-import { useBusinessStore } from "@/stores/business";
+import { useBusinessStore, type Switch } from "@/stores/business";
 import { usePortalAccountStore, type Billing } from "@/stores/portalAccount";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -42,7 +43,8 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // server could not give it, says so with a way to ask again. The payments are the Payments page's list, read for the
 // card; one that cannot be read leaves the card out, as the overview is about what is owed, and Payments says why.
 //
-// Each invoice that can be paid online has Pay beside it, which opens the Pay page with only that invoice ticked.
+// Each invoice that can be paid online has Pay beside it, which opens the Pay page with only that invoice ticked. While
+// Settings › Customer portal has paying turned off, nothing is, and To pay says whom to write to instead.
 //
 // Waiting for you, over To pay, lists the quotes waiting for the customer's answer, as Quotes has them, each by what it
 // is for, its number, what it comes to once and every month, and the last day it is valid, with Review, which opens
@@ -53,7 +55,8 @@ import { calendarDay, dayAndYear, longDay } from "@/utils/dates";
 // comes, and what it bills, with the setup from the quote they approved; the steps that make it easy, each with the way
 // to it, or Done: a payment method saved, a PayPal account named among them while one can be saved; autopay on for the
 // subscription, whose Turn on opens Turning autopay on; their company details' name and address filled in, as Company
-// details keeps them; and anybody else among their people, as People lists them, whose Add opens it. Beside the
+// details keeps them; and anybody else among their people, as People lists them, whose Add opens it. A step whose page
+// Settings › Customer portal has turned off is left out, as nothing there could take it. Beside the
 // invoices, the Quotes card names the quotes that made their subscriptions, who approved each and when, each opening its
 // page.
 //
@@ -222,10 +225,24 @@ const steps = computed((): Step[] => {
       to: { name: "portal-people" },
       go: t("portalHome.peopleStepGo"),
     },
-  ];
+  ].filter((step) => business.portal[stepSwitch[step.key]!]);
 });
+// stepSwitch is the switch of Settings › Customer portal each step's page needs.
+const stepSwitch: Record<string, Switch> = {
+  method: "save_methods",
+  autopay: "autopay",
+  details: "company_details",
+  people: "people",
+};
+// stepsSaid is how many things make it easy, as the card says it over them: "Four things make it easy:", by how many
+// there are, one to four.
+const STEPS_SAID = ["portalHome.stepsOne", "portalHome.stepsTwo", "portalHome.stepsThree", "portalHome.steps"];
+const stepsSaid = computed(() => t(STEPS_SAID[steps.value.length - 1] ?? "portalHome.steps"));
 const done = computed(() => steps.value.filter((s) => s.done).length);
-const progress = computed(() => Math.round((done.value / steps.value.length) * 100));
+const progress = computed(() => Math.round((done.value / Math.max(steps.value.length, 1)) * 100));
+// payOff is whether To pay says whom to write to, as Settings › Customer portal has paying turned off: for a person
+// whose role pays, while something is owed.
+const payOff = computed(() => !business.portal.pay && session.can("pay") && (overview.value?.open.length ?? 0) > 0);
 // The quotes that made their subscriptions, each once, to a person who sees quotes.
 const madeBy = computed(() => {
   if (!session.can("quotes")) {
@@ -342,6 +359,7 @@ const outlook = computed(() => {
         :payable="account.payableInvoice"
       />
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalHome.noneToPay") }}</p>
+      <PortalTurnedOff v-if="payOff" what="pay" class="border-top p-3" />
     </div>
     <div v-if="subs.length > 0 || recent.length > 0" class="mt-4">
       <div class="row g-4">
@@ -431,8 +449,11 @@ const outlook = computed(() => {
         <div class="row g-4">
           <div class="col-lg-5">
             <h2 class="h5">{{ t("portalHome.firstComes", { day: longDay(coming.next!.on) }) }}</h2>
-            <p class="text-body-secondary">{{ firstBills }} {{ t("portalHome.steps") }}</p>
+            <p class="text-body-secondary">
+              {{ steps.length > 0 ? `${firstBills} ${stepsSaid}` : firstBills }}
+            </p>
             <div
+              v-if="steps.length > 0"
               class="progress"
               role="progressbar"
               :aria-label="t('portalHome.gettingSet')"
@@ -443,11 +464,11 @@ const outlook = computed(() => {
             >
               <div class="progress-bar" :style="{ width: `${progress}%` }"></div>
             </div>
-            <p class="small text-body-secondary mt-2 mb-0">
+            <p v-if="steps.length > 0" class="small text-body-secondary mt-2 mb-0">
               {{ t("portalHome.stepsDone", { done, n: steps.length }) }}
             </p>
           </div>
-          <div class="col-lg-7">
+          <div v-if="steps.length > 0" class="col-lg-7">
             <ul class="list-group">
               <li
                 v-for="step in steps"

@@ -133,6 +133,17 @@ describe("People", () => {
     expect(w.findAll("tbody tr")[2]!.get("button").text()).toBe("Edit Jamie Cole");
   });
 
+  it("is there to read, with no Add someone and no Edit, while people are turned off, and says whom to write to", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, people: false } };
+    await flushPromises();
+    expect(w.findAll("tbody tr").length).toBeGreaterThan(1);
+    expect(w.findAll("button")).toHaveLength(0);
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "To add or remove someone, or change what they get, write to billing@fjord.example: Fjord Works does it for you.",
+    );
+  });
+
   it("says of somebody who signs in for other customers too what the customer sees, and what they see here", async () => {
     const w = await open();
     const foot = w.get(".card-footer");

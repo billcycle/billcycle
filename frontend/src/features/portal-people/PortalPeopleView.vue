@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import BaseChip from "@/components/BaseChip.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
 import type { MemberRole } from "@/features/customers/api";
@@ -30,7 +31,9 @@ import { upperFirst } from "@/utils/words";
 // Add someone opens the drawing's window, and everybody's Edit the same window, which changes or removes them, but the
 // person signed in, as drawn, whose own emails are on Emails and whose role is another owner's to change, and the
 // contact, whom the customer's form at the business names. Under the list, what each role can do. Staff viewing the
-// portal as the owner sees it find the buttons off, as the server would refuse the change.
+// portal as the owner sees it find the buttons off, as the server would refuse the change. While Settings › Customer
+// portal has adding and removing people turned off, the list is there to read, with no Add someone and no Edit, and a
+// line under it says whom to write to instead.
 const { t } = useI18n();
 const session = usePortalSessionStore();
 const business = useBusinessStore();
@@ -88,7 +91,7 @@ function edit(p: PortalPerson | null): void {
         <div class="min-w-0">
           <h2>{{ t("portalPeople.count", { n: people.length, customer }, people.length) }}</h2>
         </div>
-        <div class="bc-acts">
+        <div v-if="business.portal.people" class="bc-acts">
           <button
             type="button"
             class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2"
@@ -138,7 +141,7 @@ function edit(p: PortalPerson | null): void {
                 }}</span>
               </td>
               <td>
-                <div v-if="!p.you && !p.contact" class="text-end">
+                <div v-if="!p.you && !p.contact && business.portal.people" class="text-end">
                   <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="viewing" @click="edit(p)">
                     {{ t("portalPeople.edit") }}<span class="visually-hidden">{{ " " + named(p) }}</span>
                   </button>
@@ -147,6 +150,9 @@ function edit(p: PortalPerson | null): void {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div v-if="!business.portal.people" class="card-footer bg-transparent">
+        <PortalTurnedOff what="people" />
       </div>
       <div v-if="elsewhere.length > 0" class="card-footer bg-transparent vstack gap-2">
         <p

@@ -10,6 +10,7 @@ import type { OpenedQuote } from "@/features/links/api";
 import PortalQuoteView from "@/features/portal-quotes/PortalQuoteView.vue";
 import { sentQuote } from "@/features/quotes/__tests__/quotes";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -140,6 +141,24 @@ const approvedBy = (): OpenedQuote =>
   });
 
 describe("a quote in the portal", () => {
+  it("says whom to write to in place of Approve and Decline while answering is turned off", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, approve: false },
+    };
+    await open({ [`GET ${QUOTE}`]: opened() });
+    const w = wrapper!;
+    expect(w.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Download PDF"]);
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "To approve or decline, write to billing@fjord.example: Fjord Works records your answer for you.",
+    );
+  });
+
   it("shows a quote waiting as drawn: what it comes to, until when it is valid, its PDF and the quote", async () => {
     await open({ [`GET ${QUOTE}`]: opened() });
     const w = wrapper!;

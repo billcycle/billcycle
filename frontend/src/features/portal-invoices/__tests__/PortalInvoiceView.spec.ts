@@ -592,6 +592,23 @@ describe("paying an invoice in the portal online", () => {
     expect(facts()).toEqual([["By card, with the 2.9% + $0.30 fee", "$1,069.11"]]);
   });
 
+  it("says whom to write to where Pay would be while paying is turned off", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, pay: false },
+    };
+    await open({ [`GET ${INVOICE}`]: website() });
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().get('[data-test="turned-off"]').text()).toBe(
+      "To pay, write to billing@fjord.example: Fjord Works takes payment for you.",
+    );
+  });
+
   it("lists no ways to pay when a card costs nothing more, or only a bank account is offered", async () => {
     for (const offer of [payable({ card_fee: { percent: 0, fixed: 0 } }), payable({ methods: ["bank_account"] })]) {
       await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, offer);

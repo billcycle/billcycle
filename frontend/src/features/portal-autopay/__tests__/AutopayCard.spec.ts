@@ -12,6 +12,7 @@ import type { PayPalBack } from "@/features/portal-methods/composables/useSavePa
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { care, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -207,6 +208,46 @@ describe("the Autopay card", () => {
     await button(card(), "Turn on autopay").trigger("click");
     await shown;
     expect(turning.element.classList.contains("show")).toBe(true);
+  });
+
+  it("is changed by nobody here while autopay is turned off in the portal, which says whom to write to", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, autopay: false },
+    };
+    await open(autopayOff);
+    expect(card().findAll("button")).toHaveLength(0);
+    expect(card().get('[data-test="turned-off"]').text()).toBe(
+      "To turn autopay on or off, write to billing@fjord.example: Fjord Works does it for you.",
+    );
+    wrapper!.unmount();
+    await open(autopayOn);
+    expect(card().findAll("button")).toHaveLength(0);
+    expect(card().find('input[type="radio"]').exists()).toBe(false);
+    expect(card().find('[data-test="turned-off"]').exists()).toBe(true);
+    // One whose role does not manage autopay is told nothing of whom to write to: it is not theirs to ask.
+    wrapper!.unmount();
+    await open(autopayOff, {}, carePage, false, null, false);
+    expect(card().find('[data-test="turned-off"]').exists()).toBe(false);
+  });
+
+  it("cannot be turned on with a new method while saving is turned off, only with one saved", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, save_methods: false },
+    };
+    await open({ ...autopayOff, methods: [] });
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
   });
 
   it("cannot be turned on with no way to save a method and none saved", async () => {

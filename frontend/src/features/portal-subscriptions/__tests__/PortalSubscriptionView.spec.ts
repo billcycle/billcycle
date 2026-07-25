@@ -543,6 +543,17 @@ describe("cancelling a subscription in the portal", () => {
   // The account card beside the page reads the customer's autopay and subscriptions again once it changes.
   const glance = { "GET /portal/subscriptions": { subscriptions: [], today } };
 
+  it("says whom to write to in place of Cancel while cancelling is turned off", async () => {
+    await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": carePage, ...glance });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, cancel: false } };
+    await flushPromises();
+    const cancel = wrapper!.get("[data-test=cancel]");
+    expect(cancel.find("button").exists()).toBe(false);
+    expect(cancel.get('[data-test="turned-off"]').text()).toBe(
+      "To cancel, write to billing@fjord.example: Fjord Works cancels it for you.",
+    );
+  });
+
   it("offers to cancel it at any time, asking first as drawn, and then says it is cancelled", async () => {
     await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": carePage, ...glance });
     expect(wrapper!.get("[data-test=cancel]").text()).toBe(
