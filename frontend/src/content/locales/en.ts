@@ -2047,6 +2047,10 @@ export const en = {
     passwordSet: "Set {when}. Either way works.",
     // A password brought in from before BillCycle, with no day it was chosen.
     passwordKept: "Either way works.",
+    // While Settings › Customer portal takes no passwords; one chosen before is kept.
+    passwordOff: "Passwords are turned off for now. Sign in with the link we email you.",
+    passwordOffKept:
+      "Passwords are turned off for now, and yours is kept for when they are back. Sign in with the link we email you.",
     add: "Add a password",
     change: "Change",
     remove: "Remove",

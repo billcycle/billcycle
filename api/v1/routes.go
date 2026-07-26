@@ -306,7 +306,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		portalaccount.NewHandler(d.Customers))
 	portalpeople.RegisterRoutes(may(portal.ManageAccount), on(acts(portal.ManageAccount), settings.SwitchPeople),
 		portalpeople.NewHandler(d.Customers))
-	portalsignin.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn), portalsignin.NewHandler(d.Portal))
+	portalsignin.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn),
+		on(acts(portal.OwnSignIn), settings.SwitchPasswords), portalsignin.NewHandler(d.Portal))
 	portalemails.RegisterRoutes(may(portal.OwnSignIn), acts(portal.OwnSignIn),
 		portalemails.NewHandler(d.Customers, d.Mail, d.Settings))
 

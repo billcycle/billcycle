@@ -205,7 +205,7 @@ func TestAPortalLengthIsText(t *testing.T) {
 // name that is no switch's allows nothing.
 func TestEachSwitchTurnsOffItsOwn(t *testing.T) {
 	all := []Switch{SwitchPay, SwitchApprove, SwitchSaveMethods, SwitchAutopay, SwitchCompanyDetails, SwitchPeople,
-		SwitchCancel, SwitchApproveFromLink, SwitchPayFromLink}
+		SwitchCancel, SwitchPasswords, SwitchApproveFromLink, SwitchPayFromLink}
 	for _, sw := range all {
 		t.Run(string(sw), func(t *testing.T) {
 			v := defaults()

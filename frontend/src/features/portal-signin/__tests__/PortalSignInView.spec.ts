@@ -324,6 +324,37 @@ describe("the customers' sign-in", () => {
     );
   });
 
+  it("leaves the way in with a password out while the business takes none", async () => {
+    const { wrapper } = await open();
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, passwords: false } };
+    await flushPromises();
+    expect(wrapper.findAll(".card button").map((b) => b.text())).toEqual(["Email me a sign-in link"]);
+    expect(wrapper.find("hr").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Have an email with an invoice or a quote? Its link opens it without signing in.");
+  });
+
+  it("says a password refused as turned off in the server's words, and goes back to the link once it knows", async () => {
+    const says = "Fjord Works has turned off signing in with a password. Email yourself a sign-in link.";
+    answer(fetchMock, {
+      "POST /portal/sessions": () => json({ error: says, code: "turned_off", details: { setting: "passwords" } }, 403),
+      "GET /business": { ...business, portal: { ...firstStart, passwords: false } },
+    });
+    const { wrapper } = await open();
+    useBusinessStore().init("/business");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Sign in with a password")!
+      .trigger("click");
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["POST /portal/sessions", "GET /business"]);
+    expect(wrapper.get('[role="alert"]').text()).toBe(says);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    expect(wrapper.findAll(".card button").map((b) => b.text())).toEqual(["Email me a sign-in link"]);
+  });
+
   it("says what the server said of anything else", async () => {
     answer(fetchMock, {
       "POST /portal/sessions": () => json({ error: "internal error", code: "internal_error" }, 500),

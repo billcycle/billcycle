@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -44,8 +45,15 @@ import (
 // way, against none. Whichever it is, the answer is the same, and says
 // nothing of who is a customer. That every customer of theirs is archived
 // is said only to somebody who typed their password.
+//
+// While Settings › Customer portal takes no passwords, every one is refused
+// before anything is looked up or counted (passwordsOff); the passwords
+// people chose are kept, and sign them in again once it takes them.
 func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, remember bool,
 	client Client) (*SignedIn, error) {
+	if err := s.passwordsOff(); err != nil {
+		return nil, err
+	}
 	email = strings.TrimSpace(email)
 	if email == "" || len(email) > maxEmail || plain == "" || len(plain) > password.MaxLength {
 		return nil, wrongPassword()
@@ -373,4 +381,21 @@ func passwordLocked(until time.Time) error {
 // customer is archived.
 func archived() error {
 	return apierr.Forbidden("This account is closed, so it can no longer be signed in to. Get in touch if that is a mistake.")
+}
+
+// passwordsOff is nil while Settings › Customer portal lets customers sign in
+// with a password, and otherwise the refusal of one, which names the business
+// and says the emailed link still works. It is the sign-in page's own, where
+// nobody is in the portal yet: choosing a password in Signing in is refused
+// by its route instead (api/v1/routes.go).
+func (s *Service) passwordsOff() error {
+	v := s.settings.Current()
+	if v.Portal.Allows(settings.SwitchPasswords) {
+		return nil
+	}
+	e := apierr.TurnedOff("Signing in with a password is turned off. Email yourself a sign-in link.")
+	if name := v.General.BusinessName; name != "" {
+		e = apierr.TurnedOff("%s has turned off signing in with a password. Email yourself a sign-in link.", name)
+	}
+	return e.WithDetails(map[string]any{"setting": string(settings.SwitchPasswords)})
 }

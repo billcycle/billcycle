@@ -618,7 +618,8 @@ func (v Values) Shows(now time.Time) bool {
 type Switch string
 
 // The switches, one for each of Portal's own: what customers do signed in,
-// and what the link in a document's email may do.
+// choosing a password among it, and what the link in a document's email
+// may do.
 const (
 	SwitchPay             Switch = "pay"
 	SwitchApprove         Switch = "approve"
@@ -627,6 +628,7 @@ const (
 	SwitchCompanyDetails  Switch = "company_details"
 	SwitchPeople          Switch = "people"
 	SwitchCancel          Switch = "cancel"
+	SwitchPasswords       Switch = "passwords"
 	SwitchApproveFromLink Switch = "approve_from_link"
 	SwitchPayFromLink     Switch = "pay_from_link"
 )
@@ -649,6 +651,8 @@ func (p Portal) Allows(sw Switch) bool {
 		return p.People
 	case SwitchCancel:
 		return p.Cancel
+	case SwitchPasswords:
+		return p.Passwords
 	case SwitchApproveFromLink:
 		return p.ApproveFromLink
 	case SwitchPayFromLink:

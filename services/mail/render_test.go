@@ -86,7 +86,7 @@ var samples = map[string]map[string]any{
 	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
-		"added": false, "link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
+		"added": false, "passwords": true, "link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplateReceipt: receiptSample(),
 	TemplateBankStarted: {
 		"customer": "Bluebird Bakery", "first": "Rosa", "payment": "PAY-2026-0416", "amount": "$1,250.00",
@@ -826,7 +826,8 @@ func TestABankPaymentReturned(t *testing.T) {
 // the account is for and how long the link works, and how to sign in after;
 // its foot says who invited them, or the business when nobody is named. One
 // that somebody at the customer added in the portal says that they did, at
-// the customer, rather than at the business.
+// the customer, rather than at the business. It says a password can be
+// added only while the portal takes them.
 func TestThePortalInvitation(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
@@ -843,13 +844,25 @@ func TestThePortalInvitation(t *testing.T) {
 	for _, part := range []string{got.Text, got.HTML} {
 		for _, want := range []string{"Welcome to Fjord Works billing", "Hi Dana,",
 			"Fjord Works has set up a billing account for Harbor &", "The link works once, within 7 days.",
-			"ask for a new one on the sign-in page", "Sent because Sam Ortiz at Fjord Works invited you to its billing portal, at billing.fjord.example."} {
+			"ask for a new one on the sign-in page", "No password is needed, though you can add one.",
+			"Sent because Sam Ortiz at Fjord Works invited you to its billing portal, at billing.fjord.example."} {
 			if !strings.Contains(part, want) {
 				t.Fatalf("%q is not in %q", want, part)
 			}
 		}
 	}
 	params := maps.Clone(samples[TemplatePortalInvite])
+	params["passwords"] = false
+	noPasswords, err := r.Render(t.Context(), "en", TemplatePortalInvite, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{noPasswords.Text, noPasswords.HTML} {
+		if !strings.Contains(part, "No password is needed.") || strings.Contains(part, "add one") {
+			t.Fatalf("with passwords off: %q", part)
+		}
+	}
+	params = maps.Clone(samples[TemplatePortalInvite])
 	params["by"], params["first"] = "", ""
 	nobody, err := r.Render(t.Context(), "en", TemplatePortalInvite, params)
 	if err != nil {

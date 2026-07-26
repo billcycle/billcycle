@@ -113,7 +113,8 @@ type linkTo struct {
 //
 // A link asked for or sent from the customer's form is the sign-in email,
 // which says who sent it, and works for as long as the settings say
-// (LinkFor); an invitation is an email of its own, and works for InviteFor;
+// (LinkFor); an invitation is an email of its own, and works for InviteFor,
+// saying a password can be added while Settings › Customer portal takes one;
 // and a link to turn autopay on is one of its own too, which works as long
 // as a sign-in link, as staff send it to a customer who asked for it. Each
 // email expires with its link: a link that ran out before the email could go
@@ -130,6 +131,7 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, 
 	case models.SignInInvited:
 		lasts, template = InviteFor, billmail.TemplatePortalInvite
 		params["days"] = int(InviteFor / (24 * time.Hour))
+		params["passwords"] = s.rules().Passwords
 	case models.SignInAutopay:
 		template = billmail.TemplateAutopayLink
 		params["minutes"] = int(lasts / time.Minute)

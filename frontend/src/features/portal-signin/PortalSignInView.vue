@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { Translation, useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 
@@ -40,6 +40,10 @@ import { safeNext } from "@/utils/links";
 // "Keep me signed in on this device", which the drawing has not, goes above the button in both ways in: ticked, the
 // device the link opens, or the one the password is typed on, stays signed in as long as Settings › Customer portal
 // keeps one; unticked, until the browser closes, or a working day at the most. Send it again asks as the first ask did.
+//
+// While Settings › Customer portal takes no passwords, the page leaves the way in with one out, and the emailed link is
+// the only way in; a password typed on a page opened before is refused, and the page then says why, as the server does,
+// and asks for the settings again.
 const route = useRoute();
 const router = useRouter();
 const session = usePortalSessionStore();
@@ -51,6 +55,12 @@ const lengths = usePortalLengths();
 const ids = { email: useId(), password: useId(), emailError: useId(), remember: useId() };
 
 const name = computed(() => business.facts?.name ?? "");
+const passwords = computed(() => business.portal.passwords);
+watch(passwords, (on) => {
+  if (!on && mode.value === "password") {
+    mode.value = "email";
+  }
+});
 
 type Mode = "email" | "password" | "sent";
 const mode = ref<Mode>("email");
@@ -163,6 +173,10 @@ async function signIn(): Promise<void> {
       lockUntil(detail(e, "until"));
     } else if (isRefusal(e, "forbidden")) {
       problem.value = { kind: "closed" };
+    } else if (isRefusal(e, "turned_off")) {
+      password.value = "";
+      problem.value = { kind: "other", message: errorMessage(e) };
+      await business.refresh();
     } else {
       problem.value = { kind: "other", message: errorMessage(e) };
     }
@@ -332,14 +346,16 @@ function otherEmail(): void {
             <button type="submit" class="btn btn-primary w-100" :disabled="busy">
               {{ expired ? t("portalSignIn.sendNewLink") : t("portalSignIn.sendLink") }}
             </button>
-            <div class="d-flex align-items-center gap-3 my-3 small text-body-secondary" aria-hidden="true">
-              <hr class="flex-grow-1 m-0" />
-              <span>{{ t("portalSignIn.or") }}</span>
-              <hr class="flex-grow-1 m-0" />
-            </div>
-            <button type="button" class="btn btn-outline-secondary w-100" @click="usePassword">
-              {{ t("portalSignIn.withPassword") }}
-            </button>
+            <template v-if="passwords">
+              <div class="d-flex align-items-center gap-3 my-3 small text-body-secondary" aria-hidden="true">
+                <hr class="flex-grow-1 m-0" />
+                <span>{{ t("portalSignIn.or") }}</span>
+                <hr class="flex-grow-1 m-0" />
+              </div>
+              <button type="button" class="btn btn-outline-secondary w-100" @click="usePassword">
+                {{ t("portalSignIn.withPassword") }}
+              </button>
+            </template>
             <p class="small text-body-secondary d-flex gap-2 mt-4 mb-0">
               <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
               <span>{{ t("portalSignIn.fromEmail") }}</span>

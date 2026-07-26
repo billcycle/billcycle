@@ -18,10 +18,11 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds Signing in, which is each person's own: see may read
 // it and check a password against the rules, which changes nothing, and
 // change, which staff viewing the portal are not, may change how the person
-// signs in and where.
-func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+// signs in and where. Choosing a password is on choose, which Settings ›
+// Customer portal may turn off; taking one away stays on change.
+func RegisterRoutes(see, change, choose *gin.RouterGroup, h *Handler) {
 	see.GET("/signing-in", h.getSigningIn)
-	change.PUT("/signing-in/password", h.putPassword)
+	choose.PUT("/signing-in/password", h.putPassword)
 	change.DELETE("/signing-in/password", h.deletePassword)
 	see.POST("/signing-in/password/checks", h.postPasswordCheck)
 	change.DELETE("/signing-in/sessions", h.deleteSessions)

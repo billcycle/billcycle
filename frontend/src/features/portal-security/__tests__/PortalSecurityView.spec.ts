@@ -129,6 +129,32 @@ describe("Signing in", () => {
     );
   });
 
+  it("says passwords are off while the business takes none, and that one chosen is kept, with nothing to change", async () => {
+    for (const [page, says] of [
+      [linkOnly, "Passwords are turned off for now. Sign in with the link we email you."],
+      [
+        withPassword,
+        "Passwords are turned off for now, and yours is kept for when they are back. Sign in with the link we email you.",
+      ],
+    ] as const) {
+      useBusinessStore().facts = {
+        name: "Fjord Works",
+        email: "billing@fjord.example",
+        phone: "",
+        version: "1.0.0",
+        site: "billing.fjord.example",
+        brand: null,
+        portal: { ...firstStart, passwords: false },
+      };
+      const w = await open(page);
+      expect(pw(w).get(".fw-semibold").text()).toBe("A password");
+      expect(pw(w).get(".small").text()).toBe(says);
+      expect(pw(w).findAll("button")).toHaveLength(0);
+      w.unmount();
+      wrapper = null;
+    }
+  });
+
   it("shows the link on and no password, and where they are signed in, this device first", async () => {
     const w = await open();
     expect(w.get("h1").text()).toBe("Signing in");

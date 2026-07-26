@@ -19,6 +19,7 @@ import { usePortalLengths } from "@/composables/usePortalLengths";
 import PortalDevices from "@/features/portal-security/components/PortalDevices.vue";
 import PortalPasswordForm from "@/features/portal-security/components/PortalPasswordForm.vue";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -36,12 +37,16 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change; the
 // devices are the contact's own, without staff's view among them.
+//
+// While Settings › Customer portal takes no passwords, the password's row says so, and that one chosen before is kept
+// for when they are taken again, with nothing to add, change or remove (not drawn).
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const { moment } = useSecurityWords();
 const toasts = useToastsStore();
 const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
+const passwords = computed(() => useBusinessStore().portal.passwords);
 
 const load = useLoad(() => getSigningIn());
 onMounted(load.load);
@@ -52,6 +57,9 @@ const setting = ref(false);
 const busy = ref(false);
 
 const passwordLine = computed(() => {
+  if (!passwords.value) {
+    return page.value?.password ? t("portalSecurity.passwordOffKept") : t("portalSecurity.passwordOff");
+  }
   if (!page.value?.password) {
     return t("portalSecurity.passwordNone");
   }
@@ -120,7 +128,7 @@ const endOthers = () => change(endOtherSessions);
           <span class="bc-org" aria-hidden="true"><i class="bi bi-key"></i></span>
           <div class="flex-grow-1 min-w-0 d-flex flex-wrap align-items-start justify-content-between gap-2">
             <PortalPasswordForm
-              v-if="setting"
+              v-if="setting && passwords"
               :email="page.email"
               :changing="page.password"
               @saved="saved"
@@ -131,23 +139,30 @@ const endOthers = () => change(endOtherSessions);
                 <div class="fw-semibold">{{ t("portalSecurity.password") }}</div>
                 <div class="small text-body-secondary">{{ passwordLine }}</div>
               </div>
-              <div v-if="page.password" class="d-flex gap-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="setting = true">
-                  {{ t("portalSecurity.change") }}
+              <template v-if="passwords">
+                <div v-if="page.password" class="d-flex gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm"
+                    :disabled="busy"
+                    @click="setting = true"
+                  >
+                    {{ t("portalSecurity.change") }}
+                  </button>
+                  <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="remove">
+                    {{ t("portalSecurity.remove") }}
+                  </button>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  :disabled="busy"
+                  @click="setting = true"
+                >
+                  {{ t("portalSecurity.add") }}
                 </button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="remove">
-                  {{ t("portalSecurity.remove") }}
-                </button>
-              </div>
-              <button
-                v-else
-                type="button"
-                class="btn btn-outline-secondary btn-sm"
-                :disabled="busy"
-                @click="setting = true"
-              >
-                {{ t("portalSecurity.add") }}
-              </button>
+              </template>
             </template>
           </div>
         </div>

@@ -28,9 +28,10 @@ import (
 // portal's routes it turns off. It is written out by hand, as the role table
 // is, so that a route moved under a switch, or out from under one, is a line
 // here too, made on purpose. What is not here stays with the role alone:
-// reading what is there, removing a saved method, keeping a subscription
-// cancelled after all or asking to change one, choosing a currency, and
-// finishing a payment begun.
+// reading what is there, removing a saved method or a password, keeping a
+// subscription cancelled after all or asking to change one, choosing a
+// currency, and finishing a payment begun. Signing in with a password is
+// refused by the portal's service, as the route takes links too.
 var theSwitchTable = map[settings.Switch][]string{
 	settings.SwitchPay: {
 		"GET /api/v1/portal/pay", "POST /api/v1/portal/payments", "POST /api/v1/portal/payments/credit",
@@ -49,7 +50,8 @@ var theSwitchTable = map[settings.Switch][]string{
 	settings.SwitchPeople: {
 		"POST /api/v1/portal/people", "PUT /api/v1/portal/people/:id", "DELETE /api/v1/portal/people/:id",
 	},
-	settings.SwitchCancel: {"POST /api/v1/portal/subscriptions/:id/cancel"},
+	settings.SwitchCancel:    {"POST /api/v1/portal/subscriptions/:id/cancel"},
+	settings.SwitchPasswords: {"PUT /api/v1/portal/signing-in/password"},
 }
 
 // Each switch of Settings › Customer portal, turned off, refuses the routes

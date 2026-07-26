@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -111,6 +112,54 @@ func TestWrongPasswordsLockThePassword(t *testing.T) {
 	}
 	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != 0 || got.LockedUntil != nil {
 		t.Fatalf("still %d counted, locked until %v", got.FailedSignIns, got.LockedUntil)
+	}
+}
+
+// While Settings › Customer portal takes no passwords, every one is refused,
+// the right one too, saying so and naming the business, and none is counted
+// towards a lock; an emailed link signs in as ever, and an invitation does
+// not say a password can be added. The password chosen is kept, and signs in
+// again once passwords are taken again.
+func TestPasswordsTurnedOff(t *testing.T) {
+	gdb, c, box, r := openDB(t), newClock(), &postbox{}, newRules()
+	s := newServiceWith(gdb, c, box, r)
+	hp := harbor(t, gdb, c)
+	choosePassword(t, gdb, c, hp, danaPassword)
+	r.set(func(p *settings.Portal) { p.Passwords = false })
+	for _, w := range []struct{ name, business, says string }{
+		{"before the business has a name", "",
+			"Signing in with a password is turned off. Email yourself a sign-in link."},
+		{"once it has one", "Fjord Works",
+			"Fjord Works has turned off signing in with a password. Email yourself a sign-in link."},
+	} {
+		t.Run(w.name, func(t *testing.T) {
+			r.mu.Lock()
+			r.v.General.BusinessName = w.business
+			r.mu.Unlock()
+			for _, typed := range []string{danaPassword, wrong} {
+				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", typed, true, laptop)
+				var ae *apierr.Error
+				if !errors.As(err, &ae) || ae.Code != apierr.CodeTurnedOff || ae.Message != w.says ||
+					detail(err, "setting") != "passwords" {
+					t.Fatalf("signing in with %q = %v", typed, err)
+				}
+			}
+		})
+	}
+	if got := personAt(t, gdb, hp.Email); got.FailedSignIns != 0 || got.PasswordHash == "" {
+		t.Fatalf("with passwords off, %d counted, password kept: %t", got.FailedSignIns, got.PasswordHash != "")
+	}
+	if err := gdb.Transaction(func(tx *gorm.DB) error { return s.Invite(t.Context(), tx, sam, hp, c.now()) }); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := box.last(t); m.Params["passwords"] != false {
+		t.Errorf("the invitation says passwords are %v", m.Params["passwords"])
+	}
+	askAndSignIn(t, s, box, "office@harborpine.example", laptop)
+
+	r.set(func(p *settings.Portal) { p.Passwords = true })
+	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); err != nil {
+		t.Fatalf("with passwords on again: %v", err)
 	}
 }
 

@@ -62,7 +62,7 @@ func TestInvitingAContact(t *testing.T) {
 		t.Fatalf("queued %+v", m)
 	}
 	if m.Params["customer"] != "Harbor & Pine Dental" || m.Params["first"] != "Dana" || m.Params["days"] != 7 ||
-		m.Params["by"] != "Sam Ortiz" || m.Params["link"] != linkPage+"#"+token {
+		m.Params["by"] != "Sam Ortiz" || m.Params["link"] != linkPage+"#"+token || m.Params["passwords"] != true {
 		t.Fatalf("params %v", m.Params)
 	}
 	if _, ok := m.Params["minutes"]; ok {
