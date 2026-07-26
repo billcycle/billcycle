@@ -25,7 +25,13 @@ afterEach(() => {
 const LINK = "/links/4-Hq2Lk7";
 
 // linked is the invoice as its link opens it: due, nothing paid of it yet, and nothing to pay online.
-const linked = (more: Partial<Linked> = {}): Linked => ({ ...openedInvoice(), payments: [], pay: null, ...more });
+const linked = (more: Partial<Linked> = {}): Linked => ({
+  ...openedInvoice(),
+  payments: [],
+  pay: null,
+  sign_in_to_pay: false,
+  ...more,
+});
 // offer is what it can be paid online: all of it, by card with a 3% fee.
 const offer: LinkPay = {
   provider: "dev",
@@ -75,6 +81,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     routes: [
       { path: "/", component: { template: "<p>front</p>" } },
       { path: "/sign-in", name: "portal-signin", component: { template: "<p>Sign in</p>" } },
+      { path: "/invoices/:number", name: "portal-invoice", component: { template: "<p>Invoice</p>" } },
       { path: "/i/:token", name: "invoice-link", component: InvoiceLinkView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -358,6 +365,38 @@ describe("an invoice opened from its email", () => {
       "A bank payment of $500.00 is clearing. The rest, $538.69, is still due.",
     );
     expect(box().get(".d-grid > .btn-primary").text()).toBe("Pay $538.69");
+  });
+
+  it("offers Sign in to pay in place of Pay while links may not pay but the portal takes the payment", async () => {
+    await open({ [`GET ${LINK}`]: linked({ sign_in_to_pay: true }) });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, pay_from_link: false } };
+    await flushPromises();
+    const signIn = box().get(".d-grid > a.btn-primary");
+    expect(signIn.text()).toBe("Sign in to pay");
+    expect(signIn.attributes("href")).toBe("/sign-in?next=/invoices/INV-2026-0004");
+    expect(box().find("button").exists()).toBe(false);
+    expect(box().find("[data-test=turned-off]").exists()).toBe(false);
+  });
+
+  it("says to write to the business to pay by check or transfer while neither the link nor the portal takes payments", async () => {
+    const line = "To pay by check or bank transfer, write to billing@fjord.example: Fjord Works says where to send it.";
+    for (const [more, says] of [
+      [{}, line],
+      [{ clearing: 103869 }, ""],
+      [{ status: "void", balance: 0 }, ""],
+    ] as const) {
+      await open({ [`GET ${LINK}`]: linked(more) });
+      useBusinessStore().facts = {
+        ...useBusinessStore().facts!,
+        portal: { ...firstStart, pay_from_link: false, pay: false },
+      };
+      await flushPromises();
+      expect(box().find(".btn-primary").exists()).toBe(false);
+      const said = box().find("[data-test=turned-off]");
+      expect(said.exists() ? said.text() : "").toBe(says);
+      wrapper!.unmount();
+      wrapper = null;
+    }
   });
 
   it("says a bank payment made on the page is on its way, and the day it should clear by", async () => {

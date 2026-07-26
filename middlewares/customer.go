@@ -149,9 +149,10 @@ type Rules interface {
 // let customers do what sw names for themselves (settings.Switch), naming
 // the business that turned it off. It is read on every request, so that
 // turning a switch off refuses at once a page opened before, whose control
-// is still showing. It goes beneath RequireCan, on the group of the routes
-// sw governs: the routes that read what is there, and those that undo or
-// finish what was begun, stay with groups of their own.
+// is still showing. It goes on the group of the routes sw governs: beneath
+// RequireCan in the portal, and on the site's own group for what the link
+// in a document's email may do. The routes that read what is there, and
+// those that undo or finish what was begun, stay with groups of their own.
 func RequireOn(rules Rules, sw settings.Switch) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := rules.Current().TurnedOff(sw); err != nil {

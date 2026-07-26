@@ -276,8 +276,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
 		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
 		admincreditnotes.NewHandler(d.CreditNotes))
-	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments, d.Brand))
-	quotelinks.RegisterRoutes(site, quotelinks.NewHandler(d.Quotes, d.Brand))
+	links.RegisterRoutes(site, on(site, settings.SwitchPayFromLink), links.NewHandler(d.Invoices, d.Payments, d.Brand))
+	quotelinks.RegisterRoutes(site, on(site, settings.SwitchApproveFromLink), quotelinks.NewHandler(d.Quotes, d.Brand))
 	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies))
 	portaloverview.RegisterRoutes(may(portal.SeeInvoices), portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))

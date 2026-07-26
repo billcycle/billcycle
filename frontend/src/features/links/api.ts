@@ -88,10 +88,12 @@ export interface LinkPay {
 }
 
 // Linked is an invoice as its link opens it (linkResponse): as Opened, with the payments towards it whose money came in,
-// the first first, and what can be paid of it online, null while nothing can be.
+// the first first, and what can be paid of it online, null while nothing can be; and whether it could be paid signed in,
+// while Settings › Customer portal keeps links from paying but the portal takes payments (sign_in_to_pay).
 export interface Linked extends Opened {
   payments: LinkPaid[];
   pay: LinkPay | null;
+  sign_in_to_pay: boolean;
 }
 
 // LinkTried is what came of paying by a link (triedResponse): as the portal's Pay page is told, with where the receipt

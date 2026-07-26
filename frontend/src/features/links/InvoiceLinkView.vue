@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePortalLengths } from "@/composables/usePortalLengths";
@@ -24,6 +25,7 @@ import {
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import type { PayWay } from "@/features/portal-pay/api";
+import { useBusinessStore } from "@/stores/business";
 import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 
@@ -54,12 +56,18 @@ import { feeTerms } from "@/utils/fees";
 //
 // An overdue invoice with a late fee standing says, after how late it is, as drawn, the fee and the day it was added;
 // with several, what they come to and the day the last was.
+//
+// While Settings › Customer portal keeps links from paying, so that a link forwarded to the wrong person cannot be paid
+// from, Pay is Sign in to pay, which opens the invoice in the portal once signed in, while it could be paid there; and
+// while the portal does not take payments either, the box says to write to the business to pay by check or bank
+// transfer (neither drawn).
 const { t, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
+const business = useBusinessStore();
 
 const token = computed(() => String(route.params.token ?? ""));
 const opened = ref<Linked | null>(null);
@@ -274,6 +282,18 @@ const partPaid = computed(() => {
     .join(" ");
 });
 
+// Sign in to pay opens the invoice in the portal once whoever holds the link has signed in. While the portal does not
+// take payments either, an invoice still owed says how else it can be paid.
+const signInToPay = computed(() => ({
+  name: "portal-signin",
+  query: { next: router.resolve({ name: "portal-invoice", params: { number: opened.value?.number ?? "" } }).path },
+}));
+const payOff = computed(() => {
+  const o = opened.value;
+  const p = business.portal;
+  return !!o && o.status !== "void" && o.balance > o.clearing && !p.pay_from_link && !p.pay;
+});
+
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
@@ -355,11 +375,15 @@ const renewing = useAction(async () => {
                     <button v-if="opened.pay" type="button" class="btn btn-primary" @click="paying = true">
                       {{ t("links.pay", { amount: amount(opened.pay.owed) }) }}
                     </button>
+                    <RouterLink v-else-if="opened.sign_in_to_pay" :to="signInToPay" class="btn btn-primary">{{
+                      t("links.signInToPay")
+                    }}</RouterLink>
                     <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
                     </a>
                   </div>
                   <p v-if="ways" class="small text-body-secondary mt-3 mb-0">{{ ways }}</p>
+                  <PortalTurnedOff v-if="payOff" what="pay_from_link" class="mt-3" />
                   <hr />
                   <p class="small text-body-secondary mb-0">
                     <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}

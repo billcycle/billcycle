@@ -203,6 +203,11 @@ type ToPay struct {
 	// PayPal's button: paying with one saves nothing. Never for an invoice's
 	// link.
 	PayPalSaving bool
+	// SignInFirst says, for an invoice's link alone (ToPayInvoice), that the
+	// invoice could be paid online but Settings › Customer portal keeps the
+	// link from paying it: whoever holds the link signs in and pays it in
+	// the portal, which lets customers pay.
+	SignInFirst bool
 }
 
 // Usable are the ways in t.Methods that can be paid by now: a card and a bank

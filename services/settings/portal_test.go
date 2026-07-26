@@ -205,7 +205,7 @@ func TestAPortalLengthIsText(t *testing.T) {
 // name that is no switch's allows nothing.
 func TestEachSwitchTurnsOffItsOwn(t *testing.T) {
 	all := []Switch{SwitchPay, SwitchApprove, SwitchSaveMethods, SwitchAutopay, SwitchCompanyDetails, SwitchPeople,
-		SwitchCancel}
+		SwitchCancel, SwitchApproveFromLink, SwitchPayFromLink}
 	for _, sw := range all {
 		t.Run(string(sw), func(t *testing.T) {
 			v := defaults()
@@ -220,9 +220,12 @@ func TestEachSwitchTurnsOffItsOwn(t *testing.T) {
 			}
 			v = saved.Values
 			v.General.BusinessName = "Fjord Works"
+			says := "Fjord Works has turned this off in the portal."
+			if sw == SwitchApproveFromLink || sw == SwitchPayFromLink {
+				says = "Fjord Works has turned this off for links in emails."
+			}
 			e, ok := apierr.As(v.TurnedOff(sw))
-			if !ok || e.Code != apierr.CodeTurnedOff || e.Message != "Fjord Works has turned this off in the portal." ||
-				e.Details["setting"] != string(sw) {
+			if !ok || e.Code != apierr.CodeTurnedOff || e.Message != says || e.Details["setting"] != string(sw) {
 				t.Fatalf("off, it is answered %v", e)
 			}
 			for _, other := range all {

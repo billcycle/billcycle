@@ -127,3 +127,62 @@ func TestWhatEachSwitchTurnsOff(t *testing.T) {
 		t.Errorf("Approves quotes on Pay, with paying off, is told %+v", e)
 	}
 }
+
+// What the link in a document's email may do follows Settings › Customer
+// portal too. With paying from a link off, an invoice's link still opens,
+// offers nothing to pay, and refuses a payment, naming the business and the
+// setting; its page sends whoever holds it to sign in while the portal takes
+// payments, and not once the portal does not either. With approving from a
+// link off, a quote's link still opens and refuses an answer. Turned on
+// again, the link pays.
+func TestWhatALinkMayDo(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	set := func(section string, body map[string]any) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/" + section, cookie: sam,
+			body: body}), http.StatusOK, "")
+	}
+	set("general", map[string]any{"business_name": "Fjord Works"})
+	sent := sentDraft(t, a, sam)
+	token := tokenOf(t, a.emailed()[0])
+	quote := a.draftQuote(sam, a.quoteToday(sam))
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + quote + "/send", cookie: sam,
+		body: map[string]any{"to": []string{"billing@kestrel.example"}, "subject": "Q", "message": "Hi."}}),
+		http.StatusOK, "")
+	quoted := "/api/v1/quote-links/" + quoteToken(t, a.quoteLinks()[0])
+	refused := func(t *testing.T, method, path string, sw settings.Switch) {
+		t.Helper()
+		rec := a.do(request{method: method, path: path, body: payingByLink(sent.Balance, cardPays)})
+		expect(t, rec, http.StatusForbidden, "turned_off")
+		if e := decode[errorBody](t, rec); e.Error != "Fjord Works has turned this off for links in emails." ||
+			e.Details["setting"] != string(sw) {
+			t.Errorf("%s %s is refused as %+v", method, path, e)
+		}
+	}
+
+	set("portal", map[string]any{"pay_from_link": false, "approve_from_link": false})
+	for _, c := range []struct {
+		name   string
+		portal bool
+	}{{"while the portal takes payments", true}, {"while the portal does not either", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			set("portal", map[string]any{"pay": c.portal})
+			if got := a.opened(token); got.Pay != nil || got.SignInToPay != c.portal || got.Balance != sent.Balance {
+				t.Errorf("the link opens %+v", got)
+			}
+			refused(t, http.MethodPost, "/api/v1/links/"+token+"/payments", settings.SwitchPayFromLink)
+		})
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: quoted}), http.StatusOK, "")
+	for _, answer := range []string{"approve", "decline"} {
+		refused(t, http.MethodPost, quoted+"/"+answer, settings.SwitchApproveFromLink)
+	}
+
+	set("portal", map[string]any{"pay": true, "pay_from_link": true, "approve_from_link": true})
+	if got := a.opened(token); got.Pay == nil || got.SignInToPay {
+		t.Fatalf("turned on again, the link opens %+v", got)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
+		body: payingByLink(sent.Balance, cardPays)}), http.StatusCreated, "")
+}

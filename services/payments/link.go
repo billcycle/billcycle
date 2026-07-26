@@ -18,16 +18,26 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // ToPayInvoice is what can be paid online of inv alone, as the page its
 // emailed link opens offers it: ToPay, with inv the one open invoice while
 // anything can be paid of it, and none of its customer's others, which the
 // link shows nothing of. c is its customer, whose fees may be waived.
+//
+// While Settings › Customer portal does not let a link pay, it offers no way
+// to, so that a link forwarded to the wrong person cannot be paid from: the
+// page sends whoever holds it to sign in (SignInFirst) while it could be
+// paid in the portal, and says how else to pay while it could not.
 func (s *Service) ToPayInvoice(inv models.Invoice, c models.Customer) *ToPay {
 	out := s.payable(c, inv.Currency)
 	if inv.Payable() > 0 {
 		out.add(inv)
+	}
+	if p := s.settings.Current().Portal; !p.Allows(settings.SwitchPayFromLink) {
+		out.SignInFirst = p.Allows(settings.SwitchPay) && len(out.Usable()) > 0 && out.Owed > 0
+		out.Methods = nil
 	}
 	return out
 }

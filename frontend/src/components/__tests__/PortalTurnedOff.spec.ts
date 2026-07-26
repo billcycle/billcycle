@@ -20,6 +20,14 @@ describe("the line where a control is turned off", () => {
       "To add or remove someone, or change what they get, write to billing@fjord.example: Fjord Works does it for you.",
     ],
     ["cancel", "To cancel, write to billing@fjord.example: Fjord Works cancels it for you."],
+    [
+      "approve_from_link",
+      "To approve or decline, write to billing@fjord.example: Fjord Works records your answer for you.",
+    ],
+    [
+      "pay_from_link",
+      "To pay by check or bank transfer, write to billing@fjord.example: Fjord Works says where to send it.",
+    ],
   ])("says, where %s would be, that the business does it, and where to write", (what, says) => {
     useBusinessStore().facts = {
       name: "Fjord Works",

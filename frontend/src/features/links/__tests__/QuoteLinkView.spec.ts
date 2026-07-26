@@ -129,6 +129,7 @@ async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
     routes: [
       { path: "/", component: { template: "<p>front</p>" } },
       { path: "/sign-in", name: "portal-signin", component: { template: "<p>Sign in</p>" } },
+      { path: "/quotes/:number", name: "portal-quote", component: { template: "<p>Quote</p>" } },
       { path: "/q/:token", name: "quote-link", component: QuoteLinkView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -179,6 +180,36 @@ describe("a quote opened from its email", () => {
         .map((b) => b.text()),
     ).toEqual(["Approve", "Decline", "Download PDF"]);
     expect(box().get(".btn-primary").text()).toBe("Approve");
+  });
+
+  it("offers Sign in to approve in place of Approve and Decline while links may not answer but the portal may", async () => {
+    await open({ [`GET ${LINK}`]: opened() });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, approve_from_link: false } };
+    await flushPromises();
+    expect(
+      box()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Sign in to approve", "Download PDF"]);
+    expect(box().get(".d-grid a.btn-primary").attributes("href")).toBe("/sign-in?next=/quotes/QUO-2026-0090");
+    expect(box().find("[data-test=turned-off]").exists()).toBe(false);
+  });
+
+  it("says to write to the business to answer while neither the link nor the portal may", async () => {
+    await open({ [`GET ${LINK}`]: opened() });
+    useBusinessStore().facts = {
+      ...useBusinessStore().facts!,
+      portal: { ...firstStart, approve_from_link: false, approve: false },
+    };
+    await flushPromises();
+    expect(
+      box()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDF"]);
+    expect(box().get("[data-test=turned-off]").text()).toBe(
+      "To approve or decline, write to billing@fjord.example: Fjord Works records your answer for you.",
+    );
   });
 
   it("says when it bills nothing monthly, and to reply when the business has no phone", async () => {

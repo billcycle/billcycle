@@ -613,19 +613,22 @@ func (v Values) Shows(now time.Time) bool {
 
 // Switch names one of the things Settings › Customer portal lets customers
 // do for themselves, or not, by its setting's name. Each governs some of the
-// portal's routes, which refuse it while it is off (api/v1/routes.go), and
-// the portal's pages leave it out.
+// portal's routes, or the links', which refuse it while it is off
+// (api/v1/routes.go), and the pages leave it out.
 type Switch string
 
-// The switches, one for each of Portal's own.
+// The switches, one for each of Portal's own: what customers do signed in,
+// and what the link in a document's email may do.
 const (
-	SwitchPay            Switch = "pay"
-	SwitchApprove        Switch = "approve"
-	SwitchSaveMethods    Switch = "save_methods"
-	SwitchAutopay        Switch = "autopay"
-	SwitchCompanyDetails Switch = "company_details"
-	SwitchPeople         Switch = "people"
-	SwitchCancel         Switch = "cancel"
+	SwitchPay             Switch = "pay"
+	SwitchApprove         Switch = "approve"
+	SwitchSaveMethods     Switch = "save_methods"
+	SwitchAutopay         Switch = "autopay"
+	SwitchCompanyDetails  Switch = "company_details"
+	SwitchPeople          Switch = "people"
+	SwitchCancel          Switch = "cancel"
+	SwitchApproveFromLink Switch = "approve_from_link"
+	SwitchPayFromLink     Switch = "pay_from_link"
 )
 
 // Allows reports whether customers may do what sw names in the portal; a
@@ -646,22 +649,30 @@ func (p Portal) Allows(sw Switch) bool {
 		return p.People
 	case SwitchCancel:
 		return p.Cancel
+	case SwitchApproveFromLink:
+		return p.ApproveFromLink
+	case SwitchPayFromLink:
+		return p.PayFromLink
 	}
 	return false
 }
 
-// TurnedOff is nil while customers may do what sw names in the portal, and
-// otherwise the refusal they are given, which names the business: "Fjord
-// Works has turned this off in the portal.", or, before it has a name, "This
-// is turned off in the portal." The page that asked says, in its own words,
-// that staff can do it for them.
+// TurnedOff is nil while customers may do what sw names, and otherwise the
+// refusal they are given, which names the business: "Fjord Works has turned
+// this off in the portal.", or "for links in emails" for what a link may do;
+// before the business has a name, "This is turned off in the portal." The
+// page that asked says, in its own words, who can do it instead.
 func (v Values) TurnedOff(sw Switch) error {
 	if v.Portal.Allows(sw) {
 		return nil
 	}
-	e := apierr.TurnedOff("This is turned off in the portal.")
+	where := "in the portal"
+	if sw == SwitchApproveFromLink || sw == SwitchPayFromLink {
+		where = "for links in emails"
+	}
+	e := apierr.TurnedOff("This is turned off %s.", where)
 	if name := v.General.BusinessName; name != "" {
-		e = apierr.TurnedOff("%s has turned this off in the portal.", name)
+		e = apierr.TurnedOff("%s has turned this off %s.", name, where)
 	}
 	return e.WithDetails(map[string]any{"setting": string(sw)})
 }

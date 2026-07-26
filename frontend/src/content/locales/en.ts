@@ -127,6 +127,8 @@ export const en = {
     // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
     // card or PayPal costs more: "Card (+3% fee), PayPal (+3.5% fee) or US bank account (no fee)."
     pay: "Pay {amount}",
+    // In place of Pay while Settings › Customer portal keeps links from paying but the portal takes the payment.
+    signInToPay: "Sign in to pay",
     ways: "{ways}.",
     wayCard: "Card (+{fee} fee)",
     wayCardPlain: "Card",
@@ -187,6 +189,9 @@ export const en = {
       questions: "Questions? Reply to the quote email.",
       questionsCall: "Questions? Reply to the quote email, or call {phone}.",
       safe: "This link opens this quote only.",
+      // In place of Approve and Decline while Settings › Customer portal keeps links from answering but the portal
+      // takes the answer.
+      signInToApprove: "Sign in to approve",
       // A quote that ran out: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new quote, an email to
       // the business with the quote's number in its subject.
       expired: "Expired",
@@ -572,6 +577,9 @@ export const en = {
       company_details: "To change these details, write to {email}: {business} changes them for you.",
       people: "To add or remove someone, or change what they get, write to {email}: {business} does it for you.",
       cancel: "To cancel, write to {email}: {business} cancels it for you.",
+      // On the link in a document's email, while neither the link nor the portal may approve, or pay.
+      approve_from_link: "To approve or decline, write to {email}: {business} records your answer for you.",
+      pay_from_link: "To pay by check or bank transfer, write to {email}: {business} says where to send it.",
     },
     // The amber strip over the bar while staff view the portal as the customer's contact sees it, the first sentence in
     // bold: "Viewing as Harbor & Pine Dental. You see what Dana Whitlock sees. …"
