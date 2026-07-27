@@ -12,7 +12,7 @@ import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autop
 import { care, hosting, line, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionView from "@/features/portal-subscriptions/PortalSubscriptionView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -81,6 +81,8 @@ async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = me;
   answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });
@@ -541,6 +543,17 @@ describe("cancelling a subscription in the portal", () => {
   };
   // The account card beside the page reads the customer's autopay and subscriptions again once it changes.
   const glance = { "GET /portal/subscriptions": { subscriptions: [], today } };
+
+  it("says whom to write to in place of Cancel while cancelling is turned off", async () => {
+    await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": carePage, ...glance });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, cancel: false } };
+    await flushPromises();
+    const cancel = wrapper!.get("[data-test=cancel]");
+    expect(cancel.find("button").exists()).toBe(false);
+    expect(cancel.get('[data-test="turned-off"]').text()).toBe(
+      "To cancel, write to billing@fjord.example: Fjord Works cancels it for you.",
+    );
+  });
 
   it("offers to cancel it at any time, asking first as drawn, and then says it is cancelled", async () => {
     await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": carePage, ...glance });

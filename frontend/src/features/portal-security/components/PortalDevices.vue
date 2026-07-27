@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseChip from "@/components/BaseChip.vue";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import type { PortalDevice } from "@/features/portal-security/api";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
 
@@ -13,6 +14,7 @@ import { useSecurityWords } from "@/features/portal-security/composables/useSecu
 const props = defineProps<{ sessions: PortalDevice[]; busy: boolean }>();
 const emit = defineEmits<{ end: [device: PortalDevice]; endOthers: [] }>();
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const { moment, deviceName, deviceIcon } = useSecurityWords();
 
 const listed = computed(() => [...props.sessions].sort((a, b) => Number(b.current) - Number(a.current)));
@@ -24,7 +26,7 @@ const others = computed(() => props.sessions.some((s) => !s.current));
     <div class="card-header">
       <div class="min-w-0">
         <h2>{{ t("portalSecurity.where") }}</h2>
-        <p class="bc-sub">{{ t("portalSecurity.whereSub") }}</p>
+        <p class="bc-sub">{{ t("portalSecurity.whereSub", { length: lengths.stayFor.value }) }}</p>
       </div>
       <div class="bc-acts">
         <button

@@ -212,7 +212,7 @@ func (s *Service) lockedLink(ctx context.Context, tx *gorm.DB, token string,
 		return l, nil, nil, err
 	}
 	if !s.links.Opens(l) {
-		return l, nil, nil, expired(l, q)
+		return l, nil, nil, s.expired(l, q)
 	}
 	locked, err := lockedQuote(ctx, tx, q.Number)
 	if err != nil {

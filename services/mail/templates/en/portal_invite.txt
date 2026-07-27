@@ -8,7 +8,7 @@
 Sign in:
 {{.Params.link}}
 
-The link works once, within {{.Params.days}} days. After that, ask for a new one on the sign-in page: it emails one to this address. No password is needed, though you can add one.
+The link works once, within {{.Params.days}} days. After that, ask for a new one on the sign-in page: it emails one to this address. No password is needed{{if .Params.passwords}}, though you can add one{{end}}.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

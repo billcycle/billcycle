@@ -22,16 +22,21 @@ import (
 
 // getBusiness is the business's name, its billing email and phone, the
 // version of BillCycle, as the settings stand now, where customers sign in,
-// and how the business looks. A look that cannot be read is left out rather
-// than failing the rest, which every foot needs: the page is BillCycle's.
+// how the business looks, what customers can do in the portal, and the
+// portal's notice while it shows. A look
+// that cannot be read is left out rather than failing the rest, which every
+// foot needs: the page is BillCycle's.
 func (h *Handler) getBusiness(c *gin.Context) {
-	general := h.settings.Current().General
+	now := h.settings.Current()
+	general := now.General
 	out := businessResponse{
 		Name:    general.BusinessName,
 		Email:   general.BillingEmail,
 		Phone:   general.Phone,
 		Version: h.version,
 		Site:    h.site,
+		Portal:  newPortalResponse(now.Portal),
+		Notice:  h.settings.Notice(),
 	}
 	if b, err := h.brand.Current(c.Request.Context()); err == nil {
 		out.Brand = newBrandResponse(b)

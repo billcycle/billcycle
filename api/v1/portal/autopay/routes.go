@@ -17,8 +17,9 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds a customer's autopay: see may read it, which whoever
 // sees the subscriptions it pays may, and change may turn it on or off, which
-// is the account owners' to do, and never staff viewing the portal as them,
-// who agree to nothing for the customer.
+// is the account owners' to do while Settings › Customer portal lets
+// customers do it, and never staff viewing the portal as them, who agree to
+// nothing for the customer.
 func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
 	see.GET("/autopay", h.getAutopay)
 	change.PUT("/autopay", h.putAutopay)

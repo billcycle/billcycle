@@ -22,6 +22,7 @@ import {
   type Outgoing,
   type Sent,
 } from "@/features/invoices/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
 import InvoicePayments from "@/features/invoices/components/InvoicePayments.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
@@ -100,6 +101,7 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // The business's own fields it was sent with that a customer is shown print on the sheet, as the PDF prints them;
 // those kept for staff alone are on a card of their own, before History.
 const { t, locale } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -899,7 +901,7 @@ function wasVoided(s: Sent): void {
             </template>
             <template v-else>
               <p class="small text-body-secondary" :class="canSend ? 'mb-2' : 'mb-0'">
-                {{ t("invoices.view.noLink") }}
+                {{ t("invoices.view.noLink", { length: lengths.linksFor.value }) }}
               </p>
               <button
                 v-if="canSend"

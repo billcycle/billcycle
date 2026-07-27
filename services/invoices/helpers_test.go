@@ -106,7 +106,7 @@ func newWorld(t *testing.T) *world {
 	}
 	w.keys = keys
 	w.counters = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	w.links = links.New(gdb, keys, site, clock)
+	w.links = links.New(gdb, keys, site, clock, nil)
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)

@@ -6,7 +6,7 @@ import { harbor } from "@/features/customers/__tests__/customers";
 import { choices } from "@/features/invoices/__tests__/invoices";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 
 const line = (more: Partial<SheetQuoteLine>): SheetQuoteLine => ({
   kind: "item",
@@ -278,6 +278,8 @@ describe("a quote as the customer reads it", () => {
       version: "1.0.0",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     const how =
       "ApprovingApprove or decline online with the link in your email, or in your account at billing.fjord.example.";

@@ -14,11 +14,14 @@
 package middlewares
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 const (
@@ -34,11 +37,14 @@ const (
 	customerKey = "billcycle.customer"
 )
 
-// SetCustomerSession writes the portal session cookie, to last as long as the
-// session does from now. It is written again whenever the session's end
-// moves, so that a customer who comes back now and then stays signed in.
-func (k Cookies) SetCustomerSession(c *gin.Context, token string) {
-	k.Set(c, portalCookie, token, portal.SessionFor)
+// SetCustomerSession writes the portal session cookie, to last for lasts from
+// now, as long as the session does (portal.Service.CookieFor), or, for
+// nothing, until the browser closes: a session on a device nobody ticked as
+// their own ends with the browser. It is written again whenever the
+// session's end moves, so that a customer who comes back now and then stays
+// signed in.
+func (k Cookies) SetCustomerSession(c *gin.Context, token string, lasts time.Duration) {
+	k.Set(c, portalCookie, token, lasts)
 }
 
 // ClearCustomerSession removes it.
@@ -81,7 +87,7 @@ func customer(c *gin.Context, s *portal.Service, k Cookies) (*portal.Principal, 
 		return nil, err
 	}
 	if p.Renewed {
-		k.SetCustomerSession(c, token)
+		k.SetCustomerSession(c, token, s.CookieFor(&p.Session))
 	}
 	return p, nil
 }
@@ -130,6 +136,30 @@ func RequireCan(c portal.Capability) gin.HandlerFunc {
 			return
 		}
 		ctx.Next()
+	}
+}
+
+// Rules is where RequireOn reads what Settings › Customer portal lets
+// customers do: the settings as they stand now.
+type Rules interface {
+	Current() settings.Values
+}
+
+// RequireOn answers 403 turned_off while Settings › Customer portal does not
+// let customers do what sw names for themselves (settings.Switch), naming
+// the business that turned it off. It is read on every request, so that
+// turning a switch off refuses at once a page opened before, whose control
+// is still showing. It goes on the group of the routes sw governs: beneath
+// RequireCan in the portal, and on the site's own group for what the link
+// in a document's email may do. The routes that read what is there, and
+// those that undo or finish what was begun, stay with groups of their own.
+func RequireOn(rules Rules, sw settings.Switch) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if err := rules.Current().TurnedOff(sw); err != nil {
+			response.Fail(c, err)
+			return
+		}
+		c.Next()
 	}
 }
 

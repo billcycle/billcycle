@@ -385,7 +385,7 @@ func toldOf(emails []models.Email) []toldResponse {
 			at = *e.SentAt
 		}
 		out = append(out, toldResponse{
-			ID: e.ID, Staff: e.StaffID != nil, To: e.ToAddress, Subject: e.Subject, Status: e.Status, At: at,
+			ID: e.ID, Staff: subsvc.ToldStaff(e), To: e.ToAddress, Subject: e.Subject, Status: e.Status, At: at,
 		})
 	}
 	return out

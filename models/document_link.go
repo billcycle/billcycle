@@ -40,7 +40,9 @@ type DocumentLink struct {
 	Email string `gorm:"column:email;size:254;not null"`
 	Name  string `gorm:"column:name;size:200;not null"`
 	// CreatedAt is when the link was made, and ExpiresAt when it stops
-	// opening the document. RevokedAt, once set, stops it at once.
+	// opening the document, or sooner when the settings now give links less
+	// time from when it was made (services/links). RevokedAt, once set,
+	// stops it at once.
 	CreatedAt time.Time  `gorm:"column:created_at;not null"`
 	ExpiresAt time.Time  `gorm:"column:expires_at;not null"`
 	RevokedAt *time.Time `gorm:"column:revoked_at"`
@@ -56,8 +58,3 @@ func (DocumentLink) TableName() string { return "document_links" }
 
 // IsStaffs reports whether the link is staff's own, sent to nobody.
 func (l *DocumentLink) IsStaffs() bool { return l.Email == "" }
-
-// Opens reports whether the link still opens its document at now.
-func (l *DocumentLink) Opens(now time.Time) bool {
-	return l.RevokedAt == nil && now.Before(l.ExpiresAt)
-}

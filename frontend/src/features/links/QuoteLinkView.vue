@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
 import {
@@ -18,6 +19,7 @@ import {
   type OpenedQuote,
   type Stopped,
 } from "@/features/links/api";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import QuoteApproveForm from "@/features/portal-quotes/components/QuoteApproveForm.vue";
 import QuoteDeclineModal from "@/features/portal-quotes/components/QuoteDeclineModal.vue";
 import QuoteStarts from "@/features/portal-quotes/components/QuoteStarts.vue";
@@ -25,6 +27,7 @@ import { useApproving } from "@/features/portal-quotes/composables/useApproving"
 import { useQuoteStarts } from "@/features/portal-quotes/composables/useQuoteStarts";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
+import { useBusinessStore } from "@/stores/business";
 import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/dates";
 
 // What Review quote in a quote's email opens, at /q/{token}, without signing in, as the drawing's: under the bar, the
@@ -46,11 +49,17 @@ import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/da
 // and when it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a
 // link staff copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead. A link
 // that opens nothing is the not-found page, at the address asked for.
+//
+// While Settings › Customer portal keeps links from answering, as the drawing's note says it can, Approve and Decline
+// are Sign in to approve, which opens the quote in the portal once signed in, while the portal takes answers; and while
+// it does not either, the box says to write to the business, which records the answer.
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 const words = useQuoteWords();
 const { starts } = useQuoteStarts();
+const portal = computed(() => useBusinessStore().portal);
 
 const token = computed(() => String(route.params.token ?? ""));
 const opened = ref<OpenedQuote | null>(null);
@@ -116,6 +125,12 @@ const questions = computed(() => {
   const phone = opened.value?.sent_as.business.phone ?? "";
   return phone ? t("links.quote.questionsCall", { phone }) : t("links.quote.questions");
 });
+// Sign in to approve opens the quote in the portal once whoever holds the link has signed in.
+const signInToApprove = computed(() => ({
+  name: "portal-signin",
+  query: { next: router.resolve({ name: "portal-quote", params: { number: opened.value?.number ?? "" } }).path },
+}));
+
 // Ask for a new quote: an email to the business, about this quote, by its number.
 const ask = computed(() => {
   const o = opened.value;
@@ -355,12 +370,20 @@ const renewing = useAction(async () => {
                     {{ otherCurrency }}
                   </p>
                   <div class="d-grid gap-2 mt-3">
-                    <button v-if="!otherCurrency" type="button" class="btn btn-primary" @click="approve">
-                      {{ t("quoteAnswer.approve") }}
-                    </button>
-                    <button type="button" class="btn btn-outline-secondary" @click="decline">
-                      {{ t("quoteAnswer.decline") }}
-                    </button>
+                    <template v-if="portal.approve_from_link">
+                      <button v-if="!otherCurrency" type="button" class="btn btn-primary" @click="approve">
+                        {{ t("quoteAnswer.approve") }}
+                      </button>
+                      <button type="button" class="btn btn-outline-secondary" @click="decline">
+                        {{ t("quoteAnswer.decline") }}
+                      </button>
+                    </template>
+                    <RouterLink
+                      v-else-if="portal.approve && !otherCurrency"
+                      :to="signInToApprove"
+                      class="btn btn-primary"
+                      >{{ t("links.quote.signInToApprove") }}</RouterLink
+                    >
                     <a
                       :href="quoteLinkPDF(token)"
                       class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -368,6 +391,11 @@ const renewing = useAction(async () => {
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
                     </a>
                   </div>
+                  <PortalTurnedOff
+                    v-if="!portal.approve_from_link && !portal.approve"
+                    what="approve_from_link"
+                    class="mt-3"
+                  />
                   <p class="small text-body-secondary mt-3 mb-0">{{ questions }}</p>
                   <hr />
                   <p class="small text-body-secondary mb-0">
@@ -390,7 +418,11 @@ const renewing = useAction(async () => {
       <div class="card-body">
         <template v-if="sentTo">
           <EntryHead icon="envelope-check" tone="primary" :title="t('links.renewed')" />
-          <p class="mb-0">{{ t("links.quote.renewedBody", { number: stopped.number, address: sentTo }) }}</p>
+          <p class="mb-0">
+            {{
+              t("links.quote.renewedBody", { number: stopped.number, address: sentTo, length: lengths.linksFor.value })
+            }}
+          </p>
         </template>
         <template v-else>
           <EntryHead icon="link-45deg" tone="warning" :title="t('links.expired')" />
@@ -399,6 +431,7 @@ const renewing = useAction(async () => {
               ><b class="text-nowrap">{{ stopped.number }}</b></template
             >
             <template #date>{{ stopped.stopped_at ? longDay(localDay(stopped.stopped_at)) : "" }}</template>
+            <template #length>{{ lengths.linksFor.value }}</template>
           </I18nT>
           <p class="mb-4">
             {{ stopped.sent_to ? t("links.quote.still", { address: stopped.sent_to }) : t("links.quote.stillAsk") }}

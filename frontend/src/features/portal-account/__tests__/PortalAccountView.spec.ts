@@ -8,7 +8,7 @@ import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Account, AccountField } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -117,6 +117,8 @@ async function open(account: Account = harbor, answers: Answers = {}, name = "Fj
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = structuredClone(dana);
   answer(fetchMock, { "GET /portal/account": account, ...answers });
@@ -191,6 +193,23 @@ describe("Company details", () => {
       ["Discard", true],
       ["Save changes", true],
     ]);
+  });
+
+  it("is the box alone, with no Add or Remove, while changing details is turned off, and says whom to write to", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, company_details: false } };
+    await flushPromises();
+    expect(w.find("#pa-name").exists()).toBe(false);
+    expect(w.find(".card-footer").exists()).toBe(false);
+    expect(w.find('[data-testid="bill-to"]').exists()).toBe(true);
+    expect(w.findAll("li button")).toHaveLength(0);
+    expect(w.find('input[type="email"]').exists()).toBe(false);
+    expect(w.findAll('[data-test="turned-off"]').map((l) => l.text())).toEqual([
+      "To change these details, write to billing@fjord.example: Fjord Works changes them for you.",
+      "To change these details, write to billing@fjord.example: Fjord Works changes them for you.",
+    ]);
+    // The currency is not the company's details, and stays.
+    expect(w.find("#pa-currency").exists()).toBe(true);
   });
 
   it("counts what is typed, shows it in the box as it is typed, and puts it back with Discard", async () => {
@@ -369,6 +388,8 @@ describe("Company details", () => {
       version: "1.0.0",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     usePortalSessionStore().me = structuredClone(dana);
     wrapper = await mountPage();

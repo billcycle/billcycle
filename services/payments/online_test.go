@@ -478,4 +478,14 @@ func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
 			}
 		})
 	}
+
+	// While Settings › Customer portal does not let customers pay, an
+	// invoice names no way to pay online, whatever is offered.
+	w.rules.v.Payments, w.rules.v.Portal.Pay = all, false
+	svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
+		payments.Options{Cards: ready, PayPal: pal, Site: "billing.example"}, testsupport.Logger())
+	if got, to := svc.Paying("USD"), svc.PayingFor(models.Customer{Currency: "USD"}, "USD"); got != nil || to != nil {
+		t.Errorf("with paying turned off, Paying = %+v, PayingFor = %+v", got, to)
+	}
+	w.rules.v.Portal.Pay = true
 }

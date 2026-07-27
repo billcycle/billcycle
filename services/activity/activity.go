@@ -255,6 +255,9 @@ var actions = map[string]string{
 	customers.ActionPersonRemoved: AreaCustomers,
 
 	portal.ActionViewed: AreaPortal,
+	// Every link in emails revoked at once is done from Settings › Customer
+	// portal, and is about no customer in particular.
+	portal.ActionLinksRevoked: AreaSettings,
 
 	products.ActionAdded:    AreaProducts,
 	products.ActionChanged:  AreaProducts,

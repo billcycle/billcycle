@@ -19,7 +19,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/services/portal"
 )
 
 // postSignInLinks emails a link to sign in to the contact with the address,
@@ -30,9 +29,9 @@ func (h *Handler) postSignInLinks(c *gin.Context) {
 	if !response.Bind(c, &req) {
 		return
 	}
-	if err := h.portal.AskLink(c.Request.Context(), req.Email, client(c)); err != nil {
+	if err := h.portal.AskLink(c.Request.Context(), req.Email, req.Remember, client(c)); err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, linkAskedResponse{Minutes: int(portal.LinkFor / time.Minute)})
+	response.OK(c, linkAskedResponse{Minutes: int(h.portal.LinkFor() / time.Minute)})
 }

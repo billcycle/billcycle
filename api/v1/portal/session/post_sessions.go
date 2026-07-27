@@ -21,9 +21,11 @@ import (
 )
 
 // postSessions signs in with a link's token, or else with an email and
-// password, and sets the session's cookie. The answer says which page the
-// link opens, when it opens one, and whether the person is to choose which
-// of their customers to open.
+// password, and sets the session's cookie, to last as long as the session
+// on a device the person ticked as their own, and until the browser closes
+// on any other. The answer says which page the link opens, when it opens
+// one, and whether the person is to choose which of their customers to
+// open.
 func (h *Handler) postSessions(c *gin.Context) {
 	var req signInRequest
 	if !response.Bind(c, &req) {
@@ -36,13 +38,13 @@ func (h *Handler) postSessions(c *gin.Context) {
 	if req.Token != "" {
 		in, err = h.portal.SignInWithLink(c.Request.Context(), req.Token, client(c))
 	} else {
-		in, err = h.portal.SignInWithPassword(c.Request.Context(), req.Email, req.Password, client(c))
+		in, err = h.portal.SignInWithPassword(c.Request.Context(), req.Email, req.Password, req.Remember, client(c))
 	}
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	h.cookies.SetCustomerSession(c, in.Token)
+	h.cookies.SetCustomerSession(c, in.Token, h.portal.CookieFor(&in.Session))
 	// Signed in, the session stands whatever comes next: what the frame says
 	// of it is asked again with GET /portal/session should it fail here.
 	about, err := h.portal.About(c.Request.Context(), &in.Principal)

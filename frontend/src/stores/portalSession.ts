@@ -135,9 +135,13 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     return started(await call<SignedIn>("POST", "/portal/sessions", { token }));
   }
 
-  // signInWithPassword signs in with an address and a password.
-  async function signInWithPassword(email: string, password: string): Promise<{ opens: string; choose: boolean }> {
-    return started(await call<SignedIn>("POST", "/portal/sessions", { email, password }));
+  // signInWithPassword signs in with an address and a password, keeping the device signed in when remember is ticked.
+  async function signInWithPassword(
+    email: string,
+    password: string,
+    remember = false,
+  ): Promise<{ opens: string; choose: boolean }> {
+    return started(await call<SignedIn>("POST", "/portal/sessions", { email, password, remember }));
   }
 
   // can is whether the person signed in, or the person staff view the portal as, may do c at the customer open.

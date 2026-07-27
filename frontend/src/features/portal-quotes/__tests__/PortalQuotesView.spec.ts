@@ -8,7 +8,7 @@ import { dana, nora } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalQuote, PortalQuotes } from "@/features/portal-quotes/api";
 import PortalQuotesView from "@/features/portal-quotes/PortalQuotesView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
 
@@ -95,6 +95,8 @@ async function open(answers: Answers): Promise<Router> {
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   const router = createRouter({

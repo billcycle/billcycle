@@ -138,9 +138,10 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 			Before bool  `json:"before"`
 			After  []int `json:"after"`
 		} `json:"reminders"`
+		Invite bool `json:"invite"`
 	}](t, rec)
 	if !slices.Equal(choices.Currencies, []string{"USD"}) || choices.Choose || choices.Currency != "USD" ||
-		!slices.Equal(choices.Languages, []string{"en"}) || choices.Language != "en" ||
+		!slices.Equal(choices.Languages, []string{"en"}) || choices.Language != "en" || !choices.Invite ||
 		!slices.Equal(choices.Terms, []int{0, 7, 15, 30, 45, 60}) || choices.TermsDays != 30 ||
 		!slices.Contains(choices.Countries, "US") || !slices.Contains(choices.USRegions, "ME") ||
 		!choices.Reminders.Before || !slices.Equal(choices.Reminders.After, []int{3, 7, 14}) {

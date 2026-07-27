@@ -15,13 +15,14 @@ package subscriptions
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds a customer's subscriptions: see may read them, and
-// change may cancel, keep or ask to change one, which the account owners
-// decide, and staff viewing the portal as them never do.
-func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+// RegisterRoutes adds a customer's subscriptions: see may read them, cancel
+// may cancel one while Settings › Customer portal lets customers cancel, and
+// change may keep one cancelled after all, or ask to change one. The account
+// owners decide each, and staff viewing the portal as them never do.
+func RegisterRoutes(see, cancel, change *gin.RouterGroup, h *Handler) {
 	see.GET("/subscriptions", h.getSubscriptions)
 	see.GET("/subscriptions/:id", h.getSubscription)
-	change.POST("/subscriptions/:id/cancel", h.postCancel)
+	cancel.POST("/subscriptions/:id/cancel", h.postCancel)
 	change.POST("/subscriptions/:id/keep", h.postKeep)
 	change.POST("/subscriptions/:id/change", h.postChange)
 }

@@ -61,12 +61,15 @@ type renewedResponse struct {
 // linkResponse is the invoice the link opens, as it was sent, on today, the
 // business's day; the payments towards it whose money came in, the first
 // first; and what can be paid of it online, null while nothing can be: no
-// way Settings › Payments offers has a provider taking payments now, or the
-// invoice is owed nothing.
+// way Settings › Payments offers has a provider taking payments now, the
+// invoice is owed nothing, or Settings › Customer portal keeps links from
+// paying. sign_in_to_pay says the last alone stands in the way, while the
+// portal takes the payment once whoever has the link signs in.
 type linkResponse struct {
 	sheet.Invoice
-	Payments []paidResponse `json:"payments"`
-	Pay      *payResponse   `json:"pay"`
+	Payments    []paidResponse `json:"payments"`
+	Pay         *payResponse   `json:"pay"`
+	SignInToPay bool           `json:"sign_in_to_pay"`
 }
 
 // paidResponse is a payment towards the invoice, as the page says how it was
@@ -120,6 +123,7 @@ func newLinkResponse(ctx context.Context, o *invsvc.Opened, today string, pay *p
 ) linkResponse {
 	out := linkResponse{
 		Invoice: sheet.NewInvoice(ctx, o, today, logos), Payments: make([]paidResponse, 0, len(o.Payments)),
+		SignInToPay: pay.SignInFirst,
 	}
 	for _, x := range o.Payments {
 		receipt := x.Payment.Receipt()

@@ -14,6 +14,12 @@
 // Package links makes and reads the links that open one document without
 // signing in: the button in a document's email, and the link staff copy
 // from its page.
+//
+// A link opens its document for as long as Settings › Customer portal says
+// links in emails last, from when it was made: 90 days at first. The setting
+// is read when the link is used, so that shortening it stops at once the
+// links it no longer covers; lengthening it applies to the links made after,
+// each having been made with the end it was given then.
 package links
 
 import (
@@ -28,14 +34,18 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
-// Days is how long a link opens its document: 90 days from when it is made,
-// as Settings › Customer portal will let the business choose.
-const Days = 90
+// Settings is where the service reads how long a link opens its document
+// (Settings › Customer portal).
+type Settings interface {
+	Current() settings.Values
+}
 
 // signed is how many bytes of its signature a link carries: 128 bits, which
 // no one guesses, in 22 characters of the address.
@@ -54,20 +64,35 @@ var ErrNoLink = errors.New("no link has this token")
 
 // Service makes and reads links.
 type Service struct {
-	db      *gorm.DB
-	secrets *secrets.Secrets
-	site    string
-	now     func() time.Time
+	db       *gorm.DB
+	secrets  *secrets.Secrets
+	site     string
+	now      func() time.Time
+	settings Settings
 }
 
 // New returns the service. site is the address the site is reached at, with
-// no trailing slash (PUBLIC_URL), and now the clock; nil means db.Now.
-func New(gdb *gorm.DB, sec *secrets.Secrets, site string, now func() time.Time) *Service {
+// no trailing slash (PUBLIC_URL), now the clock, and st the business's
+// settings; nil means db.Now, and the settings as first start leaves them.
+func New(gdb *gorm.DB, sec *secrets.Secrets, site string, now func() time.Time, st Settings) *Service {
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, secrets: sec, site: site, now: now}
+	if st == nil {
+		st = firstStart{}
+	}
+	return &Service{db: gdb, secrets: sec, site: site, now: now, settings: st}
 }
+
+// firstStart is the settings as first start leaves them, for a service given
+// none.
+type firstStart struct{}
+
+func (firstStart) Current() settings.Values { return settings.FromConfig(config.Config{}) }
+
+// Lasts is how long a link opens its document from when it was made, as the
+// settings now have it, which the pages a link opens say.
+func (s *Service) Lasts() time.Duration { return s.settings.Current().Portal.LinksFor }
 
 // Token is what a link carries: its row's ID in base 36, then the first
 // bytes of the ID's signature, kind and all, so that a token for an invoice
@@ -86,12 +111,13 @@ func (s *Service) URL(l models.DocumentLink) string { return s.site + paths[l.Ki
 
 // Make adds a link to the document of kind with ID doc, through tx, the
 // transaction sending it. email and name are who it is sent to, and empty
-// for staff's own link. It opens the document for Days from now.
+// for staff's own link. It opens the document for as long as the settings
+// now say links last (Lasts), from now.
 func (s *Service) Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64, email, name string) (models.DocumentLink, error) {
 	now := s.now().UTC()
 	l := models.DocumentLink{
 		Kind: kind, DocumentID: doc, Email: email, Name: name,
-		CreatedAt: now, ExpiresAt: now.AddDate(0, 0, Days),
+		CreatedAt: now, ExpiresAt: now.Add(s.Lasts()),
 	}
 	if err := tx.WithContext(ctx).Create(&l).Error; err != nil {
 		return models.DocumentLink{}, fmt.Errorf("make a link to %s %d: %w", kind, doc, err)
@@ -152,8 +178,43 @@ func (s *Service) Of(ctx context.Context, tx *gorm.DB, kind string, doc uint64) 
 	return out, nil
 }
 
+// Stops is when l stops opening its document: at the end it was made with,
+// or sooner when the settings now give links less time from when it was
+// made, or when it was revoked, whichever comes first. A page an old link
+// opens says when.
+func (s *Service) Stops(l models.DocumentLink) time.Time {
+	stops := l.ExpiresAt
+	if by := l.CreatedAt.Add(s.Lasts()); by.Before(stops) {
+		stops = by
+	}
+	if l.RevokedAt != nil && l.RevokedAt.Before(stops) {
+		stops = *l.RevokedAt
+	}
+	return stops
+}
+
 // Opens reports whether l opens its document now.
-func (s *Service) Opens(l models.DocumentLink) bool { return l.Opens(s.now()) }
+func (s *Service) Opens(l models.DocumentLink) bool { return s.now().Before(s.Stops(l)) }
+
+// RevokeAll revokes, through tx, at at, every link that might still open its
+// document: each not revoked yet and made with an end still to come, whatever
+// the settings now give links, so that lengthening them later opens none of
+// them again. A link already past its own end opens nothing for good, and is
+// left as it is, to say when it ran out. It answers how many it revoked.
+//
+// Staff's own links go with the rest: the document's page offers a fresh one
+// to copy. Whoever opens a revoked link to an invoice or a quote is offered a
+// fresh one by email, as they are once it runs out, since it no longer opens
+// (Opens).
+func RevokeAll(ctx context.Context, tx *gorm.DB, at time.Time) (int64, error) {
+	at = at.UTC()
+	res := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("revoked_at IS NULL AND expires_at > ?", at).
+		Update("revoked_at", at)
+	if res.Error != nil {
+		return 0, fmt.Errorf("revoke the links: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
 
 // Mask writes an address as a page shows it to whoever holds an old link:
 // enough for its owner to know it, "d•••a@harborpine.example", and too

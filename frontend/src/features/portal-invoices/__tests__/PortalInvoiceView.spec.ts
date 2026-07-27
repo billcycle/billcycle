@@ -11,7 +11,7 @@ import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import type { LateFee } from "@/features/invoices/api";
 import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type AutopayGlance, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
@@ -233,6 +233,8 @@ describe("an invoice in the portal", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-11-28")) }, undefined, undefined, payable());
     expect(box().get(".bc-figure-plain").text()).toBe("$1,063.69");
@@ -589,6 +591,24 @@ describe("paying an invoice in the portal online", () => {
       payable({ methods: ["card"], card_fee: { percent: 2.9, fixed: 30 } }),
     );
     expect(facts()).toEqual([["By card, with the 2.9% + $0.30 fee", "$1,069.11"]]);
+  });
+
+  it("says whom to write to where Pay would be while paying is turned off", async () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "billing@fjord.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: { ...firstStart, pay: false },
+      notice: "",
+    };
+    await open({ [`GET ${INVOICE}`]: website() });
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().get('[data-test="turned-off"]').text()).toBe(
+      "To pay, write to billing@fjord.example: Fjord Works takes payment for you.",
+    );
   });
 
   it("lists no ways to pay when a card costs nothing more, or only a bank account is offered", async () => {

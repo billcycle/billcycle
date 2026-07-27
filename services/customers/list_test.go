@@ -114,15 +114,17 @@ func TestList(t *testing.T) {
 
 // The list filters customers by how far their people have come into the
 // portal: visited, whether invited or not; invited and not signed in yet; or
-// neither.
+// neither. Settings › Customer portal counts them the same way, leaving out
+// the archived, as the list does.
 func TestListByPortalUse(t *testing.T) {
 	w := newWorld(t, oneCurrency())
-	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge")
+	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge", "Old Mill Bakery")
 	at := now.Add(-time.Hour)
 	for name, columns := range map[string]map[string]any{
 		"Alder Dental Care": {"visited_at": at},
 		"Birchwood Books":   {"visited_at": at, "invited_at": at},
 		"Harbor Dental":     {"invited_at": at},
+		"Old Mill Bakery":   {"visited_at": at},
 	} {
 		of := w.db.Model(&models.Customer{}).Select("id").Where("name = ?", name)
 		if err := w.db.Model(&models.Membership{}).Where("customer_id IN (?)", of).Updates(columns).Error; err != nil {
@@ -146,6 +148,10 @@ func TestListByPortalUse(t *testing.T) {
 	_, _, err := w.svc.List(t.Context(), customers.ListOptions{Portal: "signed_in"})
 	if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"signed_in"`) {
 		t.Errorf("List of those signed in = %v, want it refused", err)
+	}
+	use, err := w.svc.PortalUse(t.Context())
+	if want := (customers.PortalUse{Visited: 2, Invited: 1, Never: 1}); err != nil || use != want {
+		t.Errorf("PortalUse = %+v, %v, want %+v", use, err, want)
 	}
 }
 
@@ -320,7 +326,8 @@ func TestInUse(t *testing.T) {
 // The form offers the business's one currency, or those offered when
 // customers choose, as the settings stand when it asks; the terms, the
 // languages and the places a customer may have; whether an exempt customer
-// needs a certificate number; and when reminders go.
+// needs a certificate number; when reminders go; and whether a new
+// customer's contact is invited to the portal unless staff say not.
 func TestChoices(t *testing.T) {
 	st := oneCurrency()
 	w := newWorld(t, st)
@@ -328,13 +335,17 @@ func TestChoices(t *testing.T) {
 	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
 		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
 		got.TermsDays != 30 || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
-		got.AskCertificate || got.RemindBefore || got.RemindAfter == nil || len(got.RemindAfter) != 0 {
+		got.AskCertificate || got.RemindBefore || got.RemindAfter == nil || len(got.RemindAfter) != 0 || got.Invite {
 		t.Errorf("choices with one currency %+v", got)
 	}
 	st.v.LateFees = settings.LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"}
 	if got := w.svc.Choices(); !got.RemindBefore || !slices.Equal(got.RemindAfter, []int{3, 7, 14}) {
 		t.Errorf("reminders go before %t and after %v, want before, and 3, 7 and 14 days after", got.RemindBefore,
 			got.RemindAfter)
+	}
+	st.v.Portal.Invite = true
+	if !w.svc.Choices().Invite {
+		t.Error("the form's invite does not start on as Settings › Customer portal has it")
 	}
 	st.v.Invoicing.PaymentTerms = 15
 	if got := w.svc.Choices().TermsDays; got != 15 {

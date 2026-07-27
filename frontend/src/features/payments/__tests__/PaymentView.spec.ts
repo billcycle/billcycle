@@ -9,7 +9,7 @@ import { app } from "@/content/app";
 import type { Payment, ProviderEvent, ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
 import PaymentView from "@/features/payments/PaymentView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -103,6 +103,8 @@ describe("a payment", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`]);
@@ -396,6 +398,8 @@ describe("a payment that came to more than its invoices took", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, credit: 7500 };
@@ -464,6 +468,8 @@ describe("a payment that came to more than its invoices took", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, give_back: 7500 };
@@ -580,6 +586,8 @@ describe("a payment paid online", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     await opened();
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Succeeded");
@@ -831,6 +839,8 @@ describe("what the payment provider kept of a payment", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
   });
 
@@ -1058,6 +1068,8 @@ describe("money given back from a payment", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     useAdminSessionStore().me = refunder;
     await open(undefined, { [`GET ${PAYMENT}`]: twiceRefunded });
@@ -1532,6 +1544,8 @@ describe("a bank payment", () => {
       version: "",
       site: "billing.fjord.example",
       brand: null,
+      portal: firstStart,
+      notice: "",
     };
     useAdminSessionStore().me = refunder;
   });

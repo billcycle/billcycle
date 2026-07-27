@@ -137,10 +137,11 @@ const (
 	// owed_due_long, and link (its page in the portal, which asks who is
 	// there, so it is kept).
 	TemplateSubscriptionCancelled = "subscription_cancelled"
-	// TemplateSubscriptionCancelledStaff tells each Admin and member of
-	// Billing a customer cancelled a subscription in the portal: params as
-	// the customer's, but cancelled and first, with when (the day and time)
-	// and link (its page in admin).
+	// TemplateSubscriptionCancelledStaff tells staff a customer cancelled a
+	// subscription in the portal, at the one address Settings › Customer
+	// portal names, or each Admin and member of Billing while there is none:
+	// params as the customer's, but cancelled and first, with when (the day
+	// and time) and link (its page in admin).
 	TemplateSubscriptionCancelledStaff = "subscription_cancelled_staff"
 	// TemplateSubscriptionChange tells each Admin and member of Billing a
 	// customer asked for a change to a subscription in the portal: params

@@ -92,6 +92,21 @@ describe("the portal's frame", () => {
     // BillCycle's logo, until the business has its own, and so nothing to say it is powered by.
     expect(w.find(".bc-pbar a.bc-logo .bc-own-logo").exists()).toBe(false);
     expect(w.findAll(".bc-pfoot .bc-logo")).toHaveLength(0);
+    // No notice is in force, and there is no band.
+    expect(w.find(".bc-notice").exists()).toBe(false);
+  });
+
+  it("shows the notice in force under the bar, across the window", async () => {
+    answer(fetchMock, {
+      "GET /portal/overview": owing,
+      "GET /portal/quotes/waiting": { count: 1 },
+      "GET /business": { ...business, notice: "Our office is closed December 24 to January 1." },
+    });
+    await open("/");
+    const band = wrapper!.get(".bc-pbar + .bc-notice");
+    expect(band.attributes("role")).toBe("status");
+    expect(band.text()).toBe("Our office is closed December 24 to January 1.");
+    expect(band.get(".bc-wrap > .bi").classes()).toContain("bi-megaphone");
   });
 
   it("wears the business's own logo, keeping whose billing this is, and says it is powered by BillCycle", async () => {

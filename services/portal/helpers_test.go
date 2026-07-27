@@ -28,11 +28,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -43,6 +45,14 @@ const danaPassword = "harbor-pine-front-desk"
 
 // linkPage is where sign-in links open.
 const linkPage = "https://billing.fjord.example/sign-in/link"
+
+// thirtyDays is how long a device the person ticked as their own stays
+// signed in, and fifteenMinutes how long a sign-in link works, as first start
+// leaves the settings.
+const (
+	thirtyDays     = 30 * 24 * time.Hour
+	fifteenMinutes = 15 * time.Minute
+)
 
 // laptop and phone are the browsers customers sign in from.
 var (
@@ -119,11 +129,43 @@ func openDB(t *testing.T) *gorm.DB {
 }
 
 func newService(gdb *gorm.DB, c *clock, box *postbox) *Service {
+	return newServiceWith(gdb, c, box, nil)
+}
+
+// newServiceWith is newService with the settings r has, or as first start
+// leaves them for nil.
+func newServiceWith(gdb *gorm.DB, c *clock, box *postbox, r *rules) *Service {
 	opts := Options{Now: c.now, LinkURL: linkPage}
 	if box != nil {
 		opts.Mailer = box
 	}
+	if r != nil {
+		opts.Settings = r
+	}
 	return New(gdb, opts, testsupport.Logger())
+}
+
+// rules are the settings as a test sets them, read as the service reads the
+// business's.
+type rules struct {
+	mu sync.Mutex
+	v  settings.Values
+}
+
+// newRules are the settings as first start leaves them.
+func newRules() *rules { return &rules{v: settings.FromConfig(config.Config{})} }
+
+func (r *rules) Current() settings.Values {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.v
+}
+
+// set changes Settings › Customer portal, as saving it would.
+func (r *rules) set(change func(p *settings.Portal)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	change(&r.v.Portal)
 }
 
 // addCustomer adds a customer whose contact is contact, at email, and makes
@@ -317,7 +359,18 @@ func whileFailing(t *testing.T, gdb *gorm.DB, f testsupport.Fault, call func() e
 // askAndSignIn asks for a link to email and signs in with it.
 func askAndSignIn(t *testing.T, s *Service, box *postbox, email string, client Client) *SignedIn {
 	t.Helper()
-	if err := s.AskLink(t.Context(), email, client); err != nil {
+	return ask(t, s, box, email, false, client)
+}
+
+// askAndKeep is askAndSignIn with "Keep me signed in on this device" ticked.
+func askAndKeep(t *testing.T, s *Service, box *postbox, email string, client Client) *SignedIn {
+	t.Helper()
+	return ask(t, s, box, email, true, client)
+}
+
+func ask(t *testing.T, s *Service, box *postbox, email string, remember bool, client Client) *SignedIn {
+	t.Helper()
+	if err := s.AskLink(t.Context(), email, remember, client); err != nil {
 		t.Fatalf("ask for a link to %s: %v", email, err)
 	}
 	_, token := box.last(t)

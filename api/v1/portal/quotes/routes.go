@@ -18,8 +18,8 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the customer's quotes to see, which staff viewing as
 // the customer may too: reading a quote as them views nothing. Answering one
 // is on answer, which refuses staff viewing: a quote is the customer's to
-// answer. A number always has a digit in it, so it is never the word beside
-// it here.
+// answer, while Settings › Customer portal lets customers answer one. A
+// number always has a digit in it, so it is never the word beside it here.
 func RegisterRoutes(see, answer *gin.RouterGroup, h *Handler) {
 	see.GET("/quotes", h.getQuotes)
 	see.GET("/quotes/waiting", h.getWaiting)

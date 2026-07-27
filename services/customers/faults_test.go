@@ -167,6 +167,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the archived customers"},
+		{"portal use: visited", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.PortalUse(t.Context())
+			return err
+		}, "count the customers who signed in to the portal"},
+		{"portal use: never", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.PortalUse(t.Context())
+			return err
+		}, "count the customers never invited to the portal"},
 		{"autopay methods", testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			// The customer is read as if their autopay charged a card, which
 			// sends the list to the saved methods for it.

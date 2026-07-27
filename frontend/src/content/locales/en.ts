@@ -127,6 +127,8 @@ export const en = {
     // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
     // card or PayPal costs more: "Card (+3% fee), PayPal (+3.5% fee) or US bank account (no fee)."
     pay: "Pay {amount}",
+    // In place of Pay while Settings › Customer portal keeps links from paying but the portal takes the payment.
+    signInToPay: "Sign in to pay",
     ways: "{ways}.",
     wayCard: "Card (+{fee} fee)",
     wayCardPlain: "Card",
@@ -165,14 +167,15 @@ export const en = {
     pdf: "Download PDF",
     // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
     expired: "This link has expired",
-    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for 90 days.",
+    // How long links in emails work follows Settings › Customer portal: "90 days", "1 year".
+    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for {length}.",
     still: "The invoice is still there. We can email a fresh link to {address}, the address it was sent to.",
     // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
     stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
     renew: "Email me a new link",
     signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
-    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for {length}.",
     // A quote's link: the quote as it was sent, beside what it comes to once and then every month, and the last day it
     // can be approved: "Dec 30 · in 3 weeks". Questions go to the business, by reply or by its phone when it has one.
     quote: {
@@ -186,6 +189,9 @@ export const en = {
       questions: "Questions? Reply to the quote email.",
       questionsCall: "Questions? Reply to the quote email, or call {phone}.",
       safe: "This link opens this quote only.",
+      // In place of Approve and Decline while Settings › Customer portal keeps links from answering but the portal
+      // takes the answer.
+      signInToApprove: "Sign in to approve",
       // A quote that ran out: "It was valid until December 3, 2026, 3 days ago.", and Ask for a new quote, an email to
       // the business with the quote's number in its subject.
       expired: "Expired",
@@ -198,11 +204,11 @@ export const en = {
       ask: "Ask for a new quote",
       askSubject: "A new quote in place of {number}",
       // A link that has run out, as an invoice's says it.
-      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for 90 days.",
+      stopped: "The link to quote {number} stopped working on {date}. Links in emails work for {length}.",
       still: "The quote is still there. We can email a fresh link to {address}, the address it was sent to.",
       stillAsk: "The quote is still there. Ask whoever gave you this link for a fresh one.",
       signInAll: "Sign in to see all your quotes",
-      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for 90 days.",
+      renewedBody: "A fresh link to quote {number} is on its way to {address}. It works for {length}.",
     },
     // A receipt's link, which opens the receipt's PDF in the browser.
     receipt: {
@@ -210,7 +216,7 @@ export const en = {
       title: "Receipt {number}",
       opening: "Opening receipt {number}…",
       open: "Open the receipt",
-      stopped: "The link to receipt {number} stopped working on {date}. Links in emails work for 90 days.",
+      stopped: "The link to receipt {number} stopped working on {date}. Links in emails work for {length}.",
       still: "The receipt is still there. Sign in to see your account, or ask whoever sent it for it again.",
       signIn: "Sign in",
     },
@@ -494,21 +500,24 @@ export const en = {
     or: "or",
     withPassword: "Sign in with a password",
     forgot: "Forgot it? Email me a sign-in link",
+    // Ticked, the device stays signed in as long as the business keeps one; unticked, until the browser closes.
+    remember: "Keep me signed in on this device",
     submit: "Sign in",
     linkInstead: "Email me a sign-in link instead",
     fromEmail: "Have an email with an invoice or a quote? Its link opens it without signing in.",
     sentTitle: "Check your email",
-    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold.
+    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold,
+    // and how long it works as the server said it: "15 minutes", "1 hour".
     sentBody:
-      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {length}, on any device.",
     sentBodyNoName:
-      "If {email} has an account, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+      "If {email} has an account, a sign-in link is on its way. It works once, within {length}, on any device.",
     sentMore: "Nothing after a few minutes? Look in your spam folder, or send it again.",
     sendAgain: "Send it again",
     sentAgain: "Another link is on its way.",
     otherEmail: "Use a different email",
     expiredLead: "That sign-in link has expired.",
-    expiredRest: "A link works once, within 15 minutes of being sent. Send yourself a new one.",
+    expiredRest: "A link works once, within {length} of being sent. Send yourself a new one.",
     invitationExpiredLead: "That invitation has expired.",
     invitationExpiredRest: "An invitation works once, within 7 days of being sent. Send yourself a sign-in link.",
     wrongLead: "That email and password do not match.",
@@ -558,6 +567,20 @@ export const en = {
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
+    // The one line a page shows where a control is that Settings › Customer portal has turned off, the business's email
+    // a link: "To pay, write to billing@fjord.example: Fjord Works takes payment for you."
+    turnedOff: {
+      pay: "To pay, write to {email}: {business} takes payment for you.",
+      approve: "To approve or decline, write to {email}: {business} records your answer for you.",
+      save_methods: "Payment methods are not saved here. To change how you pay, write to {email}.",
+      autopay: "To turn autopay on or off, write to {email}: {business} does it for you.",
+      company_details: "To change these details, write to {email}: {business} changes them for you.",
+      people: "To add or remove someone, or change what they get, write to {email}: {business} does it for you.",
+      cancel: "To cancel, write to {email}: {business} cancels it for you.",
+      // On the link in a document's email, while neither the link nor the portal may approve, or pay.
+      approve_from_link: "To approve or decline, write to {email}: {business} records your answer for you.",
+      pay_from_link: "To pay by check or bank transfer, write to {email}: {business} says where to send it.",
+    },
     // The amber strip over the bar while staff view the portal as the customer's contact sees it, the first sentence in
     // bold: "Viewing as Harbor & Pine Dental. You see what Dana Whitlock sees. …"
     viewing: {
@@ -693,7 +716,11 @@ export const en = {
     firstBills: "{name}, {each}.",
     firstBillsSetup: "{name}, {each}, and the {setup} setup from your quote.",
     firstBillsQuote: "{name}, {each}, and the {setup} setup from the quote you approved on {day}.",
+    // How many things make a first invoice easy, as many as Settings › Customer portal leaves customers to do.
     steps: "Four things make it easy:",
+    stepsThree: "Three things make it easy:",
+    stepsTwo: "Two things make it easy:",
+    stepsOne: "One thing makes it easy:",
     // The progress bar, heard as its name, and under it: "1 of 4 done".
     gettingSet: "Getting set up",
     stepsDone: "{done} of {n} done",
@@ -2013,13 +2040,17 @@ export const en = {
     sub: "How you sign in, and where you are signed in now.",
     how: "How you sign in",
     link: "A link we email you",
-    linkSub: "To {email}. Each link works once, within 15 minutes.",
+    linkSub: "To {email}. Each link works once, within {length}.",
     on: "On",
     password: "A password",
     passwordNone: "Optional, for when email is slow to arrive. The link keeps working too.",
     passwordSet: "Set {when}. Either way works.",
     // A password brought in from before BillCycle, with no day it was chosen.
     passwordKept: "Either way works.",
+    // While Settings › Customer portal takes no passwords; one chosen before is kept.
+    passwordOff: "Passwords are turned off for now. Sign in with the link we email you.",
+    passwordOffKept:
+      "Passwords are turned off for now, and yours is kept for when they are back. Sign in with the link we email you.",
     add: "Add a password",
     change: "Change",
     remove: "Remove",
@@ -2034,7 +2065,8 @@ export const en = {
     saved: "Password saved. Sign in with it, or with a link by email.",
     removed: "Password removed. Sign in with a link by email.",
     where: "Where you're signed in",
-    whereSub: "Each stays signed in for 30 days after it was last used.",
+    // A device ticked "Keep me signed in on this device" stays so as long as Settings › Customer portal says: "30 days".
+    whereSub: "Each stays signed in for {length} on a device you marked as your own.",
     signOutOthers: "Sign out everywhere else",
     thisDevice: "This device",
     // Under each device: where it signed in from, which is its address, and when.
@@ -3163,13 +3195,15 @@ export const en = {
       invite: "Invite the contact to the portal when saved",
       inviteNamed: "Invite {name} to the portal when saved",
       inviteHelp: "Emails a link to sign in. They see their invoices, and a password is optional.",
+      // While Settings › Customer portal takes no passwords.
+      inviteHelpLink: "Emails a link to sign in. They see their invoices.",
       link: "signs in with an emailed link",
       passwordOrLink: "signs in with a password or an emailed link",
       formVisited: "last visit {day}",
       formInvited: "invited {day}, not signed in yet",
       formNever: "not invited yet",
       sendLink: "Send a sign-in link",
-      sent: "A sign-in link is on its way to {email}. It works once, within 15 minutes.",
+      sent: "A sign-in link is on its way to {email}. It works once, within {length}.",
       // Under the contact, where the rest of the customer's people are: "Who else signs in, and what each gets, is on
       // the People tab.", the tab's name a link to it.
       others: "Who else signs in, and what each gets, is on the {tab} tab.",
@@ -4128,8 +4162,8 @@ export const en = {
       linkAbout: "Opens this invoice only, without signing in. Safe to forward.",
       // As drawn, while it can be paid online.
       linkAboutPay: "Opens this invoice only, to view, download and pay. Safe to forward.",
-      // When every link to it has run out: links last 90 days.
-      noLink: "Its links work for 90 days, and every one has run out.",
+      // When every link to it has run out: links last as long as Settings › Customer portal says, "90 days".
+      noLink: "Its links work for {length}, and every one has run out.",
       makeLink: "Make a new link",
       linkMade: "A new link is ready to copy.",
       history: "History",
@@ -5994,6 +6028,7 @@ export const en = {
     autopay: "Autopay & retries",
     late_fees: "Late fees",
     custom_fields: "Custom fields",
+    portal: "Customer portal",
     mail: "Sending mail",
     team: "Team",
     roles: "Roles",
@@ -7078,6 +7113,130 @@ export const en = {
     staffSub: "For staff: not on the PDF or in the portal.",
     line: "{name}: {value}",
   },
+  // Settings › Customer portal: what customers can do for themselves, how they sign in, the links in emails, and a
+  // notice for them.
+  portalSettings: {
+    sub: "What customers can do, how they sign in, the links in emails, and a notice for them.",
+    on: "on",
+    off: "off",
+    can: "What customers can do",
+    canSub: "In the portal, signed in. Staff can always do these for them.",
+    pay: "Pay invoices",
+    payHelp: "By card, bank account or PayPal, as {payments} allows.",
+    payments: "Payments",
+    paySwitch: "Pay online",
+    approve: "Approve and decline quotes",
+    approveHelp: "With a typed name and the terms.",
+    approveSwitch: "Approve and decline",
+    saveMethods: "Save payment methods",
+    saveMethodsHelp:
+      "Cards and bank accounts, kept by Stripe, and PayPal accounts, kept by PayPal. One used for a one-time payment is not saved.",
+    saveMethodsSwitch: "Save payment methods",
+    autopay: "Autopay",
+    autopayHelp: "Turning it on records their agreement, in the words set under {autopay}.",
+    autopayLink: "Autopay",
+    autopaySwitch: "Turn autopay on and off",
+    company: "Company details",
+    companyHelp: "The name, address and tax ID on their invoices. Staff are told of each change.",
+    companySwitch: "Change company details",
+    people: "People",
+    peopleHelp: "Who else can sign in, and what each gets by email.",
+    peopleSwitch: "Add and remove people",
+    cancel: "Cancel subscriptions",
+    cancelHelp:
+      "A cancelled subscription runs to the end of the period already paid for, then ends. Staff are told by email. Pausing stays with staff.",
+    cancelSwitch: "Customers can cancel their subscriptions",
+    tellStaffAt: "Tell staff at",
+    // Where staff are told, beside the switch in a source line: "on, told at desk{'@'}larkspur.example".
+    toldAt: "{on}, told at {address}",
+    // Under the address, the subscription a customer cancelled last: "Last: Harbor & Pine Dental, Dec 2; it ends Dec
+    // 31 · See it".
+    lastCancelled: "Last: {customer}, {day}; it ends {ends}",
+    lastCancelledEnded: "Last: {customer}, {day}; it ended {ends}",
+    seeIt: "See it",
+    signIn: "Signing in",
+    // How far into the portal the customers have come, counted per customer from its people: "34 customers have signed
+    // in · 1 invited · 5 never", each number in bold.
+    whoSignedIn: "Who has signed in",
+    signedIn: "{n} customer has signed in | {n} customers have signed in",
+    invitedCount: "{n} invited",
+    neverCount: "{n} never",
+    seeCustomers: "See customers",
+    countedFrom: "Counted from the customers",
+    invite: "Invite new customers",
+    inviteHelp: "Emails the billing contact an invitation when a customer is added.",
+    inviteSwitch: "Send an invitation",
+    linkFor: "Sign-in links last",
+    linkForHelp: "The link a customer asks for by email.",
+    passwords: "Passwords",
+    passwordsHelp: "An emailed link always works as well.",
+    passwordsSwitch: "Customers may set a password",
+    stayFor: "Stay signed in",
+    stayForHelp: "On a device they ticked as their own.",
+    links: "Links in emails",
+    linksSub:
+      "View invoice and Review quote open only that invoice or quote, without signing in, so they are safe to forward.",
+    linksFor: "Links last",
+    linksForHelp: "After that, the link offers to email a fresh one.",
+    approveFromLink: "Approve from the link",
+    approveFromLinkHelp:
+      "With a typed name and the terms, as in the portal. Off: the link shows the quote, and approving needs a sign-in.",
+    approveFromLinkSwitch: "Approve and decline from the link",
+    payFromLink: "Pay from the link",
+    payFromLinkHelp: "Saving a card from a link asks for a sign-in, so a forwarded link cannot.",
+    payFromLinkSwitch: "Pay from the link",
+    revoke: "Revoke every link",
+    revokeHelp:
+      "Every link sent so far stops working at once. Customers who use one are offered a fresh link by email.",
+    // When every link was last revoked, in its row's source line: "Last done: Dec 18, by Sam Ortiz".
+    lastDone: "Last done: {day}, by {who}",
+    lastDoneNever: "Last done: never",
+    // Once revoked, how many links stopped, the links to documents and the sign-in links together.
+    revoked:
+      "Every link was revoked. | Every link was revoked: one stopped working. | Every link was revoked: {n} stopped working.",
+    // The window that asks to be sure. Its first line names every kind of link that stops, the receipts' and the sign-in
+    // links not yet used too, for the customers on the lists: "for all 40 customers".
+    revoking: {
+      title: "Revoke every link?",
+      body: "Every View invoice, Review quote and View receipt link sent so far stops working at once, and so does every sign-in link not yet used. | Every View invoice, Review quote and View receipt link sent so far stops working at once, for the one customer, and so does every sign-in link not yet used. | Every View invoice, Review quote and View receipt link sent so far stops working at once, for all {n} customers, and so does every sign-in link not yet used.",
+      fresh: "A customer who opens an old link is offered a fresh one, sent to the email the invoice went to.",
+      signedIn: "Signed-in customers are not signed out.",
+      after: "Links in emails sent after this work as usual.",
+      password: "This asks for your password first: you last typed it more than 15 minutes ago.",
+      why: "Why",
+      whyPlaceholder: "A forwarded email reached the wrong person",
+      kept: "Kept in Activity.",
+    },
+    notices: "Notice to customers",
+    noticesSub:
+      "A line under the portal's bar, on every page and on emailed links. For a holiday, or mail running late.",
+    notice: "Notice",
+    noNotice: "None",
+    // The notice in a source line: "· was no notice", "Default: none".
+    noticeWas: "no notice",
+    noticeNone: "none",
+    show: "Show",
+    from: "From",
+    until: "Until",
+    // When the notice shows, in a source line: "now, until taken down", "from Dec 20, until Jan 2, 2027".
+    shown: "{from}, until {until}",
+    // Over the notice as it is written, drawn as the portal draws it.
+    asSeen: "As customers will see it",
+    shownNow: "now",
+    shownFrom: "from {day}",
+    takenDown: "taken down",
+    // What saving the notice does, beside the count of changes.
+    shownOn: "shown from {day}",
+    shownAtOnce: "shown at once",
+    takenDownAtOnce: "taken down at once",
+  },
+  // A length of time a setting gives, in the largest unit it is whole in: "15 minutes", "1 hour", "30 days", "1 year".
+  lengths: {
+    minutes: "{n} minute | {n} minutes",
+    hours: "{n} hour | {n} hours",
+    days: "{n} day | {n} days",
+    years: "{n} year | {n} years",
+  },
   // The foot of a list too long for one page.
   pager: {
     shown: "{from}–{to} of {total}",
@@ -7614,6 +7773,8 @@ export const en = {
         // The same, to one of the customer's people other than the contact, by their name.
         invitedPerson: "invited {person} to {customer}’s portal",
         link_sentPerson: "sent {person} a sign-in link to {customer}’s portal",
+        // Settings › Customer portal's Revoke every link, with how many stopped and why under it.
+        links_revoked: "revoked every link in emails",
       },
       // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
       // for Northwind Cycles", changed while it is a draft, and a draft thrown away.
@@ -7831,8 +7992,10 @@ export const en = {
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
-      // Why an invoice was voided, and which address's link a customer opened it by.
+      // Why an invoice was voided, or every link revoked, and which address's link a customer opened it by.
       why: "Why: {why}",
+      // Under every link revoked at once: the links to documents and the sign-in links that stopped, together.
+      linksRevoked: "No link was still working | One link stopped working | {n} links stopped working",
       byLink: "By the link sent to {email}",
       // Autopay turned on by staff with the support code the customer read back, by who read it.
       byCode: "with the support code {who} read back",
@@ -8000,6 +8163,24 @@ export const en = {
       pause_subscription: "pausing the subscription after the last try",
       tell_staff: "email to staff after the last try",
       expiry_reminder: "reminder before a card expires",
+      pay: "paying in the portal",
+      approve: "approving quotes in the portal",
+      save_methods: "saving payment methods in the portal",
+      autopay: "turning autopay on and off in the portal",
+      company_details: "changing company details in the portal",
+      people: "adding and removing people in the portal",
+      cancel: "cancelling subscriptions in the portal",
+      tell_staff_at: "address staff are told of a cancellation at",
+      invite: "invitation for new customers",
+      link_for: "length of sign-in links",
+      passwords: "customers' passwords",
+      stay_for: "length of a device's sign-in",
+      links_for: "length of links in emails",
+      approve_from_link: "approving from a link",
+      pay_from_link: "paying from a link",
+      notice: "notice to customers",
+      notice_from: "first day of the notice",
+      notice_until: "last day of the notice",
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",

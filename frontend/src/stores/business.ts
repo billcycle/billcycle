@@ -9,6 +9,11 @@
 //
 // The facts say how the business looks too, which the site's pages show (branded): its logo in the bar and over a bare
 // page's card, and Powered by BillCycle at the foot. Admin keeps BillCycle's look.
+//
+// They say what Settings › Customer portal lets customers do, and how long their sign-in and links last, which the
+// portal's pages follow (portal): until the server has said, as first start leaves them, everything on, which is what
+// the server refuses anything switched off by anyway. And they say the portal's notice while it is in force, which the
+// site's pages show under their bar (notice); admin's never do.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -27,7 +32,64 @@ export interface Business {
   site: string;
   // How the business looks; null when the server could not say, and the page is BillCycle's.
   brand: Brand | null;
+  // What customers can do in the portal, and how long their sign-in and links last.
+  portal: Portal;
+  // The portal's notice while it is in force, "" while it is not.
+  notice: string;
 }
+
+// Portal is Settings › Customer portal as the portal's pages follow it (portalResponse): each switch of what customers
+// can do, whether passwords are taken and new customers invited, what an emailed link may do, and the three lengths as
+// the settings write them ("15m", "720h").
+export interface Portal {
+  pay: boolean;
+  approve: boolean;
+  save_methods: boolean;
+  autopay: boolean;
+  company_details: boolean;
+  people: boolean;
+  cancel: boolean;
+  invite: boolean;
+  passwords: boolean;
+  link_for: string;
+  stay_for: string;
+  links_for: string;
+  approve_from_link: boolean;
+  pay_from_link: boolean;
+}
+
+// Switch names one of the things Settings › Customer portal lets customers do for themselves, or not, as Portal's own
+// (settings.Switch): in the portal, or from the link in a document's email. Turned off, the server refuses it, and the
+// pages leave it out.
+export type Switch =
+  | "pay"
+  | "approve"
+  | "save_methods"
+  | "autopay"
+  | "company_details"
+  | "people"
+  | "cancel"
+  | "approve_from_link"
+  | "pay_from_link";
+
+// firstStart is Settings › Customer portal as first start leaves it (services/settings): everything on, sign-in links
+// that last 15 minutes, a device that stays signed in for 30 days, and links in emails that last 90.
+export const firstStart: Portal = {
+  pay: true,
+  approve: true,
+  save_methods: true,
+  autopay: true,
+  company_details: true,
+  people: true,
+  cancel: true,
+  invite: true,
+  passwords: true,
+  link_for: "15m",
+  stay_for: "720h",
+  links_for: "2160h",
+  approve_from_link: true,
+  pay_from_link: true,
+};
 
 // Brand is how the business looks (brandResponse): where its logo is served, BillCycle's until it has its own (own),
 // the light version of it for dark grounds and its icon, "" for none, Powered by BillCycle, and the accent with its
@@ -64,6 +126,11 @@ export const useBusinessStore = defineStore("business", () => {
     return branded.value && brand?.own ? brand : null;
   });
 
+  // portal is what the portal's pages follow: as the server said, or as first start leaves it until it has.
+  const portal = computed<Portal>(() => facts.value?.portal ?? firstStart);
+  // notice is the portal's notice while it is in force, on the site's pages; "" on admin's.
+  const notice = computed(() => (branded.value && facts.value?.notice) || "");
+
   function ask(): Promise<void> {
     const n = ++asking;
     return call<Business>("GET", path).then(
@@ -94,7 +161,7 @@ export const useBusinessStore = defineStore("business", () => {
     return load();
   }
 
-  return { facts, own, init, load, refresh };
+  return { facts, own, portal, notice, init, load, refresh };
 });
 
 if (import.meta.hot) {

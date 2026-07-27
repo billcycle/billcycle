@@ -16,12 +16,14 @@ package account
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the customer's company, which is its account owners':
-// see may read it, and change, which staff viewing the portal are not, may
-// change it.
-func RegisterRoutes(see, change *gin.RouterGroup, h *Handler) {
+// see may read it; details may change its details and the addresses its
+// invoices go to, while Settings › Customer portal lets customers change
+// them; and change may choose the currency it is billed in. Staff viewing
+// the portal are neither.
+func RegisterRoutes(see, details, change *gin.RouterGroup, h *Handler) {
 	see.GET("/account", h.getAccount)
-	change.PUT("/account/company", h.putAccountCompany)
-	change.POST("/account/addresses", h.postAccountAddress)
-	change.DELETE("/account/addresses/:email", h.deleteAccountAddress)
+	details.PUT("/account/company", h.putAccountCompany)
+	details.POST("/account/addresses", h.postAccountAddress)
+	details.DELETE("/account/addresses/:email", h.deleteAccountAddress)
 	change.PUT("/account/currency", h.putAccountCurrency)
 }

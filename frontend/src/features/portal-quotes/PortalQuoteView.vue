@@ -8,6 +8,7 @@ import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
 import type { OpenedQuote } from "@/features/links/api";
@@ -19,6 +20,7 @@ import { useApproving } from "@/features/portal-quotes/composables/useApproving"
 import { useQuoteStarts } from "@/features/portal-quotes/composables/useQuoteStarts";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
+import { useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -35,7 +37,8 @@ import { calendarDay, dayAndYear, fromToday, localDay, longDay, timeOfDay } from
 // window asking why, and declining goes back to Quotes, as drawn. A quote declined (not drawn) says by whom and when,
 // with the reason given, Ask for a new quote and Download PDF. Staff viewing the portal as the customer see the
 // buttons, which do nothing for them. A quote in another currency than the customer is billed in says so in place of
-// Approve. A quote answered, changed or run out since the page was opened is read again, saying why.
+// Approve. A quote answered, changed or run out since the page was opened is read again, saying why. While Settings ›
+// Customer portal has answering quotes turned off, Approve and Decline are left out, and the box says whom to write to.
 //
 // A quote that ran out says so in the box, in the words its link uses: when it was valid until, that it can no longer
 // be approved, and Ask for a new quote, an email to the business's address with the quote's number in its subject.
@@ -110,6 +113,9 @@ const ask = computed(() => {
 });
 
 const business = computed(() => q.value?.sent_as.business.name ?? "");
+// facts are the business's as the server says them now, whose Settings › Customer portal may keep answering quotes
+// with staff: Approve and Decline are then left out, and the page says whom to write to instead.
+const facts = useBusinessStore();
 const deposit = computed(() => !!q.value && q.value.deposit > 0);
 // A quote in another currency than the customer is billed in now cannot be approved until it is sent again.
 const otherCurrency = computed(() => {
@@ -293,11 +299,12 @@ const answeredWhen = computed(() => {
                 <p v-if="otherCurrency" class="small text-danger mt-2 mb-0" data-test="other-currency">
                   {{ otherCurrency }}
                 </p>
+                <PortalTurnedOff v-if="!facts.portal.approve" what="approve" class="mt-2" />
               </div>
             </template>
             <div class="col-md-3 order-1 order-md-2">
               <div class="d-grid gap-2">
-                <template v-if="q.status === 'pending'">
+                <template v-if="q.status === 'pending' && facts.portal.approve">
                   <button
                     v-if="!otherCurrency"
                     type="button"

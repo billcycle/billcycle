@@ -30,15 +30,18 @@ import (
 )
 
 // start begins a session in tx for m, a person, on customer c, one of
-// theirs, notes the visit, and returns it with the token for its cookie.
+// theirs, notes the visit, and returns it with the token for its cookie. A
+// session the person asked to be kept signed in on this device for
+// (remember) lasts as long as the settings keep a device signed in; any
+// other, twelve hours (lasting).
 func (s *Service) start(ctx context.Context, tx *gorm.DB, m *models.Member, c *models.Customer, client Client,
-	now time.Time) (*SignedIn, error) {
+	remember bool, now time.Time) (*SignedIn, error) {
 	token := utils.NewToken()
 	sess := models.PortalSession{
 		CustomerID: c.ID, PersonID: m.Person.ID, TokenHash: utils.HashToken(token),
 		// Set here rather than left to GORM, which would take the wall
 		// clock: the session's end is measured from it.
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(SessionFor),
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(s.lasting(remember)), Remember: remember,
 		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
 	}
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
@@ -69,11 +72,48 @@ func visited(ctx context.Context, q *gorm.DB, m *models.Membership, now time.Tim
 	return nil
 }
 
-// Authenticate finds who a portal cookie belongs to. A session ends thirty
-// days after it was last used, with its customer archived, and with its
-// person no longer the customer's, or there as Email only, which cannot
-// sign in. Staff's view of the portal ends when its hour is up, however it
-// is used, and with the account of whoever is looking turned off.
+// lasting is how long a session lasts from its last use, as the settings
+// now have it: as long as they keep a device signed in, for a session on a
+// device the person ticked as their own (remember), and twelve hours for one
+// on a device nobody did.
+func (s *Service) lasting(remember bool) time.Duration {
+	if remember {
+		return s.rules().StayFor
+	}
+	return unremembered
+}
+
+// ends is when sess ends: at its ExpiresAt, set when it was last used, or
+// sooner, when the settings now keep a device signed in for less than they
+// did then. Staff's view of the portal ends when its hour is up, whatever
+// the settings say.
+func (s *Service) ends(sess *models.PortalSession) time.Time {
+	if sess.ViewerID != nil {
+		return sess.ExpiresAt
+	}
+	if by := sess.LastSeenAt.Add(s.lasting(sess.Remember)); by.Before(sess.ExpiresAt) {
+		return by
+	}
+	return sess.ExpiresAt
+}
+
+// CookieFor is how long the cookie of sess lasts from now, as it is written:
+// as long as the settings keep a device signed in, for a session the person
+// asked to be kept signed in on this device; for any other, nothing, which
+// is a cookie that ends with the browser, the session ending sooner if the
+// browser is kept open.
+func (s *Service) CookieFor(sess *models.PortalSession) time.Duration {
+	if !sess.Remember {
+		return 0
+	}
+	return s.lasting(true)
+}
+
+// Authenticate finds who a portal cookie belongs to. A session ends as long
+// after it was last used as it lasts (lasting), with its customer archived,
+// and with its person no longer the customer's, or there as Email only,
+// which cannot sign in. Staff's view of the portal ends when its hour is up,
+// however it is used, and with the account of whoever is looking turned off.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" || len(token) > maxToken {
@@ -88,7 +128,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		return nil, fmt.Errorf("read the session: %w", err)
 	}
 	now := s.now()
-	if !now.Before(sess.ExpiresAt) {
+	if !now.Before(s.ends(&sess)) {
 		if err := s.db.WithContext(ctx).Delete(&models.PortalSession{}, sess.ID).Error; err != nil {
 			s.log.Warn("could not delete an ended portal session", "error", err)
 		}
@@ -144,10 +184,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	return &Principal{Person: m.Person, Member: m.Membership, Customer: c, Session: sess, Renewed: renewed}, nil
 }
 
-// touch notes a session's use at now: it lasts thirty days from now, and the
-// visit of its person, whose place at the customer m is, is now.
+// touch notes a session's use at now: it lasts from now as long as the
+// settings now say (lasting), and the visit of its person, whose place at
+// the customer m is, is now.
 func (s *Service) touch(ctx context.Context, sess *models.PortalSession, m *models.Membership, now time.Time) error {
-	expires := now.Add(SessionFor)
+	expires := now.Add(s.lasting(sess.Remember))
 	if err := s.db.WithContext(ctx).Model(&models.PortalSession{}).Where("id = ?", sess.ID).
 		Updates(map[string]any{"last_seen_at": now, "expires_at": expires}).Error; err != nil {
 		return fmt.Errorf("note the session's use: %w", err)
@@ -213,7 +254,7 @@ func (s *Service) SigningIn(ctx context.Context, p *Principal) (*SigningIn, erro
 	now := s.now()
 	live := rows[:0]
 	for _, r := range rows {
-		if now.Before(r.ExpiresAt) {
+		if now.Before(s.ends(&r)) {
 			live = append(live, r)
 		}
 	}
@@ -256,7 +297,7 @@ func (s *Service) EndOthers(ctx context.Context, p *Principal) (int, error) {
 			return fmt.Errorf("end the sessions: %w", err)
 		}
 		for _, r := range rows {
-			if now.Before(r.ExpiresAt) {
+			if now.Before(s.ends(&r)) {
 				n++
 			}
 		}

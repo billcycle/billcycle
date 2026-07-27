@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
@@ -13,6 +14,7 @@ import { CHARGE_ONS, useAutopayWords } from "@/features/portal-autopay/composabl
 import type { PayPalBack } from "@/features/portal-methods/composables/useSavePayPal";
 import { expired } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
+import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 // The Autopay card beside a subscription's next invoice, as the drawing's portal-subscription has it. On: the method
@@ -31,7 +33,9 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // A person whose role at the customer does not manage autopay (manage), as a bookkeeper's does not, sees where it
 // stands and what it charges, with no button and no choice: the day it charges is said, as when an Admin fixes it, and
-// Payment methods is named rather than linked, as it is not theirs to open.
+// Payment methods is named rather than linked, as it is not theirs to open. While Settings › Customer portal has autopay
+// turned off, one who manages it sees the same, with no button and no choice, and a line under the card saying whom to
+// write to instead: autopay that is on still charges as agreed.
 //
 // turnOn opens Turning autopay on as the card is shown, for an address that asks for it, while autopay is off and Turn
 // on autopay could open it. payPalBack is the customer back from PayPal's page, having gone there to save a PayPal
@@ -101,13 +105,20 @@ async function choose(): Promise<void> {
   }
 }
 
+// changes is whether the person may change autopay here: their role manages it (manage), and Settings › Customer portal
+// lets customers turn it on and off.
+const facts = useBusinessStore();
+const changes = computed(() => props.manage && facts.portal.autopay);
+
 // ---- turning it on, or choosing a method while it waits for one
-// Something can be chosen: a new card or bank account, a new PayPal account, or one saved that has not run out.
+// Something can be chosen: a new card or bank account, or a new PayPal account, while Settings › Customer portal lets
+// customers save one; or one saved that has not run out.
 const canTurnOn = computed(
   () =>
     !props.viewing &&
-    props.manage &&
-    (a.value.ready || a.value.kinds.includes("paypal") || a.value.methods.some((m) => !expired(m))),
+    changes.value &&
+    ((facts.portal.save_methods && (a.value.ready || a.value.kinds.includes("paypal"))) ||
+      a.value.methods.some((m) => !expired(m))),
 );
 const turning = ref(props.turnOn === true && a.value.status === "off" && !ended.value && canTurnOn.value);
 
@@ -189,9 +200,9 @@ async function turnOff(): Promise<void> {
             <div class="small text-body-secondary">{{ t("portalAutopay.onSub", { method: named }) }}</div>
           </div>
         </div>
-        <fieldset class="mt-3" :aria-describedby="a.fixed || !manage ? ids.when : undefined">
+        <fieldset class="mt-3" :aria-describedby="a.fixed || !changes ? ids.when : undefined">
           <legend class="fs-6 small fw-semibold mb-2">{{ t("portalAutopay.when") }}</legend>
-          <p v-if="a.fixed || !manage" :id="ids.when" class="small mb-0">
+          <p v-if="a.fixed || !changes" :id="ids.when" class="small mb-0">
             {{
               business
                 ? t(`portalAutopay.fixed.${a.charge_on}`, { business })
@@ -226,7 +237,7 @@ async function turnOff(): Promise<void> {
           <div class="fw-semibold mb-1">{{ t("portalAutopay.agreed") }}</div>
           <AgreedWords :words="a.agreement.words" />
         </div>
-        <div v-if="manage" class="d-flex flex-wrap gap-2 mt-3">
+        <div v-if="changes" class="d-flex flex-wrap gap-2 mt-3">
           <RouterLink v-if="!viewing" :to="{ name: 'portal-methods' }" class="btn btn-outline-secondary btn-sm">{{
             t("portalAutopay.another")
           }}</RouterLink>
@@ -248,7 +259,7 @@ async function turnOff(): Promise<void> {
             </div>
           </div>
         </div>
-        <div v-if="manage" class="d-flex flex-wrap gap-2 mt-3">
+        <div v-if="changes" class="d-flex flex-wrap gap-2 mt-3">
           <button type="button" class="btn btn-primary btn-sm" :disabled="viewing" @click="turning = true">
             {{ t("portalAutopay.choose") }}
           </button>
@@ -258,7 +269,7 @@ async function turnOff(): Promise<void> {
         </div>
       </template>
       <template v-else>
-        <div class="d-flex gap-2 align-items-start" :class="{ 'mb-3': manage }">
+        <div class="d-flex gap-2 align-items-start" :class="{ 'mb-3': changes }">
           <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
           <div class="min-w-0">
             <div class="fw-semibold">{{ t("portalAutopay.off") }}</div>
@@ -266,7 +277,7 @@ async function turnOff(): Promise<void> {
           </div>
         </div>
         <button
-          v-if="manage"
+          v-if="changes"
           type="button"
           class="btn btn-primary w-100"
           :disabled="!canTurnOn"
@@ -275,10 +286,11 @@ async function turnOff(): Promise<void> {
           {{ t("portalAutopay.turnOn") }}
         </button>
       </template>
+      <PortalTurnedOff v-if="manage && !facts.portal.autopay && !ended" what="autopay" class="mt-3" />
     </div>
   </div>
   <TurnOnModal
-    v-if="!ended && manage"
+    v-if="!ended && changes"
     v-model:open="turning"
     :autopay="a"
     :sub="sub"

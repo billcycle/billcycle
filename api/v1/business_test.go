@@ -77,6 +77,93 @@ func TestBusiness(t *testing.T) {
 	}
 }
 
+// portalBody is what customers can do in the portal, as GET /business says
+// it.
+type portalBody struct {
+	Portal struct {
+		Pay             bool   `json:"pay"`
+		Approve         bool   `json:"approve"`
+		SaveMethods     bool   `json:"save_methods"`
+		Autopay         bool   `json:"autopay"`
+		CompanyDetails  bool   `json:"company_details"`
+		People          bool   `json:"people"`
+		Cancel          bool   `json:"cancel"`
+		Invite          bool   `json:"invite"`
+		Passwords       bool   `json:"passwords"`
+		LinkFor         string `json:"link_for"`
+		StayFor         string `json:"stay_for"`
+		LinksFor        string `json:"links_for"`
+		ApproveFromLink bool   `json:"approve_from_link"`
+		PayFromLink     bool   `json:"pay_from_link"`
+		TellStaffAt     string `json:"tell_staff_at"`
+	} `json:"portal"`
+}
+
+// The portal's pages follow Settings › Customer portal, so GET /business says
+// what customers can do there and how long their sign-in and links last:
+// everything on, and 15 minutes, 30 days and 90 days, until the settings say
+// otherwise, and then as they say. Where staff are told of a cancellation is
+// staff's own, and is not said.
+func TestTheBusinessSaysWhatThePortalAllows(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	portal := func() portalBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/business"})
+		expect(t, rec, http.StatusOK, "")
+		return decode[portalBody](t, rec)
+	}
+	got := portal().Portal
+	if !got.Pay || !got.Approve || !got.SaveMethods || !got.Autopay || !got.CompanyDetails || !got.People ||
+		!got.Cancel || !got.Invite || !got.Passwords || !got.ApproveFromLink || !got.PayFromLink ||
+		got.LinkFor != "15m" || got.StayFor != "720h" || got.LinksFor != "2160h" {
+		t.Fatalf("before any setting: %+v", got)
+	}
+
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/portal", cookie: sam,
+		body: map[string]any{
+			"pay": false, "people": false, "passwords": false, "link_for": "1h", "stay_for": "24h",
+			"links_for": "8760h", "pay_from_link": false, "tell_staff_at": "desk@larkspur.example",
+		}}), http.StatusOK, "")
+	got = portal().Portal
+	if got.Pay || got.People || got.Passwords || got.PayFromLink || !got.Approve || !got.Cancel ||
+		got.LinkFor != "1h" || got.StayFor != "24h" || got.LinksFor != "8760h" || got.TellStaffAt != "" {
+		t.Fatalf("once set: %+v", got)
+	}
+}
+
+// Every page a customer sees shows the portal's notice under its bar while it
+// shows, so GET /business says it then, and nothing before its first day.
+func TestTheBusinessSaysTheNotice(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	notice := func(path string) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Notice string `json:"notice"`
+		}](t, rec).Notice
+	}
+	if got := notice("/api/v1/business"); got != "" {
+		t.Fatalf("before one is written: %q", got)
+	}
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	const closed = "Our office is closed December 24 to January 1."
+	for _, c := range []struct {
+		from, want string
+	}{{"", closed}, {"2099-12-24", ""}} {
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/portal", cookie: sam,
+			body: map[string]any{"notice": closed, "notice_from": c.from}}), http.StatusOK, "")
+		for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
+			if got := notice(path); got != c.want {
+				t.Errorf("from %q, %s says %q, want %q", c.from, path, got, c.want)
+			}
+		}
+	}
+}
+
 // lookBody is how the business looks, as GET /business says it.
 type lookBody struct {
 	Brand *struct {

@@ -162,10 +162,12 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	counts := counters.New(gdb, store, counters.Options{}, log)
 	// The portal as main builds it, with its links opening the site's
 	// sign-in page, and inviting the contacts of the customers added.
-	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
+	customerSignIn := portal.New(gdb, portal.Options{
+		Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
+	}, log)
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn, Files: kept}, log)
 
-	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
+	linked := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
 	// Who takes payments online, as main sets it up: on a development server
 	// the stand-in, which answers for the customer's bank too, and on any

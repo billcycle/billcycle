@@ -14,7 +14,7 @@ import PortalMethodsView from "@/features/portal-methods/PortalMethodsView.vue";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { care, hosting, old } from "@/features/portal-subscriptions/__tests__/subscriptions";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
@@ -134,6 +134,8 @@ async function open(methods: Methods | (() => Response) = harbor, more: Answers 
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({
@@ -197,6 +199,21 @@ const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
 const declinedAlert = () => said(dialog().get(".modal-body .alert-danger"));
 
 describe("payment methods", () => {
+  it("adds and replaces nothing while saving is turned off, says whom to write to, and still removes", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, save_methods: false } };
+    await flushPromises();
+    expect(rows(w)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved Dec 3 Remove",
+      "Ledyard Bank ••3307 US bank account · saved Nov 20 Remove",
+      "AMEX American Express ••0005 Expired Expired 10/26 · saved Jun 2, 2025 Remove",
+    ]);
+    expect(w.findAll(".card-body > .d-flex > button")).toHaveLength(0);
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "Payment methods are not saved here. To change how you pay, write to billing@fjord.example.",
+    );
+  });
+
   it("lists what is saved, the newest first, each to replace or remove, and the ways another can be saved", async () => {
     const w = await open();
     expect(w.get("h1").text()).toBe("Payment methods");

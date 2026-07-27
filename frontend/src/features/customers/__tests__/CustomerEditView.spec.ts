@@ -12,7 +12,7 @@ import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests_
 import type { StaffAutopay } from "@/features/payments/api";
 import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -70,6 +70,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -372,6 +373,16 @@ describe("the form for a new customer", () => {
     await wrapper!.find("form").trigger("submit");
     await flushPromises();
     expect(sent(fetchMock, "POST /admin/customers")).toMatchObject({ invite: false });
+  });
+
+  it("starts the invite as Settings › Customer portal has it, and says nothing of a password while it takes none", async () => {
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": { ...choices, invite: false },
+      "GET /admin/business": { ...business, portal: { ...firstStart, passwords: false } },
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    expect((card.get("input[role=switch]").element as HTMLInputElement).checked).toBe(false);
+    expect(card.get(".form-text").text()).toBe("Emails a link to sign in. They see their invoices.");
   });
 
   it("names Settings › Late fees without a link for a role that cannot open it", async () => {
@@ -763,6 +774,26 @@ describe("the form for a customer being changed", () => {
     const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
     expect(card.get(".fw-semibold").text()).toBe(who);
     expect(card.get(".small").text()).toBe(line);
+  });
+
+  it("says a contact with a password signs in with a link while the business takes no passwords", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: {
+        ...harbor,
+        portal: {
+          standing: "invited" as const,
+          at: "2026-12-08T15:00:00Z",
+          contact: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true },
+          people: 1,
+          signers: 1,
+        },
+      },
+      "GET /admin/business": { ...business, portal: { ...firstStart, passwords: false } },
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    expect(card.get(".small").text()).toBe(
+      "billing@harborpine.example · signs in with an emailed link · invited Dec 8, not signed in yet",
+    );
   });
 
   it("says why a sign-in link could not be sent, and offers none to an archived customer", async () => {

@@ -85,6 +85,10 @@ const (
 	// Staff viewing the portal as a customer sees it.
 	CodeViewingOnly Code = "viewing_only"
 
+	// Something Settings › Customer portal does not let customers do for
+	// themselves.
+	CodeTurnedOff Code = "turned_off"
+
 	// Paying online, through the payment provider, each of which the paying
 	// pages answer in their own way.
 	CodePaymentFailed         Code = "payment_failed"
@@ -368,6 +372,14 @@ func SupportCodeExpired(format string, args ...any) *Error {
 // controls off while staff look, and this is the answer to one that did not.
 func ViewingOnly(format string, args ...any) *Error {
 	return &Error{Code: CodeViewingOnly, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// TurnedOff is something a customer asked for in the portal that Settings ›
+// Customer portal does not let customers do for themselves, though staff can
+// do it for them: the portal's pages leave it out, and this is the answer to
+// a page opened before it was turned off. Its details name the setting.
+func TurnedOff(format string, args ...any) *Error {
+	return &Error{Code: CodeTurnedOff, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
 }
 
 // PaymentFailed is a payment the payment provider did not take: the bank

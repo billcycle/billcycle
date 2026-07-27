@@ -13,4 +13,4 @@ Open the subscription:
 {{.Params.link}}{{end}}
 
 Nothing needs doing. Until {{.Params.ends_short}} the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription's page puts it back.{{end}}
-{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and staff are told when a customer cancels a subscription.{{end}}
+{{define "why"}}Sent because {{or .Business.Name "BillCycle"}}, at {{.Host}}, tells staff when a customer cancels a subscription; Settings › Customer portal says where.{{end}}

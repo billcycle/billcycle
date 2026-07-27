@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // ActionAutopayLinkSent is the trail's name for a link staff sent a
@@ -39,10 +40,12 @@ const ActionAutopayLinkSent = "portal.autopay_link_sent"
 // code back. It answers with the address the link went to.
 //
 // The link is the sign-in email's in all but what it opens and says: it
-// works once, within LinkFor, and counts with sign-in links against the
+// works once, as long as a sign-in link, and counts with them against the
 // bound on links to one address. None is sent for a subscription that has
 // ended, which autopay has nothing of to pay, to a customer archived, who
-// cannot sign in, or to one whose autopay is on already.
+// cannot sign in, to one whose autopay is on already, or while Settings ›
+// Customer portal does not let customers turn autopay on, as the page the
+// link opens would refuse them.
 func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug string, id uint64) (string, error) {
 	now := s.now()
 	sent := ""
@@ -71,6 +74,9 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 				c.Name)
 		case c.Autopay == models.AutopayOn:
 			return apierr.AutopayOn("Autopay is on for %s already.", c.Name)
+		case !s.rules().Allows(settings.SwitchAutopay):
+			return apierr.Conflict("%s can't turn autopay on in the portal now: Settings › Customer portal does not "+
+				"let customers do it.", c.Name)
 		}
 		m, err := contactOf(ctx, tx, &c)
 		if err != nil {
@@ -84,7 +90,7 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 			taken = true
 		}
 		to := &linkTo{path: fmt.Sprintf("/subscriptions/%d", sub.ID), params: map[string]any{"subscription": sub.Name}}
-		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInAutopay, by.Name, to, now); err != nil {
+		if err := s.queueLink(ctx, tx, &m.Person, &c, models.SignInAutopay, by.Name, to, false, now); err != nil {
 			return err
 		}
 		sent = m.Person.Email

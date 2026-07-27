@@ -224,6 +224,37 @@ func (s *Service) Counts(ctx context.Context) (Counts, error) {
 	return c, nil
 }
 
+// PortalUse is how far into the portal the customers on the lists have
+// come, counted per customer from its people (models.PortalStanding):
+// Visited, any of them having signed in; Invited, none having signed in but
+// any having been sent a way in; Never, neither. An archived customer, who
+// cannot sign in, is in none.
+type PortalUse struct {
+	Visited, Invited, Never int64
+}
+
+// PortalUse counts the customers on the lists by how far into the portal
+// they have come, which Settings › Customer portal says under Signing in:
+// each count is the list's own, as its filter by portal use has it, so that
+// See customers finds as many.
+func (s *Service) PortalUse(ctx context.Context) (PortalUse, error) {
+	var u PortalUse
+	for _, by := range []struct {
+		standing, who string
+		n             *int64
+	}{
+		{models.PortalVisited, "who signed in to the portal", &u.Visited},
+		{models.PortalInvited, "invited to the portal", &u.Invited},
+		{models.PortalNever, "never invited to the portal", &u.Never},
+	} {
+		q, _, _ := s.listed(ctx, ListOptions{Portal: by.standing})
+		if err := q.Count(by.n).Error; err != nil {
+			return PortalUse{}, fmt.Errorf("count the customers %s: %w", by.who, err)
+		}
+	}
+	return u, nil
+}
+
 // Owed is what invoices come to in one currency, in its minor units.
 type Owed struct {
 	Currency string
@@ -502,6 +533,9 @@ type Choices struct {
 	// are, the switch is not offered.
 	CardFee   *Fee
 	PayPalFee *Fee
+	// Invite is where the form's "Invite the contact to the portal when
+	// saved" starts for a new customer (Settings › Customer portal).
+	Invite bool
 }
 
 // Fee is a processing fee as the customer form says it: a percent of what is
@@ -554,6 +588,6 @@ func (s *Service) Choices() Choices {
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
 		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
-		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal,
+		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal, Invite: v.Portal.Invite,
 	}
 }

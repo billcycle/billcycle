@@ -116,6 +116,10 @@ func TestAskingForAMethodRefused(t *testing.T) {
 			}
 		}, http.StatusConflict, apierr.CodeNoOwnerAddress,
 			"Harbor Pine Dental has no email address to ask at. Add one to their details."},
+		{"saving turned off in the portal", "harbor-pine-dental", func(_ *testing.T, p *palWorld) {
+			p.rules.v.Portal.SaveMethods = false
+		}, http.StatusConflict, apierr.CodeConflict, "Harbor Pine Dental can't add a payment method in the portal now: " +
+			"Settings › Customer portal does not let customers save one."},
 		{"no way offered", "harbor-pine-dental", func(_ *testing.T, p *palWorld) {
 			p.rules.v.Payments.OfferCards, p.rules.v.Payments.OfferBankAccounts = false, false
 			p.rules.v.Payments.OfferPayPal = false

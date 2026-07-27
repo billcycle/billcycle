@@ -12,7 +12,7 @@ import type { SavedMethod } from "@/features/portal-pay/api";
 import { care, hosting, old, support, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { PortalSubscription } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionsView from "@/features/portal-subscriptions/PortalSubscriptionsView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -36,6 +36,8 @@ async function open(subs: PortalSubscription[], answers: Answers = {}, business 
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = dana;
   answer(fetchMock, {

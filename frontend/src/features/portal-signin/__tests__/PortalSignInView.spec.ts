@@ -7,7 +7,7 @@ import { answer, asked, sent } from "@/__tests__/answer";
 import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalSignInView from "@/features/portal-signin/PortalSignInView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -29,6 +29,8 @@ const business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
+  notice: "",
 };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.
@@ -84,7 +86,10 @@ describe("the customers' sign-in", () => {
     await wrapper.get('input[type="email"]').setValue("  Office@HarborPine.example ");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({ email: "Office@HarborPine.example" });
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "Office@HarborPine.example",
+      remember: false,
+    });
     expect(wrapper.get("h1").text()).toBe("Check your email");
     expect(wrapper.get("p b").text()).toBe("Office@HarborPine.example");
     expect(wrapper.text()).toContain(
@@ -170,8 +175,56 @@ describe("the customers' sign-in", () => {
     expect(sent(fetchMock, "POST /portal/sessions")).toEqual({
       email: "office@harborpine.example",
       password: "harbor-pine-front-desk",
+      remember: false,
     });
     expect(router.currentRoute.value.fullPath).toBe("/invoices");
+  });
+
+  it("keeps the device signed in when asked to, by a link or a password", async () => {
+    answer(fetchMock, { ...linkAsked, "POST /portal/sessions": () => json(dana, 201) });
+    const { wrapper } = await open();
+    const tick = () => wrapper.get<HTMLInputElement>('input[type="checkbox"]');
+    expect(wrapper.get(`label[for="${tick().attributes("id")}"]`).text()).toBe("Keep me signed in on this device");
+    expect(tick().element.checked).toBe(false);
+    // It is above the button that sends the link.
+    expect(tick().element.compareDocumentPosition(wrapper.get('button[type="submit"]').element)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await tick().setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: true,
+    });
+    // Send it again asks as the first ask did.
+    fetchMock.mockClear();
+    await wrapper.get(".card button.btn-outline-secondary").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: true,
+    });
+
+    await wrapper.get(".card button.btn-link").trigger("click");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Sign in with a password")!
+      .trigger("click");
+    expect(tick().element.compareDocumentPosition(wrapper.get('button[type="submit"]').element)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
+    await tick().setValue(true);
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sessions")).toEqual({
+      email: "office@harborpine.example",
+      password: "harbor-pine-front-desk",
+      remember: true,
+    });
   });
 
   it("goes to Choose an account after a password, for somebody who signs in for several, and on from it after", async () => {
@@ -249,7 +302,10 @@ describe("the customers' sign-in", () => {
       .find((b) => b.text() === "Forgot it? Email me a sign-in link")!
       .trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({ email: "office@harborpine.example" });
+    expect(sent(fetchMock, "POST /portal/sign-in-links")).toEqual({
+      email: "office@harborpine.example",
+      remember: false,
+    });
     expect(wrapper.get("h1").text()).toBe("Check your email");
   });
 
@@ -269,6 +325,37 @@ describe("the customers' sign-in", () => {
     );
   });
 
+  it("leaves the way in with a password out while the business takes none", async () => {
+    const { wrapper } = await open();
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, passwords: false } };
+    await flushPromises();
+    expect(wrapper.findAll(".card button").map((b) => b.text())).toEqual(["Email me a sign-in link"]);
+    expect(wrapper.find("hr").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Have an email with an invoice or a quote? Its link opens it without signing in.");
+  });
+
+  it("says a password refused as turned off in the server's words, and goes back to the link once it knows", async () => {
+    const says = "Fjord Works has turned off signing in with a password. Email yourself a sign-in link.";
+    answer(fetchMock, {
+      "POST /portal/sessions": () => json({ error: says, code: "turned_off", details: { setting: "passwords" } }, 403),
+      "GET /business": { ...business, portal: { ...firstStart, passwords: false } },
+    });
+    const { wrapper } = await open();
+    useBusinessStore().init("/business");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Sign in with a password")!
+      .trigger("click");
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["POST /portal/sessions", "GET /business"]);
+    expect(wrapper.get('[role="alert"]').text()).toBe(says);
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false);
+    expect(wrapper.findAll(".card button").map((b) => b.text())).toEqual(["Email me a sign-in link"]);
+  });
+
   it("says what the server said of anything else", async () => {
     answer(fetchMock, {
       "POST /portal/sessions": () => json({ error: "internal error", code: "internal_error" }, 500),
@@ -283,6 +370,18 @@ describe("the customers' sign-in", () => {
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toBe("Something went wrong on the server. Try again in a moment.");
+  });
+
+  it("says how long a link works as the business has it, and as the server said when one was asked for", async () => {
+    answer(fetchMock, { "POST /portal/sign-in-links": { minutes: 60 } });
+    const { wrapper } = await open("/sign-in?link=expired");
+    useBusinessStore().facts = { ...business, portal: { ...firstStart, link_for: "30m" } };
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("A link works once, within 30 minutes of being sent.");
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("It works once, within 1 hour, on any device.");
   });
 
   it("says a link has expired, with the address it went to filled in, for a new one in one click", async () => {

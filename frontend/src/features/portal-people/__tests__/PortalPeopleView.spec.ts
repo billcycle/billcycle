@@ -9,7 +9,7 @@ import { json } from "@/__tests__/staff";
 import { button, control, once, submit, win } from "@/features/custom-fields/__tests__/fields";
 import type { PortalPerson } from "@/features/portal-people/api";
 import PortalPeopleView from "@/features/portal-people/PortalPeopleView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -44,6 +44,8 @@ async function open(people: PortalPerson[] = harborPeople(), answers: Answers = 
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, { "GET /portal/people": { items: people }, ...answers });
   const router = createRouter({
@@ -130,6 +132,17 @@ describe("People", () => {
     expect(w.findAll("tbody tr")[1]!.get("td:nth-child(2) .badge").text()).toBe("Approves quotes");
     // The Edit of each, as a screen reader hears it.
     expect(w.findAll("tbody tr")[2]!.get("button").text()).toBe("Edit Jamie Cole");
+  });
+
+  it("is there to read, with no Add someone and no Edit, while people are turned off, and says whom to write to", async () => {
+    const w = await open();
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, people: false } };
+    await flushPromises();
+    expect(w.findAll("tbody tr").length).toBeGreaterThan(1);
+    expect(w.findAll("button")).toHaveLength(0);
+    expect(w.get('[data-test="turned-off"]').text()).toBe(
+      "To add or remove someone, or change what they get, write to billing@fjord.example: Fjord Works does it for you.",
+    );
   });
 
   it("says of somebody who signs in for other customers too what the customer sees, and what they see here", async () => {

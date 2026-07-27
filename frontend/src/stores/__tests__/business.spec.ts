@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { billCycle, northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
-import { useBusinessStore, type Business } from "@/stores/business";
+import { type Business, firstStart, useBusinessStore } from "@/stores/business";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -19,6 +19,8 @@ const larkspur: Business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
+  notice: "",
 };
 
 describe("the business's facts", () => {
@@ -31,6 +33,17 @@ describe("the business's facts", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/admin/business");
     expect(business.facts).toEqual(larkspur);
+  });
+
+  it("say what the portal allows as first start leaves it, until the server has said otherwise", async () => {
+    const strict = { ...firstStart, pay: false, passwords: false, link_for: "10m", links_for: "720h" };
+    fetchMock.mockResolvedValue(json({ ...larkspur, portal: strict }));
+    const business = useBusinessStore();
+    business.init("/business", true);
+    expect(business.portal).toEqual(firstStart);
+    expect(firstStart).toMatchObject({ pay: true, link_for: "15m", stay_for: "720h", links_for: "2160h" });
+    await business.load();
+    expect(business.portal).toEqual(strict);
   });
 
   it("are not asked for at all until an entry point names where", async () => {

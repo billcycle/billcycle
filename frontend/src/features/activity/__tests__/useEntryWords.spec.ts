@@ -26,6 +26,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
@@ -215,9 +216,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "portal", changes: [setting("link_days")] } }),
+      entry(1, "settings.changed", { details: { section: "templates", changes: [setting("link_days")] } }),
       "changed the link_days",
-      "Settings › portal",
+      "Settings › templates",
     ],
     [
       "a test email sent",
@@ -306,6 +307,26 @@ describe("an entry in words", () => {
       entry(1, "portal.viewed", { customer: juniper, details: { name: juniper.name, person: "Jamie Cole" } }),
       "viewed the portal as Juniper Ridge Veterinary",
       "As Jamie Cole sees it",
+    ],
+    [
+      "staff revoking every link in emails, with why",
+      entry(1, "portal.links_revoked", {
+        details: { reason: "A forwarded email reached the wrong person", count: 41, links: 38, sign_in_links: 3 },
+      }),
+      "revoked every link in emails",
+      "41 links stopped working · Why: A forwarded email reached the wrong person",
+    ],
+    [
+      "staff revoking every link in emails when one was still working",
+      entry(1, "portal.links_revoked", { details: { reason: "Again", count: 1 } }),
+      "revoked every link in emails",
+      "One link stopped working · Why: Again",
+    ],
+    [
+      "staff revoking every link in emails when none was still working",
+      entry(1, "portal.links_revoked", { details: { count: 0 } }),
+      "revoked every link in emails",
+      "No link was still working",
     ],
     [
       "staff adding one of a customer's people",
@@ -2090,8 +2111,8 @@ describe("where an entry leads", () => {
       to: { name: "admin-settings-autopay" },
     });
     // A section with no page yet is said by its name.
-    expect(w.where(entry(1, "settings.changed", { details: { section: "portal" } }))).toEqual({
-      label: "Settings › portal",
+    expect(w.where(entry(1, "settings.changed", { details: { section: "templates" } }))).toEqual({
+      label: "Settings › templates",
       to: null,
     });
     expect(w.where(entry(1, "counters.raised"))).toEqual({

@@ -9,7 +9,7 @@ import type { LinkPay } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import type { PayWay } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
@@ -67,6 +67,8 @@ function box(
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {

@@ -8,6 +8,7 @@ import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { getReceiptLink, receiptLinkPDF, type Stopped } from "@/features/links/api";
 import { localDay, longDay } from "@/utils/dates";
 import { replaceWith } from "@/utils/leave";
@@ -20,6 +21,7 @@ import { replaceWith } from "@/utils/leave";
 // when it stopped, and Sign in, to the account. A receipt's link is not sent again: nothing draws one, and the receipt
 // is one sign-in away. A link that opens nothing is the not-found page, at the address asked for.
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const route = useRoute();
 const router = useRouter();
 
@@ -94,6 +96,7 @@ usePageTitle(() =>
             ><b class="text-nowrap">{{ stopped.number }}</b></template
           >
           <template #date>{{ stopped.stopped_at ? longDay(localDay(stopped.stopped_at)) : "" }}</template>
+          <template #length>{{ lengths.linksFor.value }}</template>
         </I18nT>
         <p class="mb-4">{{ t("links.receipt.still") }}</p>
         <div class="d-grid">

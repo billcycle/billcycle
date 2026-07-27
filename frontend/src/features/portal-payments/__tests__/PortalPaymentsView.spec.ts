@@ -8,7 +8,7 @@ import { dana, jamie, offered, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirCredit, TheirPayment } from "@/features/portal-payments/api";
 import PortalPaymentsView from "@/features/portal-payments/PortalPaymentsView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type AutopayGlance } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -88,6 +88,8 @@ async function open(paying: Paying = harbor, answers: Answers = {}, business = "
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = dana;
   answer(fetchMock, { "GET /portal/payments": paying, ...answers });

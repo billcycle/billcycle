@@ -82,6 +82,7 @@ async function open(at = "/payments/new", answers: Answers = {}): Promise<Router
       { path: "/payments/:number", name: "admin-payment", component: { template: "<p>payment</p>" } },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
     ],
   });
   await router.push(at);

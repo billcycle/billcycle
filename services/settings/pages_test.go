@@ -35,6 +35,7 @@ var pages = map[string]string{
 	SectionPayPal:    "settings/components/PayPalConnection.vue",
 	SectionAutopay:   "settings/AutopayView.vue",
 	SectionLateFees:  "settings/LateFeesView.vue",
+	SectionPortal:    "settings/PortalView.vue",
 	SectionMail:      "settings/MailView.vue",
 	SectionServer:    "settings/ServerView.vue",
 }

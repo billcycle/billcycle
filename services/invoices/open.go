@@ -72,7 +72,7 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 			return err
 		}
 		if !s.sending.Links.Opens(l) {
-			return expired(l, inv)
+			return s.expired(l, inv)
 		}
 		first, err := s.sending.Links.Seen(ctx, tx, &l)
 		if err != nil {
@@ -198,14 +198,11 @@ func noLink() error {
 	return apierr.NotFound("This link opens nothing. Check that it was copied whole from the email.")
 }
 
-// expired is the refusal of l, which has run out, to inv.
-func expired(l models.DocumentLink, inv models.Invoice) error {
-	stopped := l.ExpiresAt
-	if l.RevokedAt != nil && l.RevokedAt.Before(stopped) {
-		stopped = *l.RevokedAt
-	}
+// expired is the refusal of l, which has run out, to inv, saying when it
+// stopped.
+func (s *Service) expired(l models.DocumentLink, inv models.Invoice) error {
 	return apierr.LinkExpired("This link to invoice %s has run out.", *inv.Number).WithDetails(map[string]any{
-		"number": *inv.Number, "stopped_at": stopped, "sent_to": links.Mask(l.Email),
+		"number": *inv.Number, "stopped_at": s.sending.Links.Stops(l), "sent_to": links.Mask(l.Email),
 	})
 }
 
@@ -231,7 +228,7 @@ func (s *Service) Payer(ctx context.Context, token string) (*Payer, error) {
 		return nil, err
 	}
 	if !s.sending.Links.Opens(l) {
-		return nil, expired(l, inv)
+		return nil, s.expired(l, inv)
 	}
 	var c models.Customer
 	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {

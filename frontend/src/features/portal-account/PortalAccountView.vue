@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import { errorMessage, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
@@ -44,6 +45,10 @@ import { inSentence } from "@/utils/words";
 // invoices with it, and one added that is a person's sends them theirs. The box prints the address as invoices do: its
 // second line under the street, and the country. Staff viewing the portal as the contact sees it find every control off,
 // as the server would refuse the change.
+//
+// While Settings › Customer portal has changing the company's details turned off, the Company card is the box alone, as
+// invoices print it, and the addresses have no Remove and no Add: each says whom to write to instead. The language and
+// the currency are not the company's details, and stay as they are.
 //
 // The business's own fields on customers that Settings › Custom fields shows in the portal join the card. The drawing's
 // are all for staff alone, so its card has none; one shown in the portal is asked for after Phone, in the list's order,
@@ -110,6 +115,8 @@ onMounted(() => void read());
 
 // The business by name where the words have it, or without it before the business has one.
 const businessName = computed(() => business.facts?.name ?? "");
+// detailsOn is whether Settings › Customer portal lets customers change their company's details and addresses here.
+const detailsOn = computed(() => business.portal.company_details);
 const said = (key: string, args: Record<string, unknown> = {}): string =>
   businessName.value
     ? t(`portalAccount.${key}`, { ...args, business: businessName.value })
@@ -352,7 +359,7 @@ const currencyHelp = computed(() => {
       <div class="card-body">
         <div v-if="saveError" class="alert alert-danger" role="alert">{{ saveError }}</div>
         <div class="row g-4">
-          <div class="col-lg-7">
+          <div v-if="detailsOn" class="col-lg-7">
             <div class="row g-3">
               <div class="col-12">
                 <label class="form-label" for="pa-name">{{ t("portalAccount.name") }}</label>
@@ -471,18 +478,19 @@ const currencyHelp = computed(() => {
               />
             </div>
           </div>
-          <div class="col-lg-5">
+          <div :class="detailsOn ? 'col-lg-5' : 'col-12'">
             <div class="bc-label mb-2">{{ t("portalAccount.onInvoices") }}</div>
             <div class="border rounded-3 bg-body-tertiary p-3 small" data-testid="bill-to">
               <div class="bc-label mb-1">{{ t("invoices.sheet.billTo") }}</div>
               <b>{{ tidy(form.name) }}</b>
               <template v-for="line in billTo" :key="line"><br />{{ line }}</template>
             </div>
-            <p class="small text-body-secondary mt-2 mb-0">{{ said("told") }}</p>
+            <p v-if="detailsOn" class="small text-body-secondary mt-2 mb-0">{{ said("told") }}</p>
+            <PortalTurnedOff v-else what="company_details" class="mt-2" />
           </div>
         </div>
       </div>
-      <div class="card-footer bg-transparent">
+      <div v-if="detailsOn" class="card-footer bg-transparent">
         <div class="d-flex flex-wrap align-items-center gap-2">
           <span v-if="changes > 0" class="small text-primary fw-semibold me-auto" role="status">
             {{ t("portalAccount.unsaved", changes) }}
@@ -530,6 +538,7 @@ const currencyHelp = computed(() => {
               <div v-if="whose(email)" class="small text-body-secondary">{{ whose(email) }}</div>
             </div>
             <button
+              v-if="detailsOn"
               type="button"
               class="btn btn-outline-secondary btn-sm flex-none"
               :disabled="account.send_to.length < 2 || changing"
@@ -541,7 +550,8 @@ const currencyHelp = computed(() => {
           </li>
         </ul>
         <div v-if="listError" class="alert alert-danger mt-3 mb-0" role="alert">{{ listError }}</div>
-        <form class="mt-3" novalidate @submit.prevent="add">
+        <PortalTurnedOff v-if="!detailsOn" what="company_details" class="mt-3" />
+        <form v-else class="mt-3" novalidate @submit.prevent="add">
           <div class="input-group bc-add">
             <input
               v-model="adding"

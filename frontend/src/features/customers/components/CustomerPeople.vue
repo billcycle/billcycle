@@ -7,6 +7,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { sendPersonLink, type Customer, type Person } from "@/features/customers/api";
 import PersonModal from "@/features/customers/components/PersonModal.vue";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
@@ -29,6 +30,7 @@ import { shortDay } from "@/utils/dates";
 const props = defineProps<{ customer: Customer; people: Person[]; canEdit: boolean; canViewAs: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
+const lengths = usePortalLengths();
 const toasts = useToastsStore();
 const list = useDayList();
 const viewing = useViewAsCustomer();
@@ -62,7 +64,7 @@ function edit(p: Person | null): void {
 
 const linking = useAction(async (p: Person) => {
   await sendPersonLink(props.customer.slug, p.id);
-  toasts.success(t("customers.portal.sent", { email: p.email }));
+  toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
   emit("changed");
 });
 async function link(p: Person): Promise<void> {

@@ -125,6 +125,7 @@ const TONES: Record<string, string> = {
   "portal.link_sent": "accent",
   "portal.autopay_link_sent": "accent",
   "portal.viewed": "warn",
+  "portal.links_revoked": "danger",
 };
 
 // The payments' actions about an invoice rather than a payment, whose number is the invoice's.
@@ -379,6 +380,12 @@ export function useEntryWords() {
       case "portal.viewed":
         if (text(d.person)) {
           parts.push(t("activity.detail.seenAs", { name: text(d.person) }));
+        }
+        break;
+      case "portal.links_revoked":
+        parts.push(t("activity.detail.linksRevoked", count(d.count)));
+        if (text(d.reason)) {
+          parts.push(t("activity.detail.why", { why: text(d.reason) }));
         }
         break;
       case "customers.person_added":

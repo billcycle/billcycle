@@ -30,7 +30,7 @@ import (
 )
 
 // linkBody is an invoice as its link opens it, with the payments towards it
-// and what can be paid of it online.
+// and what can be paid of it online, or signed in.
 type linkBody struct {
 	sheetBody
 	Payments []struct {
@@ -61,6 +61,7 @@ type linkBody struct {
 		Least   int64 `json:"least"`
 		FeesOff bool  `json:"fees_off"`
 	} `json:"pay"`
+	SignInToPay bool `json:"sign_in_to_pay"`
 }
 
 // linkTriedBody is what came of paying by a link, with where the receipt

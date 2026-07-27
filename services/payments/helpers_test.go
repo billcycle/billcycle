@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -49,8 +50,9 @@ type rules struct{ v settings.Values }
 
 func (r *rules) Current() settings.Values { return r.v }
 
-// business bills in US dollars from New York, and numbers payments as the
-// settings start.
+// business bills in US dollars from New York, numbers payments as the
+// settings start, and lets customers do everything in the portal, as first
+// start does.
 func business() *rules {
 	return &rules{v: settings.Values{
 		General: settings.General{BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York"},
@@ -58,6 +60,7 @@ func business() *rules {
 			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true,
 			PaymentFormat: "PAY-{year}-{number}", PaymentDigits: 4,
 		},
+		Portal: settings.FromConfig(config.Config{}).Portal,
 	}}
 }
 
@@ -124,7 +127,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.links = links.New(gdb, keys, site, clock)
+	w.links = links.New(gdb, keys, site, clock, nil)
 	w.counts = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	w.receipts = payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)}
 	w.svc = payments.New(gdb, w.rules, w.counts, w.receipts, payments.Options{Now: clock}, testsupport.Logger())

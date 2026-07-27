@@ -8,7 +8,7 @@ import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import type { LinkPaid, LinkPay, Linked } from "@/features/links/api";
 import InvoiceLinkView from "@/features/links/InvoiceLinkView.vue";
-import { useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -25,7 +25,13 @@ afterEach(() => {
 const LINK = "/links/4-Hq2Lk7";
 
 // linked is the invoice as its link opens it: due, nothing paid of it yet, and nothing to pay online.
-const linked = (more: Partial<Linked> = {}): Linked => ({ ...openedInvoice(), payments: [], pay: null, ...more });
+const linked = (more: Partial<Linked> = {}): Linked => ({
+  ...openedInvoice(),
+  payments: [],
+  pay: null,
+  sign_in_to_pay: false,
+  ...more,
+});
 // offer is what it can be paid online: all of it, by card with a 3% fee.
 const offer: LinkPay = {
   provider: "dev",
@@ -67,6 +73,8 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     version: "1.0.0",
     site: "billing.fjord.example",
     brand: null,
+    portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   const router = createRouter({
@@ -74,6 +82,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     routes: [
       { path: "/", component: { template: "<p>front</p>" } },
       { path: "/sign-in", name: "portal-signin", component: { template: "<p>Sign in</p>" } },
+      { path: "/invoices/:number", name: "portal-invoice", component: { template: "<p>Invoice</p>" } },
       { path: "/i/:token", name: "invoice-link", component: InvoiceLinkView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -359,6 +368,39 @@ describe("an invoice opened from its email", () => {
     expect(box().get(".d-grid > .btn-primary").text()).toBe("Pay $538.69");
   });
 
+  it("offers Sign in to pay in place of Pay while links may not pay but the portal takes the payment", async () => {
+    await open({ [`GET ${LINK}`]: linked({ sign_in_to_pay: true }) });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, pay_from_link: false } };
+    await flushPromises();
+    const signIn = box().get(".d-grid > a.btn-primary");
+    expect(signIn.text()).toBe("Sign in to pay");
+    expect(signIn.attributes("href")).toBe("/sign-in?next=/invoices/INV-2026-0004");
+    expect(box().find("button").exists()).toBe(false);
+    expect(box().find("[data-test=turned-off]").exists()).toBe(false);
+  });
+
+  it("says to write to the business to pay by check or transfer while neither the link nor the portal takes payments", async () => {
+    const line = "To pay by check or bank transfer, write to billing@fjord.example: Fjord Works says where to send it.";
+    for (const [more, says] of [
+      [{}, line],
+      [{ clearing: 103869 }, ""],
+      [{ status: "void", balance: 0 }, ""],
+    ] as const) {
+      await open({ [`GET ${LINK}`]: linked(more) });
+      useBusinessStore().facts = {
+        ...useBusinessStore().facts!,
+        portal: { ...firstStart, pay_from_link: false, pay: false },
+        notice: "",
+      };
+      await flushPromises();
+      expect(box().find(".btn-primary").exists()).toBe(false);
+      const said = box().find("[data-test=turned-off]");
+      expect(said.exists() ? said.text() : "").toBe(says);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
   it("says a bank payment made on the page is on its way, and the day it should clear by", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, 6, 10, 22));
@@ -587,6 +629,19 @@ describe("an invoice opened from its email", () => {
     expect(wrapper!.get(".card-body > p").text()).toBe(
       "A fresh link to invoice INV-2026-0004 is on its way to d•••a@harborpine.example. It works for 90 days.",
     );
+  });
+
+  it("says links in emails work as long as the business has them work", async () => {
+    await open({
+      [`GET ${LINK}`]: expired("d•••a@harborpine.example"),
+      [`POST ${LINK}/renewals`]: { sent_to: "d•••a@harborpine.example" },
+    });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, links_for: "8760h" } };
+    await flushPromises();
+    expect(wrapper!.get(".card-body > p").text()).toMatch(/Links in emails work for 1 year\.$/);
+    await wrapper!.get(".card button").trigger("click");
+    await flushPromises();
+    expect(wrapper!.get(".card-body > p").text()).toMatch(/It works for 1 year\.$/);
   });
 
   it("says when a fresh link could not be sent, and lets it be asked for again", async () => {

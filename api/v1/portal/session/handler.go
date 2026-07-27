@@ -41,9 +41,13 @@ func NewHandler(s *portal.Service, inv *invoices.Service, cookies middlewares.Co
 	return &Handler{portal: s, invoices: inv, cookies: cookies}
 }
 
-// linkRequest is the address a sign-in link is asked for.
+// linkRequest is the address a sign-in link is asked for, and whether the
+// person ticked "Keep me signed in on this device": the device that opens the
+// link stays signed in as long as the settings keep one, rather than until
+// the browser closes.
 type linkRequest struct {
-	Email string `json:"email"`
+	Email    string `json:"email"`
+	Remember bool   `json:"remember"`
 }
 
 // linkAskedResponse is the answer to a link asked for, which is the same
@@ -53,11 +57,14 @@ type linkAskedResponse struct {
 }
 
 // signInRequest signs in with a link's token, from after the "#" in its
-// address, or else with an email and password.
+// address, or else with an email and password, and whether the person ticked
+// "Keep me signed in on this device" as they typed it. A link carries its
+// own tick, from when it was asked for.
 type signInRequest struct {
 	Token    string `json:"token"`
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Remember bool   `json:"remember"`
 }
 
 // PersonResponse is who is signed in: a person, by the name and address they

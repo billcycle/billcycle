@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
 import BarePage from "@/components/BarePage.vue";
-import { useBusinessStore, type Business } from "@/stores/business";
+import { type Business, firstStart, useBusinessStore } from "@/stores/business";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -23,6 +23,8 @@ const larkspur: Business = {
   version: "1.0.0",
   site: "billing.fjord.example",
   brand: null,
+  portal: firstStart,
+  notice: "",
 };
 
 const router = () =>
@@ -66,7 +68,16 @@ describe("the foot of a bare page", () => {
   });
 
   it("says which BillCycle this is until the business has a name", async () => {
-    const before = { name: "", email: "", phone: "", version: "1.0.0", site: "billing.fjord.example", brand: null };
+    const before = {
+      name: "",
+      email: "",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: firstStart,
+      notice: "",
+    };
     expect(await foot(before)).toBe("BillCycle 1.0.0");
     expect(await foot(before, "business")).toBe("BillCycle 1.0.0");
     expect(await foot({ ...before, version: "", site: "billing.fjord.example" }, "version")).toBe("BillCycle");
@@ -115,6 +126,28 @@ describe("the top of a bare page", () => {
     expect(wrapper.get(".bc-bare").classes()).toEqual(expect.arrayContaining(["under-bar", "pt-4"]));
     expect(wrapper.get("main").text()).toBe("card");
     expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
+  });
+});
+
+describe("the notice on a bare page", () => {
+  it.each([
+    { where: "across the top", bar: "", band: ".bc-notice + .bc-bare" },
+    { where: "under the bar", bar: "Opened from your email link", band: "header.bc-ptop + .bc-notice" },
+  ])("is $where on the site's page while one is in force", async ({ bar, band }) => {
+    fetchMock.mockResolvedValue(json({ ...larkspur, notice: "Closed for the holidays." }));
+    useBusinessStore().init("/business", true);
+    const wrapper = mount(BarePage, { props: { bar }, global: { plugins: [router()] } });
+    await flushPromises();
+    expect(wrapper.find(band).exists()).toBe(true);
+    expect(wrapper.get(".bc-notice").text()).toBe("Closed for the holidays.");
+  });
+
+  it("is never on admin's page", async () => {
+    fetchMock.mockResolvedValue(json({ ...larkspur, notice: "Closed for the holidays." }));
+    useBusinessStore().init("/admin/business");
+    const wrapper = mount(BarePage, { global: { plugins: [router()] } });
+    await flushPromises();
+    expect(wrapper.find(".bc-notice").exists()).toBe(false);
   });
 });
 

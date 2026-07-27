@@ -86,7 +86,7 @@ func TestOneSignInForSeveralCustomers(t *testing.T) {
 		hp: models.MemberPays, alder: models.MemberOwner, bluebird: models.MemberEmail, copperline: models.MemberPays,
 	})
 
-	in, err := s.SignInWithPassword(t.Context(), jamie.Email, jamiePassword, laptop)
+	in, err := s.SignInWithPassword(t.Context(), jamie.Email, jamiePassword, false, laptop)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestOneSignInForSeveralCustomers(t *testing.T) {
 	}
 	if moved.Customer.ID != hp.ID || moved.Member.Role != models.MemberPays || moved.Person.ID != jamie.ID ||
 		moved.Session.ID != p.Session.ID || moved.Session.CustomerID != hp.ID ||
-		!moved.Session.ExpiresAt.Equal(c.now().Add(SessionFor)) {
+		!moved.Session.ExpiresAt.Equal(c.now().Add(unremembered)) {
 		t.Fatalf("switched to %+v", moved)
 	}
 	again, err := s.Authenticate(t.Context(), in.Token)
@@ -162,7 +162,7 @@ func TestWhoChoosesACustomer(t *testing.T) {
 	choosePassword(t, gdb, c, hp, danaPassword)
 	jamie := bookkeeper(t, gdb, c, map[*models.Customer]string{hp: models.MemberPays, alder: models.MemberPays})
 
-	dana, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop)
+	dana, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, false, laptop)
 	if err != nil || dana.Choose {
 		t.Fatalf("Dana's password = %+v, %v; want her one customer, nothing to choose", dana, err)
 	}
@@ -186,7 +186,7 @@ func TestWhoChoosesACustomer(t *testing.T) {
 	if err != nil || sent.Choose || sent.Customer.ID != hp.ID {
 		t.Fatalf("the link Harbor & Pine sent = %+v, %v; want Harbor & Pine, nothing to choose", sent, err)
 	}
-	if in, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, laptop); err != nil || !in.Choose {
+	if in, err := s.SignInWithPassword(t.Context(), hp.Email, danaPassword, false, laptop); err != nil || !in.Choose {
 		t.Fatalf("Dana's password now = %+v, %v; want her to choose", in, err)
 	}
 }

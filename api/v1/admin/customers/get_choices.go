@@ -31,5 +31,6 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Reminders: remindersResponse{Before: ch.RemindBefore, After: ch.RemindAfter},
 		LateFee:   sheet.NewLateFeeRule(ch.LateFee),
 		CardFee:   newFeeResponse(ch.CardFee), PayPalFee: newFeeResponse(ch.PayPalFee),
+		Invite: ch.Invite,
 	})
 }

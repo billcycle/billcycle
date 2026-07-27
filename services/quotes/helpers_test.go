@@ -144,7 +144,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.links = links.New(gdb, w.keys, site, clock)
+	w.links = links.New(gdb, w.keys, site, clock, nil)
 	outbox := mail.NewOutbox(w.keys, renderer, clock)
 	// The invoices draft and send what a quote bills, as they send any.
 	w.bills = invoices.New(gdb, w.rules, w.taxes, invoices.Sending{

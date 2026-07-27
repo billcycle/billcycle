@@ -369,7 +369,7 @@ func runContext(ctx context.Context) error {
 	// Customers sign in to the portal with a link emailed to them, which
 	// opens the site's sign-in page, or with a password of their own.
 	portalService := portal.New(gdb, portal.Options{
-		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
+		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
 	// the support codes that no longer work and the files nothing came to
@@ -419,8 +419,9 @@ func runContext(ctx context.Context) error {
 	counterService := counters.New(gdb, store, counters.Options{}, log)
 
 	// The links that open one document without signing in, signed with a
-	// key of their own from SECRET_KEY and opening on the public site.
-	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil)
+	// key of their own from SECRET_KEY and opening on the public site, for
+	// as long as Settings › Customer portal says.
+	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
 	// Documents drawn as PDFs, in the typefaces and words built into the
 	// binary, read once here.

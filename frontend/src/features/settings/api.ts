@@ -120,6 +120,36 @@ export interface LastCode {
   at: string;
 }
 
+// PortalFacts is what Settings › Customer portal says beside its settings, read from what customers have done
+// (portalFactsResponse): the customers on the lists by how far into the portal their people have come, each counted
+// once, the archived in none; and the subscription a customer cancelled last, null before the first.
+export interface PortalFacts {
+  customers: { signed_in: number; invited: number; never: number };
+  last_cancelled: LastCancelled | null;
+  // When every link was last revoked, and by whom; null before the first.
+  last_revoked: Revoked | null;
+}
+
+// Revoked is every link sent to customers revoked at once (revokedResponse): when, by whom, and how many stopped, the
+// links to invoices, quotes and receipts, and the sign-in links not yet used.
+export interface Revoked {
+  at: string;
+  by: string;
+  links: number;
+  sign_in_links: number;
+}
+
+// LastCancelled is a subscription its customer cancelled (lastCancelledResponse): which, whose, when, and the last day it
+// runs to, or ran to once it has ended.
+export interface LastCancelled {
+  id: number;
+  name: string;
+  customer: { slug: string; name: string };
+  at: string;
+  ends_on: string;
+  ended: boolean;
+}
+
 // ExpiringCard is a saved card that stops working soon, and whose it is (expiringResponse): its brand in the payment
 // provider's word ("visa"), and ends_on the last day it works, the end of the month printed on it.
 export interface ExpiringCard {
@@ -211,6 +241,7 @@ export type SectionName =
   | "paypal"
   | "autopay"
   | "late_fees"
+  | "portal"
   | "mail"
   | "server";
 
@@ -361,6 +392,18 @@ export function checkPayPal(settings: Changes): Promise<PayPalCheck> {
 // refuses (too large, too small, not a PNG, an icon not square) is refused under the field file.
 export function uploadBrandingFile(purpose: PictureFor, file: Blob, name: string): Promise<UploadedFile> {
   return upload<UploadedFile>("/admin/settings/branding/files", file, name, { purpose });
+}
+
+// getPortalFacts reads what Settings › Customer portal says beside its settings.
+export function getPortalFacts(signal?: AbortSignal): Promise<PortalFacts> {
+  return call<PortalFacts>("GET", "/admin/settings/portal/facts", undefined, signal);
+}
+
+// revokeEveryLink stops at once every link sent to customers that opens something without signing in, for the reason
+// given, which Activity keeps. It asks for the password typed lately (403 recent_sign_in_required), and a reason left
+// out is refused under the field reason.
+export function revokeEveryLink(reason: string): Promise<Revoked> {
+  return call<Revoked>("POST", "/admin/settings/portal/revocations", { reason });
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

@@ -14,6 +14,7 @@
 package subscriptions
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/mail"
@@ -437,7 +438,39 @@ func (s *Service) tellCancelled(ctx context.Context, tx *gorm.DB, sub *models.Su
 	if err := s.tellOnce(ctx, tx, c, sub, mailer.TemplateSubscriptionCancelled, theirs, key); err != nil {
 		return err
 	}
-	return s.tellStaff(ctx, tx, c, mailer.TemplateSubscriptionCancelledStaff, ours, key)
+	return s.tellStaffAt(ctx, tx, c, ours, key)
+}
+
+// tellStaffAt queues, through tx, the email that tells staff customer c
+// cancelled, with params, once for the cancellation named by key: to the one
+// address Settings › Customer portal tells staff at, or General's email while
+// it names none, so that a business can send it where cancellations are
+// dealt with rather than to everybody who bills. An install with neither,
+// which setup asks for, tells each Admin and member of Billing, as every
+// cancellation did before there was an address to name.
+func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Customer, params map[string]any,
+	key string,
+) error {
+	v := s.settings.Current()
+	to := cmp.Or(v.Portal.TellStaffAt, v.General.BillingEmail)
+	if to == "" {
+		return s.tellStaff(ctx, tx, c, mailer.TemplateSubscriptionCancelledStaff, params, key)
+	}
+	if s.mailer == nil {
+		return nil
+	}
+	return s.mailer.Queue(ctx, tx, mailer.Message{
+		Template: mailer.TemplateSubscriptionCancelledStaff, To: mail.Address{Address: to}, CustomerID: &c.ID,
+		Params: params, DedupeKey: key + ":staff",
+	})
+}
+
+// ToldStaff says whether e, one of the emails that told of a cancellation
+// (Cancellation), told staff rather than the customer: sent to a member of
+// staff, as it was before Settings › Customer portal named one address to
+// tell, or to that address.
+func ToldStaff(e models.Email) bool {
+	return e.StaffID != nil || e.Template == mailer.TemplateSubscriptionCancelledStaff
 }
 
 // cancelKey names sub's cancellation, which its emails are keyed by: a
@@ -464,18 +497,48 @@ func (s *Service) Cancellation(ctx context.Context, sub models.Subscription) (*C
 	out := &Cancellation{Owed: owed}
 	// Each email's key is the cancellation's and a suffix. LIKE reads each
 	// underscore in it as any one character, which takes in the key itself,
-	// and no other key differs from it only there.
+	// and no other key differs from it only there. The customer's is queued
+	// first, so the order they were made in puts it first.
 	if err := s.db.WithContext(ctx).Where("dedupe_key LIKE ?", cancelKey(sub)+":%").
-		Order("staff_id IS NOT NULL").Order("id").Find(&out.Told).Error; err != nil {
+		Order("id").Find(&out.Told).Error; err != nil {
 		return nil, fmt.Errorf("find who was told of the cancellation: %w", err)
 	}
 	return out, nil
 }
 
+// Cancelled is a subscription its customer cancelled, and the customer.
+type Cancelled struct {
+	Subscription models.Subscription
+	Customer     models.Customer
+}
+
+// LastCancelled is the subscription a customer cancelled last, whether it
+// still runs to its last day or has ended, and whose it is, which Settings ›
+// Customer portal says under the switch that lets customers cancel; nil
+// before the first. One kept going is cancelled no more, as keeping it
+// clears its cancellation.
+func (s *Service) LastCancelled(ctx context.Context) (*Cancelled, error) {
+	var sub models.Subscription
+	if err := s.db.WithContext(ctx).Where("cancelled_at IS NOT NULL").Order("cancelled_at DESC").Order("id DESC").
+		Limit(1).Find(&sub).Error; err != nil {
+		return nil, fmt.Errorf("find the last subscription cancelled: %w", err)
+	}
+	if sub.ID == 0 {
+		return nil, nil
+	}
+	var c models.Customer
+	if err := s.db.WithContext(ctx).Take(&c, sub.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the cancelled subscription's customer: %w", err)
+	}
+	return &Cancelled{Subscription: sub, Customer: c}, nil
+}
+
 // tellStaff queues, through tx, the email template with params to each
 // Admin and each member of Billing, about customer c, once for the change
-// named by key. It is in English, as staff have no language of their own yet.
-// One who is turned off, or has no address, is left out.
+// named by key: a change asked for, which whoever bills them may make, and a
+// cancellation where no address is named to tell (tellStaffAt). It is in
+// English, as staff have no language of their own yet. One who is turned
+// off, or has no address, is left out.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, c models.Customer, template string,
 	params map[string]any, key string,
 ) error {

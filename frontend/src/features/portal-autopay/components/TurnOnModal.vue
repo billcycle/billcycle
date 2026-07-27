@@ -20,6 +20,7 @@ import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
@@ -108,13 +109,18 @@ const palFeeSaid = computed(() =>
 // The rows to choose from, as Pay has them: each saved one autopay may charge, "Visa ••4242" over "Expires 12/30 ·
 // saved", or "PayPal" over its address, with what it costs beside it, but a card that has run out, as Pay offers none;
 // then a new card or bank account, when one can be saved, and a new PayPal account, while autopay may charge one and
-// none is saved, as a customer saves one at most, each with who keeps it and what it costs under it.
+// none is saved, as a customer saves one at most, each with who keeps it and what it costs under it. Nothing new is
+// offered while Settings › Customer portal has saving payment methods turned off, as saving it would be refused.
+const facts = useBusinessStore();
 const usable = computed(() => a.value.methods.filter((m) => !expired(m)));
 // The ways the field saves: a card and a bank account, but never PayPal, whose account PayPal's own page saves.
 const fieldWays = computed(() => a.value.kinds.filter((k): k is PayMethod => k !== "paypal"));
-const offersNew = computed(() => a.value.ready && fieldWays.value.length > 0);
+const offersNew = computed(() => facts.portal.save_methods && a.value.ready && fieldWays.value.length > 0);
 const offersPayPal = computed(
-  () => a.value.kinds.includes("paypal") && !a.value.methods.some((m) => m.method === "paypal"),
+  () =>
+    facts.portal.save_methods &&
+    a.value.kinds.includes("paypal") &&
+    !a.value.methods.some((m) => m.method === "paypal"),
 );
 const savedLine = (m: SavedMethod): string => {
   if (m.method === "paypal") {

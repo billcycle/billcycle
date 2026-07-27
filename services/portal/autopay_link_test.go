@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -60,7 +61,7 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplateAutopayLink || m.To.Address != "office@harborpine.example" ||
-		m.Expires == nil || !m.Expires.Equal(c.now().Add(LinkFor)) || m.Params["by"] != "Sam Ortiz" ||
+		m.Expires == nil || !m.Expires.Equal(c.now().Add(fifteenMinutes)) || m.Params["by"] != "Sam Ortiz" ||
 		m.Params["minutes"] != 15 || m.Params["subscription"] != "Website care" ||
 		m.Params["link"] != linkPage+"#"+token {
 		t.Fatalf("queued %+v", m)
@@ -149,7 +150,18 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 		t.Fatalf("with autopay paused: %v", err)
 	}
 
-	if err := s.AskLink(t.Context(), hp.Email, laptop); err != nil {
+	// While customers may not turn autopay on in the portal, the page the
+	// link opens would refuse them, so none is sent.
+	r := newRules()
+	r.set(func(p *settings.Portal) { p.Autopay = false })
+	off := newServiceWith(gdb, c, box, r)
+	_, err := off.SendAutopayLink(t.Context(), sam, hp.Slug, care.ID)
+	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeConflict || e.Message != "Harbor & Pine Dental can't "+
+		"turn autopay on in the portal now: Settings › Customer portal does not let customers do it." {
+		t.Fatalf("with autopay turned off: %v", err)
+	}
+
+	if err := s.AskLink(t.Context(), hp.Email, false, laptop); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

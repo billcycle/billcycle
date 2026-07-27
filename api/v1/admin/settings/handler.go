@@ -39,9 +39,11 @@ import (
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/stripe"
+	"github.com/billcycle/billcycle/services/portal"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // Handler serves the settings.
@@ -71,6 +73,12 @@ type Handler struct {
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
 	invoices *invoices.Service
+	// subscriptions finds the one a customer cancelled last, which Customer
+	// portal says under the switch that lets them.
+	subscriptions *subscriptions.Service
+	// portal revokes every link sent to customers at once, and says when it
+	// last did, which Customer portal says beside Revoke every link.
+	portal *portal.Service
 	// files keeps the pictures Branding uploads, and brand finds where
 	// those it names are served.
 	files *files.Service
@@ -80,10 +88,10 @@ type Handler struct {
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
 	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service,
-	fs *files.Service, b *brand.Service) *Handler {
+	subs *subscriptions.Service, ptl *portal.Service, fs *files.Service, b *brand.Service) *Handler {
 	return &Handler{
 		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
-		files: fs, brand: b,
+		subscriptions: subs, portal: ptl, files: fs, brand: b,
 	}
 }
 
@@ -143,6 +151,58 @@ type settingsResponse struct {
 	// Pictures are where the pictures Settings › Branding names are served.
 	// After a save they are null when they could not be read, as Health is.
 	Pictures *picturesResponse `json:"pictures"`
+}
+
+// portalFactsResponse is what Settings › Customer portal says beside its
+// settings, read from what customers have done.
+type portalFactsResponse struct {
+	// Customers are the customers on the lists by how far into the portal
+	// they have come, counted per customer from its people, as the list of
+	// customers filters them (Signing in's Who has signed in).
+	Customers portalUseResponse `json:"customers"`
+	// LastCancelled is the subscription a customer cancelled last, said
+	// under the switch that lets them; null before the first.
+	LastCancelled *lastCancelledResponse `json:"last_cancelled"`
+	// LastRevoked is when every link was last revoked, and by whom, said
+	// beside Revoke every link; null before the first.
+	LastRevoked *revokedResponse `json:"last_revoked"`
+}
+
+// revocationRequest is why every link is revoked, which is required, and
+// which Activity keeps.
+type revocationRequest struct {
+	Reason string `json:"reason"`
+}
+
+// revokedResponse is every link revoked at once: when, by whom, and how many
+// stopped, the links to invoices, quotes and receipts, and the sign-in links
+// not yet used.
+type revokedResponse struct {
+	At          time.Time `json:"at"`
+	By          string    `json:"by"`
+	Links       int64     `json:"links"`
+	SignInLinks int64     `json:"sign_in_links"`
+}
+
+// portalUseResponse is how many customers on the lists any of whose people
+// has signed in to the portal, how many have been sent a way in and not
+// used it, and how many neither. An archived customer is in none.
+type portalUseResponse struct {
+	SignedIn int64 `json:"signed_in"`
+	Invited  int64 `json:"invited"`
+	Never    int64 `json:"never"`
+}
+
+// lastCancelledResponse is a subscription its customer cancelled: which,
+// whose, when, and the last day it runs, or ran, to (2006-01-02). Ended is
+// whether that day has passed, and the subscription with it.
+type lastCancelledResponse struct {
+	ID       uint64                   `json:"id"`
+	Name     string                   `json:"name"`
+	Customer expiringCustomerResponse `json:"customer"`
+	At       time.Time                `json:"at"`
+	EndsOn   string                   `json:"ends_on"`
+	Ended    bool                     `json:"ended"`
 }
 
 // picturesResponse is where each picture Settings › Branding names is

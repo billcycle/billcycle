@@ -16,11 +16,12 @@ package quotelinks
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds a quote's links to site, the site's own group, which
-// asks for no credential: the link is the credential.
-func RegisterRoutes(site *gin.RouterGroup, h *Handler) {
+// asks for no credential: the link is the credential. Answering the quote is
+// on answer, which Settings › Customer portal may turn off for links.
+func RegisterRoutes(site, answer *gin.RouterGroup, h *Handler) {
 	site.GET("/quote-links/:token", h.getQuoteLink)
 	site.GET("/quote-links/:token/pdf", h.getQuoteLinkPDF)
-	site.POST("/quote-links/:token/approve", h.postApprove)
-	site.POST("/quote-links/:token/decline", h.postDecline)
+	answer.POST("/quote-links/:token/approve", h.postApprove)
+	answer.POST("/quote-links/:token/decline", h.postDecline)
 	site.POST("/quote-links/:token/renewals", h.postRenewal)
 }

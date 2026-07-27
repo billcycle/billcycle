@@ -17,12 +17,14 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the links to the site, where nobody signs in: the link
 // itself is what opens its invoice, its PDF, paying it and the receipts of
-// what paid it, or its receipt.
-func RegisterRoutes(site *gin.RouterGroup, h *Handler) {
+// what paid it, or its receipt. Paying is on pay, which Settings › Customer
+// portal may turn off for links; a payment begun is finished on site, as the
+// customer has said yes to it at their bank or at PayPal.
+func RegisterRoutes(site, pay *gin.RouterGroup, h *Handler) {
 	site.GET("/links/:token", h.getLink)
 	site.GET("/links/:token/pdf", h.getLinkPDF)
 	site.POST("/links/:token/renewals", h.postRenewal)
-	site.POST("/links/:token/payments", h.postLinkPayments)
+	pay.POST("/links/:token/payments", h.postLinkPayments)
 	site.POST("/links/:token/payments/:reference/returns", h.postLinkPaymentReturns)
 	site.GET("/links/:token/receipts/:number", h.getLinkReceipt)
 	site.GET("/receipt-links/:token", h.getReceiptLink)

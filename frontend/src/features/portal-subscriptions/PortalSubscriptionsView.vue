@@ -289,7 +289,7 @@ const how = computed(() => {
                 >{{ how.fee.said
                 }}<template v-if="how.fee.bank"
                   >{{ " " + t("portalSubscriptions.how.noBankFee")
-                  }}<template v-if="session.can('methods')"
+                  }}<template v-if="session.can('methods') && business.portal.save_methods"
                     >{{ " "
                     }}<RouterLink :to="{ name: 'portal-methods' }">{{
                       t("portalSubscriptions.how.addBank")
