@@ -126,21 +126,28 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Endings(t.Context())
 		return err
 	}
-	// endingsOfOne reads the endings while the subscription reads as one its
-	// customer cancelled, which sends them to its customer and to what it
-	// leaves owed, and puts it back as it was, without touching when it last
-	// changed.
-	endingsOfOne := func(t *testing.T, w *world, one *subscriptions.One) error {
-		cancel := func(at, ends any) {
-			if err := w.db.Model(&models.Subscription{}).Where("id = ?", one.Subscription.ID).
-				UpdateColumns(map[string]any{"cancelled_at": at, "cancel_ends_on": ends}).Error; err != nil {
-				t.Fatal(err)
+	// whileCancelled does do while the subscription reads as one its
+	// customer cancelled, which sends the endings to its customer and to what
+	// it leaves owed, and the last cancellation to its customer, and puts it
+	// back as it was, without touching when it last changed.
+	whileCancelled := func(do call) call {
+		return func(t *testing.T, w *world, one *subscriptions.One) error {
+			cancel := func(at, ends any) {
+				if err := w.db.Model(&models.Subscription{}).Where("id = ?", one.Subscription.ID).
+					UpdateColumns(map[string]any{"cancelled_at": at, "cancel_ends_on": ends}).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
+			cancel(now, "2026-12-31")
+			defer cancel(nil, nil)
+			return do(t, w, one)
 		}
-		cancel(now, "2026-12-31")
-		defer cancel(nil, nil)
-		return endings(t, w, one)
 	}
+	endingsOfOne := whileCancelled(endings)
+	lastCancelled := whileCancelled(func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.LastCancelled(t.Context())
+		return err
+	})
 	thatBill := func(t *testing.T, w *world, _ *subscriptions.One) error {
 		_, err := w.svc.ThatBill(t.Context(), models.Product{Price: 90000, Currency: "USD"})
 		return err
@@ -204,6 +211,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"endings: their customers", q("customers", 0), endingsOfOne, "find the subscriptions' customers"},
 		{"endings: what they leave owed", q("invoices", 0), endingsOfOne,
 			"find what the cancelled subscriptions leave owed"},
+		{"last cancelled", q("subscriptions", 0), lastCancelled, "find the last subscription cancelled"},
+		{"last cancelled: its customer", q("customers", 0), lastCancelled, "find the cancelled subscription's customer"},
 		{"that bill a product", q("subscriptions", 0), thatBill, "find the subscriptions that bill the product"},
 		{"new price: those that bill it", q("subscriptions", 0), newPrice,
 			"find the subscriptions that bill the product"},

@@ -7149,7 +7149,20 @@ export const en = {
     tellStaffAt: "Tell staff at",
     // Where staff are told, beside the switch in a source line: "on, told at desk{'@'}larkspur.example".
     toldAt: "{on}, told at {address}",
+    // Under the address, the subscription a customer cancelled last: "Last: Harbor & Pine Dental, Dec 2; it ends Dec
+    // 31 · See it".
+    lastCancelled: "Last: {customer}, {day}; it ends {ends}",
+    lastCancelledEnded: "Last: {customer}, {day}; it ended {ends}",
+    seeIt: "See it",
     signIn: "Signing in",
+    // How far into the portal the customers have come, counted per customer from its people: "34 customers have signed
+    // in · 1 invited · 5 never", each number in bold.
+    whoSignedIn: "Who has signed in",
+    signedIn: "{n} customer has signed in | {n} customers have signed in",
+    invitedCount: "{n} invited",
+    neverCount: "{n} never",
+    seeCustomers: "See customers",
+    countedFrom: "Counted from the customers",
     invite: "Invite new customers",
     inviteHelp: "Emails the billing contact an invitation when a customer is added.",
     inviteSwitch: "Send an invitation",

@@ -506,6 +506,33 @@ func (s *Service) Cancellation(ctx context.Context, sub models.Subscription) (*C
 	return out, nil
 }
 
+// Cancelled is a subscription its customer cancelled, and the customer.
+type Cancelled struct {
+	Subscription models.Subscription
+	Customer     models.Customer
+}
+
+// LastCancelled is the subscription a customer cancelled last, whether it
+// still runs to its last day or has ended, and whose it is, which Settings ›
+// Customer portal says under the switch that lets customers cancel; nil
+// before the first. One kept going is cancelled no more, as keeping it
+// clears its cancellation.
+func (s *Service) LastCancelled(ctx context.Context) (*Cancelled, error) {
+	var sub models.Subscription
+	if err := s.db.WithContext(ctx).Where("cancelled_at IS NOT NULL").Order("cancelled_at DESC").Order("id DESC").
+		Limit(1).Find(&sub).Error; err != nil {
+		return nil, fmt.Errorf("find the last subscription cancelled: %w", err)
+	}
+	if sub.ID == 0 {
+		return nil, nil
+	}
+	var c models.Customer
+	if err := s.db.WithContext(ctx).Take(&c, sub.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the cancelled subscription's customer: %w", err)
+	}
+	return &Cancelled{Subscription: sub, Customer: c}, nil
+}
+
 // tellStaff queues, through tx, the email template with params to each
 // Admin and each member of Billing, about customer c, once for the change
 // named by key: a change asked for, which whoever bills them may make, and a

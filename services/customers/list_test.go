@@ -114,15 +114,17 @@ func TestList(t *testing.T) {
 
 // The list filters customers by how far their people have come into the
 // portal: visited, whether invited or not; invited and not signed in yet; or
-// neither.
+// neither. Settings › Customer portal counts them the same way, leaving out
+// the archived, as the list does.
 func TestListByPortalUse(t *testing.T) {
 	w := newWorld(t, oneCurrency())
-	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge")
+	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge", "Old Mill Bakery")
 	at := now.Add(-time.Hour)
 	for name, columns := range map[string]map[string]any{
 		"Alder Dental Care": {"visited_at": at},
 		"Birchwood Books":   {"visited_at": at, "invited_at": at},
 		"Harbor Dental":     {"invited_at": at},
+		"Old Mill Bakery":   {"visited_at": at},
 	} {
 		of := w.db.Model(&models.Customer{}).Select("id").Where("name = ?", name)
 		if err := w.db.Model(&models.Membership{}).Where("customer_id IN (?)", of).Updates(columns).Error; err != nil {
@@ -146,6 +148,10 @@ func TestListByPortalUse(t *testing.T) {
 	_, _, err := w.svc.List(t.Context(), customers.ListOptions{Portal: "signed_in"})
 	if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"signed_in"`) {
 		t.Errorf("List of those signed in = %v, want it refused", err)
+	}
+	use, err := w.svc.PortalUse(t.Context())
+	if want := (customers.PortalUse{Visited: 2, Invited: 1, Never: 1}); err != nil || use != want {
+		t.Errorf("PortalUse = %+v, %v, want %+v", use, err, want)
 	}
 }
 

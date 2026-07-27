@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Setting, Settings, Value } from "@/features/settings/api";
+import type { PortalFacts, Setting, Settings, Value } from "@/features/settings/api";
 import PortalView from "@/features/settings/PortalView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -96,6 +96,24 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
   };
 }
 
+// facts are what the page says beside the settings, as drawn: 34 customers signed in, 1 invited and 5 never, and Harbor &
+// Pine Dental's subscription the last cancelled, to run to the end of the month.
+const FACTS = "GET /admin/settings/portal/facts";
+function facts(more: Partial<PortalFacts> = {}): PortalFacts {
+  return {
+    customers: { signed_in: 34, invited: 1, never: 5 },
+    last_cancelled: {
+      id: 12,
+      name: "Managed IT",
+      customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+      at: "2026-12-02T15:00:00Z",
+      ends_on: "2026-12-31",
+      ended: false,
+    },
+    ...more,
+  };
+}
+
 const SAVE = "PATCH /admin/settings/portal";
 // saved answers a save with the settings as they then stand.
 const saved = (values: Record<string, Value>) =>
@@ -110,7 +128,7 @@ const saved = (values: Record<string, Value>) =>
 const Blank = { template: "<p>page</p>" };
 async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { "GET /admin/settings": settings(), ...more });
+  answer(fetchMock, { "GET /admin/settings": settings(), [FACTS]: facts(), ...more });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -129,6 +147,9 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
         "server",
       ].map((name) => ({ path: `/settings/${name}`, name: `admin-settings-${name}`, component: Blank })),
       { path: "/settings/portal", name: "admin-settings-portal", component: PortalView },
+      { path: "/customers", name: "admin-customers", component: Blank },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
     ],
   });
   await router.push("/settings/portal");
@@ -164,6 +185,7 @@ describe("Settings › Customer portal", () => {
       "Company details",
       "People",
       "Cancel subscriptions",
+      "Who has signed in",
       "Invite new customers",
       "Sign-in links last",
       "Passwords",
@@ -193,10 +215,25 @@ describe("Settings › Customer portal", () => {
     expect(row(w, "Autopay").get("p a").attributes("href")).toBe("/settings/autopay");
     expect(row(w, "Pay invoices").get(".src").text()).toBe("Default: on");
 
-    // Staff are told at the billing email under General until another is typed.
+    // Staff are told at the billing email under General until another is typed. Under it is the subscription a
+    // customer cancelled last, whose customer and itself are a link each.
     const tell = row(w, "Cancel subscriptions").get<HTMLInputElement>("input[type=email]");
     expect(tell.element.value).toBe("");
     expect(tell.attributes("placeholder")).toBe("billing@fjord.example");
+    const last = w.get("[data-test=last-cancelled]");
+    expect(last.text()).toBe("Last: Harbor & Pine Dental, Dec 2; it ends Dec 31 · See it");
+    expect(last.findAll("a").map((a) => a.attributes("href"))).toEqual([
+      "/customers/harbor-pine-dental",
+      "/subscriptions/12",
+    ]);
+
+    // Who has signed in, counted from the customers, each number in bold.
+    const who = row(w, "Who has signed in");
+    expect(who.text()).toContain("34 customers have signed in · 1 invited · 5 never");
+    expect(who.findAll("b").map((b) => b.text())).toEqual(["34", "1", "5"]);
+    expect(who.get("a").text()).toBe("See customers");
+    expect(who.get("a").attributes("href")).toBe("/customers");
+    expect(who.get(".src").text()).toBe("Counted from the customers");
 
     // The lengths are offered in words, and ask for the password again.
     const offered = (title: string) =>
@@ -220,6 +257,30 @@ describe("Settings › Customer portal", () => {
     expect(nav.indexOf("Customer portal")).toBe(nav.indexOf("Custom fields") + 1);
     expect(w.get(".bc-sidenav a.router-link-active").text()).toBe("Customer portal");
     expect(w.get(".bc-sidenav a.router-link-active i").classes()).toContain("bi-window");
+  });
+
+  it("counts one customer in the singular, says a cancelled subscription ended, and says what could not be read", async () => {
+    let w = await open({
+      [FACTS]: facts({
+        customers: { signed_in: 1, invited: 0, never: 0 },
+        last_cancelled: { ...facts().last_cancelled!, ends_on: "2026-11-30", ended: true },
+      }),
+    });
+    expect(row(w, "Who has signed in").text()).toContain("1 customer has signed in · 0 invited · 0 never");
+    expect(w.get("[data-test=last-cancelled]").text()).toBe(
+      "Last: Harbor & Pine Dental, Dec 2; it ended Nov 30 · See it",
+    );
+    w.unmount();
+
+    // Before any is cancelled the line is left out; and counts that could not be read say so, in the server's words.
+    w = await open({ [FACTS]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
+    expect(w.find("[data-test=last-cancelled]").exists()).toBe(false);
+    expect(row(w, "Who has signed in").get(".text-danger").text()).toBe("Something went wrong.");
+    expect(row(w, "Who has signed in").find("a").exists()).toBe(false);
+    w.unmount();
+    w = await open({ [FACTS]: facts({ last_cancelled: null }) });
+    expect(w.find("[data-test=last-cancelled]").exists()).toBe(false);
+    expect(row(w, "Who has signed in").find("b").exists()).toBe(true);
   });
 
   it("saves what was changed, counting the cancel switch and its address as one", async () => {

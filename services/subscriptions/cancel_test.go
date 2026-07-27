@@ -647,6 +647,43 @@ func TestTheListHasTheCancelledOnes(t *testing.T) {
 	}
 }
 
+// Settings › Customer portal says which subscription a customer cancelled
+// last, and whose it is: none before the first, the later of two, the one
+// before once the later is kept going, and one that has ended as cancelled,
+// as its page still says it was.
+func TestTheLastCancelled(t *testing.T) {
+	w := newWorld(t)
+	if last, err := w.svc.LastCancelled(t.Context()); err != nil || last != nil {
+		t.Fatalf("before any: %+v, %v", last, err)
+	}
+	first, c := w.cancelled(t)
+	last := func(want models.Subscription, whose string) {
+		t.Helper()
+		got, err := w.svc.LastCancelled(t.Context())
+		if err != nil || got == nil || got.Subscription.ID != want.ID || got.Customer.Name != whose {
+			t.Fatalf("LastCancelled = %+v, %v, want %d of %s", got, err, want.ID, whose)
+		}
+	}
+	last(first, c.Name)
+
+	// Another customer's, cancelled an hour later.
+	other := w.subscribeFor(t, w.customer(t, "Atlas Fabrication"), from("2027-01-15"))
+	w.set(t, other, "status", models.SubscriptionActive)
+	w.set(t, other, "cancelled_at", w.clock.Add(time.Hour))
+	w.set(t, other, "cancel_ends_on", "2027-01-14")
+	last(other, "Atlas Fabrication")
+
+	if err := w.svc.KeepGoing(t.Context(), sam, other.ID, "By phone"); err != nil {
+		t.Fatal(err)
+	}
+	last(first, c.Name)
+	w.runDue(t, "2027-01-01")
+	if ended := w.sub(t, first.ID); ended.Status != models.SubscriptionEnded {
+		t.Fatalf("the first is %s, want it ended", ended.Status)
+	}
+	last(first, c.Name)
+}
+
 // In the portal a cancelled subscription has no next invoice: the one its
 // next run would have made is the one it forwent, which keeping it makes.
 func TestThePortalShowsTheRunACancellationForwent(t *testing.T) {

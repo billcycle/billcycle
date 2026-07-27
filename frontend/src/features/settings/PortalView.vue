@@ -7,14 +7,15 @@ import { RouterLink } from "vue-router";
 import NoticeBand from "@/components/NoticeBand.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
-import type { Setting, Value } from "@/features/settings/api";
+import { useLoad } from "@/composables/useLoad";
+import { getPortalFacts, type Setting, type Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay } from "@/utils/dates";
+import { calendarDay, shortDay } from "@/utils/dates";
 import { todayIn } from "@/utils/zones";
 
 // Settings › Customer portal: what customers can do for themselves, signed in to the portal, how they sign in, how long
@@ -32,6 +33,11 @@ import { todayIn } from "@/utils/zones";
 // The notice's first and last day are days on the calendar, where the business is: blank shows it now, and until it is
 // taken down. While it has words, the band under them shows it as customers will see it, as drawn. Saving a notice
 // says, beside the count of changes, when customers will see it.
+//
+// Beside the settings, the page says what customers have done, read apart from them (getPortalFacts): how far into the
+// portal the customers on the lists have come, counted per customer from its people, and the subscription a customer
+// cancelled last, under the switch that lets them. Whoever may read the settings may read the customers too, so each
+// is a link.
 //
 // The bar counts rows, as the person changed them: the cancel switch and the address staff are told at are one change,
 // and so are the notice's two days.
@@ -79,7 +85,12 @@ const ids = {
   from: useId(),
   until: useId(),
 };
-onMounted(() => void form.load());
+const facts = useLoad(() => getPortalFacts());
+onMounted(() => {
+  void form.load();
+  void facts.load();
+});
+const lastCancelled = computed(() => facts.data.value?.last_cancelled ?? null);
 
 const canChange = computed(() => session.can("settings.billing"));
 
@@ -371,10 +382,60 @@ async function submit(): Promise<void> {
                 />
               </div>
             </div>
+            <div v-if="lastCancelled" class="small text-body-secondary" data-test="last-cancelled">
+              <I18nT
+                :keypath="lastCancelled.ended ? 'portalSettings.lastCancelledEnded' : 'portalSettings.lastCancelled'"
+                scope="global"
+              >
+                <template #customer>
+                  <RouterLink
+                    :to="{ name: 'admin-customer', params: { slug: lastCancelled.customer.slug } }"
+                    class="fw-semibold link-body-emphasis"
+                    >{{ lastCancelled.customer.name }}</RouterLink
+                  >
+                </template>
+                <template #day>{{ shortDay(lastCancelled.at) }}</template>
+                <template #ends>{{ calendarDay(lastCancelled.ends_on) }}</template>
+              </I18nT>
+              ·
+              <RouterLink :to="{ name: 'admin-subscription', params: { id: lastCancelled.id } }">{{
+                t("portalSettings.seeIt")
+              }}</RouterLink>
+            </div>
           </SettingRow>
         </SettingsSection>
 
         <SettingsSection :title="t('portalSettings.signIn')">
+          <SettingRow :title="t('portalSettings.whoSignedIn')" data-test="who-signed-in">
+            <div v-if="facts.error.value" class="text-danger">{{ facts.error.value }}</div>
+            <template v-else-if="facts.data.value">
+              <div>
+                <I18nT keypath="portalSettings.signedIn" :plural="facts.data.value.customers.signed_in" scope="global">
+                  <template #n>
+                    <b>{{ facts.data.value.customers.signed_in }}</b>
+                  </template>
+                </I18nT>
+                ·
+                <I18nT keypath="portalSettings.invitedCount" scope="global">
+                  <template #n>
+                    <b>{{ facts.data.value.customers.invited }}</b>
+                  </template>
+                </I18nT>
+                ·
+                <I18nT keypath="portalSettings.neverCount" scope="global">
+                  <template #n>
+                    <b>{{ facts.data.value.customers.never }}</b>
+                  </template>
+                </I18nT>
+              </div>
+              <div class="small mt-1">
+                <RouterLink :to="{ name: 'admin-customers' }">{{ t("portalSettings.seeCustomers") }}</RouterLink>
+              </div>
+            </template>
+            <template #source>
+              <span>{{ t("portalSettings.countedFrom") }}</span>
+            </template>
+          </SettingRow>
           <SettingRow
             v-slot="c"
             v-bind="inviteRow"

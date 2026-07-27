@@ -131,6 +131,9 @@ func TestCancellingASubscription(t *testing.T) {
 	if p := page(); p.Cancelled != nil || p.Owed != nil || p.Told == nil || len(p.Told) != 0 {
 		t.Fatalf("its page before: %+v, owed %+v, told %+v", p.Cancelled, p.Owed, p.Told)
 	}
+	if last := a.portalFacts(sam).LastCancelled; last != nil {
+		t.Fatalf("Settings › Customer portal names %+v cancelled before any was", last)
+	}
 
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/portal", cookie: sam,
 		body: map[string]any{"tell_staff_at": "cancellations@fjordworks.example"}}), http.StatusOK, "")
@@ -148,6 +151,13 @@ func TestCancellingASubscription(t *testing.T) {
 	if c := p.Cancelled; c == nil || c.By != "Maya Brooks" || c.Reason != "Moving the practice" || c.EndsOn != ends ||
 		p.NextRunOn != nil {
 		t.Fatalf("its page: %+v, next %v", p.Cancelled, p.NextRunOn)
+	}
+	// Settings › Customer portal names it under the switch that lets
+	// customers cancel.
+	if last := a.portalFacts(sam).LastCancelled; last == nil || last.ID != made.ID || last.Name != made.Name ||
+		last.Customer != (namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}) || !last.At.Equal(p.Cancelled.At) ||
+		last.EndsOn != ends || last.Ended {
+		t.Fatalf("the last cancelled: %+v, want %d to %s", last, made.ID, ends)
 	}
 	if o := p.Owed; o == nil || p.Invoices[0].Number == nil || o.Number != *p.Invoices[0].Number ||
 		o.Payable != p.Invoices[0].Total {

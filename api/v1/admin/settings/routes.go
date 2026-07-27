@@ -15,14 +15,14 @@ package settings
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the settings. see may read every one; billing may
-// change the business's own (Settings › General), how it looks to its
-// customers, and the pictures it uploads for that (Settings › Branding), how
-// its invoices are
-// numbered and drawn (Settings › Invoices & quotes), how it charges tax
+// RegisterRoutes adds the settings. see may read every one, and what
+// Settings › Customer portal says beside its own; billing may change the
+// business's own (Settings › General), how it looks to its customers, and
+// the pictures it uploads for that (Settings › Branding), how its invoices
+// are numbered and drawn (Settings › Invoices & quotes), how it charges tax
 // (Settings › Taxes), when reminders go (Settings › Late fees) and what its
-// customers can do in the portal (Settings › Customer portal); payments
-// may change how customers pay (Settings › Payments, but for the providers'
+// customers can do in the portal (Settings › Customer portal); payments may
+// change how customers pay (Settings › Payments, but for the providers'
 // keys) and how autopay charges them (Settings › Autopay & retries);
 // providers may change how mail is sent (Settings › Sending mail), which
 // decides where every email, a password reset link among them, goes, and the
@@ -32,6 +32,7 @@ import "github.com/gin-gonic/gin"
 // late_fees is /settings/late-fees.
 func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
+	see.GET("/settings/portal/facts", h.getPortalFacts)
 	billing.PATCH("/settings/general", h.patchGeneral)
 	billing.PATCH("/settings/branding", h.patchBranding)
 	billing.POST("/settings/branding/files", h.postBrandingFiles)
