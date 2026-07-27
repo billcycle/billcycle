@@ -502,6 +502,9 @@ type Choices struct {
 	// are, the switch is not offered.
 	CardFee   *Fee
 	PayPalFee *Fee
+	// Invite is where the form's "Invite the contact to the portal when
+	// saved" starts for a new customer (Settings › Customer portal).
+	Invite bool
 }
 
 // Fee is a processing fee as the customer form says it: a percent of what is
@@ -554,6 +557,6 @@ func (s *Service) Choices() Choices {
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
 		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
-		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal,
+		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal, Invite: v.Portal.Invite,
 	}
 }

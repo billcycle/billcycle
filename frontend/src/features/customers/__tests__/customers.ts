@@ -149,6 +149,7 @@ export const choices: Choices = {
   late_fee: null,
   card_fee: null,
   paypal_fee: null,
+  invite: true,
 };
 
 // The notes on harbor: one pinned, one not.

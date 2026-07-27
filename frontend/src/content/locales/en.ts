@@ -3195,6 +3195,8 @@ export const en = {
       invite: "Invite the contact to the portal when saved",
       inviteNamed: "Invite {name} to the portal when saved",
       inviteHelp: "Emails a link to sign in. They see their invoices, and a password is optional.",
+      // While Settings › Customer portal takes no passwords.
+      inviteHelpLink: "Emails a link to sign in. They see their invoices.",
       link: "signs in with an emailed link",
       passwordOrLink: "signs in with a password or an emailed link",
       formVisited: "last visit {day}",

@@ -598,6 +598,9 @@ type choicesResponse struct {
 	// both are, the switch is not offered.
 	CardFee   *feeResponse `json:"card_fee"`
 	PayPalFee *feeResponse `json:"paypal_fee"`
+	// Invite is where the form's "Invite the contact to the portal when
+	// saved" starts for a new customer (Settings › Customer portal).
+	Invite bool `json:"invite"`
 }
 
 // feeResponse is a processing fee: a percent of what is paid, and a fixed

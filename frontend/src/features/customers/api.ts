@@ -243,7 +243,8 @@ export interface Filter {
 // whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
 // Settings › Late fees sets them: before the due date or not, and the days after it, in order; late_fee is the late
 // fee's rule it sets, null while late fees are off. card_fee and paypal_fee are the processing fees Settings › Payments
-// adds to a payment by card and with PayPal, each null while it adds none to a way it offers.
+// adds to a payment by card and with PayPal, each null while it adds none to a way it offers. invite is where "Invite the
+// contact to the portal when saved" starts for a new customer (Settings › Customer portal).
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -259,6 +260,7 @@ export interface Choices {
   late_fee: LateFeeRule | null;
   card_fee: ProcessingFee | null;
   paypal_fee: ProcessingFee | null;
+  invite: boolean;
 }
 
 // ProcessingFee is a processing fee as Settings › Payments sets it (feeResponse): a percent of what is paid, and a fixed

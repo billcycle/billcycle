@@ -65,7 +65,8 @@ import { feeTerms } from "@/utils/fees";
 // them, under its rule, in the customer's currency, which their invoices take the fees in. The card is the drawing's
 // "Reminders and late fees" then, and "Reminders" while there are none to turn off, as their switch is hidden.
 //
-// Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off; a saved
+// Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off, which
+// starts as Settings › Customer portal has it; while it takes no passwords, nothing here says one is optional; a saved
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
 // one now. The drawing's line to the People tab joins with the people a customer can add, and the balance in the side
 // card as it is built.
@@ -274,6 +275,7 @@ function startNew(): void {
     terms: o.terms_days,
     currency: o.currency,
     language: o.language,
+    invite: o.invite,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
   copy.value = null;
@@ -610,7 +612,9 @@ const portalLine = computed(() => {
     return "";
   }
   const own = x.portal.contact;
-  const how = t(own.password ? "customers.portal.passwordOrLink" : "customers.portal.link");
+  const how = t(
+    own.password && business.portal.passwords ? "customers.portal.passwordOrLink" : "customers.portal.link",
+  );
   const standing =
     own.standing === "visited" && own.at
       ? t("customers.portal.formVisited", { day: shortDay(own.at) })
@@ -1259,7 +1263,11 @@ function turnedOff(now: StaffAutopay): void {
                   ? t("customers.portal.inviteNamed", { name: form.contact.trim() })
                   : t("customers.portal.invite")
               }}</label>
-              <div :id="ids.inviteHelp" class="form-text mt-0">{{ t("customers.portal.inviteHelp") }}</div>
+              <div :id="ids.inviteHelp" class="form-text mt-0">
+                {{
+                  business.portal.passwords ? t("customers.portal.inviteHelp") : t("customers.portal.inviteHelpLink")
+                }}
+              </div>
             </div>
           </div>
         </div>
