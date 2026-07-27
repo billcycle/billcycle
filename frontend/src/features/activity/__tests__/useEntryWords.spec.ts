@@ -309,6 +309,26 @@ describe("an entry in words", () => {
       "As Jamie Cole sees it",
     ],
     [
+      "staff revoking every link in emails, with why",
+      entry(1, "portal.links_revoked", {
+        details: { reason: "A forwarded email reached the wrong person", count: 41, links: 38, sign_in_links: 3 },
+      }),
+      "revoked every link in emails",
+      "41 links stopped working · Why: A forwarded email reached the wrong person",
+    ],
+    [
+      "staff revoking every link in emails when one was still working",
+      entry(1, "portal.links_revoked", { details: { reason: "Again", count: 1 } }),
+      "revoked every link in emails",
+      "One link stopped working · Why: Again",
+    ],
+    [
+      "staff revoking every link in emails when none was still working",
+      entry(1, "portal.links_revoked", { details: { count: 0 } }),
+      "revoked every link in emails",
+      "No link was still working",
+    ],
+    [
       "staff adding one of a customer's people",
       entry(1, "customers.person_added", {
         customer: juniper,

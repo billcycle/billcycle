@@ -190,6 +190,63 @@ func TestALinkSeen(t *testing.T) {
 }
 
 // What fails in the database is an error naming what was being done.
+// Revoking every link stops each that might still open its document, staff's
+// own among them, at once and for good: lengthening how long links last opens
+// none of them again. One already past its own end, or revoked before, is
+// left as it was, and a link made after works as usual.
+func TestRevokeAll(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	link := func(kind, email string) models.DocumentLink {
+		t.Helper()
+		l, err := svc.Make(ctx, gdb, kind, 3, email, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	old := link(models.LinkInvoice, "office@juniper.example")
+	clock.now = clock.now.Add(100 * 24 * time.Hour)
+	sent, staffs := link(models.LinkInvoice, "office@juniper.example"), link(models.LinkInvoice, "")
+	quote := link(models.LinkQuote, "office@juniper.example")
+	earlier := clock.now.Add(-time.Minute)
+	if err := gdb.Model(&quote).Update("revoked_at", earlier).Error; err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(time.Hour)
+
+	n, err := links.RevokeAll(ctx, gdb, clock.now)
+	if err != nil || n != 2 {
+		t.Fatalf("RevokeAll = %d, %v, want the two that still opened", n, err)
+	}
+	read := func(l models.DocumentLink) models.DocumentLink {
+		t.Helper()
+		var got models.DocumentLink
+		if err := gdb.Take(&got, l.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, l := range []models.DocumentLink{sent, staffs} {
+		got := read(l)
+		if got.RevokedAt == nil || !got.RevokedAt.Equal(clock.now) || svc.Opens(got) || !svc.Stops(got).Equal(clock.now) {
+			t.Errorf("link %d: revoked at %v, opens %v, want revoked now", l.ID, got.RevokedAt, svc.Opens(got))
+		}
+	}
+	if got := read(old); got.RevokedAt != nil {
+		t.Errorf("the link that ran out was revoked at %v", got.RevokedAt)
+	}
+	if got := read(quote); got.RevokedAt == nil || !got.RevokedAt.Equal(earlier) {
+		t.Errorf("the link revoked before is revoked at %v, want %v", got.RevokedAt, earlier)
+	}
+	if fresh := link(models.LinkReceipt, "office@juniper.example"); !svc.Opens(fresh) {
+		t.Errorf("a link made after does not open")
+	}
+	if n, err := links.RevokeAll(ctx, gdb, clock.now); err != nil || n != 1 {
+		t.Errorf("revoked again: %d, %v, want the one made after", n, err)
+	}
+}
+
 func TestLinksWhenTheDatabaseFails(t *testing.T) {
 	svc, gdb, _ := newLinks(t, 1)
 	ctx := t.Context()
@@ -213,6 +270,8 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 			func() error { _, err := svc.Seen(ctx, gdb, &l); return err }, "record that a link was opened"},
 		{"listing", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
 			func() error { _, err := svc.Of(ctx, gdb, models.LinkInvoice, 3); return err }, "list the links to invoice 3"},
+		{"revoking", testsupport.Fault{Op: testsupport.Update, Table: "document_links"},
+			func() error { _, err := links.RevokeAll(ctx, gdb, time.Now()); return err }, "revoke the links"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

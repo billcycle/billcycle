@@ -20,10 +20,11 @@ import (
 )
 
 // getPortalFacts is what Settings › Customer portal says beside its
-// settings, read from what customers have done: how far into the portal the
-// customers on the lists have come, and the subscription a customer
-// cancelled last. They are read apart from the settings, which every
-// settings page shares, as only this page shows them.
+// settings, read from what customers and staff have done: how far into the
+// portal the customers on the lists have come, the subscription a customer
+// cancelled last, and when every link was last revoked. They are read apart
+// from the settings, which every settings page shares, as only this page
+// shows them.
 func (h *Handler) getPortalFacts(c *gin.Context) {
 	ctx := c.Request.Context()
 	use, err := h.customers.PortalUse(ctx)
@@ -36,8 +37,18 @@ func (h *Handler) getPortalFacts(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	revoked, err := h.portal.LastRevoked(ctx)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	out := portalFactsResponse{
 		Customers: portalUseResponse{SignedIn: use.Visited, Invited: use.Invited, Never: use.Never},
+	}
+	if revoked != nil {
+		out.LastRevoked = &revokedResponse{
+			At: revoked.At, By: revoked.By, Links: revoked.Links, SignInLinks: revoked.SignInLinks,
+		}
 	}
 	if last != nil {
 		sub := last.Subscription

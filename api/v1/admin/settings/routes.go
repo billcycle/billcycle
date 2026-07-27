@@ -28,9 +28,11 @@ import "github.com/gin-gonic/gin"
 // decides where every email, a password reset link among them, goes, and the
 // payment providers' keys, which decide where the money goes, and try either
 // before saving; server may change how the server logs (Settings › Server).
-// A section's path is its name as an address writes it, with hyphens:
-// late_fees is /settings/late-fees.
-func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, h *Handler) {
+// revoke, billing with the password typed lately, may stop every link sent
+// to customers at once (Customer portal's Revoke every link), which cannot
+// be undone. A section's path is its name as an address writes it, with
+// hyphens: late_fees is /settings/late-fees.
+func RegisterRoutes(see, billing, revoke, payments, providers, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
 	see.GET("/settings/portal/facts", h.getPortalFacts)
 	billing.PATCH("/settings/general", h.patchGeneral)
@@ -40,6 +42,7 @@ func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, 
 	billing.PATCH("/settings/taxes", h.patchTaxes)
 	billing.PATCH("/settings/late-fees", h.patchLateFees)
 	billing.PATCH("/settings/portal", h.patchPortal)
+	revoke.POST("/settings/portal/revocations", h.postPortalRevocations)
 	payments.PATCH("/settings/payments", h.patchPayments)
 	payments.PATCH("/settings/autopay", h.patchAutopay)
 	providers.PATCH("/settings/mail", h.patchMail)

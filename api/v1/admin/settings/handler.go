@@ -39,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/stripe"
+	"github.com/billcycle/billcycle/services/portal"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
@@ -75,6 +76,9 @@ type Handler struct {
 	// subscriptions finds the one a customer cancelled last, which Customer
 	// portal says under the switch that lets them.
 	subscriptions *subscriptions.Service
+	// portal revokes every link sent to customers at once, and says when it
+	// last did, which Customer portal says beside Revoke every link.
+	portal *portal.Service
 	// files keeps the pictures Branding uploads, and brand finds where
 	// those it names are served.
 	files *files.Service
@@ -84,10 +88,10 @@ type Handler struct {
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
 	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service,
-	subs *subscriptions.Service, fs *files.Service, b *brand.Service) *Handler {
+	subs *subscriptions.Service, ptl *portal.Service, fs *files.Service, b *brand.Service) *Handler {
 	return &Handler{
 		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
-		subscriptions: subs, files: fs, brand: b,
+		subscriptions: subs, portal: ptl, files: fs, brand: b,
 	}
 }
 
@@ -159,6 +163,25 @@ type portalFactsResponse struct {
 	// LastCancelled is the subscription a customer cancelled last, said
 	// under the switch that lets them; null before the first.
 	LastCancelled *lastCancelledResponse `json:"last_cancelled"`
+	// LastRevoked is when every link was last revoked, and by whom, said
+	// beside Revoke every link; null before the first.
+	LastRevoked *revokedResponse `json:"last_revoked"`
+}
+
+// revocationRequest is why every link is revoked, which is required, and
+// which Activity keeps.
+type revocationRequest struct {
+	Reason string `json:"reason"`
+}
+
+// revokedResponse is every link revoked at once: when, by whom, and how many
+// stopped, the links to invoices, quotes and receipts, and the sign-in links
+// not yet used.
+type revokedResponse struct {
+	At          time.Time `json:"at"`
+	By          string    `json:"by"`
+	Links       int64     `json:"links"`
+	SignInLinks int64     `json:"sign_in_links"`
 }
 
 // portalUseResponse is how many customers on the lists any of whose people

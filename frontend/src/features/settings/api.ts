@@ -126,6 +126,17 @@ export interface LastCode {
 export interface PortalFacts {
   customers: { signed_in: number; invited: number; never: number };
   last_cancelled: LastCancelled | null;
+  // When every link was last revoked, and by whom; null before the first.
+  last_revoked: Revoked | null;
+}
+
+// Revoked is every link sent to customers revoked at once (revokedResponse): when, by whom, and how many stopped, the
+// links to invoices, quotes and receipts, and the sign-in links not yet used.
+export interface Revoked {
+  at: string;
+  by: string;
+  links: number;
+  sign_in_links: number;
 }
 
 // LastCancelled is a subscription its customer cancelled (lastCancelledResponse): which, whose, when, and the last day it
@@ -386,6 +397,13 @@ export function uploadBrandingFile(purpose: PictureFor, file: Blob, name: string
 // getPortalFacts reads what Settings › Customer portal says beside its settings.
 export function getPortalFacts(signal?: AbortSignal): Promise<PortalFacts> {
   return call<PortalFacts>("GET", "/admin/settings/portal/facts", undefined, signal);
+}
+
+// revokeEveryLink stops at once every link sent to customers that opens something without signing in, for the reason
+// given, which Activity keeps. It asks for the password typed lately (403 recent_sign_in_required), and a reason left
+// out is refused under the field reason.
+export function revokeEveryLink(reason: string): Promise<Revoked> {
+  return call<Revoked>("POST", "/admin/settings/portal/revocations", { reason });
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

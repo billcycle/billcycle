@@ -7185,6 +7185,28 @@ export const en = {
     payFromLink: "Pay from the link",
     payFromLinkHelp: "Saving a card from a link asks for a sign-in, so a forwarded link cannot.",
     payFromLinkSwitch: "Pay from the link",
+    revoke: "Revoke every link",
+    revokeHelp:
+      "Every link sent so far stops working at once. Customers who use one are offered a fresh link by email.",
+    // When every link was last revoked, in its row's source line: "Last done: Dec 18, by Sam Ortiz".
+    lastDone: "Last done: {day}, by {who}",
+    lastDoneNever: "Last done: never",
+    // Once revoked, how many links stopped, the links to documents and the sign-in links together.
+    revoked:
+      "Every link was revoked. | Every link was revoked: one stopped working. | Every link was revoked: {n} stopped working.",
+    // The window that asks to be sure. Its first line names every kind of link that stops, the receipts' and the sign-in
+    // links not yet used too, for the customers on the lists: "for all 40 customers".
+    revoking: {
+      title: "Revoke every link?",
+      body: "Every View invoice, Review quote and View receipt link sent so far stops working at once, and so does every sign-in link not yet used. | Every View invoice, Review quote and View receipt link sent so far stops working at once, for the one customer, and so does every sign-in link not yet used. | Every View invoice, Review quote and View receipt link sent so far stops working at once, for all {n} customers, and so does every sign-in link not yet used.",
+      fresh: "A customer who opens an old link is offered a fresh one, sent to the email the invoice went to.",
+      signedIn: "Signed-in customers are not signed out.",
+      after: "Links in emails sent after this work as usual.",
+      password: "This asks for your password first: you last typed it more than 15 minutes ago.",
+      why: "Why",
+      whyPlaceholder: "A forwarded email reached the wrong person",
+      kept: "Kept in Activity.",
+    },
     notices: "Notice to customers",
     noticesSub:
       "A line under the portal's bar, on every page and on emailed links. For a holiday, or mail running late.",
@@ -7751,6 +7773,8 @@ export const en = {
         // The same, to one of the customer's people other than the contact, by their name.
         invitedPerson: "invited {person} to {customer}’s portal",
         link_sentPerson: "sent {person} a sign-in link to {customer}’s portal",
+        // Settings › Customer portal's Revoke every link, with how many stopped and why under it.
+        links_revoked: "revoked every link in emails",
       },
       // A quote, by the number it has from its first save, and the customer it is for: "drafted quote QUO-2026-0093
       // for Northwind Cycles", changed while it is a draft, and a draft thrown away.
@@ -7968,8 +7992,10 @@ export const en = {
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
-      // Why an invoice was voided, and which address's link a customer opened it by.
+      // Why an invoice was voided, or every link revoked, and which address's link a customer opened it by.
       why: "Why: {why}",
+      // Under every link revoked at once: the links to documents and the sign-in links that stopped, together.
+      linksRevoked: "No link was still working | One link stopped working | {n} links stopped working",
       byLink: "By the link sent to {email}",
       // Autopay turned on by staff with the support code the customer read back, by who read it.
       byCode: "with the support code {who} read back",

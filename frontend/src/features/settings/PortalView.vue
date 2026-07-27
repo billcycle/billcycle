@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, useId, type WritableComputedRef } from "vue";
+import { computed, onMounted, ref, useId, type WritableComputedRef } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
@@ -8,7 +8,8 @@ import NoticeBand from "@/components/NoticeBand.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { useLoad } from "@/composables/useLoad";
-import { getPortalFacts, type Setting, type Value } from "@/features/settings/api";
+import { getPortalFacts, type Revoked, type Setting, type Value } from "@/features/settings/api";
+import RevokeLinksModal from "@/features/settings/components/RevokeLinksModal.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -38,6 +39,10 @@ import { todayIn } from "@/utils/zones";
 // portal the customers on the lists have come, counted per customer from its people, and the subscription a customer
 // cancelled last, under the switch that lets them. Whoever may read the settings may read the customers too, so each
 // is a link.
+//
+// Revoke every link is no setting: it stops every link sent so far at once, in a window that asks why
+// (RevokeLinksModal), and its row says when it was last done, and by whom. It asks for the password, as the lengths
+// do, and is for those who may change the section.
 //
 // The bar counts rows, as the person changed them: the cancel switch and the address staff are told at are one change,
 // and so are the notice's two days.
@@ -91,6 +96,20 @@ onMounted(() => {
   void facts.load();
 });
 const lastCancelled = computed(() => facts.data.value?.last_cancelled ?? null);
+
+const revoking = ref(false);
+// The customers the window says every link stops for: those on the lists, as counted under Who has signed in.
+const customerCount = computed(() => {
+  const c = facts.data.value?.customers;
+  return c ? c.signed_in + c.invited + c.never : 0;
+});
+const lastRevoked = computed(() => facts.data.value?.last_revoked ?? null);
+function revoked(r: Revoked): void {
+  if (facts.data.value) {
+    facts.data.value = { ...facts.data.value, last_revoked: r };
+  }
+  toasts.success(t("portalSettings.revoked", { n: r.links + r.sign_in_links }, r.links + r.sign_in_links));
+}
 
 const canChange = computed(() => session.can("settings.billing"));
 
@@ -577,6 +596,22 @@ async function submit(): Promise<void> {
               <label class="form-check-label" :for="ids.payFromLink">{{ t("portalSettings.payFromLinkSwitch") }}</label>
             </div>
           </SettingRow>
+          <SettingRow :title="t('portalSettings.revoke')" :help="t('portalSettings.revokeHelp')" recent>
+            <button
+              type="button"
+              class="btn btn-outline-danger d-inline-flex align-items-center gap-2"
+              data-test="revoke"
+              @click="revoking = true"
+            >
+              <i class="bi bi-link-45deg" aria-hidden="true"></i>{{ t("portalSettings.revoke") }}
+            </button>
+            <template #source>
+              <span v-if="lastRevoked">{{
+                t("portalSettings.lastDone", { day: shortDay(lastRevoked.at), who: lastRevoked.by })
+              }}</span>
+              <span v-else>{{ t("portalSettings.lastDoneNever") }}</span>
+            </template>
+          </SettingRow>
         </SettingsSection>
 
         <SettingsSection :title="t('portalSettings.notices')" :sub="t('portalSettings.noticesSub')">
@@ -641,6 +676,7 @@ async function submit(): Promise<void> {
         </SettingsSection>
       </fieldset>
     </form>
+    <RevokeLinksModal v-model:open="revoking" :customers="customerCount" @revoked="revoked" />
   </SettingsPage>
 </template>
 

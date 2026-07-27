@@ -110,6 +110,7 @@ function facts(more: Partial<PortalFacts> = {}): PortalFacts {
       ends_on: "2026-12-31",
       ended: false,
     },
+    last_revoked: null,
     ...more,
   };
 }
@@ -193,6 +194,7 @@ describe("Settings › Customer portal", () => {
       "Links last",
       "Approve from the link",
       "Pay from the link",
+      "Revoke every link",
       "Notice",
       "Show",
     ]);
@@ -244,7 +246,7 @@ describe("Settings › Customer portal", () => {
     expect(offered("Stay signed in")).toEqual(["1 day", "7 days", "30 days", "90 days"]);
     expect(offered("Links last")).toEqual(["30 days", "60 days", "90 days", "1 year"]);
     expect(row(w, "Links last").get(".src").text()).toBe("Default: 90 days");
-    expect(w.findAll(".bc-recent").length).toBe(3);
+    expect(w.findAll(".bc-recent").length).toBe(4);
     expect(row(w, "Stay signed in").find(".bc-recent").exists()).toBe(true);
     expect(row(w, "Passwords").find(".bc-recent").exists()).toBe(false);
 
@@ -395,6 +397,7 @@ describe("Settings › Customer portal", () => {
   it("lets a role that may only look see the settings, not change them", async () => {
     const w = await open({}, viewer);
     expect(w.get("form > fieldset").attributes("disabled")).toBeDefined();
+    expect(row(w, "Revoke every link").get("button").element.closest("fieldset[disabled]")).not.toBeNull();
     expect(bar(w)).toBe("Your role can look at these settings, not change them.");
     await w.get("form").trigger("submit");
     expect(sent(fetchMock, SAVE)).toBeUndefined();
@@ -406,5 +409,139 @@ describe("Settings › Customer portal", () => {
     });
     expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
     expect(w.find("form").exists()).toBe(false);
+  });
+});
+
+// once is when a window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(el: Element, event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+const REVOKE = "POST /admin/settings/portal/revocations";
+const revoked = { at: "2026-12-09T16:00:00Z", by: "Sam Ortiz", links: 38, sign_in_links: 3 };
+
+// opening opens Revoke every link's window, and answers with the window.
+async function opening(w: VueWrapper): Promise<HTMLElement> {
+  const win = document.body.querySelector<HTMLElement>(".modal")!;
+  const shown = once(win, "shown.bs.modal");
+  await row(w, "Revoke every link").get("button").trigger("click");
+  await shown;
+  return win;
+}
+// type types why into the window's field.
+function type(win: HTMLElement, why: string): void {
+  const field = win.querySelector<HTMLInputElement>("input")!;
+  field.value = why;
+  field.dispatchEvent(new Event("input"));
+}
+
+describe("Revoke every link", () => {
+  it("revokes every link in its window, saying why, then says who did it and when", async () => {
+    let calls = 0;
+    const w = await open({
+      [REVOKE]: () =>
+        ++calls === 1
+          ? json(
+              { error: "Say why every link is revoked.", code: "validation_failed", details: { field: "reason" } },
+              422,
+            )
+          : json(revoked, 201),
+    });
+    const r = row(w, "Revoke every link");
+    expect(r.get("p").text()).toBe(
+      "Every link sent so far stops working at once. Customers who use one are offered a fresh link by email.",
+    );
+    expect(r.get("button").classes()).toContain("btn-outline-danger");
+    expect(r.get("button i").classes()).toContain("bi-link-45deg");
+    expect(r.find(".bc-recent").exists()).toBe(true);
+    expect(r.get(".src").text()).toBe("Last done: never");
+
+    const win = await opening(w);
+    expect(win.querySelector(".modal-title")!.textContent).toBe("Revoke every link?");
+    expect(win.querySelector(".modal-body p")!.textContent).toBe(
+      "Every View invoice, Review quote and View receipt link sent so far stops working at once, for all 40 " +
+        "customers, and so does every sign-in link not yet used.",
+    );
+    expect([...win.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "A customer who opens an old link is offered a fresh one, sent to the email the invoice went to.",
+      "Signed-in customers are not signed out.",
+      "Links in emails sent after this work as usual.",
+    ]);
+    // Signed in more than fifteen minutes ago, the password is asked for first, as the window says.
+    expect(win.querySelector(".alert-info")!.textContent!.trim()).toBe(
+      "This asks for your password first: you last typed it more than 15 minutes ago.",
+    );
+    const field = win.querySelector<HTMLInputElement>("input")!;
+    expect(field.placeholder).toBe("A forwarded email reached the wrong person");
+    expect(win.querySelector(".form-text")!.textContent).toBe("Kept in Activity.");
+    expect([...win.querySelectorAll(".modal-footer button")].map((b) => b.textContent!.trim())).toEqual([
+      "Cancel",
+      "Revoke every link",
+    ]);
+
+    // Sent without saying why, it is refused under the field, until why is typed.
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    expect(field.classList).toContain("is-invalid");
+    expect(win.querySelector(".invalid-feedback")!.textContent).toBe("Say why every link is revoked.");
+    type(win, "A forwarded email reached the wrong person");
+    await flushPromises();
+    expect(field.classList).not.toContain("is-invalid");
+
+    const hidden = once(win, "hidden.bs.modal");
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, REVOKE)).toEqual({ reason: "A forwarded email reached the wrong person" });
+    expect(useToastsStore().items.map((i) => i.message)).toEqual(["Every link was revoked: 41 stopped working."]);
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("Last done: Dec 9, by Sam Ortiz");
+  });
+
+  it("says when it was last done, and asks for the password only once the server wants it", async () => {
+    const lately = { ...admin, recent_until: "2026-12-09T17:10:00Z" };
+    let calls = 0;
+    const w = await open(
+      {
+        [FACTS]: facts({ customers: { signed_in: 1, invited: 0, never: 0 }, last_revoked: revoked }),
+        [REVOKE]: () =>
+          ++calls === 1
+            ? json({ error: "For this, type your password again.", code: "recent_sign_in_required" }, 403)
+            : json({ ...revoked, links: 0, sign_in_links: 1 }, 201),
+      },
+      lately,
+    );
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("Last done: Dec 9, by Sam Ortiz");
+    const win = await opening(w);
+    expect(win.querySelector(".alert-info")).toBeNull();
+    expect(win.querySelector(".modal-body p")!.textContent).toContain("at once, for the one customer, and so does");
+
+    type(win, "Again");
+    const session = useAdminSessionStore();
+    const hidden = once(win, "hidden.bs.modal");
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await vi.waitFor(() => expect(session.confirming).toBe(true));
+    session.answered(true);
+    await flushPromises();
+    await hidden;
+    expect(calls).toBe(2);
+    expect(useToastsStore().items.map((i) => i.message)).toEqual(["Every link was revoked: one stopped working."]);
+  });
+
+  it("says what else the server refused, and revokes nothing once the password is put aside", async () => {
+    const w = await open({
+      [REVOKE]: () => json({ error: "For this, type your password again.", code: "recent_sign_in_required" }, 403),
+    });
+    const win = await opening(w);
+    type(win, "A forwarded email reached the wrong person");
+    const session = useAdminSessionStore();
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await vi.waitFor(() => expect(session.confirming).toBe(true));
+    session.answered(false);
+    await flushPromises();
+    expect(win.querySelector(".alert-danger")!.textContent).toBe("For this, type your password again.");
+    expect(win.querySelector(".is-invalid")).toBeNull();
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("Last done: never");
+    expect(useToastsStore().items).toEqual([]);
   });
 });

@@ -196,6 +196,26 @@ func (s *Service) Stops(l models.DocumentLink) time.Time {
 // Opens reports whether l opens its document now.
 func (s *Service) Opens(l models.DocumentLink) bool { return s.now().Before(s.Stops(l)) }
 
+// RevokeAll revokes, through tx, at at, every link that might still open its
+// document: each not revoked yet and made with an end still to come, whatever
+// the settings now give links, so that lengthening them later opens none of
+// them again. A link already past its own end opens nothing for good, and is
+// left as it is, to say when it ran out. It answers how many it revoked.
+//
+// Staff's own links go with the rest: the document's page offers a fresh one
+// to copy. Whoever opens a revoked link to an invoice or a quote is offered a
+// fresh one by email, as they are once it runs out, since it no longer opens
+// (Opens).
+func RevokeAll(ctx context.Context, tx *gorm.DB, at time.Time) (int64, error) {
+	at = at.UTC()
+	res := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("revoked_at IS NULL AND expires_at > ?", at).
+		Update("revoked_at", at)
+	if res.Error != nil {
+		return 0, fmt.Errorf("revoke the links: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}
+
 // Mask writes an address as a page shows it to whoever holds an old link:
 // enough for its owner to know it, "d•••a@harborpine.example", and too
 // little for anyone else to write to. A name of one or two letters keeps
