@@ -1617,7 +1617,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 
 // The email that tells staff a customer cancelled: who, when, when it ends,
 // their reason in quotes and what is still open, with the subscription's page
-// in admin.
+// in admin, and why it came to the address it did.
 func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	page := "https://billing.fjord.example/admin/subscriptions/28"
@@ -1638,7 +1638,8 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 				"December 31, 2026, then ends: no January invoice is made.",
 			"“Closing the online shop after the holidays”", "INV-2026-0421, $125.00, due Dec 16",
 			"Nothing needs doing. Until Dec 31 the customer can keep it from the portal",
-			"You get this because you are an Admin or Billing member of Fjord Works"} {
+			"Sent because Fjord Works, at billing.fjord.example, tells staff when a customer cancels a subscription; " +
+				"Settings › Customer portal says where."} {
 			if !strings.Contains(part, want) {
 				t.Fatalf("%q is not in %q", want, part)
 			}

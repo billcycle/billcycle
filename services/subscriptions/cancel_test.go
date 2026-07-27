@@ -77,11 +77,14 @@ func (w *world) cancelled(t *testing.T) (models.Subscription, models.Customer) {
 // A customer cancels a running subscription in the portal: it runs to the
 // day before its next run, the end of the period its latest invoice billed,
 // with no next run, and the morning after that day it ends, its next run
-// unmade. The customer and every Admin and member of Billing are told, once,
-// and the page finds both emails and the invoice still owed.
+// unmade. The customer is told, once, and staff at General's email, as
+// Settings › Customer portal names no other address to tell, rather than
+// each Admin and member of Billing; the page finds both emails and the
+// invoice still owed.
 func TestCancelRunsToTheEndOfThePeriodInvoiced(t *testing.T) {
 	w := newWorld(t)
 	w.staffToTell(t)
+	w.rules.v.General.BillingEmail = "billing@fjordworks.example"
 	sub := w.active(t)
 	c := w.customerOf(t, sub)
 	if ends, ok := subscriptions.CancelEnds(sub); !ok || ends != "2026-12-31" {
@@ -110,8 +113,7 @@ func TestCancelRunsToTheEndOfThePeriodInvoiced(t *testing.T) {
 	}
 	want := []string{
 		harbor + ": Your subscription is cancelled: it ends Dec 31",
-		"kim@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
-		"bea@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
+		"billing@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
 	}
 	if got := w.mailed(t, 1); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("emails:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -128,7 +130,8 @@ func TestCancelRunsToTheEndOfThePeriodInvoiced(t *testing.T) {
 	for _, e := range told.Told {
 		to = append(to, e.ToAddress)
 	}
-	if strings.Join(to, " ") != harbor+" kim@fjordworks.example bea@fjordworks.example" {
+	if strings.Join(to, " ") != harbor+" billing@fjordworks.example" || subscriptions.ToldStaff(told.Told[0]) ||
+		!subscriptions.ToldStaff(told.Told[1]) {
 		t.Fatalf("told %v, the customer first", to)
 	}
 
@@ -157,6 +160,51 @@ func TestCancelRunsToTheEndOfThePeriodInvoiced(t *testing.T) {
 	}
 	if n := len(w.actions(t)); w.actions(t)[n-1] != subscriptions.ActionEnded || w.actions(t)[n-2] == subscriptions.ActionEnded {
 		t.Fatalf("ended twice: %v", w.actions(t))
+	}
+}
+
+// A cancellation tells staff at the address Settings › Customer portal names,
+// or at General's email while it names none, once, and each Admin and member
+// of Billing when there is neither; the page finds the emails that told staff
+// as theirs.
+func TestTellStaffAt(t *testing.T) {
+	tests := []struct {
+		name, at, billing string
+		want              []string
+	}{
+		{"at the address named", "cancellations@fjordworks.example", "billing@fjordworks.example",
+			[]string{"cancellations@fjordworks.example: Harbor & Pine Dental cancelled their subscription"}},
+		{"at General's email, with none named", "", "billing@fjordworks.example",
+			[]string{"billing@fjordworks.example: Harbor & Pine Dental cancelled their subscription"}},
+		{"each Admin and member of Billing, with neither", "", "", []string{
+			"kim@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
+			"bea@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.staffToTell(t)
+			w.rules.v.Portal.TellStaffAt, w.rules.v.General.BillingEmail = tt.at, tt.billing
+			sub, _ := w.cancelled(t)
+			want := append([]string{harbor + ": Your subscription is cancelled: it ends Dec 31"}, tt.want...)
+			if got := w.mailed(t, 1); strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("emails:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+			told, err := w.svc.Cancellation(t.Context(), sub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			staff := 0
+			for _, e := range told.Told {
+				if subscriptions.ToldStaff(e) {
+					staff++
+				}
+			}
+			if len(told.Told) != len(want) || staff != len(tt.want) {
+				t.Fatalf("the page finds %d emails, %d to staff", len(told.Told), staff)
+			}
+		})
 	}
 }
 
@@ -664,7 +712,6 @@ func TestACancellationThatFailsChangesNothing(t *testing.T) {
 		{"cancelling: its last invoice", false, cancel, q("invoices", 1), "find the subscription's last invoice"},
 		{"cancelling: the customer's email", false, cancel, op(testsupport.Create, "emails", 0),
 			"subscription_cancelled"},
-		{"cancelling: the staff", false, cancel, q("staff", 0), "find the staff to tell"},
 		{"cancelling: the staff's email", false, cancel, op(testsupport.Create, "emails", 1),
 			"subscription_cancelled_staff"},
 		{"keeping: finding it", true, keep, q("subscriptions", 0), "find the subscription"},
@@ -686,6 +733,7 @@ func TestACancellationThatFailsChangesNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.staffToTell(t)
+			w.rules.v.Portal.TellStaffAt = "cancellations@fjordworks.example"
 			sub := w.active(t)
 			c := w.customerOf(t, sub)
 			if tt.cancelled {
@@ -798,6 +846,7 @@ func TestWhatStaffAreToldOfASubscription(t *testing.T) {
 	t.Run("without a mailer", func(t *testing.T) {
 		w := newWorld(t)
 		w.staffToTell(t)
+		w.rules.v.Portal.TellStaffAt = "cancellations@fjordworks.example"
 		sub := w.active(t)
 		c := w.customerOf(t, sub)
 		svc := subscriptions.New(w.db, w.rules, w.invoices,
