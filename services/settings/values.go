@@ -597,7 +597,7 @@ const maxNotice = 300
 
 // Shows reports whether the notice is shown at now: there is one, and the
 // day it is where the business is falls from its first day to its last,
-// both included.
+// both included (Service.Notice).
 func (v Values) Shows(now time.Time) bool {
 	p := v.Portal
 	if p.Notice == "" {

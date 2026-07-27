@@ -150,6 +150,7 @@ describe("a quote in the portal", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: { ...firstStart, approve: false },
+      notice: "",
     };
     await open({ [`GET ${QUOTE}`]: opened() });
     const w = wrapper!;

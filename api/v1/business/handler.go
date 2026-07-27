@@ -61,6 +61,9 @@ type businessResponse struct {
 	// Portal is what customers can do in the portal, and how long their
 	// sign-in and links last, as Settings › Customer portal has it now.
 	Portal portalResponse `json:"portal"`
+	// Notice is the portal's notice while it shows, which a customer's page
+	// shows under its bar, and "" while it does not (settings.Service.Notice).
+	Notice string `json:"notice"`
 }
 
 // portalResponse is Settings › Customer portal as the portal's pages follow

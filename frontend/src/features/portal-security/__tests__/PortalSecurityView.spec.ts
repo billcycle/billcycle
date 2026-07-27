@@ -119,6 +119,7 @@ describe("Signing in", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: { ...firstStart, link_for: "1h", stay_for: "2160h" },
+      notice: "",
     };
     const w = await open();
     expect(w.get(".card-header .bc-sub").text()).toBe(
@@ -145,6 +146,7 @@ describe("Signing in", () => {
         site: "billing.fjord.example",
         brand: null,
         portal: { ...firstStart, passwords: false },
+        notice: "",
       };
       const w = await open(page);
       expect(pw(w).get(".fw-semibold").text()).toBe("A password");

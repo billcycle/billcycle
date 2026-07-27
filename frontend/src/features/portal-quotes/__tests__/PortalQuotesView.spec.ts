@@ -96,6 +96,7 @@ async function open(answers: Answers): Promise<Router> {
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   const router = createRouter({

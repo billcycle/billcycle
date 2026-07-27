@@ -71,6 +71,7 @@ async function open(
     site: "billing.fjord.example",
     brand: null,
     portal,
+    notice: "",
   };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({

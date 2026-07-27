@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
+import NoticeBand from "@/components/NoticeBand.vue";
 import ThemeMenu from "@/components/ThemeMenu.vue";
 import { app } from "@/content/app";
 import { useBusinessStore } from "@/stores/business";
@@ -26,7 +27,9 @@ import { useBusinessStore } from "@/stores/business";
 // button (ThemeMenu), since every page keeps it within reach.
 //
 // On the site's page the logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by
-// BillCycle; admin's keeps BillCycle's.
+// BillCycle; admin's keeps BillCycle's. The site's page shows the portal's notice too while it is in force, across the
+// top, or under the bar (NoticeBand), as the portal's frame does: signing in, choosing an account, a document's link and
+// the system's own pages all say it. Admin's shows none.
 //
 // A document opened from an email has a bar across the top instead of the logo over the card (bar): the logo, what the
 // page is, the words bar gives, and Sign in, for the customer's account. Only the site's page opens documents, so Sign in
@@ -67,6 +70,7 @@ const brandName = computed(() => (business.own && business.facts?.name) || app.n
       </div>
     </div>
   </header>
+  <NoticeBand :text="business.notice" />
   <div class="bc-bare" :class="{ 'under-bar pt-4': bar }">
     <!-- A flex box, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
     <RouterLink v-if="!bar" to="/" class="d-inline-flex" :aria-label="brandName"><BrandLogo large /></RouterLink>

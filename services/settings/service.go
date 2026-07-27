@@ -435,3 +435,15 @@ func (s *Service) View() View {
 	}
 	return out
 }
+
+// Notice is what the portal's notice says now, by the service's clock, while
+// it shows (Values.Shows), and "" while it does not: every page a customer
+// sees shows it under its bar, from the start of its first day to the end of
+// its last, where the business is.
+func (s *Service) Notice() string {
+	v := s.Current()
+	if !v.Shows(s.now()) {
+		return ""
+	}
+	return v.Portal.Notice
+}

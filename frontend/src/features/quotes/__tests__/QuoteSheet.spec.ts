@@ -279,6 +279,7 @@ describe("a quote as the customer reads it", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: firstStart,
+      notice: "",
     };
     const how =
       "ApprovingApprove or decline online with the link in your email, or in your account at billing.fjord.example.";

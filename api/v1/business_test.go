@@ -133,6 +133,37 @@ func TestTheBusinessSaysWhatThePortalAllows(t *testing.T) {
 	}
 }
 
+// Every page a customer sees shows the portal's notice under its bar while it
+// shows, so GET /business says it then, and nothing before its first day.
+func TestTheBusinessSaysTheNotice(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	notice := func(path string) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Notice string `json:"notice"`
+		}](t, rec).Notice
+	}
+	if got := notice("/api/v1/business"); got != "" {
+		t.Fatalf("before one is written: %q", got)
+	}
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	const closed = "Our office is closed December 24 to January 1."
+	for _, c := range []struct {
+		from, want string
+	}{{"", closed}, {"2099-12-24", ""}} {
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/portal", cookie: sam,
+			body: map[string]any{"notice": closed, "notice_from": c.from}}), http.StatusOK, "")
+		for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
+			if got := notice(path); got != c.want {
+				t.Errorf("from %q, %s says %q, want %q", c.from, path, got, c.want)
+			}
+		}
+	}
+}
+
 // lookBody is how the business looks, as GET /business says it.
 type lookBody struct {
 	Brand *struct {

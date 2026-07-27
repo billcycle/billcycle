@@ -88,6 +88,7 @@ const business = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 const Page = { template: "<p>page</p>" };
 

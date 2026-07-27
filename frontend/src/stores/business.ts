@@ -12,7 +12,8 @@
 //
 // They say what Settings › Customer portal lets customers do, and how long their sign-in and links last, which the
 // portal's pages follow (portal): until the server has said, as first start leaves them, everything on, which is what
-// the server refuses anything switched off by anyway.
+// the server refuses anything switched off by anyway. And they say the portal's notice while it is in force, which the
+// site's pages show under their bar (notice); admin's never do.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -33,6 +34,8 @@ export interface Business {
   brand: Brand | null;
   // What customers can do in the portal, and how long their sign-in and links last.
   portal: Portal;
+  // The portal's notice while it is in force, "" while it is not.
+  notice: string;
 }
 
 // Portal is Settings › Customer portal as the portal's pages follow it (portalResponse): each switch of what customers
@@ -125,6 +128,8 @@ export const useBusinessStore = defineStore("business", () => {
 
   // portal is what the portal's pages follow: as the server said, or as first start leaves it until it has.
   const portal = computed<Portal>(() => facts.value?.portal ?? firstStart);
+  // notice is the portal's notice while it is in force, on the site's pages; "" on admin's.
+  const notice = computed(() => (branded.value && facts.value?.notice) || "");
 
   function ask(): Promise<void> {
     const n = ++asking;
@@ -156,7 +161,7 @@ export const useBusinessStore = defineStore("business", () => {
     return load();
   }
 
-  return { facts, own, portal, init, load, refresh };
+  return { facts, own, portal, notice, init, load, refresh };
 });
 
 if (import.meta.hot) {

@@ -7,6 +7,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
+import NoticeBand from "@/components/NoticeBand.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalSwitcher from "@/components/PortalSwitcher.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
@@ -28,6 +29,10 @@ import { leaveFor } from "@/utils/leave";
 // People, Signing in and Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's
 // open menu has them. Each is there for a person whose role at the customer opens it (services/portal/roles.go), as the
 // drawing's bookkeeper, who pays invoices, has no Quotes, Payment methods, Company details or People.
+//
+// Under the bar, across the window, the portal's notice while Settings › Customer portal has one in force (NoticeBand),
+// as the drawing's band is.
+//
 // The foot's Language waits for a second language to choose.
 //
 // Somebody who signs in for several customers, as a bookkeeper does, switches between them from the account card's head
@@ -201,6 +206,7 @@ function signOut(): void {
         </div>
       </div>
     </header>
+    <NoticeBand :text="business.notice" />
     <div class="bc-pgrid">
       <aside class="bc-pside">
         <PortalAccountCard

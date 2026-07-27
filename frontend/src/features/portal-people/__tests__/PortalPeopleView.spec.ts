@@ -45,6 +45,7 @@ async function open(people: PortalPerson[] = harborPeople(), answers: Answers = 
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, { "GET /portal/people": { items: people }, ...answers });
   const router = createRouter({

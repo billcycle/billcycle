@@ -36,6 +36,7 @@ async function open(person: PortalPerson | null, answers: Answers = {}, name = "
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   wrapper = mount(PortalPersonModal, { props: { open: false, person }, attachTo: document.body });

@@ -68,6 +68,7 @@ function box(
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {

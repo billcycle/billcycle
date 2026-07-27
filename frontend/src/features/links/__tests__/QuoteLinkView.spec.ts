@@ -122,6 +122,7 @@ async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   const router = createRouter({
@@ -200,6 +201,7 @@ describe("a quote opened from its email", () => {
     useBusinessStore().facts = {
       ...useBusinessStore().facts!,
       portal: { ...firstStart, approve_from_link: false, approve: false },
+      notice: "",
     };
     await flushPromises();
     expect(

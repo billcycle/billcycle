@@ -12,6 +12,7 @@ const facts = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 
 describe("the heading of staff's way in", () => {

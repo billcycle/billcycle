@@ -30,6 +30,7 @@ const business = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.

@@ -511,6 +511,23 @@ main:focus {
   border-bottom: 1px solid var(--bs-border-color);
   background: var(--bc-surface);
 }
+// Under the bar of every page a customer sees while Settings › Customer portal has a notice in force: a band in the
+// accent's tint, the megaphone in the accent itself (components/NoticeBand.vue).
+.bc-notice {
+  border-bottom: 1px solid var(--bs-primary-border-subtle);
+  background: var(--bc-accent-bg);
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+}
+.bc-notice .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.bc-notice .bi {
+  color: var(--bc-accent);
+}
 .bc-pbar .bc-wrap {
   display: flex;
   align-items: center;

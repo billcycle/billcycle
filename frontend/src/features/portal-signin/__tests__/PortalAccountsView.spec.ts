@@ -26,6 +26,7 @@ const business = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 
 // bluebird is Jamie signed in to Bluebird Bakery's portal, as the server answers a switch to it.

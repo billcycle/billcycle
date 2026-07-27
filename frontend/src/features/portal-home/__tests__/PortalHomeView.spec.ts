@@ -36,6 +36,7 @@ const business = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 
 const Blank = { template: "<p>page</p>" };
@@ -629,6 +630,7 @@ describe("a new customer's first invoice", () => {
     useBusinessStore().facts = {
       ...business,
       portal: { ...firstStart, save_methods: false, autopay: false, company_details: false, people: false },
+      notice: "",
     };
     await flushPromises();
     expect(firstCard(w).get("p.text-body-secondary").text()).toBe(

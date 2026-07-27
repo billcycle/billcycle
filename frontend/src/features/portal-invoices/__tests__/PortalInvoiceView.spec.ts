@@ -234,6 +234,7 @@ describe("an invoice in the portal", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: firstStart,
+      notice: "",
     };
     await open({ [`GET ${INVOICE}`]: feeing(lateFee(1, "2026-11-28")) }, undefined, undefined, payable());
     expect(box().get(".bc-figure-plain").text()).toBe("$1,063.69");
@@ -601,6 +602,7 @@ describe("paying an invoice in the portal online", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: { ...firstStart, pay: false },
+      notice: "",
     };
     await open({ [`GET ${INVOICE}`]: website() });
     expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);

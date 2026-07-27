@@ -89,6 +89,7 @@ async function open(paying: Paying = harbor, answers: Answers = {}, business = "
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = dana;
   answer(fetchMock, { "GET /portal/payments": paying, ...answers });

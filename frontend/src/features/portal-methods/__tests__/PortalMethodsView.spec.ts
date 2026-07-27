@@ -135,6 +135,7 @@ async function open(methods: Methods | (() => Response) = harbor, more: Answers 
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({

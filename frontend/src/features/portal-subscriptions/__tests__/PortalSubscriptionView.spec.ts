@@ -82,6 +82,7 @@ async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = me;
   answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });

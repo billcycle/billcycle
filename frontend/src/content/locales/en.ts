@@ -7185,6 +7185,8 @@ export const en = {
     until: "Until",
     // When the notice shows, in a source line: "now, until taken down", "from Dec 20, until Jan 2, 2027".
     shown: "{from}, until {until}",
+    // Over the notice as it is written, drawn as the portal draws it.
+    asSeen: "As customers will see it",
     shownNow: "now",
     shownFrom: "from {day}",
     takenDown: "taken down",

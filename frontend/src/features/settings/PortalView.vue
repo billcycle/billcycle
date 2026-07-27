@@ -4,6 +4,7 @@ import { computed, onMounted, useId, type WritableComputedRef } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
+import NoticeBand from "@/components/NoticeBand.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import type { Setting, Value } from "@/features/settings/api";
@@ -29,7 +30,8 @@ import { todayIn } from "@/utils/zones";
 // again before they are saved, either way, as the server has it.
 //
 // The notice's first and last day are days on the calendar, where the business is: blank shows it now, and until it is
-// taken down. Saving a notice says, beside the count of changes, when customers will see it.
+// taken down. While it has words, the band under them shows it as customers will see it, as drawn. Saving a notice
+// says, beside the count of changes, when customers will see it.
 //
 // The bar counts rows, as the person changed them: the cancel switch and the address staff are told at are one change,
 // and so are the notice's two days.
@@ -561,6 +563,10 @@ async function submit(): Promise<void> {
               </div>
             </div>
           </SettingRow>
+          <div v-if="notice.trim()" class="bc-set-pad pb-3" data-test="notice-preview">
+            <div class="small text-body-secondary mb-2">{{ t("portalSettings.asSeen") }}</div>
+            <div class="border rounded-3 overflow-hidden"><NoticeBand :text="notice.trim()" preview /></div>
+          </div>
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>
           </div>

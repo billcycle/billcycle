@@ -187,6 +187,36 @@ func TestWhenTheNoticeShows(t *testing.T) {
 	}
 }
 
+// The notice every customer's page shows is the one saved, by the service's
+// clock, while it shows, and nothing before its first day or after its last.
+func TestTheNoticeNow(t *testing.T) {
+	s := newService(t, openDB(t), Options{})
+	if got := s.Notice(); got != "" {
+		t.Fatalf("before one is written: %q", got)
+	}
+	today := at.In(time.UTC).Format(time.DateOnly)
+	tomorrow := at.In(time.UTC).AddDate(0, 0, 1).Format(time.DateOnly)
+	tests := []struct {
+		name, from, until, want string
+	}{
+		{"with no days", "", "", "Closed for the holidays."},
+		{"from today", today, "", "Closed for the holidays."},
+		{"from tomorrow", tomorrow, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := s.Save(t.Context(), edit(SectionPortal, map[string]any{
+				"notice": "Closed for the holidays.", "notice_from": tt.from, "notice_until": tt.until,
+			})); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.Notice(); got != tt.want {
+				t.Errorf("Notice() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // A setting sent as the wrong kind is refused before it is checked: a length
 // is text such as "15m", not a number of minutes.
 func TestAPortalLengthIsText(t *testing.T) {

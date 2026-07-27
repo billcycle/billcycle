@@ -219,6 +219,7 @@ describe("the Autopay card", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: { ...firstStart, autopay: false },
+      notice: "",
     };
     await open(autopayOff);
     expect(card().findAll("button")).toHaveLength(0);
@@ -245,6 +246,7 @@ describe("the Autopay card", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: { ...firstStart, save_methods: false },
+      notice: "",
     };
     await open({ ...autopayOff, methods: [] });
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();

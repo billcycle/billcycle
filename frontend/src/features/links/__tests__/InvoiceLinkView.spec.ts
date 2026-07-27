@@ -74,6 +74,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   answer(fetchMock, answers);
   const router = createRouter({
@@ -389,6 +390,7 @@ describe("an invoice opened from its email", () => {
       useBusinessStore().facts = {
         ...useBusinessStore().facts!,
         portal: { ...firstStart, pay_from_link: false, pay: false },
+        notice: "",
       };
       await flushPromises();
       expect(box().find(".btn-primary").exists()).toBe(false);

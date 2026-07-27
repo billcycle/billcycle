@@ -262,8 +262,15 @@ describe("Settings › Customer portal", () => {
 
   it("says when a notice is shown, as customers will see it", async () => {
     const w = await open();
+    expect(w.find("[data-test=notice-preview]").exists()).toBe(false);
     await row(w, "Notice").get("textarea").setValue("Our office is closed December 24 to January 1.");
     expect(bar(w)).toBe("1 unsaved change · shown at onceDiscardSave changes");
+    // The band under the notice is the portal's own, drawn as customers will see it, and not announced as it is typed.
+    const preview = w.get("[data-test=notice-preview]");
+    expect(preview.get(".small").text()).toBe("As customers will see it");
+    expect(preview.get(".bc-notice").text()).toBe("Our office is closed December 24 to January 1.");
+    expect(preview.get(".bc-notice .bi").classes()).toContain("bi-megaphone");
+    expect(preview.get(".bc-notice").attributes("role")).toBeUndefined();
     await row(w, "Show").get("input").setValue("2026-12-20");
     expect(bar(w)).toContain("2 unsaved changes · shown from Dec 20");
     expect(row(w, "Show").get(".src").text()).toBe("Not saved yet· was now, until taken down");
@@ -272,9 +279,10 @@ describe("Settings › Customer portal", () => {
     // A first day already come shows it at once.
     await row(w, "Show").get("input").setValue("2026-12-09");
     expect(bar(w)).toContain("shown at once");
-    // Days alone, without a notice, say nothing of one.
+    // Days alone, without a notice, say nothing of one, and show none.
     await row(w, "Notice").get("textarea").setValue("");
     expect(bar(w)).toBe("1 unsaved changeDiscardSave changes");
+    expect(w.find("[data-test=notice-preview]").exists()).toBe(false);
   });
 
   it("says a notice taken down is taken down at once, and what it was", async () => {

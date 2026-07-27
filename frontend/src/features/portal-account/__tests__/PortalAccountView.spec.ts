@@ -118,6 +118,7 @@ async function open(account: Account = harbor, answers: Answers = {}, name = "Fj
     site: "billing.fjord.example",
     brand: null,
     portal: firstStart,
+    notice: "",
   };
   usePortalSessionStore().me = structuredClone(dana);
   answer(fetchMock, { "GET /portal/account": account, ...answers });
@@ -388,6 +389,7 @@ describe("Company details", () => {
       site: "billing.fjord.example",
       brand: null,
       portal: firstStart,
+      notice: "",
     };
     usePortalSessionStore().me = structuredClone(dana);
     wrapper = await mountPage();

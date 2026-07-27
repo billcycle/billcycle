@@ -20,6 +20,7 @@ const larkspur: Business = {
   site: "billing.fjord.example",
   brand: null,
   portal: firstStart,
+  notice: "",
 };
 
 describe("the business's facts", () => {
