@@ -23,11 +23,11 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 )
 
-// An email is written when it is queued, and sent as it was written: the
-// business renamed or its look changed while it waits leaves it as it
-// was. See the message shows the same email, each link that opens
-// anything leading nowhere, and the copy it went as is cleared once it is
-// sent.
+// An email is written when it is queued, and sent as it was written: a
+// template edited, the business renamed or its look changed while it
+// waits leaves it as it was. See the message shows the same email, each
+// link that opens anything leading nowhere, and the copy it went as is
+// cleared once it is sent.
 func TestWhatIsSentIsWhatWasQueued(t *testing.T) {
 	h := newHarness(t)
 	c, inv := h.harbor(models.InvoiceDue)
@@ -39,6 +39,12 @@ func TestWhatIsSentIsWhatWasQueued(t *testing.T) {
 	}
 
 	r := h.worker.renderer
+	edited, err := ParseTemplate(TemplateInvoice, `<p>{{invoice.number}}: <a href="{{invoice.pay_url}}">Pay</a></p>`+
+		`{{brand.powered_by}}`, r.vocabs[TemplateInvoice])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.html["en/"+TemplateInvoice] = edited
 	renamed := fjordWorks()
 	renamed.General.BusinessName = "Fjord Works Group"
 	r.current = func() settings.Values { return renamed }
@@ -69,12 +75,49 @@ func TestWhatIsSentIsWhatWasQueued(t *testing.T) {
 		t.Fatalf("shown\n%s\nwant\n%s", shown.HTML, want)
 	}
 
-	// One queued now is written with the business as it is now, looking as
-	// it does now.
+	// One queued now is written with the template and the business as they
+	// are now.
 	again := h.queue(invoiceEmail(c, inv, 2))
 	h.run()
-	if got := h.sender.sent[1]; !strings.Contains(got.HTML, "Thank you,<br>Fjord Works Group</p>") ||
-		!strings.Contains(got.HTML, "#197f64") || h.email(again).Written != nil {
+	if got := h.sender.sent[1]; got.HTML != "<p>INV-2026-0042: <a href=\""+link+"\">Pay</a></p>" || h.email(again).Written != nil {
 		t.Fatalf("the next sent %q", got.HTML)
+	}
+}
+
+// Every value is escaped for where it lands in the email: a customer's name
+// as text, the business's in an attribute, which it cannot leave, a link as
+// a URL, which a javascript: link cannot be, and an accent as CSS, which
+// one that would end the rule cannot be.
+func TestValuesAreEscapedWhereTheyLand(t *testing.T) {
+	v := fjordWorks()
+	v.General.BusinessName = `Fjord" onload="alert(1)`
+	r := newRenderer(t, v)
+	params := invoiceSample()
+	params["customer"] = `<script>alert("Harbor")</script>`
+	params["link"] = "javascript:alert(1)"
+	b, err := r.Brand(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Accent = "red;}"
+	got, err := r.write(Shared{Business: r.business(), Brand: b, Language: "en"}, TemplateInvoice, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"sent &lt;script&gt;alert(&#34;Harbor&#34;)&lt;/script&gt; an invoice.",
+		`alt="Fjord&#34; onload=&#34;alert(1)"`, `<a href="#ZgotmplZ"`, `<td style="background:ZgotmplZ;border-radius:8px;">`,
+	} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the HTML has no %s:\n%s", want, got.HTML)
+		}
+	}
+	if strings.Contains(got.HTML, "<script") || strings.Contains(got.HTML, "javascript:") || strings.Contains(got.HTML, "red;}") ||
+		strings.Contains(got.HTML, `" onload`) {
+		t.Errorf("a value got through as it was:\n%s", got.HTML)
+	}
+	// The text is the words, as they were given.
+	if !strings.Contains(got.Text, `sent <script>alert("Harbor")</script> an invoice.`) {
+		t.Errorf("the text:\n%s", got.Text)
 	}
 }

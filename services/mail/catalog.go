@@ -74,7 +74,7 @@ func (c catalog) flatten(prefix string, tree map[string]any) {
 
 // t is the sentence under key with each {name} filled in from args, given as
 // name and value in turn. A key the catalog lacks is said as itself, so that
-// it shows rather than vanishes.
+// it shows rather than vanishes; the catalog's test sees that none is.
 func (c catalog) t(key string, args ...string) string {
 	s, ok := c[key]
 	if !ok {
@@ -87,4 +87,14 @@ func (c catalog) t(key string, args ...string) string {
 	// One pass, so that a value holding a {name} of its own, as a
 	// customer's name may, is written as it is.
 	return strings.NewReplacer(pairs...).Replace(s)
+}
+
+// or is items as one choice among them, in the catalog's words: "a card or
+// bank account"; "by card, with PayPal or from a bank account". One item
+// alone is itself, and none is nothing.
+func (c catalog) or(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return c.t("list.or", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
 }

@@ -94,6 +94,22 @@ func truth(v any) bool {
 	return true
 }
 
+// list is the param name as a list of words: a list read back from the
+// outbox is []any, and one queued just now []string.
+func (f *fill) list(name string) []string {
+	switch l := f.p[name].(type) {
+	case []string:
+		return l
+	case []any:
+		out := make([]string, len(l))
+		for i, v := range l {
+			out[i] = fmt.Sprint(v)
+		}
+		return out
+	}
+	return nil
+}
+
 // copyText sets each variable to the param it is named for, as text: the
 // pairs are variable then param.
 func (f *fill) copyText(pairs ...string) {
@@ -170,6 +186,27 @@ func poweredBy(b Brand) htmltemplate.HTML {
 // template's own values do.
 var textEscaper = strings.NewReplacer("\x00", "\uFFFD", `"`, "&#34;", "&", "&amp;", "'", "&#39;", "+", "&#43;",
 	"<", "&lt;", ">", "&gt;")
+
+// paragraphsHTML is text as HTML BillCycle writes: each of its paragraphs
+// (paragraphs) a <p>, its lines kept apart with <br>, each followed by
+// after.
+func paragraphsHTML(text any, after string) htmltemplate.HTML {
+	if text == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, para := range paragraphs(text) {
+		b.WriteString(`<p style="margin:0 0 16px 0;">`)
+		for i, line := range para {
+			if i > 0 {
+				b.WriteString("<br>")
+			}
+			b.WriteString(textEscaper.Replace(line))
+		}
+		b.WriteString("</p>" + after)
+	}
+	return htmltemplate.HTML(b.String()) //nolint:gosec // each line escaped above
+}
 
 // The file an email carries is named under its message as a mail app shows
 // one, in See the message and in a preview: never in the email itself, which

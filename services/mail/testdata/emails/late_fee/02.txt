@@ -1,0 +1,24 @@
+Subject: Late fee added to your invoice
+
+Fjord Works
+
+A late fee was added to your invoice
+
+Hello,
+
+Invoice INV-2026-0358 was due on November 14, 2026 and is still unpaid, so a late fee of $25.00 was added to it, as its terms say.
+
+$1,475.00
+
+View and pay invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0358
+Late fee: $25.00
+Balance: $1,475.00
+
+If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Copperline Logistics.

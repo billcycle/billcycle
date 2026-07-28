@@ -127,7 +127,7 @@ func TestRemindersSayTheLateFees(t *testing.T) {
 			"amount": "$1,063.69", "fee_total": "$25.00", "fee_on_full": "December 8, 2026", "fee_on_short": "Dec 8",
 			"next_fee": "$25.00", "next_full": "January 7, 2027", "next_long": "Thursday, January 7",
 		}), []string{
-			"$1,063.69\nThis includes a late fee of $25.00, added on December 8, 2026.\n\nView invoice:",
+			"$1,063.69\n\nThis includes a late fee of $25.00, added on December 8, 2026.\n\nView invoice: ",
 			"Invoice: INV-2026-0042\nWas due: Nov 24, 2026\nLate fee: $25.00, added Dec 8\nBalance: $1,063.69\n\n" +
 				"Another late fee of $25.00 is added on January 7, 2027 if it is still unpaid. If something on the " +
 				"invoice is wrong",
@@ -141,7 +141,7 @@ func TestRemindersSayTheLateFees(t *testing.T) {
 			"amount": "$1,088.69", "fee_total": "$50.00", "fee_on_full": "January 7, 2027", "fee_on_short": "Jan 7",
 			"fees_many": true, "fees_n": "2",
 		}), []string{
-			"$1,088.69\nThis includes 2 late fees, $50.00 in all, the last added on January 7, 2027.\n\nView invoice:",
+			"$1,088.69\n\nThis includes 2 late fees, $50.00 in all, the last added on January 7, 2027.\n\nView invoice: ",
 			"Was due: Nov 24, 2026\nLate fees: $50.00, the last added Jan 7\nBalance: $1,088.69\n\nIf something",
 		}, []string{
 			"This includes 2 late fees, $50.00 in all, the last added on January 7, 2027.</p>",

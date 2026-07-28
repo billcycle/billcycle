@@ -1,0 +1,28 @@
+Subject: New invoice: Front desk refresh
+
+Fjord Works
+
+New invoice from Fjord Works
+
+Hi Dana,
+
+Here is invoice INV-2026-0042, for Front desk refresh.
+The second workstation follows in January.
+
+$1,038.69
+
+Due Wednesday, December 23
+
+View invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0042
+Issued: Dec 8, 2026
+Due: Dec 23, 2026
+Amount: $1,038.69
+
+The link opens this invoice only, so it is safe to pass on to whoever pays.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Harbor & Pine Dental an invoice.

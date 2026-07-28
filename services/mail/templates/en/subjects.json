@@ -1,4 +1,9 @@
 {
+  "credit_note": "Credit note {{credit_note.number}}",
+  "invoice": "{{#invoice.title}}New invoice: {{invoice.title}}{{/invoice.title}}{{^invoice.title}}New invoice {{invoice.number}} from {{business.name}}{{/invoice.title}}",
+  "late_fee": "Late fee added to your invoice",
+  "overdue": "Overdue: invoice was due {{invoice.due_short}}",
   "password_reset": "Choose a new password for BillCycle",
+  "reminder": "Payment reminder: {{reminder.when}}",
   "test": "A test from BillCycle"
 }

@@ -1,9 +1,68 @@
 {
+  "list": {
+    "or": "{first} or {last}"
+  },
+  "greeting": {
+    "named": "Hi {first},",
+    "unnamed": "Hello,"
+  },
   "attached": {
     "page": "PDF, 1 page",
     "pages": "PDF, {n} pages"
   },
+  "ways": {
+    "pay": "Pay {ways}.",
+    "card": "by card",
+    "card_fee": "by card (a {fee} fee is added)",
+    "paypal": "with PayPal",
+    "paypal_fee": "with PayPal (a {fee} fee)",
+    "bank": "from a bank account",
+    "bank_no_fee": "from a bank account (no fee)"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nHere is invoice {number}.",
+    "message_titled": "{greeting}\n\nHere is invoice {number}, for {title}.",
+    "run_subject": "Your {month} invoice"
+  },
+  "reminder": {
+    "today": "due today",
+    "tomorrow": "due tomorrow",
+    "in_days": "due in {days} days",
+    "due_today": "is due today, {due}",
+    "due_on": "is due on {due}",
+    "next_fee": "If it is still unpaid on {on}, a late fee of {fee} is added."
+  },
+  "overdue": {
+    "since_yesterday": "was due yesterday, {due}",
+    "since": "was due on {due}, {days} days ago",
+    "fees": "This includes {n} late fees, {total} in all, the last added on {on}.",
+    "fee": "This includes a late fee of {total}, added on {on}.",
+    "fees_added": "{total}, the last added {on}",
+    "fee_added": "{total}, added {on}",
+    "next_fee": "A late fee of {fee} is added on {on} if it is still unpaid.",
+    "another_fee": "Another late fee of {fee} is added on {on} if it is still unpaid."
+  },
+  "late_fee": {
+    "next_fee": "If it is still unpaid on {on}, another late fee of {fee} is added."
+  },
+  "credit_note": {
+    "to": " to {to}",
+    "on": ", on {on}",
+    "refunded_all": "It has been refunded{to}.",
+    "refunded_part": "{refunded} of it",
+    "applied_and": "Some of it has been applied to {applied}, and {refunded}",
+    "kept_after": "; the {kept} left stays on your account and comes off your next invoice on its own",
+    "refunded": "{what} has been refunded{to}{kept}.",
+    "applied_kept": "Some of it has been applied to {applied}, and the {kept} left stays on your account and comes off your next invoice on its own{next}.",
+    "paid": ", which is now paid in full",
+    "owes": ", which now owes {owes}",
+    "applied": "It has been applied to {applied}{after}.",
+    "kept": "It stays on your account and comes off your next invoice on its own{next}."
+  },
   "why": {
+    "invoice": "Sent because {business} sent {customer} an invoice.",
+    "billing_contact": "You get this because you are a billing contact for {customer}.",
+    "credit_note": "You get this because you are a billing contact for {customer}, which {business} credited, at {host}.",
     "password_reset": "Sent because a new password was asked for at {host}.",
     "test": "Sent because a test was asked for at {host}."
   }

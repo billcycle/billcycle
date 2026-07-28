@@ -15,10 +15,15 @@ package mail
 
 import (
 	"encoding/json"
+	"go/ast"
+	goparser "go/parser"
+	"go/token"
 	"html"
 	"io/fs"
 	"log/slog"
 	"maps"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -976,8 +981,8 @@ func TestTheInvoiceEmail(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Hi Dana,\n\nHere is <b>invoice</b> INV-2026-0042.\nThe second one follows.\n\nSam\n",
-		"$1,038.69\nDue Wednesday, December 23",
-		"View invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"$1,038.69\n\nDue Wednesday, December 23",
+		"View invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
 		"Invoice: INV-2026-0042\nIssued: Dec 8, 2026\nDue: Dec 23, 2026\nAmount: $1,038.69",
 		"Sent because Fjord Works sent Harbor & Pine Dental an invoice.",
 	} {
@@ -1006,7 +1011,7 @@ func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
 				"$738.69</div>", `<p style="margin:0;">Due Wednesday, December 23</p>`,
 				`<p style="margin:4px 0 0 0;">$300.00 of your account credit came off it.</p>`,
 			},
-			text:    []string{"$738.69\nDue Wednesday, December 23\n$300.00 of your account credit came off it.\n\nView invoice:"},
+			text:    []string{"$738.69\n\nDue Wednesday, December 23\n\n$300.00 of your account credit came off it.\n\nView invoice:"},
 			neither: []string{"Paid from your account credit"},
 		},
 		{
@@ -1015,7 +1020,7 @@ func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
 			html: []string{
 				"$1,038.69</div>", `<p style="margin:0;">Paid from your account credit</p>`, ">View invoice</a>",
 			},
-			text:    []string{"$1,038.69\nPaid from your account credit\n\nView invoice:", "Amount: $1,038.69"},
+			text:    []string{"$1,038.69\n\nPaid from your account credit\n\nView invoice:", "Amount: $1,038.69"},
 			neither: []string{"Due Wednesday", "came off it"},
 		},
 	} {
@@ -1072,7 +1077,7 @@ func TestTheReminderEmail(t *testing.T) {
 	}
 	for _, want := range []string{
 		"A reminder: due in 3 days\n\nHi Dana,\n\nInvoice INV-2026-0042, for Front desk refresh, is due on Wednesday, December 23.",
-		"View invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"View invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
 		"Invoice: INV-2026-0042\nDue: Dec 23, 2026\nBalance: $1,038.69",
 		"You get this because you are a billing contact for Harbor & Pine Dental.",
 	} {
@@ -1215,7 +1220,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 				t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
 			}
 			for _, want := range []string{
-				"View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+				"View and pay invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
 				"Amount: $1,038.69\n\n" + w.said + " " + link + "\n\nThank you,",
 			} {
 				if !strings.Contains(got.Text, want) {
@@ -1240,7 +1245,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 				}
 			}
 			for _, want := range []string{
-				"View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+				"View and pay invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
 				"Balance: $1,038.69\n\n" + w.said + "\n\nPaid already? Thank you; it can take a moment to show.",
 			} {
 				if !strings.Contains(got.Text, want) {
@@ -1258,7 +1263,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !strings.Contains(got.HTML, ">View and pay invoice</a>") ||
-			!strings.Contains(got.Text, "View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g") {
+			!strings.Contains(got.Text, "View and pay invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g") {
 			t.Errorf("no View and pay invoice:\n%s\n%s", got.Text, got.HTML)
 		}
 		if strings.Contains(got.HTML, "Pay by") || strings.Contains(got.Text, "Pay by") {
@@ -1272,7 +1277,7 @@ func TestTheWaysToPayOnline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(got.HTML, ">View invoice</a>") || !strings.Contains(got.Text, "View invoice:\n") {
+			if !strings.Contains(got.HTML, ">View invoice</a>") || !strings.Contains(got.Text, "View invoice: ") {
 				t.Errorf("no View invoice:\n%s\n%s", got.Text, got.HTML)
 			}
 			for _, part := range []string{got.Text, got.HTML} {
@@ -1318,9 +1323,12 @@ func TestTheInvoiceEmailsDefaults(t *testing.T) {
 	if _, err := r.Block("en", TemplateInvoice, "no_such_block", nil); err == nil || !strings.Contains(err.Error(), "has no no_such_block") {
 		t.Errorf("a block the template has not = %v, want it refused", err)
 	}
-	if _, err := r.Block("en", TemplateInvoice, "default_message", map[string]any{"first": "Dana"}); err == nil ||
-		!strings.Contains(err.Error(), "write the invoice email's default_message") {
-		t.Errorf("a block missing a parameter = %v, want it refused", err)
+	if got, err := r.Block("en", TemplateInvoice, "run_subject", map[string]any{"month": "December"}); err != nil ||
+		got != "Your December invoice" {
+		t.Errorf("run_subject = %q, %v", got, err)
+	}
+	if _, err := r.Block("en", TemplateReceipt, "run_subject", nil); err == nil {
+		t.Errorf("the run subject of a receipt = %v, want it refused", err)
 	}
 }
 
@@ -1395,6 +1403,82 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 	if _, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil); err == nil ||
 		!strings.HasPrefix(err.Error(), "read words/fr.json: ") {
 		t.Fatalf("a catalog that cannot be read: %v", err)
+	}
+}
+
+// A sentence the catalog lacks is said as its key, so that it shows rather
+// than vanishes; a language with no catalog is written in English's words.
+func TestTheCatalog(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	c := r.catalog("en")
+	if got := c.t("no.such.sentence", "name", "x"); got != "no.such.sentence" {
+		t.Errorf("a sentence the catalog lacks = %q", got)
+	}
+	if got := c.t("invoice.run_subject", "month", "{month}"); got != "Your {month} invoice" {
+		t.Errorf("a value with a {name} of its own = %q", got)
+	}
+	if got := r.catalog("xx")["invoice.run_subject"]; got != c["invoice.run_subject"] {
+		t.Errorf("a language with no catalog = %q", got)
+	}
+	for _, tt := range []struct {
+		items []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"a card"}, "a card"},
+		{[]string{"card", "bank account"}, "card or bank account"},
+		{[]string{"card", "bank account", "PayPal account"}, "card, bank account or PayPal account"},
+	} {
+		if got := c.or(tt.items); got != tt.want {
+			t.Errorf("or(%q) = %q, want %q", tt.items, got, tt.want)
+		}
+	}
+}
+
+// Every sentence the code asks the catalog for by its key is in English's,
+// so that none is ever said as its key: each key written out in a call of
+// the catalog's t, or of a fill's why.
+func TestEverySentenceIsInTheCatalog(t *testing.T) {
+	c := newRenderer(t, fjordWorks()).catalog("en")
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	asked := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := goparser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || (sel.Sel.Name != "t" && sel.Sel.Name != "why") {
+				return true
+			}
+			lit, ok := call.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			key, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			asked++
+			if _, ok := c[key]; !ok {
+				t.Errorf("%s: %q is not in the catalog", fset.Position(lit.Pos()), key)
+			}
+			return true
+		})
+	}
+	if asked == 0 {
+		t.Fatal("no sentence asked for: the test reads no code")
 	}
 }
 

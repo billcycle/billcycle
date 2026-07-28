@@ -1,0 +1,16 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,038.69",
+  "customer": "Harbor \u0026 Pine Dental",
+  "due": "Dec 23, 2026",
+  "due_long": "Wednesday, December 23",
+  "first": "Dana",
+  "issued": "Dec 8, 2026",
+  "link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+  "message": "Hi Dana,\n\nHere is invoice INV-2026-0042, for Front desk refresh.\nThe second workstation follows in January.",
+  "number": "INV-2026-0042",
+  "subject": "New invoice: Front desk refresh",
+  "title": "Front desk refresh"
+ }
+}
