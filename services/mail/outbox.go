@@ -23,10 +23,9 @@
 //
 // Each email is a pair of templates, HTML and plain text, written for each
 // language BillCycle writes in (templates/<language>/), inside one layout.
-// Its subject is in its text template.
-//
-// What an email says is kept with it, but for what opens anything, so that
-// Emails can show it as it was sent, and a failed one can be dealt with.
+// Its subject is in its text template. An email is written when it is
+// queued, and kept as written: sealed as it goes, and as Emails shows it,
+// but for what opens anything, so that a failed one can be dealt with.
 package mail
 
 import (
@@ -404,12 +403,14 @@ func (o *Outbox) OnQueue(f func()) { o.notify = f }
 
 // Queue adds m to the outbox through tx, the transaction of the change it is
 // about. A message whose dedupe key was queued before is dropped.
+//
+// The email is written now, with the templates, the business and the look
+// of this moment, and kept as written: sealed as it goes, and as See the
+// message shows it, each link that opens anything standing in. Its
+// parameters are sealed beside it while it waits, as they were before
+// emails were written when queued, and cleared with it.
 func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	lang := language(m.Language)
-	subject, err := o.renderer.Subject(lang, m.Template, m.Params)
-	if err != nil {
-		return fmt.Errorf("queue the %s email: %w", m.Template, err)
-	}
 	params, err := json.Marshal(m.Params)
 	if err != nil {
 		return fmt.Errorf("queue the %s email: encode its parameters: %w", m.Template, err)
@@ -423,6 +424,10 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	if len(m.To.Address) > models.MaxToAddress {
 		return fmt.Errorf("queue the %s email: %d bytes is too long for an address to be delivered to", m.Template, len(m.To.Address))
 	}
+	goes, written, shown, err := o.write(ctx, m, lang)
+	if err != nil {
+		return fmt.Errorf("queue the %s email: %w", m.Template, err)
+	}
 	now := o.now().UTC()
 	row := models.Email{
 		Template:      m.Template,
@@ -430,12 +435,14 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 		ToName:        utils.Truncate(m.To.Name, models.MaxToName),
 		ToAddress:     m.To.Address,
 		StaffID:       m.StaffID,
-		Subject:       utils.Truncate(subject, models.MaxSubject),
+		Subject:       utils.Truncate(goes.Subject, models.MaxSubject),
 		ParamsSealed:  sealed,
 		Status:        models.EmailQueued,
 		NextAttemptAt: &now,
 		CreatedAt:     now,
 		UpdatedAt:     now,
+		Written:       &written,
+		Shown:         &shown,
 	}
 	if m.DedupeKey != "" {
 		key := m.DedupeKey
@@ -460,6 +467,46 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 		o.notify()
 	}
 	return nil
+}
+
+// write writes m now: its subject, and the two copies of it that are
+// kept, as it goes (sealed) and as See the message shows it (shown).
+func (o *Outbox) write(ctx context.Context, m Message, lang string) (goes Rendered, written, shown string, err error) {
+	b, err := o.renderer.Brand(ctx)
+	if err != nil {
+		return Rendered{}, "", "", err
+	}
+	s := Shared{Business: o.renderer.business(), Brand: b, Language: lang, ToName: m.To.Name}
+	goes, err = o.renderer.write(s, m.Template, m.Params)
+	var shows Rendered
+	if err == nil {
+		if m.Document != nil && m.Document.AttachPDF {
+			// The file is drawn as the email goes, so the line that names
+			// it is written when the email is shown, from what was sent.
+			s.Attached = attachedMarkOf(b.Accent)
+		}
+		shows, err = o.renderer.write(s, m.Template, standingIn(m.Template, m.Params))
+	}
+	if err == nil {
+		written, err = sealWritten(o.secrets, goes)
+	}
+	if err == nil {
+		shown, err = packShown(shows.HTML)
+	}
+	return goes, written, shown, err
+}
+
+// standingIn is params with each that opens anything standing in
+// (standIn), for an email shown rather than sent.
+func standingIn(template string, params map[string]any) map[string]any {
+	out := maps.Clone(params)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for _, name := range secretParams[template] {
+		out[name] = standIn(name)
+	}
+	return out
 }
 
 // kept is params without what opens anything, kept with the email for

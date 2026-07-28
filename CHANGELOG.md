@@ -258,6 +258,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Reminders, on the portal's Emails, are each person's own, as Receipts and Quotes are: no reminder goes to a person who turned theirs off, whoever sends it, and the switch on the customer's form stays staff's, for the whole customer.
 * [FEATURE] The portal's People page: account owners add and remove people, and choose what each gets by email.
 * [FEATURE] Settings › Customer portal: what customers can do for themselves, how long sign-in and links last, Revoke every link, and a notice under the portal's bar.
+* [CHANGE] An email is written when it is queued and kept as written, so See the message shows exactly what was sent, and later changes never alter it.
 
 ## 0.1.0 / 2026-12-07
 

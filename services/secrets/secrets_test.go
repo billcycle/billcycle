@@ -123,6 +123,26 @@ func TestParamsAreSealedApartFromSettings(t *testing.T) {
 	}
 }
 
+// A written email opens as it was sealed, and never as an email's params,
+// nor they as it, though one key seals both.
+func TestAWrittenEmailIsSealedApartFromParams(t *testing.T) {
+	s := newSecrets(t, 1)
+	sealed, err := s.SealWritten([]byte("<p>Sign in</p>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OpenWritten(sealed); err != nil || string(got) != "<p>Sign in</p>" {
+		t.Fatalf("OpenWritten = %q, %v", got, err)
+	}
+	if _, err := s.OpenParams(sealed); err == nil {
+		t.Fatal("a written email opened as an email's params")
+	}
+	params, _ := s.SealParams([]byte("{}"))
+	if _, err := s.OpenWritten(params); err == nil {
+		t.Fatal("an email's params opened as a written email")
+	}
+}
+
 // A link's signature is the same each time for what it names, so a link can
 // be written again; it differs for anything else named, and under another
 // SECRET_KEY, so neither a changed link nor a copied database opens anything.

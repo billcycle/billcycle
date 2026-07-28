@@ -20,6 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
@@ -74,14 +77,19 @@ func TestTheEmailLooksAsTheBusinessDoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			invoice := invoiceSample()
-			invoice["attached"] = map[string]any{"name": "INV-2026-0042 Harbor & Pine Dental.pdf", "pages": 2}
+			b, err := r.Brand(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The invoice's as See the message shows it, naming its PDF.
+			s := Shared{Business: r.business(), Brand: b, Language: "en",
+				Attached: attachedLine(r.catalog("en"), b.Accent, "INV-2026-0042 Harbor & Pine Dental.pdf", 2)}
 			var html, text strings.Builder
 			for _, e := range []struct {
 				template string
 				params   map[string]any
-			}{{TemplateInvoice, invoice}, {TemplateAutopayBefore, samples[TemplateAutopayBefore]}} {
-				got, err := r.Render(t.Context(), "en", e.template, e.params)
+			}{{TemplateInvoice, invoiceSample()}, {TemplateAutopayBefore, samples[TemplateAutopayBefore]}} {
+				got, err := r.write(s, e.template, e.params)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -140,12 +148,28 @@ func TestShown(t *testing.T) {
 	}
 }
 
-// An email is not sent while how the business looks cannot be read, but
-// tried again, as the database may answer then.
+// An email is not queued while how the business looks cannot be read: the
+// change it is part of fails with it, as it would on the same database. One
+// queued before emails were written is not sent while it cannot be read,
+// but tried again, as the database may answer then.
 func TestABrandThatCannotBeRead(t *testing.T) {
 	h := newHarness(t)
-	h.worker.renderer.looks = looks{err: errors.New("the database is away")}
 	id := h.queue(test())
+	h.fromBefore(id, mustSeal(t, h.worker.secrets,
+		`{"by": "Sam Ortiz", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"}`))
+	away := errors.New("the database is away")
+	h.worker.renderer.looks = looks{err: away}
+	err := db.WithTx(t.Context(), h.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return h.outbox.Queue(t.Context(), tx, test())
+	})
+	if !errors.Is(err, away) || err.Error() != "queue the test email: read how the business looks: the database is away" {
+		t.Fatalf("Queue = %v, want the failure", err)
+	}
+	var n int64
+	if err := h.db.Model(&models.Email{}).Count(&n).Error; err != nil || n != 1 {
+		t.Fatalf("%d emails, %v: want only the one from before", n, err)
+	}
+
 	h.run()
 	if e := h.email(id); e.Status != models.EmailQueued || e.Attempts != 1 ||
 		e.LastError != "read how the business looks: the database is away" {
@@ -154,7 +178,10 @@ func TestABrandThatCannotBeRead(t *testing.T) {
 	h.worker.renderer.looks = nil
 	h.now = start.Add(time.Minute)
 	h.run()
-	if e := h.email(id); e.Status != models.EmailSent {
+	if e := h.email(id); e.Status != models.EmailSent || e.ParamsSealed != "" {
 		t.Fatalf("once it can: %+v", e)
+	}
+	if got := h.sender.sent[0]; got.Subject != "A test from BillCycle" || !strings.Contains(got.HTML, "Sam Ortiz sent this test") {
+		t.Fatalf("sent %+v", got)
 	}
 }

@@ -29,7 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 )
 
-//go:embed templates
+//go:embed templates words/*.json
 var templateFiles embed.FS
 
 // Data is what a template sees.
@@ -46,6 +46,10 @@ type Data struct {
 	Host string
 	// Brand is how the business looks in the email.
 	Brand Brand
+	// Attached is the line that names the file the email carries, as a mail
+	// app shows one under the message, or the mark that stands for it until
+	// the email is sent (values.go); empty for none.
+	Attached htmltemplate.HTML
 }
 
 // Brand is how an email looks, as Settings › Branding has the business look
@@ -102,12 +106,13 @@ type Rendered struct {
 // business as the settings say it is when the email is written, and looking
 // as it does then.
 type Renderer struct {
-	public  string
-	host    string
-	current func() settings.Values
-	looks   Looks
-	html    map[string]*htmltemplate.Template
-	text    map[string]*texttemplate.Template
+	public   string
+	host     string
+	current  func() settings.Values
+	looks    Looks
+	catalogs map[string]catalog
+	html     map[string]*htmltemplate.Template
+	text     map[string]*texttemplate.Template
 }
 
 // NewRenderer parses every template in every language, so a broken one stops
@@ -123,13 +128,18 @@ func NewRenderer(publicURL string, current func() settings.Values, looks Looks) 
 // give it broken ones and see them refused: the embedded templates all parse,
 // or no test would.
 func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
+	catalogs, err := loadCatalogs(fsys)
+	if err != nil {
+		return nil, err
+	}
 	r := &Renderer{
-		public:  strings.TrimSuffix(publicURL, "/"),
-		host:    strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
-		current: current,
-		looks:   looks,
-		html:    map[string]*htmltemplate.Template{},
-		text:    map[string]*texttemplate.Template{},
+		public:   strings.TrimSuffix(publicURL, "/"),
+		host:     strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
+		current:  current,
+		looks:    looks,
+		catalogs: catalogs,
+		html:     map[string]*htmltemplate.Template{},
+		text:     map[string]*texttemplate.Template{},
 	}
 	for _, lang := range settings.Languages {
 		for _, name := range templates {
@@ -160,12 +170,17 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 // line. It is written when the email is queued, so it must say nothing the
 // email may not keep.
 func (r *Renderer) Subject(lang, template string, params map[string]any) (string, error) {
-	t, ok := r.text[language(lang)+"/"+template]
+	return r.subject(Shared{Business: r.business(), Language: lang}, template, params)
+}
+
+// subject is the subject of an email, with what s says of everything else.
+func (r *Renderer) subject(s Shared, template string, params map[string]any) (string, error) {
+	t, ok := r.text[language(s.Language)+"/"+template]
 	if !ok {
 		return "", fmt.Errorf("no email template %q", template)
 	}
 	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, "subject", r.data(lang, "", params)); err != nil {
+	if err := t.ExecuteTemplate(&b, "subject", r.data(s, "", params)); err != nil {
 		return "", fmt.Errorf("write the %s email's subject: %w", template, err)
 	}
 	return strings.Join(strings.Fields(b.String()), " "), nil
@@ -184,7 +199,7 @@ func (r *Renderer) Block(lang, template, block string, params map[string]any) (s
 		return "", fmt.Errorf("the %s email has no %s", template, block)
 	}
 	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, block, r.data(lang, "", params)); err != nil {
+	if err := t.ExecuteTemplate(&b, block, r.data(Shared{Business: r.business(), Language: lang}, "", params)); err != nil {
 		return "", fmt.Errorf("write the %s email's %s: %w", template, block, err)
 	}
 	return strings.TrimSpace(b.String()), nil
@@ -236,17 +251,22 @@ func shown(p brand.Picture, tall, widest int) (width, height int) {
 
 // RenderWith writes an email as Render does, looking as b says.
 func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]any) (Rendered, error) {
-	key := language(lang) + "/" + template
+	return r.write(Shared{Business: r.business(), Brand: b, Language: lang}, template, params)
+}
+
+// write writes the email template from params, with what s says of
+// everything else: its subject, its plain text and its HTML.
+func (r *Renderer) write(s Shared, template string, params map[string]any) (Rendered, error) {
+	key := language(s.Language) + "/" + template
 	h, ok := r.html[key]
 	if !ok {
 		return Rendered{}, fmt.Errorf("no email template %q", template)
 	}
-	subject, err := r.Subject(lang, template, params)
+	subject, err := r.subject(s, template, params)
 	if err != nil {
 		return Rendered{}, err
 	}
-	d := r.data(lang, subject, params)
-	d.Brand = b
+	d := r.data(s, subject, params)
 	var tb, hb bytes.Buffer
 	if err := r.text[key].Execute(&tb, d); err != nil {
 		return Rendered{}, fmt.Errorf("write the %s email's text: %w", template, err)
@@ -257,24 +277,41 @@ func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]
 	return Rendered{Subject: subject, Text: strings.TrimSpace(tb.String()) + "\n", HTML: hb.String()}, nil
 }
 
-func (r *Renderer) data(lang, subject string, params map[string]any) Data {
+// data is what the template sees: params, with what s says of everything
+// else.
+func (r *Renderer) data(s Shared, subject string, params map[string]any) Data {
 	if params == nil {
 		params = map[string]any{}
 	}
-	g := r.current().General
 	return Data{
 		Subject:  subject,
-		Language: language(lang),
+		Language: language(s.Language),
 		Params:   params,
 		Host:     r.host,
-		Business: Business{
-			Name:    g.BusinessName,
-			Address: strings.ReplaceAll(g.Address, "\n", ", "),
-			Email:   g.BillingEmail,
-			Phone:   g.Phone,
-			Website: g.Website,
-		},
+		Business: s.Business,
+		Brand:    s.Brand,
+		Attached: s.Attached,
 	}
+}
+
+// business is the business as Settings › General says it is now.
+func (r *Renderer) business() Business {
+	g := r.current().General
+	return Business{
+		Name:    g.BusinessName,
+		Address: strings.ReplaceAll(g.Address, "\n", ", "),
+		Email:   g.BillingEmail,
+		Phone:   g.Phone,
+		Website: g.Website,
+	}
+}
+
+// catalog is the words of lang, or English's.
+func (r *Renderer) catalog(lang string) catalog {
+	if c, ok := r.catalogs[lang]; ok {
+		return c
+	}
+	return r.catalogs["en"]
 }
 
 // language is lang when BillCycle writes in it, and English otherwise.

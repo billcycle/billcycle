@@ -68,8 +68,13 @@ func TestTheLateFeeEmail(t *testing.T) {
 	delete(last, "next_fee")
 	last["title"], last["first"] = "", ""
 	last["paying"] = map[string]any{"ways": "card"}
-	last["attached"] = map[string]any{"name": "INV-2026-0358 Copperline Logistics.pdf", "pages": 1}
-	got, err = r.Render(t.Context(), "en", TemplateLateFee, last)
+	// As See the message shows it, naming its PDF.
+	b, err := r.Brand(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.write(Shared{Business: r.business(), Brand: b, Language: "en",
+		Attached: attachedLine(r.catalog("en"), b.Accent, "INV-2026-0358 Copperline Logistics.pdf", 1)}, TemplateLateFee, last)
 	if err != nil {
 		t.Fatal(err)
 	}

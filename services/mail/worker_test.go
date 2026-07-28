@@ -175,11 +175,16 @@ func TestAnEmailIsSent(t *testing.T) {
 	h := newHarness(t)
 	id := h.queue(test())
 
-	// Waiting, with what it needs sealed.
+	// Waiting, written: sealed as it goes, and as it is shown, with what it
+	// was given sealed beside it.
 	e := h.email(id)
 	if e.Status != models.EmailQueued || e.Subject != "A test from BillCycle" || e.Language != "en" ||
-		e.ToName != "Sam Ortiz" || e.ParamsSealed == "" || strings.Contains(e.ParamsSealed, "Sam Ortiz") {
+		e.ToName != "Sam Ortiz" || e.ParamsSealed == "" || strings.Contains(e.ParamsSealed, "Sam Ortiz") ||
+		e.Written == nil || e.Shown == nil {
 		t.Fatalf("queued %+v", e)
+	}
+	if sealed, _ := h.outbox.secrets.OpenParams(*e.Written); sealed != nil || strings.Contains(*e.Written, "Sam Ortiz") {
+		t.Fatalf("written %q, opened as parameters %q", *e.Written, sealed)
 	}
 
 	h.run()
@@ -193,10 +198,12 @@ func TestAnEmailIsSent(t *testing.T) {
 		t.Fatalf("envelope %+v", got)
 	}
 
-	// Done with: what it carried is cleared, and its one try recorded.
+	// Done with: the copy it went as is cleared, the one shown kept, and its
+	// one try recorded.
 	e = h.email(id)
-	if e.Status != models.EmailSent || e.ParamsSealed != "" || e.NextAttemptAt != nil || e.Attempts != 1 ||
-		e.MessageID != "<1@fjord.example>" || e.SentAt == nil || !e.SentAt.Equal(start) {
+	if e.Status != models.EmailSent || e.ParamsSealed != "" || e.Written != nil || e.Shown == nil ||
+		e.NextAttemptAt != nil || e.Attempts != 1 || e.MessageID != "<1@fjord.example>" || e.SentAt == nil ||
+		!e.SentAt.Equal(start) {
 		t.Fatalf("sent %+v", e)
 	}
 	if got := h.tries(id); len(got) != 1 || got[0] != "sent: 250 2.0.0 Ok: queued as FAKE42" {
@@ -278,7 +285,7 @@ func TestTriedAgainUntilGivenUp(t *testing.T) {
 	h.run()
 	e := h.email(id)
 	if e.Status != models.EmailQueued || e.Attempts != 1 || !e.NextAttemptAt.Equal(start.Add(time.Minute)) ||
-		e.LastError != busy.Error() || e.ParamsSealed == "" {
+		e.LastError != busy.Error() || e.Written == nil || e.ParamsSealed == "" {
 		t.Fatalf("after one try: %+v", e)
 	}
 	// Not before its time.
@@ -309,7 +316,7 @@ func TestTriedAgainUntilGivenUp(t *testing.T) {
 	h.now = h.now.Add(24 * time.Hour)
 	h.run()
 	e = h.email(id)
-	if e.Status != models.EmailFailed || e.ParamsSealed != "" || e.NextAttemptAt != nil ||
+	if e.Status != models.EmailFailed || e.ParamsSealed != "" || e.Written != nil || e.Shown == nil || e.NextAttemptAt != nil ||
 		e.LastError != "gave up after trying for 24 hours: "+busy.Error() {
 		t.Fatalf("given up on: %+v", e)
 	}
@@ -318,14 +325,14 @@ func TestTriedAgainUntilGivenUp(t *testing.T) {
 	}
 }
 
-// An email the server refuses for good is not tried again; nor is one that
-// cannot be written.
+// An email the server refuses for good is not tried again; one that cannot
+// be written is not queued at all.
 func TestRefusedForGood(t *testing.T) {
 	h := newHarness(t)
 	h.sender.fail = []error{permanent(errors.New("mail.fjord.example refused the address sam@fjord.example: 550 5.1.1 No such user"))}
 	id := h.queue(test())
 	h.run()
-	if e := h.email(id); e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" ||
+	if e := h.email(id); e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" || e.Written != nil ||
 		!strings.Contains(e.LastError, "550 5.1.1 No such user") {
 		t.Fatalf("refused: %+v", e)
 	}
@@ -333,10 +340,11 @@ func TestRefusedForGood(t *testing.T) {
 	// Queued with what its subject needs but not its message.
 	broken := test()
 	broken.Params = map[string]any{"by": "Sam Ortiz"}
-	id = h.queue(broken)
-	h.run()
-	if e := h.email(id); e.Status != models.EmailFailed || !strings.Contains(e.LastError, "map has no entry for key") {
-		t.Fatalf("one that cannot be written: %+v", e)
+	err := db.WithTx(t.Context(), h.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return h.outbox.Queue(t.Context(), tx, broken)
+	})
+	if err == nil || !strings.Contains(err.Error(), "map has no entry for key") {
+		t.Fatalf("one that cannot be written: %v", err)
 	}
 	if h.sender.count() != 0 {
 		t.Fatal("sent")
@@ -489,37 +497,49 @@ func TestFormatSpan(t *testing.T) {
 	}
 }
 
-// An email whose parameters cannot be opened, or read once opened, is given
-// up on at once: no try again would open them.
+// An email that cannot be opened as it was written, or, queued before
+// emails were written, whose parameters cannot be opened, read or written,
+// is given up on at once: no try again would do better.
 func TestAnEmailThatCannotBeOpened(t *testing.T) {
+	other, err := secrets.New(bytes.Repeat([]byte{7}, secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name string
-		seal func(t *testing.T, h *harness) string
-		says string
+		// change makes the email so.
+		change func(t *testing.T, h *harness, id uint64)
+		says   string
 	}{
 		// SECRET_KEY changed while it waited.
-		{"sealed under another secret key", func(t *testing.T, _ *harness) string {
-			other, err := secrets.New(bytes.Repeat([]byte{7}, secrets.MinKeySize))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return mustSeal(t, other, `{"by": "Sam Ortiz"}`)
+		{"written under another secret key", func(t *testing.T, h *harness, id uint64) {
+			h.rewrite(id, mustSealWritten(t, other, deflate([]byte(`{"html":"<p>Hi</p>","text":"Hi"}`))))
+		}, "open an email as it was written: "},
+		{"written as nothing deflated", func(t *testing.T, h *harness, id uint64) {
+			h.rewrite(id, mustSealWritten(t, h.worker.secrets, []byte("not deflated")))
+		}, "read it as written: "},
+		{"written as something other than an email", func(t *testing.T, h *harness, id uint64) {
+			h.rewrite(id, mustSealWritten(t, h.worker.secrets, deflate([]byte(`["<p>Hi</p>"]`))))
+		}, "read it as written: "},
+		{"from before, sealed under another secret key", func(t *testing.T, h *harness, id uint64) {
+			h.fromBefore(id, mustSeal(t, other, `{"by": "Sam Ortiz"}`))
 		}, "open an email's parameters: "},
-		{"parameters that are not a set of them", func(t *testing.T, h *harness) string {
-			return mustSeal(t, h.worker.secrets, `["Sam Ortiz"]`)
+		{"from before, with parameters that are not a set of them", func(t *testing.T, h *harness, id uint64) {
+			h.fromBefore(id, mustSeal(t, h.worker.secrets, `["Sam Ortiz"]`))
 		}, "read its parameters: "},
+		{"from before, with less than its template needs", func(t *testing.T, h *harness, id uint64) {
+			h.fromBefore(id, mustSeal(t, h.worker.secrets, `{"by": "Sam Ortiz"}`))
+		}, "write the test email's text: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newHarness(t)
 			id := h.queue(test())
-			if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("params_sealed", tt.seal(t, h)).Error; err != nil {
-				t.Fatal(err)
-			}
+			tt.change(t, h, id)
 			h.run()
 			e := h.email(id)
-			if e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" || e.NextAttemptAt != nil ||
-				!strings.HasPrefix(e.LastError, tt.says) {
+			if e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" || e.Written != nil ||
+				e.NextAttemptAt != nil || !strings.HasPrefix(e.LastError, tt.says) {
 				t.Fatalf("got %+v, want it given up on, saying %q", e, tt.says)
 			}
 			if got := h.tries(id); len(got) != 1 || !strings.HasPrefix(got[0], "failed: "+tt.says) {
@@ -530,6 +550,35 @@ func TestAnEmailThatCannotBeOpened(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rewrite has the email id waiting as written, sealed.
+func (h *harness) rewrite(id uint64, written string) {
+	h.t.Helper()
+	if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("written", written).Error; err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// fromBefore has the email id waiting as one queued before emails were
+// written when queued: with its parameters, sealed, and no copy of it.
+func (h *harness) fromBefore(id uint64, sealed string) {
+	h.t.Helper()
+	err := h.db.Model(&models.Email{}).Where("id = ?", id).
+		Updates(map[string]any{"params_sealed": sealed, "written": nil, "shown": nil}).Error
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// mustSealWritten is b sealed as an email as written is, with keys.
+func mustSealWritten(t *testing.T, keys *secrets.Secrets, b []byte) string {
+	t.Helper()
+	sealed, err := keys.SealWritten(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed
 }
 
 // mustSeal is params sealed as the outbox seals them, with keys.
@@ -609,7 +658,7 @@ func TestALookTheDatabaseFails(t *testing.T) {
 			})
 			e := h.email(id)
 			if e.Status != models.EmailQueued || e.Attempts != tt.attempts || e.NextAttemptAt == nil ||
-				!e.NextAttemptAt.Equal(tt.next) || e.LastError != "" || e.ParamsSealed == "" {
+				!e.NextAttemptAt.Equal(tt.next) || e.LastError != "" || e.ParamsSealed == "" || e.Written == nil {
 				t.Fatalf("left as %+v, want queued, %d attempts, next at %s", e, tt.attempts, tt.next.Format(time.TimeOnly))
 			}
 			if got := h.tries(id); len(got) != 0 {

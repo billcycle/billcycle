@@ -17,7 +17,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -136,12 +135,14 @@ func (s *Service) Get(ctx context.Context, id uint64) (Record, error) {
 	return r, nil
 }
 
-// Message is what the email with id said, written again from what was kept
-// of it, for See the message. What opened anything was never kept, so each
-// such link in it leads nowhere (standIn), and the business is as Settings ›
-// General says it is now. An email not tried yet is from whoever Sending mail
-// says email leaves from now, as it will be when it goes. An email from
-// before what emails say was kept is not found.
+// Message is what the email with id said, for See the message: as it was
+// written when it was queued, but for what opens anything, each such link
+// leading nowhere (standIn), and with the file it carried named under it. An
+// email queued before emails were written is written again from what was
+// kept of it, the business as Settings › General says it is now; one not
+// tried yet is from whoever Sending mail says email leaves from now, as it
+// will be when it goes. An email from before what emails say was kept is
+// not found.
 func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	l, err := s.find(ctx, id)
 	if err != nil {
@@ -150,31 +151,42 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	return s.written(ctx, l)
 }
 
-// written is the email l as See the message shows it, written again from
-// what was kept of it, as Message says.
+// written is the email l as See the message shows it, as Message says.
 func (s *Service) written(ctx context.Context, l Listed) (Shown, error) {
-	if l.Kept == nil {
+	var doc string
+	switch {
+	case l.Shown != nil && *l.Shown != "":
+		shown, err := unpackShown(*l.Shown)
+		if err != nil {
+			return Shown{}, fmt.Errorf("read email %d as it was written: %w", l.ID, err)
+		}
+		// The file it carried, which a mail app shows under the message:
+		// never in the email itself. Its link stands in like the rest, for
+		// the page to point at the PDF.
+		doc = withAttached(shown, s.renderer.catalog(language(l.Language)), l.AttachedName, l.AttachedPages)
+	case l.Kept == nil:
 		return Shown{}, apierr.NotFound("What email %d said was not kept: it was sent before BillCycle kept what emails say.", l.ID)
-	}
-	params := maps.Clone(l.Kept)
-	for _, name := range secretParams[l.Template] {
-		params[name] = standIn(name)
-	}
-	if l.AttachedName != "" {
-		// The file it carried, which a mail app shows under the message, as
-		// the template does when it is given one: never in the email itself.
-		// Its link stands in like the rest, for the page to point at the PDF.
-		params["attached"] = map[string]any{"name": l.AttachedName, "pages": l.AttachedPages}
-	}
-	written, err := s.renderer.Render(ctx, l.Language, l.Template, params)
-	if err != nil {
-		return Shown{}, fmt.Errorf("write email %d again: %w", l.ID, err)
+	default:
+		b, err := s.renderer.Brand(ctx)
+		if err != nil {
+			return Shown{}, err
+		}
+		shared := Shared{Business: s.renderer.business(), Brand: b, Language: l.Language, ToName: l.ToName}
+		if l.AttachedName != "" {
+			shared.Attached = attachedLine(s.renderer.catalog(language(l.Language)), b.Accent, l.AttachedName,
+				l.AttachedPages)
+		}
+		written, err := s.renderer.write(shared, l.Template, standingIn(l.Template, l.Kept))
+		if err != nil {
+			return Shown{}, fmt.Errorf("write email %d again: %w", l.ID, err)
+		}
+		doc = written.HTML
 	}
 	if l.FromAddress == "" {
 		from := s.worker.From()
 		l.FromName, l.FromAddress = from.Name, from.Address
 	}
-	return Shown{Listed: l, HTML: written.HTML, Hidden: len(secretParams[l.Template]) > 0}, nil
+	return Shown{Listed: l, HTML: doc, Hidden: len(secretParams[l.Template]) > 0}, nil
 }
 
 // Coming is an email not queued yet, written as it will be sent: who it will
@@ -188,18 +200,19 @@ type Coming struct {
 }
 
 // Preview writes m as it will be sent, for a page to show before it goes, as
-// Message writes a kept email again: each link that opens anything stands
-// in, as it is made only when the email goes, and the file it will carry,
-// attached, ends it as a mail app shows one.
+// Message shows a queued email: each link that opens anything stands in, as
+// it is made only when the email goes, and the file it will carry,
+// attached, is named under it as a mail app shows one.
 func (s *Service) Preview(ctx context.Context, m Message, attached *Attachment) (Coming, error) {
-	params := maps.Clone(m.Params)
-	for _, name := range secretParams[m.Template] {
-		params[name] = standIn(name)
+	b, err := s.renderer.Brand(ctx)
+	if err != nil {
+		return Coming{}, err
 	}
+	shared := Shared{Business: s.renderer.business(), Brand: b, Language: m.Language, ToName: m.To.Name}
 	if attached != nil {
-		params["attached"] = map[string]any{"name": attached.Name, "pages": attached.Pages}
+		shared.Attached = attachedLine(s.renderer.catalog(language(m.Language)), b.Accent, attached.Name, attached.Pages)
 	}
-	written, err := s.renderer.Render(ctx, m.Language, m.Template, params)
+	written, err := s.renderer.write(shared, m.Template, standingIn(m.Template, m.Params))
 	if err != nil {
 		return Coming{}, fmt.Errorf("write the email as it will be sent: %w", err)
 	}

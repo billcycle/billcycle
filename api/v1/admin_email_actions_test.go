@@ -223,9 +223,10 @@ func TestDealingWithAFailedEmailRefusesWhatItCannotDo(t *testing.T) {
 		})
 	}
 
-	// Its words not kept, it is sent again from the invoice's page, and not
-	// shown.
-	if err := a.db.Model(&models.Email{}).Where("id = ?", bounced.ID).Update("kept", nil).Error; err != nil {
+	// Its words not kept, as an email's were not before they were, it is sent
+	// again from the invoice's page, and not shown.
+	err := a.db.Model(&models.Email{}).Where("id = ?", bounced.ID).Updates(map[string]any{"kept": nil, "shown": nil}).Error
+	if err != nil {
 		t.Fatal(err)
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: one + "/resend", cookie: sam,

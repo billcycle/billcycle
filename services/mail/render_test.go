@@ -896,7 +896,7 @@ func TestThePortalInvitation(t *testing.T) {
 func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
 	t.Helper()
 	fsys := fstest.MapFS{}
-	err := fs.WalkDir(templateFiles, "templates", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(templateFiles, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -947,6 +947,9 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 			"the test email's text in en has no subject"},
 		{"an email missing", map[string]string{"templates/en/password_reset.html": ""},
 			"parse the password_reset email in en: "},
+		{"a catalog that is not JSON", map[string]string{"words/en.json": "{"}, "read words/en.json: "},
+		{"no catalog in English", map[string]string{"words/en.json": "", "words/fr.json": "{}"},
+			"no catalog of the emails' words in English"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -955,6 +958,15 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
 			}
 		})
+	}
+
+	// A catalog that is there but cannot be read: here, a folder by its
+	// name.
+	fsys := templatesWith(t, nil)
+	fsys["words/fr.json"] = &fstest.MapFile{Mode: fs.ModeDir}
+	if _, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil); err == nil ||
+		!strings.HasPrefix(err.Error(), "read words/fr.json: ") {
+		t.Fatalf("a catalog that cannot be read: %v", err)
 	}
 }
 
@@ -1215,8 +1227,13 @@ func TestTheOverdueEmail(t *testing.T) {
 
 	yesterday := overdueSample()
 	yesterday["yesterday"], yesterday["days"], yesterday["title"] = true, "1", ""
-	yesterday["attached"] = map[string]any{"name": "INV-2026-0042 Harbor & Pine Dental.pdf", "pages": 1}
-	got, err = r.Render(t.Context(), "en", TemplateOverdue, yesterday)
+	// As See the message shows it, naming its PDF.
+	b, err := r.Brand(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.write(Shared{Business: r.business(), Brand: b, Language: "en",
+		Attached: attachedLine(r.catalog("en"), b.Accent, "INV-2026-0042 Harbor & Pine Dental.pdf", 1)}, TemplateOverdue, yesterday)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -370,28 +370,16 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	})
 }
 
-// prepare opens the email's parameters, reads how the business looks, writes
-// the email and draws the PDF it carries. Opening and writing go no better
-// for trying again, so either failing is for good; reading the look and
-// drawing the PDF read the database, which may answer the next time.
+// prepare opens the email as it was written when it was queued, and draws
+// the PDF it carries. An email queued before emails were written is written
+// now, from its parameters, looking as the business does now. Opening and
+// writing go no better for trying again, so either failing is for good;
+// reading the look and drawing the PDF read the database, which may answer
+// the next time.
 func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Envelope, error) {
-	params := map[string]any{}
-	if m.ParamsSealed != "" {
-		raw, err := w.secrets.OpenParams(m.ParamsSealed)
-		if err != nil {
-			return Envelope{}, permanent(err)
-		}
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return Envelope{}, permanent(fmt.Errorf("read its parameters: %w", err))
-		}
-	}
-	b, err := w.renderer.Brand(ctx)
+	r, err := w.written(ctx, m)
 	if err != nil {
 		return Envelope{}, err
-	}
-	r, err := w.renderer.RenderWith(b, m.Language, m.Template, params)
-	if err != nil {
-		return Envelope{}, permanent(err)
 	}
 	env := Envelope{
 		From: d.From, ReplyTo: d.ReplyTo, To: mail.Address{Name: m.ToName, Address: m.ToAddress},
@@ -412,13 +400,47 @@ func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Env
 	return env, nil
 }
 
+// written is m as it goes: as it was written when it was queued, or, for an
+// email from before, written now from its parameters.
+func (w *Worker) written(ctx context.Context, m *models.Email) (sent, error) {
+	if m.Written != nil && *m.Written != "" {
+		r, err := openWritten(w.secrets, *m.Written)
+		if err != nil {
+			return sent{}, permanent(err)
+		}
+		return r, nil
+	}
+	params := map[string]any{}
+	if m.ParamsSealed != "" {
+		raw, err := w.secrets.OpenParams(m.ParamsSealed)
+		if err != nil {
+			return sent{}, permanent(err)
+		}
+		if err := json.Unmarshal(raw, &params); err != nil {
+			return sent{}, permanent(fmt.Errorf("read its parameters: %w", err))
+		}
+	}
+	b, err := w.renderer.Brand(ctx)
+	if err != nil {
+		return sent{}, err
+	}
+	s := Shared{Business: w.renderer.business(), Brand: b, Language: m.Language, ToName: m.ToName}
+	r, err := w.renderer.write(s, m.Template, params)
+	if err != nil {
+		return sent{}, permanent(err)
+	}
+	return sent{HTML: r.HTML, Text: r.Text}, nil
+}
+
 // finish records the end of an email, sent or given up on, with its last
-// try and who it was from, when it was tried, and clears its parameters:
-// nothing an email carried stays at rest once it is done with.
+// try and who it was from, when it was tried, and clears its parameters and
+// the copy it went as: nothing an email carried that opens anything stays at
+// rest once it is done with.
 func (w *Worker) finish(ctx context.Context, m *models.Email, status string, sender mail.Address, r Receipt, cause error,
 	now time.Time,
 ) error {
-	updates := from(map[string]any{"status": status, "params_sealed": "", "next_attempt_at": nil, "updated_at": now}, sender)
+	updates := from(map[string]any{"status": status, "params_sealed": "", "written": nil, "next_attempt_at": nil,
+		"updated_at": now}, sender)
 	attempt := models.EmailAttempt{EmailID: m.ID, AttemptedAt: now}
 	if status == models.EmailSent {
 		updates["sent_at"], updates["message_id"], updates["last_error"] = now, r.MessageID, ""
