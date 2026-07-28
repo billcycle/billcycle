@@ -14,6 +14,9 @@
 package mail
 
 import (
+	"encoding/json"
+	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -64,5 +67,88 @@ func TestEveryVariableIsDescribed(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Each kind's fill writes every variable the kind declares, and none it
+// does not, so that what the editor offers is what the email is given.
+func TestEachFillWritesItsVariables(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	for _, name := range templates {
+		if stillPaired(name) {
+			// Written from a pair of templates, which has no fill.
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			f := r.fill(Shared{Business: r.business(), Language: "en"}, name, samples[name])
+			// The subject is written from the rest, and joins them after.
+			got := slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(f.v)), "email.subject")))
+			if want := slices.Sorted(maps.Keys(r.vocabs[name])); !slices.Equal(got, want) {
+				t.Errorf("wrote %v\nwant %v", got, want)
+			}
+		})
+	}
+}
+
+// What opens anything is what the kind requires: each param that is not
+// kept (secretParams) is written into a variable its template must write,
+// and a kind with no such param requires nothing of its own.
+func TestALinkIsRequired(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	for _, k := range Kinds {
+		if stillPaired(k.Name) {
+			// Written from a pair of templates, which has no fill.
+			continue
+		}
+		t.Run(k.Name, func(t *testing.T) {
+			secret := secretParams[k.Name]
+			if len(secret) != len(k.Required) {
+				t.Fatalf("requires %v, with %v that opens anything", k.Required, secret)
+			}
+			params := maps.Clone(samples[k.Name])
+			for _, p := range secret {
+				params[p] = "https://billing.fjord.example/opens#it"
+			}
+			f := r.fill(Shared{Business: r.business(), Language: "en"}, k.Name, params)
+			for _, v := range k.Required {
+				if got, _ := f.v[v].(string); !strings.Contains(got, "opens#it") {
+					t.Errorf("%s holds %q, not what opens it", v, got)
+				}
+			}
+		})
+	}
+}
+
+// BillCycle's own templates pass every check a template staff save is held
+// to, with the variables each kind requires: they are where the editor
+// starts.
+func TestBillCyclesTemplatesPassTheChecks(t *testing.T) {
+	b, err := fs.ReadFile(templateFiles, "templates/en/subjects.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var subjects map[string]string
+	if err := json.Unmarshal(b, &subjects); err != nil {
+		t.Fatal(err)
+	}
+	pairs := 0
+	for _, k := range Kinds {
+		if stillPaired(k.Name) {
+			// A pair of templates is not in the language.
+			pairs++
+			continue
+		}
+		t.Run(k.Name, func(t *testing.T) {
+			src, err := fs.ReadFile(templateFiles, "templates/en/"+k.Name+".html")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Check(subjects[k.Name], string(src), k.Vocabulary(), k.RequiredAll()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if len(subjects) != len(templates)-pairs {
+		t.Errorf("%d subjects for %d templates", len(subjects), len(templates)-pairs)
 	}
 }

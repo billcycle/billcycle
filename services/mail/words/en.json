@@ -2,5 +2,9 @@
   "attached": {
     "page": "PDF, 1 page",
     "pages": "PDF, {n} pages"
+  },
+  "why": {
+    "password_reset": "Sent because a new password was asked for at {host}.",
+    "test": "Sent because a test was asked for at {host}."
   }
 }

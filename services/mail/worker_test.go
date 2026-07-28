@@ -325,8 +325,7 @@ func TestTriedAgainUntilGivenUp(t *testing.T) {
 	}
 }
 
-// An email the server refuses for good is not tried again; one that cannot
-// be written is not queued at all.
+// An email the server refuses for good is not tried again.
 func TestRefusedForGood(t *testing.T) {
 	h := newHarness(t)
 	h.sender.fail = []error{permanent(errors.New("mail.fjord.example refused the address sam@fjord.example: 550 5.1.1 No such user"))}
@@ -335,16 +334,6 @@ func TestRefusedForGood(t *testing.T) {
 	if e := h.email(id); e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" || e.Written != nil ||
 		!strings.Contains(e.LastError, "550 5.1.1 No such user") {
 		t.Fatalf("refused: %+v", e)
-	}
-
-	// Queued with what its subject needs but not its message.
-	broken := test()
-	broken.Params = map[string]any{"by": "Sam Ortiz"}
-	err := db.WithTx(t.Context(), h.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return h.outbox.Queue(t.Context(), tx, broken)
-	})
-	if err == nil || !strings.Contains(err.Error(), "map has no entry for key") {
-		t.Fatalf("one that cannot be written: %v", err)
 	}
 	if h.sender.count() != 0 {
 		t.Fatal("sent")
@@ -527,9 +516,10 @@ func TestAnEmailThatCannotBeOpened(t *testing.T) {
 		{"from before, with parameters that are not a set of them", func(t *testing.T, h *harness, id uint64) {
 			h.fromBefore(id, mustSeal(t, h.worker.secrets, `["Sam Ortiz"]`))
 		}, "read its parameters: "},
-		{"from before, with less than its template needs", func(t *testing.T, h *harness, id uint64) {
+		{"from before, with a template that cannot write it", func(t *testing.T, h *harness, id uint64) {
 			h.fromBefore(id, mustSeal(t, h.worker.secrets, `{"by": "Sam Ortiz"}`))
-		}, "write the test email's text: "},
+			unwritable(t, h.worker.renderer, TemplateTest)
+		}, "write the test email: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

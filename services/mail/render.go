@@ -14,43 +14,27 @@
 package mail
 
 import (
-	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
-	htmltemplate "html/template"
 	"io/fs"
 	"maps"
 	"slices"
 	"strings"
-	texttemplate "text/template"
 
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
+// Each email is one whole HTML document in the template language
+// (language.go), templates/<language>/<kind>.html, and its subject a line in
+// templates/<language>/subjects.json. Its plain text is made from its HTML
+// (text.go). A kind not written so yet is still a pair of templates
+// (legacy.go).
+//
 //go:embed templates words/*.json
 var templateFiles embed.FS
-
-// Data is what a template sees.
-type Data struct {
-	Subject  string
-	Language string
-	// Params are what the email was queued with. Numbers come back from
-	// JSON as float64.
-	Params map[string]any
-	// Business is who the email is from, as Settings › General says.
-	Business Business
-	// Host is the address BillCycle is reached at, without its scheme, as
-	// the footer says it.
-	Host string
-	// Brand is how the business looks in the email.
-	Brand Brand
-	// Attached is the line that names the file the email carries, as a mail
-	// app shows one under the message, or the mark that stands for it until
-	// the email is sent (values.go); empty for none.
-	Attached htmltemplate.HTML
-}
 
 // Brand is how an email looks, as Settings › Branding has the business look
 // when it is written. Its pictures are at absolute addresses, as a mail app
@@ -102,6 +86,11 @@ type Rendered struct {
 	HTML    string
 }
 
+// typedSubjects are the kinds whose subject is the one typed in the window
+// they are sent from, the param subject: the template's subject is the one
+// that window offers.
+var typedSubjects = []string{TemplateInvoice, TemplateQuote}
+
 // Renderer writes emails from their templates, in their language, with the
 // business as the settings say it is when the email is written, and looking
 // as it does then.
@@ -111,11 +100,17 @@ type Renderer struct {
 	current  func() settings.Values
 	looks    Looks
 	catalogs map[string]catalog
-	html     map[string]*htmltemplate.Template
-	text     map[string]*texttemplate.Template
+	// html and subjects are each kind's template and subject, by language
+	// and kind: "en/invoice".
+	html     map[string]*Template
+	subjects map[string]*Subject
+	// vocabs are each kind's variables, by kind.
+	vocabs map[string]Vocabulary
+	// legacy is the kinds still written from pairs of templates.
+	legacy legacy
 }
 
-// NewRenderer parses every template in every language, so a broken one stops
+// NewRenderer reads every template in every language, so a broken one stops
 // the server at startup rather than the first time somebody needs that
 // email. publicURL is the address BillCycle is reached at, current the
 // settings as they stand (settings.Service.Current), and looks how the
@@ -138,71 +133,95 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 		current:  current,
 		looks:    looks,
 		catalogs: catalogs,
-		html:     map[string]*htmltemplate.Template{},
-		text:     map[string]*texttemplate.Template{},
+		html:     map[string]*Template{},
+		subjects: map[string]*Subject{},
+		vocabs:   map[string]Vocabulary{},
+	}
+	for _, name := range templates {
+		k, _ := kindOf(name)
+		r.vocabs[name] = k.Vocabulary()
+	}
+	if r.legacy, err = legacyFrom(fsys); err != nil {
+		return nil, err
 	}
 	for _, lang := range settings.Languages {
+		dir := "templates/" + lang + "/"
+		b, err := fs.ReadFile(fsys, dir+"subjects.json")
+		if err != nil {
+			return nil, fmt.Errorf("read the emails' subjects in %s: %w", lang, err)
+		}
+		var subjects map[string]string
+		if err := json.Unmarshal(b, &subjects); err != nil {
+			return nil, fmt.Errorf("read the emails' subjects in %s: %w", lang, err)
+		}
 		for _, name := range templates {
-			dir := "templates/" + lang + "/"
-			// missingkey=error, so an email queued without a parameter its
-			// template needs fails loudly instead of telling somebody
-			// "<no value>".
-			h, err := htmltemplate.New("layout.html").Funcs(htmlFuncs).Option("missingkey=error").
-				ParseFS(fsys, dir+"layout.html", dir+name+".html")
+			if paired(fsys, dir+name) {
+				continue
+			}
+			vocab := r.vocabs[name]
+			src, err := fs.ReadFile(fsys, dir+name+".html")
 			if err != nil {
-				return nil, fmt.Errorf("parse the %s email in %s: %w", name, lang, err)
+				return nil, fmt.Errorf("read the %s email in %s: %w", name, lang, err)
 			}
-			t, err := texttemplate.New("layout.txt").Funcs(textFuncs).Option("missingkey=error").
-				ParseFS(fsys, dir+"layout.txt", dir+name+".txt")
+			t, err := ParseTemplate(name, string(src), vocab)
 			if err != nil {
-				return nil, fmt.Errorf("parse the %s email's text in %s: %w", name, lang, err)
+				return nil, fmt.Errorf("the %s email in %s: %w", name, lang, err)
 			}
-			if t.Lookup("subject") == nil {
-				return nil, fmt.Errorf("the %s email's text in %s has no subject", name, lang)
+			subject, ok := subjects[name]
+			if !ok {
+				return nil, fmt.Errorf("the %s email in %s has no subject", name, lang)
 			}
-			r.html[lang+"/"+name], r.text[lang+"/"+name] = h, t
+			s, err := ParseSubject(subject, vocab)
+			if err != nil {
+				return nil, fmt.Errorf("the %s email's subject in %s: %w", name, lang, err)
+			}
+			r.html[lang+"/"+name], r.subjects[lang+"/"+name] = t, s
 		}
 	}
 	return r, nil
 }
 
-// Subject is the subject of an email, as its text template writes it on one
-// line. It is written when the email is queued, so it must say nothing the
-// email may not keep.
-func (r *Renderer) Subject(lang, template string, params map[string]any) (string, error) {
-	return r.subject(Shared{Business: r.business(), Language: lang}, template, params)
+// catalog is the words of lang, or English's.
+func (r *Renderer) catalog(lang string) catalog {
+	if c, ok := r.catalogs[lang]; ok {
+		return c
+	}
+	return r.catalogs["en"]
 }
 
-// subject is the subject of an email, with what s says of everything else.
-func (r *Renderer) subject(s Shared, template string, params map[string]any) (string, error) {
-	t, ok := r.text[language(s.Language)+"/"+template]
-	if !ok {
-		return "", fmt.Errorf("no email template %q", template)
-	}
-	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, "subject", r.data(s, "", params)); err != nil {
-		return "", fmt.Errorf("write the %s email's subject: %w", template, err)
-	}
-	return strings.Join(strings.Fields(b.String()), " "), nil
-}
-
-// Block is one named block of an email's text template, written out: what
-// an email offers to be changed before it is sent, such as the message staff
-// may rewrite, comes from the template, so that its words are the
-// language's own. Blank lines inside it are kept; it is trimmed at either end.
+// Block is a part of an email that the window it is sent from offers to
+// change before it goes, written in the email's language from params:
+// default_subject, the subject its template writes; default_message, the
+// message the person sending it may rewrite; and run_subject, the subject of
+// an invoice a subscription's run sends.
 func (r *Renderer) Block(lang, template, block string, params map[string]any) (string, error) {
-	t, ok := r.text[language(lang)+"/"+template]
-	if !ok {
+	lang = language(lang)
+	if _, ok := r.legacy.text[lang+"/"+template]; ok {
+		return r.legacyBlock(lang, template, block, params)
+	}
+	if _, ok := r.html[lang+"/"+template]; !ok {
 		return "", fmt.Errorf("no email template %q", template)
 	}
-	if t.Lookup(block) == nil {
-		return "", fmt.Errorf("the %s email has no %s", template, block)
+	c := r.catalog(lang)
+	switch {
+	case block == "default_subject":
+		f := r.fill(Shared{Business: r.business(), Language: lang}, template, params)
+		return r.subjects[lang+"/"+template].Write(f.v), nil
+	case block == "default_message" && slices.Contains(typedSubjects, template):
+		f := &fill{p: params, c: c}
+		greeting := c.t("greeting.unnamed")
+		if f.is("first") {
+			greeting = c.t("greeting.named", "first", f.text("first"))
+		}
+		key := template + ".message"
+		if f.is("title") {
+			key += "_titled"
+		}
+		return c.t(key, "greeting", greeting, "number", f.text("number"), "title", f.text("title")), nil
+	case block == "run_subject" && template == TemplateInvoice:
+		return c.t("invoice.run_subject", "month", (&fill{p: params}).text("month")), nil
 	}
-	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, block, r.data(Shared{Business: r.business(), Language: lang}, "", params)); err != nil {
-		return "", fmt.Errorf("write the %s email's %s: %w", template, block, err)
-	}
-	return strings.TrimSpace(b.String()), nil
+	return "", fmt.Errorf("the %s email has no %s", template, block)
 }
 
 // Render writes an email: its subject, plain text and HTML, looking as the
@@ -251,48 +270,63 @@ func shown(p brand.Picture, tall, widest int) (width, height int) {
 
 // RenderWith writes an email as Render does, looking as b says.
 func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]any) (Rendered, error) {
-	return r.write(Shared{Business: r.business(), Brand: b, Language: lang}, template, params)
+	return r.write(Shared{Business: r.business(), Brand: b, Language: language(lang)}, template, params)
 }
 
 // write writes the email template from params, with what s says of
-// everything else: its subject, its plain text and its HTML.
+// everything else: its subject, its HTML, and the plain text made from it.
 func (r *Renderer) write(s Shared, template string, params map[string]any) (Rendered, error) {
-	key := language(s.Language) + "/" + template
-	h, ok := r.html[key]
+	s.Language = language(s.Language)
+	key := s.Language + "/" + template
+	if _, ok := r.legacy.html[key]; ok {
+		return r.legacyWrite(s, template, params)
+	}
+	t, ok := r.html[key]
 	if !ok {
 		return Rendered{}, fmt.Errorf("no email template %q", template)
 	}
-	subject, err := r.subject(s, template, params)
+	f := r.fill(s, template, params)
+	subject := r.subjects[key].Write(f.v)
+	if slices.Contains(typedSubjects, template) && f.is("subject") {
+		subject = strings.Join(strings.Fields(f.text("subject")), " ")
+	}
+	f.set("email.subject", subject)
+	doc, err := t.Write(f.v)
 	if err != nil {
-		return Rendered{}, err
-	}
-	d := r.data(s, subject, params)
-	var tb, hb bytes.Buffer
-	if err := r.text[key].Execute(&tb, d); err != nil {
-		return Rendered{}, fmt.Errorf("write the %s email's text: %w", template, err)
-	}
-	if err := h.Execute(&hb, d); err != nil {
 		return Rendered{}, fmt.Errorf("write the %s email: %w", template, err)
 	}
-	return Rendered{Subject: subject, Text: strings.TrimSpace(tb.String()) + "\n", HTML: hb.String()}, nil
+	return Rendered{Subject: subject, Text: textOf(doc), HTML: doc}, nil
 }
 
-// data is what the template sees: params, with what s says of everything
-// else.
-func (r *Renderer) data(s Shared, subject string, params map[string]any) Data {
+// fill is the variables of the email template written from params, with
+// what s says of everything else.
+func (r *Renderer) fill(s Shared, template string, params map[string]any) *fill {
 	if params == nil {
 		params = map[string]any{}
 	}
-	return Data{
-		Subject:  subject,
-		Language: language(s.Language),
-		Params:   params,
-		Host:     r.host,
-		Business: s.Business,
-		Brand:    s.Brand,
-		Attached: s.Attached,
+	f := &fill{p: params, c: r.catalog(language(s.Language)), v: Values{}, host: r.host}
+	sharedValues(s, f)
+	// Of what emails share, each kind is given what it declares: an email
+	// to staff has no contact, and only some carry a file or a message.
+	for name := range f.v {
+		if _, ok := r.vocabs[template][name]; !ok {
+			delete(f.v, name)
+		}
 	}
+	if fn, ok := fills[template]; ok {
+		fn(f)
+	}
+	return f
 }
+
+// fills read each kind's params into its variables.
+var fills = func() map[string]fillFunc {
+	out := map[string]fillFunc{}
+	for _, group := range []map[string]fillFunc{staffFills} {
+		maps.Copy(out, group)
+	}
+	return out
+}()
 
 // business is the business as Settings › General says it is now.
 func (r *Renderer) business() Business {
@@ -304,14 +338,6 @@ func (r *Renderer) business() Business {
 		Phone:   g.Phone,
 		Website: g.Website,
 	}
-}
-
-// catalog is the words of lang, or English's.
-func (r *Renderer) catalog(lang string) catalog {
-	if c, ok := r.catalogs[lang]; ok {
-		return c
-	}
-	return r.catalogs["en"]
 }
 
 // language is lang when BillCycle writes in it, and English otherwise.
@@ -342,91 +368,4 @@ func paragraphs(text any) [][]string {
 		out = append(out, para)
 	}
 	return out
-}
-
-// join is list written out with sep between its items, for a fact made of
-// several: the days autopay tried an invoice, "Dec 2 and Dec 5", the word
-// between them the template's. A list read back from the outbox is []any,
-// and one queued just now []string; anything else is written as it is.
-func join(list any, sep string) string {
-	switch l := list.(type) {
-	case []string:
-		return strings.Join(l, sep)
-	case []any:
-		parts := make([]string, len(l))
-		for i, v := range l {
-			parts[i] = fmt.Sprint(v)
-		}
-		return strings.Join(parts, sep)
-	}
-	return fmt.Sprint(list)
-}
-
-// The helpers the templates use.
-var (
-	shared = map[string]any{
-		"facts":      facts,
-		"someFacts":  someFacts,
-		"join":       join,
-		"paragraphs": paragraphs,
-	}
-	// A copy, so that the button is the HTML's alone.
-	htmlFuncs = withButton(htmltemplate.FuncMap(maps.Clone(shared)))
-	textFuncs = texttemplate.FuncMap(shared)
-)
-
-// Fact is one line of the short list of facts under an email's message.
-type Fact struct {
-	Label string
-	Value any
-}
-
-// facts pairs its arguments, label then value, for the layout's "facts"
-// template: a template can hand another only one value.
-func facts(pairs ...any) ([]Fact, error) {
-	if len(pairs)%2 != 0 {
-		return nil, fmt.Errorf("facts takes a label and a value, in pairs, not %d arguments", len(pairs))
-	}
-	out := make([]Fact, 0, len(pairs)/2)
-	// i+1 < len rather than i < len, which is the same with an even number of
-	// pairs, and says to the reader, and to gosec, that pairs[i+1] is there.
-	for i := 0; i+1 < len(pairs); i += 2 {
-		out = append(out, Fact{Label: fmt.Sprint(pairs[i]), Value: pairs[i+1]})
-	}
-	return out, nil
-}
-
-// someFacts is facts without the pairs whose value is empty: for an email
-// whose facts are there only sometimes, such as the reason a customer gave,
-// which would otherwise take a template a branch for each way they fall.
-func someFacts(pairs ...any) ([]Fact, error) {
-	all, err := facts(pairs...)
-	if err != nil {
-		return nil, err
-	}
-	out := all[:0]
-	for _, f := range all {
-		if f.Value != nil && f.Value != "" {
-			out = append(out, f)
-		}
-	}
-	return out, nil
-}
-
-// Button is a call to action, drawn by the layout's "button" template in the
-// email's accent.
-type Button struct {
-	URL   string
-	Label string
-	Brand Brand
-}
-
-// withButton adds btn, which a template passes to {{template "button"}},
-// giving it the email ($) whose accent it takes. The address goes through
-// the HTML template's own escaping, which also refuses anything but http(s).
-func withButton(f htmltemplate.FuncMap) htmltemplate.FuncMap {
-	f["btn"] = func(d Data, url any, label string) Button {
-		return Button{URL: fmt.Sprint(url), Label: label, Brand: d.Brand}
-	}
-	return f
 }

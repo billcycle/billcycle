@@ -14,6 +14,7 @@
 package mail
 
 import (
+	"encoding/json"
 	"html"
 	"io/fs"
 	"log/slog"
@@ -246,6 +247,57 @@ func newRenderer(t *testing.T, v settings.Values) *Renderer {
 	return r
 }
 
+// templatesWith is the embedded templates and words with each file named in
+// change put in place of its own, or taken away when its text is "".
+func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
+	t.Helper()
+	fsys := fstest.MapFS{}
+	err := fs.WalkDir(templateFiles, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(templateFiles, path)
+		fsys[path] = &fstest.MapFile{Data: b}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range change {
+		if text == "" {
+			delete(fsys, path)
+			continue
+		}
+		fsys[path] = &fstest.MapFile{Data: []byte(text)}
+	}
+	return fsys
+}
+
+// rendererOver is a renderer over fsys, which must parse.
+func rendererOver(t *testing.T, fsys fs.FS) *Renderer {
+	t.Helper()
+	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// unwritable has r write template with HTML that cannot be written with what
+// the kind's fill gives it, which takes the business's name for a list: as
+// no template BillCycle has, or staff can save, would.
+func unwritable(t *testing.T, r *Renderer, template string) {
+	t.Helper()
+	vocab := Vocabulary{"business.name": {Fields: map[string]Shape{"name": {}}}}
+	broken, err := ParseTemplate(template, "<p>{{#business.name}}{{name}}{{/business.name}}</p>", vocab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range settings.Languages {
+		r.html[lang+"/"+template] = broken
+	}
+}
+
 // Every email is written in every language, with a subject on one line, and
 // the business in its footer.
 func TestEveryTemplateRenders(t *testing.T) {
@@ -296,7 +348,7 @@ func TestTheTestEmail(t *testing.T) {
 	if !strings.Contains(got.HTML, "&lt;b&gt;Sam&lt;/b&gt; sent this test") || strings.Contains(got.HTML, "<b>Sam") {
 		t.Fatalf("html %q", got.HTML)
 	}
-	if !strings.Contains(got.Text, "<b>Sam</b> sent this test") || !strings.Contains(got.Text, "Server:   mail.fjord.example:587") {
+	if !strings.Contains(got.Text, "<b>Sam</b> sent this test") || !strings.Contains(got.Text, "\nServer: mail.fjord.example:587\n") {
 		t.Fatalf("text %q", got.Text)
 	}
 
@@ -309,26 +361,27 @@ func TestTheTestEmail(t *testing.T) {
 	logged := maps.Clone(params)
 	logged["server"], logged["log"] = "", true
 	if got, err := r.Render(t.Context(), "en", TemplateTest, logged); err != nil || !strings.Contains(got.Text, "through the server's log.") ||
-		!strings.Contains(got.HTML, "the server&#39;s log (MAIL_SENDER=log)") {
+		!strings.Contains(html.UnescapeString(got.HTML), "the server's log (MAIL_SENDER=log)") {
 		t.Fatalf("to the log: %+v, %v", got, err)
 	}
 
-	// A parameter left out fails, rather than telling somebody "<no value>".
-	if _, err := r.Render(t.Context(), "en", TemplateTest, map[string]any{"by": "Sam Ortiz"}); err == nil {
-		t.Fatal("written without the server")
+	// A parameter left out is written as nothing, never as "<no value>".
+	if got, err := r.Render(t.Context(), "en", TemplateTest, map[string]any{"by": "Sam Ortiz"}); err != nil ||
+		strings.Contains(got.HTML+got.Text, "no value") || !strings.Contains(got.Text, "can send email through . It can.") {
+		t.Fatalf("written without the server: %v\n%s", err, got.Text)
 	}
 	if _, err := r.Render(t.Context(), "en", "no_such_email", params); err == nil {
 		t.Fatal("written from no template")
 	}
 
 	// Before first start there is no business to name: the email is from
-	// BillCycle, and its footer says only why it was sent.
+	// BillCycle, as its footer says.
 	early := newRenderer(t, settings.FromConfig(config.Config{}))
 	got, err = early.Render(t.Context(), "en", TemplateTest, samples[TemplateTest])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got.HTML, `alt="BillCycle"`) || !strings.Contains(got.Text, "--\nSent because a test was asked for") {
+	if !strings.Contains(got.HTML, `alt="BillCycle"`) || !strings.Contains(got.Text, "\n\nBillCycle · Sent because a test was asked for") {
 		t.Fatalf("before first start: %q", got.Text)
 	}
 }
@@ -343,9 +396,9 @@ func TestThePasswordResetEmail(t *testing.T) {
 	if asked.Subject != "Choose a new password for BillCycle" {
 		t.Fatalf("subject %q", asked.Subject)
 	}
-	// The link, whole, in both parts: in the text on a line of its own, so
-	// that no mail program wraps it, and behind the button in the HTML.
-	if !strings.Contains(asked.Text, "\n"+link+"\n") || !strings.Contains(asked.HTML, `href="`+link+`"`) {
+	// The link, whole, in both parts: in the text after the button's words,
+	// and behind the button in the HTML.
+	if !strings.Contains(asked.Text, ": "+link+"\n") || !strings.Contains(asked.HTML, `href="`+link+`"`) {
 		t.Fatalf("no link in %q", asked.Text)
 	}
 	for _, part := range []string{asked.Text, asked.HTML} {
@@ -891,143 +944,6 @@ func TestThePortalInvitation(t *testing.T) {
 	}
 }
 
-// templatesWith is the embedded templates with each file named in change put
-// in place of its own, or taken away when its text is "".
-func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
-	t.Helper()
-	fsys := fstest.MapFS{}
-	err := fs.WalkDir(templateFiles, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := fs.ReadFile(templateFiles, path)
-		fsys[path] = &fstest.MapFile{Data: b}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for path, text := range change {
-		if text == "" {
-			delete(fsys, path)
-			continue
-		}
-		fsys[path] = &fstest.MapFile{Data: []byte(text)}
-	}
-	return fsys
-}
-
-// rendererOver is a renderer over fsys, which must parse.
-func rendererOver(t *testing.T, fsys fs.FS) *Renderer {
-	t.Helper()
-	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
-// A template that is broken, or missing, stops the server at startup, saying
-// which, rather than the first time somebody needs that email.
-func TestABrokenTemplateStopsTheServer(t *testing.T) {
-	// The embedded templates are what the others are made from, so they must
-	// parse as they are.
-	rendererOver(t, templatesWith(t, nil))
-
-	tests := []struct {
-		name   string
-		change map[string]string
-		says   string
-	}{
-		{"an email that does not parse", map[string]string{"templates/en/test.html": `{{define "content"}}{{.Params.by`},
-			"parse the test email in en: "},
-		{"an email's text that does not parse", map[string]string{"templates/en/test.txt": `{{define "subject"}}{{if}}{{end}}`},
-			"parse the test email's text in en: "},
-		{"an email's text with no subject", map[string]string{"templates/en/test.txt": `{{define "content"}}Hello{{end}}`},
-			"the test email's text in en has no subject"},
-		{"an email missing", map[string]string{"templates/en/password_reset.html": ""},
-			"parse the password_reset email in en: "},
-		{"a catalog that is not JSON", map[string]string{"words/en.json": "{"}, "read words/en.json: "},
-		{"no catalog in English", map[string]string{"words/en.json": "", "words/fr.json": "{}"},
-			"no catalog of the emails' words in English"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks, nil)
-			if err == nil || !strings.Contains(err.Error(), tt.says) || r != nil {
-				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
-			}
-		})
-	}
-
-	// A catalog that is there but cannot be read: here, a folder by its
-	// name.
-	fsys := templatesWith(t, nil)
-	fsys["words/fr.json"] = &fstest.MapFile{Mode: fs.ModeDir}
-	if _, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil); err == nil ||
-		!strings.HasPrefix(err.Error(), "read words/fr.json: ") {
-		t.Fatalf("a catalog that cannot be read: %v", err)
-	}
-}
-
-// A subject is written from what the email was queued with, and one that
-// needs what it was not given is not written: not when queued, and not when
-// sent.
-func TestASubjectNeedsWhatItSays(t *testing.T) {
-	r := rendererOver(t, templatesWith(t, map[string]string{
-		"templates/en/test.txt": `{{define "subject"}}A test from {{.Params.by}}{{end}}{{define "content"}}{{.Params.by}}{{end}}` +
-			`{{define "why"}}A test.{{end}}`,
-	}))
-	if got, err := r.Subject("en", TemplateTest, samples[TemplateTest]); err != nil || got != "A test from Sam Ortiz" {
-		t.Fatalf("with what it says: %q, %v", got, err)
-	}
-	want := `write the test email's subject: `
-	if _, err := r.Subject("en", TemplateTest, map[string]any{"server": "mail.fjord.example:587"}); err == nil ||
-		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), `map has no entry for key "by"`) {
-		t.Fatalf("Subject without it: %v, want it to say %q", err, want)
-	}
-	if _, err := r.Render(t.Context(), "en", TemplateTest,
-		map[string]any{"server": "mail.fjord.example:587"}); err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("Render without it: %v, want it to say %q", err, want)
-	}
-}
-
-// An email that needs no parameters for its subject has it written with none:
-// none is not a failure.
-func TestASubjectWithNoParameters(t *testing.T) {
-	r := newRenderer(t, fjordWorks())
-	if got, err := r.Subject("en", TemplateTest, nil); err != nil || got != "A test from BillCycle" {
-		t.Fatalf("Subject = %q, %v", got, err)
-	}
-}
-
-// The HTML is written as surely as the text: an email whose HTML needs a
-// parameter its text does not is refused whole, not sent with its text alone.
-func TestTheHTMLNeedsWhatItSaysToo(t *testing.T) {
-	r := newRenderer(t, fjordWorks())
-	// Written to the log, the test's text never names the server, and its
-	// HTML always does.
-	params := map[string]any{"by": "Sam Ortiz", "log": true, "from": "Fjord Works <billing@fjord.example>"}
-	got, err := r.Render(t.Context(), "en", TemplateTest, params)
-	if err == nil || !strings.Contains(err.Error(), "write the test email: ") ||
-		!strings.Contains(err.Error(), `map has no entry for key "server"`) || got != (Rendered{}) {
-		t.Fatalf("got %+v, %v; want the email refused for its HTML", got, err)
-	}
-}
-
-// facts pairs labels with their values, and refuses a label without one.
-func TestFactsComeInPairs(t *testing.T) {
-	got, err := facts("Server", "mail.fjord.example:587", "Sent by", "Sam Ortiz")
-	if err != nil || len(got) != 2 || got[0] != (Fact{Label: "Server", Value: "mail.fjord.example:587"}) ||
-		got[1] != (Fact{Label: "Sent by", Value: "Sam Ortiz"}) {
-		t.Fatalf("facts = %+v, %v", got, err)
-	}
-	if got, err := facts("Server", "mail.fjord.example:587", "Sent by"); err == nil ||
-		err.Error() != "facts takes a label and a value, in pairs, not 3 arguments" || got != nil {
-		t.Fatalf("a label without a value: %+v, %v", got, err)
-	}
-}
-
 // The invoice email says what is owed and when, leads to the invoice by its
 // link, and prints the message as it was typed: its paragraphs apart, and
 // the lines of one kept, escaped in the HTML.
@@ -1405,6 +1321,116 @@ func TestTheInvoiceEmailsDefaults(t *testing.T) {
 	if _, err := r.Block("en", TemplateInvoice, "default_message", map[string]any{"first": "Dana"}); err == nil ||
 		!strings.Contains(err.Error(), "write the invoice email's default_message") {
 		t.Errorf("a block missing a parameter = %v, want it refused", err)
+	}
+}
+
+// subjectsWith is the embedded subjects in English, with change made to
+// them: a subject that is "" is taken out.
+func subjectsWith(t *testing.T, change map[string]string) string {
+	t.Helper()
+	b, err := fs.ReadFile(templateFiles, "templates/en/subjects.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var subjects map[string]string
+	if err := json.Unmarshal(b, &subjects); err != nil {
+		t.Fatal(err)
+	}
+	for name, subject := range change {
+		if subject == "" {
+			delete(subjects, name)
+			continue
+		}
+		subjects[name] = subject
+	}
+	b, err = json.Marshal(subjects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A template, a subject or a catalog of words that is missing, cannot be
+// read, or does not pass the checks stops the server at startup, saying
+// which: not the first time somebody needs that email.
+func TestABrokenTemplateStopsTheServer(t *testing.T) {
+	// The embedded templates are what the others are made from, so they must
+	// pass as they are.
+	rendererOver(t, templatesWith(t, nil))
+
+	tests := []struct {
+		name   string
+		change map[string]string
+		says   string
+	}{
+		{"a catalog that is not JSON", map[string]string{"words/en.json": "{"}, "read words/en.json: "},
+		{"no catalog in English", map[string]string{"words/en.json": "", "words/fr.json": "{}"},
+			"no catalog of the emails' words in English"},
+		{"no subjects", map[string]string{"templates/en/subjects.json": ""}, "read the emails' subjects in en: "},
+		{"subjects that are not JSON", map[string]string{"templates/en/subjects.json": "["},
+			"read the emails' subjects in en: "},
+		{"an email missing", map[string]string{"templates/en/password_reset.html": ""},
+			"read the password_reset email in en: "},
+		{"an email that does not pass", map[string]string{"templates/en/test.html": "<p>{{test.nothing}}</p>"},
+			"the test email in en: "},
+		{"an email with no subject", map[string]string{"templates/en/subjects.json": subjectsWith(t, map[string]string{"test": ""})},
+			"the test email in en has no subject"},
+		{"a subject that does not pass", map[string]string{
+			"templates/en/subjects.json": subjectsWith(t, map[string]string{"test": "A test {{test.nothing}}"})},
+			"the test email's subject in en: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks, nil)
+			if err == nil || !strings.HasPrefix(err.Error(), tt.says) || r != nil {
+				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
+			}
+		})
+	}
+
+	// A catalog that is there but cannot be read: here, a folder by its
+	// name.
+	fsys := templatesWith(t, nil)
+	fsys["words/fr.json"] = &fstest.MapFile{Mode: fs.ModeDir}
+	if _, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil); err == nil ||
+		!strings.HasPrefix(err.Error(), "read words/fr.json: ") {
+		t.Fatalf("a catalog that cannot be read: %v", err)
+	}
+}
+
+// A param is set as a template's section takes it: there, true, not empty,
+// not zero, and a list or set with something in it.
+func TestTruth(t *testing.T) {
+	tests := []struct {
+		name string
+		v    any
+		want bool
+	}{
+		{"nothing", nil, false},
+		{"false", false, false},
+		{"true", true, true},
+		{"no words", "", false},
+		{"words", "Visa", true},
+		{"zero, from JSON", 0.0, false},
+		{"a number, from JSON", 2.5, true},
+		{"zero", 0, false},
+		{"a number", 3, true},
+		{"an empty list, from JSON", []any{}, false},
+		{"a list, from JSON", []any{"INV-1"}, true},
+		{"an empty list", []string{}, false},
+		{"a list", []string{"INV-1"}, true},
+		{"an empty set", map[string]any{}, false},
+		{"a set", map[string]any{"a": 1}, true},
+		{"no rows", []map[string]any{}, false},
+		{"rows", []map[string]any{{}}, true},
+		{"anything else", struct{}{}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := truth(tt.v); got != tt.want {
+				t.Errorf("truth(%#v) = %v, want %v", tt.v, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -1873,21 +1899,6 @@ func TestTheChangeRequestEmail(t *testing.T) {
 	}
 }
 
-// someFacts leaves out the facts with nothing to say, and refuses an odd
-// number of arguments as facts does.
-func TestSomeFacts(t *testing.T) {
-	got, err := someFacts("Customer", "Wildflower Florist", "Their reason", "", "Nothing", nil, "Ends", "Dec 31")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].Label != "Customer" || got[1].Label != "Ends" {
-		t.Fatalf("got %+v", got)
-	}
-	if _, err := someFacts("Customer"); err == nil {
-		t.Fatal("an odd number of arguments was taken")
-	}
-}
-
 // with is the sample parameters of template, changed as set says.
 func with(template string, set map[string]any) map[string]any {
 	out := maps.Clone(samples[template])
@@ -2076,24 +2087,5 @@ func TestAutopayEmails(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// join writes a list out with the word between its items, whether it was
-// queued just now or read back from the outbox, and anything else as it is.
-func TestJoin(t *testing.T) {
-	tests := []struct {
-		list any
-		want string
-	}{
-		{[]string{"Dec 2", "Dec 5"}, "Dec 2 and Dec 5"},
-		{[]any{"Dec 2", "Dec 5", "Dec 9"}, "Dec 2 and Dec 5 and Dec 9"},
-		{[]string{}, ""},
-		{"Dec 2", "Dec 2"},
-	}
-	for _, tt := range tests {
-		if got := join(tt.list, " and "); got != tt.want {
-			t.Errorf("join(%v) = %q, want %q", tt.list, got, tt.want)
-		}
 	}
 }

@@ -14,11 +14,101 @@
 package mail
 
 import (
+	"fmt"
 	htmltemplate "html/template"
 	"regexp"
 	"strconv"
 	"strings"
 )
+
+// An email is written from its params, the facts it was queued with
+// (outbox.go names each kind's), as the variables its kind declares
+// (variables.go): a fill for each kind reads its params into its own
+// variables, and the variables every email has (business, brand, customer,
+// contact and email) are filled here.
+
+// fill is what writing one email from its params needs: the params, the
+// catalog of its language, the variables written so far, and the
+// address the email is reached at.
+type fill struct {
+	p    map[string]any
+	c    catalog
+	v    Values
+	host string
+}
+
+// fillFunc reads one kind's params into its variables.
+type fillFunc func(f *fill)
+
+// why sets the line at the email's foot that says why it came: the
+// catalog's sentence under key, with the business, the customer and the
+// address BillCycle is reached at.
+func (f *fill) why(key string) {
+	business, _ := f.v["business.name"].(string)
+	f.set("email.why", f.c.t(key, "business", business, "customer", f.text("customer"), "host", f.host))
+}
+
+// set gives the variable name the value v.
+func (f *fill) set(name string, v any) { f.v[name] = v }
+
+// text is the param name as the old templates wrote it, and as a mail app
+// reads it: nothing for none, and a number as fmt writes one, as JSON gives
+// it back.
+func (f *fill) text(name string) string {
+	switch v := f.p[name].(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// is reports whether the param name is set, as a template's if takes it:
+// not there, false, empty, zero and an empty list are not.
+func (f *fill) is(name string) bool { return truth(f.p[name]) }
+
+// truth is v as a template's if takes it.
+func truth(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case float64:
+		return v != 0
+	case int:
+		return v != 0
+	case []any:
+		return len(v) > 0
+	case []string:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	case []map[string]any:
+		return len(v) > 0
+	}
+	return true
+}
+
+// copyText sets each variable to the param it is named for, as text: the
+// pairs are variable then param.
+func (f *fill) copyText(pairs ...string) {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		f.set(pairs[i], f.text(pairs[i+1]))
+	}
+}
+
+// copyIs sets each variable to whether the param it is named for is set:
+// the pairs are variable then param.
+func (f *fill) copyIs(pairs ...string) {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		f.set(pairs[i], f.is(pairs[i+1]))
+	}
+}
 
 // Shared are the facts every email is written with beside its params: who
 // the business is and how it looks, the email's language, who it is to,
@@ -33,6 +123,46 @@ type Shared struct {
 	// mail app shows one under the message, or the mark that stands for it
 	// until the email is sent; empty for none.
 	Attached htmltemplate.HTML
+}
+
+// sharedValues are the variables every email has.
+func sharedValues(s Shared, f *fill) {
+	name := s.Business.Name
+	if name == "" {
+		// Before Settings › General names the business, an email says it is
+		// BillCycle's, as its logo does.
+		name = "BillCycle"
+	}
+	f.set("business.name", name)
+	f.set("business.address", s.Business.Address)
+	f.set("business.email", s.Business.Email)
+	f.set("business.phone", s.Business.Phone)
+	f.set("business.website", s.Business.Website)
+	f.set("business.logo_url", s.Brand.Logo)
+	f.set("business.logo_width", strconv.Itoa(s.Brand.LogoWidth))
+	f.set("business.logo_height", strconv.Itoa(s.Brand.LogoHeight))
+	f.set("brand.accent", s.Brand.Accent)
+	f.set("brand.on_accent", s.Brand.OnAccent)
+	f.set("brand.powered_by", poweredBy(s.Brand))
+	f.set("customer.name", f.text("customer"))
+	f.set("customer.language", s.Language)
+	f.set("contact.name", s.ToName)
+	f.set("contact.first_name", f.text("first"))
+	f.set("email.attached", s.Attached)
+	f.set("email.message", htmltemplate.HTML(""))
+	f.set("email.why", "")
+}
+
+// poweredBy is the Powered by BillCycle picture at the foot of an email, as
+// HTML BillCycle writes, or nothing while the logo is BillCycle's own.
+func poweredBy(b Brand) htmltemplate.HTML {
+	if b.PoweredBy == "" {
+		return ""
+	}
+	//nolint:gosec // BillCycle's own address and sizes, escaped as text in an attribute
+	return htmltemplate.HTML(fmt.Sprintf(`<img src="%s" width="%d" height="%d" alt="Powered by BillCycle" `+
+		`style="display:inline-block;border:0;color:#596074;font-size:12px;">`,
+		textEscaper.Replace(b.PoweredBy), b.PoweredByWidth, b.PoweredByHeight))
 }
 
 // textEscaper escapes text as html/template does in an element's text and

@@ -579,8 +579,8 @@ func TestAMessageThatCannotBeShown(t *testing.T) {
 	}
 	s.renderer.looks = nil
 
-	// Kept with less than its template needs: written by hand, or by
-	// something that was not this service.
+	// Kept, but its template cannot write it.
+	unwritable(t, s.renderer, TemplateTest)
 	_, err = s.Message(t.Context(), id)
 	if want := fmt.Sprintf("write email %d again: ", id); err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("err = %v, want %q", err, want)
