@@ -1,0 +1,10 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "customer": "Blue Heron Inn",
+  "email": "stay@blueheroninn.example",
+  "first": "Martha",
+  "invoices": [],
+  "methods": "https://billing.fjord.example/payment-methods"
+ }
+}

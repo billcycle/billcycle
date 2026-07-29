@@ -1,0 +1,16 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "change": "on",
+  "customer": "Harbor \u0026 Pine Dental",
+  "first": "Dana",
+  "how": "support_code",
+  "method": "Visa ••4242",
+  "staff": "Sam Ortiz",
+  "when": "issued",
+  "words": [
+   "You let Fjord Works charge Visa ••4242 for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.",
+   "A 3% card fee is added to each card payment. A bank account has none."
+  ]
+ }
+}

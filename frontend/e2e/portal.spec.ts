@@ -1385,7 +1385,7 @@ test("a customer whose autopay card runs out before its next charge is warned an
   await office.dispose();
   const reminder = await emailTitled(email, "Your Visa ••4242 expires soon");
   expect(reminder.text).toContain(`expires at the end of ${ending}. Autopay charges it for Website care`);
-  expect(reminder.text).toContain(`Replace card:\n${ADDRESS}/payment-methods`);
+  expect(reminder.text).toContain(`Replace card: ${ADDRESS}/payment-methods`);
 
   // Replaced from the warning, autopay moves to the new card, and the warning goes.
   await warning.getByRole("button", { name: "Replace card" }).click();

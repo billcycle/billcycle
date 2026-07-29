@@ -478,7 +478,7 @@ func TestTheAutopayLinkEmail(t *testing.T) {
 	if got.Subject != "Turn on autopay for Fleet dashboard hosting" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+	if !strings.Contains(got.Text, ": "+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {
@@ -525,7 +525,7 @@ func TestTheCardExpiringEmail(t *testing.T) {
 	if got.Subject != "Your Visa ••1881 expires soon" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "Replace card:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+	if !strings.Contains(got.Text, "Replace card: "+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {
@@ -2173,3 +2173,6 @@ func TestAutopayEmails(t *testing.T) {
 		})
 	}
 }
+
+// join writes a list out with the word between its items, whether it was
+// queued just now or read back from the outbox, and anything else as it is.

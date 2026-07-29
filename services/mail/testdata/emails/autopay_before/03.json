@@ -1,0 +1,20 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$515.30",
+  "customer": "Harbor Pine Dental",
+  "fee": "$15.30",
+  "fee_terms": "3% + $0.30",
+  "first": "Dana",
+  "invoice_amount": "$500.00",
+  "link": "https://billing.fjordworks.example/i/2-4VfdHo4KABdwlGhzGTht2w",
+  "method": "Visa ••4242",
+  "methods": "",
+  "month": "",
+  "number": "INV-2026-0435",
+  "on": "Friday, December 11",
+  "on_short": "Dec 11",
+  "paypal": false,
+  "title": ""
+ }
+}

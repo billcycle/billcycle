@@ -65,3 +65,42 @@ func TestWhereACreditWent(t *testing.T) {
 		})
 	}
 }
+
+// methodCases are the methods a customer can be asked to add, and the
+// words that ask for them.
+var methodCases = []struct {
+	name   string
+	params map[string]any
+	want   string
+}{
+	{"any", map[string]any{"card": true, "bank": true, "paypal": true}, "a card, bank account or PayPal account"},
+	{"a card or a bank account", map[string]any{"card": true, "bank": true}, "a card or bank account"},
+	{"a card or PayPal", map[string]any{"card": true, "paypal": true}, "a card or PayPal account"},
+	{"a bank account or PayPal", map[string]any{"bank": true, "paypal": true}, "a bank account or PayPal account"},
+	{"a card", map[string]any{"card": true}, "a card"},
+	{"a bank account", map[string]any{"bank": true}, "a bank account"},
+	{"PayPal", map[string]any{"paypal": true}, "a PayPal account"},
+	// Asked for while nothing can be added but through PayPal, which the
+	// asking itself turned on.
+	{"none yet", map[string]any{}, "a PayPal account"},
+}
+
+// The request to add a payment method names the methods the customer can
+// add, as one choice among them.
+func TestTheMethodsAskedFor(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	for _, tt := range methodCases {
+		t.Run(tt.name, func(t *testing.T) {
+			params := map[string]any{"customer": "Harbor & Pine Dental", "by": "Sam Ortiz",
+				"methods": "https://billing.fjord.example/payment-methods"}
+			maps.Copy(params, tt.params)
+			got, err := r.Render(t.Context(), "en", TemplateMethodRequest, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "Please add " + tt.want + " to your Fjord Works billing account"; !strings.Contains(got.Text, want) {
+				t.Errorf("it does not say %q:\n%s", want, got.Text)
+			}
+		})
+	}
+}

@@ -1,0 +1,12 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "autopay": false,
+  "customer": "Granite Peak Plumbing",
+  "ends": "December 2026",
+  "first": "Luis",
+  "link": "",
+  "method": "Visa ••1881",
+  "pays": ""
+ }
+}

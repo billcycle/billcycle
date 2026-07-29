@@ -1,0 +1,20 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,250.00",
+  "contact": "",
+  "customer": "Harbor \u0026 Pine Dental",
+  "link": "https://billing.fjord.example/admin/invoices/INV-2026-0434",
+  "method": "Visa ••4242",
+  "number": "INV-2026-0434",
+  "reason": "",
+  "subscription": "",
+  "tried": [
+   "Dec 8",
+   "Dec 11",
+   "Dec 15",
+   "Dec 22"
+  ],
+  "uncollectible": false
+ }
+}

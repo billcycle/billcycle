@@ -1,10 +1,36 @@
-{{define "subject"}}Autopay stopped for {{.Params.customer}}{{end}}
-{{define "content"}}
-<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Autopay stopped for {{.Params.customer}}.</h1>
-<p style="margin:0 0 16px 0;">The last try at invoice {{.Params.number}} was declined{{if index .Params "paypal"}} by PayPal{{end}}{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} {{if .Params.uncollectible}}The invoice is marked uncollectible{{else}}The invoice stays due{{end}}, and autopay is paused for {{.Params.customer}} until they choose another method for it.{{if .Params.subscription}} Their subscription {{.Params.subscription}} is paused too, until then, or until somebody resumes it.{{end}}</p>
-<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{template "button" (btn $ .Params.link "Open the invoice")}}
-{{template "facts" (facts "Customer" .Params.customer "Invoice" .Params.number "Tried" (join .Params.tried " and ") "Charged to" .Params.method)}}
-{{if .Params.contact}}<p style="margin:16px 0 0 0;">{{.Params.contact}} was emailed that autopay is paused.</p>{{end}}
-{{end}}
-{{define "why"}}You get this because you are an Admin or Billing member of {{or .Business.Name "BillCycle"}}, at {{.Host}}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.{{end}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Autopay stopped for {{customer.name}}.</h1>
+<p style="margin:0 0 16px 0;">The last try at invoice {{invoice.number}} was declined{{#autopay.paypal}} by PayPal{{/autopay.paypal}}{{#autopay.reason}}: {{autopay.reason}}{{/autopay.reason}}{{^autopay.reason}}.{{/autopay.reason}} {{#invoice.uncollectible}}The invoice is marked uncollectible{{/invoice.uncollectible}}{{^invoice.uncollectible}}The invoice stays due{{/invoice.uncollectible}}, and autopay is paused for {{customer.name}} until they choose another method for it.{{#subscription.name}} Their subscription {{subscription.name}} is paused too, until then, or until somebody resumes it.{{/subscription.name}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{invoice.amount}}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Open the invoice</a></td></tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Customer</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Invoice</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Tried</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.tried}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Charged to</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.method}}</td></tr></table>
+{{#autopay.contact}}<p style="margin:16px 0 0 0;">{{autopay.contact}} was emailed that autopay is paused.</p>{{/autopay.contact}}
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

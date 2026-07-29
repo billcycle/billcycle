@@ -1,14 +1,40 @@
-{{define "subject"}}{{if .Params.last}}Autopay failed: please pay invoice {{.Params.number}}{{else}}Autopay failed: we'll try again {{.Params.next_short}}{{end}}{{end}}
-{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{else if index .Params "paypal"}}{{$what = "PayPal account"}}{{end}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Your autopay payment did not go through</h1>
-<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
-<p style="margin:0 0 16px 0;">We tried to charge {{.Params.method}} for invoice {{.Params.number}} on {{.Params.tried_on}}, and {{if index .Params "paypal"}}PayPal{{else}}the bank{{end}} declined it{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}}</p>
-<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{if .Params.fee}}<p style="margin:0 0 16px 0;color:#5b6270;">{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}{{if index .Params "paypal"}}PayPal{{else}}card{{end}} fee of {{.Params.fee}}.</p>{{end}}
-{{if .Params.last}}{{template "facts" (facts "Invoice" .Params.number "Tried" (join .Params.tried " and ") "Due" .Params.due)}}{{else}}{{template "facts" (facts "Invoice" .Params.number "Tried" (join .Params.tried " and ") "Next try" .Params.next "Due" .Params.due)}}{{end}}
-{{if .Params.last}}<p style="margin:16px 0 16px 0;">That was the last try, so autopay is paused until you choose another card or bank account for it. Please pay the invoice now.</p>{{else}}<p style="margin:16px 0 16px 0;">Nothing to do if the {{$what}} is fine now: we try again on {{.Params.next}}. To pay now{{if .Params.fee}}, or from a bank account with no fee{{end}}, open the invoice.</p>{{end}}
-{{with index .Params "link"}}{{template "button" (btn $ . "Pay now")}}{{end}}
-<p style="margin:16px 0 0 0;">{{if index .Params "paypal"}}Or <a href="{{.Params.methods}}" style="color:{{$.Brand.Accent}};">have autopay charge a card or bank account</a> instead.{{else}}Or <a href="{{.Params.methods}}" style="color:{{$.Brand.Accent}};">use another {{$what}}</a> for autopay.{{end}}{{if not .Params.last}} {{if .Params.last_of}}The try on {{.Params.next}} is the last of {{.Params.of}}{{else}}We try {{.Params.of}} times in all, the last on {{.Params.last_on}}{{end}}: if it is declined too, autopay pauses until {{if index .Params "paypal"}}you choose another method for it{{else}}a new {{$what}} is added{{end}}.{{end}}</p>
-<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
-{{end}}
-{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay pays its subscription invoices.{{end}}
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}Hi {{contact.first_name}},{{/contact.first_name}}{{^contact.first_name}}Hello,{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">We tried to charge {{autopay.method}} for invoice {{invoice.number}} on {{autopay.tried_on}}, and {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}the bank{{/autopay.paypal}} declined it{{#autopay.reason}}: {{autopay.reason}}{{/autopay.reason}}{{^autopay.reason}}.{{/autopay.reason}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{autopay.amount}}</div>
+{{#autopay.fee}}<p style="margin:0 0 16px 0;color:#5b6270;">{{invoice.amount}}, plus the {{#autopay.fee_terms}}{{autopay.fee_terms}} {{/autopay.fee_terms}}{{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}card{{/autopay.paypal}} fee of {{autopay.fee}}.</p>{{/autopay.fee}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Invoice</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Tried</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.tried}}</td></tr>{{^autopay.last}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Next try</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.next}}</td></tr>{{/autopay.last}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Due</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.due_date}}</td></tr></table>
+{{#autopay.last}}<p style="margin:16px 0 16px 0;">That was the last try, so autopay is paused until you choose another card or bank account for it. Please pay the invoice now.</p>{{/autopay.last}}{{^autopay.last}}<p style="margin:16px 0 16px 0;">Nothing to do if the {{autopay.what}} is fine now: we try again on {{autopay.next}}. To pay now{{#autopay.fee}}, or from a bank account with no fee{{/autopay.fee}}, open the invoice.</p>{{/autopay.last}}
+{{#invoice.pay_url}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Pay now</a></td></tr></table>{{/invoice.pay_url}}
+<p style="margin:16px 0 0 0;">{{#autopay.paypal}}Or <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">have autopay charge a card or bank account</a> instead.{{/autopay.paypal}}{{^autopay.paypal}}Or <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">use another {{autopay.what}}</a> for autopay.{{/autopay.paypal}}{{^autopay.last}} {{#autopay.last_of}}The try on {{autopay.next}} is the last of {{autopay.tries}}{{/autopay.last_of}}{{^autopay.last_of}}We try {{autopay.tries}} times in all, the last on {{autopay.last_on}}{{/autopay.last_of}}: if it is declined too, autopay pauses until {{#autopay.paypal}}you choose another method for it{{/autopay.paypal}}{{^autopay.paypal}}a new {{autopay.what}} is added{{/autopay.paypal}}.{{/autopay.last}}</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{business.name}}</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

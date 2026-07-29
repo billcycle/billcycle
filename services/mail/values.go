@@ -42,10 +42,12 @@ type fillFunc func(f *fill)
 
 // why sets the line at the email's foot that says why it came: the
 // catalog's sentence under key, with the business, the customer and the
-// address BillCycle is reached at.
-func (f *fill) why(key string) {
+// address BillCycle is reached at, and any other names and values args
+// gives.
+func (f *fill) why(key string, args ...string) {
 	business, _ := f.v["business.name"].(string)
-	f.set("email.why", f.c.t(key, "business", business, "customer", f.text("customer"), "host", f.host))
+	all := append([]string{"business", business, "customer", f.text("customer"), "host", f.host}, args...)
+	f.set("email.why", f.c.t(key, all...))
 }
 
 // set gives the variable name the value v.

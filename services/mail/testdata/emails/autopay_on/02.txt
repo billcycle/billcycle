@@ -1,0 +1,25 @@
+Subject: Autopay now charges on each invoice's due date
+
+Fjord Works
+
+Autopay's charge day has changed.
+
+Hello,
+
+Mastercard ••4444 now pays each of your subscription invoices by itself, on its due date. Nothing was charged when you changed it.
+
+Charges: Mastercard ••4444
+When: Each invoice's due date
+
+What you agreed to
+
+You let Fjord Works charge Mastercard ••4444 for each of your subscription invoices on its due date. You can turn this off at any time in the portal.
+
+A 3% + $0.30 card fee is added to each card payment.
+
+Turn autopay off at any time in the portal, and each invoice then waits for you to pay it. If you did not do this, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor Pine Dental with Fjord Works, at billing.fjord.example, and autopay was changed in the portal.

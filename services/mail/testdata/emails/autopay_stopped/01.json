@@ -1,0 +1,21 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,250.00",
+  "contact": "Dana Whitlock",
+  "customer": "Harbor Pine Dental",
+  "link": "https://billing.fjordworks.example/admin/invoices/INV-2026-0434",
+  "method": "Visa ••9995",
+  "number": "INV-2026-0434",
+  "paypal": false,
+  "reason": "Your card has insufficient funds.",
+  "subscription": "",
+  "tried": [
+   "Dec 8",
+   "Dec 11",
+   "Dec 15",
+   "Dec 22"
+  ],
+  "uncollectible": true
+ }
+}

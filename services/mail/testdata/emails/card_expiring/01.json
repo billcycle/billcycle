@@ -1,0 +1,12 @@
+{
+ "brand": "own",
+ "params": {
+  "autopay": false,
+  "customer": "Kestrel Law",
+  "ends": "December 2026",
+  "first": "Maya",
+  "link": "http://localhost:8080/payment-methods",
+  "method": "Visa ••4242",
+  "pays": ""
+ }
+}

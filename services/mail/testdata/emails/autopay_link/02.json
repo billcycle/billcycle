@@ -1,0 +1,11 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "by": "Sam Ortiz",
+  "customer": "Copperline Logistics",
+  "first": "",
+  "link": "https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r",
+  "minutes": 15,
+  "subscription": "Fleet dashboard hosting"
+ }
+}

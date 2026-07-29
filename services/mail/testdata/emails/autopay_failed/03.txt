@@ -1,0 +1,27 @@
+Subject: Autopay failed: we'll try again Dec 15
+
+Fjord Works
+
+Your autopay payment did not go through
+
+Hi Dana,
+
+We tried to charge Ledyard Bank ••3307 for invoice INV-2026-0434 on December 11, 2026, and the bank declined it.
+
+$1,287.80
+
+Invoice: INV-2026-0434
+Tried: Dec 8 and Dec 11
+Next try: Tuesday, December 15
+Due: Jan 7, 2027
+
+Nothing to do if the bank account is fine now: we try again on Tuesday, December 15. To pay now, open the invoice.
+
+Pay now: https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Or use another bank account: https://billing.fjord.example/payment-methods for autopay. The try on Tuesday, December 15 is the last of 4: if it is declined too, autopay pauses until a new bank account is added.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.

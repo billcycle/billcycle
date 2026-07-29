@@ -1,0 +1,21 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,250.00",
+  "contact": "Dana Whitlock",
+  "customer": "Harbor \u0026 Pine Dental",
+  "link": "https://billing.fjord.example/admin/invoices/INV-2026-0434",
+  "method": "PayPal (stay@blueheroninn.example)",
+  "number": "INV-2026-0434",
+  "paypal": true,
+  "reason": "",
+  "subscription": "Managed IT \u0026 website care",
+  "tried": [
+   "Dec 8",
+   "Dec 11",
+   "Dec 15",
+   "Dec 22"
+  ],
+  "uncollectible": true
+ }
+}

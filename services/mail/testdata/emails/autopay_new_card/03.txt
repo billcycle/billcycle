@@ -1,0 +1,22 @@
+Subject: Please update the PayPal account autopay charges
+
+Fjord Works
+
+Please update your PayPal account.
+
+Hi Dana,
+
+Autopay could not charge PayPal (stay@blueheroninn.example) for invoice INV-2026-0434. Add another card or bank account in your account, and choose it for autopay. We try again on Tuesday, December 15.
+
+Choose another for autopay: https://billing.fjord.example/payment-methods
+
+Invoice: INV-2026-0434
+Amount: $1,250.00
+Charges: PayPal (stay@blueheroninn.example)
+
+Sam Ortiz asked us to send this. If you have a question, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.
