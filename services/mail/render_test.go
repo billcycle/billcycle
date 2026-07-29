@@ -1696,7 +1696,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 	if got.Subject != "Your subscription is cancelled: it ends Dec 31" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "Keep my subscription:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+	if !strings.Contains(got.Text, "Keep my subscription: "+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {
@@ -1715,7 +1715,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(got.Text, "No more invoices or charges after December's, which") ||
+	if !strings.Contains(got.Text, "No more invoices or charges after December’s, which") ||
 		!strings.Contains(got.HTML, "No more invoices or charges after December’s, which") {
 		t.Fatalf("the last invoice is not named: %q", got.Text)
 	}
@@ -1737,7 +1737,7 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(all.Text, "No more invoices or charges after December's.") {
+	if !strings.Contains(all.Text, "No more invoices or charges after December’s.") {
 		t.Fatalf("all paid: %q", all.Text)
 	}
 }
@@ -1756,7 +1756,7 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 	if got.Subject != "Wildflower Florist cancelled their subscription" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "Open the subscription:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+	if !strings.Contains(got.Text, "Open the subscription: "+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {

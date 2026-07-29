@@ -17,6 +17,12 @@
   "password_reset": "Choose a new password for BillCycle",
   "receipt": "Receipt for your payment",
   "reminder": "Payment reminder: {{reminder.when}}",
+  "subscription_amount": "{{subscription.name}} changes to {{subscription.amount}}",
+  "subscription_cancelled": "Your subscription is cancelled: it ends {{subscription.ends_short}}",
+  "subscription_cancelled_staff": "{{customer.name}} cancelled their subscription",
+  "subscription_change": "{{customer.name}} asked for a change to {{subscription.name}}",
+  "subscription_ended": "{{#subscription.last_invoice}}Your subscription is ending{{/subscription.last_invoice}}{{^subscription.last_invoice}}Your subscription has ended{{/subscription.last_invoice}}",
+  "subscription_skipped": "Your {{subscription.month}} invoice is skipped",
   "support_code": "Your support code",
   "test": "A test from BillCycle"
 }

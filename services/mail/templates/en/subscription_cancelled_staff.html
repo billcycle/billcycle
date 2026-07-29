@@ -1,9 +1,35 @@
-{{define "subject"}}{{.Params.customer}} cancelled their subscription{{end}}
-{{define "content"}}
-<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{.Params.customer}} cancelled their subscription</h1>
-<p style="margin:0 0 16px 0;">{{.Params.by}} cancelled {{.Params.name}} in the portal on {{.Params.when}}. It runs to {{.Params.ends_full}}, then ends: no {{.Params.next_month}} invoice is made.</p>
-{{$reason := ""}}{{if .Params.reason}}{{$reason = printf "“%v”" .Params.reason}}{{end}}{{$owed := ""}}{{if .Params.owed}}{{$owed = printf "%v, %v, due %v" .Params.owed_number .Params.owed_amount .Params.owed_due}}{{end}}{{template "facts" (someFacts "Customer" .Params.customer "Subscription" (printf "%v, %v" .Params.name .Params.amount) "Their reason" $reason "Ends" .Params.ends "Still open" $owed)}}
-{{if .Params.link}}<div style="margin:20px 0 0 0;">{{template "button" (btn $ .Params.link "Open the subscription")}}</div>{{end}}
-<p style="margin:16px 0 0 0;">Nothing needs doing. Until {{.Params.ends_short}} the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.</p>
-{{end}}
-{{define "why"}}Sent because {{or .Business.Name "BillCycle"}}, at {{.Host}}, tells staff when a customer cancels a subscription; Settings › Customer portal says where.{{end}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{customer.name}} cancelled their subscription</h1>
+<p style="margin:0 0 16px 0;">{{subscription.cancelled_by}} cancelled {{subscription.name}} in the portal on {{subscription.when}}. It runs to {{subscription.ends_full}}, then ends: no {{subscription.next_month}} invoice is made.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Customer</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Subscription</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.name}}, {{subscription.amount}}</td></tr>{{#subscription.reason}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Their reason</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">“{{subscription.reason}}”</td></tr>{{/subscription.reason}}{{#subscription.ends}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Ends</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.ends}}</td></tr>{{/subscription.ends}}{{#subscription.owed}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Still open</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.owed_number}}, {{subscription.owed_amount}}, due {{subscription.owed_due}}</td></tr>{{/subscription.owed}}</table>
+{{#subscription.admin_url}}<div style="margin:20px 0 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{subscription.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Open the subscription</a></td></tr></table></div>{{/subscription.admin_url}}
+<p style="margin:16px 0 0 0;">Nothing needs doing. Until {{subscription.ends_short}} the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

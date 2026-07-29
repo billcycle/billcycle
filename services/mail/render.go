@@ -322,7 +322,8 @@ func (r *Renderer) fill(s Shared, template string, params map[string]any) *fill 
 // fills read each kind's params into its variables.
 var fills = func() map[string]fillFunc {
 	out := map[string]fillFunc{}
-	for _, group := range []map[string]fillFunc{invoiceFills, paymentFills, autopayFills, staffFills} {
+	for _, group := range []map[string]fillFunc{invoiceFills, paymentFills, autopayFills, subscriptionFills,
+		staffFills} {
 		maps.Copy(out, group)
 	}
 	return out
