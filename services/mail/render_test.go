@@ -440,7 +440,7 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	if got.Subject != "Sign-in link" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+	if !strings.Contains(got.Text, ": "+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {
@@ -896,7 +896,7 @@ func TestThePortalInvitation(t *testing.T) {
 	if got.Subject != "Welcome to Fjord Works billing" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+	if !strings.Contains(got.Text, ": "+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {
