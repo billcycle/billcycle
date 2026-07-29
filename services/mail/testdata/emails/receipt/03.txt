@@ -1,0 +1,25 @@
+Subject: Receipt for your payment
+
+Fjord Works
+
+Payment received. Thank you.
+
+Hi Dana,
+
+Your payment has been received.
+
+$500.00
+
+Receipt: RCT-2026-0415
+Paid: Dec 6, 2026
+Method: Check 10482
+Account credit: $500.00
+
+It is kept as credit on your account, and comes off your next invoice on its own.
+
+View receipt: https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental.

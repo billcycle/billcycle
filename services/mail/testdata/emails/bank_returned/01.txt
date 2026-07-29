@@ -1,0 +1,27 @@
+Subject: Your bank payment was returned
+
+Fjord Works
+
+Payment returned.
+
+Hi Rosa,
+
+Your bank returned your payment for invoice INV-2026-0441, so the invoice has not been paid and is due again.
+
+$1,250.00
+
+View and pay invoice: https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Payment: PAY-2026-0416
+Started: Dec 4, 2026
+From: Ledyard Bank ••3307
+Invoice: INV-2026-0441 · Bread and pastry, December
+Reason: The account had too little money in it to cover the payment.
+
+If you think your bank should not have returned it, ask your bank first. If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started at billing.fjord.example.
+Powered by BillCycle

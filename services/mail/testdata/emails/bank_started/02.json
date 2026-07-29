@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,250.00",
+  "clears": "Dec 10, 2026",
+  "clears_long": "Thursday, December 10",
+  "customer": "Bluebird Bakery",
+  "first": "",
+  "invoice": "INV-2026-0441, INV-2026-0442",
+  "method": "Ledyard Bank ••3307",
+  "numbers": [
+   "INV-2026-0441",
+   "INV-2026-0442"
+  ],
+  "payment": "PAY-2026-0416",
+  "several": true,
+  "started": "Dec 4, 2026"
+ }
+}

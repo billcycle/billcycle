@@ -1,0 +1,24 @@
+Subject: Payment received: pending until your bank clears it
+
+Fjord Works
+
+Payment on its way.
+
+Hello,
+
+Your bank payment for invoice INV-2026-0435 has started.
+
+$1,957.50
+
+Payment: PAY-2026-0001
+Started: Dec 8, 2026
+From: TEST BANK ••6789
+Invoice: INV-2026-0435 · Work for INV-2026-0435
+Should clear by: Dec 14, 2026
+
+A bank payment takes about four business days. This one should clear by Monday, December 14. Until then your invoice shows it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor Pine Dental, and a bank payment for it was started at billing.fjord.example.

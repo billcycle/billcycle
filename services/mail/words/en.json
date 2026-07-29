@@ -63,6 +63,7 @@
     "invoice": "Sent because {business} sent {customer} an invoice.",
     "billing_contact": "You get this because you are a billing contact for {customer}.",
     "credit_note": "You get this because you are a billing contact for {customer}, which {business} credited, at {host}.",
+    "bank": "You get this because you are a billing contact for {customer}, and a bank payment for it was started at {host}.",
     "password_reset": "Sent because a new password was asked for at {host}.",
     "test": "Sent because a test was asked for at {host}."
   }

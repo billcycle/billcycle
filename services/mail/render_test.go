@@ -608,7 +608,7 @@ func TestTheReceipt(t *testing.T) {
 	if got.Subject != "Receipt for your payment" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "View receipt:\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+	if !strings.Contains(got.Text, "View receipt: "+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, want := range []string{"Payment received. Thank you.", "Hi Dana,",
@@ -653,7 +653,7 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 	for _, want := range []string{"Your bank payment for invoice INV-2026-0042 has cleared.",
 		"Paid: Dec 8, 2026, cleared Dec 14\n", "Method: Ledyard Bank ••3307",
-		"View receipt:\n" + params["link"].(string) + "\n\nBank payments carry no fee.\n\nThank you,"} {
+		"View receipt: " + params["link"].(string) + "\n\nBank payments carry no fee.\n\nThank you,"} {
 		if !strings.Contains(got.Text, want) {
 			t.Fatalf("%q is not in %q", want, got.Text)
 		}
@@ -829,7 +829,7 @@ func TestABankPaymentReturned(t *testing.T) {
 	}
 	for _, want := range []string{"Payment returned.", "Hi Rosa,",
 		"Your bank returned your payment for invoice INV-2026-0441, so the invoice has not been paid and is due again.",
-		"$1,250.00", "View and pay invoice:\n" + link + "\n", "Payment: PAY-2026-0416", "Started: Dec 4, 2026",
+		"$1,250.00", "View and pay invoice: " + link + "\n", "Payment: PAY-2026-0416", "Started: Dec 4, 2026",
 		"From: Ledyard Bank ••3307", "Invoice: INV-2026-0441 · Bread and pastry, December",
 		"Reason: The account had too little money in it to cover the payment.",
 		"If you think your bank should not have returned it, ask your bank first. If you have a question for us, " +
@@ -852,7 +852,7 @@ func TestABankPaymentReturned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(shown.Text, "View invoice:\n"+link+"\n") || !strings.Contains(shown.HTML, ">View invoice</a>") {
+	if !strings.Contains(shown.Text, "View invoice: "+link+"\n") || !strings.Contains(shown.HTML, ">View invoice</a>") {
 		t.Fatalf("not paying online, it says %q", shown.Text)
 	}
 
