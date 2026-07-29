@@ -1,0 +1,21 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "",
+  "approved": true,
+  "by": "Hannah Lee",
+  "customer": "Maple Street Yoga",
+  "deposit": "",
+  "invoiced": "$1,850.00",
+  "link": "https://billing.fjord.example/admin/quotes/QUO-2026-0091",
+  "monthly": "$120.00",
+  "number": "QUO-2026-0091",
+  "reason": "",
+  "subscription": "Website care",
+  "subscription_made": false,
+  "through": "link",
+  "title": "Website care and setup",
+  "typed": "Hannah Lee",
+  "when": "Thursday, December 3 at 10:04 AM"
+ }
+}

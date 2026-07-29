@@ -70,6 +70,10 @@
     "wait": "Until then, these invoices wait for you to pay them:",
     "waits": "Until then, this invoice waits for you to pay it:"
   },
+  "quote": {
+    "message": "{greeting}\n\nHere is our quote {number}.",
+    "message_titled": "{greeting}\n\nHere is our quote {number}, for {title}."
+  },
   "why": {
     "invoice": "Sent because {business} sent {customer} an invoice.",
     "billing_contact": "You get this because you are a billing contact for {customer}.",
@@ -86,10 +90,13 @@
     "subscription": "You get this because you are a billing contact for {customer}, which has a subscription with {business}, at {host}.",
     "subscription_ended": "You get this because you are a billing contact for {customer}, which had a subscription with {business}, at {host}.",
     "subscription_cancelled": "You get this because you are a billing contact for {customer}, whose subscription with {business}, at {host}, was cancelled.",
+    "quote": "Sent because {business} sent {customer} a quote.",
+    "quote_approved": "Sent because {customer} approved a quote from {business}, at {host}.",
     "password_reset": "Sent because a new password was asked for at {host}.",
     "subscription_cancelled_staff": "Sent because {business}, at {host}, tells staff when a customer cancels a subscription; Settings › Customer portal says where.",
     "subscription_change": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer asks for a change to a subscription.",
     "autopay_stopped": "You get this because you are an Admin or Billing member of {business}, at {host}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.",
+    "quote_decided": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.",
     "test": "Sent because a test was asked for at {host}."
   }
 }

@@ -1,0 +1,20 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$3,900.15",
+  "approving": "invoice",
+  "by": "owner@northwind-cycles.example",
+  "customer": "Northwind Cycles",
+  "deposit": "",
+  "first": "Gerald",
+  "monthly": "$150.00",
+  "number": "QUO-2026-0002",
+  "through": "link",
+  "title": "Online store",
+  "typed": "Gerald Park",
+  "valid": "Jan 7, 2027",
+  "valid_long": "January 7, 2027",
+  "valid_short": "Jan 7",
+  "when": "December 8, 2026 at 3:00 PM"
+ }
+}

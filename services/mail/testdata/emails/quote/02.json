@@ -1,0 +1,18 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$8,400.00",
+  "approving": "deposit",
+  "customer": "Juniper Ridge Veterinary",
+  "deposit": "50%, $4,200.00",
+  "first": "Elena",
+  "link": "https://billing.fjord.example/q/2k-Rk8m",
+  "message": "Hi Elena,\n\nHere is our quote QUO-2026-0092, for New website and booking.",
+  "monthly": "$95.00",
+  "number": "QUO-2026-0092",
+  "subject": "Quote: New website and booking",
+  "title": "New website and booking",
+  "valid": "Dec 31, 2026",
+  "valid_long": "December 31, 2026"
+ }
+}

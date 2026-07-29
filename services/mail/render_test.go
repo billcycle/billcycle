@@ -1833,7 +1833,7 @@ func TestTheQuoteApprovedEmail(t *testing.T) {
 	for _, want := range []string{
 		"Quote approved. Thank you.\n\nHi Hannah,\n\nQuote QUO-2026-0091, for Website care and setup, was approved " +
 			"from the emailed link. The signed copy is attached: the quote as approved, with what approving it " +
-			"started and the terms agreed to.\n\n$600.00\none-time, then $79.00 a month\n\nQuote: QUO-2026-0091\n" +
+			"started and the terms agreed to.\n\n$600.00\n\none-time, then $79.00 a month\n\nQuote: QUO-2026-0091\n" +
 			"Approved by: Hannah Lee\nSigned as: “Hannah Lee”\nWhen: December 3, 2026 at 10:04 AM\n\n" +
 			"The invoice comes in an email of its own. Questions? Reply to this email.",
 		"Sent because Maple Street Yoga approved a quote from Fjord Works, at billing.fjord.example.",
@@ -1884,7 +1884,7 @@ func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
 	if got.Subject != "Maple Street Yoga approved QUO-2026-0091" {
 		t.Fatalf("subject %q", got.Subject)
 	}
-	if !strings.Contains(got.Text, "Open the quote:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+	if !strings.Contains(got.Text, "Open the quote: "+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
 		t.Fatalf("no link in %q", got.Text)
 	}
 	for _, part := range []string{got.Text, got.HTML} {

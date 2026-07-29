@@ -1,0 +1,19 @@
+Subject: Northwind Cycles declined QUO-2026-0002
+
+Fjord Works
+
+Northwind Cycles declined QUO-2026-0002
+
+Gerald Park declined it in the portal on Tuesday, December 8 at 4:00 PM.
+
+Customer: Northwind Cycles
+Quote: QUO-2026-0002, Online store
+One-time: $3,900.15
+Then monthly: $150.00
+Their reason: “The timing does not work.”
+
+Open the quote: https://billing.fjordworks.example/admin/quotes/QUO-2026-0002
+
+Nothing needs doing. Copy into a new quote, on its page, offers the work again.
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.
