@@ -141,6 +141,9 @@ type Shared struct {
 	// mail app shows one under the message, or the mark that stands for it
 	// until the email is sent; empty for none.
 	Attached htmltemplate.HTML
+	// Custom are the business's own fields the email can say, by variable
+	// (custom.go).
+	Custom map[string]string
 }
 
 // sharedValues are the variables every email has.

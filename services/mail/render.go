@@ -301,6 +301,11 @@ func (r *Renderer) fill(s Shared, template string, params map[string]any) *fill 
 	if fn, ok := fills[template]; ok {
 		fn(f)
 	}
+	for name, value := range s.Custom {
+		if _, own := r.vocabs[template][name]; !own {
+			f.set(name, value)
+		}
+	}
 	return f
 }
 

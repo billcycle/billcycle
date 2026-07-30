@@ -79,6 +79,46 @@ func Holding(ctx context.Context, tx *gorm.DB, on string, id uint64) ([]Held, er
 	return out, nil
 }
 
+// InEmails is what an email about the records in ids can say of them: each
+// field with In emails ticked on each record, by its kind (models.FieldOn…),
+// with what that record holds in it, the records in Records' order and each
+// one's fields in theirs. A field holding nothing is left out.
+func InEmails(ctx context.Context, tx *gorm.DB, ids map[string]uint64) ([]Held, error) {
+	on := make([]string, 0, len(ids))
+	for _, kind := range Records() {
+		if _, ok := ids[kind]; ok {
+			on = append(on, kind)
+		}
+	}
+	if len(on) == 0 {
+		return nil, nil
+	}
+	var fields []models.CustomField
+	if err := tx.WithContext(ctx).Where("in_emails = ? AND record_kind IN ?", true, on).Order("sort_no, id").
+		Find(&fields).Error; err != nil {
+		return nil, fmt.Errorf("read the custom fields in emails: %w", err)
+	}
+	var out []Held
+	for _, kind := range on {
+		var these []models.CustomField
+		for _, f := range fields {
+			if f.RecordKind == kind {
+				these = append(these, f)
+			}
+		}
+		rows, err := kept(ctx, tx, these, ids[kind])
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range these {
+			if v := rows[f.ID].Value; v != "" {
+				out = append(out, Held{CustomField: f, Value: v})
+			}
+		}
+	}
+	return out, nil
+}
+
 // Form is what held holds as a form shows it, by variable: a string, or for
 // several of a list the list of its choices. A field holding nothing is left
 // out, which a form shows empty, and a yes-or-no field as no.

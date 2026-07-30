@@ -11,6 +11,10 @@
     "page": "PDF, 1 page",
     "pages": "PDF, {n} pages"
   },
+  "fields": {
+    "yes": "Yes",
+    "no": "No"
+  },
   "ways": {
     "pay": "Pay {ways}.",
     "card": "by card",

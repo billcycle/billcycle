@@ -425,7 +425,7 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	if len(m.To.Address) > models.MaxToAddress {
 		return fmt.Errorf("queue the %s email: %d bytes is too long for an address to be delivered to", m.Template, len(m.To.Address))
 	}
-	goes, written, shown, err := o.write(ctx, m, lang)
+	goes, written, shown, err := o.write(ctx, tx, m, lang)
 	if err != nil {
 		return fmt.Errorf("queue the %s email: %w", m.Template, err)
 	}
@@ -470,14 +470,21 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	return nil
 }
 
-// write writes m now: its subject, and the two copies of it that are
+// write writes m now, reading through tx what the change it is part of
+// may have just written: its subject, and the two copies of it that are
 // kept, as it goes (sealed) and as See the message shows it (shown).
-func (o *Outbox) write(ctx context.Context, m Message, lang string) (goes Rendered, written, shown string, err error) {
+func (o *Outbox) write(ctx context.Context, tx *gorm.DB, m Message, lang string) (goes Rendered, written, shown string,
+	err error,
+) {
 	b, err := o.renderer.Brand(ctx)
 	if err != nil {
 		return Rendered{}, "", "", err
 	}
-	s := Shared{Business: o.renderer.business(), Brand: b, Language: lang, ToName: m.To.Name}
+	custom, err := o.renderer.custom(ctx, tx, m)
+	if err != nil {
+		return Rendered{}, "", "", err
+	}
+	s := Shared{Business: o.renderer.business(), Brand: b, Language: lang, ToName: m.To.Name, Custom: custom}
 	goes, err = o.renderer.write(s, m.Template, m.Params)
 	var shows Rendered
 	if err == nil {

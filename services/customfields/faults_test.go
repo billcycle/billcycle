@@ -166,6 +166,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			return err
 		}), "read what the custom fields hold"},
 
+		{"in emails: the fields", fault(testsupport.Query, fields, 0), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.InEmails(t.Context(), tx, map[string]uint64{models.FieldOnInvoice: 7})
+			return err
+		}), "read the custom fields in emails"},
+		{"in emails: what they hold", fault(testsupport.Query, values, 0), inTx(func(tx *gorm.DB) error {
+			_, err := customfields.InEmails(t.Context(), tx, map[string]uint64{models.FieldOnInvoice: 7})
+			return err
+		}), "read what the custom fields hold"},
+
 		{"forget", fault(testsupport.Delete, values, 0), inTx(func(tx *gorm.DB) error {
 			return customfields.Forget(t.Context(), tx, models.FieldOnInvoice, 7)
 		}), "take away what the invoice's custom fields hold"},

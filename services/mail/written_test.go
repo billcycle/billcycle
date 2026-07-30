@@ -14,13 +14,19 @@
 package mail
 
 import (
+	"errors"
+	"maps"
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // An email is written when it is queued, and sent as it was written: a
@@ -119,5 +125,86 @@ func TestValuesAreEscapedWhereTheyLand(t *testing.T) {
 	// The text is the words, as they were given.
 	if !strings.Contains(got.Text, `sent <script>alert("Harbor")</script> an invoice.`) {
 		t.Errorf("the text:\n%s", got.Text)
+	}
+}
+
+// The business's own fields with In emails ticked join the email's
+// variables, from its customer and the document it is about, as a document
+// prints them, when it is queued and when it is previewed; a field named as
+// one of BillCycle's own variables leaves BillCycle's as it is, and a field
+// not ticked, or not the kind's, is not there.
+func TestCustomFieldsInEmails(t *testing.T) {
+	h := newHarness(t)
+	c, inv := h.harbor(models.InvoiceDue)
+	fields := []models.CustomField{
+		{RecordKind: models.FieldOnInvoice, Name: "PO number", VarName: "po_number", Kind: models.FieldText, InEmails: true},
+		{RecordKind: models.FieldOnInvoice, Name: "Number", VarName: "number", Kind: models.FieldText, InEmails: true},
+		{RecordKind: models.FieldOnInvoice, Name: "Cost centre", VarName: "cost_centre", Kind: models.FieldText},
+		{RecordKind: models.FieldOnCustomer, Name: "Renews", VarName: "renews", Kind: models.FieldDate, InEmails: true},
+		{RecordKind: models.FieldOnCustomer, Name: "VIP", VarName: "vip", Kind: models.FieldYesNo, InEmails: true},
+		{RecordKind: models.FieldOnCustomer, Name: "Paper", VarName: "paper", Kind: models.FieldYesNo, InEmails: true},
+		{RecordKind: models.FieldOnCustomer, Name: "Services", VarName: "services", Kind: models.FieldSeveralOf,
+			Choices: []string{"IT", "Web"}, InEmails: true},
+		{RecordKind: models.FieldOnQuote, Name: "Wanted by", VarName: "wanted_by", Kind: models.FieldText, InEmails: true},
+	}
+	held := map[string]string{"po_number": "PO-4471", "number": "7", "cost_centre": "CC-9", "renews": "2027-03-01",
+		"vip": models.FieldYes, "paper": models.FieldNo, "services": `["IT","Web"]`, "wanted_by": "June"}
+	for i := range fields {
+		f := &fields[i]
+		f.NameKey, f.Choices, f.SortNo, f.CreatedAt, f.UpdatedAt = strings.ToLower(f.Name), append([]string{}, f.Choices...), i,
+			start, start
+		if err := h.db.Create(f).Error; err != nil {
+			t.Fatal(err)
+		}
+		record := inv.ID
+		if f.RecordKind == models.FieldOnCustomer {
+			record = c.ID
+		}
+		if err := h.db.Create(&models.CustomValue{FieldID: f.ID, RecordID: record, Value: held[f.VarName], UpdatedAt: start}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	vocab := maps.Clone(h.worker.renderer.vocabs[TemplateInvoice])
+	for _, name := range []string{"invoice.po_number", "invoice.cost_centre", "customer.renews", "customer.vip",
+		"customer.paper", "customer.services", "quote.wanted_by"} {
+		vocab[name] = Shape{}
+	}
+	says, err := ParseTemplate(TemplateInvoice, `<p>{{invoice.number}} {{invoice.po_number}} {{invoice.cost_centre}} `+
+		`{{customer.renews}} {{customer.vip}} {{customer.paper}} {{customer.services}} {{quote.wanted_by}}</p>`+
+		`<a href="{{invoice.pay_url}}">Pay</a>{{brand.powered_by}}`, vocab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.worker.renderer.html["en/"+TemplateInvoice] = says
+	const want = "<p>INV-2026-0042 PO-4471  Mar 1, 2027 Yes No IT, Web </p>"
+
+	id := h.queue(invoiceEmail(c, inv, 1))
+	written, err := openWritten(h.worker.secrets, *h.email(id).Written)
+	if err != nil || !strings.HasPrefix(written.HTML, want) {
+		t.Fatalf("queued %q, %v; want it to start %q", written.HTML, err, want)
+	}
+	s := NewService(h.db, h.worker.renderer, h.worker, ServiceOptions{Sender: config.MailSMTP}, testsupport.Logger())
+	coming, err := s.Preview(t.Context(), invoiceEmail(c, inv, 2), nil)
+	if err != nil || !strings.HasPrefix(coming.HTML, want) {
+		t.Fatalf("previewed %q, %v; want it to start %q", coming.HTML, err, want)
+	}
+
+	// An email about nobody's records says none of them.
+	test := test()
+	test.CustomerID = &c.ID
+	if got, err := h.worker.renderer.custom(t.Context(), h.db, test); err != nil || len(got) != 0 {
+		t.Fatalf("the test's = %v, %v", got, err)
+	}
+
+	// When the fields cannot be read, nothing is queued, and nothing previewed.
+	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"})
+	err = db.WithTx(t.Context(), h.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return h.outbox.Queue(t.Context(), tx, invoiceEmail(c, inv, 3))
+	})
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), "queue the invoice email: read the custom fields in emails: ") {
+		t.Fatalf("Queue = %v, want the failure", err)
+	}
+	if _, err := s.Preview(t.Context(), invoiceEmail(c, inv, 4), nil); !errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("Preview = %v, want the failure", err)
 	}
 }

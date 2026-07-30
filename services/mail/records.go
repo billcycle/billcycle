@@ -208,7 +208,11 @@ func (s *Service) Preview(ctx context.Context, m Message, attached *Attachment) 
 	if err != nil {
 		return Coming{}, err
 	}
-	shared := Shared{Business: s.renderer.business(), Brand: b, Language: m.Language, ToName: m.To.Name}
+	custom, err := s.renderer.custom(ctx, s.db, m)
+	if err != nil {
+		return Coming{}, err
+	}
+	shared := Shared{Business: s.renderer.business(), Brand: b, Language: m.Language, ToName: m.To.Name, Custom: custom}
 	if attached != nil {
 		shared.Attached = attachedLine(s.renderer.catalog(language(m.Language)), b.Accent, attached.Name, attached.Pages)
 	}
