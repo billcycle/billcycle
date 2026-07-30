@@ -1,0 +1,24 @@
+Subject: Payment received: pending until your bank clears it
+
+Fjord Works
+
+Payment on its way.
+
+Hello,
+
+Your bank payment for invoices INV-2026-0441, INV-2026-0442 has started.
+
+$1,250.00
+
+Payment: PAY-2026-0416
+Started: Dec 4, 2026
+From: Ledyard Bank ••3307
+Invoices: INV-2026-0441, INV-2026-0442
+Should clear by: Dec 10, 2026
+
+A bank payment takes about four business days. This one should clear by Thursday, December 10. Until then your invoices show it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started at billing.fjord.example.

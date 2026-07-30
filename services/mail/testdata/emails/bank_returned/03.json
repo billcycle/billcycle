@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$2,337.30",
+  "customer": "Harbor Pine Dental",
+  "first": "",
+  "invoice": "INV-2026-0406 · Work for INV-2026-0406",
+  "link": "https://billing.fjordworks.example/i/1-8M4RAtJYFrf0T3L4jTQC2w",
+  "method": "TEST BANK ••6789",
+  "numbers": [
+   "INV-2026-0406"
+  ],
+  "paying": false,
+  "payment": "PAY-2026-0001",
+  "reason": "The bank account has insufficient funds to cover this payment.",
+  "several": false,
+  "started": "Dec 8, 2026"
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,038.69",
+  "customer": "Harbor \u0026 Pine Dental",
+  "days": "1",
+  "due": "Nov 24, 2026",
+  "due_full": "November 24, 2026",
+  "due_long": "Tuesday, November 24",
+  "due_short": "Nov 24",
+  "first": "Dana",
+  "issued": "Nov 9, 2026",
+  "link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+  "number": "INV-2026-0042",
+  "title": "",
+  "yesterday": true
+ }
+}

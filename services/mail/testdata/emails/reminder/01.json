@@ -1,0 +1,19 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,038.69",
+  "customer": "Harbor \u0026 Pine Dental",
+  "days": "3",
+  "due": "Dec 23, 2026",
+  "due_long": "Wednesday, December 23",
+  "first": "Dana",
+  "issued": "Dec 8, 2026",
+  "link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+  "next_fee": "$35.06",
+  "next_full": "January 6, 2027",
+  "next_long": "Wednesday, January 6",
+  "number": "INV-2026-0042",
+  "title": "Front desk refresh",
+  "tomorrow": false
+ }
+}

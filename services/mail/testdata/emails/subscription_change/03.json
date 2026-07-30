@@ -1,0 +1,14 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$950.00 a month",
+  "by": "Dana Whitlock",
+  "customer": "Harbor \u0026 Pine Dental",
+  "email": "harbor-and-pine-dental@example.com",
+  "from": "",
+  "link": "https://billing.fjordworks.example/admin/subscriptions/1",
+  "more": "One seat fewer.",
+  "name": "Managed IT \u0026 website care",
+  "what": "Remove seats or services"
+ }
+}

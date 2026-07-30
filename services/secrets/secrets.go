@@ -129,6 +129,22 @@ func (s *Secrets) OpenParams(sealed string) ([]byte, error) {
 	return b, nil
 }
 
+// SealWritten seals a queued email as it was written to be sent, links and
+// codes in it, until it is sent: bound apart from its params, so that
+// neither opens as the other.
+func (s *Secrets) SealWritten(email []byte) (string, error) {
+	return seal(s.mail, email, "mail-written")
+}
+
+// OpenWritten opens what SealWritten sealed.
+func (s *Secrets) OpenWritten(sealed string) ([]byte, error) {
+	b, err := open(s.mail, sealed, "mail-written")
+	if err != nil {
+		return nil, fmt.Errorf("open an email as it was written: %w", err)
+	}
+	return b, nil
+}
+
 // SignLink is the signature a document link carries for what it opens,
 // named by what: an HMAC with a key of its own, so that a link can be checked
 // and written again while the database holds none of it, and a change to what

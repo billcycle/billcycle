@@ -1,0 +1,25 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$2,308.23",
+  "customer": "Kestrel Law",
+  "due": "Dec 4, 2026",
+  "due_full": "December 4, 2026",
+  "due_long": "Friday, December 4",
+  "fee": "$34.11",
+  "first": "Maya",
+  "issued": "Dec 18, 2026",
+  "link": "http://localhost:8080/i/3-OxH6f5L-kR6O86nu2Ejrww",
+  "next_fee": "$34.11",
+  "next_full": "January 17, 2027",
+  "number": "INV-2026-0001",
+  "paying": {
+   "bank": true,
+   "card": true,
+   "fee": "",
+   "paypal": true,
+   "paypal_fee": ""
+  },
+  "title": "Website redesign"
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$600.00",
+  "approving": "",
+  "by": "Hannah Lee",
+  "customer": "Maple Street Yoga",
+  "deposit": "50%, $300.00",
+  "first": "Hannah",
+  "monthly": "$79.00",
+  "number": "QUO-2026-0091",
+  "through": "portal",
+  "title": "",
+  "typed": "Hannah Lee",
+  "valid": "Dec 31, 2026",
+  "valid_long": "December 31, 2026",
+  "when": "December 3, 2026 at 10:04 AM"
+ }
+}

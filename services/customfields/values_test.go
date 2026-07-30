@@ -534,3 +534,61 @@ func TestForget(t *testing.T) {
 		t.Errorf("left %q", got)
 	}
 }
+
+// An email about records can say each of their fields with In emails
+// ticked that holds something: the customer's first, then the document's,
+// each record's in their order, and as the record keeps it, several choices
+// in the list's order. Nothing of a record the email is not about, of a
+// field not ticked, or of one holding nothing; nothing at all for an email
+// about no record.
+func TestInEmails(t *testing.T) {
+	w := newWorld(t)
+	w.drawn(t)
+	w.add(t, customfields.Input{On: models.FieldOnCustomer, Kind: models.FieldSeveralOf, Name: "Services",
+		Choices: []string{"IT", "Web"}, InEmails: true})
+	w.add(t, customfields.Input{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Region", InEmails: true})
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Batch", InEmails: true})
+	for _, s := range []struct {
+		on      string
+		id      uint64
+		entered customfields.Entered
+	}{
+		{models.FieldOnCustomer, 41, customfields.Entered{
+			"po_required": typed(t, "yes"), "region": typed(t, "North"), "services": typed(t, []string{"Web", "IT"}),
+		}},
+		{models.FieldOnCustomer, 42, customfields.Entered{"region": typed(t, "South")}},
+		{models.FieldOnInvoice, 7, customfields.Entered{"po_number": typed(t, "PO-4471")}},
+		{models.FieldOnInvoice, 8, customfields.Entered{"po_number": typed(t, "PO-9")}},
+	} {
+		if _, err := w.set(t, s.on, s.id, s.entered); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name string
+		ids  map[string]uint64
+		want string
+	}{
+		{"a customer and an invoice", map[string]uint64{models.FieldOnInvoice: 7, models.FieldOnCustomer: 41},
+			`customer.services=["IT","Web"]; customer.region=North; invoice.po_number=PO-4471`},
+		{"another customer", map[string]uint64{models.FieldOnCustomer: 42}, "customer.region=South"},
+		{"a payment holding nothing", map[string]uint64{models.FieldOnPayment: 3}, ""},
+		{"a quote, with no field in emails", map[string]uint64{models.FieldOnQuote: 5}, ""},
+		{"nothing", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := customfields.InEmails(t.Context(), w.db, tt.ids)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			for _, h := range got {
+				said = append(said, h.RecordKind+"."+h.VarName+"="+h.Value)
+			}
+			if s := strings.Join(said, "; "); s != tt.want {
+				t.Errorf("InEmails = %s, want %s", s, tt.want)
+			}
+		})
+	}
+}

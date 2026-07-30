@@ -1,0 +1,26 @@
+Subject: Autopay charges $515.30 on Dec 11
+
+Fjord Works
+
+Autopay charges you on Friday, December 11.
+
+Hi Dana,
+
+On Friday, December 11, autopay charges Visa ••4242 for invoice INV-2026-0435. There is nothing to do: this is to let you know before it happens.
+
+$515.30
+
+$500.00, plus the 3% + $0.30 card fee of $15.30.
+
+View invoice: https://billing.fjordworks.example/i/2-4VfdHo4KABdwlGhzGTht2w
+
+Invoice: INV-2026-0435
+Charged: Dec 11
+To: Visa ••4242
+
+To charge another card or bank account, or to turn autopay off, open your payment methods before then.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.

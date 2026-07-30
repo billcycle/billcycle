@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$210.00",
+  "applied": [],
+  "customer": "Willow Creek Vineyard",
+  "first": "Gerald",
+  "issued": "Dec 8, 2026",
+  "kept": "",
+  "next": "",
+  "number": "CN-2026-0001",
+  "owes": "",
+  "paid": false,
+  "reason": "Late",
+  "refunded": "$210.00",
+  "refunded_all": true,
+  "refunded_to": "Mastercard ••8812"
+ }
+}

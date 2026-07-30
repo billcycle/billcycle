@@ -1,0 +1,19 @@
+Subject: Your Visa ••4242 expires soon
+
+Fjord Works
+
+Your card expires soon
+
+Hi Maya,
+
+The Visa ••4242 saved in your Fjord Works billing account expires at the end of December 2026. If you have a new card, replace it there, so it is ready when you next pay.
+
+Replace card: http://localhost:8080/payment-methods
+
+Card details go straight to the payment provider: Fjord Works never sees a full card number. A card you no longer use can be removed on the same page.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and the card is saved in your billing account.
+Powered by BillCycle

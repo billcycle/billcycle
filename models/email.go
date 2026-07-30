@@ -121,6 +121,17 @@ type Email struct {
 	AttachPDF     bool   `gorm:"column:attach_pdf;not null;default:false"`
 	AttachedName  string `gorm:"column:attached_name;size:255;not null;default:''"`
 	AttachedPages int    `gorm:"column:attached_pages;not null;default:0"`
+	// Written is the email as it goes, written once, when it was queued,
+	// with the templates, the business and the look of that moment: sealed,
+	// as it holds the links and codes that open anything, opened only by
+	// the worker that sends it, and cleared once it is sent or given up.
+	// Shown is the same email as See the message shows it, each of those
+	// standing in, and the file it carries named where its template says.
+	// Both are deflated, so that the most an email can be fits a MySQL TEXT
+	// with room. An email queued before emails were written has neither: it
+	// is written from its params as it goes, and shown from what was kept.
+	Written *string `gorm:"column:written;type:text"`
+	Shown   *string `gorm:"column:shown;type:text"`
 }
 
 // TableName is the emails table.

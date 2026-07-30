@@ -1,0 +1,18 @@
+Subject: Sign-in link
+
+Fjord Works
+
+Your sign-in link
+
+Hi Dana,
+
+Sam Ortiz sent you this link, to sign in to your Fjord Works billing account.
+
+Sign in: http://localhost:8080/sign-in/link#aTAh5BPqapoRf9XJV3OdoSjwhC3Z4aP2GLvrhnMlx3s
+
+It works once, within 15 minutes, on any device.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Sam Ortiz at Fjord Works sent you a sign-in link.

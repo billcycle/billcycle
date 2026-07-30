@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$150.00",
+  "applied": [],
+  "customer": "Summit Peak HOA",
+  "first": "Gerald",
+  "issued": "Dec 8, 2026",
+  "kept": "$150.00",
+  "next": "January 1, 2027",
+  "number": "CN-2026-0001",
+  "owes": "",
+  "paid": false,
+  "reason": "Community website down Nov 12–14",
+  "refunded": "",
+  "refunded_all": false,
+  "refunded_to": ""
+ }
+}

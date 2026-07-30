@@ -444,7 +444,8 @@ func TestEveryStatementOfADraftsFieldsThatFailsChangesNothing(t *testing.T) {
 		{"send: whose yes requires it", q("custom_fields", 1), send, "read the custom fields on customers"},
 		{"send: what it holds", q("custom_fields", 2), send, "read the custom fields on invoices"},
 		{"send: what the customer holds", q("custom_fields", 3), send, "read the custom fields on customers"},
-		{"send: what a payment must hold", q("custom_fields", 4), send, "read the custom fields on payments"},
+		{"send: what its email says", q("custom_fields", 4), send, "read the custom fields in emails"},
+		{"send: what a payment must hold", q("custom_fields", 5), send, "read the custom fields on payments"},
 		{"schedule: what is required", q("custom_fields", 0), schedule, "read the custom fields on invoices"},
 	}
 	for _, tt := range tests {

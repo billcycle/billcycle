@@ -1,0 +1,18 @@
+Subject: Turn on autopay for Fleet dashboard hosting
+
+Fjord Works
+
+Turn on autopay
+
+Hello,
+
+Sam Ortiz sent you this link, to turn on autopay for Fleet dashboard hosting. It signs you in to your Fjord Works billing account and opens the subscription, where you choose how autopay pays it.
+
+Turn on autopay: https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r
+
+It works once, within 15 minutes, on any device. Nothing is charged until you turn autopay on, and you can turn it off at any time.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Sam Ortiz at Fjord Works sent you a link to turn on autopay.

@@ -1,0 +1,25 @@
+Subject: Receipt for your payment
+
+Fjord Works
+
+Payment received. Thank you.
+
+Hi Dana,
+
+Your bank payment for invoice INV-2026-0042 has cleared.
+
+$1,038.69
+
+Receipt: RCT-2026-0415
+Paid: Dec 8, 2026, cleared Dec 14
+Method: Ledyard Bank ••3307
+Invoice: INV-2026-0042 · Front desk refresh
+Left to pay: $0.00
+
+View receipt: https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental.
+Powered by BillCycle

@@ -1,0 +1,16 @@
+Subject: A test from BillCycle
+
+Fjord Works
+
+Your email is working
+
+Sam Ortiz sent this test from Settings › Sending mail, to see that BillCycle can send email through mail.fjord.example:587. It can.
+
+Server: mail.fjord.example:587
+From: Fjord Works <billing@fjord.example>
+Sent by: Sam Ortiz
+
+Nothing needs doing. If this landed in spam, check the SPF, DKIM and DMARC records of the from address's domain.
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because a test was asked for at billing.fjord.example.
+Powered by BillCycle

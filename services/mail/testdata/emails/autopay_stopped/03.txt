@@ -1,0 +1,20 @@
+Subject: Autopay stopped for Harbor & Pine Dental
+
+Fjord Works
+
+Autopay stopped for Harbor & Pine Dental.
+
+The last try at invoice INV-2026-0434 was declined by PayPal. The invoice is marked uncollectible, and autopay is paused for Harbor & Pine Dental until they choose another method for it. Their subscription Managed IT & website care is paused too, until then, or until somebody resumes it.
+
+$1,250.00
+
+Open the invoice: https://billing.fjord.example/admin/invoices/INV-2026-0434
+
+Customer: Harbor & Pine Dental
+Invoice: INV-2026-0434
+Tried: Dec 8 and Dec 11 and Dec 15 and Dec 22
+Charged to: PayPal (stay@blueheroninn.example)
+
+Dana Whitlock was emailed that autopay is paused.
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.

@@ -1,0 +1,18 @@
+Subject: Please add a payment method
+
+Fjord Works
+
+Please add a payment method.
+
+Hello,
+
+Please add a PayPal account to your Fjord Works billing account, to pay with. Nothing is charged when you add it.
+
+Add a payment method: https://billing.example/payment-methods
+
+Sam Ortiz asked us to send this. If you have a question, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor Pine Dental with Fjord Works, at billing.fjord.example.

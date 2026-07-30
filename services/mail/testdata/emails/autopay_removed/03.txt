@@ -1,0 +1,16 @@
+Subject: Autopay is paused: your PayPal account was removed
+
+Fjord Works
+
+Autopay is paused.
+
+Hi Martha,
+
+Your PayPal account stay@blueheroninn.example was removed from Fjord Works in PayPal's own settings, so autopay can no longer charge it. Autopay is paused until you choose another method for it.
+
+Choose another for autopay: https://billing.fjord.example/payment-methods
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Blue Heron Inn with Fjord Works, at billing.fjord.example, and autopay paid its subscription invoices with that PayPal account.

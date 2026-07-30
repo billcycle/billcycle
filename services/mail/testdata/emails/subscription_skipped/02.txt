@@ -1,0 +1,22 @@
+Subject: Your January invoice is skipped
+
+Fjord Works
+
+No invoice for January.
+
+Hello,
+
+We are skipping the January invoice for Managed IT & website care: none is made on Jan 1, 2027, so there is nothing to pay for it. Your subscription carries on as before.
+
+Next invoice Feb 1, 2027
+
+Subscription: Managed IT & website care
+Skipped: Jan 1, 2027
+Next invoice: Feb 1, 2027
+
+If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which has a subscription with Fjord Works, at billing.fjord.example.

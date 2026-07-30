@@ -1,0 +1,12 @@
+{
+ "brand": "own",
+ "params": {
+  "bank": true,
+  "by": "Sam Ortiz",
+  "card": true,
+  "customer": "Harbor \u0026 Pine Dental",
+  "first": "Dana",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "paypal": true
+ }
+}

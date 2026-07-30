@@ -14,6 +14,7 @@
 package mail
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -100,9 +101,8 @@ func TestWhatAnEmailIsAboutIsKept(t *testing.T) {
 
 	// One that needs nothing keeps that it needs nothing, so that nothing
 	// kept is an email from before what emails say was kept.
-	bare := h.email(h.queue(Message{Template: TemplateTest, To: mail.Address{Address: "sam@fjord.example"}}))
-	if bare.Kept == nil || len(bare.Kept) != 0 {
-		t.Fatalf("kept %#v, want nothing, kept", bare.Kept)
+	if bare := kept(TemplateTest, nil); bare == nil || len(bare) != 0 {
+		t.Fatalf("kept %#v, want nothing, kept", bare)
 	}
 
 	// The params queued are not changed by keeping them.
@@ -488,7 +488,8 @@ func TestAMessageIsShownAsItWasSent(t *testing.T) {
 
 // An email that carried its invoice's PDF is shown with the file under the
 // message, by its name and pages, as a mail app shows it, its link standing
-// in like the rest; one that carried nothing shows no file.
+// in like the rest; one that carried nothing shows no file. So is one sent
+// before emails were written, written again from what was kept of it.
 func TestAMessageShowsTheFileItCarried(t *testing.T) {
 	h := newHarness(t)
 	c, inv := h.harbor(models.InvoiceDue)
@@ -508,32 +509,57 @@ func TestAMessageShowsTheFileItCarried(t *testing.T) {
 	h.run()
 	s := h.service(config.MailSMTP)
 
-	for id, want := range map[uint64]string{
-		two: `<a href="#" data-attachment style="color:#2f5bff;text-decoration:none;">INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages`,
-		one: `INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 1 page</p>`,
-	} {
-		shown, err := s.Message(t.Context(), id)
-		if err != nil || !strings.Contains(shown.HTML, want) {
-			t.Errorf("email %d shown without its file: %v\n%s", id, err, shown.HTML)
+	for _, before := range []bool{false, true} {
+		if before {
+			err := h.db.Model(&models.Email{}).Where("id IN ?", []uint64{two, one, plain}).Update("shown", nil).Error
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	if shown, err := s.Message(t.Context(), plain); err != nil || strings.Contains(shown.HTML, "data-attachment") {
-		t.Errorf("an email that carried nothing shown with a file: %v", err)
+		for id, want := range map[uint64]string{
+			two: `<a href="#" data-attachment style="color:#2f5bff;text-decoration:none;">INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages`,
+			one: `INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 1 page</p>`,
+		} {
+			shown, err := s.Message(t.Context(), id)
+			if err != nil || !strings.Contains(shown.HTML, want) || !strings.Contains(shown.HTML, "$1,038.69") {
+				t.Errorf("email %d (from before: %v) shown without its file: %v\n%s", id, before, err, shown.HTML)
+			}
+		}
+		if shown, err := s.Message(t.Context(), plain); err != nil || strings.Contains(shown.HTML, "data-attachment") ||
+			!strings.Contains(shown.HTML, "$1,038.69") {
+			t.Errorf("an email that carried nothing (from before: %v) shown with a file: %v", before, err)
+		}
 	}
 }
 
-// An email whose words were not kept, or cannot be written again, is not
-// shown; nor is one there is none of.
+// An email whose copy as shown cannot be read is not shown; nor is one from
+// before emails were written whose words were not kept, or cannot be
+// written again; nor one there is none of.
 func TestAMessageThatCannotBeShown(t *testing.T) {
 	h := newHarness(t)
 	id := h.queue(test())
 	h.run()
 	s := h.service(config.MailSMTP)
 
-	if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("kept", nil).Error; err != nil {
+	for _, shown := range []string{"not base64", base64.StdEncoding.EncodeToString([]byte("not deflated"))} {
+		if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("shown", shown).Error; err != nil {
+			t.Fatal(err)
+		}
+		_, err := s.Message(t.Context(), id)
+		if want := fmt.Sprintf("read email %d as it was written: read it as shown: ", id); err == nil ||
+			!strings.HasPrefix(err.Error(), want) {
+			t.Fatalf("err = %v, want %q", err, want)
+		}
+		if _, ok := apierr.As(err); ok {
+			t.Fatalf("err = %v, want the server's, not the client's", err)
+		}
+	}
+
+	err := h.db.Model(&models.Email{}).Where("id = ?", id).Updates(map[string]any{"shown": nil, "kept": nil}).Error
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Message(t.Context(), id)
+	_, err = s.Message(t.Context(), id)
 	if ae, ok := apierr.As(err); !ok || ae.Code != apierr.CodeNotFound || !strings.Contains(ae.Message, "was not kept") {
 		t.Fatalf("one from before: %v", err)
 	}
@@ -542,11 +568,19 @@ func TestAMessageThatCannotBeShown(t *testing.T) {
 		t.Fatalf("one there is none of: %v", err)
 	}
 
-	// Kept with less than its template needs: written by hand, or by
-	// something that was not this service.
+	// Kept, but how the business looks cannot be read to write it again.
 	if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("kept", `{"by":"Sam Ortiz"}`).Error; err != nil {
 		t.Fatal(err)
 	}
+	away := errors.New("the database is away")
+	s.renderer.looks = looks{err: away}
+	if _, err = s.Message(t.Context(), id); !errors.Is(err, away) {
+		t.Fatalf("err = %v, want %v", err, away)
+	}
+	s.renderer.looks = nil
+
+	// Kept, but its template cannot write it.
+	unwritable(t, s.renderer, TemplateTest)
 	_, err = s.Message(t.Context(), id)
 	if want := fmt.Sprintf("write email %d again: ", id); err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -559,7 +593,8 @@ func TestAMessageThatCannotBeShown(t *testing.T) {
 // An email not queued yet is written as it will be sent: from whoever email
 // leaves from now, its link standing in, as that is made when it goes, and
 // the file it will carry under it, leaving the message it was given as it
-// was. One that cannot be written is an error that says so.
+// was. One that cannot be written, or whose look cannot be read, is an error
+// that says so.
 func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
 	h := newHarness(t)
 	c, inv := h.harbor(models.InvoiceDue)
@@ -588,6 +623,13 @@ func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
 		!strings.Contains(got.HTML, "INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages") {
 		t.Fatalf("from another, with its file: %v\n%+v", err, got)
 	}
+
+	away := errors.New("the database is away")
+	s.renderer.looks = looks{err: away}
+	if _, err := s.Preview(t.Context(), m, nil); !errors.Is(err, away) {
+		t.Fatalf("while how the business looks cannot be read: %v", err)
+	}
+	s.renderer.looks = nil
 
 	m.Template = "no-such-template"
 	if _, err := s.Preview(t.Context(), m, nil); err == nil || !strings.Contains(err.Error(), "write the email as it will be sent") {

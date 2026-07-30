@@ -1,0 +1,28 @@
+Subject: Autopay failed: we'll try again Dec 21
+
+Fjord Works
+
+Your autopay payment did not go through
+
+Hi Maya,
+
+We tried to charge Visa ••9995 for invoice INV-2026-0001 on December 18, 2026, and the bank declined it: Your card has insufficient funds.
+
+$2,274.12
+
+Invoice: INV-2026-0001
+Tried: Dec 18
+Next try: Monday, December 21
+Due: Jan 2, 2027
+
+Nothing to do if the card is fine now: we try again on Monday, December 21. To pay now, open the invoice.
+
+Pay now: http://localhost:8080/i/3-OxH6f5L-kR6O86nu2Ejrww
+
+Or use another card: http://localhost:8080/payment-methods for autopay. We try 4 times in all, the last on Friday, January 1: if it is declined too, autopay pauses until a new card is added.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.
+Powered by BillCycle

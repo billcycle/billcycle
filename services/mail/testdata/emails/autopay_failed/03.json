@@ -1,0 +1,29 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,287.80",
+  "bank": true,
+  "customer": "Harbor \u0026 Pine Dental",
+  "due": "Jan 7, 2027",
+  "fee": "",
+  "fee_terms": "3% + $0.30",
+  "first": "Dana",
+  "invoice_amount": "$1,250.00",
+  "last": false,
+  "last_of": true,
+  "last_on": "Tuesday, December 22",
+  "link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "Ledyard Bank ••3307",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "next": "Tuesday, December 15",
+  "next_short": "Dec 15",
+  "number": "INV-2026-0434",
+  "of": 4,
+  "reason": "",
+  "tried": [
+   "Dec 8",
+   "Dec 11"
+  ],
+  "tried_on": "December 11, 2026"
+ }
+}

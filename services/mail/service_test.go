@@ -428,7 +428,7 @@ func TestTheTestSaysWhoItIsFrom(t *testing.T) {
 				t.Fatalf("Test = %+v, %v", got, err)
 			}
 			r := f.received()
-			if len(r) != 1 || !strings.Contains(r[0].data, "\nFrom:     "+tt.from+"\n") {
+			if len(r) != 1 || !strings.Contains(r[0].data, "\nFrom: "+tt.from+"\n") {
 				t.Fatalf("received %+v, want it from %q", r, tt.from)
 			}
 		})
@@ -440,11 +440,8 @@ func TestTheTestSaysWhoItIsFrom(t *testing.T) {
 func TestATestThatCannotBeWritten(t *testing.T) {
 	h := newHarness(t)
 	f := startSMTP(t, &fakeSMTP{})
-	// A test email that needs what a test does not give it.
-	r := rendererOver(t, templatesWith(t, map[string]string{
-		"templates/en/test.txt": `{{define "subject"}}A test{{end}}{{define "content"}}{{.Params.port}}{{end}}` +
-			`{{define "why"}}A test.{{end}}`,
-	}))
+	r := newRenderer(t, fjordWorks())
+	unwritable(t, r, TemplateTest)
 	s := NewService(h.db, r, h.worker, ServiceOptions{Sender: config.MailSMTP, Now: func() time.Time { return h.now }},
 		testsupport.Logger())
 	got, err := s.Test(t.Context(), through(f), "ana@harborpine.example", sam)

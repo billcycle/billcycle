@@ -1,0 +1,24 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$125.00 a month",
+  "by": "Ivy Carter",
+  "cancelled": "Dec 4, 2026",
+  "customer": "Wildflower Florist",
+  "ends": "Dec 31, 2026",
+  "ends_full": "December 31, 2026",
+  "ends_long": "Thursday, December 31",
+  "ends_short": "Dec 31",
+  "first": "Ivy",
+  "last_month": "",
+  "link": "",
+  "name": "Online store hosting",
+  "next_month": "January",
+  "owed": false,
+  "owed_amount": "$125.00",
+  "owed_due": "Dec 16",
+  "owed_due_long": "Wednesday, December 16",
+  "owed_number": "INV-2026-0421",
+  "reason": ""
+ }
+}

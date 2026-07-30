@@ -1,0 +1,19 @@
+Subject: Sign-in link
+
+Fjord Works
+
+Your sign-in link
+
+Hi Maya,
+
+Here is the link you asked for, to sign in to your Fjord Works billing account.
+
+Sign in: http://localhost:8080/sign-in/link#cc3C6eYrdMBhJyvdgmDFzsbhQZT7mRKhyhH7DV5Ozgc
+
+It works once, within 15 minutes, on any device. If you did not ask for it, you can ignore this email: nobody can sign in without the link.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because a sign-in link was asked for at billing.fjord.example.
+Powered by BillCycle

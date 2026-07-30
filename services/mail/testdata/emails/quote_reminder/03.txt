@@ -1,0 +1,26 @@
+Subject: Quote reminder: valid until Dec 24
+
+Fjord Works
+
+A quote from Fjord Works
+
+Hello,
+
+Our quote QUO-2026-0089 is valid until December 24, 2026.
+
+$3,640.00
+
+one-time
+
+Review quote: https://billing.fjord.example/q/2j-Lk4d
+
+Quote: QUO-2026-0089
+One-time: $3,640.00
+Valid until: Dec 24, 2026
+
+You can approve or decline it from the link, with no account needed. Approving sends the deposit invoice. Questions? Reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Cedar & Stone Architects a quote.

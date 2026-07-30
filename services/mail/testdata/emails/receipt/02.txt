@@ -1,0 +1,24 @@
+Subject: Receipt for your payment
+
+Fjord Works
+
+Payment received. Thank you.
+
+Hello,
+
+Your payment for invoices INV-2026-0042, INV-2026-0043 has been received.
+
+$1,038.69
+
+Receipt: RCT-2026-0415
+Paid: Dec 6, 2026
+Method: Check 10482
+Invoices: INV-2026-0042, INV-2026-0043
+Left to pay: $0.00
+
+View receipt: https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental.
