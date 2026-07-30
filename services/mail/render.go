@@ -30,8 +30,7 @@ import (
 // Each email is one whole HTML document in the template language
 // (language.go), templates/<language>/<kind>.html, and its subject a line in
 // templates/<language>/subjects.json. Its plain text is made from its HTML
-// (text.go). A kind not written so yet is still a pair of templates
-// (legacy.go).
+// (text.go).
 //
 //go:embed templates words/*.json
 var templateFiles embed.FS
@@ -106,8 +105,6 @@ type Renderer struct {
 	subjects map[string]*Subject
 	// vocabs are each kind's variables, by kind.
 	vocabs map[string]Vocabulary
-	// legacy is the kinds still written from pairs of templates.
-	legacy legacy
 }
 
 // NewRenderer reads every template in every language, so a broken one stops
@@ -141,9 +138,6 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 		k, _ := kindOf(name)
 		r.vocabs[name] = k.Vocabulary()
 	}
-	if r.legacy, err = legacyFrom(fsys); err != nil {
-		return nil, err
-	}
 	for _, lang := range settings.Languages {
 		dir := "templates/" + lang + "/"
 		b, err := fs.ReadFile(fsys, dir+"subjects.json")
@@ -155,9 +149,6 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 			return nil, fmt.Errorf("read the emails' subjects in %s: %w", lang, err)
 		}
 		for _, name := range templates {
-			if paired(fsys, dir+name) {
-				continue
-			}
 			vocab := r.vocabs[name]
 			src, err := fs.ReadFile(fsys, dir+name+".html")
 			if err != nil {
@@ -196,9 +187,6 @@ func (r *Renderer) catalog(lang string) catalog {
 // an invoice a subscription's run sends.
 func (r *Renderer) Block(lang, template, block string, params map[string]any) (string, error) {
 	lang = language(lang)
-	if _, ok := r.legacy.text[lang+"/"+template]; ok {
-		return r.legacyBlock(lang, template, block, params)
-	}
 	if _, ok := r.html[lang+"/"+template]; !ok {
 		return "", fmt.Errorf("no email template %q", template)
 	}
@@ -278,9 +266,6 @@ func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]
 func (r *Renderer) write(s Shared, template string, params map[string]any) (Rendered, error) {
 	s.Language = language(s.Language)
 	key := s.Language + "/" + template
-	if _, ok := r.legacy.html[key]; ok {
-		return r.legacyWrite(s, template, params)
-	}
 	t, ok := r.html[key]
 	if !ok {
 		return Rendered{}, fmt.Errorf("no email template %q", template)

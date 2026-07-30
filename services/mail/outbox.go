@@ -24,10 +24,9 @@
 // Each email is one template, a whole HTML document in a small language of
 // BillCycle's own, for each language BillCycle writes in
 // (templates/<language>/), with its subject beside it; its plain text is
-// made from its HTML. A kind not written in the language yet is still a
-// pair of templates (legacy.go). An email is written when it is queued, and
-// kept as written: sealed as it goes, and as Emails shows it, but for what
-// opens anything, so that a failed one can be dealt with.
+// made from its HTML. An email is written when it is queued, and kept as
+// written: sealed as it goes, and as Emails shows it, but for what opens
+// anything, so that a failed one can be dealt with.
 package mail
 
 import (
@@ -48,10 +47,9 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// The templates, each a file in every language's folder, or a pair of
-// files until it is written in the language. Their names are kept with
-// each email sent, and Emails has words for them: add freely, never
-// repurpose.
+// The templates, each a file in every language's folder. Their names are
+// kept with each email sent, and Emails has words for them: add freely,
+// never repurpose.
 const (
 	// TemplateTest is the test Settings › Sending mail sends through the
 	// server as typed, at once, and never through the outbox.

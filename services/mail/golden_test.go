@@ -95,7 +95,7 @@ func TestGoldens(t *testing.T) {
 		})
 	}
 	for _, name := range templates {
-		if !slices.Contains(kinds, name) && !stillPaired(name) {
+		if !slices.Contains(kinds, name) {
 			t.Errorf("the %s email has no goldens", name)
 		}
 	}

@@ -75,10 +75,6 @@ func TestEveryVariableIsDescribed(t *testing.T) {
 func TestEachFillWritesItsVariables(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	for _, name := range templates {
-		if stillPaired(name) {
-			// Written from a pair of templates, which has no fill.
-			continue
-		}
 		t.Run(name, func(t *testing.T) {
 			f := r.fill(Shared{Business: r.business(), Language: "en"}, name, samples[name])
 			// The subject is written from the rest, and joins them after.
@@ -96,10 +92,6 @@ func TestEachFillWritesItsVariables(t *testing.T) {
 func TestALinkIsRequired(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	for _, k := range Kinds {
-		if stillPaired(k.Name) {
-			// Written from a pair of templates, which has no fill.
-			continue
-		}
 		t.Run(k.Name, func(t *testing.T) {
 			secret := secretParams[k.Name]
 			if len(secret) != len(k.Required) {
@@ -131,13 +123,7 @@ func TestBillCyclesTemplatesPassTheChecks(t *testing.T) {
 	if err := json.Unmarshal(b, &subjects); err != nil {
 		t.Fatal(err)
 	}
-	pairs := 0
 	for _, k := range Kinds {
-		if stillPaired(k.Name) {
-			// A pair of templates is not in the language.
-			pairs++
-			continue
-		}
 		t.Run(k.Name, func(t *testing.T) {
 			src, err := fs.ReadFile(templateFiles, "templates/en/"+k.Name+".html")
 			if err != nil {
@@ -148,7 +134,7 @@ func TestBillCyclesTemplatesPassTheChecks(t *testing.T) {
 			}
 		})
 	}
-	if len(subjects) != len(templates)-pairs {
-		t.Errorf("%d subjects for %d templates", len(subjects), len(templates)-pairs)
+	if len(subjects) != len(templates) {
+		t.Errorf("%d subjects for %d templates", len(subjects), len(templates))
 	}
 }
