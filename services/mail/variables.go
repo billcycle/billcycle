@@ -64,16 +64,17 @@ func (k Kind) Vocabulary() Vocabulary {
 }
 
 // All are every variable the kind knows, in the order the editor lists
-// them: its own, then the customer's and the contact's, the business's, its
-// look's and the email's.
+// them: the contact's and the customer's, as an email starts with whom it
+// is to, then its own, the business's, its look's and the email's.
 func (k Kind) All() []Variable {
-	out := slices.Clone(k.Variables)
+	var out []Variable
 	if k.Customer {
-		out = append(out, customerVariables...)
 		out = append(out, contactVariables...)
+		out = append(out, customerVariables...)
 	} else if slices.Contains(k.Records, models.FieldOnCustomer) {
 		out = append(out, customerVariables...)
 	}
+	out = append(out, k.Variables...)
 	out = append(out, businessVariables...)
 	out = append(out, brandVariables...)
 	out = append(out, emailVariables...)
@@ -219,8 +220,9 @@ var (
 
 // Kinds are every kind of email BillCycle sends to a customer or to staff
 // and that a template writes, in the order Settings › Email templates lists
-// them. The test Settings › Sending mail sends is not one: it says only
-// that email works.
+// them: the customers', as the drawing has them, each kind it does not draw
+// beside the one it follows from, then the staff's. The test Settings ›
+// Sending mail sends is not one: it says only that email works.
 var Kinds = []Kind{
 	{
 		Name: TemplateInvoice, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
@@ -271,17 +273,6 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateCreditNote, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			v("credit_note.number", "The credit note's number: CN-2026-0003."),
-			v("credit_note.issued", "The day it is dated: Dec 8, 2026."),
-			v("credit_note.reason", "Why it was issued."),
-			v("credit_note.amount", "What it credits: $120.00."),
-			v("credit_note.where", "Where the credit went, in a sentence: “It stays on your account and comes off "+
-				"your next invoice on its own.”"),
-		},
-	},
-	{
 		Name: TemplateReceipt, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
 		Variables: []Variable{
 			v("payment.receipt", "The receipt's number: RCT-2026-0017."),
@@ -314,49 +305,6 @@ var Kinds = []Kind{
 			v("invoice.payable", "Yes when that invoice can be paid online."),
 		},
 		Required: []string{"invoice.pay_url"},
-	},
-	{
-		Name: TemplateAutopayOn, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			autopayMethod,
-			v("autopay.on_due", "Yes when it charges on each invoice's due date, rather than the day it is issued."),
-			v("autopay.turned_on", "Yes when autopay was just turned on."),
-			v("autopay.moved", "Yes when it now charges another method."),
-			v("autopay.day_changed", "Yes when it now charges on another day."),
-			v("autopay.by_code", "Yes when staff turned it on with a support code the customer read them."),
-			v("autopay.staff", "Who turned it on with the support code: Sam Ortiz."),
-			list("autopay.agreement", "The words agreed to, each paragraph as {{paragraph}}.", "paragraph"),
-		},
-	},
-	{
-		Name: TemplateSupportCode, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			v("support.code", "The code: 481 207."),
-			v("support.minutes", "How many minutes it works for: 10."),
-			v("support.until", "When it stops working, where the business is: 11:08 AM."),
-			v("support.until_day", "When it stops working, with the day: 11:08 AM, Dec 5."),
-			v("support.asked_by", "Who asked for it: Sam Ortiz."),
-		},
-		Required: []string{"support.code"},
-	},
-	{
-		Name: TemplateAutopayLink, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			staffName, subscriptionName,
-			v("autopay.url", "The link that signs them in and opens the subscription, to turn autopay on."),
-			v("autopay.minutes", "How many minutes the link works for: 60."),
-		},
-		Required: []string{"autopay.url"},
-	},
-	{
-		Name: TemplateCardExpiring, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			v("card.method", "The card: Visa ••1881."),
-			v("card.ends", "The month it runs out: December 2026."),
-			v("card.autopay", "Yes while autopay charges it."),
-			v("card.pays", "The subscriptions autopay pays with it, or nothing: Website care and Hosting."),
-			v("customer.methods_url", "The link to Payment methods in the portal, or nothing."),
-		},
 	},
 	{
 		Name: TemplateAutopayBefore, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
@@ -399,6 +347,49 @@ var Kinds = []Kind{
 		},
 	},
 	{
+		Name: TemplateCardExpiring, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			v("card.method", "The card: Visa ••1881."),
+			v("card.ends", "The month it runs out: December 2026."),
+			v("card.autopay", "Yes while autopay charges it."),
+			v("card.pays", "The subscriptions autopay pays with it, or nothing: Website care and Hosting."),
+			v("customer.methods_url", "The link to Payment methods in the portal, or nothing."),
+		},
+	},
+	{
+		Name: TemplateAutopayOn, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			autopayMethod,
+			v("autopay.on_due", "Yes when it charges on each invoice's due date, rather than the day it is issued."),
+			v("autopay.turned_on", "Yes when autopay was just turned on."),
+			v("autopay.moved", "Yes when it now charges another method."),
+			v("autopay.day_changed", "Yes when it now charges on another day."),
+			v("autopay.by_code", "Yes when staff turned it on with a support code the customer read them."),
+			v("autopay.staff", "Who turned it on with the support code: Sam Ortiz."),
+			list("autopay.agreement", "The words agreed to, each paragraph as {{paragraph}}.", "paragraph"),
+		},
+	},
+	{
+		Name: TemplateSupportCode, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			v("support.code", "The code: 481 207."),
+			v("support.minutes", "How many minutes it works for: 10."),
+			v("support.until", "When it stops working, where the business is: 11:08 AM."),
+			v("support.until_day", "When it stops working, with the day: 11:08 AM, Dec 5."),
+			v("support.asked_by", "Who asked for it: Sam Ortiz."),
+		},
+		Required: []string{"support.code"},
+	},
+	{
+		Name: TemplateAutopayLink, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			staffName, subscriptionName,
+			v("autopay.url", "The link that signs them in and opens the subscription, to turn autopay on."),
+			v("autopay.minutes", "How many minutes the link works for: 60."),
+		},
+		Required: []string{"autopay.url"},
+	},
+	{
 		Name: TemplateMethodRequest, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			v("methods.which", "What can be added: a card, bank account or PayPal account."),
@@ -418,23 +409,6 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSubscriptionSkipped, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			subscriptionName,
-			v("subscription.month", "The month whose invoice is skipped: December."),
-			v("subscription.skipped", "The day that invoice would have been made: Dec 1, 2026."),
-			v("subscription.next", "The day of the next invoice: Jan 1, 2027."),
-		},
-	},
-	{
-		Name: TemplateSubscriptionEnded, Customer: true, Records: []string{models.FieldOnCustomer},
-		Variables: []Variable{
-			subscriptionName,
-			v("subscription.last_invoice", "The day of its last invoice, when it ends after one, or nothing: Jan 1, 2027."),
-			v("subscription.ended", "The day it ended: Dec 8, 2026."),
-		},
-	},
-	{
 		Name: TemplateSubscriptionCancelled, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			subscriptionName, subscriptionAmount,
@@ -451,6 +425,23 @@ var Kinds = []Kind{
 			v("subscription.owed_due", "The day it is due."),
 			v("subscription.owed_due_long", "The day it is due, as a letter writes it."),
 			v("subscription.keep_url", "The link to the subscription in the portal, to keep it, or nothing."),
+		},
+	},
+	{
+		Name: TemplateSubscriptionSkipped, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			subscriptionName,
+			v("subscription.month", "The month whose invoice is skipped: December."),
+			v("subscription.skipped", "The day that invoice would have been made: Dec 1, 2026."),
+			v("subscription.next", "The day of the next invoice: Jan 1, 2027."),
+		},
+	},
+	{
+		Name: TemplateSubscriptionEnded, Customer: true, Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			subscriptionName,
+			v("subscription.last_invoice", "The day of its last invoice, when it ends after one, or nothing: Jan 1, 2027."),
+			v("subscription.ended", "The day it ended: Dec 8, 2026."),
 		},
 	},
 	{
@@ -491,13 +482,15 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSignInLink, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateCreditNote, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
-			v("portal.signin_url", "The link that signs them in."),
-			v("portal.minutes", "How many minutes it works for: 15."),
-			v("staff.name", "The member of staff who sent it, or nothing when they asked for it."),
+			v("credit_note.number", "The credit note's number: CN-2026-0003."),
+			v("credit_note.issued", "The day it is dated: Dec 8, 2026."),
+			v("credit_note.reason", "Why it was issued."),
+			v("credit_note.amount", "What it credits: $120.00."),
+			v("credit_note.where", "Where the credit went, in a sentence: “It stays on your account and comes off "+
+				"your next invoice on its own.”"),
 		},
-		Required: []string{"portal.signin_url"},
 	},
 	{
 		Name: TemplatePortalInvite, Customer: true, Records: []string{models.FieldOnCustomer},
@@ -511,15 +504,44 @@ var Kinds = []Kind{
 		Required: []string{"portal.signin_url"},
 	},
 	{
-		Name: TemplatePasswordReset,
+		Name: TemplateSignInLink, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
-			v("staff.name", "Their name: Sam Ortiz."),
-			v("staff.username", "The username they sign in with: sam."),
-			v("reset.by", "The Admin who sent it, or nothing when they asked for it."),
-			v("reset.minutes", "How many minutes the link works for: 60."),
-			v("reset.url", "The link to choose a new password with."),
+			v("portal.signin_url", "The link that signs them in."),
+			v("portal.minutes", "How many minutes it works for: 15."),
+			v("staff.name", "The member of staff who sent it, or nothing when they asked for it."),
 		},
-		Required: []string{"reset.url"},
+		Required: []string{"portal.signin_url"},
+	},
+	{
+		Name: TemplateQuoteDecided, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
+		Variables: []Variable{
+			quoteNumber, quoteTitle,
+			v("quote.approved", "Yes when they approved it, rather than declined it."),
+			v("quote.by", "Who answered: Dana Whitfield."),
+			v("quote.in_portal", "Yes when they answered in the portal, rather than from the emailed link."),
+			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
+			v("quote.signed_as", "The name an approval was signed with, or nothing."),
+			v("quote.reason", "Why a decline was given, or nothing."),
+			v("quote.amount", "What it comes to once, with tax, or nothing."),
+			quoteMonthly,
+			v("quote.deposit_invoice", "The deposit invoice approving it made, or nothing."),
+			v("quote.invoice", "The invoice for all of it approving it made, or nothing."),
+			v("quote.subscription", "The subscription its monthly part went to, or nothing."),
+			v("quote.subscription_made", "Yes when approving it made that subscription."),
+			v("quote.admin_url", "The link to the quote in admin."),
+		},
+	},
+	{
+		Name: TemplateAutopayStopped, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Variables: []Variable{
+			invoiceNumber,
+			v("invoice.amount", "What autopay was to charge: $1,250.00."),
+			v("invoice.uncollectible", "Yes when the invoice was marked uncollectible, rather than kept due."),
+			v("invoice.admin_url", "The link to the invoice in admin."),
+			autopayMethod, autopayPayPal, autopayReason, autopayTried,
+			v("subscription.name", "The subscription paused with it, or nothing."),
+			v("autopay.contact", "Who was emailed that autopay is paused, or nothing."),
+		},
 	},
 	{
 		Name: TemplateSubscriptionCancelledStaff, Records: []string{models.FieldOnCustomer},
@@ -551,35 +573,15 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateAutopayStopped, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplatePasswordReset,
 		Variables: []Variable{
-			invoiceNumber,
-			v("invoice.amount", "What autopay was to charge: $1,250.00."),
-			v("invoice.uncollectible", "Yes when the invoice was marked uncollectible, rather than kept due."),
-			v("invoice.admin_url", "The link to the invoice in admin."),
-			autopayMethod, autopayPayPal, autopayReason, autopayTried,
-			v("subscription.name", "The subscription paused with it, or nothing."),
-			v("autopay.contact", "Who was emailed that autopay is paused, or nothing."),
+			v("staff.name", "Their name: Sam Ortiz."),
+			v("staff.username", "The username they sign in with: sam."),
+			v("reset.by", "The Admin who sent it, or nothing when they asked for it."),
+			v("reset.minutes", "How many minutes the link works for: 60."),
+			v("reset.url", "The link to choose a new password with."),
 		},
-	},
-	{
-		Name: TemplateQuoteDecided, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
-		Variables: []Variable{
-			quoteNumber, quoteTitle,
-			v("quote.approved", "Yes when they approved it, rather than declined it."),
-			v("quote.by", "Who answered: Dana Whitfield."),
-			v("quote.in_portal", "Yes when they answered in the portal, rather than from the emailed link."),
-			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
-			v("quote.signed_as", "The name an approval was signed with, or nothing."),
-			v("quote.reason", "Why a decline was given, or nothing."),
-			v("quote.amount", "What it comes to once, with tax, or nothing."),
-			quoteMonthly,
-			v("quote.deposit_invoice", "The deposit invoice approving it made, or nothing."),
-			v("quote.invoice", "The invoice for all of it approving it made, or nothing."),
-			v("quote.subscription", "The subscription its monthly part went to, or nothing."),
-			v("quote.subscription_made", "Yes when approving it made that subscription."),
-			v("quote.admin_url", "The link to the quote in admin."),
-		},
+		Required: []string{"reset.url"},
 	},
 }
 

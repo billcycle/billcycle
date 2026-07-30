@@ -22,6 +22,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/settings"
@@ -105,6 +106,18 @@ type Renderer struct {
 	subjects map[string]*Subject
 	// vocabs are each kind's variables, by kind.
 	vocabs map[string]Vocabulary
+	// stored are the templates staff saved under Settings › Email
+	// templates, compiled, by language and kind as html is: each takes the
+	// place of BillCycle's own while it is there (use).
+	mu     sync.RWMutex
+	stored map[string]compiled
+}
+
+// compiled is a template read for the variables of its kind: its subject
+// and its HTML.
+type compiled struct {
+	subject *Subject
+	html    *Template
 }
 
 // NewRenderer reads every template in every language, so a broken one stops
@@ -133,6 +146,7 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 		html:     map[string]*Template{},
 		subjects: map[string]*Subject{},
 		vocabs:   map[string]Vocabulary{},
+		stored:   map[string]compiled{},
 	}
 	for _, name := range templates {
 		k, _ := kindOf(name)
@@ -187,14 +201,15 @@ func (r *Renderer) catalog(lang string) catalog {
 // an invoice a subscription's run sends.
 func (r *Renderer) Block(lang, template, block string, params map[string]any) (string, error) {
 	lang = language(lang)
-	if _, ok := r.html[lang+"/"+template]; !ok {
+	t, ok := r.chosen(lang, template)
+	if !ok {
 		return "", fmt.Errorf("no email template %q", template)
 	}
 	c := r.catalog(lang)
 	switch {
 	case block == "default_subject":
 		f := r.fill(Shared{Business: r.business(), Language: lang}, template, params)
-		return r.subjects[lang+"/"+template].Write(f.v), nil
+		return t.subject.Write(f.v), nil
 	case block == "default_message" && slices.Contains(typedSubjects, template):
 		f := &fill{p: params, c: c}
 		greeting := c.t("greeting.unnamed")
@@ -262,25 +277,101 @@ func (r *Renderer) RenderWith(b Brand, lang, template string, params map[string]
 }
 
 // write writes the email template from params, with what s says of
-// everything else: its subject, its HTML, and the plain text made from it.
+// everything else: its subject, its HTML, and the plain text made from it,
+// from the template staff saved for it in its language, or else
+// BillCycle's own.
 func (r *Renderer) write(s Shared, template string, params map[string]any) (Rendered, error) {
 	s.Language = language(s.Language)
-	key := s.Language + "/" + template
-	t, ok := r.html[key]
+	t, ok := r.chosen(s.Language, template)
 	if !ok {
 		return Rendered{}, fmt.Errorf("no email template %q", template)
 	}
-	f := r.fill(s, template, params)
-	subject := r.subjects[key].Write(f.v)
+	return t.writes(template, r.fill(s, template, params))
+}
+
+// writes is the email of kind template that t writes with the variables f
+// holds: its subject, but for the subject typed in the window it was sent
+// from, where its kind takes one; its HTML; and the plain text made from it.
+func (t compiled) writes(template string, f *fill) (Rendered, error) {
+	subject := t.subject.Write(f.v)
 	if slices.Contains(typedSubjects, template) && f.is("subject") {
 		subject = strings.Join(strings.Fields(f.text("subject")), " ")
 	}
 	f.set("email.subject", subject)
-	doc, err := t.Write(f.v)
+	doc, err := t.html.Write(f.v)
 	if err != nil {
 		return Rendered{}, fmt.Errorf("write the %s email: %w", template, err)
 	}
 	return Rendered{Subject: subject, Text: textOf(doc), HTML: doc}, nil
+}
+
+// chosen is the template an email of kind template is written from in
+// lang: the one staff saved, or else BillCycle's own; and whether there is
+// either.
+func (r *Renderer) chosen(lang, template string) (compiled, bool) {
+	key := lang + "/" + template
+	r.mu.RLock()
+	t, ok := r.stored[key]
+	r.mu.RUnlock()
+	if ok {
+		return t, true
+	}
+	return r.own(lang, template)
+}
+
+// own is BillCycle's own template of kind template in lang, and whether
+// there is one.
+func (r *Renderer) own(lang, template string) (compiled, bool) {
+	key := lang + "/" + template
+	html, ok := r.html[key]
+	return compiled{subject: r.subjects[key], html: html}, ok
+}
+
+// use puts t in the place of BillCycle's own template of kind template in
+// lang, from the next email written; nil gives BillCycle's back.
+func (r *Renderer) use(lang, template string, t *compiled) {
+	key := lang + "/" + template
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t == nil {
+		delete(r.stored, key)
+		return
+	}
+	r.stored[key] = *t
+}
+
+// compile reads a template staff wrote for kind template, its subject and
+// its HTML, for the variables the kind has and the custom fields named in
+// custom ({{invoice.po_number}}), refusing what it cannot write. It does not
+// hold it to what a template staff save must be (Check), which a template
+// saved once was held to then.
+func (r *Renderer) compile(template, subject, html string, custom []string) (compiled, error) {
+	vocab := r.vocabulary(template, custom)
+	s, err := ParseSubject(subject, vocab)
+	if err != nil {
+		return compiled{}, err
+	}
+	t, err := ParseTemplate(template, html, vocab)
+	if err != nil {
+		return compiled{}, err
+	}
+	return compiled{subject: s, html: t}, nil
+}
+
+// vocabulary is every variable an email of kind template knows, with the
+// custom fields named in custom, each a value of words. A custom field
+// named as one of the kind's own variables is the kind's.
+func (r *Renderer) vocabulary(template string, custom []string) Vocabulary {
+	vocab := maps.Clone(r.vocabs[template])
+	if vocab == nil {
+		vocab = Vocabulary{}
+	}
+	for _, name := range custom {
+		if _, own := vocab[name]; !own {
+			vocab[name] = Shape{}
+		}
+	}
+	return vocab
 }
 
 // fill is the variables of the email template written from params, with
