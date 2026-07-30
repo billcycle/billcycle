@@ -46,6 +46,9 @@ func baselineTables() []any {
 		// (services/mail).
 		&models.Email{},
 		&models.EmailAttempt{},
+		// The templates staff wrote for emails, which take the place of
+		// BillCycle's own, one for each kind and language (services/mail).
+		&models.EmailTemplate{},
 		// How each worker last fared, for Settings › Server (services/jobs).
 		&models.JobRun{},
 		// Each customer, and what staff wrote down about them
