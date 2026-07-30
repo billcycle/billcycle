@@ -592,3 +592,28 @@ func TestInEmails(t *testing.T) {
 		})
 	}
 }
+
+// The fields an email template can write are those with In emails ticked,
+// the records in Records' order and each one's fields in theirs, whatever
+// order they were added in.
+func TestForEmails(t *testing.T) {
+	w := newWorld(t)
+	if got, err := customfields.ForEmails(t.Context(), w.db); err != nil || len(got) != 0 {
+		t.Fatalf("ForEmails = %v, %v; want none before any is added", got, err)
+	}
+	w.add(t, customfields.Input{On: models.FieldOnPayment, Kind: models.FieldText, Name: "Batch", InEmails: true})
+	w.drawn(t)
+	w.add(t, customfields.Input{On: models.FieldOnCustomer, Kind: models.FieldText, Name: "Region", InEmails: true})
+	w.add(t, customfields.Input{On: models.FieldOnQuote, Kind: models.FieldText, Name: "Site", InEmails: true})
+	got, err := customfields.ForEmails(t.Context(), w.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, f := range got {
+		said = append(said, f.RecordKind+"."+f.VarName)
+	}
+	if s, want := strings.Join(said, " "), "customer.region invoice.po_number quote.site payment.batch"; s != want {
+		t.Errorf("ForEmails = %s, want %s", s, want)
+	}
+}

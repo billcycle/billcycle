@@ -7741,6 +7741,9 @@ export const en = {
         field_added: "added the custom field “{name}”",
         field_changed: "changed the custom field “{name}”",
         field_removed: "removed the custom field “{name}”",
+        // An email template is named as the list names its email, with the language of the version changed.
+        template_changed: "changed the email template “{template}” in {language}",
+        template_reset: "reset the email template “{template}” in {language} to BillCycle's own",
       },
       mail: {
         tested: "sent a test email",

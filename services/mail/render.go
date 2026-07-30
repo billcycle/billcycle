@@ -106,11 +106,21 @@ type Renderer struct {
 	subjects map[string]*Subject
 	// vocabs are each kind's variables, by kind.
 	vocabs map[string]Vocabulary
+	// sources are BillCycle's own templates as they are written, by
+	// language and kind as html is, for the editor to start from and to put
+	// back.
+	sources map[string]Source
 	// stored are the templates staff saved under Settings › Email
 	// templates, compiled, by language and kind as html is: each takes the
 	// place of BillCycle's own while it is there (use).
 	mu     sync.RWMutex
 	stored map[string]compiled
+}
+
+// Source is a template as it is written: its subject and its HTML.
+type Source struct {
+	Subject string
+	HTML    string
 }
 
 // compiled is a template read for the variables of its kind: its subject
@@ -146,6 +156,7 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 		html:     map[string]*Template{},
 		subjects: map[string]*Subject{},
 		vocabs:   map[string]Vocabulary{},
+		sources:  map[string]Source{},
 		stored:   map[string]compiled{},
 	}
 	for _, name := range templates {
@@ -181,6 +192,7 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 				return nil, fmt.Errorf("the %s email's subject in %s: %w", name, lang, err)
 			}
 			r.html[lang+"/"+name], r.subjects[lang+"/"+name] = t, s
+			r.sources[lang+"/"+name] = Source{Subject: subject, HTML: string(src)}
 		}
 	}
 	return r, nil
