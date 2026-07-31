@@ -85,7 +85,13 @@ type Shown struct {
 // at most one customer, one invoice, one credit note and one quote, by their
 // primary keys.
 func (s *Service) listed(ctx context.Context) *gorm.DB {
-	return s.db.WithContext(ctx).Table("emails").
+	return listedFrom(s.db.WithContext(ctx))
+}
+
+// listedFrom is the emails of gdb joined to what they are about, for
+// listedColumns to read.
+func listedFrom(gdb *gorm.DB) *gorm.DB {
+	return gdb.Table("emails").
 		Joins("LEFT JOIN customers ON customers.id = emails.customer_id").
 		Joins("LEFT JOIN invoices ON invoices.id = emails.document_id AND emails.document_kind = ?", models.LinkInvoice).
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = emails.document_id AND emails.document_kind = ?",

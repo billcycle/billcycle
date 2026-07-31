@@ -57,6 +57,7 @@ const (
 type Templates struct {
 	db       *gorm.DB
 	renderer *Renderer
+	worker   *Worker
 	now      func() time.Time
 	log      *slog.Logger
 	// changing holds a save or a reset until the one before it has reached
@@ -77,13 +78,15 @@ type TemplatesOptions struct {
 }
 
 // NewTemplates returns the templates, which emails are written from through
-// r. Load reads those saved.
-func NewTemplates(gdb *gorm.DB, r *Renderer, opts TemplatesOptions, log *slog.Logger) *Templates {
+// r, and which a test is sent from through w's delivery, as Sending mail
+// says email leaves. Load reads those saved.
+func NewTemplates(gdb *gorm.DB, r *Renderer, w *Worker, opts TemplatesOptions, log *slog.Logger) *Templates {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Templates{db: gdb, renderer: r, now: now, log: log.With("component", "mail"), broken: map[string]string{}}
+	return &Templates{db: gdb, renderer: r, worker: w, now: now, log: log.With("component", "mail"),
+		broken: map[string]string{}}
 }
 
 // Edited is a template staff saved: its language, who saved it last and

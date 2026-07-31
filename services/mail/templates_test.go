@@ -32,7 +32,7 @@ import (
 // the outbox's renderer, so that a template saved there is the one the next
 // email queued is written from.
 func (h *harness) templates() *Templates {
-	return NewTemplates(h.db, h.outbox.renderer, TemplatesOptions{Now: func() time.Time { return h.now }},
+	return NewTemplates(h.db, h.outbox.renderer, h.worker, TemplatesOptions{Now: func() time.Time { return h.now }},
 		testsupport.Logger())
 }
 

@@ -86,7 +86,7 @@ func TestTheDatabasesClockIsTheDefault(t *testing.T) {
 	worker := NewWorker(h.db, keys, r, WorkerOptions{}, testsupport.Logger())
 	worker.Configure(h.delivery())
 	service := NewService(h.db, r, worker, ServiceOptions{Sender: config.MailLog}, testsupport.Logger())
-	templates := NewTemplates(h.db, r, TemplatesOptions{}, testsupport.Logger())
+	templates := NewTemplates(h.db, r, worker, TemplatesOptions{}, testsupport.Logger())
 
 	// A second either side, as an engine may keep no finer a time.
 	before := time.Now().Add(-time.Second)
