@@ -71,8 +71,10 @@ type Deps struct {
 	Staff    *staff.Service
 	Settings *settings.Service
 	Mail     *mail.Service
-	Status   *status.Service
-	Home     *home.Service
+	// EmailTemplates are the templates staff write for emails.
+	EmailTemplates *mail.Templates
+	Status         *status.Service
+	Home           *home.Service
 	// Brand answers the brand's pictures at /brand/.
 	Brand *brand.Service
 	// Files keeps the files staff upload.
@@ -115,32 +117,33 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 	}
 
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config:        d.Config,
-		Log:           d.Log,
-		DB:            d.DB,
-		Staff:         d.Staff,
-		Settings:      d.Settings,
-		Mail:          d.Mail,
-		Status:        d.Status,
-		Home:          d.Home,
-		Files:         d.Files,
-		Brand:         d.Brand,
-		Customers:     d.Customers,
-		CustomFields:  d.CustomFields,
-		Activity:      d.Activity,
-		Taxes:         d.Taxes,
-		Products:      d.Products,
-		Counters:      d.Counters,
-		Invoices:      d.Invoices,
-		Payments:      d.Payments,
-		Portal:        d.Portal,
-		Search:        d.Search,
-		Connect:       d.Connect,
-		Subscriptions: d.Subscriptions,
-		CreditNotes:   d.CreditNotes,
-		Quotes:        d.Quotes,
-		DevPay:        d.DevPay,
-		DevPayPal:     d.DevPayPal,
+		Config:         d.Config,
+		Log:            d.Log,
+		DB:             d.DB,
+		Staff:          d.Staff,
+		Settings:       d.Settings,
+		Mail:           d.Mail,
+		EmailTemplates: d.EmailTemplates,
+		Status:         d.Status,
+		Home:           d.Home,
+		Files:          d.Files,
+		Brand:          d.Brand,
+		Customers:      d.Customers,
+		CustomFields:   d.CustomFields,
+		Activity:       d.Activity,
+		Taxes:          d.Taxes,
+		Products:       d.Products,
+		Counters:       d.Counters,
+		Invoices:       d.Invoices,
+		Payments:       d.Payments,
+		Portal:         d.Portal,
+		Search:         d.Search,
+		Connect:        d.Connect,
+		Subscriptions:  d.Subscriptions,
+		CreditNotes:    d.CreditNotes,
+		Quotes:         d.Quotes,
+		DevPay:         d.DevPay,
+		DevPayPal:      d.DevPayPal,
 	})
 }
 
