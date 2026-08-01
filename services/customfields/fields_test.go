@@ -14,6 +14,8 @@
 package customfields_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -21,9 +23,13 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // A field's variable is its name lower-cased, each run of anything but a
@@ -347,5 +353,74 @@ func TestRemovingAField(t *testing.T) {
 	}
 	if listed, err := w.svc.List(t.Context()); err != nil || len(listed) != 0 || len(w.values(t)) != 0 {
 		t.Errorf("left %+v, %q, %v", listed, w.values(t), err)
+	}
+}
+
+// writing is the email templates as services/mail keeps them: by the
+// variable each writes, its kind and language. err is what reading them
+// fails with.
+type writing struct {
+	by  map[string][2]string
+	err error
+}
+
+func (w writing) Writing(_ context.Context, _ *gorm.DB, variable string) (kind, lang string, err error) {
+	return w.by[variable][0], w.by[variable][1], w.err
+}
+
+// A field an email template writes stays in emails, and stays, while the
+// template writes it: taken away, the template would no longer compile, and
+// BillCycle's own would go in its place. The refusal names the template,
+// for the page to say which. Anything else about it changes as before.
+func TestAFieldATemplateWritesStays(t *testing.T) {
+	w := newWorld(t)
+	svc := customfields.New(w.db, customfields.Options{Now: func() time.Time { return w.clock },
+		Templates: writing{by: map[string][2]string{"invoice.po_number": {"overdue", "en"}}}}, testsupport.Logger())
+	w.add(t, poRequired())
+	po := w.add(t, poNumber())
+	am := w.add(t, accountManager())
+	before := w.snapshot(t)
+
+	err := svc.Remove(t.Context(), sam, po.ID)
+	if e, field := refusal(t, err); e.Code != apierr.CodeInUse || field != "" || e.Details["template"] != "overdue" ||
+		e.Details["language"] != "en" || e.Details["var"] != "invoice.po_number" || e.Message != "An email template "+
+		"writes {{invoice.po_number}}: take it out of the template, under Settings › Email templates, before taking PO "+
+		"number away." {
+		t.Errorf("removing PO number: %v, %v", err, e.Details)
+	}
+	out := poNumber()
+	out.InEmails = false
+	_, err = svc.Change(t.Context(), sam, po.ID, out)
+	if e, field := refusal(t, err); e.Code != apierr.CodeInUse || field != "in_emails" || e.Details["template"] != "overdue" ||
+		!strings.HasSuffix(e.Message, "before taking PO number out of emails.") {
+		t.Errorf("taking PO number out of emails: %v, %v", err, e.Details)
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("refused, yet:\n%s\n%s", before, after)
+	}
+
+	renamed := poNumber()
+	renamed.Name = "Purchase order"
+	if _, err := svc.Change(t.Context(), sam, po.ID, renamed); err != nil {
+		t.Fatalf("renaming PO number: %v", err)
+	}
+	in := accountManager()
+	in.InEmails = true
+	if _, err := svc.Change(t.Context(), sam, am.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	in.InEmails = false
+	if _, err := svc.Change(t.Context(), sam, am.ID, in); err != nil {
+		t.Fatalf("taking a field no template writes out of emails: %v", err)
+	}
+	if err := svc.Remove(t.Context(), sam, am.ID); err != nil {
+		t.Fatalf("removing a field no template writes: %v", err)
+	}
+
+	// The templates that cannot be read stop the change, saying why.
+	failed := errors.New("the database is away")
+	broken := customfields.New(w.db, customfields.Options{Templates: writing{err: failed}}, testsupport.Logger())
+	if err := broken.Remove(t.Context(), sam, po.ID); !errors.Is(err, failed) {
+		t.Errorf("Remove = %v, want the failure", err)
 	}
 }

@@ -550,3 +550,52 @@ func TestOnlyARefusalIsTheEditors(t *testing.T) {
 		t.Fatalf("editorRefusal = %v, want %v as it is", err, failed)
 	}
 }
+
+// Settings › Custom fields asks which template writes a field's variable
+// before it takes the field out of emails: one whose subject writes it, or
+// whose HTML does, as a section too and inside Outlook's conditional
+// comments. A name that is a kind's own variable is the kind's, whatever
+// field shares it.
+func TestWhichTemplateWritesAField(t *testing.T) {
+	h := newHarness(t)
+	s := h.templates()
+	h.addFields(
+		models.CustomField{RecordKind: models.FieldOnInvoice, Name: "PO number", VarName: "po_number", Kind: models.FieldText, InEmails: true},
+		models.CustomField{RecordKind: models.FieldOnCustomer, Name: "Account manager", VarName: "account_manager",
+			Kind: models.FieldText, InEmails: true},
+		models.CustomField{RecordKind: models.FieldOnCustomer, Name: "Region", VarName: "region", Kind: models.FieldText, InEmails: true},
+	)
+	for _, saved := range []struct {
+		kind  string
+		draft Draft
+	}{
+		{TemplateOverdue, Draft{"Overdue {{invoice.po_number}} {{invoice.number}}", drawnOverdue(t)}},
+		{TemplateReminder, Draft{"Due soon", "<!--[if mso]>{{#customer.account_manager}}<p>Yours</p>" +
+			"{{/customer.account_manager}}<![endif]--><a href=\"{{invoice.pay_url}}\">Pay</a>{{brand.powered_by}}"}},
+	} {
+		if _, err := s.Save(t.Context(), sam, saved.kind, "en", saved.draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		variable, kind string
+	}{
+		{"invoice.po_number", TemplateOverdue},
+		{"customer.account_manager", TemplateReminder},
+		{"customer.region", ""},
+		{"invoice.number", ""},
+	} {
+		t.Run(tt.variable, func(t *testing.T) {
+			kind, lang, err := s.Writing(t.Context(), h.db, tt.variable)
+			if err != nil || kind != tt.kind || (kind != "" && lang != "en") || (kind == "" && lang != "") {
+				t.Fatalf("Writing = %q, %q, %v; want %q", kind, lang, err, tt.kind)
+			}
+		})
+	}
+
+	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Query, Table: "email_templates"})
+	if _, _, err := s.Writing(t.Context(), h.db, "invoice.po_number"); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.HasPrefix(err.Error(), "read the email templates: ") {
+		t.Fatalf("Writing = %v, want the database's failure", err)
+	}
+}
