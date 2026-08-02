@@ -216,9 +216,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "templates", changes: [setting("link_days")] } }),
+      entry(1, "settings.changed", { details: { section: "projects", changes: [setting("link_days")] } }),
       "changed the link_days",
-      "Settings › templates",
+      "Settings › projects",
     ],
     [
       "a test email sent",
@@ -2111,8 +2111,8 @@ describe("where an entry leads", () => {
       to: { name: "admin-settings-autopay" },
     });
     // A section with no page yet is said by its name.
-    expect(w.where(entry(1, "settings.changed", { details: { section: "templates" } }))).toEqual({
-      label: "Settings › templates",
+    expect(w.where(entry(1, "settings.changed", { details: { section: "projects" } }))).toEqual({
+      label: "Settings › projects",
       to: null,
     });
     expect(w.where(entry(1, "counters.raised"))).toEqual({

@@ -100,6 +100,7 @@ async function open(settings = view(), me: Staff = { ...sam, permissions: [...sa
       "late-fees",
       "custom-fields",
       "portal",
+      "templates",
       "mail",
       "team",
       "roles",

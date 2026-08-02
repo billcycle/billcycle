@@ -26,6 +26,15 @@ describe("the notices on the page", () => {
     expect(alone!.find("b").exists()).toBe(false);
   });
 
+  it("carry a mark of their own in place of their kind's, where the drawing gives one", async () => {
+    const wrapper = mount(AppToasts);
+    useToastsStore().success("Test sent to sam@harborpine.example.", undefined, "send-check");
+    await wrapper.vm.$nextTick();
+    const mark = wrapper.get('[role="status"] .bi');
+    expect(mark.classes()).toEqual(expect.arrayContaining(["bi-send-check", "text-success"]));
+    expect(mark.classes()).not.toContain("bi-check-circle-fill");
+  });
+
   it("go when their Dismiss button is pressed", async () => {
     const wrapper = mount(AppToasts);
     useToastsStore().error("Couldn't save.");
