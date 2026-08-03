@@ -322,6 +322,9 @@ export function useEntryWords() {
       invoice: text(e.details.invoice),
       month: isDay(text(e.details.on)) ? monthName(text(e.details.on)) : "",
       day: subscriptionDay(e),
+      // An email template's email, as the list names it, and the language of the version changed.
+      template: known(`emailTemplates.kinds.${text(e.details.template)}.name`, text(e.details.template)),
+      language: known(`languages.${text(e.details.language)}`, text(e.details.language)),
       action: e.action,
     });
   }
@@ -921,6 +924,9 @@ export function useEntryWords() {
     }
     if (e.action.startsWith("settings.field_")) {
       return page("admin-settings-custom-fields", section("custom_fields"));
+    }
+    if (e.action.startsWith("settings.template_")) {
+      return page("admin-settings-templates", section("templates"));
     }
     if (TEAM.has(e.action) && e.actor_kind === "staff" && e.details.via !== "setup") {
       return page("admin-settings-team", section("team"));

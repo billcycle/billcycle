@@ -276,6 +276,12 @@ function resent(r: EmailDetail, to: string): void {
   <PageHead :title="t('emails.title')" :sub="t('emails.sub')">
     <template v-if="session.can('settings.read')" #actions>
       <RouterLink
+        :to="{ name: 'admin-settings-templates' }"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+      >
+        <i class="bi bi-envelope-paper" aria-hidden="true"></i>{{ t("settings.templates") }}
+      </RouterLink>
+      <RouterLink
         :to="{ name: 'admin-settings-mail' }"
         class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
       >

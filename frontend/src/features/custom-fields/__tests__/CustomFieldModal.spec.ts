@@ -237,6 +237,42 @@ describe("Edit of a field", () => {
     );
   });
 
+  it("names the email template that writes a field it may not remove, or take out of emails", async () => {
+    const inUse = (field?: string) => () =>
+      json(
+        {
+          error: "An email template writes {{invoice.po_number}}.",
+          code: "in_use",
+          details: { template: "overdue", language: "en", var: "invoice.po_number", ...(field ? { field } : {}) },
+        },
+        409,
+      );
+    await open(poNumber, answered, {
+      "DELETE /admin/custom-fields/4": inUse(),
+      "PUT /admin/custom-fields/4": inUse("in_emails"),
+    });
+    await button("Remove").trigger("click");
+    await submit(false);
+    expect(win().get(".alert-danger").text()).toBe(
+      "The email template “Overdue reminder” writes {{invoice.po_number}} in English: take it out of the template, under Settings › Email templates, before removing PO number.",
+    );
+    await button("Keep it").trigger("click");
+    await check("In emails, as a variable").setValue(false);
+    await submit(false);
+    expect(win().get(".alert-danger").text()).toBe(
+      "The email template “Overdue reminder” writes {{invoice.po_number}} in English: take it out of the template, under Settings › Email templates, before taking PO number out of emails.",
+    );
+  });
+
+  it("says a refusal over something else in use in the server's words", async () => {
+    await open(depositSlip, answered, {
+      "DELETE /admin/custom-fields/6": () => json({ error: "Something holds Deposit slip.", code: "in_use" }, 409),
+    });
+    await button("Remove").trigger("click");
+    await submit(false);
+    expect(win().get(".alert-danger").text()).toBe("Something holds Deposit slip.");
+  });
+
   it("does nothing while a change is on its way", async () => {
     let release: (r: Response) => void = () => {};
     await open(depositSlip, answered, {

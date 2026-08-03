@@ -26,6 +26,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
+      { path: "/settings/templates", name: "admin-settings-templates", component: Blank },
       { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -471,6 +472,18 @@ describe("an entry in words", () => {
       "a custom field removed",
       entry(1, "settings.field_removed", { details: { name: "Deposit slip", on: "payment", values: 3 } }),
       "removed the custom field “Deposit slip”",
+      "",
+    ],
+    [
+      "an email template changed, named as the list names its email",
+      entry(1, "settings.template_changed", { details: { template: "overdue", language: "en" } }),
+      "changed the email template “Overdue reminder” in English",
+      "",
+    ],
+    [
+      "an email template reset, with a kind and a language these words do not know named by themselves",
+      entry(1, "settings.template_reset", { details: { template: "statement", language: "fr" } }),
+      "reset the email template “statement” in fr to BillCycle's own",
       "",
     ],
     [
@@ -2135,6 +2148,10 @@ describe("where an entry leads", () => {
     expect(w.where(entry(1, "settings.field_removed"))).toEqual({
       label: "Settings › Custom fields",
       to: { name: "admin-settings-custom-fields" },
+    });
+    expect(w.where(entry(1, "settings.template_reset"))).toEqual({
+      label: "Settings › Email templates",
+      to: { name: "admin-settings-templates" },
     });
     expect(w.where(entry(1, "settings.changed", { details: { section: "taxes" } }))).toEqual({
       label: "Settings › Taxes",

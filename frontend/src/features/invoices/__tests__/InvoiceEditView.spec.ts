@@ -126,6 +126,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/quotes/:number", name: "admin-quote", component: Blank },
+      { path: "/settings/templates/:kind", name: "admin-settings-template", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -1011,10 +1012,27 @@ describe("a draft", () => {
     );
   });
 
+  it("leads from the email to the template it is written from, for a role that may see the settings", async () => {
+    await open(
+      "/invoices/drafts/4?view=preview",
+      { [WORK]: draftWorked },
+      {
+        ...sender,
+        permissions: [...sender.permissions, "settings.read"],
+      },
+    );
+    const template = wrapper!.findAll(".col-xl-4 .card")[0]!.get(".card-header .bc-acts a");
+    expect(template.text()).toBe("Template");
+    expect(template.attributes("href")).toBe("/settings/templates/invoice");
+    expect(template.classes()).toEqual(expect.arrayContaining(["btn-sm", "btn-outline-secondary"]));
+  });
+
   it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
     await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
     expect(mail!.get("h2").text()).toBe("The email");
+    // Template leads to the template only for a role that may see the settings.
+    expect(mail!.find(".card-header .bc-acts").exists()).toBe(false);
     expect(mail!.findAll("dt").map((d) => d.text())).toEqual(["From", "To", "Subject"]);
     const [from, to, subject] = mail!.findAll("dd");
     expect(from!.text().replace(/\s+/g, " ")).toBe("Fjord Works <billing@fjordworks.example>");

@@ -4054,6 +4054,8 @@ export const en = {
     previewWaits: "Choose a customer to see the invoice as they will.",
     // Beside it, the email sending sends, as the customer's template writes it, and what sending will do.
     theEmail: "The email",
+    // Beside it, what opens the template it is written from, under Settings › Email templates.
+    emailTemplate: "Template",
     emailFrom: "From",
     emailTo: "To",
     emailSubject: "Subject",
@@ -7112,6 +7114,11 @@ export const en = {
     help: "A custom field, set in Settings › Custom fields.",
     helpSet: "A custom field, set in {settings}.",
     staffSub: "For staff: not on the PDF or in the portal.",
+    // A field an email template writes, which is not removed or taken out of emails until the template no longer does.
+    writtenRemove:
+      "The email template “{template}” writes {variable} in {language}: take it out of the template, under Settings › Email templates, before removing {name}.",
+    writtenInEmails:
+      "The email template “{template}” writes {variable} in {language}: take it out of the template, under Settings › Email templates, before taking {name} out of emails.",
     line: "{name}: {value}",
   },
   // Settings › Customer portal: what customers can do for themselves, how they sign in, the links in emails, and a
