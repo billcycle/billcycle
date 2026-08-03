@@ -31,6 +31,7 @@ import (
 	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
 	admincustomfields "github.com/billcycle/billcycle/api/v1/admin/customfields"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
+	"github.com/billcycle/billcycle/api/v1/admin/emailtemplates"
 	adminfiles "github.com/billcycle/billcycle/api/v1/admin/files"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
@@ -109,6 +110,9 @@ type Deps struct {
 	Settings *settings.Service
 	// Mail is the record of what was sent, and Sending mail's test.
 	Mail *mail.Service
+	// EmailTemplates are the templates staff write for emails, which
+	// Settings › Email templates keeps.
+	EmailTemplates *mail.Templates
 	// Status is how the server stands, for Settings › Server and the dots in
 	// the settings' side nav.
 	Status *status.Service
@@ -245,6 +249,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
+	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
+		emailtemplates.NewHandler(d.EmailTemplates))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
 		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes))
 	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),

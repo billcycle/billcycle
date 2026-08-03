@@ -192,6 +192,7 @@ async function open(path = "/emails", me: Staff = admin) {
       { path: "/emails", name: "admin-emails", component: EmailsView },
       { path: "/emails/:id(\\d+)", name: "admin-email-message", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/settings/templates", name: "admin-settings-templates", component: Blank },
       { path: "/emails/coming-up/reminders/:number/:day", name: "admin-email-coming-reminder", component: Blank },
       { path: "/emails/coming-up/invoices/:id", name: "admin-email-coming-invoice", component: Blank },
       { path: "/emails/coming-up/runs/:id/:day", name: "admin-email-coming-run", component: Blank },
@@ -278,6 +279,13 @@ describe("Emails", () => {
     expect(lists()).toEqual([{ since: ago(30), sent_since: ago(30), limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Emails");
     expect(settingsLinks(w)).toEqual(["Sending mail"]);
+    // Email templates leads to every email's template, beside Sending mail, as drawn.
+    expect(
+      w.findAll(".bc-head .bc-acts a").map((a) => [a.text(), a.attributes("href"), a.find(".bi").classes()[1]]),
+    ).toEqual([
+      ["Email templates", "/settings/templates", "bi-envelope-paper"],
+      ["Sending mail", "/settings/mail", "bi-send"],
+    ]);
     expect(tabs(w)).toEqual([
       { label: "Sent", count: "3", href: "/emails", current: true },
       { label: "Outbox", count: "1", href: "/emails?status=queued", current: false },
@@ -699,6 +707,7 @@ describe("Emails", () => {
     const w = await open("/emails", { ...lee, permissions: ["records.read"], must_choose_password: false });
     expect(w.get(".alert-warning").text()).toContain("Email is waiting in the outbox.");
     expect(settingsLinks(w)).toEqual([]);
+    expect(w.find('a[href="/settings/templates"]').exists()).toBe(false);
   });
 
   it("says when the list could not be read", async () => {

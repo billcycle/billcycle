@@ -15,6 +15,7 @@ package mail
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -87,4 +88,59 @@ func customValue(c catalog, dateFormat string, h customfields.Held) string {
 		return strings.Join(models.FieldChoices(h.Kind, h.Value), ", ")
 	}
 	return h.Value
+}
+
+// Writing is a saved template that writes variable, a custom field's
+// ({{invoice.po_number}}), read through tx: its kind and language, the first
+// of Kinds' order; or "" when none does. A template that names it as a
+// section ({{#invoice.po_number}}) writes it too. Where a custom field is
+// named as one of a kind's own variables, the name in its template is the
+// kind's, and not the field's to answer for.
+func (s *Templates) Writing(ctx context.Context, tx *gorm.DB, variable string) (kind, lang string, err error) {
+	var rows []models.EmailTemplate
+	if err := tx.WithContext(ctx).Order("language").Find(&rows).Error; err != nil {
+		return "", "", fmt.Errorf("read the email templates: %w", err)
+	}
+	for _, k := range Kinds {
+		if _, own := k.Vocabulary()[variable]; own {
+			continue
+		}
+		for _, row := range rows {
+			if row.Kind == k.Name && names(row)[variable] {
+				return row.Kind, row.Language, nil
+			}
+		}
+	}
+	return "", "", nil
+}
+
+// names are the names of every variable and section the saved template row
+// writes, in its subject and its HTML, Outlook's conditional comments
+// included. It was parsed when it was saved, and the language has not
+// changed since: what it could not parse it would not have saved.
+func names(row models.EmailTemplate) map[string]bool {
+	found := map[string]bool{}
+	nodes, _ := parse(PartSubject, row.Subject, 1)
+	named(nodes, found)
+	outer, lifted := lift(row.HTML)
+	nodes, _ = parse(PartHTML, outer, 1)
+	named(nodes, found)
+	for _, c := range lifted {
+		inner, _ := parse(PartHTML, c.inside, c.line)
+		named(inner, found)
+	}
+	return found
+}
+
+// named adds the name of every variable and section in nodes to found.
+func named(nodes []*node, found map[string]bool) {
+	for _, n := range nodes {
+		switch n.kind {
+		case varNode:
+			found[n.name] = true
+		case sectionNode, invertedNode:
+			found[n.name] = true
+			named(n.children, found)
+		}
+	}
 }

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import PageHead from "@/components/PageHead.vue";
 import { getSettings, type Health } from "@/features/settings/api";
@@ -36,6 +36,13 @@ onMounted(async () => {
   }
 });
 const dots = computed(() => (props.health === undefined ? own.value : props.health) ?? {});
+
+// Email templates is the section somebody is in on its list and on the editor of any one of them, which has an address
+// of its own under it.
+const route = useRoute();
+const inTemplates = computed(
+  () => route.name === "admin-settings-templates" || route.name === "admin-settings-template",
+);
 </script>
 
 <template>
@@ -72,6 +79,11 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
       <RouterLink :to="{ name: 'admin-settings-portal' }">
         <i class="bi bi-window" aria-hidden="true"></i><span>{{ t("settings.portal") }}</span>
       </RouterLink>
+      <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-settings-templates' }" custom>
+        <a :href="href" :aria-current="inTemplates ? 'page' : undefined" @click="navigate">
+          <i class="bi bi-envelope-paper" aria-hidden="true"></i><span>{{ t("settings.templates") }}</span>
+        </a>
+      </RouterLink>
       <h6>{{ t("settings.groups.system") }}</h6>
       <RouterLink :to="{ name: 'admin-settings-mail' }">
         <i class="bi bi-send" aria-hidden="true"></i><span>{{ t("settings.mail") }}</span>
@@ -96,6 +108,7 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
     </nav>
     <div class="min-w-0">
       <PageHead section :title="title" :sub="sub">
+        <template v-if="$slots.sub" #sub><slot name="sub" /></template>
         <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       </PageHead>
       <slot />

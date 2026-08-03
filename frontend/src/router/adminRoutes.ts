@@ -533,6 +533,28 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/templates",
+        name: "admin-settings-templates",
+        component: () => import("@/features/email-templates/EmailTemplatesView.vue"),
+        meta: {
+          title: "settings.templates",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      // One kind of email's template, by the kind's name: the bar says Email templates over it, as over the list, and
+      // the tab the kind's own name.
+      {
+        path: "settings/templates/:kind",
+        name: "admin-settings-template",
+        component: () => import("@/features/email-templates/EmailTemplateView.vue"),
+        meta: {
+          title: "settings.templates",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/mail",
         name: "admin-settings-mail",
         component: () => import("@/features/settings/MailView.vue"),

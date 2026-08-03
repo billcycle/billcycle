@@ -50,6 +50,42 @@ func TestEveryEmailIsAKind(t *testing.T) {
 	}
 }
 
+// The kinds are in the order Settings › Email templates lists them: the
+// emails to customers before those to staff, the drawn ones as drawn. Each
+// kind's variables start with whom the email is to, then its own, as the
+// editor offers them.
+func TestTheKindsAreInTheListsOrder(t *testing.T) {
+	drawn := []string{
+		TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateLateFee, TemplateReceipt, TemplateBankStarted,
+		TemplateAutopayFailed, TemplateCardExpiring, TemplateAutopayOn, TemplateSupportCode,
+		TemplateSubscriptionCancelled, TemplateQuote, TemplateQuoteApproved, TemplateCreditNote, TemplatePortalInvite,
+		TemplateSignInLink, TemplateQuoteDecided, TemplateAutopayStopped, TemplateSubscriptionCancelledStaff,
+		TemplatePasswordReset,
+	}
+	var listed []string
+	toStaff := false
+	for _, k := range Kinds {
+		if k.Customer && toStaff {
+			t.Errorf("%s, to a customer, is listed after an email to staff", k.Name)
+		}
+		toStaff = toStaff || !k.Customer
+		if slices.Contains(drawn, k.Name) {
+			listed = append(listed, k.Name)
+		}
+	}
+	if !slices.Equal(listed, drawn) {
+		t.Errorf("the drawn kinds are listed %v, want %v", listed, drawn)
+	}
+	overdue, _ := KindNamed(TemplateOverdue)
+	var first []string
+	for _, v := range overdue.All()[:5] {
+		first = append(first, v.Name)
+	}
+	if want := []string{"contact.name", "contact.first_name", "customer.name", "customer.language", "invoice.number"}; !slices.Equal(first, want) {
+		t.Errorf("the overdue reminder's variables start %v, want %v", first, want)
+	}
+}
+
 // Every variable is named as a template writes it, record and field in
 // lower case, once in its kind, and says what it holds for the editor.
 func TestEveryVariableIsDescribed(t *testing.T) {

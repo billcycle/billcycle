@@ -3,7 +3,7 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import {
   addCustomField,
@@ -12,6 +12,7 @@ import {
   type CustomField,
   type FieldForm,
 } from "@/features/custom-fields/api";
+import { useTemplateWords } from "@/features/email-templates/composables/useTemplateWords";
 import { KINDS, RECORDS, listed, varName, type FieldKind, type FieldOn } from "@/utils/customFields";
 
 // Add a field, and Edit of one, which is the same window: the record it is on and its type, its name, the choices of a
@@ -23,11 +24,13 @@ import { KINDS, RECORDS, listed, varName, type FieldKind, type FieldOn } from "@
 // Always, or When that field is yes. A yes-or-no field is always answered, so it is never required.
 //
 // Edit also removes the field, once asked again, saying how many records hold something in it. Each change answers with
-// the whole list, which the page is told once the window has gone (saved).
+// the whole list, which the page is told once the window has gone (saved). A field an email template writes stays in
+// emails until the template no longer writes it: the refusal names the template, as Settings › Email templates does.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ field: CustomField | null; fields: CustomField[] }>();
 const emit = defineEmits<{ saved: [fields: CustomField[], said: string] }>();
 const { t } = useI18n();
+const templates = useTemplateWords();
 const ids = {
   on: useId(),
   kind: useId(),
@@ -105,10 +108,24 @@ async function send(change: () => Promise<CustomField[]>, said: string): Promise
     answer = { fields: await change(), said };
     open.value = false;
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: written(e) || errorMessage(e) });
   } finally {
     busy.value = false;
   }
+}
+
+// written says which email template a refusal to remove the field, or to take it out of emails, was over: the server
+// names the template by its email's kind, and the language of the version that writes the field.
+function written(e: unknown): string {
+  if (!isRefusal(e, "in_use") || typeof e.details.template !== "string") {
+    return "";
+  }
+  return t(e.details.field === "in_emails" ? "customFields.writtenInEmails" : "customFields.writtenRemove", {
+    template: templates.name(e.details.template),
+    language: templates.language(String(e.details.language)),
+    variable: `{{${String(e.details.var)}}}`,
+    name: props.field?.name ?? "",
+  });
 }
 
 function save(): void {

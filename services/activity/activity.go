@@ -139,6 +139,10 @@ var actions = map[string]string{
 	customfields.ActionChanged: AreaSettings,
 	customfields.ActionRemoved: AreaSettings,
 
+	// The emails' own templates are written in Settings › Email templates.
+	mail.ActionTemplateChanged: AreaSettings,
+	mail.ActionTemplateReset:   AreaSettings,
+
 	payments.ActionRecorded:    AreaPayments,
 	payments.ActionRefunded:    AreaPayments,
 	payments.ActionPaidOnline:  AreaPayments,

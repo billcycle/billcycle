@@ -31,6 +31,7 @@
 package customfields
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -65,13 +66,28 @@ func Kinds() []string {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Templates are the email templates staff wrote; nil is none.
+	Templates Templates
+}
+
+// Templates are the email templates staff wrote under Settings › Email
+// templates (services/mail), which say a field's variable once it has In
+// emails ticked. A field one says is not taken out of emails, or away,
+// under it: the template would no longer compile, and BillCycle's own
+// would be sent in its place without anybody having asked for it.
+type Templates interface {
+	// Writing is the kind and the language of a template that writes the
+	// variable ({{invoice.po_number}}), read through tx, or "" when none
+	// does.
+	Writing(ctx context.Context, tx *gorm.DB, variable string) (kind, lang string, err error)
 }
 
 // Service keeps the fields.
 type Service struct {
-	db  *gorm.DB
-	now func() time.Time
-	log *slog.Logger
+	db        *gorm.DB
+	now       func() time.Time
+	templates Templates
+	log       *slog.Logger
 }
 
 // New returns the service.
@@ -80,5 +96,5 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, now: now, log: log.With("component", "customfields")}
+	return &Service{db: gdb, now: now, templates: opts.Templates, log: log.With("component", "customfields")}
 }

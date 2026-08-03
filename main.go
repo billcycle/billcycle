@@ -356,6 +356,14 @@ func runContext(ctx context.Context) error {
 	configureMail(store.Current())
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+	// The templates staff wrote under Settings › Email templates take the
+	// place of BillCycle's own as each email is written: compiled now,
+	// before anything can queue one. One that no longer compiles is passed
+	// over with a warning, and BillCycle's own sent in its place.
+	templates := mail.NewTemplates(gdb, renderer, mailer, mail.TemplatesOptions{}, log)
+	if err := templates.Load(ctx); err != nil {
+		return err
+	}
 
 	reg := metrics.NewRegistry(Version)
 
@@ -403,8 +411,9 @@ func runContext(ctx context.Context) error {
 
 	// The business's own fields, as Settings › Custom fields keeps them.
 	// What each record holds in them is kept by the record's own service,
-	// in its transaction.
-	customFieldService := customfields.New(gdb, customfields.Options{}, log)
+	// in its transaction. A field an email template writes stays in emails
+	// while it does.
+	customFieldService := customfields.New(gdb, customfields.Options{Templates: templates}, log)
 
 	// Sales tax, as Settings › Taxes sets it: what a customer pays, by
 	// where they are or at one rate, from the settings as they stand.
@@ -575,33 +584,34 @@ func runContext(ctx context.Context) error {
 		subscriptionService)
 
 	deps := api.Deps{
-		Config:        cfg,
-		Log:           log,
-		Metrics:       reg,
-		DB:            gdb,
-		Staff:         staffService,
-		Settings:      store,
-		Mail:          mailService,
-		Status:        serverStatus,
-		Home:          homeService,
-		Brand:         brandService,
-		Files:         fileService,
-		Customers:     customerService,
-		CustomFields:  customFieldService,
-		Activity:      activityService,
-		Taxes:         taxService,
-		Products:      productService,
-		Counters:      counterService,
-		Invoices:      invoiceService,
-		Payments:      paymentService,
-		Portal:        portalService,
-		Search:        searchService,
-		Connect:       providerKeys,
-		DevPay:        standIn,
-		DevPayPal:     palStandIn,
-		Subscriptions: subscriptionService,
-		CreditNotes:   creditNoteService,
-		Quotes:        quoteService,
+		Config:         cfg,
+		Log:            log,
+		Metrics:        reg,
+		DB:             gdb,
+		Staff:          staffService,
+		Settings:       store,
+		Mail:           mailService,
+		EmailTemplates: templates,
+		Status:         serverStatus,
+		Home:           homeService,
+		Brand:          brandService,
+		Files:          fileService,
+		Customers:      customerService,
+		CustomFields:   customFieldService,
+		Activity:       activityService,
+		Taxes:          taxService,
+		Products:       productService,
+		Counters:       counterService,
+		Invoices:       invoiceService,
+		Payments:       paymentService,
+		Portal:         portalService,
+		Search:         searchService,
+		Connect:        providerKeys,
+		DevPay:         standIn,
+		DevPayPal:      palStandIn,
+		Subscriptions:  subscriptionService,
+		CreditNotes:    creditNoteService,
+		Quotes:         quoteService,
 	}
 
 	r := newEngine(cfg, log, reg)

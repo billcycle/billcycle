@@ -4054,6 +4054,8 @@ export const en = {
     previewWaits: "Choose a customer to see the invoice as they will.",
     // Beside it, the email sending sends, as the customer's template writes it, and what sending will do.
     theEmail: "The email",
+    // Beside it, what opens the template it is written from, under Settings › Email templates.
+    emailTemplate: "Template",
     emailFrom: "From",
     emailTo: "To",
     emailSubject: "Subject",
@@ -6029,6 +6031,7 @@ export const en = {
     late_fees: "Late fees",
     custom_fields: "Custom fields",
     portal: "Customer portal",
+    templates: "Email templates",
     mail: "Sending mail",
     team: "Team",
     roles: "Roles",
@@ -7111,6 +7114,11 @@ export const en = {
     help: "A custom field, set in Settings › Custom fields.",
     helpSet: "A custom field, set in {settings}.",
     staffSub: "For staff: not on the PDF or in the portal.",
+    // A field an email template writes, which is not removed or taken out of emails until the template no longer does.
+    writtenRemove:
+      "The email template “{template}” writes {variable} in {language}: take it out of the template, under Settings › Email templates, before removing {name}.",
+    writtenInEmails:
+      "The email template “{template}” writes {variable} in {language}: take it out of the template, under Settings › Email templates, before taking {name} out of emails.",
     line: "{name}: {value}",
   },
   // Settings › Customer portal: what customers can do for themselves, how they sign in, the links in emails, and a
@@ -7229,6 +7237,208 @@ export const en = {
     shownOn: "shown from {day}",
     shownAtOnce: "shown at once",
     takenDownAtOnce: "taken down at once",
+  },
+  // Settings › Email templates: every email BillCycle sends, the customers' and staff's, each a template that can be
+  // changed in full, and the editor that changes one beside a live preview of it.
+  emailTemplates: {
+    sub: "Every email BillCycle sends, as HTML you can change, in each language, with a live preview and a test send.",
+    customers: "Emails customers get",
+    // How many there are, then the languages a customer can be offered, each of which a template has a version in.
+    customersAbout:
+      "{count}. Each one's HTML is yours to change, with one version for each language a customer can be offered ({languages}). A customer gets the one in their language; until a version is changed, BillCycle's own is sent.",
+    count: "{n} emails | {n} email | {n} emails",
+    staff: "Emails staff get",
+    edited: "Edited",
+    lastSent: "Last sent {when}",
+    notSent: "Not sent yet",
+    editedBy: "{language} edited by {who}, {when}",
+    // A template staff saved that BillCycle can no longer write, as when an upgrade took away a variable it used.
+    broken: "No longer works: BillCycle's own is sent until it is fixed.",
+    edit: "Edit",
+    editKind: "Edit {name}",
+    // Each kind of email: its name and when it goes, as the list says them, and what a template saved for it next goes
+    // out with, as the editor's save bar says it.
+    kinds: {
+      invoice: {
+        name: "New invoice",
+        when: "When an invoice is sent, by hand or by the subscription run, to everyone the customer's invoices go to",
+        next: "the next invoice sent",
+      },
+      reminder: {
+        name: "Reminder before the due date",
+        when: "As set under Late fees",
+        next: "the next reminder before a due date",
+      },
+      overdue: { name: "Overdue reminder", when: "As set under Late fees", next: "the next overdue reminder" },
+      late_fee: { name: "Late fee added", when: "When a late fee is added", next: "the next late fee" },
+      receipt: { name: "Receipt", when: "When a payment succeeds", next: "the next receipt" },
+      bank_started: {
+        name: "Bank payment started",
+        when: "When a bank payment starts to clear",
+        next: "the next bank payment that starts",
+      },
+      bank_returned: {
+        name: "Bank payment returned",
+        when: "When the bank returns a bank payment",
+        next: "the next bank payment returned",
+      },
+      autopay_before: {
+        name: "Before an autopay charge",
+        when: "As set under Autopay",
+        next: "the next email before an autopay charge",
+      },
+      autopay_failed: { name: "Autopay failed", when: "After each failed try", next: "the next failed try" },
+      autopay_new_card: {
+        name: "Another card asked for",
+        when: "When staff ask for another card or bank account for autopay",
+        next: "the next request for another card",
+      },
+      card_expiring: { name: "Card expiring", when: "As set under Autopay", next: "the next card expiring" },
+      autopay_on: {
+        name: "Autopay turned on",
+        when: "When autopay is turned on for a subscription",
+        next: "the next autopay turned on",
+      },
+      support_code: {
+        name: "Support code",
+        when: "When staff ask to turn autopay on for the customer",
+        next: "the next support code",
+      },
+      autopay_link: {
+        name: "Link to turn on autopay",
+        when: "When staff send the customer a link to turn autopay on",
+        next: "the next link to turn on autopay",
+      },
+      method_request: {
+        name: "Payment method asked for",
+        when: "When staff ask the customer to add a payment method",
+        next: "the next request for a payment method",
+      },
+      autopay_removed: {
+        name: "PayPal account removed",
+        when: "When the PayPal account autopay charges is removed in PayPal",
+        next: "the next PayPal account removed",
+      },
+      subscription_cancelled: {
+        name: "Subscription cancelled",
+        when: "When the customer cancels a subscription",
+        next: "the next subscription cancelled",
+      },
+      subscription_skipped: {
+        name: "Subscription run skipped",
+        when: "When staff skip a run and ask for the customer to be told",
+        next: "the next run skipped",
+      },
+      subscription_ended: {
+        name: "Subscription ended",
+        when: "When staff end a subscription and ask for the customer to be told",
+        next: "the next subscription ended",
+      },
+      subscription_amount: {
+        name: "Subscription amount changed",
+        when: "When what a subscription bills changes",
+        next: "the next amount changed",
+      },
+      quote: { name: "New quote", when: "When a quote is sent", next: "the next quote sent" },
+      quote_reminder: {
+        name: "Quote reminder",
+        when: "In the week before a quote runs out, or when staff remind the customer of it",
+        next: "the next quote reminder",
+      },
+      quote_approved: {
+        name: "Quote approved",
+        when: "To the customer, when they approve",
+        next: "the next quote approved",
+      },
+      credit_note: { name: "Credit note", when: "When a credit note is issued", next: "the next credit note" },
+      portal_invite: {
+        name: "Portal invitation",
+        when: "When a customer or a person is added",
+        next: "the next portal invitation",
+      },
+      signin_link: { name: "Sign-in link", when: "When a customer asks for one", next: "the next sign-in link" },
+      quote_decided: {
+        name: "A quote was decided",
+        when: "To Admins and Billing, when a customer approves or declines",
+        next: "the next quote decided",
+      },
+      autopay_stopped: {
+        name: "Autopay stopped",
+        when: "To Admins and Billing, after the last try fails",
+        next: "the next time autopay stops",
+      },
+      subscription_cancelled_staff: {
+        name: "A subscription was cancelled",
+        when: "To the address set under Customer portal, when a customer cancels",
+        next: "the next cancellation",
+      },
+      subscription_change: {
+        name: "A change was asked for",
+        when: "To Admins and Billing, when a customer asks for a change to a subscription",
+        next: "the next change asked for",
+      },
+      password_reset: {
+        name: "Password reset",
+        when: "To a staff member who asks, for a local account",
+        next: "the next password reset",
+      },
+    },
+    // The editor's head, under the page's title.
+    allTemplates: "All templates",
+    editedHead: "edited by {who}, {when}",
+    // The section's line for a kind whose days are set on another page, which it leads to.
+    after:
+      "Sent {days} day after the due date, as set under {settings}. | Sent {days} days after the due date, as set under {settings}.",
+    afterNone: "None is sent: no reminder goes after the due date, as set under {settings}.",
+    before:
+      "Sent {days} day before the due date, as set under {settings}. | Sent {days} days before the due date, as set under {settings}.",
+    beforeNone: "None is sent: no reminder goes before the due date, as set under {settings}.",
+    beforeCharge:
+      "Sent {days} day before each autopay charge, as set under {settings}. | Sent {days} days before each autopay charge, as set under {settings}.",
+    beforeChargeNone: "None is sent: no email goes before an autopay charge, as set under {settings}.",
+    expiring:
+      "Sent {days} day before a saved card runs out, as set under {settings}. | Sent {days} days before a saved card runs out, as set under {settings}.",
+    expiringNone: "None is sent: nobody is asked for a new card, as set under {settings}.",
+    language: "Language",
+    languageEdited: "{language}: edited by {who}, {when}.",
+    languageOwn: "{language}: BillCycle's own, until it is changed.",
+    otherLanguages: "The other languages send BillCycle's own until they are changed.",
+    subject: "Subject",
+    html: "HTML",
+    htmlHelp:
+      "The whole email: its layout, colours and words. Checked before saving: every variable must be one BillCycle knows.",
+    htmlHelpMust:
+      "The whole email: its layout, colours and words. Checked before saving: every variable must be one BillCycle knows, and {must} must be there.",
+    // What the help says a kind's template must hold, by the variable a save is refused without.
+    must: {
+      pay: "the link to pay",
+      receipt: "the link to the receipt",
+      code: "the support code",
+      autopay: "the link to turn on autopay",
+      quote: "the link to the quote",
+      signIn: "the link to sign in",
+      reset: "the link to choose a password",
+    },
+    variables: "Variables",
+    variablesHelp: "Click one to put it where the cursor is. Custom fields are listed too.",
+    livePreview: "Live preview",
+    previewWith: "Preview with",
+    byName: "Each variable by its name",
+    to: "To",
+    previewSubject: "Subject",
+    sendTest: "Send a test to me",
+    reset: "Reset to BillCycle's",
+    // Beside Send a test: where it goes, what fills it in, and in which language; and in the notice once it went.
+    sendsTo: "Sends to {email}, {from}, in {language}. Nothing is saved.",
+    from: "filled in from {from}",
+    fromSent: "filled in from the email sent {when}",
+    fromNames: "with each variable by its name",
+    noAddress: "You have no email address to send a test to: add one under {profile}.",
+    profile: "Profile",
+    tested: "Test sent to {email}, {from}, in {language}.",
+    notTested: "The test was not sent: {problem}",
+    resetDone: "Reset to BillCycle's own.",
+    savedIdle: "Saved, it goes out with {next} in {language}. Every change is logged under Activity.",
   },
   // A length of time a setting gives, in the largest unit it is whole in: "15 minutes", "1 hour", "30 days", "1 year".
   lengths: {
@@ -7741,6 +7951,9 @@ export const en = {
         field_added: "added the custom field “{name}”",
         field_changed: "changed the custom field “{name}”",
         field_removed: "removed the custom field “{name}”",
+        // An email template is named as the list names its email, with the language of the version changed.
+        template_changed: "changed the email template “{template}” in {language}",
+        template_reset: "reset the email template “{template}” in {language} to BillCycle's own",
       },
       mail: {
         tested: "sent a test email",

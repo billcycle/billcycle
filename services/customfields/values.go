@@ -119,6 +119,25 @@ func InEmails(ctx context.Context, tx *gorm.DB, ids map[string]uint64) ([]Held, 
 	return out, nil
 }
 
+// ForEmails are the fields with In emails ticked, on every record, the
+// records in Records' order and each one's fields in theirs: the variables
+// an email template can write beyond BillCycle's own (services/mail).
+func ForEmails(ctx context.Context, tx *gorm.DB) ([]models.CustomField, error) {
+	var fields []models.CustomField
+	if err := tx.WithContext(ctx).Where("in_emails = ?", true).Order("sort_no, id").Find(&fields).Error; err != nil {
+		return nil, fmt.Errorf("read the custom fields in emails: %w", err)
+	}
+	out := make([]models.CustomField, 0, len(fields))
+	for _, on := range Records() {
+		for _, f := range fields {
+			if f.RecordKind == on {
+				out = append(out, f)
+			}
+		}
+	}
+	return out, nil
+}
+
 // Form is what held holds as a form shows it, by variable: a string, or for
 // several of a list the list of its choices. A field holding nothing is left
 // out, which a form shows empty, and a yes-or-no field as no.

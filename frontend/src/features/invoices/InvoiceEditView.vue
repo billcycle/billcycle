@@ -1467,6 +1467,14 @@ watch(
             <div class="min-w-0">
               <h2>{{ t("invoices.theEmail") }}</h2>
             </div>
+            <div v-if="session.can('settings.read')" class="bc-acts">
+              <RouterLink
+                :to="{ name: 'admin-settings-template', params: { kind: 'invoice' } }"
+                class="btn btn-sm btn-outline-secondary"
+              >
+                {{ t("invoices.emailTemplate") }}
+              </RouterLink>
+            </div>
           </div>
           <div class="card-body">
             <div v-if="emailError" class="alert alert-danger mb-0" role="alert">{{ emailError }}</div>

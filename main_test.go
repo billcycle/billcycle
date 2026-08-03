@@ -357,6 +357,12 @@ func migratedThen(statement string) func(gdb *gorm.DB) error {
 // cannot be read.
 const unreadableSetting = "INSERT INTO settings (name, value, updated_at, updated_by) VALUES ('general', '{}', 'not a time', '')"
 
+// unreadableTemplate is an email template another program saved, with a
+// time that is not one: the server cannot tell which emails to write from
+// it, and does not start until it can.
+const unreadableTemplate = "INSERT INTO email_templates (kind, language, subject, html, updated_by_id, updated_by, " +
+	"created_at, updated_at) VALUES ('overdue', 'en', 'Overdue', '', 0, '', 'not a time', 'not a time')"
+
 // badEnvFile writes a .env where the test runs that cannot be read: a quote
 // opened and never closed.
 func badEnvFile(t *testing.T) {
@@ -393,6 +399,8 @@ func TestRunContextRefusesWhatItCannotUse(t *testing.T) {
 			prepared(t, madeBy("CREATE TABLE settings (setting_key VARCHAR(100) PRIMARY KEY, setting_value TEXT)"))
 		}, "column(s): settings.name"},
 		{"settings it cannot read", func(t *testing.T) { prepared(t, migratedThen(unreadableSetting)) }, "read the settings"},
+		{"email templates it cannot read", func(t *testing.T) { prepared(t, migratedThen(unreadableTemplate)) },
+			"read the email templates"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -156,6 +156,10 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	store.OnChange(settings.SectionGeneral, configure)
 	mailer := mail.NewService(gdb, renderer, worker,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+	templates := mail.NewTemplates(gdb, renderer, worker, mail.TemplatesOptions{}, log)
+	if err := templates.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	runs := jobs.New(gdb, jobs.Options{}, log)
 
 	taxEngine := taxes.New(gdb, store, taxes.Options{}, log)
@@ -220,8 +224,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
-		Brand:        looks,
-		CustomFields: customfields.New(gdb, customfields.Options{}, log),
+		EmailTemplates: templates, Brand: looks,
+		CustomFields: customfields.New(gdb, customfields.Options{Templates: templates}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
 		Counters:      counts,

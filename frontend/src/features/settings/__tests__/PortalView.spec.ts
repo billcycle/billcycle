@@ -148,6 +148,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
         "server",
       ].map((name) => ({ path: `/settings/${name}`, name: `admin-settings-${name}`, component: Blank })),
       { path: "/settings/portal", name: "admin-settings-portal", component: PortalView },
+      { path: "/settings/templates", name: "admin-settings-templates", component: Blank },
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },

@@ -193,6 +193,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err := when(ctx, tx, f, in); err != nil {
 			return err
 		}
+		if before.InEmails && !f.InEmails {
+			if err := s.written(ctx, tx, f, "in_emails", "out of emails"); err != nil {
+				return err
+			}
+		}
 		fields := changed(&before, f)
 		if len(fields) == 0 {
 			return nil
@@ -240,6 +245,9 @@ func (s *Service) Remove(ctx context.Context, by audit.Actor, id uint64) error {
 			return apierr.Conflict("%s is required while %s is yes. Change that first.", needs[0].Name, f.Name).
 				WithDetails(map[string]any{"field": "required_when", "id": needs[0].ID})
 		}
+		if err := s.written(ctx, tx, f, "", "away"); err != nil {
+			return err
+		}
 		gone := tx.WithContext(ctx).Where("field_id = ?", f.ID).Delete(&models.CustomValue{})
 		if gone.Error != nil {
 			return fmt.Errorf("remove what the field holds: %w", gone.Error)
@@ -252,6 +260,28 @@ func (s *Service) Remove(ctx context.Context, by audit.Actor, id uint64) error {
 			Details: map[string]any{"name": f.Name, "on": f.RecordKind, "var": f.VarName, "values": gone.RowsAffected},
 		})
 	})
+}
+
+// written refuses, through tx, to take f's variable out from under an email
+// template that writes it, naming the template by its kind and language
+// for the page to say which, and field, the setting that would take it
+// ("" for the field itself), where Settings › Custom fields says so. how is
+// where the field would go, for the words.
+func (s *Service) written(ctx context.Context, tx *gorm.DB, f *models.CustomField, field, how string) error {
+	if s.templates == nil {
+		return nil
+	}
+	variable := f.RecordKind + "." + f.VarName
+	kind, lang, err := s.templates.Writing(ctx, tx, variable)
+	if err != nil || kind == "" {
+		return err
+	}
+	details := map[string]any{"template": kind, "language": lang, "var": variable}
+	if field != "" {
+		details["field"] = field
+	}
+	return apierr.InUse("An email template writes {{%s}}: take it out of the template, under Settings › Email "+
+		"templates, before taking %s %s.", variable, f.Name, how).WithDetails(details)
 }
 
 // VarName is the second half of a field's variable, made from its name as
