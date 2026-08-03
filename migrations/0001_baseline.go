@@ -142,6 +142,12 @@ func baselineTables() []any {
 		&models.QuoteTax{},
 		// A customer's answer to a quote (services/quotes).
 		&models.QuoteDecision{},
+		// Work done for customers, billed by the hour or at a fixed price, and
+		// the business's own; what there is to do on each, and the
+		// milestones a fixed price is paid in (services/projects).
+		&models.Project{},
+		&models.ProjectTask{},
+		&models.ProjectMilestone{},
 	}
 }
 
