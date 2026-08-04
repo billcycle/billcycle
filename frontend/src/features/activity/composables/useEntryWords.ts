@@ -61,6 +61,8 @@ const TONES: Record<string, string> = {
   "customers.restored": "ok",
   "customers.archived": "warn",
   "products.added": "ok",
+  "projects.added": "ok",
+  "projects.done": "ok",
   "subscriptions.made": "ok",
   "subscriptions.ran": "ok",
   "subscriptions.ended": "warn",
@@ -273,8 +275,8 @@ export function useEntryWords() {
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
 
-  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax or to a
-  // product changed: "name, address, and terms".
+  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax, to a product
+  // or to a project changed: "name, address, and terms".
   function fields(e: Entry): string {
     if (e.action === "staff.profile_changed") {
       return and(objects(e.details.changes).map((c) => known(`activity.profile.${text(c.field)}`, text(c.field))));
@@ -284,6 +286,9 @@ export function useEntryWords() {
     }
     if (e.action === "products.changed") {
       return and(strings(e.details.fields).map((f) => known(`activity.productFields.${f}`, f)));
+    }
+    if (e.action === "projects.changed") {
+      return and(strings(e.details.fields).map((f) => known(`activity.projectFields.${f}`, f)));
     }
     if (e.action === "customers.person_changed") {
       return and(strings(e.details.fields).map((f) => known(`people.fields.${f}`, f)));
@@ -307,6 +312,7 @@ export function useEntryWords() {
       name: text(e.details.name),
       customer: e.customer?.name || text(e.details.name) || text(e.details.customer),
       product: e.product?.name || text(e.details.name),
+      project: text(e.details.name),
       subscription: e.subscription?.name || text(e.details.name),
       fields: fields(e),
       person: text(e.details.person),
@@ -745,6 +751,12 @@ export function useEntryWords() {
       case "credit_notes.given_back":
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        break;
+      // A project started from a quote names it.
+      case "projects.added":
+        if (text(d.quote)) {
+          parts.push(t("activity.detail.fromQuote", { number: text(d.quote) }));
         }
         break;
       // What each invoice of a subscription bills and how often, and what it billed before, for a change that changed

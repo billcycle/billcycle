@@ -176,6 +176,8 @@ func TestRecordWhatAnEntryIsAbout(t *testing.T) {
 		{"a customer", audit.Customer(12), models.SubjectCustomer, ptr(12), ptr(12)},
 		{"a product", audit.Product(5), models.SubjectProduct, ptr(5), nil},
 		{"an invoice", audit.Invoice(40, 12), models.SubjectInvoice, ptr(40), ptr(12)},
+		{"a customer's project", audit.Project(3, ptr(12)), models.SubjectProject, ptr(3), ptr(12)},
+		{"an internal project", audit.Project(5, nil), models.SubjectProject, ptr(5), nil},
 		{"nothing in particular", audit.Subject{}, "", nil, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

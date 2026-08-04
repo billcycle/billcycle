@@ -519,6 +519,40 @@ describe("an entry in words", () => {
       "Was $79.00, now $85.00",
     ],
     [
+      "a project started from a quote",
+      entry(1, "projects.added", {
+        details: { name: "Brand refresh, phase 2", billing: "hourly", quote: "QUO-2026-0089" },
+      }),
+      "started the project Brand refresh, phase 2",
+      "From quote QUO-2026-0089",
+    ],
+    [
+      "an internal project started",
+      entry(1, "projects.added", { details: { name: "Moving billing to BillCycle", billing: "internal" } }),
+      "started the project Moving billing to BillCycle",
+      "",
+    ],
+    [
+      "a project changed, a custom field among what changed",
+      entry(1, "projects.changed", {
+        details: { name: "Office move", fields: ["rate", "due_on", "milestones", "Cost centre"] },
+      }),
+      "changed Office move’s rate, due date, milestones, and Cost centre",
+      "",
+    ],
+    [
+      "a project marked done",
+      entry(1, "projects.done", { details: { name: "Brand refresh" } }),
+      "marked the project Brand refresh done",
+      "",
+    ],
+    [
+      "a project reopened",
+      entry(1, "projects.reopened", { details: { name: "Brand refresh" } }),
+      "reopened the project Brand refresh",
+      "",
+    ],
+    [
       "a product changed with its price left alone",
       entry(1, "products.changed", {
         details: { ...care, fields: ["name", "kind", "unit", "description"] },

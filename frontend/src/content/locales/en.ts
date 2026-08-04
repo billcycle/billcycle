@@ -7922,6 +7922,7 @@ export const en = {
       credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
+      projects: "Projects",
       products: "Products",
       other: "Other",
     },
@@ -8123,6 +8124,14 @@ export const en = {
         voided: "voided credit note {number}, to {customer}",
         given_back: "gave credit note {number} back its share of voided invoice {invoice}",
       },
+      // A project is named as it is now, and called a project where its name alone could read as something else:
+      // "started the project Brand refresh, phase 2", one started from a quote naming it in the entry's detail.
+      projects: {
+        added: "started the project {project}",
+        changed: "changed {project}’s {fields}",
+        done: "marked the project {project} done",
+        reopened: "reopened the project {project}",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
@@ -8262,6 +8271,18 @@ export const en = {
       price: "price",
       taxable: "tax",
       description: "description",
+    },
+    // A change to a project names what changed: "changed Office move’s rate and milestones". A custom field is named
+    // as it is.
+    projectFields: {
+      customer: "customer",
+      name: "name",
+      billing: "billing",
+      rate: "rate",
+      budget: "budget",
+      due_on: "due date",
+      lead: "lead",
+      milestones: "milestones",
     },
     // A change to somebody's own profile names what changed: "changed their name and email".
     profile: {
