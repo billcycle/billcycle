@@ -53,6 +53,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
@@ -98,6 +99,8 @@ type Deps struct {
 	CreditNotes *creditnotes.Service
 	// Quotes are the quotes.
 	Quotes *quotes.Service
+	// Projects are the projects, and the tasks there are to do on each.
+	Projects *projects.Service
 	// Connect tries Stripe's keys and PayPal's, and puts them in force.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, nil but
@@ -142,6 +145,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Subscriptions:  d.Subscriptions,
 		CreditNotes:    d.CreditNotes,
 		Quotes:         d.Quotes,
+		Projects:       d.Projects,
 		DevPay:         d.DevPay,
 		DevPayPal:      d.DevPayPal,
 	})

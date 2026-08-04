@@ -71,6 +71,9 @@ type entryResponse struct {
 	// Quote is the quote it is about, for the page to lead to; null for
 	// none, and for a draft deleted since.
 	Quote *quoteResponse `json:"quote"`
+	// Project is the project it is about, as it is now, for the page to
+	// lead to; null for none.
+	Project *projectResponse `json:"project"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
@@ -113,6 +116,12 @@ type quoteResponse struct {
 	Status string `json:"status"`
 }
 
+// projectResponse is a project an entry is about, by its ID and its name.
+type projectResponse struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}
+
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	// The details are written as a JSON object (services/audit), and sent
 	// as they are; an entry whose details are not one has none to give.
@@ -142,6 +151,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.QuoteNumber != "" {
 		out.Quote = &quoteResponse{Number: e.QuoteNumber, Status: e.QuoteStatus}
+	}
+	if e.ProjectID != 0 {
+		out.Project = &projectResponse{ID: e.ProjectID, Name: e.ProjectName}
 	}
 	return out
 }

@@ -39,6 +39,7 @@ import (
 	adminpayments "github.com/billcycle/billcycle/api/v1/admin/payments"
 	adminproducts "github.com/billcycle/billcycle/api/v1/admin/products"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
+	adminprojects "github.com/billcycle/billcycle/api/v1/admin/projects"
 	adminquotes "github.com/billcycle/billcycle/api/v1/admin/quotes"
 	adminsearch "github.com/billcycle/billcycle/api/v1/admin/search"
 	"github.com/billcycle/billcycle/api/v1/admin/server"
@@ -87,6 +88,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
@@ -157,6 +159,10 @@ type Deps struct {
 	// Quotes are the quotes: the drafts staff write, numbered as they are
 	// first saved.
 	Quotes *quotes.Service
+	// Projects are the projects: by the hour, at a fixed price paid in
+	// milestones, or the business's own, and the tasks there are to do on
+	// each.
+	Projects *projects.Service
 	// Connect tries Stripe's keys and PayPal's before Settings › Payments
 	// saves them, and puts them in force once it has.
 	Connect *connect.Service
@@ -267,6 +273,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
+	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects),
+		adminprojects.NewHandler(d.Projects))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
 		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
 	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))
