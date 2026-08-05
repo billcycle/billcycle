@@ -11,6 +11,7 @@ import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
+import { costCentre, poRequired } from "../../custom-fields/__tests__/fields";
 import { choices, openedBackups, openedMove, openedPortal } from "./projects";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -34,7 +35,12 @@ const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] 
 const Blank = { template: "<p>page</p>" };
 async function open(p: Opened, answers: Answers = {}, me: Staff = manager): Promise<Router> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { [`GET /admin/projects/${p.id}`]: p, "GET /admin/projects/choices": choices(), ...answers });
+  answer(fetchMock, {
+    [`GET /admin/projects/${p.id}`]: p,
+    "GET /admin/projects/choices": choices(),
+    "GET /admin/custom-fields": { items: [] },
+    ...answers,
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -185,6 +191,28 @@ describe("a project", () => {
     expect(text(card("tasks").find(".card-body"))).toBe("No tasks yet.");
   });
 
+  it("lists under Details what it holds in the business's own fields on projects", async () => {
+    const phase = { ...costCentre, id: 9, kind: "one_of" as const, name: "Phase", var: "phase", choices: ["Build"] };
+    await open(
+      { ...openedMove, fields: { cost_centre: "CC-104" } },
+      { "GET /admin/custom-fields": { items: [poRequired, costCentre, phase] } },
+    );
+    expect(text(card("details").find(".bc-label"))).toBe("Custom fields");
+    expect(details().slice(-2)).toEqual(["Cost centre: CC-104", "Phase: Not set"]);
+    expect(text(card("custom-fields"))).not.toContain("PO required");
+  });
+
+  it("lists no custom fields while there are none on projects, and says why they could not be read", async () => {
+    await open(openedMove, { "GET /admin/custom-fields": { items: [poRequired] } });
+    expect(card("custom-fields").exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(openedMove, {
+      "GET /admin/custom-fields": () => json({ code: "forbidden", error: "Your role cannot see them." }, 403),
+    });
+    expect(text(wrapper!.find(".alert-danger"))).toBe("Your role cannot see them.");
+  });
+
   it("changes nothing for a role that may not manage projects, and names nobody leading one nobody leads", async () => {
     await open({ ...openedMove, lead: null }, {}, viewer);
     expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Kestrel Law · By the hour, $125.00");
@@ -307,6 +335,7 @@ describe("a project", () => {
 
     answer(fetchMock, {
       "GET /admin/projects/choices": choices(),
+      "GET /admin/custom-fields": { items: [] },
       "PUT /admin/projects/4": { ...done, name: "Office move" },
     });
     opened = next("shown.bs.modal");

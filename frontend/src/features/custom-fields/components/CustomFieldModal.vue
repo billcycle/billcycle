@@ -23,6 +23,9 @@ import { KINDS, RECORDS, listed, varName, type FieldKind, type FieldOn } from "@
 // Required can depend on the customer: with it on, and a yes-or-no field on customers to depend on, a select says
 // Always, or When that field is yes. A yes-or-no field is always answered, so it is never required.
 //
+// A project has no PDF, no page in the portal and no email, so a field on projects asks nothing of where it shows: it is
+// staff's alone, as the server keeps it.
+//
 // Edit also removes the field, once asked again, saying how many records hold something in it. Each change answers with
 // the whole list, which the page is told once the window has gone (saved). A field an email template writes stays in
 // emails until the template no longer writes it: the refusal names the template, as Settings › Email templates does.
@@ -89,6 +92,7 @@ const title = computed(() =>
   props.field ? t("customFields.editField", { name: props.field.name }) : t("customFields.add"),
 );
 const onCustomers = computed(() => form.on === "customer");
+const onProjects = computed(() => form.on === "project");
 // The yes-or-no fields on customers Required can depend on: every one but the field itself.
 const conditions = computed(() =>
   props.fields.filter((f) => f.on === "customer" && f.kind === "yes_no" && f.id !== props.field?.id),
@@ -143,9 +147,9 @@ function save(): void {
     kind: form.kind,
     name: form.name.trim(),
     choices: listed(form.kind) ? form.choices.split("\n") : [],
-    on_pdf: form.onPdf,
-    in_portal: form.inPortal,
-    in_emails: form.inEmails,
+    on_pdf: !onProjects.value && form.onPdf,
+    in_portal: !onProjects.value && form.inPortal,
+    in_emails: !onProjects.value && form.inEmails,
     customer_edits: onCustomers.value && form.inPortal && form.customerEdits,
     required,
     required_when: required ? form.requiredWhen : "",
@@ -236,7 +240,7 @@ function closed(): void {
           <div :id="ids.choicesHelp" class="form-text">{{ t("customFields.choicesHelp") }}</div>
           <div v-if="fieldError('choices')" class="invalid-feedback d-block">{{ fieldError("choices") }}</div>
         </div>
-        <fieldset class="col-12">
+        <fieldset v-if="!onProjects" class="col-12">
           <legend class="form-label fs-6">{{ t("customFields.showsLabel") }}</legend>
           <div class="d-grid gap-1">
             <div class="form-check">

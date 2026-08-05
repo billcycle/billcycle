@@ -7203,7 +7203,7 @@ export const en = {
   // Settings › Custom fields: the business's own fields, on customers, invoices, quotes and payments, and what each
   // record holds in them wherever a page shows it.
   customFields: {
-    sub: "Fields of your own, on customers, invoices, quotes and payments.",
+    sub: "Fields of your own, on customers, invoices, quotes, payments and projects.",
     add: "Add a field",
     count: "{n} fields | {n} field | {n} fields",
     countAbout: "Each can be put in an email template, as its variable.",
@@ -7217,6 +7217,7 @@ export const en = {
       invoice: "On invoices",
       quote: "On quotes",
       payment: "On payments",
+      project: "On projects",
     },
     // The window's On, by record.
     records: {
@@ -7224,6 +7225,7 @@ export const en = {
       invoice: "Invoices",
       quote: "Quotes",
       payment: "Payments",
+      project: "Projects",
     },
     // The window's Type, by type, and a type as the list says it under the field's name.
     kinds: {
@@ -7298,6 +7300,7 @@ export const en = {
       invoice: "When yes, an invoice cannot be sent without {a} {name}.",
       quote: "When yes, a quote cannot be sent without {a} {name}.",
       payment: "When yes, a payment cannot be recorded without {a} {name}.",
+      project: "When yes, a project cannot be saved without {a} {name}.",
     },
     a: "a",
     an: "an",

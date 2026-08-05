@@ -5,11 +5,14 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import CustomFieldList from "@/components/CustomFieldList.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
+import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { getCustomFields } from "@/features/custom-fields/api";
 import { changeTask, getProject, type Opened, type Task } from "@/features/projects/api";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import TaskModal from "@/features/projects/components/TaskModal.vue";
@@ -26,7 +29,8 @@ import { calendarDay, dayAndYear, fromToday } from "@/utils/dates";
 // milestones and the next day one is invoiced on; its Milestones card lists each, with its amount, the day it is
 // invoiced on or what it waits for, and whether it is scheduled or waits, with their total under them. A project by
 // the hour, or an internal one, has the day it is due as its figure, and how far off it is. The Tasks card lists what
-// there is to do, ticked off as it is done, with how many are; Details has the rest.
+// there is to do, ticked off as it is done, with how many are; Details has the rest, and what the project holds in the
+// business's own fields on projects, under Custom fields, as a customer's Details card has theirs.
 //
 // For the roles that manage projects, Edit project, and Details' Edit, open the project's window, where it is marked
 // done or reopened too; the Tasks card's Add opens a task's window, a task's name opens it to rename or remove it, and
@@ -45,6 +49,10 @@ const words = useProjectWords();
 
 const id = computed(() => Number(route.params.id));
 const project = ref<Opened | null>(null);
+// The business's own fields on projects, for Details: read once, as every project has the same.
+const customFields = useLoad(() => getCustomFields());
+const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "project"));
+void customFields.load();
 const loadError = ref("");
 const actError = ref("");
 const canManage = computed(() => session.can("projects.manage"));
@@ -396,7 +404,15 @@ async function tick(task: Task): Promise<void> {
                 <dd>{{ dayAndYear(project.started_on) }}</dd>
               </template>
             </dl>
+            <template v-if="ownFields.length > 0">
+              <hr />
+              <div class="bc-label mb-2">{{ t("customFields.card") }}</div>
+              <CustomFieldList :fields="ownFields" :values="project.fields" data-test="custom-fields" />
+            </template>
           </div>
+        </div>
+        <div v-if="customFields.error.value" class="alert alert-danger mb-0" role="alert">
+          {{ customFields.error.value }}
         </div>
       </div>
     </div>

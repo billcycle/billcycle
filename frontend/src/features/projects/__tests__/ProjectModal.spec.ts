@@ -8,6 +8,7 @@ import type { Opened } from "@/features/projects/api";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
+import { costCentre, poRequired } from "../../custom-fields/__tests__/fields";
 import { choices, openedBackups, openedMove, openedPortal } from "./projects";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -75,7 +76,11 @@ const inputs = (i: number) => milestones()[i]!.findAll<HTMLInputElement>("input"
 
 async function open(project: Opened | null, answers: Answers = {}) {
   useAdminSessionStore().me = { ...sam, permissions: ["customers.read", "projects.manage", "time.log"] };
-  answer(fetchMock, { "GET /admin/projects/choices": choices(), ...answers });
+  answer(fetchMock, {
+    "GET /admin/projects/choices": choices(),
+    "GET /admin/custom-fields": { items: [] },
+    ...answers,
+  });
   wrapper = mount(ProjectModal, { props: { open: false, project }, attachTo: document.body });
   const shown = once(win().element, "shown.bs.modal");
   await wrapper.setProps({ open: true });
@@ -96,7 +101,7 @@ describe("a new project", () => {
     });
     expect(win().get(".modal-title").text()).toBe("New project");
     expect(document.activeElement).toBe(field("Customer").element);
-    expect(asked(fetchMock)).toEqual(["GET /admin/projects/choices"]);
+    expect(asked(fetchMock)).toEqual(["GET /admin/projects/choices", "GET /admin/custom-fields"]);
     expect(options("Customer")).toEqual(["Choose a customer", "Kestrel Law", "Maple Co"]);
     expect(radio("hourly").element.checked).toBe(true);
     expect(radioLabels()).toEqual(["By the hour", "Fixed price, in milestones", "Internal, not billed"]);
@@ -153,6 +158,7 @@ describe("a new project", () => {
       quote: "QUO-2026-0089",
       milestones: [],
       done: null,
+      fields: {},
     });
     expect(w.emitted("saved")).toEqual([[openedMove, true]]);
   });
@@ -221,6 +227,7 @@ describe("a new project", () => {
         { id: 0, name: "Launch", amount: 900000, due_on: "", waits_for: "When it launches" },
       ],
       done: null,
+      fields: {},
     });
   });
 
@@ -305,7 +312,8 @@ describe("a project being changed", () => {
   it("opens as it is kept, its customer offered though archived since, and saves it", async () => {
     const w = await open(openedPortal, { "PUT /admin/projects/2": openedPortal });
     expect(win().get(".modal-title").text()).toBe("Edit Client portal");
-    expect(asked(fetchMock)).toEqual(["GET /admin/projects/choices"]);
+    // A project being changed asks about its customer, for what they hold in their own fields.
+    expect(asked(fetchMock)).toEqual(["GET /admin/projects/choices?customer=copper-vine", "GET /admin/custom-fields"]);
     expect(document.activeElement).toBe(field("Customer").element);
     expect(options("Customer")).toEqual(["Choose a customer", "Kestrel Law", "Maple Co", "Copper & Vine"]);
     expect(value("Customer")).toBe("copper-vine");
@@ -359,5 +367,96 @@ describe("a project being changed", () => {
     await flushPromises();
     expect(options("Lead")).toEqual(["Priya Nair", "Sam Ortiz", "Jo Former"]);
     expect(chosen("Lead")).toBe("Jo Former");
+  });
+});
+
+describe("the business's own fields on projects", () => {
+  // purchaseOrder is required of a project while its customer's PO required is yes.
+  const purchaseOrder = {
+    ...costCentre,
+    id: 8,
+    name: "Purchase order",
+    var: "purchase_order",
+    required: true,
+    required_when: "po_required",
+  };
+  const fields = { "GET /admin/custom-fields": { items: [poRequired, costCentre, purchaseOrder] } };
+
+  it("asks for each, marks one the customer's yes requires, and sends what is typed", async () => {
+    await open(null, {
+      ...fields,
+      "GET /admin/projects/choices?customer=kestrel-law": choices(true),
+      "POST /admin/projects": () => json(openedMove, 201),
+    });
+    // A customer's own fields are theirs, not the project's.
+    expect(has("PO required")).toBe(false);
+    expect(has("Cost centre")).toBe(true);
+    expect(
+      win()
+        .find(`label[for="${field("Purchase order").attributes("id")}"]`)
+        .text(),
+    ).toBe("Purchase order (optional)");
+    await field("Customer").setValue("kestrel-law");
+    await flushPromises();
+    expect(
+      win()
+        .find(`label[for="${field("Purchase order").attributes("id")}"]`)
+        .text(),
+    ).toBe("Purchase order *");
+    expect(field("Purchase order").attributes("required")).toBeDefined();
+    await field("Name").setValue("Office move");
+    await field("Rate").setValue("125");
+    await field("Cost centre").setValue("CC-104");
+    await field("Purchase order").setValue("PO-7781");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/projects")).toMatchObject({
+      customer: "kestrel-law",
+      fields: { cost_centre: "CC-104", purchase_order: "PO-7781" },
+    });
+    // An internal project is nobody's, so no customer's yes requires anything of it.
+    await radio("internal").setValue(true);
+    expect(field("Purchase order").attributes("required")).toBeUndefined();
+  });
+
+  it("says a refusal of one under it", async () => {
+    await open(null, {
+      ...fields,
+      "POST /admin/projects": () =>
+        json(
+          {
+            code: "validation_failed",
+            error: "Purchase order is required: Kestrel Law's PO required is yes.",
+            details: { field: "fields.purchase_order" },
+          },
+          422,
+        ),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await flushPromises();
+    await field("Name").setValue("Office move");
+    await field("Rate").setValue("125");
+    await submit();
+    expect(under("Purchase order")).toBe("Purchase order is required: Kestrel Law's PO required is yes.");
+    expect(field("Purchase order").classes()).toContain("is-invalid");
+    expect(win().find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("opens with what a project holds, and keeps it", async () => {
+    await open(
+      { ...openedMove, fields: { cost_centre: "CC-104" } },
+      { ...fields, "PUT /admin/projects/4": openedMove },
+    );
+    expect(field("Cost centre").element.value).toBe("CC-104");
+    await field("Cost centre").setValue("CC-200");
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/projects/4")).toMatchObject({ fields: { cost_centre: "CC-200" } });
+  });
+
+  it("says why the fields could not be read", async () => {
+    await open(null, {
+      "GET /admin/custom-fields": () => json({ code: "forbidden", error: "Your role cannot see them." }, 403),
+    });
+    expect(win().find(".alert-danger").text()).toBe("Your role cannot see them.");
+    expect(has("Cost centre")).toBe(false);
   });
 });

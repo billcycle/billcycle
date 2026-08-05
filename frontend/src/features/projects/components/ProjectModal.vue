@@ -5,6 +5,8 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import { getCustomFields, type CustomField } from "@/features/custom-fields/api";
 import {
   addProject,
   billings,
@@ -18,6 +20,7 @@ import {
 } from "@/features/projects/api";
 import { hoursTyped, typedHours } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import type { FieldValues } from "@/utils/customFields";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
 // The window a project is started and changed in, over the list and over its page: who it is for, its name, how it is
@@ -32,6 +35,10 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // A quote chosen fills in what it gives: its title as the name, while none is typed; the price of its time as the
 // rate, which says the product it came from while it is unchanged; and its hours as the budget, which says the quote's
 // number while it is unchanged. Its lines become the project's first tasks.
+//
+// The business's own fields on projects, as Settings › Custom fields sets them, follow, each in its type. One required
+// while the customer's yes-or-no field is yes is marked so by what the customer chosen holds, which the choices say; an
+// internal project is nobody's, so none is required of it that way.
 //
 // A project being changed is marked done, or reopened, from the window's foot, with whatever has been typed.
 const open = defineModel<boolean>("open", { required: true });
@@ -89,8 +96,11 @@ const choicesError = ref("");
 // The quotes of the customer chosen that a project may start from, read again as the customer changes.
 const quotes = ref<Startable[]>([]);
 let asking = 0;
-// The customer whose quotes were last asked for.
+// The customer whose quotes, and what they hold in their own fields, were last asked for.
 let askedFor = "";
+// The fields on projects, read each time the window opens, and what the project holds in them, as typed.
+const fields = ref<CustomField[]>([]);
+const values = ref<FieldValues>({});
 
 const adding = computed(() => props.project === null);
 const hourly = computed(() => form.billing === "hourly");
@@ -121,9 +131,11 @@ function fill(): void {
   if (form.milestones.length === 0) {
     form.milestones.push(blankRow());
   }
+  values.value = { ...(p?.fields ?? {}) };
   Object.assign(error, { field: "", message: "" });
   quotes.value = [];
   void readChoices();
+  void readFields();
 }
 watch(
   () => [open.value, props.project] as const,
@@ -131,11 +143,11 @@ watch(
   { immediate: true },
 );
 
-// readChoices reads what the window offers, with the quotes of the customer chosen for a new project. A new project's
-// Lead starts as the person starting it, when they may lead one.
+// readChoices reads what the window offers, with the quotes of the customer chosen and what they hold in their own
+// fields. A new project's Lead starts as the person starting it, when they may lead one.
 async function readChoices(): Promise<void> {
   const mine = ++asking;
-  askedFor = adding.value ? form.customer : "";
+  askedFor = form.customer;
   choicesError.value = "";
   try {
     const got = await getChoices(askedFor);
@@ -154,11 +166,22 @@ async function readChoices(): Promise<void> {
   }
 }
 
-// A new project's quotes are the customer's: another customer chosen reads theirs, and the quote chosen goes.
+// readFields reads the business's own fields on projects. Until they are read the window asks for none; one that
+// could not be read is said over the form, as the choices are.
+async function readFields(): Promise<void> {
+  try {
+    fields.value = (await getCustomFields()).filter((f) => f.on === "project");
+  } catch (e) {
+    choicesError.value = errorMessage(e);
+  }
+}
+
+// A new project's quotes are the customer's, and so is what decides which fields are required of their project: another
+// customer chosen reads theirs, and the quote chosen goes.
 watch(
   () => form.customer,
   (now) => {
-    if (!open.value || !adding.value || now === askedFor) {
+    if (!open.value || now === askedFor) {
       return;
     }
     form.quote = "";
@@ -166,6 +189,9 @@ watch(
     void readChoices();
   },
 );
+// What the customer chosen holds in their own fields, which mark those on projects required while theirs are yes; an
+// internal project is nobody's.
+const theirs = computed<FieldValues>(() => (internal.value ? {} : (choices.value?.theirs ?? {})));
 
 // The customers offered: those on the list, and the one a project being changed is for already, archived since.
 const customers = computed(() => {
@@ -268,6 +294,9 @@ function shown(field: string): boolean {
     case "quote":
       return hourly.value && adding.value;
     default:
+      if (field.startsWith("fields.")) {
+        return fields.value.some((f) => field === `fields.${f.var}`);
+      }
       return fixed.value && /^milestones(\.\d+(\.(name|amount|due_on|waits_for))?)?$/.test(field);
   }
 }
@@ -319,6 +348,7 @@ async function save(done: boolean | null = null): Promise<void> {
     quote: hourly.value && adding.value ? form.quote : "",
     milestones,
     done,
+    fields: { ...values.value },
   };
   busy.value = true;
   try {
@@ -572,6 +602,7 @@ function focus(): void {
         </div>
         <div :id="ids.milestonesHelp" class="form-text">{{ t("projects.window.milestonesHelp") }}</div>
       </div>
+      <CustomFieldInputs v-model="values" :fields="fields" :theirs="theirs" :error="error" />
     </div>
     <template #footer>
       <template v-if="project">

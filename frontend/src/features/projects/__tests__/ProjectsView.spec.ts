@@ -44,7 +44,12 @@ const makeRouter = (): Router =>
 
 async function open(at = "/projects", answers: Answers = {}, me: Staff = manager): Promise<Router> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { "GET /admin/projects": list(), "GET /admin/projects/choices": choices(), ...answers });
+  answer(fetchMock, {
+    "GET /admin/projects": list(),
+    "GET /admin/projects/choices": choices(),
+    "GET /admin/custom-fields": { items: [] },
+    ...answers,
+  });
   const router = makeRouter();
   await router.push(at);
   wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });

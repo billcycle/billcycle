@@ -2,6 +2,7 @@
 // The calls Projects makes, with what they answer (api/v1/admin/projects).
 
 import { call } from "@/api/http";
+import type { FieldValues } from "@/utils/customFields";
 
 // billings are the ways a project is billed, in the order the window offers them (services/projects): by the hour at
 // a rate, at a fixed price paid in milestones, or not at all, the business's own work.
@@ -76,13 +77,15 @@ export interface Milestone {
 
 // Opened is a project as its page and its window show it (oneResponse): with the product its rate came from and the
 // quote it started from, null when there is none, and its tasks and milestones in their order. today is the business's
-// day, which the page counts the days to the due day from.
+// day, which the page counts the days to the due day from. fields are what it holds in the business's own fields on
+// projects, by variable; one holding nothing is left out.
 export interface Opened extends Project {
   product: Named | null;
   quote: { number: string; title: string } | null;
   tasks: Task[];
   milestones: Milestone[];
   today: string;
+  fields: FieldValues;
 }
 
 // Sum is an amount in one currency.
@@ -148,13 +151,15 @@ export interface Startable {
 
 // Choices are what the project window offers: the customers a project may be for, with the currency each is billed
 // in; the business's currency, an internal project's; who may lead one, those who log time; and the quotes of the
-// customer asked about that a project may start from.
+// customer asked about that a project may start from, and what they hold in their own fields (theirs), which mark a
+// field on projects required while one of theirs is yes.
 export interface Choices {
   today: string;
   currency: string;
   customers: (Named & { currency: string })[];
   leads: Person[];
   quotes: Startable[];
+  theirs: FieldValues;
 }
 
 // MilestoneForm is a milestone as the window sends it: one kept with its id, a new one with 0.
@@ -167,7 +172,8 @@ export interface MilestoneForm {
 }
 
 // ProjectForm is the project window as it is sent: every field, each time; anything left out is emptied. quote is
-// a new project's alone; done marks it done, or under way again, and null leaves it as it is.
+// a new project's alone; done marks it done, or under way again, and null leaves it as it is. fields are what it holds
+// in the business's own fields, by variable, where one left out keeps what it holds.
 export interface ProjectForm {
   customer: string;
   name: string;
@@ -179,6 +185,7 @@ export interface ProjectForm {
   quote: string;
   milestones: MilestoneForm[];
   done: boolean | null;
+  fields: FieldValues;
 }
 
 const path = (id: number): string => `/admin/projects/${id}`;

@@ -76,6 +76,7 @@ export const openedMove: Opened = {
   ],
   milestones: [],
   today: "2026-12-08",
+  fields: {},
 };
 
 export const openedPortal: Opened = {
@@ -89,6 +90,7 @@ export const openedPortal: Opened = {
     { id: 23, name: "Launch", amount: 300000, due_on: "", waits_for: "When it launches", status: "pending" },
   ],
   today: "2026-12-08",
+  fields: {},
 };
 
 export const openedBackups: Opened = {
@@ -98,6 +100,7 @@ export const openedBackups: Opened = {
   tasks: [{ id: 31, name: "Test restores", done: false, done_at: null }],
   milestones: [],
   today: "2026-12-08",
+  fields: {},
 };
 
 // list is a page of projects, with the figures of a business billing in dollars.
@@ -140,7 +143,7 @@ export const nothing = (): ProjectList =>
   });
 
 // choices are what the window offers: two customers, one billed in Canadian dollars; two who may lead; and, asked
-// with Kestrel Law, the quote waiting for their answer.
+// with Kestrel Law, the quote waiting for their answer, and what they hold in their own fields: PO required, yes.
 export const choices = (quotes = false): Choices => ({
   today: "2026-12-08",
   currency: "USD",
@@ -165,4 +168,5 @@ export const choices = (quotes = false): Choices => ({
         },
       ]
     : [],
+  theirs: quotes ? { po_required: "yes" } : {},
 });
