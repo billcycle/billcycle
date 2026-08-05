@@ -20,6 +20,7 @@ import {
   visaKept,
 } from "@/features/payments/__tests__/payments";
 import type { Listed } from "@/features/payments/api";
+import { archive, move, portal } from "@/features/projects/__tests__/projects";
 import { harbor as harborQuote, maple, northwind, quoteList } from "@/features/quotes/__tests__/quotes";
 import { listed, subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -100,6 +101,7 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
   "GET /admin/custom-fields": { items: [] },
   "GET /admin/credit-notes": noteList([]),
+  [`GET ${HARBOR}/projects`]: { items: [] },
   ...more,
 });
 
@@ -125,6 +127,9 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/credit", name: "admin-customer-credit", component: CustomerView },
       { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
       { path: "/customers/:slug/people", name: "admin-customer-people", component: CustomerView },
+      { path: "/customers/:slug/projects", name: "admin-customer-projects", component: CustomerView },
+      { path: "/projects", name: "admin-projects", component: Blank },
+      { path: "/projects/:id", name: "admin-project", component: Blank },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/credit-notes/new", name: "admin-credit-note-new", component: Blank },
@@ -165,6 +170,7 @@ describe("a customer's page", () => {
       "Credit",
       "Payment methods 1",
       "People 1",
+      "Projects 0",
       "Notes",
     ]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
@@ -175,7 +181,8 @@ describe("a customer's page", () => {
     expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
     expect(tabs[6]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
     expect(tabs[7]!.attributes("href")).toBe("/customers/harbor-pine-dental/people");
-    expect(tabs[8]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[8]!.attributes("href")).toBe("/customers/harbor-pine-dental/projects");
+    expect(tabs[9]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     // Where they stand down the wide column: the balance, then the invoices open.
@@ -222,6 +229,7 @@ describe("a customer's page", () => {
       SUBSCRIPTIONS,
       KEPT,
       AUTOPAY,
+      `GET ${HARBOR}/projects`,
       `GET ${INVOICES}`,
       `GET ${QUOTES}`,
       `GET ${PAYMENTS}`,
@@ -278,7 +286,7 @@ describe("a customer's page", () => {
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[8]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[9]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -1532,5 +1540,46 @@ describe("a customer's people", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".card h2").exists()).toBe(false);
+  });
+});
+
+describe("a customer's projects", () => {
+  const PROJECTS = `GET ${HARBOR}/projects`;
+
+  it("lists each of their projects, with how it is billed, who leads it and when it is due", async () => {
+    await open("/customers/harbor-pine-dental/projects", viewer, {
+      [PROJECTS]: { items: [move, { ...portal, lead: null, due_on: "" }, archive] },
+    });
+    const tabs = wrapper!.findAll(".bc-tabs a");
+    expect(tabs[8]!.text()).toBe("Projects 3");
+    expect(tabs[8]!.attributes("aria-current")).toBe("page");
+    const card = wrapper!.get(".card");
+    expect(card.get("h2").text()).toBe("Projects");
+    expect(card.get(".bc-acts a").text()).toBe("All projects");
+    expect(card.get(".bc-acts a").attributes("href")).toBe("/projects");
+    const rows = card.findAll(".card-body > div");
+    expect(rows.map((r) => [r.get("a").text(), r.get(".bc-badge").text(), r.get(".small").text()].join(" | "))).toEqual(
+      [
+        "Office move, network and phones | Active | By the hour at $125.00 · led by Priya Nair · due Feb 26, 2027",
+        "Client portal | Active | Fixed price, $12,000.00",
+        "Records archive | Done | By the hour at $125.00 · led by Priya Nair · due Oct 30",
+      ],
+    );
+    expect(rows[0]!.get("a").attributes("href")).toBe("/projects/4");
+    expect(rows[0]!.find(".bc-org .bi-kanban").exists()).toBe(true);
+  });
+
+  it("says when they have none, and why they could not be read", async () => {
+    await open("/customers/harbor-pine-dental/projects");
+    expect(wrapper!.get(".bc-empty h3").text()).toBe("No projects");
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      "Harbor & Pine Dental has no project. The projects started for them are listed here.",
+    );
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/projects", admin, {
+      [PROJECTS]: () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(true);
+    expect(wrapper!.find(".bc-tabs a[aria-current=page]").text()).toBe("Projects");
   });
 });

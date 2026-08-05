@@ -75,6 +75,7 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/quotes": quoteList([]),
   "GET /admin/payments/methods/harbor-pine-dental": kept({ saved: [visaKept, bankKept] }),
   [`GET ${AUTOPAY}`]: staffAutopay(),
+  [`GET ${HARBOR}/projects`]: { items: [] },
   ...more,
 });
 
@@ -100,6 +101,7 @@ async function open(at: string, me: Staff = charger, more: Answers = {}): Promis
       { path: "/customers/:slug/credit", name: "admin-customer-credit", component: CustomerView },
       { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
       { path: "/customers/:slug/people", name: "admin-customer-people", component: CustomerView },
+      { path: "/customers/:slug/projects", name: "admin-customer-projects", component: CustomerView },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/customers/:slug/notes", name: "admin-customer-notes", component: CustomerView },

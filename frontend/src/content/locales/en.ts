@@ -2588,6 +2588,7 @@ export const en = {
     paymentMethods: "Payment methods",
     creditTab: "Credit",
     peopleTab: "People",
+    projectsTab: "Projects",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -3538,6 +3539,18 @@ export const en = {
       taskAdded: "Added {name}.",
       taskSaved: "Saved {name}.",
       taskRemoved: "Removed {name}.",
+    },
+    // A customer's Projects tab.
+    customerTab: {
+      title: "Projects",
+      all: "All projects",
+      // Under a project: "By the hour at $125.00 · led by Priya Nair · due Feb 26".
+      hourly: "By the hour at {rate}",
+      fixed: "Fixed price, {price}",
+      ledBy: "led by {name}",
+      due: "due {day}",
+      none: "No projects",
+      noneMore: "{name} has no project. The projects started for them are listed here.",
     },
     // The window a task is added and changed in.
     task: {

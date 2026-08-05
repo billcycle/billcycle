@@ -1,0 +1,75 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import EmptyState from "@/components/EmptyState.vue";
+import StatusBadge from "@/components/StatusBadge.vue";
+import type { Customer } from "@/features/customers/api";
+import type { Project } from "@/features/projects/api";
+import { useProjectWords } from "@/features/projects/composables/useProjectWords";
+import { calendarDay } from "@/utils/dates";
+
+// A customer's Projects tab: each project of theirs, those under way first, with where it stands, how it is billed,
+// who leads it and when it is due, its name the way to its page. All projects opens the Projects page. A customer has
+// a handful, so they are all on one card.
+//
+// The drawing's hours, the hours logged of the budget and how many are invoiced, and its Invoice unbilled time, wait
+// for time to be logged and invoiced.
+defineProps<{ customer: Customer; projects: Project[] }>();
+const { t } = useI18n();
+const words = useProjectWords();
+
+// line is how one is billed, who leads it and when it is due, as the drawing has it: "By the hour at $125.00 · led by
+// Priya Nair · due Feb 26". Nobody leading it, or no day, goes unsaid.
+function line(p: Project): string {
+  const billed =
+    p.billing === "fixed"
+      ? t("projects.customerTab.fixed", { price: words.amount(p.price, p.currency) })
+      : t("projects.customerTab.hourly", { rate: words.amount(p.rate, p.currency) });
+  return [
+    billed,
+    p.lead ? t("projects.customerTab.ledBy", { name: p.lead.name }) : "",
+    p.due_on ? t("projects.customerTab.due", { day: calendarDay(p.due_on) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+</script>
+
+<template>
+  <div class="card">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("projects.customerTab.title") }}</h2>
+      </div>
+      <div class="bc-acts">
+        <RouterLink :to="{ name: 'admin-projects' }" class="btn btn-sm btn-outline-secondary">
+          {{ t("projects.customerTab.all") }}
+        </RouterLink>
+      </div>
+    </div>
+    <div class="card-body">
+      <div
+        v-for="(p, i) in projects"
+        :key="p.id"
+        class="d-flex flex-wrap align-items-start gap-3"
+        :class="{ 'border-top pt-3 mt-3': i > 0 }"
+      >
+        <span class="bc-org" aria-hidden="true"><i class="bi bi-kanban"></i></span>
+        <div class="flex-grow-1 min-w-0" style="flex-basis: 200px">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <RouterLink :to="{ name: 'admin-project', params: { id: String(p.id) } }" class="fw-semibold">{{
+              p.name
+            }}</RouterLink>
+            <StatusBadge :tone="words.tone(p.status)">{{ words.status(p.status) }}</StatusBadge>
+          </div>
+          <div class="small text-body-secondary">{{ line(p) }}</div>
+        </div>
+      </div>
+      <EmptyState v-if="projects.length === 0" :title="t('projects.customerTab.none')" :level="3">
+        {{ t("projects.customerTab.noneMore", { name: customer.name }) }}
+      </EmptyState>
+    </div>
+  </div>
+</template>
