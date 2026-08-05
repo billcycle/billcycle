@@ -38,6 +38,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
             { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
             { path: "/payments/:number", name: "admin-payment", component: Blank },
+            { path: "/projects/:id", name: "admin-project", component: Blank },
           ]
         : []),
     ],
@@ -541,9 +542,9 @@ describe("an entry in words", () => {
       "",
     ],
     [
-      "a project marked done",
-      entry(1, "projects.done", { details: { name: "Brand refresh" } }),
-      "marked the project Brand refresh done",
+      "a project marked done, named as it is now",
+      entry(1, "projects.done", { details: { name: "Brand refresh" }, project: { id: 3, name: "Brand refresh 2027" } }),
+      "marked the project Brand refresh 2027 done",
       "",
     ],
     [
@@ -2094,6 +2095,22 @@ describe("where an entry leads", () => {
     expect(words(["customers.read"]).target(sent)).toEqual(page);
     expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, quote: null })).toEqual(customer);
+  });
+
+  it("leads an entry about a project to its page, the business's own too, and otherwise to its customer", () => {
+    const about = entry(1, "projects.added", {
+      customer: harbor,
+      project: { id: 4, name: "Office move" },
+      details: { name: "Office move" },
+    });
+    const page = { name: "admin-project", params: { id: "4" } };
+    expect(words().target(about)).toEqual(page);
+    expect(words().target({ ...about, customer: null })).toEqual(page);
+    expect(words(["customers.read"], false).target(about)).toEqual({
+      name: "admin-customer",
+      params: { slug: "harbor-pine-dental" },
+    });
+    expect(words(["records.read"]).target(about)).toBeNull();
   });
 
   it("leads a payment recorded or refunded to its own page, for somebody who may see customers, and otherwise to its customer", () => {

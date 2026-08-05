@@ -37,6 +37,7 @@ export function entry(id: number, action: string, more: Partial<Entry> = {}): En
     product: null,
     invoice: null,
     subscription: null,
+    project: null,
     credit_note: null,
     quote: null,
     ip_address: "198.51.100.17",

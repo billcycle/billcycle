@@ -303,16 +303,17 @@ export function useEntryWords() {
     return and(named.length > 3 ? [...named.slice(0, 2), t("activity.moreSettings", named.length - 2)] : named);
   }
 
-  // what is what was done, after the name of whoever did it. A customer or a product is named as it is now, which is
-  // how the page it leads to names it; a member of staff as they were. Before and after are a role, or for taxes a
-  // rate. A raised count names the kind of document it numbers, and the number it was raised to as it was written.
+  // what is what was done, after the name of whoever did it. A customer, a product or a project is named as it is now,
+  // which is how the page it leads to names it; a member of staff as they were. Before and after are a role, or for
+  // taxes a rate. A raised count names the kind of document it numbers, and the number it was raised to as it was
+  // written.
   function what(e: Entry): string {
     const taxes = e.action.startsWith("taxes.");
     return t(keypath(e), {
       name: text(e.details.name),
       customer: e.customer?.name || text(e.details.name) || text(e.details.customer),
       product: e.product?.name || text(e.details.name),
-      project: text(e.details.name),
+      project: e.project?.name || text(e.details.name),
       subscription: e.subscription?.name || text(e.details.name),
       fields: fields(e),
       person: text(e.details.person),
@@ -872,9 +873,9 @@ export function useEntryWords() {
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
   // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
-  // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's page;
-  // a customer's page; or a product's, which opens in its window over the price list. An entry about a draft deleted
-  // leads to the customer's page. Any other entry opens beside the list.
+  // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's or a
+  // project's page; a customer's page; or a product's, which opens in its window over the price list. An entry about a
+  // draft deleted leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
@@ -906,6 +907,9 @@ export function useEntryWords() {
     }
     if (e.subscription && router.hasRoute("admin-subscription")) {
       return { name: "admin-subscription", params: { id: String(e.subscription.id) } };
+    }
+    if (e.project && router.hasRoute("admin-project")) {
+      return { name: "admin-project", params: { id: String(e.project.id) } };
     }
     if (e.customer) {
       return { name: "admin-customer", params: { slug: e.customer.slug } };

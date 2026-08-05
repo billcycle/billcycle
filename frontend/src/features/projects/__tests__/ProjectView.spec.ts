@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import type { Opened } from "@/features/projects/api";
+import ProjectView from "@/features/projects/ProjectView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+import { choices, openedBackups, openedMove, openedPortal } from "./projects";
+
+const fetchMock = vi.fn<typeof fetch>();
+// Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const manager: Staff = { ...sam, permissions: ["customers.read", "projects.manage", "time.log"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+
+const Blank = { template: "<p>page</p>" };
+async function open(p: Opened, answers: Answers = {}, me: Staff = manager): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, { [`GET /admin/projects/${p.id}`]: p, "GET /admin/projects/choices": choices(), ...answers });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/projects/:id(\\d+)", name: "admin-project", component: ProjectView },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/:pathMatch(.*)*", name: "admin-not-found", component: Blank },
+    ],
+  });
+  await router.push(`/projects/${p.id}`);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return router;
+}
+
+const text = (w: { text(): string }): string => w.text().replace(/\s+/g, " ").trim();
+const tiles = () =>
+  wrapper!.findAll(".bc-kpi").map((k) =>
+    k
+      .findAll(":scope > div")
+      .map((d) => text(d))
+      .join(" | "),
+  );
+const card = (test: string) => wrapper!.find(`[data-test=${test}]`);
+const details = () =>
+  card("details")
+    .findAll("dt")
+    .map(
+      (dt) =>
+        `${text(dt)}: ${text(dt.element.nextElementSibling ? new DOMWrapper(dt.element.nextElementSibling) : dt)}`,
+    );
+const tasks = () =>
+  card("tasks")
+    .findAll("li")
+    .map((li) => `${li.find(".bi-check-circle-fill").exists() ? "✓" : "○"} ${text(li)}`);
+const win = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal.show")!);
+// next is when a window next finishes opening (shown.bs.modal) or closing (hidden.bs.modal), which Bootstrap takes a
+// moment over and says on the window, whence it reaches the page. Ask for it before what opens or closes the window: a
+// window told to close before it has finished opening stays open, so nothing is done in one until it has.
+async function next(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => document.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("a project", () => {
+  it("by the hour: says who it is for, how it is billed and who leads it, when it is due, and its tasks", async () => {
+    await open(openedMove);
+    expect(text(wrapper!.find("h1 > span"))).toBe("Office move, network and phones");
+    expect(text(wrapper!.find("h1 .bc-badge"))).toBe("Active");
+    expect(wrapper!.find("h1 .bc-badge").attributes("data-tone")).toBe("ok");
+    expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Kestrel Law · By the hour, $125.00 · led by Priya Nair");
+    expect(wrapper!.find(".bc-head .bc-sub a").attributes("href")).toBe("/customers/kestrel-law");
+    expect(wrapper!.findAll(".bc-head .bc-acts button").map(text)).toEqual(["Edit project"]);
+    expect(useTitleStore().own).toBe("Office move, network and phones");
+    expect(useTitleStore().crumb).toBe("Office move, network and phones");
+    expect(tiles()).toEqual(["Due | Feb 26, 2027 | in 3 months"]);
+    expect(wrapper!.find(".bc-kpis").classes()).not.toContain("bc-work-kpis-3");
+    expect(card("milestones").exists()).toBe(false);
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+    expect(text(card("tasks").find("h2"))).toBe("Tasks");
+    expect(text(card("tasks").find(".bc-sub"))).toBe("1 of 2 done");
+    expect(text(card("tasks").find(".bc-acts"))).toBe("Add");
+    expect(tasks()).toEqual(["✓ Survey new office", "○ Move day: network and phones"]);
+    expect(details()).toEqual([
+      "Customer: Kestrel Law",
+      "Billing: By the hour, $125.00",
+      "Budget: 24 h",
+      "Lead: Priya Nair",
+      "Due: Feb 26, 2027",
+      "Started: Nov 23, 2026",
+    ]);
+  });
+
+  it("at a fixed price: its price, what is still to invoice, and its milestones", async () => {
+    await open(openedPortal);
+    expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Copper & Vine · Fixed price, $12,000.00 · led by Sam Ortiz");
+    expect(tiles()).toEqual(["Price | $12,000.00", "Still to invoice | $12,000.00 | 3 milestones, next Dec 18"]);
+    expect(text(card("milestones").find("h2"))).toBe("Milestones");
+    expect(text(card("milestones").find(".bc-sub"))).toBe(
+      "A scheduled milestone becomes a draft invoice on its date. One that waits for an event is invoiced by hand.",
+    );
+    expect(
+      card("milestones")
+        .findAll("tbody tr")
+        .map((tr) => tr.findAll("td").map(text).join(" | ")),
+    ).toEqual([
+      "Design | $3,000.00 | Dec 18 | Scheduled",
+      "Build | $6,000.00 | Jan 15, 2027 | Scheduled",
+      "Launch | $3,000.00 | When it launches | Pending",
+    ]);
+    expect(card("milestones").find("tbody .bc-badge[data-tone=accent]").exists()).toBe(true);
+    expect(card("milestones").find("tbody .bc-badge[data-status=pending]").exists()).toBe(true);
+    expect(card("milestones").findAll("tfoot td").map(text)).toEqual(["Total", "$12,000.00", "", ""]);
+    // Its time is logged against its milestones, so it has no tasks to show.
+    expect(card("tasks").exists()).toBe(false);
+    expect(details()).toEqual([
+      "Customer: Copper & Vine",
+      "Billing: Fixed price, $12,000.00",
+      "Budget: 80 h",
+      "Lead: Sam Ortiz",
+      "Due: Mar 31, 2027",
+    ]);
+  });
+
+  it("at a fixed price with no milestone dated, or with tasks, says so", async () => {
+    await open({
+      ...openedPortal,
+      due_on: "",
+      milestones: [openedPortal.milestones[2]!],
+      milestones_left: 1,
+      tasks: [{ id: 9, name: "Content", done: false, done_at: null }],
+    });
+    expect(tiles()).toEqual(["Price | $12,000.00", "Still to invoice | $12,000.00 | 1 milestone"]);
+    expect(tasks()).toEqual(["○ Content"]);
+  });
+
+  it("at a fixed price, counts a milestone whose day is gone but names the next from today on", async () => {
+    await open({ ...openedPortal, today: "2026-12-19" });
+    expect(tiles()).toEqual(["Price | $12,000.00", "Still to invoice | $12,000.00 | 3 milestones, next Jan 15, 2027"]);
+    wrapper!.unmount();
+    await open({ ...openedPortal, today: "2027-01-16" });
+    expect(tiles()).toEqual(["Price | $12,000.00", "Still to invoice | $12,000.00 | 3 milestones"]);
+  });
+
+  it("internal: the business's own, never invoiced, with no due day and nobody leading it", async () => {
+    await open(openedBackups);
+    expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Internal · not billed");
+    expect(text(wrapper!.find(".alert-secondary"))).toBe(
+      "An internal project. Its time is never invoiced, and the reports count it as not billable.",
+    );
+    expect(wrapper!.find(".bc-kpis").exists()).toBe(false);
+    expect(tasks()).toEqual(["○ Test restores"]);
+    expect(details()).toEqual([
+      "Customer: None, internal",
+      "Billing: Not billed",
+      "Budget: None",
+      "Lead: Nobody",
+      "Due: None",
+    ]);
+  });
+
+  it("names who leads an internal project, and has no tasks yet", async () => {
+    await open({ ...openedBackups, lead: { id: 3, name: "Priya Nair" }, tasks: [], due_on: "2026-12-10" });
+    expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Internal · not billed · led by Priya Nair");
+    // Its figures are drawn three to a row, where the others' are four.
+    expect(tiles()).toEqual(["Due | Dec 10 | in 2 days"]);
+    expect(wrapper!.find(".bc-kpis").classes()).toContain("bc-work-kpis-3");
+    expect(card("tasks").find(".bc-sub").exists()).toBe(false);
+    expect(text(card("tasks").find(".card-body"))).toBe("No tasks yet.");
+  });
+
+  it("changes nothing for a role that may not manage projects, and names nobody leading one nobody leads", async () => {
+    await open({ ...openedMove, lead: null }, {}, viewer);
+    expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Kestrel Law · By the hour, $125.00");
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll("[data-test=tasks] button")).toHaveLength(0);
+    expect(wrapper!.findAll("[data-test=details] button")).toHaveLength(0);
+    expect(card("tasks").find("[role=img]").attributes("aria-label")).toBe("Done");
+    expect(document.body.querySelector(".modal")).toBeNull();
+  });
+
+  it("ticks a task off, and says why it could not", async () => {
+    await open(openedMove, {
+      "PUT /admin/projects/4/tasks/12": { ...openedMove.tasks[1]!, done: true, done_at: "2026-12-08T12:00:00Z" },
+    });
+    const mark = card("tasks").findAll("li")[1]!.find("button");
+    expect(mark.attributes("aria-pressed")).toBe("false");
+    expect(mark.attributes("aria-label")).toBe("Move day: network and phones done");
+    await mark.trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /admin/projects/4/tasks/12")).toEqual({ done: true });
+    expect(tasks()).toEqual(["✓ Survey new office", "✓ Move day: network and phones"]);
+    expect(text(card("tasks").find(".bc-sub"))).toBe("2 of 2 done");
+    answer(fetchMock, {
+      "PUT /admin/projects/4/tasks/11": () =>
+        json({ code: "not_found", error: "There is no task 11 on project 4." }, 404),
+    });
+    await card("tasks").findAll("li")[0]!.find("button").trigger("click");
+    await flushPromises();
+    expect(text(wrapper!.find(".alert-danger"))).toBe("There is no task 11 on project 4.");
+    expect(tasks()[0]).toBe("✓ Survey new office");
+  });
+
+  it("adds a task in its window, and renames and removes one in its own", async () => {
+    await open(openedMove, {
+      "POST /admin/projects/4/tasks": () => json({ id: 13, name: "Label the cables", done: false, done_at: null }, 201),
+      "PUT /admin/projects/4/tasks/11": { ...openedMove.tasks[0]!, name: "Survey the new office" },
+      "DELETE /admin/projects/4/tasks/12": () => new Response(null, { status: 204 }),
+    });
+    let opened = next("shown.bs.modal");
+    await card("tasks").find(".bc-acts button").trigger("click");
+    await opened;
+    expect(text(win().find(".modal-title"))).toBe("Add a task");
+    expect(win().findAll(".modal-footer button").map(text)).toEqual(["Cancel", "Add task"]);
+    await win().find("input").setValue("Label the cables");
+    let gone = next("hidden.bs.modal");
+    await win().find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/projects/4/tasks")).toEqual({ name: "Label the cables" });
+    expect(tasks()).toEqual(["✓ Survey new office", "○ Move day: network and phones", "○ Label the cables"]);
+    await gone;
+
+    opened = next("shown.bs.modal");
+    await card("tasks").findAll("li")[0]!.findAll("button")[1]!.trigger("click");
+    await opened;
+    expect(text(win().find(".modal-title"))).toBe("Edit Survey new office");
+    expect(win().findAll(".modal-footer button").map(text)).toEqual(["Remove", "Cancel", "Save task"]);
+    expect((win().find("input").element as HTMLInputElement).value).toBe("Survey new office");
+    await win().find("input").setValue("Survey the new office");
+    gone = next("hidden.bs.modal");
+    await win().find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /admin/projects/4/tasks/11")).toEqual({ name: "Survey the new office" });
+    expect(tasks()[0]).toBe("✓ Survey the new office");
+    await gone;
+
+    opened = next("shown.bs.modal");
+    await card("tasks").findAll("li")[1]!.findAll("button")[1]!.trigger("click");
+    await opened;
+    await win()
+      .findAll(".modal-footer button")
+      .find((b) => b.text() === "Remove")!
+      .trigger("click");
+    await flushPromises();
+    expect(tasks()).toEqual(["✓ Survey the new office", "○ Label the cables"]);
+    expect(useToastsStore().items.map((x) => x.message)).toEqual([
+      "Added Label the cables.",
+      "Saved Survey the new office.",
+      "Removed Move day: network and phones.",
+    ]);
+  });
+
+  it("says why a task was refused in its window", async () => {
+    await open(openedMove, {
+      "POST /admin/projects/4/tasks": () =>
+        json({ code: "validation_failed", error: "A task needs a name.", details: { field: "name" } }, 422),
+      "DELETE /admin/projects/4/tasks/11": () =>
+        json({ code: "not_found", error: "There is no task 11 on project 4." }, 404),
+    });
+    const opened = next("shown.bs.modal");
+    await card("tasks").find(".bc-acts button").trigger("click");
+    await opened;
+    await win().find("form").trigger("submit");
+    await flushPromises();
+    expect(text(win().find(".invalid-feedback"))).toBe("A task needs a name.");
+    answer(fetchMock, {
+      "POST /admin/projects/4/tasks": () => json({ code: "internal_error", error: "internal error" }, 500),
+    });
+    await win().find("form").trigger("submit");
+    await flushPromises();
+    expect(win().find(".alert-danger").exists()).toBe(true);
+  });
+
+  it("is changed and marked done in its window, from Edit project and Details' Edit", async () => {
+    const done: Opened = { ...openedMove, status: "done", done_at: "2026-12-08T12:00:00Z" };
+    await open(openedMove, { "PUT /admin/projects/4": done });
+    let opened = next("shown.bs.modal");
+    await card("details").find("button").trigger("click");
+    await opened;
+    expect(text(win().find(".modal-title"))).toBe("Edit Office move, network and phones");
+    const gone = next("hidden.bs.modal");
+    await win()
+      .findAll(".modal-footer button")
+      .find((b) => b.text() === "Mark as done")!
+      .trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /admin/projects/4")).toMatchObject({ done: true });
+    expect(text(wrapper!.find("h1 .bc-badge"))).toBe("Done");
+    expect(wrapper!.find("h1 .bc-badge").attributes("data-tone")).toBeUndefined();
+    await gone;
+
+    answer(fetchMock, {
+      "GET /admin/projects/choices": choices(),
+      "PUT /admin/projects/4": { ...done, name: "Office move" },
+    });
+    opened = next("shown.bs.modal");
+    await wrapper!.find(".bc-head .bc-acts button").trigger("click");
+    await opened;
+    await win().find("form").trigger("submit");
+    await flushPromises();
+    expect(text(wrapper!.find("h1 > span"))).toBe("Office move");
+    expect(useToastsStore().items.map((x) => x.message)).toEqual([
+      "Office move, network and phones is done.",
+      "Saved Office move.",
+    ]);
+  });
+
+  it("says a project reopened is under way again", async () => {
+    const done: Opened = { ...openedMove, status: "done" };
+    await open(done, { "PUT /admin/projects/4": openedMove });
+    const opened = next("shown.bs.modal");
+    await wrapper!.find(".bc-head .bc-acts button").trigger("click");
+    await opened;
+    await win()
+      .findAll(".modal-footer button")
+      .find((b) => b.text() === "Reopen")!
+      .trigger("click");
+    await flushPromises();
+    expect(useToastsStore().items.map((x) => x.message)).toEqual([
+      "Office move, network and phones is under way again.",
+    ]);
+  });
+
+  it("is the not-found page for a project nobody has, and says why one could not be read", async () => {
+    const router = await open(openedMove, {
+      "GET /admin/projects/4": () => json({ code: "not_found", error: "There is no project 4." }, 404),
+    });
+    expect(router.currentRoute.value.name).toBe("admin-not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/projects/4");
+    wrapper!.unmount();
+    wrapper = null;
+    await open(openedMove, {
+      "GET /admin/projects/4": () => json({ code: "internal_error", error: "internal error" }, 500),
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(true);
+    expect(wrapper!.find("[data-test=details]").exists()).toBe(false);
+  });
+});

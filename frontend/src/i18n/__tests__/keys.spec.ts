@@ -6,6 +6,7 @@ import { usStates } from "@/content/places";
 import type { ComingUp } from "@/features/emails/api";
 import { periods } from "@/features/invoices/api";
 import { kinds, type TaxBy } from "@/features/products/api";
+import { billings, statuses as projectStatuses } from "@/features/projects/api";
 import type { Device } from "@/features/profile/api";
 import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
@@ -162,6 +163,16 @@ describe("the words", () => {
       expect(typeof words(`setup.securities.${security}`)).toBe("string");
     },
   );
+
+  it.each(billings)("projects' families a way of billing puts together have words in English for %s", (billing) => {
+    for (const family of ["projects.window.billings", "projects.window.helps"]) {
+      expect(typeof words(`${family}.${billing}`), `${family}.${billing}`).toBe("string");
+    }
+  });
+
+  it.each(projectStatuses)("projects.statuses.%s, which a project's badge puts together, has words in English", (s) => {
+    expect(typeof words(`projects.statuses.${s}`)).toBe("string");
+  });
 
   it.each(["sqlite", "postgres", "mysql", "mariadb"])(
     "server.engines.%s, which setup and Settings › Server put together, has words in English",

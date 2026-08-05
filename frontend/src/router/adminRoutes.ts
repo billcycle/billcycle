@@ -398,6 +398,31 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/payments/TryView.vue"),
         meta: { title: "payments.title", permission: "customers.read" },
       },
+      // Projects: the list, with New project in a window over it at projects/new; and one project's page at
+      // projects/{id}, as a project has no number of its own. Reading is for everybody who sees the customers;
+      // starting one, for the roles that manage projects.
+      {
+        path: "projects",
+        name: "admin-projects",
+        component: () => import("@/features/projects/ProjectsView.vue"),
+        meta: { title: "projects.title", permission: "customers.read" },
+      },
+      {
+        path: "projects/new",
+        name: "admin-project-new",
+        component: () => import("@/features/projects/ProjectsView.vue"),
+        meta: { title: "projects.title", permission: "projects.manage" },
+      },
+      {
+        path: "projects/:id(\\d+)",
+        name: "admin-project",
+        component: () => import("@/features/projects/ProjectView.vue"),
+        meta: {
+          title: "projects.title",
+          permission: "customers.read",
+          crumbs: [{ title: "projects.title", name: "admin-projects" }],
+        },
+      },
       // Products: the price list, with each product in a window over it at an address of its own, and a new one at
       // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
       // customers; adding one, for the roles that change products.

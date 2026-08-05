@@ -260,6 +260,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Customer portal: what customers can do for themselves, how long sign-in and links last, Revoke every link, and a notice under the portal's bar.
 * [CHANGE] An email is written when it is queued and kept as written, so See the message shows exactly what was sent, and later changes never alter it.
 * [FEATURE] Settings › Email templates: the whole HTML of every email, with variables, a live preview, a test send and Reset.
+* [FEATURE] Projects: by the hour, at a fixed price in milestones, or internal, with tasks.
 
 ## 0.1.0 / 2026-12-07
 
