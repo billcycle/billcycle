@@ -26,12 +26,14 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customfields"
 )
 
 // One is a project as its page shows it: who it is for, who leads it, the
 // product its rate was taken from and the quote it started from, each nil
 // when there is none or it is no longer there, its tasks and its milestones,
-// each in their order.
+// each in their order, and what it holds in the business's own fields on
+// projects, every one of them in theirs.
 type One struct {
 	Project    models.Project
 	Customer   *models.Customer
@@ -40,6 +42,7 @@ type One struct {
 	Quote      *models.Quote
 	Tasks      []models.ProjectTask
 	Milestones []models.ProjectMilestone
+	Fields     []customfields.Held
 }
 
 // Get is the project with the ID.
@@ -71,6 +74,9 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	}
 	if err := q.Where("project_id = ?", id).Order("sort_no").Order("id").Find(&out.Milestones).Error; err != nil {
 		return nil, fmt.Errorf("read the project's milestones: %w", err)
+	}
+	if out.Fields, err = customfields.Holding(ctx, s.db, models.FieldOnProject, id); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -140,6 +146,12 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Pr
 		if _, err := milestones(ctx, tx, p.ID, c.milestones, now); err != nil {
 			return err
 		}
+		if _, err := customfields.Set(ctx, tx, models.FieldOnProject, p.ID, in.Fields, now); err != nil {
+			return err
+		}
+		if err := customfields.Missing(ctx, tx, models.FieldOnProject, p.ID, whose(customer)); err != nil {
+			return err
+		}
 		details := map[string]any{"name": p.Name, "billing": p.Billing}
 		if from != nil {
 			if err := addTasks(ctx, tx, p.ID, from.Tasks, now); err != nil {
@@ -193,10 +205,21 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err != nil {
 			return err
 		}
+		own, err := customfields.Set(ctx, tx, models.FieldOnProject, p.ID, in.Fields, now)
+		if err != nil {
+			return err
+		}
+		// What is required is asked of every save, as a customer's is: a
+		// field made required since the project was started is filled in
+		// the next time it is changed, done or not.
+		if err := customfields.Missing(ctx, tx, models.FieldOnProject, p.ID, whose(customer)); err != nil {
+			return err
+		}
 		fields := changed(&before, p)
 		if moved {
 			fields = append(fields, "milestones")
 		}
+		fields = append(fields, own...)
 		action := ""
 		if in.Done != nil && *in.Done != p.Done() {
 			action, p.Status, p.DoneAt = ActionReopened, models.ProjectActive, nil
@@ -269,6 +292,16 @@ func (s *Service) customer(ctx context.Context, tx *gorm.DB, typed string, was *
 		return nil, invalid("customer", "%s is archived: bring them back to start work for them.", c.Name)
 	}
 	return &c, nil
+}
+
+// whose is the customer a project is for, as the business's own fields ask
+// it: nobody's for an internal project, which holds yes in none of them, so
+// that no field is required of it by one.
+func whose(c *models.Customer) models.Customer {
+	if c == nil {
+		return models.Customer{}
+	}
+	return *c
 }
 
 // lead refuses id unless it is a member of staff who logs time, as whoever

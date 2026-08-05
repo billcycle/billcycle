@@ -17,11 +17,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/customfields"
 )
 
 // getChoices is what the project window offers, as things stand, with the
 // quotes of the customer whose slug customer is that a project may start
-// from; with no customer, none.
+// from, and what they hold in their own fields; with no customer, neither.
 func (h *Handler) getChoices(c *gin.Context) {
 	ch, err := h.projects.Choices(c.Request.Context(), c.Query("customer"))
 	if err != nil {
@@ -31,6 +32,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 	out := choicesResponse{
 		Today: ch.Today, Currency: ch.Currency, Customers: make([]choiceCustomer, 0, len(ch.Customers)),
 		Leads: make([]personRef, 0, len(ch.Leads)), Quotes: make([]startableResponse, 0, len(ch.Quotes)),
+		Theirs: customfields.Form(ch.Theirs),
 	}
 	for _, x := range ch.Customers {
 		out.Customers = append(out.Customers, choiceCustomer{Slug: x.Slug, Name: x.Name, Currency: x.Currency})

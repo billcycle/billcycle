@@ -26,6 +26,7 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	projsvc "github.com/billcycle/billcycle/services/projects"
 )
 
@@ -68,6 +69,11 @@ type projectRequest struct {
 	Milestones []milestoneRequest `json:"milestones"`
 	// Done marks it done, or under way again; null leaves it as it is.
 	Done *bool `json:"done"`
+	// Fields are what it holds in the business's own fields on projects, by
+	// variable: text, or for several of a list a list of its choices. A
+	// field left out keeps what it holds, and a refusal names one as
+	// fields.<var>.
+	Fields customfields.Entered `json:"fields"`
 }
 
 // milestoneRequest is a milestone as the window sends it: invoiced on a day,
@@ -85,7 +91,7 @@ type milestoneRequest struct {
 func (r projectRequest) input() projsvc.Input {
 	in := projsvc.Input{
 		Customer: r.Customer, Name: r.Name, Billing: r.Billing, Rate: r.Rate, BudgetMinutes: r.BudgetMinutes,
-		DueOn: r.DueOn, Lead: r.Lead, Quote: r.Quote, Done: r.Done,
+		DueOn: r.DueOn, Lead: r.Lead, Quote: r.Quote, Done: r.Done, Fields: r.Fields,
 	}
 	for _, m := range r.Milestones {
 		in.Milestones = append(in.Milestones, projsvc.MilestoneInput{
@@ -228,6 +234,10 @@ type oneResponse struct {
 	Tasks      []taskResponse      `json:"tasks"`
 	Milestones []milestoneResponse `json:"milestones"`
 	Today      string              `json:"today"`
+	// Fields are what it holds in the business's own fields on projects, by
+	// variable: text, or for several of a list a list of its choices. A
+	// field holding nothing is left out.
+	Fields map[string]any `json:"fields"`
 }
 
 func newOneResponse(one *projsvc.One, today string) oneResponse {
@@ -235,6 +245,7 @@ func newOneResponse(one *projsvc.One, today string) oneResponse {
 	out := oneResponse{
 		Product: newProductRef(one.Product), Tasks: make([]taskResponse, 0, len(one.Tasks)),
 		Milestones: make([]milestoneResponse, 0, len(one.Milestones)), Today: today,
+		Fields: customfields.Form(one.Fields),
 	}
 	if one.Quote != nil {
 		out.Quote = &quoteRef{Number: one.Quote.Number, Title: one.Quote.Title}
@@ -309,12 +320,16 @@ type filtersResponse struct {
 // may be for, with the currency each is billed in; the business's currency,
 // an internal project's; who may lead one; and the quotes of the customer
 // asked about that a project by the hour may start from, the latest first.
+// Theirs is what that customer holds in their own fields, by variable, as
+// their page has it, for the window to mark a field on projects required
+// while one of theirs is yes; empty when it asks about nobody.
 type choicesResponse struct {
 	Today     string              `json:"today"`
 	Currency  string              `json:"currency"`
 	Customers []choiceCustomer    `json:"customers"`
 	Leads     []personRef         `json:"leads"`
 	Quotes    []startableResponse `json:"quotes"`
+	Theirs    map[string]any      `json:"theirs"`
 }
 
 // choiceCustomer is a customer as the window offers them.

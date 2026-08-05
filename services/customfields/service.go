@@ -14,17 +14,17 @@
 // Package customfields keeps the business's own fields, for what BillCycle
 // has no place for: a PO number on invoices, an account manager on
 // customers. Each field is on one kind of record (customers, invoices,
-// quotes or payments), of one of six types, and says where it shows beyond
-// admin, whether the customer may change it in the portal, and whether it
-// is required, always or while the customer holds yes in a yes-or-no field
-// of theirs.
+// quotes, payments or projects), of one of six types, and says where it
+// shows beyond admin, whether the customer may change it in the portal, and
+// whether it is required, always or while the customer holds yes in a
+// yes-or-no field of theirs.
 //
 // The fields themselves are Settings › Custom fields', through the Service.
 // What each record holds in them travels with the record: the services that
-// keep customers, invoices, quotes and payments check and keep the values
-// typed with them through the functions here (Set, Missing, Frozen, Forget),
-// in their own transactions, so that a record is never saved without its
-// values, or the other way about.
+// keep customers, invoices, quotes, payments and projects check and keep the
+// values typed with them through the functions here (Set, Missing, Frozen,
+// Forget), in their own transactions, so that a record is never saved
+// without its values, or the other way about.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
@@ -51,7 +51,10 @@ const (
 // Records are the records a field can be on, in the order the list groups
 // them and the window offers them.
 func Records() []string {
-	return []string{models.FieldOnCustomer, models.FieldOnInvoice, models.FieldOnQuote, models.FieldOnPayment}
+	return []string{
+		models.FieldOnCustomer, models.FieldOnInvoice, models.FieldOnQuote, models.FieldOnPayment,
+		models.FieldOnProject,
+	}
 }
 
 // Kinds are the types of field, in the order the window offers them.

@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/products"
 )
 
@@ -53,6 +54,10 @@ type Input struct {
 	// Done marks the project done, or under way again; nil leaves it as it
 	// is. A project is added under way.
 	Done *bool
+	// Fields are what it holds in the business's own fields on projects, by
+	// their variables, as the window sends them: one not named keeps what it
+	// holds (customfields.Set).
+	Fields customfields.Entered
 }
 
 // MilestoneInput is one of a fixed price's milestones, as the window sends

@@ -20,12 +20,15 @@ import (
 
 // The records a custom field can be on, in the order Settings › Custom
 // fields lists them. Each is also the first half of the field's variable in
-// an email template: {{invoice.po_number}}.
+// an email template: {{invoice.po_number}}. A project is staff's alone, with
+// no PDF, no page in the portal and no email of its own, so a field on
+// projects shows nowhere beyond admin.
 const (
 	FieldOnCustomer = "customer"
 	FieldOnInvoice  = "invoice"
 	FieldOnQuote    = "quote"
 	FieldOnPayment  = "payment"
+	FieldOnProject  = "project"
 )
 
 // The types of custom field, in the order the Add a field window offers
@@ -84,10 +87,11 @@ type CustomField struct {
 	// CustomerEdits is a customer's field, in the portal, that the customer
 	// can change there, on Company details.
 	CustomerEdits bool `gorm:"column:customer_edits;not null"`
-	// Required is a field that must be filled in: before a customer is
-	// saved, an invoice or a quote is sent, or a payment is recorded. With
-	// RequiredWhenID, only while the record's customer holds yes in that
-	// field, which is a yes-or-no field on customers.
+	// Required is a field that must be filled in: before a customer or a
+	// project is saved, an invoice or a quote is sent, or a payment is
+	// recorded. With RequiredWhenID, only while the record's customer holds
+	// yes in that field, which is a yes-or-no field on customers; an
+	// internal project has no customer, so never.
 	Required       bool    `gorm:"column:required;not null"`
 	RequiredWhenID *uint64 `gorm:"column:required_when_id"`
 	// SortNo is its place among its record's fields, the first added first.
@@ -125,8 +129,8 @@ func (f *CustomField) Sent(value string) SentField {
 type CustomValue struct {
 	ID      uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	FieldID uint64 `gorm:"column:field_id;not null;uniqueIndex:idx_custom_values_field_record,priority:1"`
-	// RecordID is the customer's, invoice's, quote's or payment's, as the
-	// field's RecordKind says.
+	// RecordID is the customer's, invoice's, quote's, payment's or
+	// project's, as the field's RecordKind says.
 	RecordID  uint64    `gorm:"column:record_id;not null;uniqueIndex:idx_custom_values_field_record,priority:2;index:idx_custom_values_record_id"`
 	Value     string    `gorm:"column:value;type:text;not null"`
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`

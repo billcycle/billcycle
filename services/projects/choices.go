@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -30,13 +31,17 @@ import (
 // customers a project may be for, those on the list, with the currency each
 // is billed in; who may lead one, the members of staff who log time; and,
 // for the customer asked about, the quotes a project by the hour may start
-// from. An internal project is kept in the business's currency.
+// from, and what they hold in the business's own fields on customers, which
+// say whether a field on projects required while one of theirs is yes is
+// required of their project. An internal project is kept in the business's
+// currency.
 type Choices struct {
 	Today     string
 	Currency  string
 	Customers []models.Customer
 	Leads     []models.Staff
 	Quotes    []Startable
+	Theirs    []customfields.Held
 }
 
 // Choices are the window's choices, with the quotes of the customer whose
@@ -66,6 +71,9 @@ func (s *Service) Choices(ctx context.Context, customer string) (Choices, error)
 	}
 	var err error
 	if out.Quotes, err = s.startables(ctx, c); err != nil {
+		return Choices{}, err
+	}
+	if out.Theirs, err = customfields.Holding(ctx, s.db, models.FieldOnCustomer, c.ID); err != nil {
 		return Choices{}, err
 	}
 	return out, nil

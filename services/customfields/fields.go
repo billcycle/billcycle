@@ -332,6 +332,12 @@ func fill(f *models.CustomField, in Input) error {
 	}
 	f.Name, f.NameKey, f.Choices = name, utils.FoldName(name), choices
 	f.OnPDF, f.InPortal, f.InEmails = in.OnPDF, in.InPortal, in.InEmails
+	// A project has no PDF, no page in the portal and no email to show a
+	// field in, so one on projects is staff's alone, whatever was ticked:
+	// the list says so, rather than where it could never be.
+	if f.RecordKind == models.FieldOnProject {
+		f.OnPDF, f.InPortal, f.InEmails = false, false, false
+	}
 	f.CustomerEdits = in.CustomerEdits && in.InPortal && f.RecordKind == models.FieldOnCustomer
 	f.Required = in.Required
 	return nil

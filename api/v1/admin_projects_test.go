@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -53,8 +54,9 @@ type projectBody struct {
 		Number string `json:"number"`
 		Title  string `json:"title"`
 	} `json:"quote"`
-	Tasks      []taskBody `json:"tasks"`
-	Today      string     `json:"today"`
+	Tasks      []taskBody     `json:"tasks"`
+	Today      string         `json:"today"`
+	Fields     map[string]any `json:"fields"`
 	Milestones []struct {
 		ID       uint64 `json:"id"`
 		Name     string `json:"name"`
@@ -384,6 +386,80 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	if !slices.Equal(said, want) {
 		t.Errorf("the trail %q, want %q", said, want)
 	}
+}
+
+// A project holds the business's own fields on projects, which show
+// nowhere beyond admin: what the window sends is kept and answered, by
+// variable; one left out keeps what it holds; and one required while the
+// customer's PO required is yes is refused under it until it is filled in.
+// The window is told what the customer holds, to say so before it is sent.
+func TestAProjectsOwnFieldsThroughTheAPI(t *testing.T) {
+	a, sam, _ := projectWorld(t)
+	listed := a.addFields(sam,
+		map[string]any{"on": "customer", "kind": "yes_no", "name": "PO required"},
+		map[string]any{"on": "project", "kind": "text", "name": "Cost centre", "on_pdf": true},
+		map[string]any{
+			"on": "project", "kind": "several_of", "name": "Teams", "choices": []string{"Network", "Phones"},
+		},
+		map[string]any{
+			"on": "project", "kind": "text", "name": "Purchase order", "required": true, "required_when": "po_required",
+		},
+	)
+	if f := listed.field(t, "cost_centre"); f.On != "project" || f.OnPDF {
+		t.Errorf("the cost centre %+v, want it on projects, staff's alone", f)
+	}
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := customfields.Set(t.Context(), a.db, models.FieldOnCustomer, kestrel.ID,
+		customfields.Entered{"po_required": []byte(`"yes"`)}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/projects/choices?customer=kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"theirs":{"po_required":"yes"}`) {
+		t.Errorf("choices %s, want what Kestrel holds", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/projects/choices", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"theirs":{}`) {
+		t.Errorf("choices for nobody %s, want nothing of theirs", rec.Body)
+	}
+
+	body := map[string]any{
+		"customer": "kestrel-law", "name": "Office move", "billing": "hourly", "rate": 13500,
+		"fields": map[string]any{"cost_centre": "CC-104", "teams": []string{"Phones"}},
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/projects", cookie: sam, body: body})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if refused := decode[errorBody](t, rec); refused.Details["field"] != "fields.purchase_order" ||
+		refused.Error != "Purchase order is required: Kestrel Law's PO required is yes." {
+		t.Errorf("without its purchase order %s", rec.Body)
+	}
+
+	body["fields"].(map[string]any)["purchase_order"] = "PO-7781"
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/projects", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	move := decode[projectBody](t, rec)
+	if got := fmt.Sprint(move.Fields); got != "map[cost_centre:CC-104 purchase_order:PO-7781 teams:[Phones]]" {
+		t.Errorf("started holding %s", got)
+	}
+
+	path := fmt.Sprintf("/api/v1/admin/projects/%d", move.ID)
+	body["fields"] = map[string]any{"cost_centre": ""}
+	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body})
+	expect(t, rec, http.StatusOK, "")
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := fmt.Sprint(decode[projectBody](t, rec).Fields); got != "map[purchase_order:PO-7781 teams:[Phones]]" {
+		t.Errorf("changed to hold %s", got)
+	}
+
+	body["fields"] = "PO-7781"
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body}),
+		http.StatusUnprocessableEntity, "validation_failed")
 }
 
 // Everybody signed in who sees the customers reads the projects; those
