@@ -1,0 +1,124 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package timekeeping_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// fixture is what each failure is tried on: Priya's time on the office
+// move's survey, and Alex's on the dashboard's build.
+type fixture struct {
+	priya, alex *models.TimeEntry
+}
+
+func (w *world) fixture(t *testing.T) fixture {
+	t.Helper()
+	var f fixture
+	in := w.on(w.hourly, 60)
+	in.Task = w.task("Survey new office")
+	f.priya = w.log(t, "priya", in)
+	in = w.on(w.fixed, 120)
+	in.Milestone = w.milestone("Build")
+	f.alex = w.log(t, "alex", in)
+	return f
+}
+
+// Each statement the service sends, failed in turn, is an error that says
+// what was being done, and leaves the time, the timers, the projects, the
+// emails and the trail as they were: a change is all written or none of it.
+func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
+	type call func(t *testing.T, w *world, f fixture) error
+	fault := func(op testsupport.Op, table string, after int) testsupport.Fault {
+		return testsupport.Fault{Op: op, Table: table, After: after}
+	}
+	// logTask logs Sam's time on the office move's cabling, for Priya.
+	logTask := func(t *testing.T, w *world, _ fixture) error {
+		in := w.on(w.hourly, 30)
+		in.Staff, in.Task = w.id("priya"), w.task("Cabling plan and order")
+		_, err := w.svc.Log(t.Context(), w.who("sam"), in)
+		return err
+	}
+	logMilestone := func(t *testing.T, w *world, _ fixture) error {
+		in := w.on(w.fixed, 30)
+		in.Milestone = w.milestone("Design")
+		_, err := w.svc.Log(t.Context(), w.who("alex"), in)
+		return err
+	}
+	change := func(t *testing.T, w *world, f fixture) error {
+		in := w.on(w.internal, 45)
+		_, err := w.svc.Change(t.Context(), w.who("sam"), f.priya.ID, in)
+		return err
+	}
+	remove := func(t *testing.T, w *world, f fixture) error {
+		return w.svc.Remove(t.Context(), w.who("sam"), f.priya.ID)
+	}
+	q, create := testsupport.Query, testsupport.Create
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		do    call
+		says  string
+	}{
+		{"log: whose", fault(q, "staff", 0), logTask, "read whose time it is"},
+		{"log: the project", fault(q, "projects", 0), logTask, "read the project"},
+		{"log: the task", fault(q, "project_tasks", 0), logTask, "read the task"},
+		{"log: the milestone", fault(q, "project_milestones", 0), logMilestone, "read the milestone"},
+		{"log: the time", fault(create, "time_entries", 0), logTask, "log the time"},
+		{"log: the trail", fault(create, "activity", 0), logTask, "record time.logged"},
+
+		{"change: the time", fault(q, "time_entries", 0), change, "read the time"},
+		{"change: whose", fault(q, "staff", 0), change, "read whose time it is"},
+		{"change: the project", fault(q, "projects", 0), change, "read the project"},
+		{"change: saving it", fault(testsupport.Update, "time_entries", 0), change, "change the time"},
+		{"change: the trail", fault(create, "activity", 0), change, "record time.changed"},
+
+		{"remove: the time", fault(q, "time_entries", 0), remove, "read the time"},
+		{"remove: whose", fault(q, "staff", 0), remove, "read whose time it is"},
+		{"remove: the project", fault(q, "projects", 0), remove, "read the project"},
+		{"remove: removing it", fault(testsupport.Delete, "time_entries", 0), remove, "remove the time"},
+		{"remove: the trail", fault(create, "activity", 0), remove, "record time.removed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			f := w.fixture(t)
+			before := w.snapshot(t)
+			w.clock = now.Add(time.Hour)
+
+			// The fault holds for the subtest alone, so that what is there
+			// afterwards can be read.
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tt.fault)
+				err := tt.do(t, w, f)
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				}
+				if _, ok := apierr.As(err); ok {
+					t.Errorf("the failure %v reads as the client's fault", err)
+				}
+			})
+			if after := w.snapshot(t); after != before {
+				t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}

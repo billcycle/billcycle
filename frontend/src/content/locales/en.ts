@@ -8118,7 +8118,7 @@ export const en = {
       credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
-      projects: "Projects",
+      projects: "Time and projects",
       products: "Products",
       other: "Other",
     },
@@ -8327,6 +8327,16 @@ export const en = {
         changed: "changed {project}’s {fields}",
         done: "marked the project {project} done",
         reopened: "reopened the project {project}",
+      },
+      // Time is named by how long it was and the project it is on, as drawn: "logged 3 hours on Patient portal
+      // integration". Somebody else's time names whose it is on the line under it.
+      time: {
+        logged: "logged {hours} on {project}",
+        loggedNone: "logged {hours} on no project",
+        changed: "changed time on {project}",
+        changedNone: "changed time on no project",
+        removed: "removed {hours} from {project}",
+        removedNone: "removed {hours} on no project",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
