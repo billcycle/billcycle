@@ -38,6 +38,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
             { path: "/quotes/:number/edit", name: "admin-quote-edit", component: Blank },
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
             { path: "/payments/:number", name: "admin-payment", component: Blank },
+            { path: "/projects/:id", name: "admin-project", component: Blank },
           ]
         : []),
     ],
@@ -517,6 +518,40 @@ describe("an entry in words", () => {
       }),
       "changed Website care’s SKU, price, tax, and colour",
       "Was $79.00, now $85.00",
+    ],
+    [
+      "a project started from a quote",
+      entry(1, "projects.added", {
+        details: { name: "Brand refresh, phase 2", billing: "hourly", quote: "QUO-2026-0089" },
+      }),
+      "started the project Brand refresh, phase 2",
+      "From quote QUO-2026-0089",
+    ],
+    [
+      "an internal project started",
+      entry(1, "projects.added", { details: { name: "Moving billing to BillCycle", billing: "internal" } }),
+      "started the project Moving billing to BillCycle",
+      "",
+    ],
+    [
+      "a project changed, a custom field among what changed",
+      entry(1, "projects.changed", {
+        details: { name: "Office move", fields: ["rate", "due_on", "milestones", "Cost centre"] },
+      }),
+      "changed Office move’s rate, due date, milestones, and Cost centre",
+      "",
+    ],
+    [
+      "a project marked done, named as it is now",
+      entry(1, "projects.done", { details: { name: "Brand refresh" }, project: { id: 3, name: "Brand refresh 2027" } }),
+      "marked the project Brand refresh 2027 done",
+      "",
+    ],
+    [
+      "a project reopened",
+      entry(1, "projects.reopened", { details: { name: "Brand refresh" } }),
+      "reopened the project Brand refresh",
+      "",
     ],
     [
       "a product changed with its price left alone",
@@ -2060,6 +2095,22 @@ describe("where an entry leads", () => {
     expect(words(["customers.read"]).target(sent)).toEqual(page);
     expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, quote: null })).toEqual(customer);
+  });
+
+  it("leads an entry about a project to its page, the business's own too, and otherwise to its customer", () => {
+    const about = entry(1, "projects.added", {
+      customer: harbor,
+      project: { id: 4, name: "Office move" },
+      details: { name: "Office move" },
+    });
+    const page = { name: "admin-project", params: { id: "4" } };
+    expect(words().target(about)).toEqual(page);
+    expect(words().target({ ...about, customer: null })).toEqual(page);
+    expect(words(["customers.read"], false).target(about)).toEqual({
+      name: "admin-customer",
+      params: { slug: "harbor-pine-dental" },
+    });
+    expect(words(["records.read"]).target(about)).toBeNull();
   });
 
   it("leads a payment recorded or refunded to its own page, for somebody who may see customers, and otherwise to its customer", () => {

@@ -20,8 +20,7 @@ import { shortDay } from "@/utils/dates";
 // the rest on a narrower one. Admins and Billing add, change and remove fields (settings.billing); the other roles that
 // may see settings see the list without Add a field or Edit.
 //
-// The drawing's Projects wait for projects, and its import button, with the empty state's sentence about it, for the
-// import.
+// The drawing's import button, with the empty state's sentence about it, waits for the import.
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();

@@ -237,6 +237,7 @@ export const en = {
     creditNotes: "Credit notes",
     payments: "Payments",
     work: "Work",
+    projects: "Projects",
     products: "Products",
     records: "Records",
     emails: "Emails",
@@ -2587,6 +2588,7 @@ export const en = {
     paymentMethods: "Payment methods",
     creditTab: "Credit",
     peopleTab: "People",
+    projectsTab: "Projects",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -3369,6 +3371,197 @@ export const en = {
     archivedToast: "{name} is archived.",
     archivedToastMore: "Show archived lists it, to bring it back.",
     restored: "{name} is back on the price list.",
+  },
+
+  // ---- projects: the work done for customers, and the business's own
+  projects: {
+    title: "Projects",
+    // Under the title: "5 projects · 4 active".
+    count: "{n} projects · {active} active | {n} project · {active} active | {n} projects · {active} active",
+    new: "New project",
+    tabs: "Projects by where they stand",
+    all: "All",
+    // Where a project stands, as the tabs, the badges and the API name it.
+    statuses: {
+      active: "Active",
+      done: "Done",
+    },
+    // The figures over the list.
+    toInvoice: "Milestones to invoice",
+    // Under it: "Next on Jan 15".
+    nextOn: "Next on {day}",
+    noneScheduled: "None scheduled",
+    activeProjects: "Active projects",
+    internalCount: "{n} internal, not billed",
+    find: "Find a project or customer",
+    customer: "Customer",
+    allCustomers: "All customers",
+    lead: "Lead",
+    anyoneLeading: "Anyone leading",
+    // The list.
+    project: "Project",
+    billing: "Billing",
+    toInvoiceColumn: "To invoice",
+    due: "Due",
+    status: "Status",
+    // Under a project that is the business's own, in place of a customer's name.
+    internal: "Internal",
+    // After the customer's name on a phone, where the status folds away.
+    isDone: "· done",
+    nothing: "—",
+    // How a project is billed: "By the hour, $125.00", "Fixed price, $12,000.00".
+    billings: {
+      hourly: "By the hour, {rate}",
+      fixed: "Fixed price, {price}",
+      internal: "Internal, not billed",
+    },
+    // Under what a fixed price has still to invoice: "2 milestones".
+    milestonesLeft: "{n} milestones | {n} milestone | {n} milestones",
+    // A time in hours: "24 h", "7.5 h".
+    hours: "{n} h",
+    none: "No projects yet",
+    noneMore: "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
+    noMatch: "No project matches “{q}”.",
+    noneHere: "No project here. Try other filters.",
+    added: "Started {name}.",
+    // The window a project is started and changed in.
+    window: {
+      editTitle: "Edit {name}",
+      customer: "Customer",
+      chooseCustomer: "Choose a customer",
+      name: "Name",
+      billedHow: "How it is billed",
+      billings: {
+        hourly: "By the hour",
+        fixed: "Fixed price, in milestones",
+        internal: "Internal, not billed",
+      },
+      // By the hour, with the rate typed: "By the hour, at $125.00".
+      hourlyAt: "By the hour, at {rate}",
+      helps: {
+        hourly: "Logged time is invoiced from the project, all of it or what you choose.",
+        fixed: "Each milestone becomes a draft invoice on its date. Time is tracked against the budget.",
+        internal: "For your own work. Its time counts as not billable.",
+      },
+      rate: "Rate",
+      anHour: "an hour",
+      // Under a rate a quote gave, while it is unchanged: "From Web development".
+      rateFrom: "From {product}",
+      rateUnread: "Type the rate as a number, such as {example}.",
+      budget: "Budget",
+      hoursUnit: "hours",
+      // Under a budget a quote gave, while it is unchanged: "The hours on QUO-2026-0089".
+      budgetFrom: "The hours on {number}",
+      budgetUnread: "Type the budget in hours, such as 40 or 7.5.",
+      due: "Due",
+      optional: "(optional)",
+      lead: "Lead",
+      leadHelp: "Told when the hours pass 80% of the budget.",
+      nobody: "Nobody",
+      quote: "From a quote",
+      noQuote: "None",
+      quoteOption: "{number} · {title}",
+      quotePending: "Waiting for approval. Its lines become the first tasks.",
+      quoteApproved: "Approved. Its lines become the first tasks.",
+      // A fixed price's milestones, a row each.
+      milestones: "Milestones",
+      milestone: "Milestone",
+      amount: "Amount",
+      on: "Invoiced on",
+      orOnce: "Or once",
+      waitsPlaceholder: "When it launches",
+      milestoneName: "Milestone {n}",
+      milestoneAmount: "Milestone {n}’s amount",
+      milestoneOn: "The day milestone {n} is invoiced on",
+      milestoneWaits: "What milestone {n} waits for",
+      removeMilestone: "Remove milestone {n}",
+      addMilestone: "Add a milestone",
+      total: "Total",
+      milestonesHelp: "Each is invoiced on its day, or once what it waits for has happened.",
+      amountUnread: "Type the amount as a number, such as {example}.",
+      markDone: "Mark as done",
+      reopen: "Reopen",
+      cancel: "Cancel",
+      create: "Create project",
+      save: "Save project",
+    },
+    // One project's page.
+    page: {
+      // Under its name: "Kestrel Law · By the hour, $125.00 · led by Priya Nair".
+      sub: "{customer} · {billing}",
+      subLed: "{customer} · {billing} · led by {lead}",
+      internalSub: "Internal · not billed",
+      internalSubLed: "Internal · not billed · led by {lead}",
+      edit: "Edit project",
+      internalLead: "An internal project.",
+      internalMore: "Its time is never invoiced, and the reports count it as not billable.",
+      // The figures.
+      price: "Price",
+      stillToInvoice: "Still to invoice",
+      // Under it: "2 milestones, next Jan 15".
+      leftNext: "{n} milestones, next {day} | {n} milestone, next {day} | {n} milestones, next {day}",
+      due: "Due",
+      milestones: "Milestones",
+      milestonesSub:
+        "A scheduled milestone becomes a draft invoice on its date. One that waits for an event is invoiced by hand.",
+      milestone: "Milestone",
+      amount: "Amount",
+      when: "When",
+      status: "Status",
+      statuses: {
+        scheduled: "Scheduled",
+        pending: "Pending",
+      },
+      total: "Total",
+      tasks: "Tasks",
+      // Under it: "1 of 2 done".
+      tasksDone: "{done} of {n} done",
+      add: "Add",
+      noTasks: "No tasks yet.",
+      // The mark beside a task, as a screen reader hears it.
+      doneMark: "{name} done",
+      isDone: "Done",
+      notDone: "Not done",
+      details: "Details",
+      editDetails: "Edit",
+      customer: "Customer",
+      noneInternal: "None, internal",
+      billing: "Billing",
+      notBilled: "Not billed",
+      budget: "Budget",
+      none: "None",
+      lead: "Lead",
+      nobody: "Nobody",
+      started: "Started",
+      saved: "Saved {name}.",
+      doneToast: "{name} is done.",
+      reopened: "{name} is under way again.",
+      taskAdded: "Added {name}.",
+      taskSaved: "Saved {name}.",
+      taskRemoved: "Removed {name}.",
+    },
+    // A customer's Projects tab.
+    customerTab: {
+      title: "Projects",
+      all: "All projects",
+      // Under a project: "By the hour at $125.00 · led by Priya Nair · due Feb 26".
+      hourly: "By the hour at {rate}",
+      fixed: "Fixed price, {price}",
+      ledBy: "led by {name}",
+      due: "due {day}",
+      none: "No projects",
+      noneMore: "{name} has no project. The projects started for them are listed here.",
+    },
+    // The window a task is added and changed in.
+    task: {
+      addTitle: "Add a task",
+      editTitle: "Edit {name}",
+      name: "Name",
+      remove: "Remove",
+      cancel: "Cancel",
+      add: "Add task",
+      save: "Save task",
+    },
   },
 
   // ---- quotes: the list of them
@@ -7010,7 +7203,7 @@ export const en = {
   // Settings › Custom fields: the business's own fields, on customers, invoices, quotes and payments, and what each
   // record holds in them wherever a page shows it.
   customFields: {
-    sub: "Fields of your own, on customers, invoices, quotes and payments.",
+    sub: "Fields of your own, on customers, invoices, quotes, payments and projects.",
     add: "Add a field",
     count: "{n} fields | {n} field | {n} fields",
     countAbout: "Each can be put in an email template, as its variable.",
@@ -7024,6 +7217,7 @@ export const en = {
       invoice: "On invoices",
       quote: "On quotes",
       payment: "On payments",
+      project: "On projects",
     },
     // The window's On, by record.
     records: {
@@ -7031,6 +7225,7 @@ export const en = {
       invoice: "Invoices",
       quote: "Quotes",
       payment: "Payments",
+      project: "Projects",
     },
     // The window's Type, by type, and a type as the list says it under the field's name.
     kinds: {
@@ -7105,6 +7300,7 @@ export const en = {
       invoice: "When yes, an invoice cannot be sent without {a} {name}.",
       quote: "When yes, a quote cannot be sent without {a} {name}.",
       payment: "When yes, a payment cannot be recorded without {a} {name}.",
+      project: "When yes, a project cannot be saved without {a} {name}.",
     },
     a: "a",
     an: "an",
@@ -7922,6 +8118,7 @@ export const en = {
       credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
+      projects: "Projects",
       products: "Products",
       other: "Other",
     },
@@ -8123,6 +8320,14 @@ export const en = {
         voided: "voided credit note {number}, to {customer}",
         given_back: "gave credit note {number} back its share of voided invoice {invoice}",
       },
+      // A project is named as it is now, and called a project where its name alone could read as something else:
+      // "started the project Brand refresh, phase 2", one started from a quote naming it in the entry's detail.
+      projects: {
+        added: "started the project {project}",
+        changed: "changed {project}’s {fields}",
+        done: "marked the project {project} done",
+        reopened: "reopened the project {project}",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
@@ -8262,6 +8467,18 @@ export const en = {
       price: "price",
       taxable: "tax",
       description: "description",
+    },
+    // A change to a project names what changed: "changed Office move’s rate and milestones". A custom field is named
+    // as it is.
+    projectFields: {
+      customer: "customer",
+      name: "name",
+      billing: "billing",
+      rate: "rate",
+      budget: "budget",
+      due_on: "due date",
+      lead: "lead",
+      milestones: "milestones",
     },
     // A change to somebody's own profile names what changed: "changed their name and email".
     profile: {

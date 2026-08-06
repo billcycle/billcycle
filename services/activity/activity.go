@@ -37,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -76,6 +77,9 @@ const (
 	// AreaPortal is staff looking at the portal as a customer's contact sees
 	// it.
 	AreaPortal = "portal"
+	// AreaProjects is the projects: starting them, changing them, and
+	// marking them done.
+	AreaProjects = "projects"
 	// AreaProducts is the price list.
 	AreaProducts = "products"
 	// AreaOther is an action no area names, which a test keeps from
@@ -86,7 +90,7 @@ const (
 // areas are the areas in the order the page offers them.
 var areas = []string{
 	AreaSignIns, AreaSettings, AreaQuotes, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCreditNotes,
-	AreaCustomers, AreaPortal, AreaProducts,
+	AreaCustomers, AreaPortal, AreaProjects, AreaProducts,
 }
 
 // actions are every action the trail records, by the area it is in. An
@@ -262,6 +266,11 @@ var actions = map[string]string{
 	// Every link in emails revoked at once is done from Settings › Customer
 	// portal, and is about no customer in particular.
 	portal.ActionLinksRevoked: AreaSettings,
+
+	projects.ActionAdded:    AreaProjects,
+	projects.ActionChanged:  AreaProjects,
+	projects.ActionDone:     AreaProjects,
+	projects.ActionReopened: AreaProjects,
 
 	products.ActionAdded:    AreaProducts,
 	products.ActionChanged:  AreaProducts,

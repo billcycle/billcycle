@@ -274,7 +274,7 @@ func TestTheCustomFieldsRefuseWhatTheyCannotRead(t *testing.T) {
 		{"a change that is not an object", request{method: http.MethodPut, path: one, body: []string{"Account lead"}},
 			http.StatusUnprocessableEntity, "validation_failed", ""},
 		{"a record there is none of", request{method: http.MethodPost, path: list,
-			body: map[string]any{"on": "project", "kind": "text", "name": "Phase"}}, http.StatusUnprocessableEntity,
+			body: map[string]any{"on": "timesheet", "kind": "text", "name": "Phase"}}, http.StatusUnprocessableEntity,
 			"validation_failed", "on"},
 		{"a type there is none of", request{method: http.MethodPost, path: list,
 			body: map[string]any{"on": "invoice", "kind": "money", "name": "Budget"}}, http.StatusUnprocessableEntity,

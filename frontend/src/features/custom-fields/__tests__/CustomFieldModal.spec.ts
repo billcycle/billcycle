@@ -53,7 +53,7 @@ describe("Add a field", () => {
     const w = await open(null, answered, { "POST /admin/custom-fields": () => json({ items: answered }, 201) });
     expect(win().get(".modal-title").text()).toBe("Add a field");
     expect(document.activeElement).toBe(control("Name").element);
-    expect(options("On")).toEqual(["Customers", "Invoices", "Quotes", "Payments"]);
+    expect(options("On")).toEqual(["Customers", "Invoices", "Quotes", "Payments", "Projects"]);
     expect(options("Type")).toEqual(["Text", "Number", "Date", "Yes or no", "One of a list", "Several of a list"]);
     expect(win().get("legend").text()).toBe("Shows");
     expect(footer()).toEqual(["Cancel", "Add field"]);
@@ -142,6 +142,32 @@ describe("Add a field", () => {
     expect(control("Name").classes()).toContain("is-invalid");
     expect(win().get(".invalid-feedback").text()).toBe("Another field on customers is called that.");
     expect(win().find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("asks nothing of where a field on projects shows, which is staff's alone", async () => {
+    await open(null, answered, { "POST /admin/custom-fields": () => json({ items: answered }, 201) });
+    await check("On PDF documents").setValue(true);
+    await check("In emails, as a variable").setValue(true);
+    await select("On").setValue("project");
+    expect(win().find("legend").exists()).toBe(false);
+    expect(win().text()).not.toContain("On PDF documents");
+    await control("Name").setValue("Cost centre");
+    expect(variable()).toBe("{{project.cost_centre}}");
+    await check("Required").setValue(true);
+    await when().setValue("po_required");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/custom-fields")).toEqual({
+      on: "project",
+      kind: "text",
+      name: "Cost centre",
+      choices: [],
+      on_pdf: false,
+      in_portal: false,
+      in_emails: false,
+      customer_edits: false,
+      required: true,
+      required_when: "po_required",
+    });
   });
 
   it("says above the form a refusal no field of it is named in", async () => {

@@ -23,6 +23,7 @@ import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
 import CustomerPeople from "@/features/customers/components/CustomerPeople.vue";
+import CustomerProjects from "@/features/customers/components/CustomerProjects.vue";
 import CustomerQuotes from "@/features/customers/components/CustomerQuotes.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
@@ -33,6 +34,7 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
 import { getAutopay, getCredit, getKept, getPayments, type StaffAutopay } from "@/features/payments/api";
+import { getCustomerProjects } from "@/features/projects/api";
 import { getQuotes } from "@/features/quotes/api";
 import { getSubscriptions } from "@/features/subscriptions/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -53,7 +55,8 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove, and
 // their autopay, which the same role may turn off; People (/customers/{slug}/people), with how many they have, who
 // signs in to the portal for them and what each gets by email, which a role that may change customers adds, changes and
-// takes off, read each time it is opened, as the portal's People page may have changed it since; Notes
+// takes off, read each time it is opened, as the portal's People page may have changed it since; Projects
+// (/customers/{slug}/projects), with how many they have, each of theirs; Notes
 // (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
 // starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
@@ -81,6 +84,7 @@ const TABS: Record<string, string> = {
   "admin-customer-credit": "credit",
   "admin-customer-methods": "methods",
   "admin-customer-people": "people",
+  "admin-customer-projects": "projects",
   "admin-customer-notes": "notes",
 };
 const tab = computed(() => TABS[String(route.name)] ?? "overview");
@@ -187,6 +191,8 @@ const notesFrom = ref(0);
 const notes = useLoad(() => getCreditNotes({ customer: slug.value, limit: NOTES, offset: notesFrom.value }));
 // Their people, for the People tab, whose count is the customer's own.
 const people = useLoad(() => getPeople(slug.value));
+// Their projects, for the tab and its count.
+const projects = useLoad(() => getCustomerProjects(slug.value));
 function pageNotes(to: number): void {
   notesFrom.value = to;
   void notes.load();
@@ -227,6 +233,7 @@ watch(
       void subscriptions.load();
       void kept.load();
       void autopay.load();
+      void projects.load();
       if (canSeeActivity.value) {
         void activity.load();
       }
@@ -307,6 +314,12 @@ const tabs = computed(() => [
     label: t("customers.peopleTab"),
     to: { name: "admin-customer-people", params: { slug: slug.value } },
     count: c.value?.portal.people,
+  },
+  {
+    id: "projects",
+    label: t("customers.projectsTab"),
+    to: { name: "admin-customer-projects", params: { slug: slug.value } },
+    count: projects.data.value?.items.length,
   },
   { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
 ]);
@@ -514,6 +527,11 @@ function noted(): void {
         :can-view-as="session.can('customers.view_as')"
         @changed="changedPeople"
       />
+    </template>
+
+    <template v-else-if="tab === 'projects'">
+      <div v-if="projects.error.value" class="alert alert-danger" role="alert">{{ projects.error.value }}</div>
+      <CustomerProjects v-if="projects.data.value" :customer="c" :projects="projects.data.value.items" />
     </template>
 
     <div v-else-if="onNotes" class="row g-4">

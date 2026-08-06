@@ -70,6 +70,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/search"
@@ -423,6 +424,10 @@ func runContext(ctx context.Context) error {
 	// currency as the settings stand when each is added.
 	productService := products.New(gdb, store, products.Options{}, log)
 
+	// The projects, started on the day it is where the business is, an
+	// internal one kept in the business's currency as the settings stand.
+	projectService := projects.New(gdb, store, projects.Options{}, log)
+
 	// The counts documents are numbered by, in the form Settings › Invoices
 	// & quotes sets, and the year the business's time zone says it is.
 	counterService := counters.New(gdb, store, counters.Options{}, log)
@@ -612,6 +617,7 @@ func runContext(ctx context.Context) error {
 		Subscriptions:  subscriptionService,
 		CreditNotes:    creditNoteService,
 		Quotes:         quoteService,
+		Projects:       projectService,
 	}
 
 	r := newEngine(cfg, log, reg)

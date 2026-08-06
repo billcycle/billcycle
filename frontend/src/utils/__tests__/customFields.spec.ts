@@ -9,6 +9,7 @@ import {
   showsWords,
   shownValue,
   varName,
+  type FieldOn,
   type FieldShape,
 } from "@/utils/customFields";
 
@@ -110,7 +111,7 @@ describe("requiredFor", () => {
 });
 
 describe("needsWords", () => {
-  const needing = (on: "customer" | "invoice" | "quote" | "payment", name: string, more = {}) => ({
+  const needing = (on: FieldOn, name: string, more = {}) => ({
     on,
     name,
     required: true,
@@ -127,10 +128,12 @@ describe("needsWords", () => {
         needing("customer", "Approver"),
         needing("quote", "PO number"),
         needing("payment", "Deposit slip"),
+        needing("project", "Purchase order"),
       ]),
     ).toBe(
       "When yes, the customer cannot be saved without an Approver. When yes, a quote cannot be sent without a PO " +
-        "number. When yes, a payment cannot be recorded without a Deposit slip.",
+        "number. When yes, a payment cannot be recorded without a Deposit slip. When yes, a project cannot be saved " +
+        "without a Purchase order.",
     );
   });
 

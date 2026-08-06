@@ -52,6 +52,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -239,6 +240,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Subscriptions: recurs,
 		CreditNotes:   notes,
 		Quotes:        quoted,
+		Projects:      projects.New(gdb, store, projects.Options{}, log),
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,

@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import ProjectsView from "@/features/projects/ProjectsView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+import { choices, list, move, nothing, openedMove } from "./projects";
+
+const fetchMock = vi.fn<typeof fetch>();
+// Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const manager: Staff = { ...sam, permissions: ["customers.read", "projects.manage", "time.log"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+
+const Blank = { template: "<p>page</p>" };
+const makeRouter = (): Router =>
+  createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/projects", name: "admin-projects", component: ProjectsView },
+      { path: "/projects/new", name: "admin-project-new", component: ProjectsView },
+      { path: "/projects/:id(\\d+)", name: "admin-project", component: Blank },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+    ],
+  });
+
+async function open(at = "/projects", answers: Answers = {}, me: Staff = manager): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, {
+    "GET /admin/projects": list(),
+    "GET /admin/projects/choices": choices(),
+    "GET /admin/custom-fields": { items: [] },
+    ...answers,
+  });
+  const router = makeRouter();
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return router;
+}
+
+const text = (w: { text(): string }): string => w.text().replace(/\s+/g, " ").trim();
+const lists = () => asked(fetchMock).filter((a) => a.startsWith("GET /admin/projects?"));
+const rows = () =>
+  wrapper!.findAll("tbody tr").map((tr) =>
+    tr
+      .findAll("td")
+      .map((td) => text(td))
+      .join(" | "),
+  );
+// tiles are the figures, each as its parts: what it counts, the figure, and the lines under it.
+const tiles = () =>
+  wrapper!.findAll(".bc-kpi").map((k) =>
+    k
+      .findAll(":scope > div")
+      .map((d) => text(d))
+      .join(" | "),
+  );
+const win = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+// once is when the window next finishes opening or closing, which Bootstrap takes a moment over and says on the window,
+// whence it reaches the page. Ask for it before what opens or closes the window.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => document.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("Projects", () => {
+  it("lists every project with the figures over them, the tabs counting each", async () => {
+    await open();
+    expect(lists()).toEqual(["GET /admin/projects?limit=50&offset=0"]);
+    expect(wrapper!.find("h1").text()).toBe("Projects");
+    expect(wrapper!.find(".bc-head .bc-sub").text()).toBe("4 projects · 3 active");
+    expect(wrapper!.findAll(".bc-tabs .nav-link").map(text)).toEqual(["All 4", "Active 3", "Done 1"]);
+    expect(wrapper!.find(".bc-tabs .active").text()).toContain("All");
+    expect(tiles()).toEqual([
+      "Milestones to invoice | $12,000.00 | Next on Dec 18",
+      "Active projects | 3 | 1 internal, not billed",
+    ]);
+    // The figure of the milestones opens the project whose milestone is next.
+    expect(wrapper!.find("a.bc-kpi-link").attributes("href")).toBe("/projects/2");
+    expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual([
+      "Project",
+      "Billing",
+      "To invoice",
+      "Due",
+      "Lead",
+      "Status",
+    ]);
+    expect(rows()).toEqual([
+      "KLOffice move, network and phonesKestrel Law | By the hour, $125.00 | — | Feb 26, 2027 | PNPriya Nair | Active",
+      "CVClient portalCopper & Vine | Fixed price, $12,000.00 | $12,000.003 milestones | Mar 31, 2027 | SOSam Ortiz | Active",
+      "Backup rotationInternal | Internal, not billed | — | — | — | Active",
+      "HPRecords archiveHarbor & Pine Dental · done | By the hour, $125.00 | — | Oct 30 | PNPriya Nair | Done",
+    ]);
+    expect(wrapper!.find("tbody tr:nth-child(3) .bc-org .bi-house-gear").exists()).toBe(true);
+    expect(wrapper!.find(".bc-head a").attributes("href")).toBe("/projects/new");
+    expect(wrapper!.find("tbody a").attributes("href")).toBe("/projects/4");
+    expect(useTitleStore().crumb).toBe("Projects");
+  });
+
+  it("opens a project from anywhere on its row", async () => {
+    const router = await open();
+    await wrapper!.findAll("tbody tr")[1]!.find("td:nth-child(2)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/2");
+  });
+
+  it("narrows the list to a tab, a customer and a lead, in the address, starting at the first page", async () => {
+    const router = await open();
+    await wrapper!.findAll(".bc-tabs .nav-link")[1]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "active" });
+    expect(lists().at(-1)).toBe("GET /admin/projects?status=active&limit=50&offset=0");
+    expect(wrapper!.find(".bc-tabs .active").text()).toContain("Active");
+
+    const [customer, lead] = wrapper!.findAll("select");
+    expect(customer!.findAll("option").map((o) => o.text())).toEqual([
+      "All customers",
+      "Copper & Vine",
+      "Harbor & Pine Dental",
+      "Kestrel Law",
+    ]);
+    expect(lead!.findAll("option").map((o) => o.text())).toEqual(["Anyone leading", "Priya Nair", "Sam Ortiz"]);
+    await customer!.setValue("kestrel-law");
+    await flushPromises();
+    expect(lists().at(-1)).toBe("GET /admin/projects?status=active&customer=kestrel-law&limit=50&offset=0");
+    await lead!.setValue("3");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "active", customer: "kestrel-law", lead: "3" });
+    expect(lists().at(-1)).toBe("GET /admin/projects?status=active&customer=kestrel-law&lead=3&limit=50&offset=0");
+    // All keeps the filters.
+    await wrapper!.findAll(".bc-tabs .nav-link")[0]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ customer: "kestrel-law", lead: "3" });
+    await lead!.setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ customer: "kestrel-law" });
+  });
+
+  it("offers a customer or a lead the address names that the filters no longer do", async () => {
+    await open("/projects?customer=gone-co&lead=9&status=nonsense");
+    expect(lists()).toEqual(["GET /admin/projects?customer=gone-co&lead=9&limit=50&offset=0"]);
+    const [customer, lead] = wrapper!.findAll("select");
+    expect((customer!.element as HTMLSelectElement).value).toBe("gone-co");
+    expect((lead!.element as HTMLSelectElement).value).toBe("9");
+  });
+
+  it("puts the words typed in the address a moment after typing stops", async () => {
+    const router = await open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    answer(fetchMock, {
+      "GET /admin/projects": list(),
+      "GET /admin/projects?q=move&limit=50&offset=0": list({ items: [move], total: 1 }),
+      "GET /admin/projects?q=nothing&limit=50&offset=0": list({ items: [], total: 0 }),
+    });
+    await wrapper!.find("input[type=search]").setValue(" move ");
+    await vi.advanceTimersByTimeAsync(249);
+    expect(router.currentRoute.value.query.q).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ q: "move" });
+    expect(rows()).toHaveLength(1);
+    await wrapper!.find("input[type=search]").setValue("nothing");
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(wrapper!.find("tbody").text()).toBe("No project matches “nothing”.");
+    await wrapper!.find("input[type=search]").setValue("");
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    // Back to an address with words in it puts them in the box.
+    await router.push("/projects?q=portal");
+    await flushPromises();
+    expect((wrapper!.find("input[type=search]").element as HTMLInputElement).value).toBe("portal");
+  });
+
+  it("says there is no project here when the filters find none, and pages a long list", async () => {
+    const router = await open("/projects?customer=kestrel-law", {
+      "GET /admin/projects": list({ items: [], total: 0 }),
+    });
+    expect(wrapper!.find("tbody").text()).toBe("No project here. Try other filters.");
+    answer(fetchMock, { "GET /admin/projects": list({ total: 120 }) });
+    await router.push("/projects?customer=kestrel-law&status=done");
+    await flushPromises();
+    expect(wrapper!.find(".pagination").exists()).toBe(true);
+    await wrapper!.findAll(".pagination .page-link").at(-1)!.trigger("click");
+    await flushPromises();
+    expect(lists().at(-1)).toBe("GET /admin/projects?status=done&customer=kestrel-law&limit=50&offset=50");
+    await router.push("/projects?status=active");
+    await flushPromises();
+    expect(lists().at(-1)).toBe("GET /admin/projects?status=active&limit=50&offset=0");
+  });
+
+  it("says each other currency apart under the figure, and none scheduled with no milestone dated", async () => {
+    await open("/projects", {
+      "GET /admin/projects": list({
+        figures: {
+          currency: "USD",
+          all: 2,
+          active: 2,
+          internal: 0,
+          to_invoice: [
+            { currency: "CAD", amount: 500000 },
+            { currency: "EUR", amount: 120000 },
+          ],
+          next: null,
+        },
+      }),
+    });
+    expect(tiles()[0]).toBe("Milestones to invoice | $0.00 | None scheduled | + CA$5,000.00 | + €1,200.00");
+    expect(wrapper!.find("a.bc-kpi-link").exists()).toBe(false);
+  });
+
+  it("says what a project is when there is none yet, with New project for those who manage them", async () => {
+    await open("/projects", { "GET /admin/projects": nothing() });
+    expect(wrapper!.find(".bc-head .bc-sub").exists()).toBe(false);
+    expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
+    expect(wrapper!.find("table").exists()).toBe(false);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.find(".bc-empty h2").text()).toBe("No projects yet");
+    expect(wrapper!.find(".bc-empty p").text()).toBe(
+      "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
+    );
+    expect(wrapper!.find(".bc-empty a").text()).toBe("New project");
+    expect(wrapper!.find(".bc-empty a").attributes("href")).toBe("/projects/new");
+  });
+
+  it("has no New project for a role that may not manage projects", async () => {
+    await open("/projects", {}, viewer);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(document.body.querySelector(".modal")).toBeNull();
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/projects", { "GET /admin/projects": nothing() }, viewer);
+    expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("says why the list could not be read", async () => {
+    await open("/projects", {
+      "GET /admin/projects": () => json({ code: "internal_error", message: "internal error" }, 500),
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(true);
+  });
+
+  it("opens New project over the list at its address, back to the list as it was when closed", async () => {
+    const opened = once("shown.bs.modal");
+    const router = await open("/projects/new?status=active");
+    await opened;
+    expect(win().find(".modal-title").text()).toBe("New project");
+    expect(useTitleStore().own).toBe("New project");
+    const hidden = once("hidden.bs.modal");
+    await win()
+      .findAll(".modal-footer button")
+      .find((b) => b.text() === "Cancel")!
+      .trigger("click");
+    await hidden;
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects?status=active");
+  });
+
+  it("opens the project started from the window, saying so", async () => {
+    const router = await open("/projects", {
+      "POST /admin/projects": () => json({ ...openedMove, id: 9, name: "Office move" }, 201),
+      "GET /admin/projects/choices?customer=kestrel-law": choices(true),
+    });
+    const opened = once("shown.bs.modal");
+    await wrapper!.find(".bc-head a").trigger("click");
+    await opened;
+    expect(router.currentRoute.value.name).toBe("admin-project-new");
+    await win().find("select").setValue("kestrel-law");
+    await flushPromises();
+    await win().findAll("select").at(-1)!.setValue("QUO-2026-0089");
+    await flushPromises();
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/9");
+    expect(useToastsStore().items.map((x) => x.message)).toEqual(["Started Office move."]);
+  });
+});

@@ -42,6 +42,8 @@ export interface Entry {
   invoice: { id: number; number: string; status: string } | null;
   // The subscription it is about, as it is now, or null.
   subscription: { id: number; name: string } | null;
+  // The project it is about, as it is now, or null.
+  project: { id: number; name: string } | null;
   // The credit note it is about, by its number, or null.
   credit_note: { number: string } | null;
   // The quote it is about, by its number, and where it stands now, or null. Null for a draft deleted since.

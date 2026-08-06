@@ -251,7 +251,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Company details in the portal says quotes and receipts are written in the language chosen there too, as drawn.
 * [ENHANCEMENT] An invoice's page says its link opens it to view, download and pay, as drawn, while it can be paid online.
 * [ENHANCEMENT] When customers choose their currency, the portal's Company details names the day their first invoice comes, as drawn, once a subscription has it coming.
-* [FEATURE] Custom fields of six types on customers, invoices, quotes and payments, shown where you choose.
+* [FEATURE] Custom fields of six types on customers, invoices, quotes, payments and projects, shown where you choose.
 * [FEATURE] Settings › Branding: your logo, a logo for dark grounds, an icon and an accent colour, on documents, emails and the portal.
 * [FEATURE] Attach the proof of an approval given for a customer, and a copy of a tax exemption certificate.
 * [FEATURE] Each person at a customer signs in with their own role and email choices, and one sign-in switches between every customer that added them.
@@ -260,6 +260,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Customer portal: what customers can do for themselves, how long sign-in and links last, Revoke every link, and a notice under the portal's bar.
 * [CHANGE] An email is written when it is queued and kept as written, so See the message shows exactly what was sent, and later changes never alter it.
 * [FEATURE] Settings › Email templates: the whole HTML of every email, with variables, a live preview, a test send and Reset.
+* [FEATURE] Projects: by the hour, at a fixed price in milestones, or internal, with tasks.
 
 ## 0.1.0 / 2026-12-07
 

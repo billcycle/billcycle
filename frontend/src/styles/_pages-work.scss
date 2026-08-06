@@ -32,3 +32,15 @@
   height: 28px;
   font-size: 0.625rem;
 }
+
+// Projects and a project: their figures four to a row on a wide screen, as drawn, however few of them there are, so
+// that the one a project by the hour has is a tile the size of the drawing's rather than a band across the page. An
+// internal project's are drawn three to a row.
+@media (min-width: 1200px) {
+  .bc-kpis.bc-work-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .bc-kpis.bc-work-kpis.bc-work-kpis-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

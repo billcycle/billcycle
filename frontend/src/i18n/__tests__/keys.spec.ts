@@ -6,10 +6,12 @@ import { usStates } from "@/content/places";
 import type { ComingUp } from "@/features/emails/api";
 import { periods } from "@/features/invoices/api";
 import { kinds, type TaxBy } from "@/features/products/api";
+import { billings, statuses as projectStatuses } from "@/features/projects/api";
 import type { Device } from "@/features/profile/api";
 import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
 import { modes } from "@/stores/theme";
+import { KINDS, RECORDS } from "@/utils/customFields";
 
 // Every device, area, permission, way of taxing and kind of thing coming up the API names, as the pages type them. Each
 // list is checked against its type both ways: a name that is not one fails to compile, and so does a name added to the
@@ -162,6 +164,28 @@ describe("the words", () => {
       expect(typeof words(`setup.securities.${security}`)).toBe("string");
     },
   );
+
+  it.each(billings)("projects' families a way of billing puts together have words in English for %s", (billing) => {
+    for (const family of ["projects.window.billings", "projects.window.helps"]) {
+      expect(typeof words(`${family}.${billing}`), `${family}.${billing}`).toBe("string");
+    }
+  });
+
+  it.each(projectStatuses)("projects.statuses.%s, which a project's badge puts together, has words in English", (s) => {
+    expect(typeof words(`projects.statuses.${s}`)).toBe("string");
+  });
+
+  // Settings › Custom fields says a field's record and type by the names the server gives them
+  // (services/customfields.Records and Kinds), and a customer's form what a yes requires of each record.
+  it.each(RECORDS)("each family a record puts together has words in English for %s", (on) => {
+    for (const family of ["customFields.on", "customFields.records", "customFields.needs"]) {
+      expect(typeof words(`${family}.${on}`), `${family}.${on}`).toBe("string");
+    }
+  });
+
+  it.each(KINDS)("customFields.kinds.%s, which a field's type puts together, has words in English", (kind) => {
+    expect(typeof words(`customFields.kinds.${kind}`)).toBe("string");
+  });
 
   it.each(["sqlite", "postgres", "mysql", "mariadb"])(
     "server.engines.%s, which setup and Settings › Server put together, has words in English",

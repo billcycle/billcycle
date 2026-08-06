@@ -89,7 +89,9 @@ func TestAddingAField(t *testing.T) {
 
 // Each record numbers its own fields from 1; a type without choices keeps
 // none whatever is typed; a field that nobody on the team added says so;
-// and the customer can change only a customer's field the portal shows.
+// the customer can change only a customer's field the portal shows; and a
+// field on projects shows nowhere beyond admin, as a project has no PDF,
+// portal page or email.
 func TestAddingAFieldOfEachKind(t *testing.T) {
 	w := newWorld(t)
 	text := w.add(t, customfields.Input{
@@ -114,6 +116,14 @@ func TestAddingAFieldOfEachKind(t *testing.T) {
 	if err != nil || f.AddedByID != 0 || f.AddedBy != "BillCycle" {
 		t.Errorf("added by the system = %+v, %v", f, err)
 	}
+	project := w.add(t, customfields.Input{
+		On: models.FieldOnProject, Kind: models.FieldText, Name: "Cost centre", OnPDF: true, InPortal: true,
+		InEmails: true, CustomerEdits: true, Required: true,
+	})
+	if got := w.stored(t, project.ID); got.RecordKind != models.FieldOnProject || got.VarName != "cost_centre" ||
+		got.OnPDF || got.InPortal || got.InEmails || got.CustomerEdits || !got.Required || got.SortNo != 1 {
+		t.Errorf("on projects = %+v", got)
+	}
 }
 
 // What the window cannot keep is refused under the field it is about, and
@@ -129,7 +139,7 @@ func TestAddingAFieldRefused(t *testing.T) {
 		field  string
 		says   string
 	}{
-		{"no record", func(in *customfields.Input) { in.On = "project" }, 422, "on", `There is no record "project"`},
+		{"no record", func(in *customfields.Input) { in.On = "timesheet" }, 422, "on", `There is no record "timesheet"`},
 		{"no type", func(in *customfields.Input) { in.Kind = "colour" }, 422, "kind", `There is no type of field "colour"`},
 		{"no name", func(in *customfields.Input) { in.Name = "   " }, 422, "name", "A field needs a name."},
 		{"a long name", func(in *customfields.Input) { in.Name = strings.Repeat("é", 101) }, 422, "name", "100 characters at most"},
@@ -214,6 +224,7 @@ func TestListingTheFields(t *testing.T) {
 	if got, err := w.svc.List(t.Context()); err != nil || len(got) != 0 {
 		t.Fatalf("no fields = %+v, %v", got, err)
 	}
+	w.add(t, customfields.Input{On: models.FieldOnProject, Kind: models.FieldText, Name: "Cost centre"})
 	w.add(t, depositSlip())
 	w.add(t, poRequired())
 	w.add(t, wantedBy())
@@ -237,8 +248,11 @@ func TestListingTheFields(t *testing.T) {
 	for _, l := range listed {
 		got = append(got, l.Name+"|"+l.When+"|"+strings.Repeat("v", int(l.Values)))
 	}
-	want := []string{"PO required||", "Account manager||vv", "PO number|po_required|", "Wanted by||", "Deposit slip||"}
-	if !slices.Equal(got, want) || len(fields) != 5 {
+	want := []string{
+		"PO required||", "Account manager||vv", "PO number|po_required|", "Wanted by||", "Deposit slip||",
+		"Cost centre||",
+	}
+	if !slices.Equal(got, want) || len(fields) != 6 {
 		t.Errorf("listed %q, want %q", got, want)
 	}
 }

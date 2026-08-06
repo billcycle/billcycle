@@ -61,6 +61,8 @@ const TONES: Record<string, string> = {
   "customers.restored": "ok",
   "customers.archived": "warn",
   "products.added": "ok",
+  "projects.added": "ok",
+  "projects.done": "ok",
   "subscriptions.made": "ok",
   "subscriptions.ran": "ok",
   "subscriptions.ended": "warn",
@@ -273,8 +275,8 @@ export function useEntryWords() {
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
 
-  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax or to a
-  // product changed: "name, address, and terms".
+  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax, to a product
+  // or to a project changed: "name, address, and terms".
   function fields(e: Entry): string {
     if (e.action === "staff.profile_changed") {
       return and(objects(e.details.changes).map((c) => known(`activity.profile.${text(c.field)}`, text(c.field))));
@@ -284,6 +286,9 @@ export function useEntryWords() {
     }
     if (e.action === "products.changed") {
       return and(strings(e.details.fields).map((f) => known(`activity.productFields.${f}`, f)));
+    }
+    if (e.action === "projects.changed") {
+      return and(strings(e.details.fields).map((f) => known(`activity.projectFields.${f}`, f)));
     }
     if (e.action === "customers.person_changed") {
       return and(strings(e.details.fields).map((f) => known(`people.fields.${f}`, f)));
@@ -298,15 +303,17 @@ export function useEntryWords() {
     return and(named.length > 3 ? [...named.slice(0, 2), t("activity.moreSettings", named.length - 2)] : named);
   }
 
-  // what is what was done, after the name of whoever did it. A customer or a product is named as it is now, which is
-  // how the page it leads to names it; a member of staff as they were. Before and after are a role, or for taxes a
-  // rate. A raised count names the kind of document it numbers, and the number it was raised to as it was written.
+  // what is what was done, after the name of whoever did it. A customer, a product or a project is named as it is now,
+  // which is how the page it leads to names it; a member of staff as they were. Before and after are a role, or for
+  // taxes a rate. A raised count names the kind of document it numbers, and the number it was raised to as it was
+  // written.
   function what(e: Entry): string {
     const taxes = e.action.startsWith("taxes.");
     return t(keypath(e), {
       name: text(e.details.name),
       customer: e.customer?.name || text(e.details.name) || text(e.details.customer),
       product: e.product?.name || text(e.details.name),
+      project: e.project?.name || text(e.details.name),
       subscription: e.subscription?.name || text(e.details.name),
       fields: fields(e),
       person: text(e.details.person),
@@ -747,6 +754,12 @@ export function useEntryWords() {
           parts.push(money(d.amount, text(d.currency), locale.value));
         }
         break;
+      // A project started from a quote names it.
+      case "projects.added":
+        if (text(d.quote)) {
+          parts.push(t("activity.detail.fromQuote", { number: text(d.quote) }));
+        }
+        break;
       // What each invoice of a subscription bills and how often, and what it billed before, for a change that changed
       // it: "Was $900.00, now $950.00 a month".
       case "subscriptions.made":
@@ -860,9 +873,9 @@ export function useEntryWords() {
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
   // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
-  // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's page;
-  // a customer's page; or a product's, which opens in its window over the price list. An entry about a draft deleted
-  // leads to the customer's page. Any other entry opens beside the list.
+  // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's or a
+  // project's page; a customer's page; or a product's, which opens in its window over the price list. An entry about a
+  // draft deleted leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
@@ -894,6 +907,9 @@ export function useEntryWords() {
     }
     if (e.subscription && router.hasRoute("admin-subscription")) {
       return { name: "admin-subscription", params: { id: String(e.subscription.id) } };
+    }
+    if (e.project && router.hasRoute("admin-project")) {
+      return { name: "admin-project", params: { id: String(e.project.id) } };
     }
     if (e.customer) {
       return { name: "admin-customer", params: { slug: e.customer.slug } };

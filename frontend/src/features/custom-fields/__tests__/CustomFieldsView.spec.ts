@@ -9,7 +9,7 @@ import CustomFieldsView from "@/features/custom-fields/CustomFieldsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { depositSlip, drawn, once, poNumber, submit, win } from "./fields";
+import { costCentre, depositSlip, drawn, once, poNumber, poRequired, submit, win } from "./fields";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -122,6 +122,22 @@ describe("Settings › Custom fields", () => {
     // The side nav lists the page under Customers.
     expect(w.findAll(".bc-sidenav h6").map((h) => h.text())).toEqual(["Business", "Billing", "Customers", "System"]);
     expect(w.get(".bc-sidenav a[href='/settings/custom-fields']").text()).toBe("Custom fields");
+  });
+
+  it("lists the fields on projects last, on customers, invoices, quotes, payments and projects", async () => {
+    const w = await open({ "GET /admin/custom-fields": { items: [poRequired, costCentre] } });
+    expect(w.get(".bc-head p").text()).toBe(
+      "Fields of your own, on customers, invoices, quotes, payments and projects.",
+    );
+    expect(rows(w).slice(2)).toEqual([
+      ["On projects"],
+      [
+        "Cost centre Text Added by Sam Ortiz, Nov 19 {{project.cost_centre}}",
+        "Staff only",
+        "{{project.cost_centre}}",
+        "Edit",
+      ],
+    ]);
   });
 
   it("says a field required always, and one whose condition is no longer listed by its variable", async () => {

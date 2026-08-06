@@ -66,6 +66,8 @@ export const wantedBy = field({
   added_at: "2026-11-02T14:00:00Z",
 });
 export const depositSlip = field({ id: 6, on: "payment", kind: "text", name: "Deposit slip", var: "deposit_slip" });
+// A field on projects, which the drawing has none of: staff's alone, as every one on projects is.
+export const costCentre = field({ id: 7, on: "project", kind: "text", name: "Cost centre", var: "cost_centre" });
 
 export const drawn = (): CustomField[] => [poRequired, accountManager, contractRenews, poNumber, wantedBy, depositSlip];
 

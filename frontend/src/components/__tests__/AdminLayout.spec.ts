@@ -60,6 +60,8 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           { path: "activity", name: "admin-activity", component: Page, meta: { title: "activity.title" } },
           { path: "settings", name: "admin-settings", component: Page, meta: { title: "settings.title" } },
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
+          { path: "projects", name: "admin-projects", component: Page, meta: { title: "projects.title" } },
+          { path: "projects/:id", name: "admin-project", component: Page, meta: { title: "projects.title" } },
           { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
           { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
           { path: "invoices", name: "admin-invoices", component: Page, meta: { title: "invoices.title" } },
@@ -538,6 +540,23 @@ describe("admin's rail", () => {
     await router.push("/payments");
     await flushPromises();
     expect(link("Credit notes")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Projects first under Work for every role that may see customers, marked with a project open", async () => {
+    const router = await open("/projects/4", viewer);
+    const links = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    expect(links.slice(links.indexOf("Payments"), links.indexOf("Products") + 1)).toEqual([
+      "Payments",
+      "Projects",
+      "Products",
+    ]);
+    expect(link("Projects")!.attributes("href")).toBe("/projects");
+    expect(link("Projects")!.find(".bi-kanban").exists()).toBe(true);
+    expect(link("Projects")!.attributes("aria-current")).toBe("page");
+    expect(link("Products")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/products");
+    await flushPromises();
+    expect(link("Projects")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Products under Work for every role that may see customers, marked with a product open", async () => {

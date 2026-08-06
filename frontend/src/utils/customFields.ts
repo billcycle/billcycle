@@ -10,7 +10,7 @@ import { dayAndYear } from "@/utils/dates";
 
 // The records a field can be on, in the order the list groups them and the window offers them; and the types, in the
 // window's order (services/customfields.Records and Kinds).
-export const RECORDS = ["customer", "invoice", "quote", "payment"] as const;
+export const RECORDS = ["customer", "invoice", "quote", "payment", "project"] as const;
 export type FieldOn = (typeof RECORDS)[number];
 export const KINDS = ["text", "number", "date", "yes_no", "one_of", "several_of"] as const;
 export type FieldKind = (typeof KINDS)[number];
