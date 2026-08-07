@@ -21,13 +21,16 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/timekeeping"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
 // fixture is what each failure is tried on: Priya's time on the office
-// move's survey, and Alex's on the dashboard's build.
+// move's survey, and Alex's on the dashboard's build; and their timers,
+// running on the same.
 type fixture struct {
 	priya, alex *models.TimeEntry
+	timer       *models.Timer
 }
 
 func (w *world) fixture(t *testing.T) fixture {
@@ -39,6 +42,8 @@ func (w *world) fixture(t *testing.T) fixture {
 	in = w.on(w.fixed, 120)
 	in.Milestone = w.milestone("Build")
 	f.alex = w.log(t, "alex", in)
+	w.start(t, "alex", timekeeping.TimerInput{Project: &w.fixed.ID, Milestone: w.milestone("Build")})
+	f.timer = w.start(t, "priya", timekeeping.TimerInput{Project: &w.hourly.ID, Task: w.task("Survey new office")})
 	return f
 }
 
@@ -77,6 +82,18 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	remove := func(t *testing.T, w *world, f fixture) error {
 		return w.svc.Remove(t.Context(), w.who("sam"), f.priya.ID)
 	}
+	timers := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Timers(t.Context())
+		return err
+	}
+	start := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Start(t.Context(), w.who("sam"), timekeeping.TimerInput{Project: &w.hourly.ID})
+		return err
+	}
+	stop := func(t *testing.T, w *world, f fixture) error {
+		_, err := w.svc.Stop(t.Context(), w.who("sam"), f.timer.ID)
+		return err
+	}
 	q, create := testsupport.Query, testsupport.Create
 	tests := []struct {
 		name  string
@@ -107,6 +124,22 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"remove: the project", fault(q, "projects", 0), remove, "read the project"},
 		{"remove: removing it", fault(testsupport.Delete, "time_entries", 0), remove, "remove the time"},
 		{"remove: the trail", fault(create, "activity", 0), remove, "record time.removed"},
+
+		{"timers: the timers", fault(q, "timers", 0), timers, "read the timers running"},
+		{"timers: the team", fault(q, "staff", 0), timers, "read the team"},
+		{"timers: the projects", fault(q, "projects", 0), timers, "read the projects"},
+		{"timers: the customers", fault(q, "customers", 0), timers, "read the projects' customers"},
+		{"timers: the tasks", fault(q, "project_tasks", 0), timers, "read the tasks"},
+		{"timers: the milestones", fault(q, "project_milestones", 0), timers, "read the milestones"},
+		{"start: the project", fault(q, "projects", 0), start, "read the project"},
+		{"start: a timer running", fault(q, "timers", 0), start, "look for a timer running"},
+		{"start: the timer", fault(create, "timers", 0), start, "start the timer"},
+		{"stop: the timer", fault(q, "timers", 0), stop, "read the timer"},
+		{"stop: whose", fault(q, "staff", 0), stop, "read whose timer it is"},
+		{"stop: the project", fault(q, "projects", 0), stop, "read the project"},
+		{"stop: stopping it", fault(testsupport.Delete, "timers", 0), stop, "stop the timer"},
+		{"stop: the time", fault(create, "time_entries", 0), stop, "log the timer's time"},
+		{"stop: the trail", fault(create, "activity", 0), stop, "record time.logged"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

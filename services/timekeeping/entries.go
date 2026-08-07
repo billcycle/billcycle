@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -167,7 +168,7 @@ func (s *Service) Change(ctx context.Context, who Who, id uint64, in Input) (*mo
 		if err := tx.WithContext(ctx).Save(e).Error; err != nil {
 			return fmt.Errorf("change the time: %w", err)
 		}
-		if err := s.record(ctx, tx, who, ActionChanged, e, whose, at, fields); err != nil {
+		if err := s.record(ctx, tx, who, ActionChanged, e, whose, at, map[string]any{"fields": fields}); err != nil {
 			return err
 		}
 		return s.tell(ctx, tx, at)
@@ -335,9 +336,10 @@ func same(a, b *uint64) bool { return (a == nil) == (b == nil) && (a == nil || *
 
 // record writes the trail's entry for e, whose time it is, on p or on no
 // project: how long, on which day, and whose it is when it is somebody
-// else's than who's. A change names what changed.
+// else's than who's, with more, which says what a change changed or that
+// a timer was stopped.
 func (s *Service) record(ctx context.Context, tx *gorm.DB, who Who, action string, e *models.TimeEntry,
-	whose *models.Staff, p *models.Project, fields []string,
+	whose *models.Staff, p *models.Project, more map[string]any,
 ) error {
 	details := map[string]any{"minutes": e.Minutes, "worked_on": e.WorkedOn}
 	var about audit.Subject
@@ -348,9 +350,7 @@ func (s *Service) record(ctx context.Context, tx *gorm.DB, who Who, action strin
 	if whose.ID != who.ID {
 		details["person"] = whose.Name
 	}
-	if fields != nil {
-		details["fields"] = fields
-	}
+	maps.Copy(details, more)
 	return audit.Record(ctx, tx, s.now(), audit.Event{Actor: who.actor(), Action: action, Details: details,
 		About: about})
 }
