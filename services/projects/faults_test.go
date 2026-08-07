@@ -112,6 +112,12 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	removeTask := func(t *testing.T, w *world, f fixture) error {
 		return w.svc.RemoveTask(t.Context(), f.hourly.ID, f.task.ID)
 	}
+	// changeBilling makes the office move internal, which bills none of its
+	// time.
+	changeBilling := func(t *testing.T, w *world, f fixture) error {
+		_, err := w.svc.Change(t.Context(), w.as("alex"), f.hourly.ID, w.internal())
+		return err
+	}
 	list := func(t *testing.T, w *world, _ fixture) error {
 		_, _, err := w.svc.List(t.Context(), projects.ListOptions{Limit: 50})
 		return err
@@ -169,6 +175,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change: saving the project", fault(testsupport.Update, "projects", 0), changeFixed, "change the project"},
 		{"change: the trail", fault(testsupport.Create, "activity", 0), changeFixed, "record projects.changed"},
 		{"change: done, on the trail", fault(testsupport.Create, "activity", 1), changeFixed, "record projects.done"},
+		{"change: the time on a milestone removed", fault(testsupport.Update, "time_entries", 0), changeFixed, "keep the time on the milestones removed"},
+		{"change: a timer on a milestone removed", fault(testsupport.Update, "timers", 0), changeFixed, "keep the time on the milestones removed"},
+		{"change: billing its time", fault(testsupport.Update, "time_entries", 0), changeBilling, "bill the project's time as it is billed now"},
+		{"change: billing its timers", fault(testsupport.Update, "timers", 0), changeBilling, "bill the project's timers as it is billed now"},
 
 		{"get: the project", fault(q, "projects", 0), get, "read the project"},
 		{"get: the customer", fault(q, "customers", 0), get, "read the project's customer"},
@@ -185,6 +195,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"tick a task: the task", fault(q, "project_tasks", 0), tick, "read the task"},
 		{"tick a task: saving it", fault(testsupport.Update, "project_tasks", 0), tick, "change the task"},
 		{"remove a task: the task", fault(q, "project_tasks", 0), removeTask, "read the task"},
+		{"remove a task: its time", fault(q, "time_entries", 0), removeTask, "look for time logged on the task"},
+		{"remove a task: its timer", fault(q, "timers", 0), removeTask, "look for a timer on the task"},
 		{"remove a task: removing it", fault(testsupport.Delete, "project_tasks", 0), removeTask, "remove the task"},
 
 		{"list: counting", fault(q, "projects", 0), list, "count the projects"},
