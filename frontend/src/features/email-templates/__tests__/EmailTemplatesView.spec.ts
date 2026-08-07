@@ -120,6 +120,7 @@ describe("Settings › Email templates", () => {
       ["Autopay stopped", "To Admins and Billing, after the last try fails"],
       ["A subscription was cancelled", "To the address set under Customer portal, when a customer cancels"],
       ["A change was asked for", "To Admins and Billing, when a customer asks for a change to a subscription"],
+      ["A project's budget is 80% used", "To its lead, when its hours pass 80% of its budget"],
       ["Password reset", "To a staff member who asks, for a local account"],
     ]);
     // Edited is the drawn chip.
@@ -143,7 +144,7 @@ describe("Settings › Email templates", () => {
   it("says when a template no longer works, as BillCycle's own goes out in its place, and a staff email edited", async () => {
     const list = drawn();
     list.items[2] = { ...list.items[2]!, edited: [{ ...samEdited, broken: "html, line 3: no {{invoice.gone}}" }] };
-    list.items[30] = { ...list.items[30]!, edited: [samEdited] };
+    list.items[31] = { ...list.items[31]!, edited: [samEdited] };
     const w = await open({ "GET /admin/email-templates": list });
     expect(rows(w, 0)[2]).toEqual([
       "Overdue reminder Edited",
@@ -153,7 +154,7 @@ describe("Settings › Email templates", () => {
     expect(w.findAll("section.card")[0]!.findAll("li")[2]!.get(".text-danger").text()).toBe(
       "No longer works: BillCycle's own is sent until it is fixed.",
     );
-    expect(rows(w, 1)[4]).toEqual([
+    expect(rows(w, 1)[5]).toEqual([
       "Password reset Edited",
       "To a staff member who asks, for a local account · English edited by Sam Ortiz, Nov 19",
     ]);

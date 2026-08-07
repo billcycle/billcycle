@@ -446,6 +446,7 @@ describe("Emails", () => {
       "subscription_change",
       "autopay_stopped",
       "quote_decided",
+      "project_budget",
       "password_reset",
     ]);
   });

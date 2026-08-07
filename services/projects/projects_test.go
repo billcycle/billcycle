@@ -257,6 +257,56 @@ func TestChangeAProject(t *testing.T) {
 	}
 }
 
+// Its lead is told once when its hours pass 80% of its budget, and again
+// only once the budget is raised: set where there was none, or made larger.
+// Lowered, taken away or left as it is, the lead stays told.
+func TestRaisingTheBudgetTellsItsLeadAgain(t *testing.T) {
+	tests := []struct {
+		name   string
+		budget *int
+		told   bool
+	}{
+		{"left as it is", ptr(24 * 60), true},
+		{"lowered", ptr(20 * 60), true},
+		{"taken away", nil, true},
+		{"raised", ptr(30 * 60), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			kestrel := w.customer(t, "Kestrel Law")
+			p := w.add(t, w.hourly(kestrel))
+			if err := w.db.Model(p).Update("budget_told_at", now).Error; err != nil {
+				t.Fatal(err)
+			}
+			in := w.hourly(kestrel)
+			in.BudgetMinutes = tt.budget
+			if _, err := w.svc.Change(t.Context(), w.as("alex"), p.ID, in); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.get(t, p.ID).Project.BudgetToldAt; (got != nil) != tt.told {
+				t.Errorf("told at %v, want told %v", got, tt.told)
+			}
+		})
+	}
+	t.Run("set where there was none", func(t *testing.T) {
+		w := newWorld(t)
+		in := w.hourly(w.customer(t, "Kestrel Law"))
+		in.BudgetMinutes = nil
+		p := w.add(t, in)
+		if err := w.db.Model(p).Update("budget_told_at", now).Error; err != nil {
+			t.Fatal(err)
+		}
+		in.BudgetMinutes = ptr(10 * 60)
+		if _, err := w.svc.Change(t.Context(), w.as("alex"), p.ID, in); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.get(t, p.ID).Project.BudgetToldAt; got != nil {
+			t.Errorf("told at %v, want not yet", got)
+		}
+	})
+}
+
 // A fixed price's milestones are changed with it: one kept by its ID is
 // changed where it differs, one new is added, and one left out is removed.
 // Billed some other way, it has none. A milestone of another project is not

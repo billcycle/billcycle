@@ -68,6 +68,12 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Change(t.Context(), w.who("sam"), f.priya.ID, in)
 		return err
 	}
+	// logPast logs Sam's own time on the office move, past 80% of its
+	// budget, which tells him as its lead.
+	logPast := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Log(t.Context(), w.who("sam"), w.on(w.hourly, 1100))
+		return err
+	}
 	remove := func(t *testing.T, w *world, f fixture) error {
 		return w.svc.Remove(t.Context(), w.who("sam"), f.priya.ID)
 	}
@@ -84,6 +90,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"log: the milestone", fault(q, "project_milestones", 0), logMilestone, "read the milestone"},
 		{"log: the time", fault(create, "time_entries", 0), logTask, "log the time"},
 		{"log: the trail", fault(create, "activity", 0), logTask, "record time.logged"},
+		{"log: adding up the project's time", fault(testsupport.Row, "time_entries", 0), logPast, "add up the project's time"},
+		{"log: the lead", fault(q, "staff", 1), logPast, "read who leads the project"},
+		{"log: the customer", fault(q, "customers", 0), logPast, "read the project's customer"},
+		{"log: the email", fault(create, "emails", 0), logPast, "queue the project_budget email"},
+		{"log: noting the email", fault(testsupport.Update, "projects", 0), logPast, "note that the project's lead was told"},
 
 		{"change: the time", fault(q, "time_entries", 0), change, "read the time"},
 		{"change: whose", fault(q, "staff", 0), change, "read whose time it is"},

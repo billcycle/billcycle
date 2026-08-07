@@ -7573,6 +7573,11 @@ export const en = {
         when: "To Admins and Billing, when a customer asks for a change to a subscription",
         next: "the next change asked for",
       },
+      project_budget: {
+        name: "A project's budget is 80% used",
+        when: "To its lead, when its hours pass 80% of its budget",
+        next: "the next project past 80% of its budget",
+      },
       password_reset: {
         name: "Password reset",
         when: "To a staff member who asks, for a local account",
@@ -7687,6 +7692,7 @@ export const en = {
       subscription_cancelled: "Subscription cancelled",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
+      project_budget: "Budget 80% used, to its lead",
       subscription_amount: "Subscription amount changed",
       autopay_on: "Autopay on",
       support_code: "Support code",
@@ -7765,6 +7771,7 @@ export const en = {
       subscription_cancelled: "An email saying a subscription is cancelled could not be delivered.",
       subscription_cancelled_staff: "An email telling staff of a cancellation could not be delivered.",
       subscription_change: "An email telling staff of a change asked for could not be delivered.",
+      project_budget: "An email telling a project's lead its budget is 80% used could not be delivered.",
       subscription_amount: "An email saying a subscription's amount changes could not be delivered.",
       autopay_on: "An email saying autopay is on could not be delivered.",
       support_code: "A support code could not be delivered.",

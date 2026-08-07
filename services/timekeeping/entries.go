@@ -117,7 +117,10 @@ func (s *Service) Log(ctx context.Context, who Who, in Input) (*models.TimeEntry
 		if err := tx.WithContext(ctx).Create(e).Error; err != nil {
 			return fmt.Errorf("log the time: %w", err)
 		}
-		return s.record(ctx, tx, who, ActionLogged, e, whose, at, nil)
+		if err := s.record(ctx, tx, who, ActionLogged, e, whose, at, nil); err != nil {
+			return err
+		}
+		return s.tell(ctx, tx, at)
 	})
 	if err != nil {
 		return nil, err
@@ -164,7 +167,10 @@ func (s *Service) Change(ctx context.Context, who Who, id uint64, in Input) (*mo
 		if err := tx.WithContext(ctx).Save(e).Error; err != nil {
 			return fmt.Errorf("change the time: %w", err)
 		}
-		return s.record(ctx, tx, who, ActionChanged, e, whose, at, fields)
+		if err := s.record(ctx, tx, who, ActionChanged, e, whose, at, fields); err != nil {
+			return err
+		}
+		return s.tell(ctx, tx, at)
 	})
 	if err != nil {
 		return nil, err

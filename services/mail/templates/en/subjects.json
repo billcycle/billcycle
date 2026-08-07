@@ -16,6 +16,7 @@
   "overdue": "Overdue: invoice was due {{invoice.due_short}}",
   "password_reset": "Choose a new password for BillCycle",
   "portal_invite": "Welcome to {{business.name}} billing",
+  "project_budget": "{{project.name}} has used {{project.percent}} of its budget",
   "quote": "{{#quote.title}}Quote: {{quote.title}}{{/quote.title}}{{^quote.title}}Quote {{quote.number}} from {{business.name}}{{/quote.title}}",
   "quote_approved": "{{#quote.title}}Quote approved: {{quote.title}}{{/quote.title}}{{^quote.title}}Quote {{quote.number}} approved{{/quote.title}}",
   "quote_decided": "{{customer.name}} {{#quote.approved}}approved{{/quote.approved}}{{^quote.approved}}declined{{/quote.approved}} {{quote.number}}",

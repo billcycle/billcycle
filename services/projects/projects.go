@@ -201,6 +201,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}
 		p.Name, p.Billing, p.Rate, p.BudgetMinutes, p.DueOn, p.LeadID = c.name, c.billing, c.rate, c.budget, c.dueOn,
 			in.Lead
+		// Its lead is told once its hours pass 80% of its budget
+		// (services/timekeeping), and again only once the budget is raised.
+		if raised(before.BudgetMinutes, c.budget) {
+			p.BudgetToldAt = nil
+		}
 		moved, err := milestones(ctx, tx, p.ID, c.milestones, now)
 		if err != nil {
 			return err
@@ -403,6 +408,10 @@ func changed(before, after *models.Project) []string {
 
 // sameID reports whether two IDs are one, nil being none.
 func sameID(a, b *uint64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+// raised reports whether a budget was raised from was to now: set where
+// there was none, or made larger.
+func raised(was, now *int) bool { return now != nil && (was == nil || *now > *was) }
 
 // sameBudget reports whether two budgets are one, nil being none.
 func sameBudget(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

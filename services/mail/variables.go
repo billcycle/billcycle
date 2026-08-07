@@ -573,6 +573,19 @@ var Kinds = []Kind{
 		},
 	},
 	{
+		Name: TemplateProjectBudget,
+		Variables: []Variable{
+			v("project.name", "The project: Office move, network and phones."),
+			v("project.customer", "Who it is for, or nothing for an internal project."),
+			v("project.logged", "The hours logged on it: 19.5 hours."),
+			v("project.budget", "Its budget: 24 hours."),
+			v("project.percent", "What of the budget is logged: 81%."),
+			v("project.left", "The hours left, or nothing once there are none: 4.5 hours."),
+			v("project.over", "How far over the budget it is, or nothing."),
+			v("project.admin_url", "The link to the project in admin."),
+		},
+	},
+	{
 		Name: TemplatePasswordReset,
 		Variables: []Variable{
 			v("staff.name", "Their name: Sam Ortiz."),

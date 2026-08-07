@@ -97,9 +97,9 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 	}
 
 	got := list()
-	if len(got.Items) != 31 || got.Items[0].Kind != "invoice" || !got.Items[0].Customer || got.Items[0].LastSent != nil ||
-		got.Items[0].Edited == nil || len(got.Items[0].Edited) != 0 || got.Items[30].Kind != "password_reset" ||
-		got.Items[30].Customer || !slices.Equal(got.Languages, []string{"en"}) {
+	if len(got.Items) != 32 || got.Items[0].Kind != "invoice" || !got.Items[0].Customer || got.Items[0].LastSent != nil ||
+		got.Items[0].Edited == nil || len(got.Items[0].Edited) != 0 || got.Items[31].Kind != "password_reset" ||
+		got.Items[31].Customer || got.Items[30].Kind != "project_budget" || got.Items[30].Customer || !slices.Equal(got.Languages, []string{"en"}) {
 		t.Fatalf("listed %+v", got)
 	}
 

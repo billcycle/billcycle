@@ -56,6 +56,7 @@ export function drawn(): Templates {
       staff("autopay_stopped"),
       staff("subscription_cancelled_staff"),
       staff("subscription_change"),
+      staff("project_budget"),
       staff("password_reset"),
     ],
     languages: ["en"],
