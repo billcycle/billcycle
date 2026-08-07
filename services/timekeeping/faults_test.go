@@ -94,6 +94,22 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Stop(t.Context(), w.who("sam"), f.timer.ID)
 		return err
 	}
+	week := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Week(t.Context(), "")
+		return err
+	}
+	day := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Day(t.Context(), "")
+		return err
+	}
+	ready := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Ready(t.Context())
+		return err
+	}
+	choices := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Choices(t.Context())
+		return err
+	}
 	q, create := testsupport.Query, testsupport.Create
 	tests := []struct {
 		name  string
@@ -140,6 +156,21 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"stop: stopping it", fault(testsupport.Delete, "timers", 0), stop, "stop the timer"},
 		{"stop: the time", fault(create, "time_entries", 0), stop, "log the timer's time"},
 		{"stop: the trail", fault(create, "activity", 0), stop, "record time.logged"},
+
+		{"week: the time", fault(q, "time_entries", 0), week, "read the week's time"},
+		{"week: the first", fault(q, "time_entries", 1), week, "find the first time logged"},
+		{"week: the timers", fault(q, "timers", 0), week, "read the timers running"},
+		{"week: the team", fault(q, "staff", 1), week, "read the team"},
+		{"day: the time", fault(q, "time_entries", 0), day, "read the day's time"},
+		{"day: the team", fault(q, "staff", 0), day, "read the team"},
+		{"ready: the time", fault(testsupport.Row, "time_entries", 0), ready, "add up the time to invoice"},
+		{"ready: the milestones", fault(q, "project_milestones", 0), ready, "find the milestones to invoice"},
+		{"ready: the projects", fault(q, "projects", 0), ready, "read the projects"},
+		{"choices: the team", fault(q, "staff", 0), choices, "list who logs time"},
+		{"choices: the projects", fault(q, "projects", 0), choices, "list the projects under way"},
+		{"choices: their names", fault(q, "projects", 1), choices, "read the projects"},
+		{"choices: the tasks", fault(q, "project_tasks", 0), choices, "list the projects' tasks"},
+		{"choices: the milestones", fault(q, "project_milestones", 0), choices, "list the projects' milestones"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
