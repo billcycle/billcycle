@@ -61,6 +61,7 @@ import (
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -241,6 +242,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		CreditNotes:   notes,
 		Quotes:        quoted,
 		Projects:      projects.New(gdb, store, projects.Options{}, log),
+		Time: timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"},
+			log),
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,

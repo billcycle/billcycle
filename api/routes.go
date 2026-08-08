@@ -61,6 +61,7 @@ import (
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 )
 
 // Deps is everything the API needs, constructed in main and passed in.
@@ -101,6 +102,8 @@ type Deps struct {
 	Quotes *quotes.Service
 	// Projects are the projects, and the tasks there are to do on each.
 	Projects *projects.Service
+	// Time is the time staff log, and the timers running.
+	Time *timekeeping.Service
 	// Connect tries Stripe's keys and PayPal's, and puts them in force.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, nil but
@@ -146,6 +149,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		CreditNotes:    d.CreditNotes,
 		Quotes:         d.Quotes,
 		Projects:       d.Projects,
+		Time:           d.Time,
 		DevPay:         d.DevPay,
 		DevPayPal:      d.DevPayPal,
 	})
