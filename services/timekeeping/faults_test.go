@@ -110,6 +110,18 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Choices(t.Context())
 		return err
 	}
+	thisWeek := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.ThisWeek(t.Context())
+		return err
+	}
+	logged := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.Logged(t.Context(), []uint64{w.hourly.ID})
+		return err
+	}
+	onProject := func(t *testing.T, w *world, _ fixture) error {
+		_, err := w.svc.OnProject(t.Context(), w.hourly.ID)
+		return err
+	}
 	q, create := testsupport.Query, testsupport.Create
 	tests := []struct {
 		name  string
@@ -171,6 +183,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"choices: their names", fault(q, "projects", 1), choices, "read the projects"},
 		{"choices: the tasks", fault(q, "project_tasks", 0), choices, "list the projects' tasks"},
 		{"choices: the milestones", fault(q, "project_milestones", 0), choices, "list the projects' milestones"},
+		{"this week: the time", fault(q, "time_entries", 0), thisWeek, "read this week's time"},
+		{"logged: the time", fault(testsupport.Row, "time_entries", 0), logged, "add up the projects' time"},
+		{"on a project: the time", fault(q, "time_entries", 0), onProject, "read the project's time"},
+		{"on a project: the team", fault(q, "staff", 0), onProject, "read the team"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

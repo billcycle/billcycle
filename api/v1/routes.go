@@ -279,7 +279,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
 	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects),
-		adminprojects.NewHandler(d.Projects))
+		adminprojects.NewHandler(d.Projects, d.Time))
 	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
 		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))

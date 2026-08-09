@@ -35,10 +35,10 @@ func (h *Handler) postProject(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	one, err := h.projects.Get(ctx, added.ID)
+	one, err := h.one(ctx, added.ID)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newOneResponse(one, h.projects.Today()))
+	response.Created(c, one)
 }

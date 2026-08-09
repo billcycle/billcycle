@@ -19,16 +19,16 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getProject is one project, as its page shows it.
+// getProject is one project, as its page shows it, with its time.
 func (h *Handler) getProject(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
 		return
 	}
-	one, err := h.projects.Get(c.Request.Context(), id)
+	one, err := h.one(c.Request.Context(), id)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newOneResponse(one, h.projects.Today()))
+	response.OK(c, one)
 }

@@ -13,31 +13,35 @@
 
 // Package projects is admin's Projects: the work done for customers, by the
 // hour or at a fixed price paid in milestones, and the business's own, each
-// with what there is to do on it. Whoever may see the customers sees the
-// projects; whoever manages projects starts them, from a quote or afresh,
-// changes them, marks them done and keeps their tasks.
+// with what there is to do on it and the time logged on it. Whoever may see
+// the customers sees the projects; whoever manages projects starts them,
+// from a quote or afresh, changes them, marks them done and keeps their
+// tasks.
 //
 // A project is addressed by its ID (/admin/projects/4): it has no number,
 // and its name is the business's to change.
 package projects
 
 import (
+	"context"
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customfields"
 	projsvc "github.com/billcycle/billcycle/services/projects"
+	timesvc "github.com/billcycle/billcycle/services/timekeeping"
 )
 
-// Handler serves the projects.
+// Handler serves the projects, with the time logged on them.
 type Handler struct {
 	projects *projsvc.Service
+	time     *timesvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *projsvc.Service) *Handler {
-	return &Handler{projects: s}
+func NewHandler(s *projsvc.Service, t *timesvc.Service) *Handler {
+	return &Handler{projects: s, time: t}
 }
 
 // projectRequest is the project window, every field each time it is sent: a
@@ -173,22 +177,44 @@ type projectResponse struct {
 	// Price is what a fixed price comes to, its milestones added up, and
 	// ToInvoice what of it is still to invoice, in MilestonesLeft
 	// milestones; each is 0 for a project billed any other way.
-	Price          int64     `json:"price"`
-	ToInvoice      int64     `json:"to_invoice"`
-	MilestonesLeft int64     `json:"milestones_left"`
-	CreatedBy      string    `json:"created_by"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Price          int64 `json:"price"`
+	ToInvoice      int64 `json:"to_invoice"`
+	MilestonesLeft int64 `json:"milestones_left"`
+	// LoggedMinutes is all the time logged on it, to the minute, which its
+	// hours used of the budget are.
+	LoggedMinutes int       `json:"logged_minutes"`
+	CreatedBy     string    `json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
-func newProjectResponse(l projsvc.Listed) projectResponse {
+func newProjectResponse(l projsvc.Listed, logged int) projectResponse {
 	p := l.Project
 	return projectResponse{
 		ID: p.ID, Name: p.Name, Billing: p.Billing, Currency: p.Currency, Rate: p.Rate,
 		BudgetMinutes: p.BudgetMinutes, DueOn: p.DueOn, StartedOn: p.StartedOn, Status: p.Status, DoneAt: p.DoneAt,
 		Customer: newCustomerRef(l.Customer), Lead: newPersonRef(l.Lead), Price: l.Price, ToInvoice: l.ToInvoice,
-		MilestonesLeft: l.Milestones, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		MilestonesLeft: l.Milestones, LoggedMinutes: logged, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
+		UpdatedAt: p.UpdatedAt,
 	}
+}
+
+// newProjectResponses are projects as a list shows them, each with the time
+// logged on it, which h reads for all of them at once.
+func (h *Handler) newProjectResponses(ctx context.Context, list []projsvc.Listed) ([]projectResponse, error) {
+	ids := make([]uint64, 0, len(list))
+	for _, l := range list {
+		ids = append(ids, l.Project.ID)
+	}
+	logged, err := h.time.Logged(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]projectResponse, 0, len(list))
+	for _, l := range list {
+		out = append(out, newProjectResponse(l, logged[l.Project.ID]))
+	}
+	return out, nil
 }
 
 // taskResponse is a task on a project's page.
@@ -238,14 +264,75 @@ type oneResponse struct {
 	// variable: text, or for several of a list a list of its choices. A
 	// field holding nothing is left out.
 	Fields map[string]any `json:"fields"`
+	// WeekStart and WeekEnd are the first and last days of this week where
+	// the business is, whose time a fixed price's page and an internal
+	// project's list; Entries is all the time logged on it, the latest
+	// first.
+	WeekStart string          `json:"week_start"`
+	WeekEnd   string          `json:"week_end"`
+	Entries   []entryResponse `json:"entries"`
 }
 
-func newOneResponse(one *projsvc.One, today string) oneResponse {
+// entryResponse is time logged on a project, as its page lists it: whose it
+// is, and the task or milestone it is on, each null for none or for one
+// removed since.
+type entryResponse struct {
+	ID        uint64    `json:"id"`
+	WorkedOn  string    `json:"worked_on"`
+	Minutes   int       `json:"minutes"`
+	Note      string    `json:"note"`
+	Billable  bool      `json:"billable"`
+	Person    personRef `json:"person"`
+	Task      *partRef  `json:"task"`
+	Milestone *partRef  `json:"milestone"`
+}
+
+// partRef is a task or a milestone, as time names what it is on.
+type partRef struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}
+
+func newEntryResponse(e timesvc.Entry) entryResponse {
+	out := entryResponse{
+		ID: e.ID, WorkedOn: e.WorkedOn, Minutes: e.Minutes, Note: e.Note, Billable: e.Billable,
+		Person: personRef{ID: e.Staff.ID, Name: e.Staff.Name},
+	}
+	if e.Task != nil {
+		out.Task = &partRef{ID: e.Task.ID, Name: e.Task.Name}
+	}
+	if e.Milestone != nil {
+		out.Milestone = &partRef{ID: e.Milestone.ID, Name: e.Milestone.Name}
+	}
+	return out
+}
+
+// one is the project with the ID as its page shows it, with its time.
+func (h *Handler) one(ctx context.Context, id uint64) (*oneResponse, error) {
+	one, err := h.projects.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	logged, err := h.time.OnProject(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := newOneResponse(one, h.projects.Today(), logged)
+	return &out, nil
+}
+
+func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime) oneResponse {
 	listed := projsvc.Listed{Project: one.Project, Customer: one.Customer, Lead: one.Lead}
 	out := oneResponse{
 		Product: newProductRef(one.Product), Tasks: make([]taskResponse, 0, len(one.Tasks)),
 		Milestones: make([]milestoneResponse, 0, len(one.Milestones)), Today: today,
-		Fields: customfields.Form(one.Fields),
+		Fields: customfields.Form(one.Fields), WeekStart: logged.Start, WeekEnd: logged.End,
+		Entries: make([]entryResponse, 0, len(logged.Entries)),
+	}
+	minutes := 0
+	for _, e := range logged.Entries {
+		out.Entries = append(out.Entries, newEntryResponse(e))
+		minutes += e.Minutes
 	}
 	if one.Quote != nil {
 		out.Quote = &quoteRef{Number: one.Quote.Number, Title: one.Quote.Title}
@@ -262,7 +349,7 @@ func newOneResponse(one *projsvc.One, today string) oneResponse {
 	}
 	// Nothing invoices a milestone yet, so each is still to invoice.
 	listed.ToInvoice = listed.Price
-	out.projectResponse = newProjectResponse(listed)
+	out.projectResponse = newProjectResponse(listed, minutes)
 	return out
 }
 
@@ -286,15 +373,18 @@ type countsResponse struct {
 // figuresResponse is what the page's figures say: how many projects there
 // are, are under way, and of those how many are internal; what the
 // milestones of fixed prices still have to invoice, in each currency, the
-// business's first, Currency being the business's; and the next day one is
-// invoiced on, with its project, or null.
+// business's first, Currency being the business's; the next day one is
+// invoiced on, with its project, or null; and the minutes the team has
+// logged this week, all of them and those billable.
 type figuresResponse struct {
-	Currency  string        `json:"currency"`
-	All       int64         `json:"all"`
-	Active    int64         `json:"active"`
-	Internal  int64         `json:"internal"`
-	ToInvoice []sumResponse `json:"to_invoice"`
-	Next      *nextResponse `json:"next"`
+	Currency     string        `json:"currency"`
+	All          int64         `json:"all"`
+	Active       int64         `json:"active"`
+	Internal     int64         `json:"internal"`
+	ToInvoice    []sumResponse `json:"to_invoice"`
+	Next         *nextResponse `json:"next"`
+	WeekMinutes  int           `json:"week_minutes"`
+	WeekBillable int           `json:"week_billable"`
 }
 
 // sumResponse is an amount in one currency.
