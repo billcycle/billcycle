@@ -8432,6 +8432,10 @@ export const en = {
       // Under every link revoked at once: the links to documents and the sign-in links that stopped, together.
       linksRevoked: "No link was still working | One link stopped working | {n} links stopped working",
       byLink: "By the link sent to {email}",
+      // Under somebody else's time, whose it is; under time a timer logged as it was stopped, that it did: "For Lee
+      // Chen · From a timer".
+      timeFor: "For {name}",
+      fromTimer: "From a timer",
       // Autopay turned on by staff with the support code the customer read back, by who read it.
       byCode: "with the support code {who} read back",
       // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
@@ -8631,6 +8635,9 @@ export const en = {
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",
+    // How long time logged was, as the drawing's trail says it: "logged 3 hours on Patient portal integration", "1.5
+    // hours", "1 hour".
+    hours: "{n} hours | {n} hour | {n} hours",
     // An entry opened beside the list.
     panel: {
       entry: "Entry",
