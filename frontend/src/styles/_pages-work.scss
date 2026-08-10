@@ -29,6 +29,10 @@
   gap: 8px;
   background: var(--bs-tertiary-bg);
 }
+// Projects: the hours used of a budget, over its bar, never narrower than the figure.
+.bc-work-meter {
+  min-width: 96px;
+}
 
 // Your profile: you, larger.
 .bc-av.bc-work-avxl {
@@ -62,7 +66,7 @@
 }
 
 // Projects and a project: their figures four to a row on a wide screen, as drawn, however few of them there are, so
-// that the one a project by the hour has is a tile the size of the drawing's rather than a band across the page. An
+// that the two a project by the hour has are tiles the size of the drawing's rather than bands across the page. An
 // internal project's are drawn three to a row.
 @media (min-width: 1200px) {
   .bc-kpis.bc-work-kpis {

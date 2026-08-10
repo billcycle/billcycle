@@ -1546,9 +1546,9 @@ describe("a customer's people", () => {
 describe("a customer's projects", () => {
   const PROJECTS = `GET ${HARBOR}/projects`;
 
-  it("lists each of their projects, with how it is billed, who leads it and when it is due", async () => {
+  it("lists each of their projects, with how it is billed, who leads it, when it is due and its hours", async () => {
     await open("/customers/harbor-pine-dental/projects", viewer, {
-      [PROJECTS]: { items: [move, { ...portal, lead: null, due_on: "" }, archive] },
+      [PROJECTS]: { items: [move, { ...portal, lead: null, due_on: "", budget_minutes: null }, archive] },
     });
     const tabs = wrapper!.findAll(".bc-tabs a");
     expect(tabs[8]!.text()).toBe("Projects 3");
@@ -1567,6 +1567,16 @@ describe("a customer's projects", () => {
     );
     expect(rows[0]!.get("a").attributes("href")).toBe("/projects/4");
     expect(rows[0]!.find(".bc-org .bi-kanban").exists()).toBe(true);
+    // Under each, the hours logged of its budget over a bar of them, amber once past it, or the hours alone.
+    expect(rows.map((r) => r.get("[data-test=hours]").text())).toEqual([
+      "9.25 h logged of 24 h",
+      "71 h logged",
+      "40.5 h logged of 24 h",
+    ]);
+    expect(rows.map((r) => r.find(".progress").exists())).toEqual([true, false, true]);
+    expect(rows[0]!.get(".progress").attributes("aria-valuenow")).toBe("39");
+    expect(rows[0]!.get(".progress").attributes("style")).toContain("height: 8px");
+    expect(rows[2]!.get(".progress-bar").classes()).toContain("bg-warning");
   });
 
   it("says when they have none, and why they could not be read", async () => {

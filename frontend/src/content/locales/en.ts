@@ -3395,6 +3395,10 @@ export const en = {
     noneScheduled: "None scheduled",
     activeProjects: "Active projects",
     internalCount: "{n} internal, not billed",
+    // The team's hours this week: "46.75 h", and under it "32.75 h billable (70%)"; and the button to Time.
+    loggedThisWeek: "Logged this week",
+    weekBillable: "{billable} billable ({pct}%)",
+    time: "Time",
     find: "Find a project or customer",
     customer: "Customer",
     allCustomers: "All customers",
@@ -3403,6 +3407,7 @@ export const en = {
     // The list.
     project: "Project",
     billing: "Billing",
+    hoursColumn: "Hours",
     toInvoiceColumn: "To invoice",
     due: "Due",
     status: "Status",
@@ -3421,6 +3426,12 @@ export const en = {
     milestonesLeft: "{n} milestones | {n} milestone | {n} milestones",
     // A time in hours: "24 h", "7.5 h".
     hours: "{n} h",
+    // The hours used of a budget: "9.25 of 24 h", and once past it, "· 2 h over"; a project with none says so.
+    hoursOf: "{logged} of {budget}",
+    over: "· {hours} over",
+    noBudget: "No budget",
+    // The bar of the hours used, as a screen reader hears it.
+    budgetUsed: "Hours used of the budget",
     none: "No projects yet",
     noneMore: "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
     noMatch: "No project matches “{q}”.",
@@ -3495,6 +3506,7 @@ export const en = {
       internalSub: "Internal · not billed",
       internalSubLed: "Internal · not billed · led by {lead}",
       edit: "Edit project",
+      logTime: "Log time",
       internalLead: "An internal project.",
       internalMore: "Its time is never invoiced, and the reports count it as not billable.",
       // The figures.
@@ -3503,6 +3515,46 @@ export const en = {
       // Under it: "2 milestones, next Jan 15".
       leftNext: "{n} milestones, next {day} | {n} milestone, next {day} | {n} milestones, next {day}",
       due: "Due",
+      // The hours used of the budget: "9.25 of 24 h", "39% of the budget".
+      hours: "Hours",
+      ofBudget: "{pct}% of the budget",
+      // What a fixed price comes to an hour of the time logged on it, and would if it took all of its budget: "$133.33
+      // if it takes all 90 h".
+      perHour: "Price per hour so far",
+      perHourAll: "{rate} if it takes all {budget}",
+      // An internal project's time, all of it and this week's, and whoever logged it: "Alex Rivera, Priya Nair".
+      logged: "Logged",
+      thisWeek: "{hours} this week",
+      people: "People",
+      // The time logged on it: a project by the hour lists all of it, "5 entries, all billable, at $125.00 an hour"; a
+      // fixed price and an internal project, this week's, "16.5 h this week · 71 h in all".
+      time: "Time",
+      timeAll:
+        "{n} entries, all billable, at {rate} an hour | {n} entry, billable, at {rate} an hour | {n} entries, all billable, at {rate} an hour",
+      timeSome: "{n} entries, {billable} of them billable, at {rate} an hour",
+      timeNone: "{n} entries, none billable | {n} entry, not billable | {n} entries, none billable",
+      noTime: "No time logged yet.",
+      timeWeek: "Time this week",
+      timeWeekFixed: "{week} this week · {all} in all. Tracked against the budget, not invoiced by the hour.",
+      timeWeekInternal: "{week} this week · {before} before it",
+      noTimeWeek: "No time logged this week.",
+      date: "Date",
+      who: "Who",
+      task: "Task",
+      noTask: "No task",
+      billingColumn: "Billing",
+      // Whether time is invoiced: by the hour, not yet; a fixed price's is in its price; and an internal project's, or
+      // time switched off, is not billable.
+      unbilled: "Unbilled",
+      inThePrice: "In the price",
+      notBillable: "Not billable",
+      // Under an internal project's Tasks: each task's hours this week, then the time before it.
+      tasksWeek: "Hours this week, by task",
+      beforeWeek: "Before this week",
+      // The Budget card: "71 h logged", "19 h left", or once past it, "2 h over".
+      budgetLogged: "{hours} logged",
+      budgetLeft: "{hours} left",
+      budgetOver: "{hours} over",
       milestones: "Milestones",
       milestonesSub:
         "A scheduled milestone becomes a draft invoice on its date. One that waits for an event is invoiced by hand.",
@@ -3551,6 +3603,9 @@ export const en = {
       fixed: "Fixed price, {price}",
       ledBy: "led by {name}",
       due: "due {day}",
+      // Under its bar: "38.5 h logged of 60 h", or with no budget, "12 h logged".
+      loggedOf: "{logged} logged of {budget}",
+      loggedNone: "{logged} logged",
       none: "No projects",
       noneMore: "{name} has no project. The projects started for them are listed here.",
     },
