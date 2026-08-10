@@ -3564,6 +3564,42 @@ export const en = {
     },
   },
 
+  // Time: the window time is added and changed in, and a timer started in.
+  time: {
+    window: {
+      addTitle: "Add time",
+      editTitle: "Edit time",
+      timerTitle: "Start timer",
+      who: "Who",
+      whoHelp: "Admins and Billing can add time for anyone.",
+      date: "Date",
+      project: "Project",
+      noProject: "No project",
+      // A project to choose: "Office move, network and phones · Kestrel Law", or the business's own, "… · internal".
+      option: "{name} · {customer}",
+      internal: "internal",
+      task: "Task",
+      milestone: "Milestone",
+      hours: "Hours",
+      unit: "h",
+      hoursHelp: "Or a start and end, such as 1:00–2:30",
+      hoursUnread: "Type the hours, such as 1.5 or 1:30, or a start and end, such as 1:00–2:30.",
+      note: "Note",
+      optional: "(optional)",
+      billable: "Billable",
+      // Under Billable, as the project has it: "Invoiced at $125.00 an hour, the project's rate."
+      billableAt: "Invoiced at {rate} an hour, the project's rate.",
+      inThePrice: "In the price: a fixed price's time counts against its budget.",
+      internalNot: "An internal project's time is never billable.",
+      noProjectNot: "Time on no project is not billable.",
+      cancel: "Cancel",
+      addAnother: "Add another",
+      add: "Add time",
+      save: "Save",
+      start: "Start timer",
+    },
+  },
+
   // ---- quotes: the list of them
   quotes: {
     title: "Quotes",
