@@ -126,6 +126,12 @@ main:focus {
   background: var(--bc-accent);
   color: var(--bc-on-accent);
 }
+// Larger, as a timer running shows whose it is.
+.bc-av.lg {
+  width: 44px;
+  height: 44px;
+  font-size: 0.9375rem;
+}
 
 // ---- admin: the ink rail, and the bar over the page
 .bc-admin {

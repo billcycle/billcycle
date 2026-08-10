@@ -238,6 +238,7 @@ export const en = {
     payments: "Payments",
     work: "Work",
     projects: "Projects",
+    time: "Time",
     products: "Products",
     records: "Records",
     emails: "Emails",
@@ -261,6 +262,7 @@ export const en = {
       customer: "Customer",
       creditNote: "Credit note",
       payment: "Payment",
+      timeEntry: "Time entry",
     },
     breadcrumb: "Breadcrumb",
     settings: "Settings",
@@ -3564,8 +3566,90 @@ export const en = {
     },
   },
 
-  // Time: the window time is added and changed in, and a timer started in.
+  // Time: the team's week, a day of it, the timers running and what is ready to invoice; and the window time is added,
+  // changed and a timer started in.
   time: {
+    title: "Time",
+    // Under the title: "Week of Nov 30 – Dec 6, 2026"; with nothing logged, "Week of Nov 30 – Dec 6 · nothing logged
+    // yet".
+    weekOf: "Week of {from} – {to}, {year}",
+    weekOfNone: "Week of {from} – {to} · nothing logged yet",
+    // The week's buttons, as a screen reader hears the group and its arrows.
+    weeks: "Week",
+    lastWeek: "Last week",
+    thisWeek: "This week",
+    nextWeek: "Next week",
+    addTime: "Add time",
+    startTimer: "Start timer",
+    // On Start timer while the person's own runs.
+    yoursRuns: "Your timer is running: stop it to start another.",
+    // The timers running.
+    running: "Running now",
+    runningSub:
+      "Its time joins the week when it is stopped. Admins and Billing can stop anyone's timer; staff stop their own.",
+    // Under a timer: "Priya Nair · Insurance card upload · started 7:30 AM · billable".
+    started: "started {time}",
+    billable: "billable",
+    notBillable: "not billable",
+    // Its clock, as a screen reader hears it: "Running for 1:42:16".
+    runningFor: "Running for {time}",
+    stop: "Stop",
+    noProject: "No project",
+    // The week.
+    week: "The week",
+    // Under it: "46.75 h logged · 32.75 h billable (70%)".
+    weekSub: "{logged} logged · {billable} billable ({pct}%)",
+    show: "Show",
+    weekView: "Week",
+    dayView: "Day",
+    projectAndTask: "Project and task",
+    total: "Total",
+    // Beside a person's name: "18.5 h · 14 h billable".
+    personSub: "{logged} · {billable} billable",
+    // A row's second line, its task or its note, and when its time is not billable: "Data import · not billable".
+    notBillableLine: "{line} · not billable",
+    // A day with no time, in its cell.
+    nothing: "·",
+    // Today's cell with a timer running in it.
+    timerRunning: "Timer running",
+    // The bars by project, and what their colours say.
+    byProject: "This week by project",
+    byProjectThen: "That week by project",
+    billableKey: "Billable",
+    notBillableKey: "Not billable",
+    // Ready to invoice: "Kestrel Law · 9.25 h not invoiced"; "Copperline Logistics · Design milestone, Dec 15".
+    ready: "Ready to invoice",
+    readySub: "Time and milestones not on a sent invoice",
+    projects: "Projects",
+    notInvoiced: "{customer} · {hours} not invoiced",
+    milestoneOn: "{customer} · {milestone} milestone, {day}",
+    open: "Open",
+    nothingReady: "Nothing is ready to invoice.",
+    // A week with nothing logged.
+    none: "Nothing logged this week",
+    noneThen: "Nothing logged that week",
+    noneMore: "Start a timer, or add time by hand. Time logged on a project can be invoiced from the project.",
+    // The Day view: the days of the week to choose from, as a screen reader hears the group; under the day, "7.5 h
+    // logged · 6 h billable".
+    days: "Day",
+    daySub: "{logged} logged · {billable} billable",
+    dayNone: "Nothing logged on this day.",
+    who: "Who",
+    hours: "Hours",
+    edit: "Edit",
+    remove: "Remove",
+    // What a screen reader hears of each entry's buttons: "Edit Lee Chen’s 1.5 h".
+    editOne: "Edit {name}’s {hours}",
+    removeOne: "Remove {name}’s {hours}",
+    // What is said once time is kept: "Logged 1.5 h.", or for somebody else, "Logged 1.5 h for Lee Chen."
+    logged: "Logged {hours}.",
+    loggedFor: "Logged {hours} for {name}.",
+    saved: "Saved {name}’s {hours}.",
+    removed: "Removed {name}’s {hours}.",
+    timerStarted: "Your timer is running.",
+    // A timer stopped: "Logged 0.75 h from Priya Nair’s timer."
+    timerStopped: "Logged {hours} from {name}’s timer.",
+    // The window time is added and changed in, and a timer started in.
     window: {
       addTitle: "Add time",
       editTitle: "Edit time",

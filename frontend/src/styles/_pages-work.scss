@@ -2,6 +2,34 @@
 // What the pages of the person signed in draw that no other page does, as the mockup drew it (its _pages-work.scss).
 // Each part comes with the first page that uses it.
 
+// Time: the week, wider than a phone, so that it scrolls sideways inside its card, its first column the widest; the bars
+// by project, whose names are longer than the shared bars' column, and on a phone above their bar; and a person's name
+// across the whole week, above their rows.
+.bc-work-week {
+  min-width: 760px;
+  grid-template-columns: minmax(200px, 2.6fr) repeat(7, minmax(52px, 1fr)) minmax(60px, 0.8fr);
+}
+.bc-work-bars .bc-bar-row {
+  grid-template-columns: minmax(120px, 240px) minmax(0, 1fr) max-content;
+}
+@media (max-width: 575.98px) {
+  .bc-work-bars .bc-bar-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 4px;
+  }
+  .bc-work-bars .bc-bar-row > span:first-child {
+    grid-column: 1 / -1;
+  }
+}
+.bc-week .bc-work-span {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--bs-tertiary-bg);
+}
+
 // Your profile: you, larger.
 .bc-av.bc-work-avxl {
   width: 72px;

@@ -62,6 +62,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
           { path: "projects", name: "admin-projects", component: Page, meta: { title: "projects.title" } },
           { path: "projects/:id", name: "admin-project", component: Page, meta: { title: "projects.title" } },
+          { path: "time", name: "admin-time", component: Page, meta: { title: "time.title" } },
           { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
           { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
           { path: "invoices", name: "admin-invoices", component: Page, meta: { title: "invoices.title" } },
@@ -290,6 +291,48 @@ describe("admin's bar", () => {
     await items[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-credit-note-new");
+  });
+
+  it("has Time entry last under the rule for the roles that log time, which no key makes", async () => {
+    const router = await open("/", {
+      ...biller,
+      permissions: [...biller.permissions, "invoices.void", "payments.record", "time.log"],
+    });
+    const button = wrapper!.find(".bc-top .btn-primary");
+    const menu = wrapper!.get(".bc-new-menu");
+    const items = menu.findAll("a.dropdown-item");
+    expect(items.map((a) => a.text())).toEqual([
+      "InvoiceI",
+      "QuoteQ",
+      "CustomerC",
+      "Credit note",
+      "PaymentP",
+      "Time entry",
+    ]);
+    // It opens Time with its window open.
+    expect(items[5]!.attributes("href")).toBe("/time?add=1");
+    expect(items[5]!.find(".bi-stopwatch").exists()).toBe(true);
+    expect(items[5]!.find(".bc-kbd").exists()).toBe(false);
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "t" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-home");
+    await items[5]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/time?add=1");
+  });
+
+  it("puts the rule over Time entry for Staff, who log time and record nothing", async () => {
+    await open("/", { ...staff, permissions: [...staff.permissions, "documents.write", "time.log"] });
+    const lis = wrapper!.get(".bc-new-menu").findAll(":scope > li");
+    expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
+      "Create",
+      "InvoiceI",
+      "QuoteQ",
+      "CustomerC",
+      "-",
+      "Time entry",
+    ]);
   });
 
   it("puts the rule over Credit note when nothing recorded follows it", async () => {
@@ -557,6 +600,29 @@ describe("admin's rail", () => {
     await router.push("/products");
     await flushPromises();
     expect(link("Projects")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Time between Projects and Products for the roles that log time, marked anywhere on it", async () => {
+    const router = await open("/time?day=2026-12-03", { ...staff, permissions: [...staff.permissions, "time.log"] });
+    const links = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    expect(links.slice(links.indexOf("Projects"), links.indexOf("Products") + 1)).toEqual([
+      "Projects",
+      "Time",
+      "Products",
+    ]);
+    expect(link("Time")!.attributes("href")).toBe("/time");
+    expect(link("Time")!.find(".bi-stopwatch").exists()).toBe(true);
+    expect(link("Time")!.attributes("aria-current")).toBe("page");
+    expect(link("Projects")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/projects");
+    await flushPromises();
+    expect(link("Time")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has no Time for a role that logs no time", async () => {
+    await open("/projects", viewer);
+    expect(link("Projects")).toBeDefined();
+    expect(link("Time")).toBeUndefined();
   });
 
   it("has Products under Work for every role that may see customers, marked with a product open", async () => {
