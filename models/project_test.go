@@ -80,3 +80,65 @@ func TestProjectTableNames(t *testing.T) {
 		})
 	}
 }
+
+// Once an invoice bills a milestone, its status follows the invoice's: on a
+// draft, invoiced once sent and paid once paid; with none, or a void one,
+// which bills nothing, it keeps its own.
+func TestMilestoneStatusOn(t *testing.T) {
+	dated := ProjectMilestone{Name: "Design", DueOn: "2026-12-15"}
+	waiting := ProjectMilestone{Name: "Launch", WaitsFor: "When it launches"}
+	tests := []struct {
+		name    string
+		m       ProjectMilestone
+		invoice string
+		want    string
+	}{
+		{"on no invoice, dated", dated, "", MilestoneScheduled},
+		{"on no invoice, waiting", waiting, "", MilestonePending},
+		{"on a draft", dated, InvoiceDraft, MilestoneDrafted},
+		{"sent", waiting, InvoiceDue, MilestoneInvoiced},
+		{"paid", dated, InvoicePaid, MilestonePaid},
+		{"voided, which frees it", dated, InvoiceVoid, MilestoneScheduled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.m.StatusOn(tt.invoice); got != tt.want {
+				t.Errorf("StatusOn(%q) = %q, want %q", tt.invoice, got, tt.want)
+			}
+		})
+	}
+}
+
+// The line billing a milestone names it by its reference, which nothing
+// else's reads as: time's references are hexadecimal.
+func TestMilestoneRefs(t *testing.T) {
+	m := ProjectMilestone{ID: 42}
+	if got := m.Ref(); got != "milestone-42" {
+		t.Fatalf("Ref() = %q, want milestone-42", got)
+	}
+	tests := []struct {
+		ref  string
+		id   uint64
+		some bool
+	}{
+		{m.Ref(), 42, true},
+		{"milestone-18446744073709551615", 18446744073709551615, true},
+		{"0f3c9a7d5e1b42c68d9e0a1b2c3d4e5f", 0, false},
+		{"", 0, false},
+		{"milestone-", 0, false},
+		{"milestone-0", 0, false},
+		{"milestone-x1", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			id, ok := MilestoneOf(tt.ref)
+			if id != tt.id || ok != tt.some {
+				t.Errorf("MilestoneOf(%q) = %d, %v; want %d, %v", tt.ref, id, ok, tt.id, tt.some)
+			}
+		})
+	}
+	largest := ProjectMilestone{ID: 18446744073709551615}
+	if len(largest.Ref()) > 32 {
+		t.Error("the largest milestone's reference does not fit a line's 32 characters")
+	}
+}
