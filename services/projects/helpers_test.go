@@ -262,7 +262,7 @@ func (w *world) snapshot(t *testing.T) string {
 	var b strings.Builder
 	for _, rows := range []any{
 		&[]models.Project{}, &[]models.ProjectTask{}, &[]models.ProjectMilestone{}, &[]models.CustomValue{},
-		&[]models.Activity{},
+		&[]models.Activity{}, &[]models.TimeEntry{}, &[]models.Timer{},
 	} {
 		if err := w.db.Order("id").Find(rows).Error; err != nil {
 			t.Fatal(err)

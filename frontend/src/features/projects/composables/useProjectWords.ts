@@ -23,17 +23,22 @@ export function useProjectWords() {
     }
   }
 
+  // qty is a time kept to the minute as a number of hours, as a table's Hours column writes it and a figure the
+  // hours used of a budget, "9.25 of 24 h": "9.25", "3".
+  function qty(minutes: number): string {
+    return new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(minutes / 60);
+  }
+
   // hours is a time kept to the minute, written in hours, to the quarter as the drawings write them: "24 h",
   // "7.5 h", "0.25 h".
   function hours(minutes: number): string {
-    const n = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(minutes / 60);
-    return t("projects.hours", { n });
+    return t("projects.hours", { n: qty(minutes) });
   }
 
   const status = (s: Status): string => t(`projects.statuses.${s}`);
   const tone = (s: Status): "ok" | undefined => (s === "active" ? "ok" : undefined);
 
-  return { amount, billing, hours, status, tone };
+  return { amount, billing, hours, qty, status, tone };
 }
 
 // typedHours is an hours field's minutes: "24" is 1440, "7.5" or "7,5" is 450, and empty is null; undefined is what is

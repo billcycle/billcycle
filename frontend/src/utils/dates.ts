@@ -191,6 +191,28 @@ export function weekdayAndDay(day: string, now = new Date()): string {
   }).format(new Date(year!, month! - 1, date!));
 }
 
+// shortWeekday is a day the server sends as a date alone, as a project's Time card dates the time logged on it: "Thu,
+// Dec 3", with the year when it is not this year's: "Mon, Jan 4, 2027". Like longDay, it is read as it is written.
+export function shortWeekday(day: string, now = new Date()): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: year === now.getFullYear() ? undefined : "numeric",
+  }).format(new Date(year!, month! - 1, date!));
+}
+
+// weekColumn is a day the server sends as a date alone, as a week's column heads it: its weekday and the day of the
+// month, "Mon 30". Like longDay, it is read as it is written.
+export function weekColumn(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const weekdayName = new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(
+    new Date(year!, month! - 1, date!),
+  );
+  return `${weekdayName} ${date}`;
+}
+
 // wallTime is a day and a time the server sends as they read where the business is ("2026-12-09T08:00"), as the drawing
 // writes a time to come: "Wed, Dec 9, 8:00 AM", with the year when it is not this year's: "Fri, Jan 8, 2027, 8:00 AM".
 // Like calendarDay, it is read as it is written rather than moved into the browser's zone: a send set for eight in the

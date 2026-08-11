@@ -87,6 +87,10 @@ type Project struct {
 	// UpdatedAt is when somebody last changed it, by the service's clock
 	// rather than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// BudgetToldAt is when its lead was told its hours had passed 80% of its
+	// budget, nil until they are: the email goes once, and again only once
+	// the budget is raised, which clears it.
+	BudgetToldAt *time.Time `gorm:"column:budget_told_at"`
 }
 
 // TableName is the projects table.

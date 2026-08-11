@@ -62,7 +62,8 @@ const LIMIT = 50;
 // that staff send from a customer's page; the subscriptions are a run skipped, an end, a cancellation and a new amount; the quotes include their reminders
 // and signed copies; support codes are a kind of their own, as drawn; the sign-in links include the portal's
 // invitations, which are one too; and the staff notices are every email to staff: a cancellation, a change a customer
-// asked for, autopay stopped, a quote's answer, and a password reset, which the drawn filter has no kind of its own for.
+// asked for, autopay stopped, a quote's answer, a project's budget 80% used, and a password reset, which the drawn filter
+// has no kind of its own for.
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice", "credit_note"],
   reminders: ["reminder", "overdue", "late_fee"],
@@ -86,6 +87,7 @@ const KINDS: Record<string, string[]> = {
     "subscription_change",
     "autopay_stopped",
     "quote_decided",
+    "project_budget",
     "password_reset",
   ],
 };

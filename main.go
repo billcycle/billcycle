@@ -80,6 +80,7 @@ import (
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 
 	// The time zones, in the binary. The image is built on scratch, which has
 	// no zone files, and without them every zone but UTC would be refused as
@@ -428,6 +429,12 @@ func runContext(ctx context.Context) error {
 	// internal one kept in the business's currency as the settings stand.
 	projectService := projects.New(gdb, store, projects.Options{}, log)
 
+	// The time staff log, its days and weeks where the business is, and
+	// each project's lead told by email, through the outbox, as its hours
+	// near its budget.
+	timeService := timekeeping.New(gdb, store, outbox,
+		timekeeping.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath}, log)
+
 	// The counts documents are numbered by, in the form Settings › Invoices
 	// & quotes sets, and the year the business's time zone says it is.
 	counterService := counters.New(gdb, store, counters.Options{}, log)
@@ -618,6 +625,7 @@ func runContext(ctx context.Context) error {
 		CreditNotes:    creditNoteService,
 		Quotes:         quoteService,
 		Projects:       projectService,
+		Time:           timeService,
 	}
 
 	r := newEngine(cfg, log, reg)

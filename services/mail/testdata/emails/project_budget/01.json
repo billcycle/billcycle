@@ -1,0 +1,13 @@
+{
+ "brand": "own",
+ "params": {
+  "budget": "24 hours",
+  "customer": "Kestrel Law",
+  "left": "4.5 hours",
+  "link": "https://billing.fjord.example/admin/projects/4",
+  "logged": "19.5 hours",
+  "name": "Office move, network and phones",
+  "over": "",
+  "percent": "81%"
+ }
+}

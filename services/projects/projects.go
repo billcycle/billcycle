@@ -201,6 +201,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}
 		p.Name, p.Billing, p.Rate, p.BudgetMinutes, p.DueOn, p.LeadID = c.name, c.billing, c.rate, c.budget, c.dueOn,
 			in.Lead
+		// Its lead is told once its hours pass 80% of its budget
+		// (services/timekeeping), and again only once the budget is raised.
+		if raised(before.BudgetMinutes, c.budget) {
+			p.BudgetToldAt = nil
+		}
 		moved, err := milestones(ctx, tx, p.ID, c.milestones, now)
 		if err != nil {
 			return err
@@ -233,6 +238,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		p.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(p).Error; err != nil {
 			return fmt.Errorf("change the project: %w", err)
+		}
+		if p.Billing != before.Billing {
+			if err := rebill(ctx, tx, p); err != nil {
+				return err
+			}
 		}
 		about := audit.Project(p.ID, p.CustomerID)
 		if len(fields) > 0 {
@@ -376,10 +386,35 @@ func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []model
 			gone = append(gone, m.ID)
 		}
 	}
+	// The time logged against a milestone removed, and a timer running on
+	// one, stay on the project.
+	for _, on := range []any{&models.TimeEntry{}, &models.Timer{}} {
+		if err := tx.WithContext(ctx).Model(on).Where("milestone_id IN ?", gone).Update("milestone_id", nil).
+			Error; err != nil {
+			return false, fmt.Errorf("keep the time on the milestones removed: %w", err)
+		}
+	}
 	if err := tx.WithContext(ctx).Where("id IN ?", gone).Delete(&models.ProjectMilestone{}).Error; err != nil {
 		return false, fmt.Errorf("remove the project's milestones: %w", err)
 	}
 	return true, nil
+}
+
+// rebill makes the time logged on p, and the timers running on it, billable
+// as its billing now says: all of it by the hour or at a fixed price, none
+// of it internal. Time switched off by the hour is billable again once the
+// project is billed another way.
+func rebill(ctx context.Context, tx *gorm.DB, p *models.Project) error {
+	billable := p.Billing != models.ProjectInternal
+	if err := tx.WithContext(ctx).Model(&models.TimeEntry{}).Where("project_id = ?", p.ID).
+		Update("billable", billable).Error; err != nil {
+		return fmt.Errorf("bill the project's time as it is billed now: %w", err)
+	}
+	if err := tx.WithContext(ctx).Model(&models.Timer{}).Where("project_id = ?", p.ID).
+		Update("billable", billable).Error; err != nil {
+		return fmt.Errorf("bill the project's timers as it is billed now: %w", err)
+	}
+	return nil
 }
 
 // changed names the fields of the window that differ between before and
@@ -403,6 +438,10 @@ func changed(before, after *models.Project) []string {
 
 // sameID reports whether two IDs are one, nil being none.
 func sameID(a, b *uint64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+// raised reports whether a budget was raised from was to now: set where
+// there was none, or made larger.
+func raised(was, now *int) bool { return now != nil && (was == nil || *now > *was) }
 
 // sameBudget reports whether two budgets are one, nil being none.
 func sameBudget(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

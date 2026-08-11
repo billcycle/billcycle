@@ -3,9 +3,10 @@
 import { computed } from "vue";
 
 // A person, as their initials in a circle: in the account pill, on their profile, on Team and on Roles, a customer's
-// contact on the customer's form, and each of a customer's people on its People tab. The person signed in is drawn in
-// the accent colour. The name beside it says who it is, so the circle is not read out.
-const props = withDefaults(defineProps<{ name: string; accent?: boolean; size?: "md" | "xl" }>(), {
+// contact on the customer's form, each of a customer's people on its People tab, and whose time and timers Time shows,
+// a timer running larger (lg). The person signed in is drawn in the accent colour. The name beside it says who it is,
+// so the circle is not read out.
+const props = withDefaults(defineProps<{ name: string; accent?: boolean; size?: "md" | "lg" | "xl" }>(), {
   accent: false,
   size: "md",
 });
@@ -23,5 +24,7 @@ const initials = computed(() => {
 </script>
 
 <template>
-  <span class="bc-av" :class="{ accent, 'bc-work-avxl': size === 'xl' }" aria-hidden="true">{{ initials }}</span>
+  <span class="bc-av" :class="{ accent, lg: size === 'lg', 'bc-work-avxl': size === 'xl' }" aria-hidden="true">{{
+    initials
+  }}</span>
 </template>

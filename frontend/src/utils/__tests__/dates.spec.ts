@@ -22,9 +22,11 @@ import {
   monthName,
   relativeDay,
   shortDay,
+  shortWeekday,
   timeOfDay,
   wallMailDate,
   wallTime,
+  weekColumn,
   weekday,
   weekdayAndDay,
 } from "@/utils/dates";
@@ -67,6 +69,16 @@ describe("times as the pages write them", () => {
     const now = new Date(2026, 11, 6, 10, 21);
     expect(weekdayAndDay("2026-12-10", now)).toBe("Thursday, December 10");
     expect(weekdayAndDay("2027-01-04", now)).toBe("Monday, January 4, 2027");
+  });
+
+  it("say a day of time logged by its short weekday, with its year when it is not this year's", () => {
+    expect(shortWeekday("2026-12-03", now)).toBe("Thu, Dec 3");
+    expect(shortWeekday("2027-01-04", now)).toBe("Mon, Jan 4, 2027");
+  });
+
+  it("head a week's column with its weekday and the day of the month", () => {
+    expect(weekColumn("2026-11-30")).toBe("Mon 30");
+    expect(weekColumn("2026-12-06")).toBe("Sun 6");
   });
 
   it("write a day the server sends as a date alone in full, as the home page dates itself", () => {

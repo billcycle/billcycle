@@ -50,6 +50,8 @@ export interface Project {
   price: number;
   to_invoice: number;
   milestones_left: number;
+  // All the time logged on it, to the minute.
+  logged_minutes: number;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -75,10 +77,25 @@ export interface Milestone {
   status: "scheduled" | "pending";
 }
 
+// Logged is time logged on a project, as its page lists it (entryResponse): the day it was worked, how long, to the
+// minute, whose it is, and the task or milestone it is on, each null for none.
+export interface Logged {
+  id: number;
+  worked_on: string;
+  minutes: number;
+  note: string;
+  billable: boolean;
+  person: Person;
+  task: { id: number; name: string } | null;
+  milestone: { id: number; name: string } | null;
+}
+
 // Opened is a project as its page and its window show it (oneResponse): with the product its rate came from and the
 // quote it started from, null when there is none, and its tasks and milestones in their order. today is the business's
 // day, which the page counts the days to the due day from. fields are what it holds in the business's own fields on
-// projects, by variable; one holding nothing is left out.
+// projects, by variable; one holding nothing is left out. entries are all the time logged on it, the latest first, and
+// week_start and week_end the first and last days of this week, whose time a fixed price's page and an internal
+// project's list.
 export interface Opened extends Project {
   product: Named | null;
   quote: { number: string; title: string } | null;
@@ -86,6 +103,9 @@ export interface Opened extends Project {
   milestones: Milestone[];
   today: string;
   fields: FieldValues;
+  week_start: string;
+  week_end: string;
+  entries: Logged[];
 }
 
 // Sum is an amount in one currency.
@@ -103,7 +123,8 @@ export interface Counts {
 
 // Figures are what the list's figures say, whatever its filters: how many projects there are, are under way, and of
 // those how many are internal; what the milestones of fixed prices still have to invoice, in each currency, the
-// business's (currency) first; and the next day one is invoiced on, with its project.
+// business's (currency) first; the next day one is invoiced on, with its project; and the minutes the team has logged
+// this week, all of them and those billable.
 export interface Figures {
   currency: string;
   all: number;
@@ -111,6 +132,8 @@ export interface Figures {
   internal: number;
   to_invoice: Sum[];
   next: { on: string; project_id: number } | null;
+  week_minutes: number;
+  week_billable: number;
 }
 
 // ProjectList is a page of projects (projectsResponse), with the tabs' counts, the figures, and what the filters offer:

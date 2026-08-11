@@ -45,6 +45,7 @@ type projectBody struct {
 	Price          int64  `json:"price"`
 	ToInvoice      int64  `json:"to_invoice"`
 	MilestonesLeft int64  `json:"milestones_left"`
+	LoggedMinutes  int    `json:"logged_minutes"`
 	CreatedBy      string `json:"created_by"`
 	Product        *struct {
 		Slug string `json:"slug"`
@@ -65,6 +66,18 @@ type projectBody struct {
 		WaitsFor string `json:"waits_for"`
 		Status   string `json:"status"`
 	} `json:"milestones"`
+	WeekStart string `json:"week_start"`
+	WeekEnd   string `json:"week_end"`
+	Entries   []struct {
+		ID        uint64   `json:"id"`
+		WorkedOn  string   `json:"worked_on"`
+		Minutes   int      `json:"minutes"`
+		Note      string   `json:"note"`
+		Billable  bool     `json:"billable"`
+		Person    refBody  `json:"person"`
+		Task      *refBody `json:"task"`
+		Milestone *refBody `json:"milestone"`
+	} `json:"entries"`
 }
 
 type taskBody struct {
@@ -95,6 +108,8 @@ type projectsBody struct {
 			On        string `json:"on"`
 			ProjectID uint64 `json:"project_id"`
 		} `json:"next"`
+		WeekMinutes  int `json:"week_minutes"`
+		WeekBillable int `json:"week_billable"`
 	} `json:"figures"`
 	Filters struct {
 		Customers []namedBody `json:"customers"`
@@ -388,6 +403,68 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	}
 }
 
+// The time logged on each project is on the lists and the page: all of it
+// on each in the list and the customer's tab, the team's this week in the
+// list's figures, and each entry on the page, the latest first, with whose
+// it is and what it is on, and this week's first and last days.
+func TestTheTimeOnProjectsThroughTheAPI(t *testing.T) {
+	w := newTimeWorld(t)
+	a := w.a
+	today := w.week(t, "").Today
+	yesterday := time.Now().AddDate(0, 0, -1).Format(time.DateOnly)
+	w.log(t, w.lee, map[string]any{
+		"worked_on": yesterday, "project": w.move, "task": w.survey, "minutes": 30, "billable": true,
+	})
+	w.log(t, w.sam, map[string]any{"worked_on": today, "project": w.move, "minutes": 15, "note": "Called Maya"})
+	w.log(t, w.sam, map[string]any{"worked_on": today, "project": w.portal, "milestone": w.design, "minutes": 45})
+	w.log(t, w.pat, map[string]any{"worked_on": today, "minutes": 20, "note": "Month-end close"})
+
+	got := a.projects(w.sam, "")
+	logged := map[string]int{}
+	for _, p := range got.Items {
+		logged[p.Name] = p.LoggedMinutes
+	}
+	if logged["Office move"] != 45 || logged["Client portal"] != 45 || len(logged) != 2 {
+		t.Errorf("the list's hours %v", logged)
+	}
+	// Yesterday is in this week unless today is its first day.
+	week := w.week(t, "")
+	minutes, billable := 110, 75
+	if yesterday < week.Start {
+		minutes, billable = 80, 45
+	}
+	if got.Figures.WeekMinutes != minutes || got.Figures.WeekBillable != billable {
+		t.Errorf("this week %d, %d billable, want %d, %d", got.Figures.WeekMinutes, got.Figures.WeekBillable,
+			minutes, billable)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/projects/%d", w.move), cookie: w.kim})
+	expect(t, rec, http.StatusOK, "")
+	move := decode[projectBody](t, rec)
+	if move.LoggedMinutes != 45 || move.WeekStart != week.Start || move.WeekEnd != week.End || len(move.Entries) != 2 ||
+		move.Entries[0].WorkedOn != today || move.Entries[0].Person.Name != "Sam Ortiz" ||
+		move.Entries[0].Note != "Called Maya" || move.Entries[0].Task != nil || move.Entries[0].Billable ||
+		move.Entries[1].Task == nil || move.Entries[1].Task.Name != "Survey new office" || !move.Entries[1].Billable ||
+		move.Entries[1].Person.ID != w.leeID {
+		t.Fatalf("the office move's time %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/projects/%d", w.portal), cookie: w.sam})
+	expect(t, rec, http.StatusOK, "")
+	if portal := decode[projectBody](t, rec); len(portal.Entries) != 1 || portal.Entries[0].Milestone == nil ||
+		portal.Entries[0].Milestone.Name != "Design" || portal.LoggedMinutes != 45 {
+		t.Fatalf("the portal's time %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law/projects", cookie: w.sam})
+	expect(t, rec, http.StatusOK, "")
+	theirs := decode[struct {
+		Items []projectBody `json:"items"`
+	}](t, rec)
+	if len(theirs.Items) != 2 || theirs.Items[0].LoggedMinutes != 45 || theirs.Items[1].LoggedMinutes != 45 {
+		t.Fatalf("Kestrel's projects %s", rec.Body)
+	}
+}
+
 // A project holds the business's own fields on projects, which show
 // nowhere beyond admin: what the window sends is kept and answered, by
 // variable; one left out keeps what it holds; and one required while the
@@ -582,10 +659,13 @@ func TestTheProjectsRefuseWhatTheyCannotRead(t *testing.T) {
 }
 
 // A database that fails while the projects are read is a 500 that says
-// nothing of why: the list's counts, figures and filters, and a project read
-// back once it is saved.
+// nothing of why: the list's counts, figures and filters, a project read
+// back once it is saved, and the time on them.
 func TestProjectsWhenTheDatabaseFails(t *testing.T) {
 	a, sam, _ := projectWorld(t)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/projects", cookie: sam, body: map[string]any{
+		"customer": "kestrel-law", "name": "Office move", "billing": "hourly", "rate": 13500,
+	}}), http.StatusCreated, "")
 	own := map[string]any{"name": "Moving billing to BillCycle", "billing": "internal"}
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/projects", cookie: sam, body: own})
 	expect(t, rec, http.StatusCreated, "")
@@ -605,6 +685,14 @@ func TestProjectsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "projects"}},
 		{"reading a changed project back", request{method: http.MethodPut, path: path, body: own},
 			testsupport.Fault{Op: testsupport.Query, Table: "projects", After: 1}},
+		{"adding up their time", request{method: http.MethodGet, path: "/api/v1/admin/projects"},
+			testsupport.Fault{Op: testsupport.Row, Table: "time_entries"}},
+		{"adding up this week's", request{method: http.MethodGet, path: "/api/v1/admin/projects"},
+			testsupport.Fault{Op: testsupport.Query, Table: "time_entries"}},
+		{"reading a project's time", request{method: http.MethodGet, path: path},
+			testsupport.Fault{Op: testsupport.Query, Table: "time_entries"}},
+		{"adding up a customer's", request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law/projects"},
+			testsupport.Fault{Op: testsupport.Row, Table: "time_entries"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 )
 
 // The areas of the business an entry can be in, as the page names them.
@@ -77,8 +78,9 @@ const (
 	// AreaPortal is staff looking at the portal as a customer's contact sees
 	// it.
 	AreaPortal = "portal"
-	// AreaProjects is the projects: starting them, changing them, and
-	// marking them done.
+	// AreaProjects is the projects and the time staff log: starting a
+	// project, changing it and marking it done, and logging, changing and
+	// removing time, on a project or on none.
 	AreaProjects = "projects"
 	// AreaProducts is the price list.
 	AreaProducts = "products"
@@ -271,6 +273,10 @@ var actions = map[string]string{
 	projects.ActionChanged:  AreaProjects,
 	projects.ActionDone:     AreaProjects,
 	projects.ActionReopened: AreaProjects,
+
+	timekeeping.ActionLogged:  AreaProjects,
+	timekeeping.ActionChanged: AreaProjects,
+	timekeeping.ActionRemoved: AreaProjects,
 
 	products.ActionAdded:    AreaProducts,
 	products.ActionChanged:  AreaProducts,

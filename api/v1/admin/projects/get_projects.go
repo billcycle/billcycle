@@ -21,11 +21,12 @@ import (
 )
 
 // getProjects lists the projects, those under way first, each by the day it
-// is due. status is active or done, or left out for every project; customer
-// is a customer's slug; lead is the ID of who leads them; q is found in a
-// project's name or its customer's. With the page come the tabs' counts,
-// with the same customer, lead and search; the figures, whatever the
-// filters; and what the filters offer.
+// is due, with the time logged on each. status is active or done, or left
+// out for every project; customer is a customer's slug; lead is the ID of
+// who leads them; q is found in a project's name or its customer's. With
+// the page come the tabs' counts, with the same customer, lead and search;
+// the figures, whatever the filters, the team's time this week among them;
+// and what the filters offer.
 func (h *Handler) getProjects(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	o := projsvc.ListOptions{
@@ -57,19 +58,27 @@ func (h *Handler) getProjects(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	items, err := h.newProjectResponses(ctx, list)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	week, err := h.time.ThisWeek(ctx)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	out := projectsResponse{
-		Page:   response.Page[projectResponse]{Items: make([]projectResponse, 0, len(list)), Total: total, Limit: limit, Offset: offset},
+		Page:   response.Page[projectResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Counts: countsResponse{All: counts.All, Active: counts.Active, Done: counts.Done},
 		Figures: figuresResponse{
 			Currency: figures.Currency, All: figures.All, Active: figures.Active, Internal: figures.Internal,
-			ToInvoice: make([]sumResponse, 0, len(figures.ToInvoice)),
+			ToInvoice: make([]sumResponse, 0, len(figures.ToInvoice)), WeekMinutes: week.Minutes,
+			WeekBillable: week.Billable,
 		},
 		Filters: filtersResponse{
 			Customers: make([]customerRef, 0, len(filters.Customers)), Leads: make([]personRef, 0, len(filters.Leads)),
 		},
-	}
-	for _, l := range list {
-		out.Items = append(out.Items, newProjectResponse(l))
 	}
 	for _, s := range figures.ToInvoice {
 		out.Figures.ToInvoice = append(out.Figures.ToInvoice, sumResponse{Currency: s.Currency, Amount: s.Amount})

@@ -44,6 +44,9 @@ const TEAM = new Set([
   "staff.reset_sent",
 ]);
 
+// What is done to time logged, which is on a project or on none.
+const TIME = new Set(["time.logged", "time.changed", "time.removed"]);
+
 // The settings sections of the payment providers' connections, which have no page of their own: each is changed on
 // Settings › Payments, in its provider's section there.
 const PROVIDERS = new Set(["stripe", "paypal"]);
@@ -267,6 +270,10 @@ export function useEntryWords() {
     if (e.action === "payments.autopay_on" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_on_paypal";
     }
+    // Time on no project says so.
+    if (TIME.has(e.action) && !e.project && !text(e.details.name)) {
+      return `activity.entries.${e.action}None`;
+    }
     // A way in sent to one of a customer's people other than its contact names them.
     if ((e.action === "portal.invited" || e.action === "portal.link_sent") && text(e.details.person)) {
       return `activity.entries.${e.action}Person`;
@@ -332,8 +339,16 @@ export function useEntryWords() {
       // An email template's email, as the list names it, and the language of the version changed.
       template: known(`emailTemplates.kinds.${text(e.details.template)}.name`, text(e.details.template)),
       language: known(`languages.${text(e.details.language)}`, text(e.details.language)),
+      hours: hours(e.details.minutes),
       action: e.action,
     });
+  }
+
+  // hours is how long time logged was, in hours to the minute: "3 hours", "1.5 hours", "1 hour".
+  function hours(minutes: unknown): string {
+    const n = count(minutes);
+    const said = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(n / 60);
+    return t("activity.hours", { n: said }, n === 60 ? 1 : 2);
   }
 
   // subscriptionDay is the day an action on a subscription names: the day a pause lasts until, the run skipped, the
@@ -432,6 +447,17 @@ export function useEntryWords() {
       case "taxes.region_rate_changed":
         if (/^\d{4}-\d{2}-\d{2}$/.test(text(d.from))) {
           parts.push(t("activity.detail.startsOn", { date: calendarDay(text(d.from)) }));
+        }
+        break;
+      // Somebody else's time names whose it is, and time a timer logged says so.
+      case "time.logged":
+      case "time.changed":
+      case "time.removed":
+        if (text(d.person)) {
+          parts.push(t("activity.detail.timeFor", { name: text(d.person) }));
+        }
+        if (d.timer === true) {
+          parts.push(t("activity.detail.fromTimer"));
         }
         break;
       case "products.changed": {
@@ -874,9 +900,15 @@ export function useEntryWords() {
 
   // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
   // invoice sent, its page; a draft invoice's or quote's editor, for the roles that write them; a subscription's or a
-  // project's page; a customer's page; or a product's, which opens in its window over the price list. An entry about a
-  // draft deleted leads to the customer's page. Any other entry opens beside the list.
+  // project's page; time's day; a customer's page; or a product's, which opens in its window over the price list. An
+  // entry about a draft deleted leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
+    // Time leads to the day it was logged on, in Time's Day view, for whoever logs time; for anybody else, to its
+    // project, as any entry about a project does.
+    const day = text(e.details.worked_on);
+    if (TIME.has(e.action) && isDay(day) && session.can("time.log") && router.hasRoute("admin-time")) {
+      return { name: "admin-time", query: { day } };
+    }
     if (!session.can("customers.read")) {
       return null;
     }

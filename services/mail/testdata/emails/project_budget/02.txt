@@ -1,0 +1,16 @@
+Subject: Moving billing to BillCycle has used 103% of its budget
+
+Fjord Works
+
+Moving billing to BillCycle has used 103% of its budget
+
+Moving billing to BillCycle has 41.25 hours logged against a budget of 40 hours, 1.25 hours over it. You lead it, so you are told once its hours pass 80% of the budget, and again only if the budget is raised.
+
+Project: Moving billing to BillCycle
+Logged: 41.25 hours, 103% of the budget
+Budget: 40 hours
+Over: 1.25 hours
+
+Open the project: https://billing.fjord.example/admin/projects/5
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you lead Moving billing to BillCycle at Fjord Works, at billing.fjord.example, and a project's lead is told when its hours pass 80% of its budget.

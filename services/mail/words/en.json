@@ -106,6 +106,7 @@
     "subscription_change": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer asks for a change to a subscription.",
     "autopay_stopped": "You get this because you are an Admin or Billing member of {business}, at {host}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.",
     "quote_decided": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.",
+    "project_budget": "You get this because you lead {project} at {business}, at {host}, and a project's lead is told when its hours pass 80% of its budget.",
     "test": "Sent because a test was asked for at {host}."
   }
 }

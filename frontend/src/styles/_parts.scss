@@ -899,6 +899,57 @@
 .bc-stackbar > span {
   background: var(--c);
 }
+// Bars across, a row each, with a width in % (HBars): the row's name, its bar on the subtle track, in the accent or the
+// colour given, and its figure.
+.bc-bars {
+  display: grid;
+  gap: 10px;
+}
+.bc-bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.bc-bar-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--bc-subtle);
+  overflow: hidden;
+}
+.bc-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--c, var(--bc-accent));
+}
+// A timer's clock, as it runs: large, its figures as wide as each other so that it does not shift as it ticks.
+.bc-timer {
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+// A week as a grid: a column for what a row is, one for each day, today's in the accent's wash, and one for the total.
+// Each cell is a div in the grid, the head's in the quiet small type of a table's head.
+.bc-week {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.6fr) repeat(7, minmax(56px, 1fr)) minmax(64px, 0.8fr);
+  font-size: 0.875rem;
+}
+.bc-week > div {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-variant-numeric: tabular-nums;
+}
+.bc-week .h {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-week .today {
+  background: var(--bc-accent-wash);
+}
 
 // ---- the search box: the drawing's box over the page, in Bootstrap's modal, 640px wide at most and 72px from the top,
 // with its field across the top, what was found under it, and the keys at its foot

@@ -39,6 +39,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
             { path: "/payments/:number", name: "admin-payment", component: Blank },
             { path: "/projects/:id", name: "admin-project", component: Blank },
+            { path: "/time", name: "admin-time", component: Blank },
           ]
         : []),
     ],
@@ -551,6 +552,55 @@ describe("an entry in words", () => {
       "a project reopened",
       entry(1, "projects.reopened", { details: { name: "Brand refresh" } }),
       "reopened the project Brand refresh",
+      "",
+    ],
+    [
+      "time logged on a project, named as it is now",
+      entry(1, "time.logged", {
+        details: { name: "Patient portal", minutes: 180, worked_on: "2026-12-04" },
+        project: { id: 4, name: "Patient portal integration" },
+      }),
+      "logged 3 hours on Patient portal integration",
+      "",
+    ],
+    [
+      "an hour logged for somebody else, by stopping their timer",
+      entry(1, "time.logged", {
+        details: { name: "Office move", minutes: 60, worked_on: "2026-12-04", person: "Lee Chen", timer: true },
+      }),
+      "logged 1 hour on Office move",
+      "For Lee Chen · From a timer",
+    ],
+    [
+      "time logged on no project",
+      entry(1, "time.logged", { details: { minutes: 90, worked_on: "2026-12-04" } }),
+      "logged 1.5 hours on no project",
+      "",
+    ],
+    [
+      "time changed",
+      entry(1, "time.changed", {
+        details: { name: "Office move", minutes: 45, worked_on: "2026-12-03", fields: ["minutes"] },
+      }),
+      "changed time on Office move",
+      "",
+    ],
+    [
+      "somebody else's time changed, on no project",
+      entry(1, "time.changed", { details: { minutes: 45, worked_on: "2026-12-03", person: "Lee Chen" } }),
+      "changed time on no project",
+      "For Lee Chen",
+    ],
+    [
+      "time removed",
+      entry(1, "time.removed", { details: { name: "Office move", minutes: 15, worked_on: "2026-12-03" } }),
+      "removed 0.25 hours from Office move",
+      "",
+    ],
+    [
+      "time removed on no project, as long as the entry says",
+      entry(1, "time.removed", { details: { minutes: "15", worked_on: "2026-12-03" } }),
+      "removed 0 hours on no project",
       "",
     ],
     [
@@ -2110,6 +2160,23 @@ describe("where an entry leads", () => {
       name: "admin-customer",
       params: { slug: "harbor-pine-dental" },
     });
+    expect(words(["records.read"]).target(about)).toBeNull();
+  });
+
+  it("leads time to its day on Time for whoever logs time, and otherwise to its project", () => {
+    const about = entry(1, "time.logged", {
+      project: { id: 4, name: "Office move" },
+      details: { name: "Office move", minutes: 90, worked_on: "2026-12-03" },
+    });
+    const day = { name: "admin-time", query: { day: "2026-12-03" } };
+    const project = { name: "admin-project", params: { id: "4" } };
+    const logs: Permission[] = ["customers.read", "time.log"];
+    expect(words(logs).target(about)).toEqual(day);
+    expect(words(logs).target({ ...about, action: "time.removed", project: null })).toEqual(day);
+    expect(words(["customers.read"]).target(about)).toEqual(project);
+    // A day that is not one leads where the project's entries do, and without Time's page, nowhere.
+    expect(words(logs).target({ ...about, details: { worked_on: "Dec 3" } })).toEqual(project);
+    expect(words(logs, false).target({ ...about, project: null })).toBeNull();
     expect(words(["records.read"]).target(about)).toBeNull();
   });
 

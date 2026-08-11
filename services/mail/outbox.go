@@ -300,6 +300,15 @@ const TemplateQuoteApproved = "quote_approved"
 // (the quote's page in admin).
 const TemplateQuoteDecided = "quote_decided"
 
+// TemplateProjectBudget tells a project's lead its hours have passed 80% of
+// its budget, once, and again only after the budget is raised: params name
+// (the project's), customer (who it is for, or empty for an internal
+// project), logged and budget (the hours logged on it and its budget, as
+// "19.5 hours"), percent (what of the budget is logged, "81%"), left (the
+// hours left, or empty once there are none), over (how far over the budget
+// it is, or empty) and link (its page in admin).
+const TemplateProjectBudget = "project_budget"
+
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateMethodRequest, TemplateAutopayStopped,
@@ -309,7 +318,7 @@ var templates = []string{
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
 	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder, TemplateQuoteApproved,
-	TemplateQuoteDecided,
+	TemplateQuoteDecided, TemplateProjectBudget,
 }
 
 // secretParams are each template's params that open something, which are

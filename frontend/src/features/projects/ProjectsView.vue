@@ -14,6 +14,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { getProjects, statuses, type Opened, type Status } from "@/features/projects/api";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import ProjectTable from "@/features/projects/components/ProjectTable.vue";
+import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay } from "@/utils/dates";
@@ -28,22 +29,25 @@ import { money } from "@/utils/money";
 //
 // Over the list, the drawing's figures, whatever the filters: what the milestones of fixed prices still have to
 // invoice, in the business's currency with any other apart under it, never converted, and the next day one is, which
-// opens its project; and how many projects are under way, and of those how many are the business's own. With no project
-// yet, the page says what one is rather than show an empty list.
+// opens its project; the hours the team has logged this week, and how many of them are billable, which opens Time for
+// the roles that log time; and how many projects are under way, and of those how many are the business's own. With no
+// project yet, the page says what one is rather than show an empty list.
 //
 // New project opens the window over the list, at an address of its own (/projects/new), for the roles that manage
-// projects; a project started opens its page.
+// projects; a project started opens its page. Time opens the team's week, for the roles that log time.
 //
-// The drawing's Time button and its figures of time, Time not invoiced and Logged this week, wait for time to be
-// logged; its import button, with the empty state's sentence about it, for the import.
+// The drawing's figure of the time not invoiced waits for time to be invoiced; its import button, with the empty
+// state's sentence about it, for the import.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
+const say = useProjectWords();
 
 const LIMIT = 50;
 const canManage = computed(() => session.can("projects.manage"));
+const canLog = computed(() => session.can("time.log"));
 const status = computed<Status | "">(() =>
   statuses.includes(route.query.status as Status) ? (route.query.status as Status) : "",
 );
@@ -133,6 +137,16 @@ const tiles = computed(() => {
         .map((s) => `+ ${money(s.amount, s.currency, locale.value)}`),
     },
     {
+      label: t("projects.loggedThisWeek"),
+      value: say.hours(f.week_minutes),
+      sub: t("projects.weekBillable", {
+        billable: say.hours(f.week_billable),
+        pct: f.week_minutes ? Math.round((f.week_billable / f.week_minutes) * 100) : 0,
+      }),
+      icon: "calendar-week",
+      to: canLog.value ? { name: "admin-time" } : null,
+    },
+    {
       label: t("projects.activeProjects"),
       value: count(f.active),
       sub: t("projects.internalCount", { n: count(f.internal) }),
@@ -201,8 +215,16 @@ function added(p: Opened): void {
 
 <template>
   <PageHead :title="t('projects.title')" :sub="sub">
-    <template v-if="canManage && !none" #actions>
+    <template v-if="(canManage || canLog) && !none" #actions>
       <RouterLink
+        v-if="canLog"
+        :to="{ name: 'admin-time' }"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+      >
+        <i class="bi bi-stopwatch" aria-hidden="true"></i>{{ t("projects.time") }}
+      </RouterLink>
+      <RouterLink
+        v-if="canManage"
         :to="{ name: 'admin-project-new', query: route.query }"
         class="btn btn-primary d-inline-flex align-items-center gap-2"
       >

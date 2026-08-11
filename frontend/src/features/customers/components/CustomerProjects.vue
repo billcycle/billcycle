@@ -7,15 +7,16 @@ import EmptyState from "@/components/EmptyState.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Customer } from "@/features/customers/api";
 import type { Project } from "@/features/projects/api";
+import HoursUsed from "@/features/projects/components/HoursUsed.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { calendarDay } from "@/utils/dates";
 
 // A customer's Projects tab: each project of theirs, those under way first, with where it stands, how it is billed,
-// who leads it and when it is due, its name the way to its page. All projects opens the Projects page. A customer has
-// a handful, so they are all on one card.
+// who leads it and when it is due, its name the way to its page, and under it the hours logged of its budget, over a
+// bar of them, or the hours alone for a project with no budget. All projects opens the Projects page. A customer has a
+// handful, so they are all on one card.
 //
-// The drawing's hours, the hours logged of the budget and how many are invoiced, and its Invoice unbilled time, wait
-// for time to be logged and invoiced.
+// The drawing's hours invoiced and not yet, and its Invoice unbilled time, wait for time to be invoiced.
 defineProps<{ customer: Customer; projects: Project[] }>();
 const { t } = useI18n();
 const words = useProjectWords();
@@ -50,21 +51,34 @@ function line(p: Project): string {
       </div>
     </div>
     <div class="card-body">
-      <div
-        v-for="(p, i) in projects"
-        :key="p.id"
-        class="d-flex flex-wrap align-items-start gap-3"
-        :class="{ 'border-top pt-3 mt-3': i > 0 }"
-      >
-        <span class="bc-org" aria-hidden="true"><i class="bi bi-kanban"></i></span>
-        <div class="flex-grow-1 min-w-0" style="flex-basis: 200px">
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <RouterLink :to="{ name: 'admin-project', params: { id: String(p.id) } }" class="fw-semibold">{{
-              p.name
-            }}</RouterLink>
-            <StatusBadge :tone="words.tone(p.status)">{{ words.status(p.status) }}</StatusBadge>
+      <div v-for="(p, i) in projects" :key="p.id" :class="{ 'border-top pt-3 mt-3': i > 0 }">
+        <div class="d-flex flex-wrap align-items-start gap-3">
+          <span class="bc-org" aria-hidden="true"><i class="bi bi-kanban"></i></span>
+          <div class="flex-grow-1 min-w-0" style="flex-basis: 200px">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <RouterLink :to="{ name: 'admin-project', params: { id: String(p.id) } }" class="fw-semibold">{{
+                p.name
+              }}</RouterLink>
+              <StatusBadge :tone="words.tone(p.status)">{{ words.status(p.status) }}</StatusBadge>
+            </div>
+            <div class="small text-body-secondary">{{ line(p) }}</div>
           </div>
-          <div class="small text-body-secondary">{{ line(p) }}</div>
+        </div>
+        <div class="mt-3" data-test="hours">
+          <HoursUsed v-if="p.budget_minutes" :logged="p.logged_minutes" :budget="p.budget_minutes" />
+          <div
+            class="d-flex flex-wrap justify-content-between gap-2 small text-body-secondary"
+            :class="{ 'mt-2': p.budget_minutes }"
+          >
+            <span>{{
+              p.budget_minutes
+                ? t("projects.customerTab.loggedOf", {
+                    logged: words.hours(p.logged_minutes),
+                    budget: words.hours(p.budget_minutes),
+                  })
+                : t("projects.customerTab.loggedNone", { logged: words.hours(p.logged_minutes) })
+            }}</span>
+          </div>
         </div>
       </div>
       <EmptyState v-if="projects.length === 0" :title="t('projects.customerTab.none')" :level="3">

@@ -85,7 +85,8 @@ async function signIn(page: Page): Promise<void> {
 
 const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
 // tile is the figure labelled label, whose value and the line under it are .val and .sub.
-const tile = (page: Page, label: string) => page.locator(".bc-kpi").filter({ hasText: label });
+const tile = (page: Page, label: string) =>
+  page.locator(".bc-kpi").filter({ has: page.locator(".lbl").getByText(label, { exact: true }) });
 const card = (page: Page, name: string) =>
   page.locator(".card").filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
 // details are what a project's Details card lists, a line each: "Customer: Kestrel Law".
@@ -217,9 +218,11 @@ test("a project by the hour is started from a quote, gains a task, has one done,
   const theirs = card(page, "Projects");
   await expect(theirs.getByRole("link", { name })).toBeVisible();
   await expect(theirs.locator(".bc-badge")).toHaveText("Done");
-  await expect(theirs.locator(".small.text-body-secondary")).toHaveText(
+  // Under it, the hours logged of its budget: none yet.
+  await expect(theirs.locator(".small.text-body-secondary")).toHaveText([
     `By the hour at $135.00 · led by ${ADMIN.name} · due ${shown(due, now)}`,
-  );
+    "0 h logged of 24 h",
+  ]);
   await theirs.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await api.dispose();
@@ -289,8 +292,9 @@ test("a project at a fixed price is priced by its milestones, changed in its win
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText(customer);
   await expect(cells(rows.first()).nth(1)).toHaveText("Fixed price, $8,000.00");
-  await expect(cells(rows.first()).nth(2).locator(".bc-cell-sub")).toHaveText("2 milestones");
-  await expect(cells(rows.first()).nth(2)).toContainText("$8,000.00");
+  await expect(cells(rows.first()).nth(2)).toHaveText("0 hNo budget");
+  await expect(cells(rows.first()).nth(3).locator(".bc-cell-sub")).toHaveText("2 milestones");
+  await expect(cells(rows.first()).nth(3)).toContainText("$8,000.00");
   await rows.first().getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   await api.dispose();

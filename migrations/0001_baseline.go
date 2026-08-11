@@ -148,6 +148,10 @@ func baselineTables() []any {
 		&models.Project{},
 		&models.ProjectTask{},
 		&models.ProjectMilestone{},
+		// The time staff log, on a project or on none, and the timers
+		// running, one a person (services/timekeeping).
+		&models.TimeEntry{},
+		&models.Timer{},
 	}
 }
 

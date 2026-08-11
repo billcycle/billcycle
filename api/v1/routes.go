@@ -49,6 +49,7 @@ import (
 	adminsubscriptions "github.com/billcycle/billcycle/api/v1/admin/subscriptions"
 	admintaxes "github.com/billcycle/billcycle/api/v1/admin/taxes"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
+	admintime "github.com/billcycle/billcycle/api/v1/admin/timekeeping"
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/api/v1/dev"
 	"github.com/billcycle/billcycle/api/v1/links"
@@ -96,6 +97,7 @@ import (
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -163,6 +165,9 @@ type Deps struct {
 	// milestones, or the business's own, and the tasks there are to do on
 	// each.
 	Projects *projects.Service
+	// Time is the time staff log, by the day or with a timer, on a project
+	// or on none.
+	Time *timekeeping.Service
 	// Connect tries Stripe's keys and PayPal's before Settings › Payments
 	// saves them, and puts them in force once it has.
 	Connect *connect.Service
@@ -274,7 +279,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
 	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects),
-		adminprojects.NewHandler(d.Projects))
+		adminprojects.NewHandler(d.Projects, d.Time))
+	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
 		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
 	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))

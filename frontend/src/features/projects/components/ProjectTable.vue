@@ -7,17 +7,19 @@ import OrgTile from "@/components/OrgTile.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Project } from "@/features/projects/api";
+import HoursUsed from "@/features/projects/components/HoursUsed.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { calendarDay } from "@/utils/dates";
 
 // A list of projects, as the drawing's: the project, with its customer's tile and name under it, or the house's for
-// the business's own; how it is billed; what a fixed price's milestones still have to invoice, and in how many; the day
-// it is due; who leads it; and where it stands. On a phone the list keeps the project, what is left to invoice and the
-// status, and says under the customer that one is done; the billing and the lead fold away from narrower screens, as
-// drawn. A row opens the project's page; its name is the link to it, for the keyboard.
+// the business's own; how it is billed; the hours logged of its budget, over a bar of them, amber once past it, or the
+// hours alone for a project with no budget; what a fixed price's milestones still have to invoice, and in how many; the
+// day it is due; who leads it; and where it stands. On a phone the list keeps the project, what is left to invoice and
+// the status, and says under the customer that one is done; the billing, the hours and the lead fold away from
+// narrower screens, as drawn. A row opens the project's page; its name is the link to it, for the keyboard.
 //
-// The drawing's Hours column, the hours logged of the budget, and what the time of a project by the hour has still to
-// invoice, wait for time to be logged: until then such a project has a dash to invoice, as an internal one has.
+// What the time of a project by the hour has still to invoice waits for time to be invoiced: until then such a project
+// has a dash to invoice, as an internal one has.
 defineProps<{ projects: Project[]; empty: string }>();
 const { t } = useI18n();
 const words = useProjectWords();
@@ -40,6 +42,7 @@ function open(p: Project, event: MouseEvent): void {
         <tr>
           <th scope="col">{{ t("projects.project") }}</th>
           <th scope="col" class="d-none d-lg-table-cell">{{ t("projects.billing") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("projects.hoursColumn") }}</th>
           <th scope="col" class="bc-money">{{ t("projects.toInvoiceColumn") }}</th>
           <th scope="col" class="d-none d-sm-table-cell">{{ t("projects.due") }}</th>
           <th scope="col" class="d-none d-xl-table-cell">{{ t("projects.lead") }}</th>
@@ -66,6 +69,24 @@ function open(p: Project, event: MouseEvent): void {
           <td class="d-none d-lg-table-cell">
             <span class="small">{{ words.billing(p) }}</span>
           </td>
+          <td class="d-none d-md-table-cell">
+            <div v-if="p.budget_minutes" class="bc-work-meter">
+              <div class="small bc-num mb-1">
+                {{
+                  t("projects.hoursOf", { logged: words.qty(p.logged_minutes), budget: words.hours(p.budget_minutes) })
+                }}
+                <span v-if="p.logged_minutes > p.budget_minutes" class="text-warning-emphasis">{{
+                  t("projects.over", { hours: words.hours(p.logged_minutes - p.budget_minutes) })
+                }}</span>
+              </div>
+              <HoursUsed :logged="p.logged_minutes" :budget="p.budget_minutes" :height="6" />
+            </div>
+            <template v-else>
+              <span class="small bc-num">{{ words.hours(p.logged_minutes) }}</span><span class="bc-cell-sub">{{
+                t("projects.noBudget")
+              }}</span>
+            </template>
+          </td>
           <td v-if="p.billing === 'fixed'" class="bc-money">
             {{ words.amount(p.to_invoice, p.currency)
             }}<span class="bc-cell-sub">{{
@@ -90,7 +111,7 @@ function open(p: Project, event: MouseEvent): void {
           </td>
         </tr>
         <tr v-if="projects.length === 0">
-          <td colspan="6" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td colspan="7" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
     </table>

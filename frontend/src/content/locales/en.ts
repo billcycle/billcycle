@@ -238,6 +238,7 @@ export const en = {
     payments: "Payments",
     work: "Work",
     projects: "Projects",
+    time: "Time",
     products: "Products",
     records: "Records",
     emails: "Emails",
@@ -261,6 +262,7 @@ export const en = {
       customer: "Customer",
       creditNote: "Credit note",
       payment: "Payment",
+      timeEntry: "Time entry",
     },
     breadcrumb: "Breadcrumb",
     settings: "Settings",
@@ -3393,6 +3395,10 @@ export const en = {
     noneScheduled: "None scheduled",
     activeProjects: "Active projects",
     internalCount: "{n} internal, not billed",
+    // The team's hours this week: "46.75 h", and under it "32.75 h billable (70%)"; and the button to Time.
+    loggedThisWeek: "Logged this week",
+    weekBillable: "{billable} billable ({pct}%)",
+    time: "Time",
     find: "Find a project or customer",
     customer: "Customer",
     allCustomers: "All customers",
@@ -3401,6 +3407,7 @@ export const en = {
     // The list.
     project: "Project",
     billing: "Billing",
+    hoursColumn: "Hours",
     toInvoiceColumn: "To invoice",
     due: "Due",
     status: "Status",
@@ -3419,6 +3426,12 @@ export const en = {
     milestonesLeft: "{n} milestones | {n} milestone | {n} milestones",
     // A time in hours: "24 h", "7.5 h".
     hours: "{n} h",
+    // The hours used of a budget: "9.25 of 24 h", and once past it, "· 2 h over"; a project with none says so.
+    hoursOf: "{logged} of {budget}",
+    over: "· {hours} over",
+    noBudget: "No budget",
+    // The bar of the hours used, as a screen reader hears it.
+    budgetUsed: "Hours used of the budget",
     none: "No projects yet",
     noneMore: "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
     noMatch: "No project matches “{q}”.",
@@ -3493,6 +3506,7 @@ export const en = {
       internalSub: "Internal · not billed",
       internalSubLed: "Internal · not billed · led by {lead}",
       edit: "Edit project",
+      logTime: "Log time",
       internalLead: "An internal project.",
       internalMore: "Its time is never invoiced, and the reports count it as not billable.",
       // The figures.
@@ -3501,6 +3515,46 @@ export const en = {
       // Under it: "2 milestones, next Jan 15".
       leftNext: "{n} milestones, next {day} | {n} milestone, next {day} | {n} milestones, next {day}",
       due: "Due",
+      // The hours used of the budget: "9.25 of 24 h", "39% of the budget".
+      hours: "Hours",
+      ofBudget: "{pct}% of the budget",
+      // What a fixed price comes to an hour of the time logged on it, and would if it took all of its budget: "$133.33
+      // if it takes all 90 h".
+      perHour: "Price per hour so far",
+      perHourAll: "{rate} if it takes all {budget}",
+      // An internal project's time, all of it and this week's, and whoever logged it: "Alex Rivera, Priya Nair".
+      logged: "Logged",
+      thisWeek: "{hours} this week",
+      people: "People",
+      // The time logged on it: a project by the hour lists all of it, "5 entries, all billable, at $125.00 an hour"; a
+      // fixed price and an internal project, this week's, "16.5 h this week · 71 h in all".
+      time: "Time",
+      timeAll:
+        "{n} entries, all billable, at {rate} an hour | {n} entry, billable, at {rate} an hour | {n} entries, all billable, at {rate} an hour",
+      timeSome: "{n} entries, {billable} of them billable, at {rate} an hour",
+      timeNone: "{n} entries, none billable | {n} entry, not billable | {n} entries, none billable",
+      noTime: "No time logged yet.",
+      timeWeek: "Time this week",
+      timeWeekFixed: "{week} this week · {all} in all. Tracked against the budget, not invoiced by the hour.",
+      timeWeekInternal: "{week} this week · {before} before it",
+      noTimeWeek: "No time logged this week.",
+      date: "Date",
+      who: "Who",
+      task: "Task",
+      noTask: "No task",
+      billingColumn: "Billing",
+      // Whether time is invoiced: by the hour, not yet; a fixed price's is in its price; and an internal project's, or
+      // time switched off, is not billable.
+      unbilled: "Unbilled",
+      inThePrice: "In the price",
+      notBillable: "Not billable",
+      // Under an internal project's Tasks: each task's hours this week, then the time before it.
+      tasksWeek: "Hours this week, by task",
+      beforeWeek: "Before this week",
+      // The Budget card: "71 h logged", "19 h left", or once past it, "2 h over".
+      budgetLogged: "{hours} logged",
+      budgetLeft: "{hours} left",
+      budgetOver: "{hours} over",
       milestones: "Milestones",
       milestonesSub:
         "A scheduled milestone becomes a draft invoice on its date. One that waits for an event is invoiced by hand.",
@@ -3549,6 +3603,9 @@ export const en = {
       fixed: "Fixed price, {price}",
       ledBy: "led by {name}",
       due: "due {day}",
+      // Under its bar: "38.5 h logged of 60 h", or with no budget, "12 h logged".
+      loggedOf: "{logged} logged of {budget}",
+      loggedNone: "{logged} logged",
       none: "No projects",
       noneMore: "{name} has no project. The projects started for them are listed here.",
     },
@@ -3561,6 +3618,124 @@ export const en = {
       cancel: "Cancel",
       add: "Add task",
       save: "Save task",
+    },
+  },
+
+  // Time: the team's week, a day of it, the timers running and what is ready to invoice; and the window time is added,
+  // changed and a timer started in.
+  time: {
+    title: "Time",
+    // Under the title: "Week of Nov 30 – Dec 6, 2026"; with nothing logged, "Week of Nov 30 – Dec 6 · nothing logged
+    // yet".
+    weekOf: "Week of {from} – {to}, {year}",
+    weekOfNone: "Week of {from} – {to} · nothing logged yet",
+    // The week's buttons, as a screen reader hears the group and its arrows.
+    weeks: "Week",
+    lastWeek: "Last week",
+    thisWeek: "This week",
+    nextWeek: "Next week",
+    addTime: "Add time",
+    startTimer: "Start timer",
+    // On Start timer while the person's own runs.
+    yoursRuns: "Your timer is running: stop it to start another.",
+    // The timers running.
+    running: "Running now",
+    runningSub:
+      "Its time joins the week when it is stopped. Admins and Billing can stop anyone's timer; staff stop their own.",
+    // Under a timer: "Priya Nair · Insurance card upload · started 7:30 AM · billable".
+    started: "started {time}",
+    billable: "billable",
+    notBillable: "not billable",
+    // Its clock, as a screen reader hears it: "Running for 1:42:16".
+    runningFor: "Running for {time}",
+    stop: "Stop",
+    noProject: "No project",
+    // The week.
+    week: "The week",
+    // Under it: "46.75 h logged · 32.75 h billable (70%)".
+    weekSub: "{logged} logged · {billable} billable ({pct}%)",
+    show: "Show",
+    weekView: "Week",
+    dayView: "Day",
+    projectAndTask: "Project and task",
+    total: "Total",
+    // Beside a person's name: "18.5 h · 14 h billable".
+    personSub: "{logged} · {billable} billable",
+    // A row's second line, its task or its note, and when its time is not billable: "Data import · not billable".
+    notBillableLine: "{line} · not billable",
+    // A day with no time, in its cell.
+    nothing: "·",
+    // Today's cell with a timer running in it.
+    timerRunning: "Timer running",
+    // The bars by project, and what their colours say.
+    byProject: "This week by project",
+    byProjectThen: "That week by project",
+    billableKey: "Billable",
+    notBillableKey: "Not billable",
+    // Ready to invoice: "Kestrel Law · 9.25 h not invoiced"; "Copperline Logistics · Design milestone, Dec 15".
+    ready: "Ready to invoice",
+    readySub: "Time and milestones not on a sent invoice",
+    projects: "Projects",
+    notInvoiced: "{customer} · {hours} not invoiced",
+    milestoneOn: "{customer} · {milestone} milestone, {day}",
+    open: "Open",
+    nothingReady: "Nothing is ready to invoice.",
+    // A week with nothing logged.
+    none: "Nothing logged this week",
+    noneThen: "Nothing logged that week",
+    noneMore: "Start a timer, or add time by hand. Time logged on a project can be invoiced from the project.",
+    // The Day view: the days of the week to choose from, as a screen reader hears the group; under the day, "7.5 h
+    // logged · 6 h billable".
+    days: "Day",
+    daySub: "{logged} logged · {billable} billable",
+    dayNone: "Nothing logged on this day.",
+    who: "Who",
+    hours: "Hours",
+    edit: "Edit",
+    remove: "Remove",
+    // What a screen reader hears of each entry's buttons: "Edit Lee Chen’s 1.5 h".
+    editOne: "Edit {name}’s {hours}",
+    removeOne: "Remove {name}’s {hours}",
+    // What is said once time is kept: "Logged 1.5 h.", or for somebody else, "Logged 1.5 h for Lee Chen."
+    logged: "Logged {hours}.",
+    loggedFor: "Logged {hours} for {name}.",
+    saved: "Saved {name}’s {hours}.",
+    removed: "Removed {name}’s {hours}.",
+    timerStarted: "Your timer is running.",
+    // A timer stopped: "Logged 0.75 h from Priya Nair’s timer."
+    timerStopped: "Logged {hours} from {name}’s timer.",
+    // The window time is added and changed in, and a timer started in.
+    window: {
+      addTitle: "Add time",
+      editTitle: "Edit time",
+      timerTitle: "Start timer",
+      who: "Who",
+      whoHelp: "Admins and Billing can add time for anyone.",
+      date: "Date",
+      project: "Project",
+      noProject: "No project",
+      // A project to choose: "Office move, network and phones · Kestrel Law", or the business's own, "… · internal".
+      option: "{name} · {customer}",
+      internal: "internal",
+      task: "Task",
+      milestone: "Milestone",
+      hours: "Hours",
+      unit: "h",
+      hoursHelp: "Or a start and end, such as 1:00–2:30",
+      hoursUnread: "Type the hours, such as 1.5 or 1:30, or a start and end, such as 1:00–2:30.",
+      note: "Note",
+      optional: "(optional)",
+      billable: "Billable",
+      // Under Billable, as the project has it: "Invoiced at $125.00 an hour, the project's rate."
+      billableAt: "Invoiced at {rate} an hour, the project's rate.",
+      inThePrice: "In the price: a fixed price's time counts against its budget.",
+      internalNot: "An internal project's time is never billable.",
+      noProjectNot: "Time on no project is not billable.",
+      cancel: "Cancel",
+      addAnother: "Add another",
+      add: "Add time",
+      save: "Save",
+      start: "Start timer",
     },
   },
 
@@ -7573,6 +7748,11 @@ export const en = {
         when: "To Admins and Billing, when a customer asks for a change to a subscription",
         next: "the next change asked for",
       },
+      project_budget: {
+        name: "A project's budget is 80% used",
+        when: "To its lead, when its hours pass 80% of its budget",
+        next: "the next project past 80% of its budget",
+      },
       password_reset: {
         name: "Password reset",
         when: "To a staff member who asks, for a local account",
@@ -7687,6 +7867,7 @@ export const en = {
       subscription_cancelled: "Subscription cancelled",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
+      project_budget: "Budget 80% used, to its lead",
       subscription_amount: "Subscription amount changed",
       autopay_on: "Autopay on",
       support_code: "Support code",
@@ -7765,6 +7946,7 @@ export const en = {
       subscription_cancelled: "An email saying a subscription is cancelled could not be delivered.",
       subscription_cancelled_staff: "An email telling staff of a cancellation could not be delivered.",
       subscription_change: "An email telling staff of a change asked for could not be delivered.",
+      project_budget: "An email telling a project's lead its budget is 80% used could not be delivered.",
       subscription_amount: "An email saying a subscription's amount changes could not be delivered.",
       autopay_on: "An email saying autopay is on could not be delivered.",
       support_code: "A support code could not be delivered.",
@@ -8118,7 +8300,7 @@ export const en = {
       credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
-      projects: "Projects",
+      projects: "Time and projects",
       products: "Products",
       other: "Other",
     },
@@ -8328,6 +8510,16 @@ export const en = {
         done: "marked the project {project} done",
         reopened: "reopened the project {project}",
       },
+      // Time is named by how long it was and the project it is on, as drawn: "logged 3 hours on Patient portal
+      // integration". Somebody else's time names whose it is on the line under it.
+      time: {
+        logged: "logged {hours} on {project}",
+        loggedNone: "logged {hours} on no project",
+        changed: "changed time on {project}",
+        changedNone: "changed time on no project",
+        removed: "removed {hours} from {project}",
+        removedNone: "removed {hours} on no project",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
@@ -8415,6 +8607,10 @@ export const en = {
       // Under every link revoked at once: the links to documents and the sign-in links that stopped, together.
       linksRevoked: "No link was still working | One link stopped working | {n} links stopped working",
       byLink: "By the link sent to {email}",
+      // Under somebody else's time, whose it is; under time a timer logged as it was stopped, that it did: "For Lee
+      // Chen · From a timer".
+      timeFor: "For {name}",
+      fromTimer: "From a timer",
       // Autopay turned on by staff with the support code the customer read back, by who read it.
       byCode: "with the support code {who} read back",
       // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
@@ -8614,6 +8810,9 @@ export const en = {
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",
+    // How long time logged was, as the drawing's trail says it: "logged 3 hours on Patient portal integration", "1.5
+    // hours", "1 hour".
+    hours: "{n} hours | {n} hour | {n} hours",
     // An entry opened beside the list.
     panel: {
       entry: "Entry",

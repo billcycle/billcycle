@@ -115,12 +115,26 @@ func (s *Service) ChangeTask(ctx context.Context, projectID, taskID uint64, in T
 	return task, nil
 }
 
-// RemoveTask takes the task with the ID off the project with the ID.
+// RemoveTask takes the task with the ID off the project with the ID. A task
+// with time logged on it, or a timer running on it, stays, so that the time
+// says what it was for: it is ticked off instead.
 func (s *Service) RemoveTask(ctx context.Context, projectID, taskID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		task, err := findTask(ctx, tx, projectID, taskID)
 		if err != nil {
 			return err
+		}
+		for _, on := range []struct {
+			rows  any
+			doing string
+		}{{&models.TimeEntry{}, "look for time logged on the task"}, {&models.Timer{}, "look for a timer on the task"}} {
+			var n int64
+			if err := tx.WithContext(ctx).Model(on.rows).Where("task_id = ?", taskID).Count(&n).Error; err != nil {
+				return fmt.Errorf("%s: %w", on.doing, err)
+			}
+			if n > 0 {
+				return apierr.InUse("Time is logged on %s, so it stays: tick it off instead.", task.Name)
+			}
 		}
 		if err := tx.WithContext(ctx).Delete(task).Error; err != nil {
 			return fmt.Errorf("remove the task: %w", err)

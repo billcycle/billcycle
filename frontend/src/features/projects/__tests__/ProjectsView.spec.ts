@@ -29,6 +29,8 @@ afterEach(() => {
 
 const manager: Staff = { ...sam, permissions: ["customers.read", "projects.manage", "time.log"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+// One who logs time but does not manage projects.
+const logger: Staff = { ...sam, role: "staff", permissions: ["customers.read", "time.log"] };
 
 const Blank = { template: "<p>page</p>" };
 const makeRouter = (): Router =>
@@ -39,6 +41,7 @@ const makeRouter = (): Router =>
       { path: "/projects/new", name: "admin-project-new", component: ProjectsView },
       { path: "/projects/:id(\\d+)", name: "admin-project", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/time", name: "admin-time", component: Blank },
     ],
   });
 
@@ -92,26 +95,39 @@ describe("Projects", () => {
     expect(wrapper!.find(".bc-tabs .active").text()).toContain("All");
     expect(tiles()).toEqual([
       "Milestones to invoice | $12,000.00 | Next on Dec 18",
+      "Logged this week | 46.75 h | 32.75 h billable (70%)",
       "Active projects | 3 | 1 internal, not billed",
     ]);
-    // The figure of the milestones opens the project whose milestone is next.
-    expect(wrapper!.find("a.bc-kpi-link").attributes("href")).toBe("/projects/2");
+    // The figure of the milestones opens the project whose milestone is next; the hours this week, Time.
+    expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/projects/2", "/time"]);
     expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual([
       "Project",
       "Billing",
+      "Hours",
       "To invoice",
       "Due",
       "Lead",
       "Status",
     ]);
+    // The hours logged of a budget, over a bar of them, amber once past it; with no budget, the hours alone.
     expect(rows()).toEqual([
-      "KLOffice move, network and phonesKestrel Law | By the hour, $125.00 | — | Feb 26, 2027 | PNPriya Nair | Active",
-      "CVClient portalCopper & Vine | Fixed price, $12,000.00 | $12,000.003 milestones | Mar 31, 2027 | SOSam Ortiz | Active",
-      "Backup rotationInternal | Internal, not billed | — | — | — | Active",
-      "HPRecords archiveHarbor & Pine Dental · done | By the hour, $125.00 | — | Oct 30 | PNPriya Nair | Done",
+      "KLOffice move, network and phonesKestrel Law | By the hour, $125.00 | 9.25 of 24 h | — | Feb 26, 2027 | PNPriya Nair | Active",
+      "CVClient portalCopper & Vine | Fixed price, $12,000.00 | 71 of 80 h | $12,000.003 milestones | Mar 31, 2027 | SOSam Ortiz | Active",
+      "Backup rotationInternal | Internal, not billed | 22 hNo budget | — | — | — | Active",
+      "HPRecords archiveHarbor & Pine Dental · done | By the hour, $125.00 | 40.5 of 24 h · 16.5 h over | — | Oct 30 | PNPriya Nair | Done",
     ]);
+    const bars = wrapper!.findAll("tbody .progress");
+    expect(bars.map((b) => b.attributes("aria-valuenow"))).toEqual(["39", "89", "100"]);
+    expect(bars.map((b) => b.attributes("aria-label"))).toEqual(Array(3).fill("Hours used of the budget"));
+    expect(bars.map((b) => b.find(".progress-bar").classes("bg-warning"))).toEqual([false, false, true]);
+    expect(bars[2]!.find(".progress-bar").attributes("style")).toContain("width: 100%");
+    expect(wrapper!.find("tbody tr:nth-child(4) .text-warning-emphasis").text()).toBe("· 16.5 h over");
     expect(wrapper!.find("tbody tr:nth-child(3) .bc-org .bi-house-gear").exists()).toBe(true);
-    expect(wrapper!.find(".bc-head a").attributes("href")).toBe("/projects/new");
+    // Time, then New project.
+    expect(wrapper!.findAll(".bc-head a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["Time", "/time"],
+      ["New project", "/projects/new"],
+    ]);
     expect(wrapper!.find("tbody a").attributes("href")).toBe("/projects/4");
     expect(useTitleStore().crumb).toBe("Projects");
   });
@@ -222,11 +238,16 @@ describe("Projects", () => {
             { currency: "EUR", amount: 120000 },
           ],
           next: null,
+          week_minutes: 0,
+          week_billable: 0,
         },
       }),
     });
-    expect(tiles()[0]).toBe("Milestones to invoice | $0.00 | None scheduled | + CA$5,000.00 | + €1,200.00");
-    expect(wrapper!.find("a.bc-kpi-link").exists()).toBe(false);
+    expect(tiles().slice(0, 2)).toEqual([
+      "Milestones to invoice | $0.00 | None scheduled | + CA$5,000.00 | + €1,200.00",
+      "Logged this week | 0 h | 0 h billable (0%)",
+    ]);
+    expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/time"]);
   });
 
   it("says what a project is when there is none yet, with New project for those who manage them", async () => {
@@ -251,6 +272,17 @@ describe("Projects", () => {
     wrapper = null;
     await open("/projects", { "GET /admin/projects": nothing() }, viewer);
     expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("has Time for the roles that log time, and opens it from the hours this week; for none other", async () => {
+    await open("/projects", {}, logger);
+    expect(wrapper!.findAll(".bc-head a").map((a) => [a.text(), a.attributes("href")])).toEqual([["Time", "/time"]]);
+    expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/projects/2", "/time"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/projects", {}, viewer);
+    expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/projects/2"]);
+    expect(tiles()[1]).toBe("Logged this week | 46.75 h | 32.75 h billable (70%)");
   });
 
   it("says why the list could not be read", async () => {
@@ -282,7 +314,7 @@ describe("Projects", () => {
       "GET /admin/projects/choices?customer=kestrel-law": choices(true),
     });
     const opened = once("shown.bs.modal");
-    await wrapper!.find(".bc-head a").trigger("click");
+    await wrapper!.find(".bc-head a[href='/projects/new']").trigger("click");
     await opened;
     expect(router.currentRoute.value.name).toBe("admin-project-new");
     await win().find("select").setValue("kestrel-law");

@@ -182,6 +182,11 @@ var samples = map[string]map[string]any{
 		"more": "Two more seats for the hygienists who start in January.\n\nThe front desk stays as it is.",
 		"from": "January 1, 2027", "link": "https://billing.fjord.example/admin/subscriptions/1",
 	},
+	TemplateProjectBudget: {
+		"name": "Office move, network and phones", "customer": "Kestrel Law", "logged": "19.5 hours",
+		"budget": "24 hours", "percent": "81%", "left": "4.5 hours", "over": "",
+		"link": "https://billing.fjord.example/admin/projects/4",
+	},
 }
 
 // cancelledSample is what the emails about Wildflower Florist's cancelled

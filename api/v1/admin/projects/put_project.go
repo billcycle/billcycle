@@ -22,7 +22,7 @@ import (
 
 // putProject saves the window over a project, its milestones with it, and
 // marks it done or under way again when done says so. It answers with the
-// project as its page shows it.
+// project as its page shows it, its time with it.
 func (h *Handler) putProject(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -38,10 +38,10 @@ func (h *Handler) putProject(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	one, err := h.projects.Get(ctx, id)
+	one, err := h.one(ctx, id)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newOneResponse(one, h.projects.Today()))
+	response.OK(c, one)
 }
