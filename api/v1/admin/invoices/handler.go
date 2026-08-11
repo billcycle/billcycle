@@ -31,9 +31,11 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
+	projsvc "github.com/billcycle/billcycle/services/projects"
 )
 
 // Handler serves the invoices.
@@ -41,13 +43,34 @@ type Handler struct {
 	invoices *invsvc.Service
 	counters *counters.Service
 	logos    sheet.Logos
+	time     Time
+}
+
+// Time puts a project's time not invoiced yet under a draft's lines, as the
+// editor's Time from a project does (services/projects).
+type Time interface {
+	AddTime(ctx context.Context, by audit.Actor, draft uint64, in projsvc.TimeInput) error
 }
 
 // NewHandler returns the handler. The counters say which number a draft
-// will take when it is sent, and logos where the logo an invoice heads with
-// is served.
-func NewHandler(inv *invsvc.Service, cnt *counters.Service, logos sheet.Logos) *Handler {
-	return &Handler{invoices: inv, counters: cnt, logos: logos}
+// will take when it is sent, logos where the logo an invoice heads with is
+// served, and time puts a project's time on a draft.
+func NewHandler(inv *invsvc.Service, cnt *counters.Service, logos sheet.Logos, time Time) *Handler {
+	return &Handler{invoices: inv, counters: cnt, logos: logos, time: time}
+}
+
+// timeRequest is the time chosen on a project to go on a draft, as the
+// editor's Time from a project sends it: the project, by its ID, the
+// entries, by theirs, and how the lines read, all, task or entry, empty
+// being one line for all of it.
+type timeRequest struct {
+	Project uint64   `json:"project"`
+	Entries []uint64 `json:"entries"`
+	Lines   string   `json:"lines"`
+}
+
+func (r timeRequest) input() projsvc.TimeInput {
+	return projsvc.TimeInput{Project: r.Project, Entries: r.Entries, Lines: r.Lines}
 }
 
 // invoiceRequest is the editor, every field each time it is sent: a field

@@ -18,10 +18,11 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the projects. see may read the list, each project and
 // the projects of one customer; manage may open the project window on what
 // it offers, start a project and change one, marking it done or under way
-// again, and add, change and remove its tasks.
+// again, and add, change and remove its tasks; and bill may read a
+// project's time not invoiced yet and draft an invoice of it.
 //
 // A project's ID is a number, so it is never the word beside it here.
-func RegisterRoutes(see, manage *gin.RouterGroup, h *Handler) {
+func RegisterRoutes(see, manage, bill *gin.RouterGroup, h *Handler) {
 	see.GET("/projects", h.getProjects)
 	see.GET("/projects/:id", h.getProject)
 	see.GET("/customers/:slug/projects", h.getCustomerProjects)
@@ -31,4 +32,6 @@ func RegisterRoutes(see, manage *gin.RouterGroup, h *Handler) {
 	manage.POST("/projects/:id/tasks", h.postTask)
 	manage.PUT("/projects/:id/tasks/:task", h.putTask)
 	manage.DELETE("/projects/:id/tasks/:task", h.deleteTask)
+	bill.GET("/projects/:id/unbilled", h.getProjectUnbilled)
+	bill.POST("/projects/:id/invoices", h.postProjectInvoice)
 }

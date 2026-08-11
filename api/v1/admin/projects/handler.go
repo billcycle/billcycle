@@ -105,6 +105,25 @@ func (r projectRequest) input() projsvc.Input {
 	return in
 }
 
+// timeRequest is the time chosen to invoice, as Invoice unbilled time sends
+// it from a project's page: the entries, by their IDs, and how the lines
+// read, all, task or entry, empty being one line for all of it.
+type timeRequest struct {
+	Entries []uint64 `json:"entries"`
+	Lines   string   `json:"lines"`
+}
+
+// input is the request as the projects service takes it, of the project
+// with the ID.
+func (r timeRequest) input(project uint64) projsvc.TimeInput {
+	return projsvc.TimeInput{Project: project, Entries: r.Entries, Lines: r.Lines}
+}
+
+// draftMade is the draft invoicing made, by its ID, which the editor opens.
+type draftMade struct {
+	ID uint64 `json:"id"`
+}
+
 // taskRequest is a task as it is added, renamed, or ticked off or not: a
 // field left out stays as it is. A task is added with a name.
 type taskRequest struct {
@@ -350,6 +369,75 @@ func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime)
 	// Nothing invoices a milestone yet, so each is still to invoice.
 	listed.ToInvoice = listed.Price
 	out.projectResponse = newProjectResponse(listed, minutes)
+	return out
+}
+
+// unbilledResponse is a project's time not invoiced yet, as Invoice unbilled
+// time offers it: the project, with its customer, rate and currency; what a
+// line of all of it is called; each entry, the latest first, with what it
+// comes to; and what the customer owes past due, null for nothing.
+type unbilledResponse struct {
+	Project unbilledProject  `json:"project"`
+	Line    string           `json:"line"`
+	Entries []unbilledEntry  `json:"entries"`
+	Overdue *overdueResponse `json:"overdue"`
+}
+
+// unbilledProject is the project whose time it is.
+type unbilledProject struct {
+	ID       uint64      `json:"id"`
+	Name     string      `json:"name"`
+	Customer customerRef `json:"customer"`
+	Currency string      `json:"currency"`
+	Rate     int64       `json:"rate"`
+}
+
+// unbilledEntry is an entry of time not invoiced: whose it is, the task it
+// is on, null for none, and what it comes to at the project's rate.
+type unbilledEntry struct {
+	ID       uint64    `json:"id"`
+	WorkedOn string    `json:"worked_on"`
+	Minutes  int       `json:"minutes"`
+	Note     string    `json:"note"`
+	Person   personRef `json:"person"`
+	Task     *partRef  `json:"task"`
+	Amount   int64     `json:"amount"`
+}
+
+// overdueResponse is what a customer owes past due: how much, on how many
+// invoices, and the one longest overdue, by its number, and its days late.
+type overdueResponse struct {
+	Amount int64  `json:"amount"`
+	Count  int    `json:"count"`
+	Number string `json:"number"`
+	Days   int    `json:"days"`
+}
+
+func newOverdueResponse(o *projsvc.Overdue) *overdueResponse {
+	if o == nil {
+		return nil
+	}
+	return &overdueResponse{Amount: o.Amount, Count: o.Count, Number: o.Number, Days: o.Days}
+}
+
+func newUnbilledResponse(u *projsvc.Unbilled) unbilledResponse {
+	out := unbilledResponse{
+		Project: unbilledProject{
+			ID: u.Project.ID, Name: u.Project.Name, Customer: customerRef{Slug: u.Customer.Slug, Name: u.Customer.Name},
+			Currency: u.Project.Currency, Rate: u.Project.Rate,
+		},
+		Line: u.Line, Entries: make([]unbilledEntry, 0, len(u.Entries)), Overdue: newOverdueResponse(u.Overdue),
+	}
+	for _, e := range u.Entries {
+		entry := unbilledEntry{
+			ID: e.ID, WorkedOn: e.WorkedOn, Minutes: e.Minutes, Note: e.Note,
+			Person: personRef{ID: e.Staff.ID, Name: e.Staff.Name}, Amount: e.Amount,
+		}
+		if e.Task != nil {
+			entry.Task = &partRef{ID: e.Task.ID, Name: e.Task.Name}
+		}
+		out.Entries = append(out.Entries, entry)
+	}
 	return out
 }
 

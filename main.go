@@ -425,10 +425,6 @@ func runContext(ctx context.Context) error {
 	// currency as the settings stand when each is added.
 	productService := products.New(gdb, store, products.Options{}, log)
 
-	// The projects, started on the day it is where the business is, an
-	// internal one kept in the business's currency as the settings stand.
-	projectService := projects.New(gdb, store, projects.Options{}, log)
-
 	// The time staff log, its days and weeks where the business is, and
 	// each project's lead told by email, through the outbox, as its hours
 	// near its budget.
@@ -531,6 +527,12 @@ func runContext(ctx context.Context) error {
 		Counters: counterService, Links: linkService, Documents: documentService, Logos: brandService,
 		Outbox: outbox, Words: renderer, Customers: customerService,
 	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
+
+	// The projects, started on the day it is where the business is, an
+	// internal one kept in the business's currency as the settings stand;
+	// their time and milestones are drafted as invoices by the invoices
+	// above.
+	projectService := projects.New(gdb, store, projects.Options{Invoices: invoiceService}, log)
 
 	// The credit notes, numbered from their own count, taxed as the tax engine
 	// says where the customer is, drawn by the documents under the brand's logo

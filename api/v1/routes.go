@@ -278,14 +278,15 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
-	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects),
+	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects), can(staff.InvoiceTime),
 		adminprojects.NewHandler(d.Projects, d.Time))
 	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
 		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
 	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
-		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand))
+		can(staff.VoidInvoices), can(staff.Refund), can(staff.InvoiceTime),
+		admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand, d.Projects))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
 		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
