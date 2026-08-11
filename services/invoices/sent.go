@@ -411,6 +411,11 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("void the invoice: %w", err)
 		}
+		// What it billed of projects is free to be invoiced again, on the
+		// invoice made in its place.
+		if err := freeWork(ctx, tx, inv.ID); err != nil {
+			return err
+		}
 		ds := details(*inv)
 		ds["number"], ds["reason"] = number, why
 		if err := audit.Record(ctx, tx, now, audit.Event{
