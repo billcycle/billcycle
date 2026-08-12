@@ -366,3 +366,40 @@ func TestInvoicingMilestonesThroughTheAPI(t *testing.T) {
 		})
 	}
 }
+
+// The development server drafts the milestones dated today when asked,
+// whatever the hour, each once, for those who invoice a project's work; a
+// database that fails is a 500 that says nothing of why.
+func TestTheMilestonesRunWhenAsked(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	today := decode[subscriptionsBody](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/subscriptions",
+		cookie: sam})).Today
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/projects", cookie: sam, body: map[string]any{
+		"customer": "kestrel-law", "name": "Client portal", "billing": "fixed",
+		"milestones": []map[string]any{{"name": "Design", "amount": 300000, "due_on": today}},
+	}})
+	expect(t, rec, http.StatusCreated, "")
+	path := fmt.Sprintf("/api/v1/admin/projects/%d", decode[projectBody](t, rec).ID)
+	const runs = "/api/v1/admin/dev/milestones/runs"
+
+	expect(t, a.do(request{method: http.MethodPost, path: runs, cookie: lee}), http.StatusForbidden, "")
+	expect(t, a.do(request{method: http.MethodPost, path: runs}), http.StatusUnauthorized, "")
+	for _, want := range []int{1, 0} {
+		rec := a.do(request{method: http.MethodPost, path: runs, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[runsBody](t, rec); got.Made != want || got.Sent != 0 {
+			t.Errorf("the run made %+v, want %d", got, want)
+		}
+	}
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if p := decode[projectBody](t, rec); p.Milestones[0].Status != "drafted" {
+		t.Errorf("the milestone %+v", p.Milestones[0])
+	}
+
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "project_milestones"})
+	failed(t, a.do(request{method: http.MethodPost, path: runs, cookie: sam}))
+}

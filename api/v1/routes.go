@@ -335,11 +335,13 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
 	// The development stand-ins' bank, approval page and dashboards, and the
-	// morning's subscription runs and autopay's charges made when asked, only
-	// on a server whose payments they take, which production refuses. The
-	// two are made together, under BILLING_PROVIDER=dev.
+	// morning's subscription runs, milestones' drafts and autopay's charges
+	// made when asked, only on a server whose payments they take, which
+	// production refuses. The two are made together, under
+	// BILLING_PROVIDER=dev.
 	if d.DevPay != nil && d.DevPayPal != nil {
 		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices))
+			can(staff.ChargeSaved), can(staff.InvoiceTime),
+			dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices, d.Projects))
 	}
 }

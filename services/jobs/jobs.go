@@ -72,6 +72,12 @@ const (
 	// again those declined on the days set, each morning, and emails the
 	// customers it will charge a few days before (services/payments).
 	Autopay = "autopay"
+	// Milestones drafts the invoices of the fixed prices' milestones whose
+	// days have come, each morning (services/projects). Its runs say which
+	// days it has drafted, so that it drafts each milestone once; it has no
+	// row on Settings › Server, as each draft waits on Invoices for whoever
+	// sends it.
+	Milestones = "milestones"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

@@ -531,8 +531,8 @@ func runContext(ctx context.Context) error {
 	// The projects, started on the day it is where the business is, an
 	// internal one kept in the business's currency as the settings stand;
 	// their time and milestones are drafted as invoices by the invoices
-	// above.
-	projectService := projects.New(gdb, store, projects.Options{Invoices: invoiceService}, log)
+	// above, the dated milestones each morning, which the runs record.
+	projectService := projects.New(gdb, store, projects.Options{Invoices: invoiceService, Runs: runs}, log)
 
 	// The credit notes, numbered from their own count, taxed as the tax engine
 	// says where the customer is, drawn by the documents under the brand's logo
@@ -656,6 +656,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { paymentService.RunCatchUp(workCtx) })
 	workers.Go(func() { paymentService.RunExpiry(workCtx) })
 	workers.Go(func() { subscriptionService.Run(workCtx) })
+	workers.Go(func() { projectService.RunMilestones(workCtx) })
 	workers.Go(func() { paymentService.RunAutopay(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)

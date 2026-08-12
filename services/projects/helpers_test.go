@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -50,11 +51,13 @@ func business() *rules {
 
 // world is a service over a database of its own, with a team: Alex, an
 // Admin; Sam, in Billing; Priya, on Staff; Lee, a Viewer, who logs no time;
-// and Ana, an Admin turned off. The invoices draft what its projects bill.
+// and Ana, an Admin turned off. The invoices draft what its projects bill,
+// and the runs keep how the milestones' run went.
 type world struct {
 	db       *gorm.DB
 	svc      *projects.Service
 	invoices *invoices.Service
+	jobs     *jobs.Runs
 	rules    *rules
 	team     map[string]models.Staff
 	// clock is what the service's clock says; a test moves it on.
@@ -72,7 +75,9 @@ func newWorld(t *testing.T) *world {
 	rates := taxes.New(gdb, w.rules, taxes.Options{Now: clock}, testsupport.Logger())
 	w.invoices = invoices.New(gdb, w.rules, rates, invoices.Sending{}, invoices.Options{Now: clock},
 		testsupport.Logger())
-	w.svc = projects.New(gdb, w.rules, projects.Options{Now: clock, Invoices: w.invoices}, testsupport.Logger())
+	w.jobs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
+	w.svc = projects.New(gdb, w.rules, projects.Options{Now: clock, Invoices: w.invoices, Runs: w.jobs},
+		testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "alex", Name: "Alex Rivera", Role: models.RoleAdmin},
 		{Username: "sam", Name: "Sam Ortiz", Role: models.RoleBilling},

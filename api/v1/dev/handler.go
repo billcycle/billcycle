@@ -28,7 +28,9 @@
 // the tries of the events waiting for whoever may replay one.
 //
 // It also makes the morning's subscription runs when asked, rather than at
-// six, for whoever may set subscriptions up; autopay's charges, rather than
+// six, for whoever may set subscriptions up; the morning's drafts of the
+// milestones dated today, rather than at six, for whoever may invoice a
+// project's work; autopay's charges, rather than
 // at seven, for whoever may charge a saved card; and sends the morning's
 // reminders of saved cards about to run out, rather than at nine, for whoever
 // may send reminders. So, for them too, does it make the reminders worker's
@@ -38,10 +40,13 @@
 package dev
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -52,12 +57,19 @@ type Handler struct {
 	payments      *payments.Service
 	subscriptions *subscriptions.Service
 	invoices      *invoices.Service
+	projects      *projects.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(p *devpay.Provider, pal *devpaypal.Provider, pays *payments.Service, subs *subscriptions.Service,
-	inv *invoices.Service) *Handler {
-	return &Handler{bank: p, paypal: pal, payments: pays, subscriptions: subs, invoices: inv}
+	inv *invoices.Service, work *projects.Service) *Handler {
+	return &Handler{bank: p, paypal: pal, payments: pays, subscriptions: subs, invoices: inv, projects: work}
+}
+
+// dayBefore is the day before day (2006-01-02).
+func dayBefore(day string) string {
+	t, _ := time.Parse(time.DateOnly, day)
+	return t.AddDate(0, 0, -1).Format(time.DateOnly)
 }
 
 // paypalOrderResponse is an order as the stand-in's approval page shows it:
@@ -127,7 +139,7 @@ type triesResponse struct {
 }
 
 // runsResponse is what the runs made: invoices, and how many of them were
-// sent as they were made.
+// sent as they were made; the milestones' run sends none.
 type runsResponse struct {
 	Made int `json:"made"`
 	Sent int `json:"sent"`

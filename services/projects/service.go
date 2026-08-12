@@ -30,7 +30,9 @@
 // price its milestones, each onto a draft invoice to its customer, which
 // staff send: the time and the milestones stay on the invoice, and are
 // free to be invoiced again once the draft is deleted, their line taken
-// off it, or the invoice voided (services/invoices).
+// off it, or the invoice voided (services/invoices). A dated milestone is
+// drafted on its day by a run each morning (RunMilestones), and any
+// milestone by hand before then.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
@@ -75,6 +77,9 @@ type Options struct {
 	// billed on. Whatever invoices them needs it; a service that only keeps
 	// and reads projects may go without.
 	Invoices Invoices
+	// Runs keeps how the milestones' run went, which RunMilestones needs
+	// to know the days it has drafted.
+	Runs Runs
 }
 
 // Service keeps the projects.
@@ -82,6 +87,7 @@ type Service struct {
 	db       *gorm.DB
 	settings Settings
 	invoices Invoices
+	runs     Runs
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -93,7 +99,8 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, invoices: opts.Invoices, now: now, log: log.With("component", "projects"),
+		db: gdb, settings: st, invoices: opts.Invoices, runs: opts.Runs, now: now,
+		log: log.With("component", "projects"),
 	}
 }
 
