@@ -303,14 +303,14 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if customer != nil {
 			p.CustomerID, p.Currency = &customer.ID, customer.Currency
 		}
-		if err := invoicedTo(ctx, tx, &before, p.CustomerID); err != nil {
-			return err
-		}
 		if err := lead(ctx, tx, in.Lead, before.LeadID); err != nil {
 			return err
 		}
 		p.Name, p.Billing, p.Rate, p.BudgetMinutes, p.DueOn, p.LeadID = c.name, c.billing, c.rate, c.budget, c.dueOn,
 			in.Lead
+		if err := invoicedAs(ctx, tx, &before, p); err != nil {
+			return err
+		}
 		// Its lead is told once its hours pass 80% of its budget
 		// (services/timekeeping), and again only once the budget is raised.
 		if raised(before.BudgetMinutes, c.budget) {
@@ -376,22 +376,31 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 	return p, nil
 }
 
-// invoicedTo refuses, through tx, to move p to the customer with the ID,
-// nil for none, once any of its work is on an invoice to the customer it
-// has: what was invoiced to them is theirs, and so is the rest of it.
-func invoicedTo(ctx context.Context, tx *gorm.DB, p *models.Project, customerID *uint64) error {
-	if sameID(p.CustomerID, customerID) {
+// invoicedAs refuses, through tx, to move the project before was to
+// another customer, or bill it another way, as after has it, once any of
+// its work is on an invoice: what was invoiced was invoiced to its
+// customer, billed as it was, and so is the rest of it.
+func invoicedAs(ctx context.Context, tx *gorm.DB, before, after *models.Project) error {
+	field := "customer"
+	switch {
+	case !sameID(before.CustomerID, after.CustomerID):
+	case before.Billing != after.Billing:
+		field = "billing"
+	default:
 		return nil
 	}
 	var n int64
 	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
-		Where("project_id = ? AND status <> ?", p.ID, models.InvoiceVoid).Count(&n).Error; err != nil {
+		Where("project_id = ? AND status <> ?", before.ID, models.InvoiceVoid).Count(&n).Error; err != nil {
 		return fmt.Errorf("read whether the project is invoiced: %w", err)
 	}
-	if n > 0 {
-		return invalid("customer", "%s is invoiced to its customer already, so it stays theirs.", p.Name)
+	switch {
+	case n == 0:
+		return nil
+	case field == "customer":
+		return invalid(field, "%s is invoiced to its customer already, so it stays theirs.", before.Name)
 	}
-	return nil
+	return invalid(field, "%s is invoiced already, so it stays billed as it was.", before.Name)
 }
 
 // find is the project with the ID, locked for the transaction when lock is

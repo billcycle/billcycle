@@ -486,3 +486,44 @@ func TestEveryInvoicingStatementThatFailsChangesNothing(t *testing.T) {
 		})
 	}
 }
+
+// A project by the hour with time on an invoice stays with its customer,
+// billed by the hour, until the time is free again.
+func TestAnInvoicedProjectStaysBilledAsItWas(t *testing.T) {
+	w := newWorld(t)
+	m := w.move(t)
+	inv, err := w.svc.InvoiceTime(t.Context(), w.as("sam"), m.project.ID, projects.TimeInput{Entries: ids(m.entries...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kestrel := &models.Customer{Slug: "kestrel-law"}
+	tests := []struct {
+		name    string
+		in      projects.Input
+		field   string
+		message string
+	}{
+		{"made internal, for nobody", w.internal(), "customer",
+			"Office move, network and phones is invoiced to its customer already, so it stays theirs."},
+		{"a fixed price", w.fixed(kestrel), "billing",
+			"Office move, network and phones is invoiced already, so it stays billed as it was."},
+		{"another customer's", w.hourly(&models.Customer{Slug: "harbor-dental"}), "customer",
+			"Office move, network and phones is invoiced to its customer already, so it stays theirs."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := w.snapshot(t)
+			_, err := w.svc.Change(t.Context(), w.as("alex"), m.project.ID, tt.in)
+			refused(t, err, apierr.CodeValidation, tt.field, tt.message)
+			if w.snapshot(t) != before {
+				t.Error("the refusal changed something")
+			}
+		})
+	}
+	if err := w.invoices.Delete(t.Context(), w.as("sam"), inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Change(t.Context(), w.as("alex"), m.project.ID, w.internal()); err != nil {
+		t.Fatalf("once the draft is deleted: %v", err)
+	}
+}

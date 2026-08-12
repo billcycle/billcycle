@@ -208,8 +208,9 @@ func TestInvoiceMilestoneRefuses(t *testing.T) {
 
 // A milestone on an invoice stays on the project, at the amount invoiced,
 // through every save of the window, which may still rename it or move its
-// day; and the project stays with the customer it was invoiced to. Once
-// the draft is deleted, the milestone is the project's to change again.
+// day; and the project stays with the customer it was invoiced to, billed
+// as it was. Once the draft is deleted, the milestone is the project's to
+// change again.
 func TestInvoicedMilestonesStay(t *testing.T) {
 	w := newWorld(t)
 	p, ms := w.dashboard(t)
@@ -235,7 +236,7 @@ func TestInvoicedMilestonesStay(t *testing.T) {
 		{"it removed", func(in *projects.Input) { in.Milestones = slices.Delete(in.Milestones, 1, 2) }, "milestones"},
 		{"a price no more", func(in *projects.Input) {
 			in.Billing, in.Rate, in.Milestones = models.ProjectHourly, 12500, nil
-		}, "milestones"},
+		}, "billing"},
 		{"another customer's", func(in *projects.Input) { in.Customer = harbor.Slug }, "customer"},
 	}
 	for _, tt := range tests {
