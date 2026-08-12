@@ -318,3 +318,51 @@ func TestInvoicingTimeWhenTheDatabaseFails(t *testing.T) {
 		t.Errorf("the time is on the draft %d times", n)
 	}
 }
+
+// Billing invoice a fixed price's milestone ahead of its day: the draft
+// bills the milestone, which the project's page says is on a draft and
+// still to invoice, and it is not invoiced twice.
+func TestInvoicingMilestonesThroughTheAPI(t *testing.T) {
+	w := newTimeWorld(t)
+	path := fmt.Sprintf("/api/v1/admin/projects/%d/milestones/%d/invoices", w.portal, w.design)
+	rec := w.a.do(request{method: http.MethodPost, path: path, cookie: w.pat})
+	expect(t, rec, http.StatusCreated, "")
+	d := w.draft(t, decode[struct {
+		ID uint64 `json:"id"`
+	}](t, rec).ID)
+	if len(d.Lines) != 1 || d.Lines[0].Description != "Design" || d.Lines[0].Details != "Client portal (milestone 1 of 1)" ||
+		d.Lines[0].TimeRef != fmt.Sprintf("milestone-%d", w.design) || d.Lines[0].Minutes != 0 || d.Total != 300000 ||
+		d.Project == nil || d.Project.Billing != "fixed" || d.Project.Minutes != 0 || len(d.Project.LoggedBy) != 0 {
+		t.Fatalf("the draft %+v", d)
+	}
+	rec = w.a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/projects/%d", w.portal), cookie: w.kim})
+	expect(t, rec, http.StatusOK, "")
+	if p := decode[projectBody](t, rec); p.Milestones[0].Status != "drafted" || p.ToInvoice != 300000 ||
+		p.MilestonesLeft != 1 {
+		t.Errorf("the project %s", rec.Body)
+	}
+	expect(t, w.a.do(request{method: http.MethodPost, path: path, cookie: w.pat}), http.StatusConflict, "conflict")
+
+	tests := []struct {
+		name   string
+		cookie *http.Cookie
+		path   string
+		status int
+		code   string
+	}{
+		{"Staff invoice one", w.lee, path, http.StatusForbidden, ""},
+		{"a project that is not a number", w.sam, "/api/v1/admin/projects/one/milestones/1/invoices",
+			http.StatusBadRequest, "bad_request"},
+		{"a milestone that is not a number", w.sam,
+			fmt.Sprintf("/api/v1/admin/projects/%d/milestones/one/invoices", w.portal), http.StatusBadRequest,
+			"bad_request"},
+		{"a milestone of a project by the hour", w.sam,
+			fmt.Sprintf("/api/v1/admin/projects/%d/milestones/%d/invoices", w.move, w.design), http.StatusUnprocessableEntity,
+			"validation_failed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, w.a.do(request{method: http.MethodPost, path: tt.path, cookie: tt.cookie}), tt.status, tt.code)
+		})
+	}
+}

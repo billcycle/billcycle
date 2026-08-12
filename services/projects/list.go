@@ -44,8 +44,8 @@ type ListOptions struct {
 // Listed is a project as a list shows it, with who it is for, nil for an
 // internal project, and who leads it, nil for nobody. A fixed price's
 // Price is the sum of its milestones, and ToInvoice what of it is still to
-// invoice, in Milestones milestones; each is 0 for a project billed any
-// other way.
+// invoice, in Milestones milestones: those on no sent invoice, a draft's
+// included until it is sent. Each is 0 for a project billed any other way.
 type Listed struct {
 	Project    models.Project
 	Customer   *models.Customer
@@ -137,6 +137,10 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) *gorm.DB {
 	return q.Session(&gorm.Session{})
 }
 
+// sent are the statuses of an invoice sent and not void, which is what
+// invoices a project's work; a draft does not until it is sent.
+var sent = []string{models.InvoiceDue, models.InvoicePaid}
+
 // Sum is an amount in one currency.
 type Sum struct {
 	Currency string
@@ -152,11 +156,11 @@ type Figures struct {
 	// Internal how many of those are the business's own.
 	All, Active, Internal int64
 	// ToInvoice is what the milestones of fixed prices still have to
-	// invoice, in each currency they are in, the business's first and the
-	// rest by their codes, never converted.
+	// invoice, those on no sent invoice, in each currency they are in, the
+	// business's first and the rest by their codes, never converted.
 	ToInvoice []Sum
-	// Next is the next day a milestone is invoiced on, from today, with the
-	// project it is of; nil when none is.
+	// Next is the next day a milestone on no invoice yet is invoiced on,
+	// from today, with the project it is of; nil when none is.
 	Next *Next
 }
 
@@ -193,6 +197,8 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 		Joins("JOIN projects ON projects.id = project_milestones.project_id").
 		Where("projects.billing = ?", models.ProjectFixed)
 	if err := fixed.Session(&gorm.Session{}).
+		Where("(project_milestones.invoice_id IS NULL OR project_milestones.invoice_id NOT IN (?))",
+			s.db.Model(&models.Invoice{}).Select("id").Where("status IN ?", sent)).
 		Select("projects.currency AS currency, SUM(project_milestones.amount) AS amount").
 		Group("projects.currency").Scan(&out.ToInvoice).Error; err != nil {
 		return Figures{}, fmt.Errorf("add up the milestones to invoice: %w", err)
@@ -214,7 +220,7 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	}
 	if err := fixed.Session(&gorm.Session{}).
 		Select("project_milestones.due_on AS due_on, project_milestones.project_id AS project_id").
-		Where("project_milestones.due_on >= ?", s.Today()).
+		Where("project_milestones.due_on >= ? AND project_milestones.invoice_id IS NULL", s.Today()).
 		Order("project_milestones.due_on").Order("project_milestones.id").Limit(1).Scan(&next).Error; err != nil {
 		return Figures{}, fmt.Errorf("find the next milestone: %w", err)
 	}
@@ -303,13 +309,20 @@ func (s *Service) listed(ctx context.Context, found []models.Project) ([]Listed,
 			leads[m.ID] = m
 		}
 	}
+	// A milestone is still to invoice until an invoice billing it is sent.
+	open := "CASE WHEN invoices.status IN ('" + strings.Join(sent, "', '") + "') THEN 0 ELSE "
 	var sums []struct {
-		ProjectID uint64
-		N         int64
-		Amount    int64
+		ProjectID  uint64
+		Amount     int64
+		OpenN      int64
+		OpenAmount int64
 	}
-	if err := q.Model(&models.ProjectMilestone{}).Select("project_id, COUNT(*) AS n, SUM(amount) AS amount").
-		Where("project_id IN ?", ids).Group("project_id").Scan(&sums).Error; err != nil {
+	if err := q.Model(&models.ProjectMilestone{}).
+		Joins("LEFT JOIN invoices ON invoices.id = project_milestones.invoice_id").
+		Select("project_milestones.project_id AS project_id, SUM(project_milestones.amount) AS amount, "+
+			"SUM("+open+"1 END) AS open_n, SUM("+open+"project_milestones.amount END) AS open_amount").
+		Where("project_milestones.project_id IN ?", ids).Group("project_milestones.project_id").Scan(&sums).
+		Error; err != nil {
 		return nil, fmt.Errorf("add up the projects' milestones: %w", err)
 	}
 	byProject := make(map[uint64]int, len(sums))
@@ -329,7 +342,7 @@ func (s *Service) listed(ctx context.Context, found []models.Project) ([]Listed,
 			}
 		}
 		if i, ok := byProject[p.ID]; ok && p.Billing == models.ProjectFixed {
-			l.Price, l.ToInvoice, l.Milestones = sums[i].Amount, sums[i].Amount, sums[i].N
+			l.Price, l.ToInvoice, l.Milestones = sums[i].Amount, sums[i].OpenAmount, sums[i].OpenN
 		}
 		out = append(out, l)
 	}

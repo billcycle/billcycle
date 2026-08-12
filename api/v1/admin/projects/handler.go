@@ -257,7 +257,8 @@ type milestoneResponse struct {
 	DueOn    string `json:"due_on"`
 	WaitsFor string `json:"waits_for"`
 	// Status is scheduled, for one with a day, or pending, for one that
-	// waits for something to happen.
+	// waits for something to happen, until an invoice bills it: drafted
+	// while it is on a draft, then invoiced once sent, and paid.
 	Status string `json:"status"`
 }
 
@@ -359,15 +360,20 @@ func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime)
 	for i := range one.Tasks {
 		out.Tasks = append(out.Tasks, newTaskResponse(&one.Tasks[i]))
 	}
-	for _, m := range one.Milestones {
+	for i := range one.Milestones {
+		m := &one.Milestones[i]
+		status := one.MilestoneStatus(m)
 		out.Milestones = append(out.Milestones, milestoneResponse{
-			ID: m.ID, Name: m.Name, Amount: m.Amount, DueOn: m.DueOn, WaitsFor: m.WaitsFor, Status: m.Status(),
+			ID: m.ID, Name: m.Name, Amount: m.Amount, DueOn: m.DueOn, WaitsFor: m.WaitsFor, Status: status,
 		})
 		listed.Price += m.Amount
-		listed.Milestones++
+		// One on a draft is still to invoice until the draft is sent, as the
+		// list counts it.
+		if status != models.MilestoneInvoiced && status != models.MilestonePaid {
+			listed.ToInvoice += m.Amount
+			listed.Milestones++
+		}
 	}
-	// Nothing invoices a milestone yet, so each is still to invoice.
-	listed.ToInvoice = listed.Price
 	out.projectResponse = newProjectResponse(listed, minutes)
 	return out
 }

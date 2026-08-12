@@ -43,6 +43,22 @@ type One struct {
 	Tasks      []models.ProjectTask
 	Milestones []models.ProjectMilestone
 	Fields     []customfields.Held
+	// Invoices are those billing the project's work, none of them void:
+	// its drafts, then the rest, the latest first.
+	Invoices []models.Invoice
+}
+
+// MilestoneStatus is m's status, as the invoice billing it, of o's, says
+// it is; one on no invoice is scheduled or pending.
+func (o *One) MilestoneStatus(m *models.ProjectMilestone) string {
+	if m.InvoiceID != nil {
+		for _, inv := range o.Invoices {
+			if inv.ID == *m.InvoiceID {
+				return m.StatusOn(inv.Status)
+			}
+		}
+	}
+	return m.Status()
 }
 
 // Get is the project with the ID.
@@ -51,7 +67,10 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &One{Project: *p, Tasks: []models.ProjectTask{}, Milestones: []models.ProjectMilestone{}}
+	out := &One{
+		Project: *p, Tasks: []models.ProjectTask{}, Milestones: []models.ProjectMilestone{},
+		Invoices: []models.Invoice{},
+	}
 	q := s.db.WithContext(ctx)
 	if p.CustomerID != nil {
 		var c models.Customer
@@ -77,6 +96,11 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	}
 	if out.Fields, err = customfields.Holding(ctx, s.db, models.FieldOnProject, id); err != nil {
 		return nil, err
+	}
+	if err := q.Where("project_id = ? AND status <> ?", id, models.InvoiceVoid).
+		Order("CASE WHEN status = '" + models.InvoiceDraft + "' THEN 0 ELSE 1 END").Order("issued_on DESC").
+		Order("id DESC").Find(&out.Invoices).Error; err != nil {
+		return nil, fmt.Errorf("read the project's invoices: %w", err)
 	}
 	return out, nil
 }
@@ -196,6 +220,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if customer != nil {
 			p.CustomerID, p.Currency = &customer.ID, customer.Currency
 		}
+		if err := invoicedTo(ctx, tx, &before, p.CustomerID); err != nil {
+			return err
+		}
 		if err := lead(ctx, tx, in.Lead, before.LeadID); err != nil {
 			return err
 		}
@@ -264,6 +291,24 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		return nil, err
 	}
 	return p, nil
+}
+
+// invoicedTo refuses, through tx, to move p to the customer with the ID,
+// nil for none, once any of its work is on an invoice to the customer it
+// has: what was invoiced to them is theirs, and so is the rest of it.
+func invoicedTo(ctx context.Context, tx *gorm.DB, p *models.Project, customerID *uint64) error {
+	if sameID(p.CustomerID, customerID) {
+		return nil
+	}
+	var n int64
+	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
+		Where("project_id = ? AND status <> ?", p.ID, models.InvoiceVoid).Count(&n).Error; err != nil {
+		return fmt.Errorf("read whether the project is invoiced: %w", err)
+	}
+	if n > 0 {
+		return invalid("customer", "%s is invoiced to its customer already, so it stays theirs.", p.Name)
+	}
+	return nil
 }
 
 // find is the project with the ID, locked for the transaction when lock is
@@ -338,7 +383,8 @@ func lead(ctx context.Context, tx *gorm.DB, id, was *uint64) error {
 // milestones makes the project's milestones want, matched to those it has by
 // their IDs: one kept is changed where it differs, one new is added, and one
 // left out is removed. It says whether any of them changed. A milestone
-// named that is not the project's is refused.
+// named that is not the project's is refused, and so is removing one on an
+// invoice, or changing its amount: the invoice bills it as it was.
 func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []models.ProjectMilestone,
 	now time.Time,
 ) (bool, error) {
@@ -368,7 +414,11 @@ func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []model
 			return false, invalid(fmt.Sprintf("milestones.%d", i), "That milestone is not one of the project's.")
 		}
 		delete(kept, m.ID)
-		m.CreatedAt = was.CreatedAt
+		m.CreatedAt, m.InvoiceID = was.CreatedAt, was.InvoiceID
+		if was.InvoiceID != nil && m.Amount != was.Amount {
+			return false, invalid(fmt.Sprintf("milestones.%d.amount", i),
+				"%s is on an invoice, so its amount stays as it was invoiced.", was.Name)
+		}
 		if *m == was {
 			continue
 		}
@@ -382,9 +432,13 @@ func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []model
 	}
 	gone := make([]uint64, 0, len(kept))
 	for _, m := range has {
-		if _, ok := kept[m.ID]; ok {
-			gone = append(gone, m.ID)
+		if _, ok := kept[m.ID]; !ok {
+			continue
 		}
+		if m.InvoiceID != nil {
+			return false, invalid("milestones", "%s is on an invoice, so it stays on the project.", m.Name)
+		}
+		gone = append(gone, m.ID)
 	}
 	// The time logged against a milestone removed, and a timer running on
 	// one, stay on the project.
