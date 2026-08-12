@@ -44,21 +44,71 @@ type One struct {
 	Milestones []models.ProjectMilestone
 	Fields     []customfields.Held
 	// Invoices are those billing the project's work, none of them void:
-	// its drafts, then the rest, the latest first.
+	// its drafts, then the rest, the latest first; and Billed what each,
+	// by its ID, bills of the work, its lines of time or milestones added
+	// up, before tax.
 	Invoices []models.Invoice
+	Billed   map[uint64]int64
+	// Overdue is what the customer of a project billed to them owes past
+	// due, which its page warns of before more is invoiced; nil for
+	// nothing, and for an internal project.
+	Overdue *Overdue
 }
 
 // MilestoneStatus is m's status, as the invoice billing it, of o's, says
 // it is; one on no invoice is scheduled or pending.
 func (o *One) MilestoneStatus(m *models.ProjectMilestone) string {
-	if m.InvoiceID != nil {
+	return m.StatusOn(o.InvoiceStatus(m.InvoiceID))
+}
+
+// TimeStanding is where a project by the hour's billable time stands, in
+// minutes and in money: free, on no invoice, at its rate; drafted, on its
+// drafts, which come to their totals; and invoiced, on its invoices sent,
+// which billed it what their lines of time came to.
+type TimeStanding struct {
+	FreeMinutes, DraftedMinutes, InvoicedMinutes int
+	FreeAmount, DraftedAmount, InvoicedAmount    int64
+}
+
+// TimeStanding is where the billable time of entries, all o's time, stands
+// on o's invoices.
+func (o *One) TimeStanding(entries []models.TimeEntry) TimeStanding {
+	var out TimeStanding
+	for _, e := range entries {
+		if !e.Billable {
+			continue
+		}
+		switch o.InvoiceStatus(e.InvoiceID) {
+		case "":
+			out.FreeMinutes += e.Minutes
+		case models.InvoiceDraft:
+			out.DraftedMinutes += e.Minutes
+		default:
+			out.InvoicedMinutes += e.Minutes
+		}
+	}
+	out.FreeAmount = models.TimeAmount(out.FreeMinutes, o.Project.Rate)
+	for _, inv := range o.Invoices {
+		if inv.Status == models.InvoiceDraft {
+			out.DraftedAmount += inv.Total
+		} else {
+			out.InvoicedAmount += o.Billed[inv.ID]
+		}
+	}
+	return out
+}
+
+// InvoiceStatus is the status of the invoice of o's with the ID, which
+// bills some of its work: "" for none, as for nil.
+func (o *One) InvoiceStatus(id *uint64) string {
+	if id != nil {
 		for _, inv := range o.Invoices {
-			if inv.ID == *m.InvoiceID {
-				return m.StatusOn(inv.Status)
+			if inv.ID == *id {
+				return inv.Status
 			}
 		}
 	}
-	return m.Status()
+	return ""
 }
 
 // Get is the project with the ID.
@@ -69,7 +119,7 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	}
 	out := &One{
 		Project: *p, Tasks: []models.ProjectTask{}, Milestones: []models.ProjectMilestone{},
-		Invoices: []models.Invoice{},
+		Invoices: []models.Invoice{}, Billed: map[uint64]int64{},
 	}
 	q := s.db.WithContext(ctx)
 	if p.CustomerID != nil {
@@ -101,6 +151,39 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 		Order("CASE WHEN status = '" + models.InvoiceDraft + "' THEN 0 ELSE 1 END").Order("issued_on DESC").
 		Order("id DESC").Find(&out.Invoices).Error; err != nil {
 		return nil, fmt.Errorf("read the project's invoices: %w", err)
+	}
+	if out.Billed, err = billed(ctx, q, out.Invoices); err != nil {
+		return nil, err
+	}
+	if p.CustomerID != nil && p.Billing != models.ProjectInternal {
+		if out.Overdue, err = overdue(ctx, s.db, *p.CustomerID, s.Today()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// billed is what each of invoices bills of its project's work, by its ID:
+// its lines of time or milestones, which carry a reference, added up.
+func billed(ctx context.Context, q *gorm.DB, invoices []models.Invoice) (map[uint64]int64, error) {
+	out := map[uint64]int64{}
+	if len(invoices) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, 0, len(invoices))
+	for _, inv := range invoices {
+		ids = append(ids, inv.ID)
+	}
+	var sums []struct {
+		InvoiceID uint64
+		Amount    int64
+	}
+	if err := q.WithContext(ctx).Model(&models.InvoiceLine{}).Select("invoice_id, SUM(amount) AS amount").
+		Where("invoice_id IN ? AND time_ref <> ?", ids, "").Group("invoice_id").Scan(&sums).Error; err != nil {
+		return nil, fmt.Errorf("add up what the project's invoices bill: %w", err)
+	}
+	for _, sum := range sums {
+		out[sum.InvoiceID] = sum.Amount
 	}
 	return out, nil
 }

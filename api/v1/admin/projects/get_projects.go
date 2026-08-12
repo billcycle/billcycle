@@ -73,15 +73,15 @@ func (h *Handler) getProjects(c *gin.Context) {
 		Counts: countsResponse{All: counts.All, Active: counts.Active, Done: counts.Done},
 		Figures: figuresResponse{
 			Currency: figures.Currency, All: figures.All, Active: figures.Active, Internal: figures.Internal,
-			ToInvoice: make([]sumResponse, 0, len(figures.ToInvoice)), WeekMinutes: week.Minutes,
-			WeekBillable: week.Billable,
+			ToInvoice: newSumResponses(figures.ToInvoice), WeekMinutes: week.Minutes, WeekBillable: week.Billable,
+			Time: timeToInvoiceResponse{
+				Minutes: figures.Time.Minutes, Amounts: newSumResponses(figures.Time.Amounts),
+				Drafted: newSumResponses(figures.Time.Drafted),
+			},
 		},
 		Filters: filtersResponse{
 			Customers: make([]customerRef, 0, len(filters.Customers)), Leads: make([]personRef, 0, len(filters.Leads)),
 		},
-	}
-	for _, s := range figures.ToInvoice {
-		out.Figures.ToInvoice = append(out.Figures.ToInvoice, sumResponse{Currency: s.Currency, Amount: s.Amount})
 	}
 	if n := figures.Next; n != nil {
 		out.Figures.Next = &nextResponse{On: n.On, ProjectID: n.ProjectID}

@@ -14,9 +14,11 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -45,7 +47,10 @@ type ListOptions struct {
 // internal project, and who leads it, nil for nobody. A fixed price's
 // Price is the sum of its milestones, and ToInvoice what of it is still to
 // invoice, in Milestones milestones: those on no sent invoice, a draft's
-// included until it is sent. Each is 0 for a project billed any other way.
+// included until it is sent. A project by the hour's ToInvoice is its
+// billable time on no sent invoice at its rate, Unbilled minutes of it,
+// Drafted of them on a draft, and Invoiced the minutes on one sent. Each
+// is 0 for a project billed any other way.
 type Listed struct {
 	Project    models.Project
 	Customer   *models.Customer
@@ -53,6 +58,9 @@ type Listed struct {
 	Price      int64
 	ToInvoice  int64
 	Milestones int64
+	Unbilled   int
+	Drafted    int
+	Invoiced   int
 }
 
 // List is a page of projects, those under way first, each by the day it is
@@ -162,6 +170,20 @@ type Figures struct {
 	// Next is the next day a milestone on no invoice yet is invoiced on,
 	// from today, with the project it is of; nil when none is.
 	Next *Next
+	// Time is the billable time of the projects by the hour still to
+	// invoice.
+	Time TimeToInvoice
+}
+
+// TimeToInvoice is the billable time of projects by the hour on no sent
+// invoice, a draft's included until it is sent: Minutes of it, what it
+// comes to at each project's rate in each currency it is in (Amounts), and
+// what of that is on a draft (Drafted), each in ToInvoice's order, never
+// converted.
+type TimeToInvoice struct {
+	Minutes int
+	Amounts []Sum
+	Drafted []Sum
 }
 
 // Next is a milestone's day, and its project.
@@ -205,15 +227,11 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	}
 	home := s.settings.Current().General.Currency
 	out.Currency = home
-	slices.SortFunc(out.ToInvoice, func(a, b Sum) int {
-		switch {
-		case a.Currency == home:
-			return -1
-		case b.Currency == home:
-			return 1
-		}
-		return strings.Compare(a.Currency, b.Currency)
-	})
+	homeFirst(out.ToInvoice, home)
+	var err error
+	if out.Time, err = s.timeToInvoice(ctx, home); err != nil {
+		return Figures{}, err
+	}
 	var next []struct {
 		DueOn     string
 		ProjectID uint64
@@ -226,6 +244,95 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	}
 	if len(next) > 0 {
 		out.Next = &Next{On: next[0].DueOn, ProjectID: next[0].ProjectID}
+	}
+	return out, nil
+}
+
+// homeFirst sorts sums the business's currency first (home), and the rest
+// by their codes.
+func homeFirst(sums []Sum, home string) {
+	rank := func(s Sum) int {
+		if s.Currency == home {
+			return 0
+		}
+		return 1
+	}
+	slices.SortFunc(sums, func(a, b Sum) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.Currency, b.Currency))
+	})
+}
+
+// timeToInvoice is the billable time of every project by the hour still to
+// invoice, home being the business's currency.
+func (s *Service) timeToInvoice(ctx context.Context, home string) (TimeToInvoice, error) {
+	q := s.db.WithContext(ctx)
+	stand, err := timeStood(q.Joins("JOIN projects ON projects.id = time_entries.project_id").
+		Where("projects.billing = ?", models.ProjectHourly), "add up the time to invoice")
+	if err != nil {
+		return TimeToInvoice{}, err
+	}
+	out := TimeToInvoice{Amounts: []Sum{}, Drafted: []Sum{}}
+	if len(stand) == 0 {
+		return out, nil
+	}
+	var hourly []models.Project
+	if err := q.Select("id", "currency", "rate").Where("id IN ?", slices.Collect(maps.Keys(stand))).
+		Find(&hourly).Error; err != nil {
+		return TimeToInvoice{}, fmt.Errorf("read the projects' rates: %w", err)
+	}
+	amounts, drafted := map[string]int64{}, map[string]int64{}
+	for _, p := range hourly {
+		st := stand[p.ID]
+		if st.unbilled == 0 {
+			continue
+		}
+		out.Minutes += st.unbilled
+		amounts[p.Currency] += models.TimeAmount(st.unbilled, p.Rate)
+		drafted[p.Currency] += models.TimeAmount(st.drafted, p.Rate)
+	}
+	for currency, amount := range amounts {
+		out.Amounts = append(out.Amounts, Sum{Currency: currency, Amount: amount})
+		out.Drafted = append(out.Drafted, Sum{Currency: currency, Amount: drafted[currency]})
+	}
+	homeFirst(out.Amounts, home)
+	homeFirst(out.Drafted, home)
+	return out, nil
+}
+
+// standing is where a project's billable time stands, in minutes: unbilled
+// on no sent invoice, drafted of it on a draft, and invoiced on one sent.
+type standing struct {
+	unbilled, drafted, invoiced int
+}
+
+// timeStood is where the billable time q chooses stands, by its project.
+// An invoice voided freed what it billed, so time is never on one.
+func timeStood(q *gorm.DB, doing string) (map[uint64]standing, error) {
+	var rows []struct {
+		ProjectID uint64
+		Status    *string
+		Minutes   int
+	}
+	if err := q.Model(&models.TimeEntry{}).Joins("LEFT JOIN invoices ON invoices.id = time_entries.invoice_id").
+		Select("time_entries.project_id AS project_id, invoices.status AS status, "+
+			"SUM(time_entries.minutes) AS minutes").
+		Where("time_entries.billable = ?", true).Group("time_entries.project_id, invoices.status").Scan(&rows).
+		Error; err != nil {
+		return nil, fmt.Errorf("%s: %w", doing, err)
+	}
+	out := map[uint64]standing{}
+	for _, r := range rows {
+		st := out[r.ProjectID]
+		switch {
+		case r.Status == nil:
+			st.unbilled += r.Minutes
+		case *r.Status == models.InvoiceDraft:
+			st.unbilled += r.Minutes
+			st.drafted += r.Minutes
+		default:
+			st.invoiced += r.Minutes
+		}
+		out[r.ProjectID] = st
 	}
 	return out, nil
 }
@@ -329,6 +436,10 @@ func (s *Service) listed(ctx context.Context, found []models.Project) ([]Listed,
 	for i, sum := range sums {
 		byProject[sum.ProjectID] = i
 	}
+	stand, err := timeStood(q.Where("time_entries.project_id IN ?", ids), "add up where the projects' time stands")
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range found {
 		l := Listed{Project: p}
 		if p.CustomerID != nil {
@@ -343,6 +454,10 @@ func (s *Service) listed(ctx context.Context, found []models.Project) ([]Listed,
 		}
 		if i, ok := byProject[p.ID]; ok && p.Billing == models.ProjectFixed {
 			l.Price, l.ToInvoice, l.Milestones = sums[i].Amount, sums[i].OpenAmount, sums[i].OpenN
+		}
+		if st := stand[p.ID]; p.Billing == models.ProjectHourly {
+			l.Unbilled, l.Drafted, l.Invoiced = st.unbilled, st.drafted, st.invoiced
+			l.ToInvoice = models.TimeAmount(st.unbilled, p.Rate)
 		}
 		out = append(out, l)
 	}

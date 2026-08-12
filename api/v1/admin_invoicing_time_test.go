@@ -78,6 +78,34 @@ type timeDraftBody struct {
 	} `json:"project"`
 }
 
+// workStandsBody is a project as its page and the list say where its work
+// stands.
+type workStandsBody struct {
+	ToInvoice       int64 `json:"to_invoice"`
+	UnbilledMinutes int   `json:"unbilled_minutes"`
+	DraftedMinutes  int   `json:"drafted_minutes"`
+	InvoicedMinutes int   `json:"invoiced_minutes"`
+	Invoices        []struct {
+		ID      uint64  `json:"id"`
+		Number  *string `json:"number"`
+		Status  string  `json:"status"`
+		Total   int64   `json:"total"`
+		Billed  int64   `json:"billed"`
+		Minutes int     `json:"minutes"`
+	} `json:"invoices"`
+	Overdue *struct {
+		Number string `json:"number"`
+	} `json:"overdue"`
+	Time *struct {
+		FreeMinutes    int   `json:"free_minutes"`
+		DraftedMinutes int   `json:"drafted_minutes"`
+		DraftedAmount  int64 `json:"drafted_amount"`
+	} `json:"time"`
+	Entries []struct {
+		Billed string `json:"billed"`
+	} `json:"entries"`
+}
+
 // body is the draft as the editor sends it back, its lines as they are,
 // each with the reference it was opened with.
 func (d timeDraftBody) body() map[string]any {
@@ -157,6 +185,40 @@ func TestInvoicingTimeThroughTheAPI(t *testing.T) {
 	}
 	if u := w.unbilled(t); len(u.Entries) != 0 {
 		t.Fatalf("still unbilled %+v", u.Entries)
+	}
+	// The project's page, the list and its figures say the time is on the
+	// draft, and still to invoice.
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/projects/%d", w.move), cookie: w.kim})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[workStandsBody](t, rec)
+	if len(page.Invoices) != 1 || page.Invoices[0].ID != id || page.Invoices[0].Status != "draft" ||
+		page.Invoices[0].Number != nil || page.Invoices[0].Minutes != 135 || page.Invoices[0].Billed != 30375 ||
+		page.Invoices[0].Total != 30375 || page.Time == nil || page.Time.DraftedMinutes != 135 ||
+		page.Time.DraftedAmount != 30375 || page.Time.FreeMinutes != 0 || page.Overdue != nil ||
+		page.Entries[0].Billed != "" || page.Entries[1].Billed != "draft" || page.UnbilledMinutes != 135 ||
+		page.DraftedMinutes != 135 || page.ToInvoice != 30375 {
+		t.Errorf("the project's page %s", rec.Body)
+	}
+	listed := decode[struct {
+		Items   []workStandsBody `json:"items"`
+		Figures struct {
+			Time struct {
+				Minutes int `json:"minutes"`
+				Amounts []struct {
+					Currency string `json:"currency"`
+					Amount   int64  `json:"amount"`
+				} `json:"amounts"`
+				Drafted []struct {
+					Amount int64 `json:"amount"`
+				} `json:"drafted"`
+			} `json:"time"`
+		} `json:"figures"`
+	}](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/projects?q=office", cookie: w.kim}))
+	if len(listed.Items) != 1 || listed.Items[0].UnbilledMinutes != 135 || listed.Items[0].DraftedMinutes != 135 ||
+		listed.Items[0].ToInvoice != 30375 || listed.Figures.Time.Minutes != 135 ||
+		len(listed.Figures.Time.Amounts) != 1 || listed.Figures.Time.Amounts[0].Amount != 30375 ||
+		listed.Figures.Time.Drafted[0].Amount != 30375 {
+		t.Errorf("the list %+v", listed)
 	}
 
 	// A save keeps each line's time, and a line taken off frees its own.
