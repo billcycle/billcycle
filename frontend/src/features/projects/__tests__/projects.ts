@@ -80,6 +80,10 @@ export const archive: Project = {
   status: "done",
   done_at: "2026-11-02T10:00:00Z",
   customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+  // All of its time invoiced.
+  to_invoice: 0,
+  unbilled_minutes: 0,
+  invoiced_minutes: 2430,
   logged_minutes: 2430,
 };
 

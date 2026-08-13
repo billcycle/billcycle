@@ -74,10 +74,11 @@ const none = { task: null, milestone: null };
 
 // ready is the office move's billable time, and the fleet dashboard's next milestone.
 export const ready: Ready[] = [
-  { project: office, minutes: 555, milestone: null, amount: 115625 },
+  { project: office, minutes: 555, draft: null, milestone: null, amount: 115625 },
   {
     project: fleet,
     minutes: 0,
+    draft: null,
     milestone: { id: 31, name: "Design", due_on: "2026-12-15", amount: 300000 },
     amount: 300000,
   },

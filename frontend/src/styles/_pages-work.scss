@@ -66,8 +66,8 @@
 }
 
 // Projects and a project: their figures four to a row on a wide screen, as drawn, however few of them there are, so
-// that the two a project by the hour has are tiles the size of the drawing's rather than bands across the page. An
-// internal project's are drawn three to a row.
+// that the three a project by the hour has without a due day are tiles the size of the drawing's rather than bands
+// across the page. An internal project's are drawn three to a row.
 @media (min-width: 1200px) {
   .bc-kpis.bc-work-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));

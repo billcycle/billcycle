@@ -3390,7 +3390,13 @@ export const en = {
       active: "Active",
       done: "Done",
     },
-    // The figures over the list.
+    // The figures over the list: the time of projects by the hour not invoiced, "$1,156.25", with "9.25 h · all of it on
+    // a draft", "$1,031.25 of it on a draft" or "none of it on a draft" under it.
+    timeNotInvoiced: "Time not invoiced",
+    timeSub: "{hours} · {drafted}",
+    allOnDraft: "all of it on a draft",
+    someOnDraft: "{amount} of it on a draft",
+    noneOnDraft: "none of it on a draft",
     toInvoice: "Milestones to invoice",
     // Under it: "Next on Jan 15".
     nextOn: "Next on {day}",
@@ -3424,8 +3430,12 @@ export const en = {
       fixed: "Fixed price, {price}",
       internal: "Internal, not billed",
     },
-    // Under what a fixed price has still to invoice: "2 milestones".
+    // Under what a fixed price has still to invoice: "2 milestones"; under a project by the hour's, "On a draft", "9.25
+    // h not invoiced" or "All invoiced".
     milestonesLeft: "{n} milestones | {n} milestone | {n} milestones",
+    onADraft: "On a draft",
+    hoursNotInvoiced: "{hours} not invoiced",
+    allInvoiced: "All invoiced",
     // A time in hours: "24 h", "7.5 h".
     hours: "{n} h",
     // The hours used of a budget: "9.25 of 24 h", and once past it, "· 2 h over"; a project with none says so.
@@ -3691,9 +3701,12 @@ export const en = {
       fixed: "Fixed price, {price}",
       ledBy: "led by {name}",
       due: "due {day}",
-      // Under its bar: "38.5 h logged of 60 h", or with no budget, "12 h logged".
+      // Under its bar: "38.5 h logged of 60 h", or with no budget, "12 h logged"; and beside it, for a project by the
+      // hour, "38.5 h invoiced · 0 h not yet".
       loggedOf: "{logged} logged of {budget}",
       loggedNone: "{logged} logged",
+      invoiced: "{invoiced} invoiced · {notYet} not yet",
+      invoiceTime: "Invoice unbilled time",
       none: "No projects",
       noneMore: "{name} has no project. The projects started for them are listed here.",
     },
@@ -3760,12 +3773,16 @@ export const en = {
     byProjectThen: "That week by project",
     billableKey: "Billable",
     notBillableKey: "Not billable",
-    // Ready to invoice: "Kestrel Law · 9.25 h not invoiced"; "Copperline Logistics · Design milestone, Dec 15".
+    // Ready to invoice: "Kestrel Law · 9.25 h not invoiced", with Invoice; "Kestrel Law · 9.25 h on a draft", with Open
+    // draft; "Copperline Logistics · Design milestone, Dec 15", with Open.
     ready: "Ready to invoice",
     readySub: "Time and milestones not on a sent invoice",
     projects: "Projects",
     notInvoiced: "{customer} · {hours} not invoiced",
+    onDraft: "{customer} · {hours} on a draft",
     milestoneOn: "{customer} · {milestone} milestone, {day}",
+    invoice: "Invoice",
+    openDraft: "Open draft",
     open: "Open",
     nothingReady: "Nothing is ready to invoice.",
     // A week with nothing logged.

@@ -218,10 +218,10 @@ test("a project by the hour is started from a quote, gains a task, has one done,
   const theirs = card(page, "Projects");
   await expect(theirs.getByRole("link", { name })).toBeVisible();
   await expect(theirs.locator(".bc-badge")).toHaveText("Done");
-  // Under it, the hours logged of its budget: none yet.
+  // Under it, the hours logged of its budget, none yet, and of them those invoiced and not.
   await expect(theirs.locator(".small.text-body-secondary")).toHaveText([
     `By the hour at $135.00 · led by ${ADMIN.name} · due ${shown(due, now)}`,
-    "0 h logged of 24 h",
+    "0 h logged of 24 h0 h invoiced · 0 h not yet",
   ]);
   await theirs.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
