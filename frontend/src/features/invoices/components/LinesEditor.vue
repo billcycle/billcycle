@@ -3,7 +3,9 @@
 import { computed, nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
+import BaseChip from "@/components/BaseChip.vue";
 import { readRow, type Part, type Row } from "@/features/invoices/lines";
+import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { currencySymbol, money, moneyTyped } from "@/utils/money";
 
 // The lines of a draft being written, as the drawing's: a table from md up, and a line at a time on a phone, where a
@@ -21,6 +23,9 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // A quote's lines (billed) each say whether they are billed once or every month, in a column of their own after the
 // item, and on a phone above the quantity, as the drawing's quote editor has them; one billed every month says so after
 // what it comes to, for a month. A discount comes off what is billed once, which its row says in place of the choice.
+//
+// A line billing a project's time says so under its details, as drawn: "9.25 h from Office move, network and phones",
+// project being the name of the project whose work the draft bills.
 const rows = defineModel<Row[]>("rows", { required: true });
 const props = withDefaults(
   defineProps<{
@@ -28,10 +33,17 @@ const props = withDefaults(
     currency: string;
     errorOf: (key: number, part: string) => string;
     billed?: boolean;
+    project?: string;
   }>(),
-  { billed: false },
+  { billed: false, project: "" },
 );
 const { t, locale } = useI18n();
+const projectWords = useProjectWords();
+// The chip of a line billing time: its hours, and the project they are from; "" for any other line.
+const timeChip = (r: Row): string =>
+  props.project && r.timeRef && r.minutes
+    ? t("invoices.timeFrom", { hours: projectWords.hours(r.minutes), project: props.project })
+    : "";
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
 // A rate not typed yet shows nothing in the currency's places, as the drawing's new line does, without anything to
@@ -219,6 +231,9 @@ defineExpose({ focus });
                 :placeholder="t('invoices.detailsPlaceholder')"
               ></textarea>
               <div v-if="problem(i, 'details')" class="invalid-feedback">{{ problem(i, "details") }}</div>
+              <div v-if="timeChip(r)" class="mt-2" data-test="time-chip">
+                <BaseChip tone="primary" icon="stopwatch">{{ timeChip(r) }}</BaseChip>
+              </div>
             </template>
           </td>
           <td v-if="billed" style="width: 150px">
@@ -326,6 +341,9 @@ defineExpose({ focus });
               :placeholder="t('invoices.detailsPlaceholder')"
             ></textarea>
             <div v-if="problem(i, 'details')" class="invalid-feedback">{{ problem(i, "details") }}</div>
+            <div v-if="timeChip(r)" class="mt-2" data-test="time-chip">
+              <BaseChip tone="primary" icon="stopwatch">{{ timeChip(r) }}</BaseChip>
+            </div>
           </template>
         </div>
         <button

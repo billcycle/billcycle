@@ -10,7 +10,9 @@ import { accountManager, drawn, poNumber, poRequired } from "@/features/custom-f
 import type { CustomField } from "@/features/custom-fields/api";
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
-import type { Email, Tax } from "@/features/invoices/api";
+import type { Draft, Email, Tax } from "@/features/invoices/api";
+import { move, unbilledMove } from "@/features/projects/__tests__/projects";
+import type { Project } from "@/features/projects/api";
 import InvoiceEditView from "@/features/invoices/InvoiceEditView.vue";
 import { autopaid, autopayOff, staffAutopay } from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -125,6 +127,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: InvoiceEditView },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/projects/:id", name: "admin-project", component: Blank },
       { path: "/quotes/:number", name: "admin-quote", component: Blank },
       { path: "/settings/templates/:kind", name: "admin-settings-template", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
@@ -2010,5 +2013,192 @@ describe("the invoice's custom fields", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
+  });
+});
+
+describe("the editor's project time", () => {
+  const invoicer: Staff = { ...biller, permissions: [...biller.permissions, "time.invoice"] };
+  const ref = "f".repeat(32);
+  // Harbor & Pine's projects: one by the hour with time on no invoice, one whose time is all on a draft, a fixed price
+  // and one billed in another currency.
+  const project = (id: number, name: string, more: Partial<Project> = {}): Project => ({
+    ...move,
+    id,
+    name,
+    customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+    ...more,
+  });
+  const projects = {
+    items: [
+      project(9, "Patient portal integration", { unbilled_minutes: 75, drafted_minutes: 0 }),
+      project(10, "Records archive", { unbilled_minutes: 60, drafted_minutes: 60 }),
+      project(11, "New website", { billing: "fixed", unbilled_minutes: 0 }),
+      project(12, "Clinic in Montreal", { currency: "CAD", unbilled_minutes: 30 }),
+    ],
+  };
+  const unbilled = {
+    ...unbilledMove(),
+    project: {
+      id: 9,
+      name: "Patient portal integration",
+      customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+      currency: "USD",
+      rate: 15000,
+    },
+    entries: [unbilledMove().entries[0]!],
+  };
+  // The draft once the time is on it: a line of it under the others, billing 1.25 h of the portal's time.
+  const withTime: Draft = {
+    ...draft,
+    lines: [
+      ...draft.lines,
+      {
+        kind: "item",
+        product: "",
+        description: "Web development",
+        details: "Patient portal integration, Dec 8 (time from the project)",
+        quantity: 1250,
+        unit_price: 15000,
+        taxable: false,
+        discount_percent: 0,
+        discount_amount: 0,
+        amount: 18750,
+        time_ref: ref,
+        minutes: 75,
+      },
+    ],
+    project: {
+      id: 9,
+      name: "Patient portal integration",
+      billing: "hourly",
+      rate: 15000,
+      minutes: 75,
+      logged_by: ["Priya Nair", "Sam Ortiz"],
+    },
+  };
+  const timeItem = () =>
+    wrapper!.findAll(".bc-admin-addmenu > .dropdown-item").find((b) => b.text().startsWith("Time from a project"));
+  async function chooseTime(): Promise<void> {
+    await wrapper!.get(".bc-admin-strip button[data-bs-toggle]").trigger("click");
+    await settle();
+    await timeItem()!.trigger("click");
+    await settle();
+  }
+
+  it("keeps the draft, offers the customer's projects with time to invoice, and puts the time chosen under the lines", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        "GET /admin/customers/harbor-pine-dental/projects": projects,
+        "GET /admin/projects/9/unbilled": unbilled,
+        [`POST ${DRAFT}/time`]: withTime,
+        [WORK]: worked([50_000, 62_000, -11_200, 18_750]),
+      },
+      invoicer,
+    );
+    expect(wrapper!.find("[data-test=project-time]").exists()).toBe(false);
+    await chooseTime();
+    // The draft was kept first, as Send keeps it.
+    expect(asked(fetchMock)).toContain(`PUT ${DRAFT}`);
+    const w = await opened();
+    expect(w.find(".modal-title").text()).toBe("Invoice unbilled time");
+    expect(w.find("select").exists()).toBe(false);
+    expect(w.find("p").text()).toBe(
+      "Choose the time to put on this draft for Harbor & Pine Dental. Nothing is sent until you send the draft.",
+    );
+    expect(w.find("button[type=submit]").text()).toBe("Add $187.50 to the draft");
+    await w.find("button[type=submit]").trigger("submit");
+    await settle();
+    expect(sent(fetchMock, `POST ${DRAFT}/time`)).toEqual({ project: 9, entries: [101], lines: "all" });
+    expect(descriptions()).toEqual(["Website care", "Desktop workstation", "Discount", "Web development"]);
+    expect(wrapper!.findAll("table [data-test=time-chip]").map((c) => c.text())).toEqual([
+      "1.25 h from Patient portal integration",
+    ]);
+    const card = wrapper!.get("[data-test=project-time]");
+    expect(card.get("h2").text()).toBe("From project time");
+    expect(card.get("a").text()).toBe("Patient portal integration");
+    expect(card.get(".small").text()).toBe(
+      "1.25 h at $150.00 an hour, logged by Priya Nair and Sam Ortiz. Sending this invoice marks the time invoiced on the project.",
+    );
+    expect(useToastsStore().items.at(-1)?.message).toBe("Added the time to the draft.");
+    // Saved again, the line carries its reference back, so the time stays on the draft.
+    await saveButton().trigger("click");
+    await settle();
+    expect(
+      (sent(fetchMock, `PUT ${DRAFT}`) as { lines: { time_ref?: string }[] }).lines.map((l) => l.time_ref),
+    ).toEqual([undefined, undefined, undefined, ref]);
+  });
+
+  it("offers only the project a draft bills, and chooses among several", async () => {
+    const two = {
+      items: [
+        project(9, "Patient portal integration", { unbilled_minutes: 75, drafted_minutes: 0 }),
+        project(13, "Phones", { unbilled_minutes: 45, drafted_minutes: 0 }),
+      ],
+    };
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        "GET /admin/customers/harbor-pine-dental/projects": two,
+        "GET /admin/projects/9/unbilled": unbilled,
+        "GET /admin/projects/13/unbilled": { ...unbilled, project: { ...unbilled.project, id: 13, name: "Phones" } },
+      },
+      invoicer,
+    );
+    await chooseTime();
+    const w = await opened();
+    expect(w.findAll("select option").map((o) => o.text())).toEqual(["Patient portal integration", "Phones"]);
+    await w.get("select").setValue("13");
+    await settle();
+    expect(asked(fetchMock)).toContain("GET /admin/projects/13/unbilled");
+  });
+
+  it("says when the customer has no project with time to invoice, and offers none to the roles that do not invoice time", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      { "GET /admin/customers/harbor-pine-dental/projects": { items: projects.items.slice(1) } },
+      invoicer,
+    );
+    await chooseTime();
+    expect(useToastsStore().items.at(-1)?.message).toBe("Harbor & Pine Dental has no project with time to invoice.");
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    wrapper!.unmount();
+    wrapper = null;
+    await open(`${DRAFT.replace("/admin", "")}`);
+    await wrapper!.get(".bc-admin-strip button[data-bs-toggle]").trigger("click");
+    await settle();
+    expect(timeItem()).toBeUndefined();
+  });
+
+  it("says why the projects could not be read", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        "GET /admin/customers/harbor-pine-dental/projects": () =>
+          json({ code: "forbidden", error: "Your role cannot see them." }, 403),
+      },
+      invoicer,
+    );
+    await chooseTime();
+    expect(useToastsStore().items.at(-1)?.message).toBe("Your role cannot see them.");
+  });
+
+  it("names the project of a fixed price whose milestone it bills", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        [`GET ${DRAFT}`]: {
+          ...draft,
+          project: { id: 11, name: "New website", billing: "fixed", rate: 0, minutes: 0, logged_by: [] },
+        },
+      },
+      invoicer,
+    );
+    const card = wrapper!.get("[data-test=project-time]");
+    expect(card.get("h2").text()).toBe("From a project");
+    expect(card.get(".small").text()).toBe(
+      "A milestone of its fixed price. Sending this invoice marks the milestone invoiced on the project.",
+    );
+    expect(wrapper!.find("[data-test=time-chip]").exists()).toBe(false);
   });
 });

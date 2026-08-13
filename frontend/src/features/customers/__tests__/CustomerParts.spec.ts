@@ -646,6 +646,9 @@ describe("what happened with a customer", () => {
           entry(3, "invoices.draft_made", { details: { title: "", total: 62_000, currency: "EUR" } }),
           entry(2, "invoices.draft_made", { details: { title: "Hosting", total: "lots", currency: "USD" } }),
           entry(1, "invoices.paid", { details: { title: "Hosting" } }),
+          entry(0, "invoices.draft_made", {
+            details: { title: "Office move", total: 181_250, currency: "USD", project: "Office move", minutes: 870 },
+          }),
         ],
       },
     });
@@ -659,8 +662,10 @@ describe("what happened with a customer", () => {
       // A total it cannot read is left out rather than guessed.
       "Sam Ortiz drafted “Hosting”, an invoice for",
       "Sam Ortiz: invoices.paid",
+      // One made from a project's time, by its hours, as drawn.
+      "Sam Ortiz invoiced 14.5 h of project time",
     ]);
-    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", ""]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", "", ""]);
   });
 
   it("says a quote by its number, a draft deleted in amber and an approval in green", () => {

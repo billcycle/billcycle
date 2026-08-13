@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { entryTone } from "@/features/activity/composables/useEntryWords";
 import type { Entry } from "@/features/customers/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { calendarDay, dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
@@ -18,6 +19,7 @@ import { startSentence } from "@/utils/words";
 // Activity says it; a subscription by its name, and the day the action names; a credit note by its number.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
+const projectWords = useProjectWords();
 const payment = usePaymentWords();
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -91,7 +93,8 @@ function when(e: Entry): string {
 // card or bank account, with their agreement, has words of its own, however it then went; so does one paid with PayPal
 // that was disputed, which no card holder's bank did, and so does autopay's try PayPal declined, and asking for its
 // account to be updated, or for another bank account, as the emails name them; so do autopay and a subscription paused
-// after autopay's last try at an invoice was declined; and so does autopay turned on with a PayPal account, as drawn.
+// after autopay's last try at an invoice was declined; and so does autopay turned on with a PayPal account, as drawn; and
+// so does a draft made from a project's time, by its hours.
 // Staff's look at the portal names whom they saw it as, once a look records it.
 function keypath(e: Entry): string {
   if (e.action === "portal.viewed" && text(e.details.person)) {
@@ -124,6 +127,9 @@ function keypath(e: Entry): string {
   }
   if (e.action === "payments.autopay_on" && e.details.method === "paypal") {
     return "customers.entries.payments.autopay_on_paypal";
+  }
+  if (e.action === "invoices.draft_made" && typeof e.details.minutes === "number" && e.details.minutes > 0) {
+    return "customers.entries.invoices.draft_made_time";
   }
   const [area, verb] = e.action.split(".");
   let key = "";
@@ -170,6 +176,7 @@ function keypath(e: Entry): string {
         <template #amount>{{ amount(e) }}</template>
         <template #how>{{ how(e) }}</template>
         <template #action>{{ e.action }}</template>
+        <template #hours>{{ projectWords.hours(Number(e.details.minutes)) }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
     </li>

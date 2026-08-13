@@ -25,6 +25,10 @@ export interface Row {
   monthly: boolean;
   // The ID of the subscription's line the row was opened from, sent back with it; none for any other row.
   id?: number;
+  // The reference a line billing a project's work carries, sent back with it, and the minutes of time it bills, which
+  // its chip says; none for any other row.
+  timeRef?: string;
+  minutes?: number;
 }
 
 // The parts of a line that can be typed so that they cannot be read, by the names a refusal gives them
@@ -98,7 +102,7 @@ export function productRow(p: Product, locale: string): Row {
 
 // rowOf is a line of a draft as kept, in the editor, its numbers written as they would be typed in currency; a quote's
 // says whether it is billed every month.
-export function rowOf(l: Line & { monthly?: boolean }, currency: string, locale: string): Row {
+export function rowOf(l: Line & { monthly?: boolean; minutes?: number }, currency: string, locale: string): Row {
   const discount = l.kind === "discount";
   return {
     key: nextKey(),
@@ -117,6 +121,7 @@ export function rowOf(l: Line & { monthly?: boolean }, currency: string, locale:
         : thousandthsTyped(l.discount_percent, locale),
     monthly: !discount && (l.monthly ?? false),
     ...(l.id ? { id: l.id } : {}),
+    ...(l.time_ref ? { timeRef: l.time_ref, minutes: l.minutes ?? 0 } : {}),
   };
 }
 
@@ -148,6 +153,7 @@ export function readRow(r: Row, currency: string, locale: string): Read {
     discount_percent: 0,
     discount_amount: 0,
     ...(r.id ? { id: r.id } : {}),
+    ...(r.timeRef ? { time_ref: r.timeRef } : {}),
   };
   if (r.kind === "discount") {
     if (r.by === "percent") {

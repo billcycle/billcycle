@@ -2904,6 +2904,8 @@ export const en = {
       // what it is for when it says.
       invoices: {
         draft_made: "{who} drafted an invoice for {total}",
+        // A draft made from a project's time: "Alex Rivera invoiced 14.5 h of project time".
+        draft_made_time: "{who} invoiced {hours} of project time",
         draft_changed: "{who} changed a draft invoice for {total}",
         draft_deleted: "{who} deleted a draft invoice for {total}",
         sent: "{who} sent {number}",
@@ -4459,6 +4461,21 @@ export const en = {
     noProductsYet: "No products in {currency} yet.",
     discountMore: "A percent or an amount, off everything above it",
     blankLine: "Blank line",
+    // Add a line's Time from a project, and what it says when the customer has no time to invoice.
+    timeFromProject: "Time from a project",
+    timeFromProjectMore: "Unbilled hours: one line, or a line per task",
+    noTimeToInvoice: "{name} has no project with time to invoice.",
+    timeAdded: "Added the time to the draft.",
+    // Under a line billing a project's time: "9.25 h from Office move, network and phones".
+    timeFrom: "{hours} from {project}",
+    // The card of the project a draft bills: its time, "9.25 h at $125.00 an hour, logged by Sam Ortiz. Sending this
+    // invoice marks the time invoiced on the project."; or a milestone of its fixed price.
+    fromTime: "From project time",
+    fromTimeLine:
+      "{hours} at {rate} an hour, logged by {who}. Sending this invoice marks the time invoiced on the project.",
+    fromMilestone: "From a project",
+    fromMilestoneLine:
+      "A milestone of its fixed price. Sending this invoice marks the milestone invoiced on the project.",
     addDiscount: "Add a discount",
     // The totals under the lines. Before a customer is chosen, the tax waits for their address.
     subtotal: "Subtotal",
@@ -4732,6 +4749,10 @@ export const en = {
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
       draft_made: "Created by {who}",
+      // One made from a project's time, and one of a fixed price's milestone: "Created by Alex Rivera from project
+      // time", "Created by BillCycle for the milestone Design".
+      fromTime: "Created by {who} from project time",
+      fromMilestone: "Created by {who} for the milestone {milestone}",
       // One a subscription's run made, by the subscription's name: "Issued by its subscription, Managed IT & website
       // care".
       issuedByRun: "Issued by its subscription, {name}",
