@@ -109,6 +109,10 @@
 .bc-kpi.danger .val {
   color: var(--bc-danger);
 }
+// A figure that wants doing something about, as a project's time not invoiced yet.
+.bc-kpi.warn .val {
+  color: var(--bc-warn);
+}
 // A tile that opens the list it counts shades as a row that opens something does.
 .card.bc-kpi-link:hover {
   --bs-card-bg: var(--bs-tertiary-bg);

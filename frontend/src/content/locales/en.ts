@@ -3511,6 +3511,41 @@ export const en = {
       internalMore: "Its time is never invoiced, and the reports count it as not billable.",
       // The figures.
       price: "Price",
+      // Under a fixed price: what of it is on an invoice sent, "$3,000.00 invoiced (25%)".
+      priceInvoiced: "{amount} invoiced ({pct}%)",
+      // A project by the hour's time not on an invoice sent: on no invoice, "Not invoiced yet", or once all of it is
+      // on a draft, "On a draft invoice", each with "9.25 h at $125.00" under it; and what its invoices sent billed,
+      // "Invoiced", with "Nothing sent yet", or "14.5 h on 2 invoices".
+      notInvoiced: "Not invoiced yet",
+      onDraft: "On a draft invoice",
+      hoursAt: "{hours} at {rate}",
+      invoiced: "Invoiced",
+      nothingSent: "Nothing sent yet",
+      invoicedOn: "{hours} on {n} invoices | {hours} on {n} invoice | {hours} on {n} invoices",
+      // The notice while time is on a draft: "All 9.25 h are on a draft invoice for $1,156.25, made Dec 5. Sending it
+      // marks the time invoiced."; when only some of it is, "4 h are on a draft invoice"; on several drafts, "on 2
+      // draft invoices for $1,656.25".
+      allOnDraft:
+        "All {hours} are on draft invoices | All {hours} are on a draft invoice | All {hours} are on draft invoices",
+      someOnDraft: "{hours} are on draft invoices | {hours} are on a draft invoice | {hours} are on draft invoices",
+      draftFor: "for {amount}, made {day}. Sending it marks the time invoiced.",
+      draftsFor: "for {amount} in all, {n} drafts. Sending them marks the time invoiced.",
+      openDraft: "Open the draft",
+      // The buttons that invoice: a project by the hour's time, a fixed price's next milestone, and one milestone.
+      invoiceTime: "Invoice unbilled time",
+      invoiceMilestone: "Invoice a milestone",
+      invoiceNow: "Invoice now",
+      // The last column of the milestones, as a screen reader hears it.
+      act: "Invoice",
+      drafted: "Made a draft of the time. Nothing is sent until you send it.",
+      milestoneDrafted: "Made a draft for {name}. Nothing is sent until you send it.",
+      // The Invoices card: "Draft invoice", with "No number yet · made Dec 5 · 9.25 h" under it; one sent by its
+      // number, with "Issued Nov 30 · 14.5 h".
+      invoices: "Invoices",
+      draftInvoice: "Draft invoice",
+      noNumber: "No number yet · made {day}",
+      issued: "Issued {day}",
+      noInvoices: "Nothing invoiced yet. Invoice the time to make a draft.",
       stillToInvoice: "Still to invoice",
       // Under it: "2 milestones, next Jan 15".
       leftNext: "{n} milestones, next {day} | {n} milestone, next {day} | {n} milestones, next {day}",
@@ -3543,9 +3578,11 @@ export const en = {
       task: "Task",
       noTask: "No task",
       billingColumn: "Billing",
-      // Whether time is invoiced: by the hour, not yet; a fixed price's is in its price; and an internal project's, or
-      // time switched off, is not billable.
+      // Whether time is invoiced: by the hour, not yet, on a draft, billed once the invoice is sent, or paid; a fixed
+      // price's is in its price; and an internal project's, or time switched off, is not billable.
       unbilled: "Unbilled",
+      onADraft: "On a draft",
+      billed: "Billed",
       inThePrice: "In the price",
       notBillable: "Not billable",
       // Under an internal project's Tasks: each task's hours this week, then the time before it.
@@ -3562,9 +3599,16 @@ export const en = {
       amount: "Amount",
       when: "When",
       status: "Status",
+      // Where a milestone stands, and an invoice on the Invoices card.
       statuses: {
         scheduled: "Scheduled",
         pending: "Pending",
+        drafted: "On a draft",
+        invoiced: "Billed",
+        paid: "Paid",
+        draft: "Draft",
+        due: "Due",
+        overdue: "Overdue",
       },
       total: "Total",
       tasks: "Tasks",
@@ -3593,6 +3637,48 @@ export const en = {
       taskAdded: "Added {name}.",
       taskSaved: "Saved {name}.",
       taskRemoved: "Removed {name}.",
+    },
+    // What a project's customer owes past due, over its page and in Invoice unbilled time: "Copperline Logistics has
+    // $2,400.00 overdue on INV-2026-0371, 21 days late. Worth settling before the next milestone is invoiced."
+    overdue: {
+      lead: "{customer} has {amount} overdue",
+      on: "on {number}, {days} days late. | on {number}, {days} day late. | on {number}, {days} days late.",
+      onMany:
+        "on {invoices} invoices, the oldest {number}, {days} days late. | on {invoices} invoices, the oldest {number}, {days} day late. | on {invoices} invoices, the oldest {number}, {days} days late.",
+      beforeMilestone: "Worth settling before the next milestone is invoiced.",
+      beforeTime: "Worth settling before more time is invoiced.",
+      open: "Open",
+    },
+    // Invoice unbilled time: the time to put on a draft, and how its lines read.
+    invoicing: {
+      title: "Invoice unbilled time",
+      intro: "Choose the time to put on a new draft invoice for {customer}. Nothing is sent until you send the draft.",
+      // From the invoice editor's Time from a project.
+      introAdding: "Choose the time to put on this draft for {customer}. Nothing is sent until you send the draft.",
+      project: "Project",
+      chooseAll: "Choose all",
+      // Beside an entry, as a screen reader hears it: "Choose Mon, Dec 7".
+      choose: "Choose {day}",
+      nothing: "All of the time is on an invoice already.",
+      lines: "Lines on the invoice",
+      how: {
+        all: "One line for all of it",
+        task: "One line for each task",
+        entry: "One line for each entry",
+      },
+      reading: "How the line reads",
+      // The first line: "9.25 × $125.00 = $1,156.25", and under it the details the line is written with, as the server
+      // writes them: "Office move, Dec 1–Dec 8 (time from the project)", "Office move (time from the project)", "Dec 8 ·
+      // Sam Ortiz"; with more lines after it, "and 2 more lines".
+      reads: "{quantity} × {rate} = {amount}",
+      detailsAll: "{project}, {days} (time from the project)",
+      detailsTask: "{project} (time from the project)",
+      detailsEntry: "{day} · {who}",
+      more: "and {n} more lines | and {n} more line | and {n} more lines",
+      noneChosen: "Choose the time to invoice.",
+      cancel: "Cancel",
+      make: "Make a draft for {amount}",
+      add: "Add {amount} to the draft",
     },
     // A customer's Projects tab.
     customerTab: {

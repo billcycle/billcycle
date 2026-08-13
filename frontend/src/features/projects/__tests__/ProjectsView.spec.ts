@@ -238,6 +238,7 @@ describe("Projects", () => {
             { currency: "EUR", amount: 120000 },
           ],
           next: null,
+          time: { minutes: 0, amounts: [], drafted: [] },
           week_minutes: 0,
           week_billable: 0,
         },

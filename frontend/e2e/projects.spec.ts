@@ -267,8 +267,20 @@ test("a project at a fixed price is priced by its milestones, changed in its win
   await expect(tile(page, "Still to invoice").locator(".sub")).toHaveText(`2 milestones, next ${shown(first, now)}`);
   const milestones = card(page, "Milestones").locator("tbody tr");
   await expect(milestones).toHaveCount(2);
-  await expect(cells(milestones.nth(0))).toHaveText(["Design", "$3,000.00", shown(first, now), "Scheduled"]);
-  await expect(cells(milestones.nth(1))).toHaveText(["Launch", "$4,500.00", "When it launches", "Pending"]);
+  await expect(cells(milestones.nth(0))).toHaveText([
+    "Design",
+    "$3,000.00",
+    shown(first, now),
+    "Scheduled",
+    "Invoice now",
+  ]);
+  await expect(cells(milestones.nth(1))).toHaveText([
+    "Launch",
+    "$4,500.00",
+    "When it launches",
+    "Pending",
+    "Invoice now",
+  ]);
   // Its time is logged against its milestones, so it has no tasks to show.
   await expect(card(page, "Tasks")).toHaveCount(0);
 
@@ -282,7 +294,13 @@ test("a project at a fixed price is priced by its milestones, changed in its win
   await expect(toast(page, `Saved ${name}.`)).toBeVisible();
   await expect(editing).toBeHidden();
   await expect(tile(page, "Price").locator(".val")).toHaveText("$8,000.00");
-  await expect(cells(milestones.nth(1))).toHaveText(["Launch", "$5,000.00", "When it launches", "Pending"]);
+  await expect(cells(milestones.nth(1))).toHaveText([
+    "Launch",
+    "$5,000.00",
+    "When it launches",
+    "Pending",
+    "Invoice now",
+  ]);
 
   // The list finds it by its name.
   await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();

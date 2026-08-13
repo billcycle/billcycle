@@ -23,7 +23,9 @@
 package projects
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -447,11 +449,14 @@ func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime)
 
 // unbilledResponse is a project's time not invoiced yet, as Invoice unbilled
 // time offers it: the project, with its customer, rate and currency; what a
-// line of all of it is called; each entry, the latest first, with what it
-// comes to; and what the customer owes past due, null for nothing.
+// line of all of it is called; the tasks its entries are on, in the order a
+// line for each task takes, which the window's preview follows; each entry,
+// the latest first, with what it comes to; and what the customer owes past
+// due, null for nothing.
 type unbilledResponse struct {
 	Project unbilledProject  `json:"project"`
 	Line    string           `json:"line"`
+	Tasks   []partRef        `json:"tasks"`
 	Entries []unbilledEntry  `json:"entries"`
 	Overdue *overdueResponse `json:"overdue"`
 }
@@ -499,7 +504,20 @@ func newUnbilledResponse(u *projsvc.Unbilled) unbilledResponse {
 			ID: u.Project.ID, Name: u.Project.Name, Customer: customerRef{Slug: u.Customer.Slug, Name: u.Customer.Name},
 			Currency: u.Project.Currency, Rate: u.Project.Rate,
 		},
-		Line: u.Line, Entries: make([]unbilledEntry, 0, len(u.Entries)), Overdue: newOverdueResponse(u.Overdue),
+		Line: u.Line, Tasks: []partRef{}, Entries: make([]unbilledEntry, 0, len(u.Entries)),
+		Overdue: newOverdueResponse(u.Overdue),
+	}
+	var tasks []models.ProjectTask
+	for _, e := range u.Entries {
+		if e.Task != nil && !slices.ContainsFunc(tasks, func(t models.ProjectTask) bool { return t.ID == e.Task.ID }) {
+			tasks = append(tasks, *e.Task)
+		}
+	}
+	slices.SortFunc(tasks, func(a, b models.ProjectTask) int {
+		return cmp.Or(cmp.Compare(a.SortNo, b.SortNo), cmp.Compare(a.ID, b.ID))
+	})
+	for _, t := range tasks {
+		out.Tasks = append(out.Tasks, partRef{ID: t.ID, Name: t.Name})
 	}
 	for _, e := range u.Entries {
 		entry := unbilledEntry{

@@ -12,7 +12,7 @@ import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
 import { costCentre, poRequired } from "../../custom-fields/__tests__/fields";
-import { choices, openedBackups, openedMove, openedPortal } from "./projects";
+import { choices, openedBackups, openedMove, openedPortal, unbilledMove } from "./projects";
 
 const fetchMock = vi.fn<typeof fetch>();
 // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
@@ -33,7 +33,7 @@ const manager: Staff = { ...sam, permissions: ["customers.read", "projects.manag
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 
 const Blank = { template: "<p>page</p>" };
-async function open(p: Opened, answers: Answers = {}, me: Staff = manager): Promise<Router> {
+async function open(p: Opened, answers: Answers = {}, me: Staff = manager, at = `/projects/${p.id}`): Promise<Router> {
   useAdminSessionStore().me = me;
   answer(fetchMock, {
     [`GET /admin/projects/${p.id}`]: p,
@@ -47,10 +47,12 @@ async function open(p: Opened, answers: Answers = {}, me: Staff = manager): Prom
       { path: "/projects/:id(\\d+)", name: "admin-project", component: ProjectView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/time", name: "admin-time", component: Blank },
+      { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: Blank },
     ],
   });
-  await router.push(`/projects/${p.id}`);
+  await router.push(at);
   wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
@@ -117,7 +119,13 @@ describe("a project", () => {
     expect(log.classes()).toContain("btn-outline-secondary");
     expect(useTitleStore().own).toBe("Office move, network and phones");
     expect(useTitleStore().crumb).toBe("Office move, network and phones");
-    expect(tiles()).toEqual(["Hours | 9.25 of 24 h | 39% of the budget", "Due | Feb 26, 2027 | in 3 months"]);
+    expect(tiles()).toEqual([
+      "Hours | 9.25 of 24 h | 39% of the budget",
+      "Not invoiced yet | $1,031.25 | 8.25 h at $125.00",
+      "Invoiced | $0.00 | Nothing sent yet",
+      "Due | Feb 26, 2027 | in 3 months",
+    ]);
+    expect(wrapper!.find(".bc-kpi.warn .lbl").text()).toBe("Not invoiced yet");
     expect(wrapper!.find(".bc-kpis").classes()).not.toContain("bc-work-kpis-3");
     expect(card("milestones").exists()).toBe(false);
     expect(card("budget").exists()).toBe(false);
@@ -135,8 +143,9 @@ describe("a project", () => {
     ]);
     expect(card("time").find("tbody .bc-badge").attributes("data-tone")).toBe("warn");
     expect(card("time").findAll("tfoot td").map(text)).toEqual(["Total", "", "", "9.25", ""]);
-    // The tasks, beside the time, with the hours on each and on none.
-    expect(side()).toEqual(["tasks", "details"]);
+    // The tasks, beside the time, with the hours on each and on none; and nothing invoiced yet.
+    expect(side()).toEqual(["tasks", "invoices", "details"]);
+    expect(text(card("invoices").find(".card-body"))).toBe("Nothing invoiced yet. Invoice the time to make a draft.");
     expect(text(card("tasks").find("h2"))).toBe("Tasks");
     expect(text(card("tasks").find(".bc-sub"))).toBe("1 of 2 done");
     expect(text(card("tasks").find(".bc-acts"))).toBe("Add");
@@ -155,7 +164,7 @@ describe("a project", () => {
     await open(openedPortal);
     expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Copper & Vine · Fixed price, $12,000.00 · led by Sam Ortiz");
     expect(tiles()).toEqual([
-      "Price | $12,000.00",
+      "Price | $12,000.00 | $0.00 invoiced (0%)",
       "Hours | 71 of 80 h | 89% of the budget",
       "Still to invoice | $12,000.00 | 3 milestones, next Dec 18",
       "Price per hour so far | $169.01 | $150.00 if it takes all 80 h",
@@ -170,13 +179,13 @@ describe("a project", () => {
         .findAll("tbody tr")
         .map((tr) => tr.findAll("td").map(text).join(" | ")),
     ).toEqual([
-      "Design | $3,000.00 | Dec 18 | Scheduled",
-      "Build | $6,000.00 | Jan 15, 2027 | Scheduled",
-      "Launch | $3,000.00 | When it launches | Pending",
+      "Design | $3,000.00 | Dec 18 | Scheduled | ",
+      "Build | $6,000.00 | Jan 15, 2027 | Scheduled | ",
+      "Launch | $3,000.00 | When it launches | Pending | ",
     ]);
     expect(card("milestones").find("tbody .bc-badge[data-tone=accent]").exists()).toBe(true);
     expect(card("milestones").find("tbody .bc-badge[data-status=pending]").exists()).toBe(true);
-    expect(card("milestones").findAll("tfoot td").map(text)).toEqual(["Total", "$12,000.00", "", ""]);
+    expect(card("milestones").findAll("tfoot td").map(text)).toEqual(["Total", "$12,000.00", "", "", ""]);
     // This week's time, in the price, against its milestones.
     expect(text(card("time").find("h2"))).toBe("Time this week");
     expect(text(card("time").find(".bc-sub"))).toBe(
@@ -520,5 +529,283 @@ describe("a project", () => {
     });
     expect(wrapper!.find(".alert-danger").exists()).toBe(true);
     expect(wrapper!.find("[data-test=details]").exists()).toBe(false);
+  });
+});
+
+describe("invoicing a project", () => {
+  const invoicer: Staff = { ...manager, permissions: [...manager.permissions, "time.invoice"] };
+  // The window's rows, each cell's words, and how the first line reads.
+  const rows = () =>
+    win()
+      .findAll("tbody tr")
+      .map((tr) => tr.findAll("td").map(text).join(" | "));
+  const reads = () => text(win().find("[data-test=reads]"));
+  const make = () => win().find("button[type=submit]");
+
+  it("by the hour, puts the time chosen on a new draft, and opens it", async () => {
+    const router = await open(
+      openedMove,
+      { "GET /admin/projects/4/unbilled": unbilledMove(), "POST /admin/projects/4/invoices": { id: 77 } },
+      invoicer,
+    );
+    const button = wrapper!.findAll(".bc-head .bc-acts button").at(-1)!;
+    expect(text(button)).toBe("Invoice unbilled time");
+    expect(button.classes()).toContain("btn-primary");
+    const shown = next("shown.bs.modal");
+    await button.trigger("click");
+    await shown;
+    expect(router.currentRoute.value.query.invoice).toBe("1");
+    expect(text(win().find(".modal-title"))).toBe("Invoice unbilled time");
+    expect(text(win().find("p"))).toBe(
+      "Choose the time to put on a new draft invoice for Kestrel Law. Nothing is sent until you send the draft.",
+    );
+    expect(rows()).toEqual([
+      " | Dec 8 | Sam Ortiz | Move day: network and phonesVendor quotes for cabling | 1.25 | $156.25",
+      " | Dec 2 | Sam Ortiz | No taskCalled the landlord | 0.42 | $52.13",
+      " | Nov 25 | Priya Nair | Move day: network and phonesMove-day plan | 4 | $500.00",
+      " | Nov 23 | Sam Ortiz | Survey new officeWalked the new office | 3 | $375.00",
+    ]);
+    expect(win().findAll("tfoot td").map(text)).toEqual(["", "Total", "", "", "8.67", "$1,083.38"]);
+    expect(win().find("tbody input").attributes("aria-label")).toBe("Choose Tue, Dec 8");
+    // One line for all of it, as the server writes it, over the days it was worked.
+    expect(reads()).toBe(
+      "Web development8.667 × $125.00 = $1,083.38Office move, network and phones, Nov 23–Dec 8 (time from the project)",
+    );
+    expect(text(make())).toBe("Make a draft for $1,083.38");
+    // A line for each task, in the tasks' order, the time on no task last.
+    await win().find("input[value=task]").setValue();
+    expect(reads()).toBe(
+      "Survey new office3 × $125.00 = $375.00Office move, network and phones (time from the project)and 2 more lines",
+    );
+    // A line for each entry, the oldest first; and what is not chosen is left off.
+    await win().find("input[value=entry]").setValue();
+    await win().findAll("tbody input").at(-1)!.setValue(false);
+    expect(win().find("thead input").element).toHaveProperty("indeterminate", true);
+    expect(reads()).toBe("Move day: network and phones4 × $125.00 = $500.00Nov 25 · Priya Nairand 2 more lines");
+    expect(text(make())).toBe("Make a draft for $708.38");
+    await make().trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/projects/4/invoices")).toEqual({ entries: [101, 105, 103], lines: "entry" });
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/77");
+    expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft of the time. Nothing is sent until you send it.");
+  });
+
+  it("opens Invoice unbilled time from the address, chooses all or none, and says what is refused", async () => {
+    await open(
+      openedMove,
+      {
+        "GET /admin/projects/4/unbilled": {
+          ...unbilledMove(),
+          overdue: { amount: 97500, count: 2, number: "INV-2026-0358", days: 1 },
+        },
+        "POST /admin/projects/4/invoices": () =>
+          json({ code: "conflict", error: "Some of that time is invoiced already." }, 409),
+      },
+      invoicer,
+      "/projects/4?invoice=1",
+    );
+    await vi.waitFor(() => expect(document.body.querySelector(".modal.show tbody tr")).not.toBeNull());
+    expect(text(win().find("[data-test=overdue]"))).toBe(
+      "Kestrel Law has $975.00 overdue on 2 invoices, the oldest INV-2026-0358, 1 day late. Worth settling before more time is invoiced.",
+    );
+    expect(win().find("[data-test=overdue] a").exists()).toBe(false);
+    await win().find("thead input").setValue(false);
+    expect(reads()).toBe("Choose the time to invoice.");
+    expect(make().attributes("disabled")).toBeDefined();
+    await win().find("thead input").setValue(true);
+    await make().trigger("submit");
+    await flushPromises();
+    expect(text(win().find(".alert-danger"))).toBe("Some of that time is invoiced already.");
+  });
+
+  it("says the time on a draft, opens the draft, and lists the invoices billing it", async () => {
+    const drafted: Opened = {
+      ...openedMove,
+      drafted_minutes: 435,
+      invoiced_minutes: 60,
+      entries: openedMove.entries.map((e) => ({ ...e, billed: e.id === 104 ? "paid" : e.billable ? "draft" : "" })),
+      invoices: [
+        {
+          id: 77,
+          number: null,
+          status: "draft",
+          issued_on: "2026-12-05",
+          due_on: "2026-12-20",
+          total: 81250,
+          billed: 81250,
+          minutes: 315,
+        },
+        {
+          id: 70,
+          number: "INV-2026-0350",
+          status: "due",
+          issued_on: "2026-11-01",
+          due_on: "2026-11-16",
+          total: 7500,
+          billed: 7500,
+          minutes: 60,
+        },
+      ],
+      time: {
+        free_minutes: 0,
+        free_amount: 0,
+        drafted_minutes: 315,
+        drafted_amount: 81250,
+        invoiced_minutes: 180,
+        invoiced_amount: 37500,
+      },
+    };
+    await open(drafted, {}, invoicer);
+    expect(tiles()).toEqual([
+      "Hours | 9.25 of 24 h | 39% of the budget",
+      "On a draft invoice | $812.50 | 5.25 h at $125.00",
+      "Invoiced | $375.00 | 3 h on 1 invoice",
+      "Due | Feb 26, 2027 | in 3 months",
+    ]);
+    expect(wrapper!.find("a.bc-kpi-link").attributes("href")).toBe("/invoices/drafts/77");
+    expect(text(wrapper!.find(".alert-info .flex-grow-1"))).toBe(
+      "5.25 h are on a draft invoice for $812.50, made Dec 5. Sending it marks the time invoiced.",
+    );
+    expect(text(wrapper!.find(".alert-info a"))).toBe("Open the draft");
+    expect(wrapper!.find(".alert-info a").attributes("href")).toBe("/invoices/drafts/77");
+    // Nothing left to invoice, so there is no Invoice unbilled time.
+    expect(wrapper!.findAll(".bc-head .bc-acts button").map(text)).toEqual(["Edit project"]);
+    expect(time().map((r) => r.split(" | ").at(-1))).toEqual(["On a draft", "Not billable", "On a draft", "Paid"]);
+    expect(
+      card("invoices")
+        .findAll("li")
+        .map((li) => li.findAll(".fw-semibold, .small, .bc-money, .bc-badge").map(text).join(" | ")),
+    ).toEqual([
+      "Draft invoice | No number yet · made Dec 5 · 5.25 h | $812.50 | Draft",
+      "INV-2026-0350 | Issued Nov 1 · 1 h | $75.00 | Overdue",
+    ]);
+    expect(
+      card("invoices")
+        .findAll("a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/invoices/drafts/77", "/invoices/INV-2026-0350"]);
+  });
+
+  it("says when all of the time is on several drafts, and what is invoiced or due", async () => {
+    const all: Opened = {
+      ...openedMove,
+      logged_minutes: 495,
+      invoices: [
+        {
+          id: 78,
+          number: null,
+          status: "draft",
+          issued_on: "2026-12-06",
+          due_on: "",
+          total: 60000,
+          billed: 60000,
+          minutes: 240,
+        },
+        {
+          id: 77,
+          number: null,
+          status: "draft",
+          issued_on: "2026-12-05",
+          due_on: "",
+          total: 43125,
+          billed: 43125,
+          minutes: 255,
+        },
+        {
+          id: 71,
+          number: "INV-2026-0351",
+          status: "due",
+          issued_on: "2026-12-01",
+          due_on: "2026-12-31",
+          total: 300000,
+          billed: 0,
+          minutes: 0,
+        },
+      ],
+      time: {
+        free_minutes: 0,
+        free_amount: 0,
+        drafted_minutes: 495,
+        drafted_amount: 103125,
+        invoiced_minutes: 0,
+        invoiced_amount: 0,
+      },
+    };
+    await open(all, {}, invoicer);
+    expect(text(wrapper!.find(".alert-info .flex-grow-1"))).toBe(
+      "All 8.25 h are on draft invoices for $1,031.25 in all, 2 drafts. Sending them marks the time invoiced.",
+    );
+    expect(wrapper!.find(".alert-info a").attributes("href")).toBe("/invoices/drafts/78");
+    expect(card("invoices").findAll(".bc-badge").map(text)).toEqual(["Draft", "Draft", "Due"]);
+    expect(card("invoices").findAll("li .small").map(text)).toEqual([
+      "No number yet · made Dec 6 · 4 h",
+      "No number yet · made Dec 5 · 4.25 h",
+      "Issued Dec 1",
+    ]);
+  });
+
+  it("warns of what the customer owes past due, with the invoice longest overdue", async () => {
+    await open({ ...openedPortal, overdue: { amount: 240000, count: 1, number: "INV-2026-0371", days: 21 } });
+    expect(text(wrapper!.find("[data-test=overdue] .flex-grow-1"))).toBe(
+      "Copper & Vine has $2,400.00 overdue on INV-2026-0371, 21 days late. Worth settling before the next milestone is invoiced.",
+    );
+    expect(wrapper!.find("[data-test=overdue] a").attributes("href")).toBe("/invoices/INV-2026-0371");
+  });
+
+  it("at a fixed price, drafts a milestone's invoice, the next or the one chosen, and opens it", async () => {
+    const partly: Opened = {
+      ...openedPortal,
+      to_invoice: 900000,
+      milestones_left: 2,
+      milestones: [
+        { ...openedPortal.milestones[0]!, status: "invoiced" },
+        { ...openedPortal.milestones[1]!, status: "drafted" },
+        { ...openedPortal.milestones[2]!, status: "pending" },
+        { id: 24, name: "Support", amount: 100000, due_on: "2026-11-30", waits_for: "", status: "paid" },
+      ],
+    };
+    const router = await open(
+      partly,
+      {
+        "POST /admin/projects/2/milestones/23/invoices": { id: 81 },
+        "POST /admin/projects/2/milestones/22/invoices": () =>
+          json({ code: "conflict", error: "Build is on an invoice already." }, 409),
+      },
+      invoicer,
+    );
+    expect(tile("Price")).toBe("Price | $12,000.00 | $3,000.00 invoiced (25%)");
+    expect(
+      card("milestones")
+        .findAll("tbody tr")
+        .map((tr) => tr.findAll("td").map(text).join(" | ")),
+    ).toEqual([
+      "Design | $3,000.00 | — | Billed | ",
+      "Build | $6,000.00 | Jan 15, 2027 | On a draft | ",
+      "Launch | $3,000.00 | When it launches | Pending | Invoice now",
+      "Support | $1,000.00 | — | Paid | ",
+    ]);
+    const head = wrapper!.findAll(".bc-head .bc-acts button").at(-1)!;
+    expect(text(head)).toBe("Invoice a milestone");
+    await head.trigger("click");
+    await flushPromises();
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => i?.method === "POST" && String(u).endsWith("/milestones/23/invoices")),
+    ).toBe(true);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/81");
+    expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft for Launch. Nothing is sent until you send it.");
+  });
+
+  it("says why a milestone's invoice was refused", async () => {
+    await open(
+      { ...openedPortal },
+      {
+        "POST /admin/projects/2/milestones/21/invoices": () =>
+          json({ code: "conflict", error: "Design is on an invoice already." }, 409),
+      },
+      invoicer,
+    );
+    await card("milestones").find("tbody button").trigger("click");
+    await flushPromises();
+    expect(text(wrapper!.find(".alert-danger"))).toBe("Design is on an invoice already.");
   });
 });

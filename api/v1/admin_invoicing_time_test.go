@@ -34,7 +34,8 @@ type unbilledBody struct {
 		Currency string    `json:"currency"`
 		Rate     int64     `json:"rate"`
 	} `json:"project"`
-	Line    string `json:"line"`
+	Line    string    `json:"line"`
+	Tasks   []refBody `json:"tasks"`
 	Entries []struct {
 		ID       uint64   `json:"id"`
 		WorkedOn string   `json:"worked_on"`
@@ -282,6 +283,29 @@ func TestInvoicingTimeThroughTheAPI(t *testing.T) {
 
 // Invoicing time is for Admins and Billing: Staff log it and Viewers read
 // the projects, and neither invoices it.
+// The window's tasks are those of the time not invoiced, each once, in the
+// order a line for each task takes, which is the tasks' own, whatever the
+// order of the time on them.
+func TestUnbilledTasksInTheirOrder(t *testing.T) {
+	w := newTimeWorld(t)
+	rec := w.a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/projects/%d/tasks", w.move),
+		cookie: w.sam, body: map[string]any{"name": "Cabling plan"}})
+	expect(t, rec, http.StatusCreated, "")
+	cabling := decode[taskBody](t, rec).ID
+	today := w.week(t, "").Today
+	for i, task := range []uint64{w.survey, w.survey, cabling} {
+		w.log(t, w.sam, map[string]any{
+			"worked_on": today, "project": w.move, "task": task, "minutes": 30 + i, "billable": true,
+		})
+	}
+	w.log(t, w.sam, map[string]any{"worked_on": today, "project": w.move, "minutes": 15, "billable": true})
+	u := w.unbilled(t)
+	if len(u.Tasks) != 2 || u.Tasks[0].ID != w.survey || u.Tasks[0].Name != "Survey new office" ||
+		u.Tasks[1].ID != cabling || u.Tasks[1].Name != "Cabling plan" || len(u.Entries) != 4 {
+		t.Fatalf("unbilled %+v", u)
+	}
+}
+
 func TestWhoInvoicesTime(t *testing.T) {
 	w := newTimeWorld(t)
 	entry := w.log(t, w.lee, map[string]any{
