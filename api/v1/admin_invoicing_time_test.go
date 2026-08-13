@@ -186,6 +186,11 @@ func TestInvoicingTimeThroughTheAPI(t *testing.T) {
 	if u := w.unbilled(t); len(u.Entries) != 0 {
 		t.Fatalf("still unbilled %+v", u.Entries)
 	}
+	// Time's Ready to invoice opens the draft, at what it comes to.
+	if r := w.week(t, "").Ready; len(r) == 0 || r[0].Project.Name != "Office move" || r[0].Draft == nil ||
+		*r[0].Draft != id || r[0].Minutes != 135 || r[0].Amount != 30375 {
+		t.Fatalf("ready to invoice %+v", r)
+	}
 	// The project's page, the list and its figures say the time is on the
 	// draft, and still to invoice.
 	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/projects/%d", w.move), cookie: w.kim})

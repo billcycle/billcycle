@@ -15,6 +15,8 @@ package timekeeping_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +109,75 @@ func TestInvoicedTimeWhenTheDatabaseFails(t *testing.T) {
 	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
 	err := w.svc.Remove(t.Context(), w.who("sam"), e.ID)
 	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the invoice the time is on") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// Time on a draft is ready to invoice apart, after the time on no invoice,
+// at the drafts' totals, opening the newest; time on a sent invoice is not
+// ready, nor is a milestone on an invoice, so the next one with a day is.
+func TestReadyByItsDrafts(t *testing.T) {
+	w := newWorld(t)
+	w.sample(t)
+	if err := w.db.Create(&models.TimeEntry{
+		StaffID: w.team["priya"].ID, ProjectID: &w.done.ID, WorkedOn: "2026-11-20", Minutes: 25, Billable: true,
+		CreatedByID: w.team["priya"].ID, CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var kestrel []models.TimeEntry
+	if err := w.db.Where("project_id = ? AND billable = ?", w.hourly.ID, true).Order("id").Find(&kestrel).
+		Error; err != nil {
+		t.Fatal(err)
+	}
+	w.onInvoice(t, &kestrel[0], models.InvoiceDraft)
+	w.onInvoice(t, &kestrel[1], models.InvoiceDue)
+	var draft models.Invoice
+	if err := w.db.Where("status = ?", models.InvoiceDraft).Take(&draft).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&draft).Update("total", 41250).Error; err != nil {
+		t.Fatal(err)
+	}
+	design := w.milestones["Design"]
+	if err := w.db.Model(&design).Update("invoice_id", draft.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.svc.Ready(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, r := range got {
+		on := ""
+		if r.Draft != nil {
+			on = fmt.Sprintf("draft %d", *r.Draft-draft.ID)
+		}
+		if r.Milestone != nil {
+			on = r.Milestone.Name
+		}
+		lines = append(lines, fmt.Sprintf("%s · %d · %s · %d", r.Project.Name, r.Minutes, on, r.Amount))
+	}
+	want := []string{
+		"Office move, network and phones · 30 ·  · 6250",
+		"Patient portal integration · 25 ·  · 6255",
+		"Office move, network and phones · 180 · draft 0 · 41250",
+		"Fleet dashboard, version 2 · 0 · Build · 600000",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("ready:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Reading the drafts of the time to invoice, failed, is an error that says
+// so.
+func TestReadyWhenItsDraftsCannotBeRead(t *testing.T) {
+	w := newWorld(t)
+	e := w.log(t, "sam", w.on(w.hourly, 90))
+	w.onInvoice(t, e, models.InvoiceDraft)
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+	if _, err := w.svc.Ready(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "read the drafts of the time to invoice") {
 		t.Fatalf("got %v", err)
 	}
 }

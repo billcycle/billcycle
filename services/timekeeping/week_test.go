@@ -253,8 +253,8 @@ func TestTheDay(t *testing.T) {
 }
 
 // Ready to invoice is each project by the hour with billable time, done or
-// not, at its rate, to the cent, by name; then each fixed price's next
-// milestone with a day, from today.
+// not, at its rate, as a line of all of it would come to, by name; then
+// each fixed price's next milestone with a day, from today.
 func TestReadyToInvoice(t *testing.T) {
 	w := newWorld(t)
 	if got, err := w.svc.Ready(t.Context()); err != nil || len(got) != 1 {
@@ -283,10 +283,13 @@ func TestReadyToInvoice(t *testing.T) {
 			milestone = r.Milestone.Name + " " + r.Milestone.DueOn
 		}
 		lines = append(lines, fmt.Sprintf("%s · %s · %d · %s · %d", r.Project.Name, customer, r.Minutes, milestone, r.Amount))
+		if r.Draft != nil {
+			t.Errorf("%s is on a draft", r.Project.Name)
+		}
 	}
 	want := []string{
 		"Office move, network and phones · Kestrel Law · 360 ·  · 75000",
-		"Patient portal integration · Harbor & Pine Dental · 25 ·  · 6250",
+		"Patient portal integration · Harbor & Pine Dental · 25 ·  · 6255",
 		"Fleet dashboard, version 2 · Copperline Logistics · 0 · Build 2027-01-15 · 600000",
 	}
 	if !slices.Equal(lines, want) {
