@@ -24,7 +24,8 @@ import (
 )
 
 // What is owed is every invoice sent and not void, the earliest due first,
-// with whose it is; a draft and a void invoice owe nothing.
+// with the day it is dated and whose it is; a draft and a void invoice owe
+// nothing.
 func TestOwing(t *testing.T) {
 	w := reminding(t)
 	c := w.fields(t)
@@ -45,8 +46,14 @@ func TestOwing(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []invoices.Owing{
-		{ID: late.ID, Number: *late.Number, Currency: "USD", Total: 120000, DueOn: "2026-12-01", Customer: "Kestrel Law", Slug: c.Slug},
-		{ID: soon.ID, Number: *soon.Number, Currency: "USD", Total: 120000, DueOn: "2026-12-13", Customer: "Kestrel Law", Slug: c.Slug},
+		{
+			ID: late.ID, Number: *late.Number, Currency: "USD", Total: 120000, IssuedOn: "2026-11-01",
+			DueOn: "2026-12-01", Customer: "Kestrel Law", Slug: c.Slug,
+		},
+		{
+			ID: soon.ID, Number: *soon.Number, Currency: "USD", Total: 120000, IssuedOn: "2026-11-01",
+			DueOn: "2026-12-13", Customer: "Kestrel Law", Slug: c.Slug,
+		},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("Owing =\n%+v\nwant\n%+v", got, want)
@@ -54,8 +61,8 @@ func TestOwing(t *testing.T) {
 }
 
 // What was billed in a period is what went out dated in it, both its days
-// included, and not voided since: a draft is not billed yet, and a void
-// invoice is billed again by the one made in its place.
+// included, and not voided since, with whose it is: a draft is not billed
+// yet, and a void invoice is billed again by the one made in its place.
 func TestBilled(t *testing.T) {
 	w := reminding(t)
 	c := w.fields(t)
@@ -79,7 +86,10 @@ func TestBilled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []invoices.Billed{{"2026-01-01", "USD", 120000}, {"2026-03-15", "USD", 120000}, {"2026-12-31", "USD", 120000}}
+	billed := func(day string) invoices.Billed {
+		return invoices.Billed{IssuedOn: day, Currency: "USD", Total: 120000, Customer: "Kestrel Law", Slug: c.Slug}
+	}
+	want := []invoices.Billed{billed("2026-01-01"), billed("2026-03-15"), billed("2026-12-31")}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("Billed = %+v, want %+v", got, want)
 	}
