@@ -80,9 +80,15 @@ func newWorld(t *testing.T) *world {
 		testsupport.Logger())
 	w.payments = payments.New(gdb, w.rules, nil, payments.Receipts{}, payments.Options{Now: clock},
 		testsupport.Logger())
-	w.svc = reports.New(gdb, w.rules, w.invoices, w.payments, reports.Options{Now: clock})
+	w.svc = reports.New(gdb, w.rules, w.invoices, w.payments, named("stripe"), named("paypal"),
+		reports.Options{Now: clock})
 	return w
 }
+
+// named is a payment provider by its name.
+type named string
+
+func (n named) Name() string { return string(n) }
 
 // nonWord is what a name's slug leaves out.
 var nonWord = regexp.MustCompile(`[^a-z0-9]+`)

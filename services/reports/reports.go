@@ -78,6 +78,13 @@ type Payments interface {
 	CameIn(ctx context.Context, from, to string) ([]payments.CameIn, error)
 }
 
+// Online is a payment provider (provider.Switch), by its name: "stripe" or
+// "dev" for cards and bank accounts, "paypal" or "dev_paypal" for PayPal
+// accounts.
+type Online interface {
+	Name() string
+}
+
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
@@ -86,20 +93,23 @@ type Options struct {
 
 // Service adds up the reports.
 type Service struct {
-	db       *gorm.DB
-	settings Settings
-	invoices Invoices
-	payments Payments
-	now      func() time.Time
+	db            *gorm.DB
+	settings      Settings
+	invoices      Invoices
+	payments      Payments
+	cards, paypal Online
+	now           func() time.Time
 }
 
-// New returns the service.
-func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, opts Options) *Service {
+// New returns the service, which names cards as the provider that takes
+// payments by card and bank account, and paypal as the one PayPal accounts
+// pay through.
+func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, cards, paypal Online, opts Options) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, invoices: inv, payments: pay, now: now}
+	return &Service{db: gdb, settings: st, invoices: inv, payments: pay, cards: cards, paypal: paypal, now: now}
 }
 
 // Period is the days a report adds up, where the business is: its name, its

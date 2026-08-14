@@ -143,11 +143,20 @@ func (w *Way) count(c payments.CameIn, currency string) {
 	if c.Autopay {
 		w.Autopay++
 	}
-	switch {
-	case c.ProviderFee != nil && strings.EqualFold(c.ProviderFeeCurrency, currency):
-		w.Kept += *c.ProviderFee
+	switch kept, known := keptOf(c, currency); {
+	case known:
+		w.Kept += kept
 		w.KeptOf += c.Amount
 	case c.Provider != "":
 		w.NotKnown++
 	}
+}
+
+// keptOf is what the provider kept of c, a payment in currency, as its own
+// fee, and whether it has said so in that currency.
+func keptOf(c payments.CameIn, currency string) (int64, bool) {
+	if c.ProviderFee == nil || !strings.EqualFold(c.ProviderFeeCurrency, currency) {
+		return 0, false
+	}
+	return *c.ProviderFee, true
 }
