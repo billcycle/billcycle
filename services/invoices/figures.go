@@ -31,10 +31,12 @@ import (
 // Owing is an invoice somebody owes: sent, and neither paid nor void. Total
 // is what is left to pay of it: its total, less what payments have paid.
 // IssuedOn is the day it is dated, by which a report finds what is still
-// owed on the invoices of a period.
+// owed on the invoices of a period, and Title what it is for, which the
+// Aging report lists under its number.
 type Owing struct {
 	ID       uint64
 	Number   string
+	Title    string
 	Currency string
 	Total    int64
 	IssuedOn string
@@ -50,7 +52,8 @@ type Owing struct {
 func (s *Service) Owing(ctx context.Context) ([]Owing, error) {
 	out := []Owing{}
 	if err := s.joined(ctx).Where("invoices.status = ?", models.InvoiceDue).
-		Select("invoices.id, invoices.number, invoices.currency, invoices.total - invoices.amount_paid AS total, " +
+		Select("invoices.id, invoices.number, invoices.title, invoices.currency, " +
+			"invoices.total - invoices.amount_paid AS total, " +
 			"invoices.issued_on, invoices.due_on, " +
 			"customers.name AS customer, customers.slug").
 		Order("invoices.due_on").Order("invoices.id").Scan(&out).Error; err != nil {

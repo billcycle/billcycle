@@ -422,7 +422,7 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 			continue
 		}
 		add(&h.Figures.Outstanding, o.Total)
-		add(&h.Figures.Aging[span(days)], o.Total)
+		add(&h.Figures.Aging[Span(days)], o.Total)
 		if days > 0 {
 			add(&h.Figures.Overdue, o.Total)
 			h.Figures.OldestDays = max(h.Figures.OldestDays, days)
@@ -545,9 +545,11 @@ func add(sum *Sum, total int64) {
 	sum.Count++
 }
 
-// span is which of the aging's spans an invoice days past its due date is
-// in; one not yet due is in the first.
-func span(days int) int {
+// Span is which of the aging's spans an invoice days past its due date is
+// in, from 0: not yet due, which an invoice due today is still, then 1 to
+// 30 days, 31 to 60, 61 to 90, and over 90. The Aging report adds up by the
+// same spans, so that its totals are home's.
+func Span(days int) int {
 	switch {
 	case days <= 0:
 		return 0

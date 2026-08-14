@@ -24,8 +24,8 @@ import (
 )
 
 // What is owed is every invoice sent and not void, the earliest due first,
-// with the day it is dated and whose it is; a draft and a void invoice owe
-// nothing.
+// with what it is for, the day it is dated and whose it is; a draft and a
+// void invoice owe nothing.
 func TestOwing(t *testing.T) {
 	w := reminding(t)
 	c := w.fields(t)
@@ -47,12 +47,12 @@ func TestOwing(t *testing.T) {
 	}
 	want := []invoices.Owing{
 		{
-			ID: late.ID, Number: *late.Number, Currency: "USD", Total: 120000, IssuedOn: "2026-11-01",
-			DueOn: "2026-12-01", Customer: "Kestrel Law", Slug: c.Slug,
+			ID: late.ID, Number: *late.Number, Title: "A week late", Currency: "USD", Total: 120000,
+			IssuedOn: "2026-11-01", DueOn: "2026-12-01", Customer: "Kestrel Law", Slug: c.Slug,
 		},
 		{
-			ID: soon.ID, Number: *soon.Number, Currency: "USD", Total: 120000, IssuedOn: "2026-11-01",
-			DueOn: "2026-12-13", Customer: "Kestrel Law", Slug: c.Slug,
+			ID: soon.ID, Number: *soon.Number, Title: "Due in five days", Currency: "USD", Total: 120000,
+			IssuedOn: "2026-11-01", DueOn: "2026-12-13", Customer: "Kestrel Law", Slug: c.Slug,
 		},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
