@@ -2446,9 +2446,12 @@ export const en = {
     byMonth: "{year}, by month · {month} so far",
     inCurrency: "In {currency}",
     billedLabel: "Billed and collected by month, {year}",
-    // What is owed by how long past its due date: "$61,212.50 in 15 invoices".
+    // The button to the reports, where the same is added up in full.
+    reports: "Reports",
+    // What is owed by how long past its due date: "$61,212.50 in 15 invoices", and the button to the report of it.
     aging: "Outstanding by age",
     agingSub: "{amount} in {invoices}",
+    agingReport: "Aging report",
     ages: {
       notDue: "Not yet due",
       days30: "1–30 days",
