@@ -262,6 +262,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Email templates: the whole HTML of every email, with variables, a live preview, a test send and Reset.
 * [FEATURE] Projects: by the hour, at a fixed price in milestones, or internal, with tasks.
 * [FEATURE] Time: log hours by the week or the day, or with a timer.
+* [FEATURE] Invoice a project's unbilled time or its milestones as a draft; dated milestones make their draft on the day.
 
 ## 0.1.0 / 2026-12-07
 
