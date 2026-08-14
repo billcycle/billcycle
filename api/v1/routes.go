@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
 	adminprojects "github.com/billcycle/billcycle/api/v1/admin/projects"
 	adminquotes "github.com/billcycle/billcycle/api/v1/admin/quotes"
+	adminreports "github.com/billcycle/billcycle/api/v1/admin/reports"
 	adminsearch "github.com/billcycle/billcycle/api/v1/admin/search"
 	"github.com/billcycle/billcycle/api/v1/admin/server"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
@@ -91,6 +92,7 @@ import (
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/services/reports"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -134,6 +136,9 @@ type Deps struct {
 	CustomFields *customfields.Service
 	// Activity reads the trail of who did what.
 	Activity *activity.Service
+	// Reports adds up the figures behind the business: revenue, aging, how
+	// customers paid, the tax collected and the processing fees.
+	Reports *reports.Service
 	// Taxes keeps sales tax as Settings › Taxes sets it, and works out what
 	// a customer pays.
 	Taxes *taxes.Service
@@ -274,6 +279,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincustomfields.RegisterRoutes(can(staff.SeeCustomers), can(staff.BillingSettings),
 		admincustomfields.NewHandler(d.CustomFields))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
+	adminreports.RegisterRoutes(can(staff.SeeRecords), adminreports.NewHandler(d.Reports))
 	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
