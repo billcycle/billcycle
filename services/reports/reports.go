@@ -97,6 +97,7 @@ type Service struct {
 	settings      Settings
 	invoices      Invoices
 	payments      Payments
+	taxes         Taxes
 	cards, paypal Online
 	now           func() time.Time
 }
@@ -104,23 +105,29 @@ type Service struct {
 // New returns the service, which names cards as the provider that takes
 // payments by card and bank account, and paypal as the one PayPal accounts
 // pay through.
-func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, cards, paypal Online, opts Options) *Service {
+func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, tx Taxes, cards, paypal Online,
+	opts Options,
+) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, invoices: inv, payments: pay, cards: cards, paypal: paypal, now: now}
+	return &Service{
+		db: gdb, settings: st, invoices: inv, payments: pay, taxes: tx, cards: cards, paypal: paypal, now: now,
+	}
 }
 
 // Period is the days a report adds up, where the business is: its name, its
 // first and last days as 2006-01-02, both included, and its months as
-// 2006-01, the first first. A period runs to the end of its last month, past
-// today when today is in it, so that an invoice dated ahead counts in its
-// month, as home's chart counts it, and the two say the same of a year.
+// 2006-01 and its quarters as 2006-Q1, the first first. A period runs to the
+// end of its last month, past today when today is in it, so that an invoice
+// dated ahead counts in its month, as home's chart counts it, and the two
+// say the same of a year.
 type Period struct {
 	Name     string
 	From, To string
 	Months   []string
+	Quarters []string
 }
 
 // Of is what a report is of: the day it is where the business is, the
@@ -216,10 +223,17 @@ func period(name string, today time.Time) (Period, error) {
 		Months: make([]string, 0, months),
 	}
 	for i := range months {
-		out.Months = append(out.Months, first.AddDate(0, i, 0).Format("2006-01"))
+		month := first.AddDate(0, i, 0)
+		out.Months = append(out.Months, month.Format("2006-01"))
+		if q := quarterOf(month); !slices.Contains(out.Quarters, q) {
+			out.Quarters = append(out.Quarters, q)
+		}
 	}
 	return out, nil
 }
+
+// quarterOf is the quarter t is in, as 2006-Q1.
+func quarterOf(t time.Time) string { return fmt.Sprintf("%d-Q%d", t.Year(), (int(t.Month())+2)/3) }
 
 // currencies are the currencies there is anything to report in: those the
 // customers are billed in, archived or not, and any an invoice sent or a

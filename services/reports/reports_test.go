@@ -127,8 +127,8 @@ func TestDaysWithoutAZone(t *testing.T) {
 	}
 
 	before := time.Now().UTC().Format(time.DateOnly)
-	r, err = reports.New(w.db, w.rules, w.invoices, w.payments, named("stripe"), named("paypal"), reports.Options{}).
-		Revenue(t.Context(), "", "")
+	r, err = reports.New(w.db, w.rules, w.invoices, w.payments, w.taxes, named("stripe"), named("paypal"),
+		reports.Options{}).Revenue(t.Context(), "", "")
 	after := time.Now().UTC().Format(time.DateOnly)
 	if err != nil || r.Today != before && r.Today != after {
 		t.Fatalf("Revenue by the database's clock is of %s, %v; want %s", r.Today, err, before)

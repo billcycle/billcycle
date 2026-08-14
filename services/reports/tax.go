@@ -1,0 +1,490 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package reports
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/taxes"
+)
+
+// Taxes are Settings › Taxes as it stands (taxes.Service): the states tax
+// is charged in, with their rates today and their towns', and the named
+// rates.
+type Taxes interface {
+	Page(ctx context.Context) (taxes.Page, error)
+}
+
+// Tax is the sales tax collected over a period, in one currency.
+//
+// Tax counts when it is paid: an invoice's tax is collected once the
+// invoice is paid in full, on the day the last of it came in, and until
+// then it is still to collect, however much of it was paid. A credit note
+// gives back the tax on what it credits, so the tax of each issued in the
+// period, void ones aside, comes off what was collected in it. The tax on a
+// late fee standing on an invoice counts with the invoice's own.
+type Tax struct {
+	Of
+	// By is how Settings › Taxes charges tax now: "location", the rates
+	// where each customer is, or "one_rate", the same everywhere.
+	By string
+	// Collected is the tax of the invoices paid in the period, less the
+	// credit notes'; Taxable is what it was on, and Sales what those
+	// invoices billed before tax, less what the credit notes credited.
+	// Invoices is how many of them were taxed, and Paid how many were paid.
+	Collected int64
+	Taxable   int64
+	Sales     int64
+	Invoices  int
+	Paid      int
+	// ToCollect is the tax on the invoices owed now, whenever they are
+	// dated.
+	ToCollect int64
+	// Rates are what was collected, and what is still to collect, at each
+	// rate the invoices' own tax lines name. By location, each state
+	// charging tax now is listed, in the order Settings › Taxes lists them,
+	// though nothing was collected there, each followed by its towns that
+	// collected any, by name; then any other state's, then the named rates'.
+	// With one rate everywhere, the default rate, the one charged now, is
+	// listed likewise.
+	Rates []Rate
+	// Quarters are what each quarter of the period collected, by the day
+	// the invoices were paid and the credit notes issued, the first first.
+	Quarters []Quarter
+	// Regions and Named are how tax is worked out now, as Settings › Taxes
+	// says: the states listed, with their rates today and their towns', and
+	// the named rates, the default first.
+	Regions []Region
+	Named   []Named
+	// Exempt are the customers billed in the currency who are marked exempt,
+	// archived ones aside, by name, with what they were billed in the
+	// period.
+	Exempt []Exempt
+}
+
+// Rate is the tax at one rate, as an invoice's tax lines name it (Kind,
+// Region, Town, Name, as models.InvoiceTax), its rate in thousandths of a
+// percent: how many of the invoices paid in the period were taxed at it,
+// what it was on, what it collected, and what it is still to collect. A
+// state's comes with the registration Settings › Taxes keeps for it.
+type Rate struct {
+	Kind         string
+	Region       string
+	Town         string
+	Name         string
+	Rate         int
+	Registration string
+	Invoices     int
+	Taxable      int64
+	Collected    int64
+	ToCollect    int64
+}
+
+// Quarter is what the invoices paid in one quarter, as 2006-Q1, and the
+// credit notes issued in it come to: how many invoices were paid, what they
+// billed before tax, what of it was taxable, and the tax.
+type Quarter struct {
+	Quarter  string
+	Invoices int
+	Sales    int64
+	Taxable  int64
+	Tax      int64
+}
+
+// Region is a state tax is charged in, by its code: its rate today, and its
+// towns' rates, in the order they were given, all in thousandths of a
+// percent.
+type Region struct {
+	Region string
+	Rate   int
+	Locals []Local
+}
+
+// Local is a town's rate.
+type Local struct {
+	Town string
+	Rate int
+}
+
+// Named is a named rate, of one rate everywhere.
+type Named struct {
+	Name    string
+	Rate    int
+	Default bool
+}
+
+// Exempt is a customer marked exempt, with the number of their certificate
+// as far as it was given, and how many invoices they were sent in the
+// period and what those came to.
+type Exempt struct {
+	Slug        string
+	Name        string
+	Certificate string
+	Invoices    int
+	Billed      int64
+}
+
+// taxKey is a rate as the tax lines name it.
+type taxKey struct {
+	Kind, Region, Town, Name string
+	Rate                     int
+}
+
+// taxLine is a tax line of an invoice or a credit note, Doc being its ID.
+type taxLine struct {
+	Doc                      uint64
+	Kind, Region, Town, Name string
+	Rate                     int
+	Base, Amount             int64
+}
+
+// key is the rate l is at.
+func (l taxLine) key() taxKey { return taxKey{l.Kind, l.Region, l.Town, l.Name, l.Rate} }
+
+// sums is the tax added up for a period in a currency, before it is put in
+// order for the page.
+type sums struct {
+	Tax
+	rates    map[taxKey]*Rate
+	quarters map[string]*Quarter
+}
+
+// rate is what was collected at k, made when there is none.
+func (s *sums) rate(k taxKey) *Rate {
+	r := s.rates[k]
+	if r == nil {
+		r = &Rate{Kind: k.Kind, Region: k.Region, Town: k.Town, Name: k.Name, Rate: k.Rate}
+		s.rates[k] = r
+	}
+	return r
+}
+
+// quarter is what was collected in the quarter day, as 2006-01-02, is in,
+// made when there is none; what says the day is named, should it not read
+// as one.
+func (s *sums) quarter(day, what string) (*Quarter, error) {
+	t, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return nil, fmt.Errorf("read the day %s: %w", what, err)
+	}
+	q := s.quarters[quarterOf(t)]
+	if q == nil {
+		q = &Quarter{Quarter: quarterOf(t)}
+		s.quarters[q.Quarter] = q
+	}
+	return q, nil
+}
+
+// charged reports whether the state, or the named rate, k is the rate of
+// charged anything, at that rate or another.
+func (s *sums) charged(k taxKey) bool {
+	for r := range s.rates {
+		if r.Kind == k.Kind && r.Region == k.Region && r.Name == k.Name {
+			return true
+		}
+	}
+	return false
+}
+
+// Tax adds up the sales tax over the period named, in currency, as the Tax
+// collected tab shows it.
+func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
+	of, err := s.of(ctx, name, currency)
+	if err != nil {
+		return Tax{}, err
+	}
+	c, err := s.collect(ctx, of)
+	if err != nil {
+		return Tax{}, err
+	}
+	page, err := s.taxes.Page(ctx)
+	if err != nil {
+		return Tax{}, err
+	}
+	out := c.Tax
+	out.Of, out.By = of, s.settings.Current().Taxes.By
+	out.Rates, out.Quarters, out.Regions, out.Named = []Rate{}, []Quarter{}, []Region{}, []Named{}
+	for _, q := range of.Period.Quarters {
+		at := Quarter{Quarter: q}
+		if c.quarters[q] != nil {
+			at = *c.quarters[q]
+		}
+		out.Quarters = append(out.Quarters, at)
+	}
+
+	// The way tax is charged now lists each rate it charges, though nothing
+	// was collected at it, so that a state the business is registered in
+	// is not missing from what it reports there.
+	byLocation := out.By == "location"
+	for _, r := range page.Regions {
+		region := Region{Region: r.Region, Rate: r.Rate, Locals: []Local{}}
+		for _, l := range r.Locals {
+			region.Locals = append(region.Locals, Local{Town: l.Town, Rate: l.Rate})
+		}
+		out.Regions = append(out.Regions, region)
+		if k := (taxKey{Kind: taxes.KindState, Region: r.Region, Rate: r.Rate}); byLocation && r.Rate > 0 && !c.charged(k) {
+			c.rate(k)
+		}
+	}
+	for _, n := range page.Rates {
+		out.Named = append(out.Named, Named{Name: n.Name, Rate: n.Rate, Default: n.IsDefault})
+		k := taxKey{Kind: taxes.KindRate, Name: n.Name, Rate: n.Rate}
+		if !byLocation && n.IsDefault && n.Rate > 0 && !c.charged(k) {
+			c.rate(k)
+		}
+	}
+
+	// The states as Settings › Taxes lists them, each followed by its
+	// towns, then any other state's, then the named rates.
+	listed := func(region string) int {
+		if i := slices.IndexFunc(page.Regions, func(r taxes.Region) bool { return r.Region == region }); i >= 0 {
+			return i
+		}
+		return len(page.Regions)
+	}
+	named := func(r *Rate) int {
+		if r.Kind == taxes.KindRate {
+			return 1
+		}
+		return 0
+	}
+	kinds := []string{taxes.KindState, taxes.KindLocal}
+	for _, r := range slices.SortedFunc(maps.Values(c.rates), func(a, b *Rate) int {
+		return cmp.Or(cmp.Compare(named(a), named(b)), cmp.Compare(listed(a.Region), listed(b.Region)),
+			cmp.Compare(a.Region, b.Region), cmp.Compare(slices.Index(kinds, a.Kind), slices.Index(kinds, b.Kind)),
+			cmp.Compare(a.Town, b.Town), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Rate, b.Rate))
+	}) {
+		if i := listed(r.Region); r.Kind == taxes.KindState && i < len(page.Regions) {
+			r.Registration = page.Regions[i].Registration
+		}
+		out.Rates = append(out.Rates, *r)
+	}
+
+	if out.Exempt, err = s.exempt(ctx, of); err != nil {
+		return Tax{}, err
+	}
+	return out, nil
+}
+
+// collect adds up the tax collected over of's period, in its currency, and
+// the tax still to collect now.
+func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
+	p, cur := of.Period, of.Currency
+	c := &sums{rates: map[taxKey]*Rate{}, quarters: map[string]*Quarter{}}
+	// Each use of a selection is a statement of its own, as a chained one
+	// would carry what is added to it into the others.
+	paid := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.Invoice{}).
+			Where("status = ? AND currency = ? AND paid_on >= ? AND paid_on <= ?", models.InvoicePaid, cur, p.From, p.To)
+	}
+	owed := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.Invoice{}).
+			Where("status = ? AND currency = ?", models.InvoiceDue, cur)
+	}
+	credited := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.CreditNote{}).
+			Where("status <> ? AND currency = ? AND issued_on >= ? AND issued_on <= ?", models.CreditNoteVoid, cur,
+				p.From, p.To)
+	}
+
+	var invoices []struct {
+		ID       uint64
+		PaidOn   string
+		Subtotal int64
+		Deposit  int64
+	}
+	if err := paid().Select("id, paid_on, subtotal, deposit").Order("id").Scan(&invoices).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices paid: %w", err)
+	}
+	lines, err := s.taxLines(ctx, &models.InvoiceTax{}, "invoice_id", paid().Select("id"))
+	if err != nil {
+		return nil, err
+	}
+	fees, err := s.lateFees(ctx, paid().Select("id"))
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range invoices {
+		on := map[taxKey]*taxLine{}
+		add := func(k taxKey, base, amount int64) {
+			if on[k] == nil {
+				on[k] = &taxLine{}
+			}
+			on[k].Base += base
+			on[k].Amount += amount
+		}
+		for _, l := range lines[i.ID] {
+			add(l.key(), l.Base, l.Amount)
+		}
+		// What a deposit billed before is taken off, as it was billed with
+		// no tax, and the tax on all of the work comes with the rest.
+		sales := i.Subtotal - i.Deposit
+		for _, f := range fees[i.ID] {
+			// A fee's own tax is on what it adds before its tax, which is
+			// what it adds to what the invoice billed.
+			net := f.Total - f.Tax
+			sales += net
+			for _, t := range f.Taxes {
+				add(taxKey{t.Kind, t.Region, t.Town, t.Name, t.Rate}, net, t.Amount)
+			}
+		}
+		var taxable, tax int64
+		for k, t := range on {
+			if t.Base == 0 && t.Amount == 0 {
+				continue
+			}
+			r := c.rate(k)
+			r.Invoices++
+			r.Taxable += t.Base
+			r.Collected += t.Amount
+			// A state's rate and its town's are on the same lines, so what
+			// was taxable is what the most was on, not what all were on.
+			taxable = max(taxable, t.Base)
+			tax += t.Amount
+		}
+		q, err := c.quarter(i.PaidOn, "an invoice was paid")
+		if err != nil {
+			return nil, err
+		}
+		q.Invoices++
+		c.Paid++
+		if taxable != 0 || tax != 0 {
+			c.Invoices++
+		}
+		q.Sales, q.Taxable, q.Tax = q.Sales+sales, q.Taxable+taxable, q.Tax+tax
+		c.Sales, c.Taxable, c.Collected = c.Sales+sales, c.Taxable+taxable, c.Collected+tax
+	}
+
+	var notes []struct {
+		ID       uint64
+		IssuedOn string
+		Amount   int64
+	}
+	if err := credited().Select("id, issued_on, amount").Order("id").Scan(&notes).Error; err != nil {
+		return nil, fmt.Errorf("find the credit notes issued: %w", err)
+	}
+	noteLines, err := s.taxLines(ctx, &models.CreditNoteTax{}, "credit_note_id", credited().Select("id"))
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range notes {
+		var taxable, tax int64
+		for _, l := range noteLines[n.ID] {
+			r := c.rate(l.key())
+			r.Taxable -= l.Base
+			r.Collected -= l.Amount
+			taxable = max(taxable, l.Base)
+			tax += l.Amount
+		}
+		q, err := c.quarter(n.IssuedOn, "a credit note is dated")
+		if err != nil {
+			return nil, err
+		}
+		q.Sales, q.Taxable, q.Tax = q.Sales-n.Amount, q.Taxable-taxable, q.Tax-tax
+		c.Sales, c.Taxable, c.Collected = c.Sales-n.Amount, c.Taxable-taxable, c.Collected-tax
+	}
+
+	owing, err := s.taxLines(ctx, &models.InvoiceTax{}, "invoice_id", owed().Select("id"))
+	if err != nil {
+		return nil, err
+	}
+	owingFees, err := s.lateFees(ctx, owed().Select("id"))
+	if err != nil {
+		return nil, err
+	}
+	toCollect := func(k taxKey, amount int64) {
+		if amount != 0 {
+			c.rate(k).ToCollect += amount
+			c.ToCollect += amount
+		}
+	}
+	for _, ls := range owing {
+		for _, l := range ls {
+			toCollect(l.key(), l.Amount)
+		}
+	}
+	for _, fs := range owingFees {
+		for _, f := range fs {
+			for _, t := range f.Taxes {
+				toCollect(taxKey{t.Kind, t.Region, t.Town, t.Name, t.Rate}, t.Amount)
+			}
+		}
+	}
+	return c, nil
+}
+
+// taxLines are the tax lines, of model, of the invoices or credit notes whose
+// IDs ids selects, by the ID column names.
+func (s *Service) taxLines(ctx context.Context, model any, column string, ids *gorm.DB) (map[uint64][]taxLine, error) {
+	var lines []taxLine
+	if err := s.db.WithContext(ctx).Model(model).Where(column+" IN (?)", ids).
+		Select(column + " AS doc, kind, region, town, name, rate, base, amount").Order("id").Scan(&lines).
+		Error; err != nil {
+		return nil, fmt.Errorf("find the tax lines: %w", err)
+	}
+	out := map[uint64][]taxLine{}
+	for _, l := range lines {
+		out[l.Doc] = append(out[l.Doc], l)
+	}
+	return out, nil
+}
+
+// lateFees are the late fees standing on the invoices whose IDs ids
+// selects, by invoice.
+func (s *Service) lateFees(ctx context.Context, ids *gorm.DB) (map[uint64][]models.LateFee, error) {
+	var fees []models.LateFee
+	if err := s.db.WithContext(ctx).Where("removed_at IS NULL AND invoice_id IN (?)", ids).
+		Select("id", "invoice_id", "tax", "taxes", "total").Order("id").Find(&fees).Error; err != nil {
+		return nil, fmt.Errorf("find the late fees: %w", err)
+	}
+	out := map[uint64][]models.LateFee{}
+	for _, f := range fees {
+		out[f.InvoiceID] = append(out[f.InvoiceID], f)
+	}
+	return out, nil
+}
+
+// exempt are the customers billed in of's currency who are marked exempt,
+// archived ones aside, by name, with what they were billed over its period,
+// as Revenue counts what was billed.
+func (s *Service) exempt(ctx context.Context, of Of) ([]Exempt, error) {
+	out := []Exempt{}
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
+		Where("tax_exempt = ? AND archived_at IS NULL AND currency = ?", true, of.Currency).
+		Select("slug, name, exemption_certificate AS certificate").Order("name_key").Scan(&out).Error; err != nil {
+		return nil, fmt.Errorf("find the exempt customers: %w", err)
+	}
+	if len(out) == 0 {
+		return out, nil
+	}
+	billed, err := s.invoices.Billed(ctx, of.Period.From, of.Period.To)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range billed {
+		if i := slices.IndexFunc(out, func(e Exempt) bool { return e.Slug == b.Slug }); i >= 0 && b.Currency == of.Currency {
+			out[i].Invoices++
+			out[i].Billed += b.Total
+		}
+	}
+	return out, nil
+}
