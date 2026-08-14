@@ -14,7 +14,9 @@
 package payments_test
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -344,6 +346,61 @@ func TestReceived(t *testing.T) {
 	none, err := w.svc.Received(t.Context(), "2027-01-01", "2027-01-31")
 	if err != nil || none == nil || len(none) != 0 {
 		t.Errorf("received in a month with nothing = %#v, %v; want an empty list", none, err)
+	}
+}
+
+// What came in is what Received counts, a payment at a time, with how each
+// came: by the day a bank payment cleared, through which provider, with
+// which card, whether autopay charged it, and what the provider kept of it,
+// nil until the provider says. A payment still clearing has brought nothing
+// in yet.
+func TestCameIn(t *testing.T) {
+	w := ledger(t)
+	kept := int64(395)
+	for _, p := range []models.Payment{
+		{
+			Number: "PAY-2026-0097", Status: models.PaymentPartRefunded, Method: models.MethodCard, Amount: 10000,
+			Fee: 300, ReceivedOn: "2026-12-02", Provider: "stripe", CardBrand: "visa", Autopay: true, ProviderFee: &kept,
+			ProviderFeeCurrency: "USD",
+		},
+		{
+			Number: "PAY-2026-0096", Status: models.PaymentSucceeded, Method: models.MethodBankAccount, Amount: 20000,
+			ReceivedOn: "2026-11-28", ClearedOn: "2026-12-04", Provider: "stripe",
+		},
+		{
+			Number: "PAY-2026-0095", Status: models.PaymentPending, Method: models.MethodBankAccount, Amount: 30000,
+			ReceivedOn: "2026-12-05", Provider: "stripe",
+		},
+	} {
+		p.CustomerID, p.Currency, p.Unapplied, p.CreatedAt, p.UpdatedAt = 1, "USD", p.Amount, now, now
+		if err := w.db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := w.svc.CameIn(t.Context(), "2026-12-01", "2026-12-06")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var came []string
+	for _, c := range got {
+		fee := "unknown"
+		if c.ProviderFee != nil {
+			fee = fmt.Sprintf("%d %s", *c.ProviderFee, c.ProviderFeeCurrency)
+		}
+		came = append(came, fmt.Sprintf("%s %s %d+%d %s %q %q autopay=%v kept %s", c.CameOn, c.Currency, c.Amount,
+			c.Fee, c.Method, c.Provider, c.CardBrand, c.Autopay, fee))
+	}
+	if got, want := strings.Join(came, "\n"), strings.Join([]string{
+		`2026-12-01 EUR 33300+0 other "" "" autopay=false kept unknown`,
+		`2026-12-02 USD 10000+300 card "stripe" "visa" autopay=true kept 395 USD`,
+		`2026-12-04 USD 20000+0 bank_account "stripe" "" autopay=false kept unknown`,
+		`2026-12-06 USD 147500+0 check "" "" autopay=false kept unknown`,
+	}, "\n"); got != want {
+		t.Errorf("came in =\n%s\nwant\n%s", got, want)
+	}
+	none, err := w.svc.CameIn(t.Context(), "2027-01-01", "2027-01-31")
+	if err != nil || none == nil || len(none) != 0 {
+		t.Errorf("came in in a month with nothing = %#v, %v; want an empty list", none, err)
 	}
 }
 

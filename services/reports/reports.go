@@ -71,10 +71,11 @@ type Invoices interface {
 	Owing(ctx context.Context) ([]invoices.Owing, error)
 }
 
-// Payments are the money that came in (payments.Service), as admin's home
-// adds it up by the day.
+// Payments are the money that came in (payments.Service): as admin's home
+// adds it up by the day, and each payment with how it came.
 type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
+	CameIn(ctx context.Context, from, to string) ([]payments.CameIn, error)
 }
 
 // Options configure the service.
