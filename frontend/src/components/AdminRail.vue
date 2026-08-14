@@ -21,8 +21,8 @@ import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
 // role; Customers, Quotes, Invoices, Subscriptions, Credit notes and Payments, under Billing; Projects, the first of
-// Work, Time after it for the roles that log time, and Products, the last; Emails, Payment events and Activity, the
-// first and last of Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are
+// Work, Time after it for the roles that log time, and Products, the last; Reports, Emails, Payment events and
+// Activity, under Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are
 // overdue, and beside Emails and Payment events how many failed that nobody has dealt with, each in red while any are,
 // as the frame last asked (AdminLayout) or a page last counted. Beside Subscriptions is how many autopay is failing
 // for, in the warning colour, and beside Quotes how many wait on customers, in the plain count's, as drawn. The place
@@ -47,6 +47,7 @@ const inPayments = computed(() => under("/payments"));
 const inProjects = computed(() => under("/projects"));
 const inTime = computed(() => under("/time"));
 const inProducts = computed(() => under("/products"));
+const inReports = computed(() => under("/reports"));
 
 const business = useBusinessStore();
 onMounted(() => void business.load());
@@ -149,6 +150,11 @@ const product = computed(() => {
         </template>
         <template v-if="session.can('records.read')">
           <div class="bc-rail-group">{{ t("admin.records") }}</div>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-reports', params: { report: 'revenue' } }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inReports ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span>{{ t("admin.reports") }}</span>
+            </a>
+          </RouterLink>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-emails' }" custom>
             <a
               :href="href"

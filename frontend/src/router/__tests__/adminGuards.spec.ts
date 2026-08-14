@@ -29,6 +29,7 @@ function signedIn(me: Staff | null): Staff | null {
 describe("admin's guard", () => {
   const viewer: Staff = { ...sam, id: 3, role: "viewer", permissions: ["customers.read", "settings.read"] };
   const staff: Staff = { ...sam, id: 4, role: "staff", permissions: ["customers.read"] };
+  const reader: Staff = { ...viewer, permissions: [...viewer.permissions, "records.read"] };
 
   it.each([
     ["nobody, to a page", "/profile", null, "/sign-in?next=/profile admin-sign-in"],
@@ -56,6 +57,20 @@ describe("admin's guard", () => {
       "/emails?q=reset#top admin-no-access",
     ],
     ["anybody, to an address that leads nowhere", "/nowhere", null, "/nowhere admin-not-found"],
+    [
+      "a reader of the records, to Reports, which opens on Revenue",
+      "/reports",
+      reader,
+      "/reports/revenue admin-reports",
+    ],
+    [
+      "a reader of the records, to a report, with what it is of",
+      "/reports/tax?period=last-year",
+      reader,
+      "/reports/tax?period=last-year admin-reports",
+    ],
+    ["a reader of the records, to a report there is not", "/reports/profit", reader, "/reports/profit admin-not-found"],
+    ["Staff, to Reports, which their role does not open", "/reports/aging", staff, "/reports/aging admin-no-access"],
   ])("sends %s where they can go", async (_, path, me, want) => {
     expect(await visit(path, signedIn(me))).toBe(want);
   });

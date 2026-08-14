@@ -263,6 +263,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Projects: by the hour, at a fixed price in milestones, or internal, with tasks.
 * [FEATURE] Time: log hours by the week or the day, or with a timer.
 * [FEATURE] Invoice a project's unbilled time or its milestones as a draft; dated milestones make their draft on the day.
+* [FEATURE] Reports: revenue, aging, payments by method, tax collected and fees collected, per currency, each with a CSV.
 
 ## 0.1.0 / 2026-12-07
 
