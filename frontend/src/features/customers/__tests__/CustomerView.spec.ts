@@ -1569,14 +1569,27 @@ describe("a customer's projects", () => {
     expect(rows[0]!.find(".bc-org .bi-kanban").exists()).toBe(true);
     // Under each, the hours logged of its budget over a bar of them, amber once past it, or the hours alone.
     expect(rows.map((r) => r.get("[data-test=hours]").text())).toEqual([
-      "9.25 h logged of 24 h",
+      "9.25 h logged of 24 h0 h invoiced · 8.25 h not yet",
       "71 h logged",
-      "40.5 h logged of 24 h",
+      "40.5 h logged of 24 h40.5 h invoiced · 0 h not yet",
     ]);
+    // Invoice unbilled time is for the roles that invoice time.
+    expect(card.find(".card-body .btn").exists()).toBe(false);
     expect(rows.map((r) => r.find(".progress").exists())).toEqual([true, false, true]);
     expect(rows[0]!.get(".progress").attributes("aria-valuenow")).toBe("39");
     expect(rows[0]!.get(".progress").attributes("style")).toContain("height: 8px");
     expect(rows[2]!.get(".progress-bar").classes()).toContain("bg-warning");
+  });
+
+  it("has Invoice unbilled time for a project with time on no invoice, for the roles that invoice time", async () => {
+    const invoicer: Staff = { ...admin, permissions: [...admin.permissions, "time.invoice"] };
+    await open("/customers/harbor-pine-dental/projects", invoicer, {
+      [PROJECTS]: { items: [move, { ...move, id: 8, name: "Phones", drafted_minutes: 495 }, archive] },
+    });
+    const buttons = wrapper!.findAll(".card-body .btn");
+    expect(buttons.map((b) => [b.text(), b.attributes("href")])).toEqual([
+      ["Invoice unbilled time", "/projects/4?invoice=1"],
+    ]);
   });
 
   it("says when they have none, and why they could not be read", async () => {

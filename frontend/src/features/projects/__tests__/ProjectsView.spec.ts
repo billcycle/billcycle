@@ -94,6 +94,7 @@ describe("Projects", () => {
     expect(wrapper!.findAll(".bc-tabs .nav-link").map(text)).toEqual(["All 4", "Active 3", "Done 1"]);
     expect(wrapper!.find(".bc-tabs .active").text()).toContain("All");
     expect(tiles()).toEqual([
+      "Time not invoiced | $1,031.25 | 8.25 h · none of it on a draft",
       "Milestones to invoice | $12,000.00 | Next on Dec 18",
       "Logged this week | 46.75 h | 32.75 h billable (70%)",
       "Active projects | 3 | 1 internal, not billed",
@@ -111,10 +112,10 @@ describe("Projects", () => {
     ]);
     // The hours logged of a budget, over a bar of them, amber once past it; with no budget, the hours alone.
     expect(rows()).toEqual([
-      "KLOffice move, network and phonesKestrel Law | By the hour, $125.00 | 9.25 of 24 h | — | Feb 26, 2027 | PNPriya Nair | Active",
+      "KLOffice move, network and phonesKestrel Law | By the hour, $125.00 | 9.25 of 24 h | $1,031.258.25 h not invoiced | Feb 26, 2027 | PNPriya Nair | Active",
       "CVClient portalCopper & Vine | Fixed price, $12,000.00 | 71 of 80 h | $12,000.003 milestones | Mar 31, 2027 | SOSam Ortiz | Active",
       "Backup rotationInternal | Internal, not billed | 22 hNo budget | — | — | — | Active",
-      "HPRecords archiveHarbor & Pine Dental · done | By the hour, $125.00 | 40.5 of 24 h · 16.5 h over | — | Oct 30 | PNPriya Nair | Done",
+      "HPRecords archiveHarbor & Pine Dental · done | By the hour, $125.00 | 40.5 of 24 h · 16.5 h over | $0.00All invoiced | Oct 30 | PNPriya Nair | Done",
     ]);
     const bars = wrapper!.findAll("tbody .progress");
     expect(bars.map((b) => b.attributes("aria-valuenow"))).toEqual(["39", "89", "100"]);
@@ -238,12 +239,18 @@ describe("Projects", () => {
             { currency: "EUR", amount: 120000 },
           ],
           next: null,
+          time: {
+            minutes: 90,
+            amounts: [{ currency: "CAD", amount: 18750 }],
+            drafted: [{ currency: "CAD", amount: 0 }],
+          },
           week_minutes: 0,
           week_billable: 0,
         },
       }),
     });
-    expect(tiles().slice(0, 2)).toEqual([
+    expect(tiles().slice(0, 3)).toEqual([
+      "Time not invoiced | $0.00 | 1.5 h · none of it on a draft | + CA$187.50",
       "Milestones to invoice | $0.00 | None scheduled | + CA$5,000.00 | + €1,200.00",
       "Logged this week | 0 h | 0 h billable (0%)",
     ]);
@@ -282,7 +289,7 @@ describe("Projects", () => {
     wrapper = null;
     await open("/projects", {}, viewer);
     expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/projects/2"]);
-    expect(tiles()[1]).toBe("Logged this week | 46.75 h | 32.75 h billable (70%)");
+    expect(tiles()[2]).toBe("Logged this week | 46.75 h | 32.75 h billable (70%)");
   });
 
   it("says why the list could not be read", async () => {

@@ -15,8 +15,21 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomFields } from "@/features/custom-fields/api";
-import { changeTask, getProject, type Logged, type Opened, type Task } from "@/features/projects/api";
+import {
+  changeTask,
+  getProject,
+  invoiceMilestone,
+  invoiceTime,
+  type Logged,
+  type Milestone,
+  type Opened,
+  type ProjectInvoice,
+  type Task,
+  type TimeChosen,
+} from "@/features/projects/api";
 import HoursUsed from "@/features/projects/components/HoursUsed.vue";
+import InvoiceTimeModal from "@/features/projects/components/InvoiceTimeModal.vue";
+import OverdueNotice from "@/features/projects/components/OverdueNotice.vue";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import TaskModal from "@/features/projects/components/TaskModal.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
@@ -49,9 +62,17 @@ import { calendarDay, dayAndYear, fromToday, shortWeekday } from "@/utils/dates"
 // the mark beside the name ticks it off, or not. For the roles that log time, Log time, in the head and on the Time
 // card, opens Time's Add time with the project chosen, while it is under way: a project marked done takes no new time.
 //
-// What waits for time to be invoiced is left out until it is: what is on a draft or invoiced, the alerts about a draft
-// and an overdue balance, the Invoices card, Invoice unbilled time, Invoice a milestone and Invoice now. Until then the
-// time of a project by the hour is all not invoiced yet.
+// Invoicing, for the roles that invoice time. A project by the hour's figures say what of its billable time is not
+// invoiced yet, at its rate, or once all of that is on a draft, what the draft comes to, which the tile opens; and what
+// its invoices sent have billed. Each entry says whether it is not invoiced, on a draft, billed or paid. Invoice
+// unbilled time, while some of its time is on no invoice, opens the window that puts the time chosen on a new draft,
+// which the page then opens; /projects/{id}?invoice=1, as Time's Ready to invoice and a customer's Projects tab lead
+// here, opens it at once. While time is on a draft, a notice over the figures says so, with Open the draft; the
+// Invoices card lists the invoices billing the project's work, drafts first. A fixed price's Price says how much of it
+// is invoiced; each milestone says whether it is scheduled, waits, is on a draft, billed or paid, and Invoice now
+// drafts one not on an invoice yet, as Invoice a milestone does the first of them, each then opening the draft. What
+// the customer owes past due is said over the figures of a project billed either way, with Open, which leads to the
+// invoice longest overdue.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -68,6 +89,7 @@ void customFields.load();
 const loadError = ref("");
 const actError = ref("");
 const canManage = computed(() => session.can("projects.manage"));
+const canInvoice = computed(() => session.can("time.invoice"));
 
 const heading = computed(() => project.value?.name ?? "");
 usePageTitle(heading);
@@ -166,7 +188,7 @@ const tiles = computed(() => {
     ];
   }
   if (!fixed.value) {
-    return [used, ...due];
+    return [used, waiting(p), invoiced(p), ...due];
   }
   // The next day a milestone still to invoice is invoiced on, the soonest from today on, as the list's figure
   // counts it: a day gone is no longer next, though its milestone is still to invoice.
@@ -177,8 +199,18 @@ const tiles = computed(() => {
   const n = p.milestones_left;
   // What the price comes to an hour, in its currency's smallest unit: nothing yet with no time logged.
   const perHour = (minutes: number): string => words.amount(Math.round((p.price * 60) / minutes), p.currency);
+  // What of the price is on an invoice sent.
+  const billed = p.price - p.to_invoice;
   return [
-    { label: t("projects.page.price"), value: words.amount(p.price, p.currency), icon: "tag" },
+    {
+      label: t("projects.page.price"),
+      value: words.amount(p.price, p.currency),
+      sub: t("projects.page.priceInvoiced", {
+        amount: words.amount(billed, p.currency),
+        pct: p.price ? Math.round((billed / p.price) * 100) : 0,
+      }),
+      icon: "tag",
+    },
     used,
     {
       label: t("projects.page.stillToInvoice"),
@@ -198,6 +230,79 @@ const tiles = computed(() => {
     },
   ];
 });
+
+// waiting is what a project by the hour's billable time not on an invoice sent comes to: what of it is on no invoice,
+// at its rate, as amber while there is some; or once all of it is on a draft, what the draft comes to, which the tile
+// opens, or the drafts, the newest of them.
+function waiting(p: Opened) {
+  const time = p.time!;
+  const rate = words.amount(p.rate, p.currency);
+  if (time.free_minutes === 0 && time.drafted_minutes > 0) {
+    const draft = drafts.value[0];
+    return {
+      label: t("projects.page.onDraft"),
+      value: words.amount(time.drafted_amount, p.currency),
+      sub: t("projects.page.hoursAt", { hours: words.hours(time.drafted_minutes), rate }),
+      icon: "receipt",
+      to: draft ? { name: "admin-invoice-draft", params: { id: String(draft.id) } } : null,
+    };
+  }
+  return {
+    label: t("projects.page.notInvoiced"),
+    value: words.amount(time.free_amount, p.currency),
+    sub: t("projects.page.hoursAt", { hours: words.hours(time.free_minutes), rate }),
+    icon: "hourglass-split",
+    tone: time.free_minutes > 0 ? ("warn" as const) : ("" as const),
+  };
+}
+
+// invoiced is what a project by the hour's invoices sent have billed for its time, and on how many.
+function invoiced(p: Opened) {
+  const time = p.time!;
+  const n = p.invoices.filter((i) => i.status !== "draft" && i.minutes > 0).length;
+  return {
+    label: t("projects.page.invoiced"),
+    value: words.amount(time.invoiced_amount, p.currency),
+    sub:
+      time.invoiced_minutes > 0
+        ? t("projects.page.invoicedOn", { hours: words.hours(time.invoiced_minutes), n }, n)
+        : t("projects.page.nothingSent"),
+    icon: "send",
+  };
+}
+
+// The drafts billing the project's work, the newest first, as the Invoices card lists them.
+const drafts = computed(() => project.value?.invoices.filter((i) => i.status === "draft") ?? []);
+
+// The notice over a project by the hour's figures while its time is on a draft: all of it, as drawn, or what of it is,
+// on the draft or the drafts, and what they come to.
+const draftNotice = computed(() => {
+  const p = project.value;
+  const time = p?.time;
+  if (!p || !time || time.drafted_minutes === 0 || drafts.value.length === 0) {
+    return null;
+  }
+  const hours = words.hours(time.drafted_minutes);
+  const amount = words.amount(time.drafted_amount, p.currency);
+  const n = drafts.value.length;
+  const lead =
+    time.drafted_minutes === p.logged_minutes
+      ? t("projects.page.allOnDraft", { hours }, n)
+      : t("projects.page.someOnDraft", { hours }, n);
+  const more =
+    n === 1
+      ? t("projects.page.draftFor", { amount, day: calendarDay(drafts.value[0]!.issued_on) })
+      : t("projects.page.draftsFor", { amount, n });
+  return { lead, more, draft: drafts.value[0]! };
+});
+
+// Invoice unbilled time is for the roles that invoice time, while some of a project by the hour's billable time is on
+// no invoice.
+const canInvoiceTime = computed(() => canInvoice.value && hourly.value && (project.value?.time?.free_minutes ?? 0) > 0);
+
+// The milestones not on an invoice yet, which Invoice now drafts, and Invoice a milestone the first of.
+const notInvoiced = (m: Milestone): boolean => m.status === "scheduled" || m.status === "pending";
+const nextToInvoice = computed(() => project.value?.milestones.find(notInvoiced) ?? null);
 
 // What the Time card says under its title: of a project by the hour's time, how much is billable, at its rate; of a
 // fixed price's, this week's and all of it, kept against the budget; of an internal project's, this week's and what
@@ -229,9 +334,11 @@ const timeSub = computed(() => {
   return billable === 0 ? t("projects.page.timeNone", { n }, n) : t("projects.page.timeSome", { n, billable, rate });
 });
 
-// The side column's cards, in the drawing's order: a project by the hour's and an internal project's tasks first; a
-// fixed price's details and budget, with its tasks, which are not drawn, after them.
-const side = computed(() => (fixed.value ? ["details", "budget", "tasks"] : ["tasks", "details"]));
+// The side column's cards, in the drawing's order: a project by the hour's tasks, invoices and details; an internal
+// project's tasks and details; a fixed price's details and budget, with its tasks, which are not drawn, after them.
+const side = computed(() =>
+  fixed.value ? ["details", "budget", "tasks"] : hourly.value ? ["tasks", "invoices", "details"] : ["tasks", "details"],
+);
 
 // The task or milestone time is on, or none.
 const partOf = (e: Logged): string => e.milestone?.name ?? e.task?.name ?? "";
@@ -255,6 +362,70 @@ const noTask = computed(() => minutesOf(counted.value.filter((e) => !e.task && !
 const before = computed(() =>
   internal.value ? Math.max(0, (project.value?.logged_minutes ?? 0) - weekMinutes.value) : 0,
 );
+
+// An invoice billing the project's work, as the Invoices card says it: a draft has no number yet and opens in the
+// editor, one sent its page; under it, when it was made, or sent, and the time it bills.
+function invoiceName(i: ProjectInvoice): string {
+  return i.number ?? t("projects.page.draftInvoice");
+}
+function invoiceSub(i: ProjectInvoice): string {
+  const hours = i.minutes > 0 ? words.hours(i.minutes) : "";
+  return [
+    i.status === "draft"
+      ? t("projects.page.noNumber", { day: calendarDay(i.issued_on) })
+      : t("projects.page.issued", { day: calendarDay(i.issued_on) }),
+    hours,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+const invoiceTo = (i: ProjectInvoice) =>
+  i.number
+    ? { name: "admin-invoice", params: { number: i.number } }
+    : { name: "admin-invoice-draft", params: { id: String(i.id) } };
+// A sent invoice past its due day is overdue, as the invoices list says it.
+const overdueNow = (i: ProjectInvoice): boolean =>
+  i.status === "due" && i.due_on !== "" && i.due_on < (project.value?.today ?? "");
+
+// ---- invoicing
+// Invoice unbilled time's window, open at /projects/{id}?invoice=1, which closing it takes away.
+const invoicing = computed({
+  get: () => route.query.invoice === "1" && canInvoiceTime.value,
+  set(on: boolean) {
+    const query = { ...route.query };
+    if (on) {
+      query.invoice = "1";
+    } else {
+      delete query.invoice;
+    }
+    void router.replace({ query });
+  },
+});
+// The draft made opens in the editor, the window closing as the page is left.
+async function sendTime(project: number, chosen: TimeChosen): Promise<void> {
+  const made = await invoiceTime(project, chosen);
+  toasts.success(t("projects.page.drafted"));
+  await router.push({ name: "admin-invoice-draft", params: { id: String(made.id) } });
+}
+// Invoice now and Invoice a milestone draft the milestone's invoice, which the editor then opens.
+const drafting = ref(0);
+async function draftMilestone(m: Milestone): Promise<void> {
+  const p = project.value;
+  if (!p || drafting.value) {
+    return;
+  }
+  drafting.value = m.id;
+  actError.value = "";
+  try {
+    const made = await invoiceMilestone(p.id, m.id);
+    toasts.success(t("projects.page.milestoneDrafted", { name: m.name }));
+    await router.push({ name: "admin-invoice-draft", params: { id: String(made.id) } });
+  } catch (e) {
+    actError.value = errorMessage(e);
+  } finally {
+    drafting.value = 0;
+  }
+}
 
 // ---- the project's window
 const editing = ref(false);
@@ -345,7 +516,7 @@ async function tick(task: Task): Promise<void> {
         <template #billing>{{ words.billing(project) }}</template>
       </I18nT>
     </template>
-    <template v-if="project && (canManage || canLog)" #actions>
+    <template v-if="project && (canManage || canLog || canInvoiceTime || (canInvoice && fixed))" #actions>
       <button
         v-if="canManage"
         type="button"
@@ -362,6 +533,23 @@ async function tick(task: Task): Promise<void> {
       >
         <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("projects.page.logTime") }}
       </RouterLink>
+      <button
+        v-if="canInvoiceTime"
+        type="button"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+        @click="invoicing = true"
+      >
+        <i class="bi bi-receipt" aria-hidden="true"></i>{{ t("projects.page.invoiceTime") }}
+      </button>
+      <button
+        v-if="canInvoice && fixed && nextToInvoice"
+        type="button"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+        :disabled="drafting !== 0"
+        @click="draftMilestone(nextToInvoice)"
+      >
+        <i class="bi bi-receipt" aria-hidden="true"></i>{{ t("projects.page.invoiceMilestone") }}
+      </button>
     </template>
   </PageHead>
   <div v-if="loadError || actError" class="alert alert-danger" role="alert">{{ loadError || actError }}</div>
@@ -371,6 +559,27 @@ async function tick(task: Task): Promise<void> {
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
         <b>{{ t("projects.page.internalLead") }}</b> {{ t("projects.page.internalMore") }}
+      </div>
+    </div>
+    <OverdueNotice
+      v-if="project.overdue && project.customer"
+      :customer="project.customer.name"
+      :overdue="project.overdue"
+      :currency="project.currency"
+      :of="fixed ? 'milestone' : 'time'"
+      open
+    />
+    <div v-if="draftNotice" class="alert alert-info d-flex gap-2 align-items-start mb-3 bc-alert-acts" role="alert">
+      <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ draftNotice.lead }}</b> {{ draftNotice.more }}
+      </div>
+      <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <RouterLink
+          :to="{ name: 'admin-invoice-draft', params: { id: String(draftNotice.draft.id) } }"
+          class="btn btn-sm btn-primary"
+          >{{ t("projects.page.openDraft") }}</RouterLink
+        >
       </div>
     </div>
     <div v-if="tiles.length" class="bc-kpis bc-work-kpis" :class="{ 'bc-work-kpis-3': internal }">
@@ -394,6 +603,9 @@ async function tick(task: Task): Promise<void> {
                   <th scope="col" class="bc-money">{{ t("projects.page.amount") }}</th>
                   <th scope="col" class="d-none d-md-table-cell">{{ t("projects.page.when") }}</th>
                   <th scope="col">{{ t("projects.page.status") }}</th>
+                  <th scope="col" class="text-end">
+                    <span class="visually-hidden">{{ t("projects.page.act") }}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -403,14 +615,37 @@ async function tick(task: Task): Promise<void> {
                   </td>
                   <td class="bc-money">{{ words.amount(m.amount, project.currency) }}</td>
                   <td class="d-none d-md-table-cell">
-                    <span v-if="m.due_on" class="bc-num text-nowrap">{{ calendarDay(m.due_on) }}</span>
+                    <span v-if="m.status === 'invoiced' || m.status === 'paid'" class="text-body-secondary">{{
+                      t("projects.nothing")
+                    }}</span>
+                    <span v-else-if="m.due_on" class="bc-num text-nowrap">{{ calendarDay(m.due_on) }}</span>
                     <template v-else>{{ m.waits_for }}</template>
                   </td>
                   <td>
                     <StatusBadge v-if="m.status === 'pending'" status="pending">{{
                       t("projects.page.statuses.pending")
                     }}</StatusBadge>
-                    <StatusBadge v-else tone="accent">{{ t("projects.page.statuses.scheduled") }}</StatusBadge>
+                    <StatusBadge v-else-if="m.status === 'scheduled'" tone="accent">{{
+                      t("projects.page.statuses.scheduled")
+                    }}</StatusBadge>
+                    <StatusBadge v-else-if="m.status === 'drafted'">{{
+                      t("projects.page.statuses.drafted")
+                    }}</StatusBadge>
+                    <StatusBadge v-else-if="m.status === 'paid'" status="paid">{{
+                      t("projects.page.statuses.paid")
+                    }}</StatusBadge>
+                    <StatusBadge v-else tone="ok">{{ t("projects.page.statuses.invoiced") }}</StatusBadge>
+                  </td>
+                  <td class="text-end">
+                    <button
+                      v-if="canInvoice && notInvoiced(m)"
+                      type="button"
+                      class="btn btn-sm btn-outline-secondary text-nowrap"
+                      :disabled="drafting !== 0"
+                      @click="draftMilestone(m)"
+                    >
+                      {{ t("projects.page.invoiceNow") }}
+                    </button>
                   </td>
                 </tr>
               </tbody>
@@ -419,6 +654,7 @@ async function tick(task: Task): Promise<void> {
                   <td>{{ t("projects.page.total") }}</td>
                   <td class="bc-money">{{ words.amount(project.price, project.currency) }}</td>
                   <td class="d-none d-md-table-cell"></td>
+                  <td></td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -468,6 +704,11 @@ async function tick(task: Task): Promise<void> {
                   <td class="d-none d-sm-table-cell">
                     <BaseChip v-if="fixed">{{ t("projects.page.inThePrice") }}</BaseChip>
                     <BaseChip v-else-if="internal || !e.billable">{{ t("projects.page.notBillable") }}</BaseChip>
+                    <StatusBadge v-else-if="e.billed === 'draft'">{{ t("projects.page.onADraft") }}</StatusBadge>
+                    <StatusBadge v-else-if="e.billed === 'due'" tone="ok">{{ t("projects.page.billed") }}</StatusBadge>
+                    <StatusBadge v-else-if="e.billed === 'paid'" status="paid">{{
+                      t("projects.page.statuses.paid")
+                    }}</StatusBadge>
                     <StatusBadge v-else tone="warn">{{ t("projects.page.unbilled") }}</StatusBadge>
                   </td>
                 </tr>
@@ -572,6 +813,38 @@ async function tick(task: Task): Promise<void> {
               <div v-else class="card-body small text-body-secondary">{{ t("projects.page.noTasks") }}</div>
             </div>
           </template>
+          <div v-else-if="part === 'invoices'" class="card" data-test="invoices">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ t("projects.page.invoices") }}</h2>
+              </div>
+            </div>
+            <ul v-if="project.invoices.length" class="list-group list-group-flush">
+              <li v-for="i in project.invoices" :key="i.id" class="list-group-item d-flex align-items-center gap-3">
+                <span class="bc-org" aria-hidden="true"><i class="bi bi-receipt"></i></span>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold text-break">
+                    <RouterLink :to="invoiceTo(i)" class="link-body-emphasis">{{ invoiceName(i) }}</RouterLink>
+                  </div>
+                  <div class="small text-body-secondary">{{ invoiceSub(i) }}</div>
+                </div>
+                <div class="text-end flex-none">
+                  <span class="bc-money">{{ words.amount(i.total, project.currency) }}</span>
+                  <div class="mt-1">
+                    <StatusBadge v-if="i.status === 'draft'">{{ t("projects.page.statuses.draft") }}</StatusBadge>
+                    <StatusBadge v-else-if="i.status === 'paid'" status="paid">{{
+                      t("projects.page.statuses.paid")
+                    }}</StatusBadge>
+                    <StatusBadge v-else-if="overdueNow(i)" status="overdue">{{
+                      t("projects.page.statuses.overdue")
+                    }}</StatusBadge>
+                    <StatusBadge v-else status="due">{{ t("projects.page.statuses.due") }}</StatusBadge>
+                  </div>
+                </div>
+              </li>
+            </ul>
+            <div v-else class="card-body small text-body-secondary">{{ t("projects.page.noInvoices") }}</div>
+          </div>
           <template v-else-if="part === 'details'">
             <div class="card" data-test="details">
               <div class="card-header">
@@ -664,6 +937,7 @@ async function tick(task: Task): Promise<void> {
     </div>
 
     <ProjectModal v-if="canManage" v-model:open="editing" :project="project" @saved="saved" />
+    <InvoiceTimeModal v-if="canInvoice && hourly" v-model:open="invoicing" :project="project.id" :send="sendTime" />
     <TaskModal
       v-if="canManage"
       v-model:open="taskOpen"

@@ -278,14 +278,15 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
 		adminproducts.NewHandler(d.Products, d.Subscriptions))
-	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects),
+	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects), can(staff.InvoiceTime),
 		adminprojects.NewHandler(d.Projects, d.Time))
 	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
 	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
 		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
 	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
-		can(staff.VoidInvoices), can(staff.Refund), admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand))
+		can(staff.VoidInvoices), can(staff.Refund), can(staff.InvoiceTime),
+		admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand, d.Projects))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
 		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
@@ -334,11 +335,13 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
 	// The development stand-ins' bank, approval page and dashboards, and the
-	// morning's subscription runs and autopay's charges made when asked, only
-	// on a server whose payments they take, which production refuses. The
-	// two are made together, under BILLING_PROVIDER=dev.
+	// morning's subscription runs, milestones' drafts and autopay's charges
+	// made when asked, only on a server whose payments they take, which
+	// production refuses. The two are made together, under
+	// BILLING_PROVIDER=dev.
 	if d.DevPay != nil && d.DevPayPal != nil {
 		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices))
+			can(staff.ChargeSaved), can(staff.InvoiceTime),
+			dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices, d.Projects))
 	}
 }

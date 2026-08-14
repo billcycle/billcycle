@@ -13,7 +13,11 @@
 
 package models
 
-import "time"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // How a project is billed, as its window offers it: by the hour at its rate,
 // at a fixed price paid in milestones, or not at all, the business's own
@@ -32,11 +36,20 @@ const (
 
 // The statuses of a milestone, as its project's page shows them: one with a
 // date is invoiced on it, and one that waits for something to happen is
-// invoiced by hand.
+// invoiced by hand. Once an invoice bills it, it is on a draft, invoiced
+// once that is sent, and paid once that is paid.
 const (
 	MilestoneScheduled = "scheduled"
 	MilestonePending   = "pending"
+	MilestoneDrafted   = "drafted"
+	MilestoneInvoiced  = "invoiced"
+	MilestonePaid      = "paid"
 )
+
+// milestoneRef starts the reference the line billing a milestone carries
+// (InvoiceLine.TimeRef), the milestone's ID after it. The references of
+// time are hexadecimal, which never starts so.
+const milestoneRef = "milestone-"
 
 // Project is work done for a customer, billed by the hour or at a fixed
 // price, or the business's own work, which is billed to nobody: an internal
@@ -138,6 +151,10 @@ type ProjectMilestone struct {
 	// they were typed.
 	SortNo    int       `gorm:"column:sort_no;not null"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
+	// InvoiceID is the invoice that bills it, a draft or one sent, and nil
+	// until one does. Deleting the draft, taking its line off or voiding the
+	// invoice sets it back.
+	InvoiceID *uint64 `gorm:"column:invoice_id;index:idx_project_milestones_invoice_id"`
 }
 
 // TableName is the project_milestones table.
@@ -150,4 +167,35 @@ func (m *ProjectMilestone) Status() string {
 		return MilestoneScheduled
 	}
 	return MilestonePending
+}
+
+// StatusOn is the milestone's status once billed by an invoice whose status
+// is invoice: on a draft, invoiced once sent, and paid once paid; "" is no
+// invoice, which leaves its own (Status). A void invoice bills nothing, as
+// voiding frees what it billed.
+func (m *ProjectMilestone) StatusOn(invoice string) string {
+	switch invoice {
+	case InvoiceDraft:
+		return MilestoneDrafted
+	case InvoiceDue:
+		return MilestoneInvoiced
+	case InvoicePaid:
+		return MilestonePaid
+	}
+	return m.Status()
+}
+
+// Ref is the reference the line billing the milestone carries
+// (InvoiceLine.TimeRef).
+func (m *ProjectMilestone) Ref() string { return milestoneRef + strconv.FormatUint(m.ID, 10) }
+
+// MilestoneOf is the ID of the milestone a line's reference names, and false
+// for one that names none, such as time's.
+func MilestoneOf(ref string) (uint64, bool) {
+	digits, ok := strings.CutPrefix(ref, milestoneRef)
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseUint(digits, 10, 64)
+	return id, err == nil && id > 0
 }

@@ -27,6 +27,7 @@ function open(
   refused: Record<string, string> = {},
   currency = "USD",
   billed = false,
+  project = "",
 ): { rows: () => Row[]; editor: () => InstanceType<typeof LinesEditor> } {
   const rows = ref<Row[]>(start.map((r) => ({ ...r })));
   const editor = ref<InstanceType<typeof LinesEditor> | null>(null);
@@ -41,6 +42,7 @@ function open(
           currency,
           errorOf: (key: number, part: string) => refused[`${key}.${part}`] ?? "",
           billed,
+          project,
         });
     },
   });
@@ -114,6 +116,19 @@ describe("the lines of a draft being written", () => {
     await phone().findAll("li")[1]!.get('select[aria-label="Taken off as"]').setValue("amount");
     expect(rows()[0]).toMatchObject({ quantity: "3", details: "Three floors", taxable: false });
     expect(rows()[1]!.by).toBe("amount");
+  });
+
+  it("says the hours a line bills of the project's time, in the table and on a phone", () => {
+    const timed: Row = { ...survey, timeRef: "a".repeat(32), minutes: 555 };
+    const milestone: Row = { ...survey, timeRef: "milestone-3", minutes: 0 };
+    open([timed, milestone, survey], [], {}, "USD", false, "Office move, network and phones");
+    expect(
+      table()
+        .findAll("[data-test=time-chip]")
+        .map((c) => c.text()),
+    ).toEqual(["9.25 h from Office move, network and phones"]);
+    expect(table().find("[data-test=time-chip] .badge").classes()).toContain("bg-primary-subtle");
+    expect(phone().findAll("[data-test=time-chip]")).toHaveLength(1);
   });
 
   it("gives the details the rows they need, up to three", () => {

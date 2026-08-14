@@ -188,6 +188,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"get: the tasks", fault(q, "project_tasks", 0), get, "read the project's tasks"},
 		{"get: the milestones", fault(q, "project_milestones", 0), get, "read the project's milestones"},
 		{"get: the fields", fault(q, "custom_fields", 0), get, "read the custom fields on projects"},
+		{"get: the invoices", fault(q, "invoices", 0), get, "read the project's invoices"},
 
 		{"add a task: the project", fault(q, "projects", 0), addTask, "read the project"},
 		{"add a task: counting", fault(row, "project_tasks", 0), addTask, "count the project's tasks"},

@@ -26,6 +26,14 @@
 // never deleted, as the time logged on it is the business's record of the
 // work.
 //
+// A project by the hour invoices its time not invoiced yet, and a fixed
+// price its milestones, each onto a draft invoice to its customer, which
+// staff send: the time and the milestones stay on the invoice, and are
+// free to be invoiced again once the draft is deleted, their line taken
+// off it, or the invoice voided (services/invoices). A dated milestone is
+// drafted on its day by a run each morning (RunMilestones), and any
+// milestone by hand before then.
+//
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
 package projects
@@ -65,12 +73,21 @@ type Settings interface {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Invoices drafts the invoices a project's time and milestones are
+	// billed on. Whatever invoices them needs it; a service that only keeps
+	// and reads projects may go without.
+	Invoices Invoices
+	// Runs keeps how the milestones' run went, which RunMilestones needs
+	// to know the days it has drafted.
+	Runs Runs
 }
 
 // Service keeps the projects.
 type Service struct {
 	db       *gorm.DB
 	settings Settings
+	invoices Invoices
+	runs     Runs
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -81,7 +98,10 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, now: now, log: log.With("component", "projects")}
+	return &Service{
+		db: gdb, settings: st, invoices: opts.Invoices, runs: opts.Runs, now: now,
+		log: log.With("component", "projects"),
+	}
 }
 
 // Today is the day it is where the business is, as 2006-01-02.

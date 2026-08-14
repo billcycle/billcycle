@@ -16,10 +16,10 @@ import { money } from "@/utils/money";
 // They are asked for when the menu first opens, and again a moment after the search is typed in. Each opening starts
 // as the drawing shows the menu, with nothing searched for and the whole price list as last read: closing the menu
 // lets go of what was searched for, and calls off a search still to be made, whose answer would otherwise come in as
-// the menu opens again and move its choices under the pointer. The drawing's Time from a project joins with the
-// projects.
-const props = defineProps<{ currency: string }>();
-const emit = defineEmits<{ product: [p: Product]; discount: []; blank: [] }>();
+// the menu opens again and move its choices under the pointer. Time from a project, for the roles that invoice time
+// (time), puts a project's time not invoiced yet on the draft, as the editor's window chooses it.
+const props = withDefaults(defineProps<{ currency: string; time?: boolean }>(), { time: false });
+const emit = defineEmits<{ product: [p: Product]; time: []; discount: []; blank: [] }>();
 const { t, te, locale } = useI18n();
 
 const toggle = useTemplateRef<HTMLButtonElement>("toggle");
@@ -173,6 +173,18 @@ function choose(what: () => void): void {
         <p v-else-if="found !== null && shown.length === 0" class="px-3 mb-2 small text-body-secondary">{{ none }}</p>
       </div>
       <hr class="dropdown-divider" />
+      <button
+        v-if="time"
+        type="button"
+        class="dropdown-item d-flex align-items-center gap-2"
+        @click="choose(() => emit('time'))"
+      >
+        <i class="bi bi-stopwatch" aria-hidden="true"></i>
+        <span class="flex-grow-1"
+          >{{ t("invoices.timeFromProject")
+          }}<span class="d-block small text-body-secondary">{{ t("invoices.timeFromProjectMore") }}</span></span
+        >
+      </button>
       <button
         type="button"
         class="dropdown-item d-flex align-items-center gap-2"

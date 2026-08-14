@@ -11,7 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getProjects, statuses, type Opened, type Status } from "@/features/projects/api";
+import { getProjects, statuses, type Opened, type Status, type Sum } from "@/features/projects/api";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import ProjectTable from "@/features/projects/components/ProjectTable.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
@@ -27,17 +27,18 @@ import { money } from "@/utils/money";
 // filters. The tab and the filters are in the address (?status=active&customer=kestrel-law&lead=3&q=move), so that
 // coming back from a project finds the list as it was left.
 //
-// Over the list, the drawing's figures, whatever the filters: what the milestones of fixed prices still have to
-// invoice, in the business's currency with any other apart under it, never converted, and the next day one is, which
-// opens its project; the hours the team has logged this week, and how many of them are billable, which opens Time for
-// the roles that log time; and how many projects are under way, and of those how many are the business's own. With no
-// project yet, the page says what one is rather than show an empty list.
+// Over the list, the drawing's figures, whatever the filters: what the billable time of projects by the hour not on an
+// invoice sent comes to, its hours, and how much of it is on a draft; what the milestones of fixed prices still have to
+// invoice, and the next day one is, which opens its project, each in the business's currency with any other apart
+// under it, never converted; the hours the team has logged this week, and how many of them are billable, which opens
+// Time for the roles that log time; and how many projects are under way, and of those how many are the business's own.
+// With no project yet, the page says what one is rather than show an empty list.
 //
 // New project opens the window over the list, at an address of its own (/projects/new), for the roles that manage
 // projects; a project started opens its page. Time opens the team's week, for the roles that log time.
 //
-// The drawing's figure of the time not invoiced waits for time to be invoiced; its import button, with the empty
-// state's sentence about it, for the import.
+// The drawing's import button, with the empty state's sentence about it, waits for the import; the reports its time
+// figure opens, for the reports.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -125,16 +126,32 @@ const tiles = computed(() => {
   }
   // What is to invoice in the business's currency, nothing when none is, and each other currency apart under it.
   const home = f.to_invoice.find((s) => s.currency === f.currency)?.amount ?? 0;
+  const others = (sums: Sum[]) =>
+    sums.filter((s) => s.currency !== f.currency).map((s) => `+ ${money(s.amount, s.currency, locale.value)}`);
+  // The time not invoiced, in the business's currency, and how much of it is on a draft: all of it, some, or none.
+  const time = f.time.amounts.find((s) => s.currency === f.currency)?.amount ?? 0;
+  const drafted = f.time.drafted.find((s) => s.currency === f.currency)?.amount ?? 0;
+  const onDraft =
+    drafted === 0
+      ? t("projects.noneOnDraft")
+      : drafted === time
+        ? t("projects.allOnDraft")
+        : t("projects.someOnDraft", { amount: money(drafted, f.currency, locale.value) });
   return [
+    {
+      label: t("projects.timeNotInvoiced"),
+      value: money(time, f.currency, locale.value),
+      sub: t("projects.timeSub", { hours: say.hours(f.time.minutes), drafted: onDraft }),
+      icon: "stopwatch",
+      extra: others(f.time.amounts),
+    },
     {
       label: t("projects.toInvoice"),
       value: money(home, f.currency, locale.value),
       sub: f.next ? t("projects.nextOn", { day: calendarDay(f.next.on) }) : t("projects.noneScheduled"),
       icon: "flag",
       to: f.next ? { name: "admin-project", params: { id: String(f.next.project_id) } } : null,
-      extra: f.to_invoice
-        .filter((s) => s.currency !== f.currency)
-        .map((s) => `+ ${money(s.amount, s.currency, locale.value)}`),
+      extra: others(f.to_invoice),
     },
     {
       label: t("projects.loggedThisWeek"),

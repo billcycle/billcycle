@@ -101,11 +101,13 @@ export interface Bar {
   billable: boolean;
 }
 
-// Ready is something ready to invoice: a project by the hour's billable time and what it comes to at its rate, or a
-// fixed price's next dated milestone and its amount, in the project's currency.
+// Ready is something ready to invoice: a project by the hour's billable time on no invoice and what it comes to at its
+// rate; its time on a draft, draft being the newest of its drafts, and what they come to; or a fixed price's next
+// dated milestone and its amount, in the project's currency.
 export interface Ready {
   project: ProjectRef;
   minutes: number;
+  draft: number | null;
   milestone: { id: number; name: string; due_on: string; amount: number } | null;
   amount: number;
 }

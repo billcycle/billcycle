@@ -13,19 +13,30 @@ import { calendarDay } from "@/utils/dates";
 
 // A list of projects, as the drawing's: the project, with its customer's tile and name under it, or the house's for
 // the business's own; how it is billed; the hours logged of its budget, over a bar of them, amber once past it, or the
-// hours alone for a project with no budget; what a fixed price's milestones still have to invoice, and in how many; the
-// day it is due; who leads it; and where it stands. On a phone the list keeps the project, what is left to invoice and
-// the status, and says under the customer that one is done; the billing, the hours and the lead fold away from
-// narrower screens, as drawn. A row opens the project's page; its name is the link to it, for the keyboard.
-//
-// What the time of a project by the hour has still to invoice waits for time to be invoiced: until then such a project
-// has a dash to invoice, as an internal one has.
+// hours alone for a project with no budget; what is left to invoice: a fixed price's milestones not on an invoice sent,
+// and in how many, or what a project by the hour's billable time not on one comes to at its rate, and whether it is on
+// a draft, how many hours are not invoiced, or that all of it is, an internal project having a dash; the day it is
+// due; who leads it; and where it stands. On a phone the list keeps the project, what is left to invoice and the
+// status, and says under the customer that one is done; the billing, the hours and the lead fold away from narrower
+// screens, as drawn. A row opens the project's page; its name is the link to it, for the keyboard.
 defineProps<{ projects: Project[]; empty: string }>();
 const { t } = useI18n();
 const words = useProjectWords();
 const router = useRouter();
 
 const to = (p: Project) => ({ name: "admin-project", params: { id: String(p.id) } });
+
+// hourlySub is what is under a project by the hour's to invoice, as drawn: "On a draft" while any of its time is, "9.25
+// h not invoiced", or "All invoiced" once its time is on invoices sent; nothing with no billable time at all.
+function hourlySub(p: Project): string {
+  if (p.drafted_minutes > 0) {
+    return t("projects.onADraft");
+  }
+  if (p.unbilled_minutes > 0) {
+    return t("projects.hoursNotInvoiced", { hours: words.hours(p.unbilled_minutes) });
+  }
+  return p.invoiced_minutes > 0 ? t("projects.allInvoiced") : "";
+}
 
 // A click anywhere on a row opens it, but a click on the link in it is the link's.
 function open(p: Project, event: MouseEvent): void {
@@ -92,6 +103,10 @@ function open(p: Project, event: MouseEvent): void {
             }}<span class="bc-cell-sub">{{
               t("projects.milestonesLeft", { n: p.milestones_left }, p.milestones_left)
             }}</span>
+          </td>
+          <td v-else-if="p.billing === 'hourly'" class="bc-money">
+            {{ words.amount(p.to_invoice, p.currency)
+            }}<span v-if="hourlySub(p)" class="bc-cell-sub">{{ hourlySub(p) }}</span>
           </td>
           <td v-else class="bc-money">
             <span class="text-body-secondary">{{ t("projects.nothing") }}</span>

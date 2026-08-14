@@ -31,9 +31,11 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
+	projsvc "github.com/billcycle/billcycle/services/projects"
 )
 
 // Handler serves the invoices.
@@ -41,13 +43,34 @@ type Handler struct {
 	invoices *invsvc.Service
 	counters *counters.Service
 	logos    sheet.Logos
+	time     Time
+}
+
+// Time puts a project's time not invoiced yet under a draft's lines, as the
+// editor's Time from a project does (services/projects).
+type Time interface {
+	AddTime(ctx context.Context, by audit.Actor, draft uint64, in projsvc.TimeInput) error
 }
 
 // NewHandler returns the handler. The counters say which number a draft
-// will take when it is sent, and logos where the logo an invoice heads with
-// is served.
-func NewHandler(inv *invsvc.Service, cnt *counters.Service, logos sheet.Logos) *Handler {
-	return &Handler{invoices: inv, counters: cnt, logos: logos}
+// will take when it is sent, logos where the logo an invoice heads with is
+// served, and time puts a project's time on a draft.
+func NewHandler(inv *invsvc.Service, cnt *counters.Service, logos sheet.Logos, time Time) *Handler {
+	return &Handler{invoices: inv, counters: cnt, logos: logos, time: time}
+}
+
+// timeRequest is the time chosen on a project to go on a draft, as the
+// editor's Time from a project sends it: the project, by its ID, the
+// entries, by theirs, and how the lines read, all, task or entry, empty
+// being one line for all of it.
+type timeRequest struct {
+	Project uint64   `json:"project"`
+	Entries []uint64 `json:"entries"`
+	Lines   string   `json:"lines"`
+}
+
+func (r timeRequest) input() projsvc.TimeInput {
+	return projsvc.TimeInput{Project: r.Project, Entries: r.Entries, Lines: r.Lines}
 }
 
 // invoiceRequest is the editor, every field each time it is sent: a field
@@ -67,8 +90,8 @@ type invoiceRequest struct {
 	DueOn     string `json:"due_on"`
 	Note      string `json:"note"`
 	// TermsText is printed at the foot; empty prints the terms in words.
-	TermsText string              `json:"terms_text"`
-	Lines     []sheet.LineRequest `json:"lines"`
+	TermsText string        `json:"terms_text"`
+	Lines     []lineRequest `json:"lines"`
 	// Reminders keeps the invoice in reminders, or leaves it out; left out
 	// of the body, a draft's stays as it is and a new one is reminded.
 	Reminders *bool `json:"reminders"`
@@ -86,11 +109,73 @@ type invoiceRequest struct {
 }
 
 func (r invoiceRequest) input() invsvc.Input {
+	lines := make([]invsvc.LineInput, 0, len(r.Lines))
+	for _, l := range r.Lines {
+		in := l.Input()
+		in.TimeRef = l.TimeRef
+		lines = append(lines, in)
+	}
 	return invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
-		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: sheet.Inputs(r.Lines),
+		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: lines,
 		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees, Fields: r.Fields,
 	}
+}
+
+// lineRequest is one line as the invoice editor sends it: a sheet's line,
+// and the reference of the project's time or milestone it bills, sent back
+// as the draft gave it, and "" on any other line. A line whose reference
+// is left off frees what it billed, as taking the line off does.
+type lineRequest struct {
+	sheet.LineRequest
+	TimeRef string `json:"time_ref"`
+}
+
+// draftLine is a line as the editor opens it: a sheet's line, the reference
+// of what it bills of a project, for the editor to send back with it, and
+// the minutes of time it bills, which its chip says; 0 on a line that bills
+// no time.
+type draftLine struct {
+	sheet.Line
+	TimeRef string `json:"time_ref"`
+	Minutes int    `json:"minutes"`
+}
+
+// workResponse is the project whose work a draft bills: its ID and name, how
+// it is billed and at what rate, and the minutes of its time on the draft,
+// with who logged them, by name; 0 and none on a draft of a milestone.
+type workResponse struct {
+	ID       uint64   `json:"id"`
+	Name     string   `json:"name"`
+	Billing  string   `json:"billing"`
+	Rate     int64    `json:"rate"`
+	Minutes  int      `json:"minutes"`
+	LoggedBy []string `json:"logged_by"`
+}
+
+// draftLines are d's lines as the editor opens them.
+func draftLines(d *invsvc.Draft) []draftLine {
+	out := make([]draftLine, 0, len(d.Lines))
+	for i, l := range sheet.Lines(d.Lines, d.Products) {
+		ref := d.Lines[i].TimeRef
+		out = append(out, draftLine{Line: l, TimeRef: ref, Minutes: d.Time[ref]})
+	}
+	return out
+}
+
+// newWorkResponse is the project whose work d bills, nil for none.
+func newWorkResponse(d *invsvc.Draft) *workResponse {
+	if d.Project == nil {
+		return nil
+	}
+	out := &workResponse{
+		ID: d.Project.ID, Name: d.Project.Name, Billing: d.Project.Billing, Rate: d.Project.Rate,
+		LoggedBy: d.LoggedBy,
+	}
+	for _, minutes := range d.Time {
+		out.Minutes += minutes
+	}
+	return out
 }
 
 // workedResponse is a draft's totals as it stands in the editor, in minor
@@ -144,7 +229,7 @@ type draftResponse struct {
 	Currency  string            `json:"currency"`
 	Note      string            `json:"note"`
 	TermsText string            `json:"terms_text"`
-	Lines     []sheet.Line      `json:"lines"`
+	Lines     []draftLine       `json:"lines"`
 	Taxes     []sheet.Tax       `json:"taxes"`
 	Subtotal  int64             `json:"subtotal"`
 	TaxTotal  int64             `json:"tax_total"`
@@ -168,6 +253,9 @@ type draftResponse struct {
 	// variable: text, or for several of a list the list of its choices. A
 	// field holding nothing is left out.
 	Fields map[string]any `json:"fields"`
+	// Project is the project whose time or milestones it bills, which its
+	// From project time card names; null for one that bills none.
+	Project *workResponse `json:"project"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -202,12 +290,12 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 	return draftResponse{
 		ID: inv.ID, Status: inv.Status, Customer: customerResponse{Slug: d.Customer.Slug, Name: d.Customer.Name},
 		SendTo: inv.SendTo, Title: inv.Title, IssuedOn: inv.IssuedOn, TermsDays: inv.TermsDays, DueOn: inv.DueOn,
-		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: sheet.Lines(d.Lines, d.Products),
+		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: draftLines(d),
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
 		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
-		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields,
+		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields, Project: newWorkResponse(d),
 	}
 }
 

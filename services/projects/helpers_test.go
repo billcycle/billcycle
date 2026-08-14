@@ -25,8 +25,11 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -48,12 +51,15 @@ func business() *rules {
 
 // world is a service over a database of its own, with a team: Alex, an
 // Admin; Sam, in Billing; Priya, on Staff; Lee, a Viewer, who logs no time;
-// and Ana, an Admin turned off.
+// and Ana, an Admin turned off. The invoices draft what its projects bill,
+// and the runs keep how the milestones' run went.
 type world struct {
-	db    *gorm.DB
-	svc   *projects.Service
-	rules *rules
-	team  map[string]models.Staff
+	db       *gorm.DB
+	svc      *projects.Service
+	invoices *invoices.Service
+	jobs     *jobs.Runs
+	rules    *rules
+	team     map[string]models.Staff
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
 }
@@ -65,7 +71,12 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w := &world{db: gdb, rules: business(), team: map[string]models.Staff{}, clock: now}
-	w.svc = projects.New(gdb, w.rules, projects.Options{Now: func() time.Time { return w.clock }},
+	clock := func() time.Time { return w.clock }
+	rates := taxes.New(gdb, w.rules, taxes.Options{Now: clock}, testsupport.Logger())
+	w.invoices = invoices.New(gdb, w.rules, rates, invoices.Sending{}, invoices.Options{Now: clock},
+		testsupport.Logger())
+	w.jobs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
+	w.svc = projects.New(gdb, w.rules, projects.Options{Now: clock, Invoices: w.invoices, Runs: w.jobs},
 		testsupport.Logger())
 	for _, m := range []models.Staff{
 		{Username: "alex", Name: "Alex Rivera", Role: models.RoleAdmin},
@@ -262,7 +273,7 @@ func (w *world) snapshot(t *testing.T) string {
 	var b strings.Builder
 	for _, rows := range []any{
 		&[]models.Project{}, &[]models.ProjectTask{}, &[]models.ProjectMilestone{}, &[]models.CustomValue{},
-		&[]models.Activity{}, &[]models.TimeEntry{}, &[]models.Timer{},
+		&[]models.Activity{}, &[]models.TimeEntry{}, &[]models.Timer{}, &[]models.Invoice{}, &[]models.InvoiceLine{},
 	} {
 		if err := w.db.Order("id").Find(rows).Error; err != nil {
 			t.Fatal(err)

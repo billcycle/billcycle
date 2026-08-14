@@ -43,6 +43,72 @@ type One struct {
 	Tasks      []models.ProjectTask
 	Milestones []models.ProjectMilestone
 	Fields     []customfields.Held
+	// Invoices are those billing the project's work, none of them void:
+	// its drafts, then the rest, the latest first; and Billed what each,
+	// by its ID, bills of the work, its lines of time or milestones added
+	// up, before tax.
+	Invoices []models.Invoice
+	Billed   map[uint64]int64
+	// Overdue is what the customer of a project billed to them owes past
+	// due, which its page warns of before more is invoiced; nil for
+	// nothing, and for an internal project.
+	Overdue *Overdue
+}
+
+// MilestoneStatus is m's status, as the invoice billing it, of o's, says
+// it is; one on no invoice is scheduled or pending.
+func (o *One) MilestoneStatus(m *models.ProjectMilestone) string {
+	return m.StatusOn(o.InvoiceStatus(m.InvoiceID))
+}
+
+// TimeStanding is where a project by the hour's billable time stands, in
+// minutes and in money: free, on no invoice, at its rate; drafted, on its
+// drafts, which come to their totals; and invoiced, on its invoices sent,
+// which billed it what their lines of time came to.
+type TimeStanding struct {
+	FreeMinutes, DraftedMinutes, InvoicedMinutes int
+	FreeAmount, DraftedAmount, InvoicedAmount    int64
+}
+
+// TimeStanding is where the billable time of entries, all o's time, stands
+// on o's invoices.
+func (o *One) TimeStanding(entries []models.TimeEntry) TimeStanding {
+	var out TimeStanding
+	for _, e := range entries {
+		if !e.Billable {
+			continue
+		}
+		switch o.InvoiceStatus(e.InvoiceID) {
+		case "":
+			out.FreeMinutes += e.Minutes
+		case models.InvoiceDraft:
+			out.DraftedMinutes += e.Minutes
+		default:
+			out.InvoicedMinutes += e.Minutes
+		}
+	}
+	out.FreeAmount = models.TimeAmount(out.FreeMinutes, o.Project.Rate)
+	for _, inv := range o.Invoices {
+		if inv.Status == models.InvoiceDraft {
+			out.DraftedAmount += inv.Total
+		} else {
+			out.InvoicedAmount += o.Billed[inv.ID]
+		}
+	}
+	return out
+}
+
+// InvoiceStatus is the status of the invoice of o's with the ID, which
+// bills some of its work: "" for none, as for nil.
+func (o *One) InvoiceStatus(id *uint64) string {
+	if id != nil {
+		for _, inv := range o.Invoices {
+			if inv.ID == *id {
+				return inv.Status
+			}
+		}
+	}
+	return ""
 }
 
 // Get is the project with the ID.
@@ -51,7 +117,10 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &One{Project: *p, Tasks: []models.ProjectTask{}, Milestones: []models.ProjectMilestone{}}
+	out := &One{
+		Project: *p, Tasks: []models.ProjectTask{}, Milestones: []models.ProjectMilestone{},
+		Invoices: []models.Invoice{}, Billed: map[uint64]int64{},
+	}
 	q := s.db.WithContext(ctx)
 	if p.CustomerID != nil {
 		var c models.Customer
@@ -77,6 +146,44 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	}
 	if out.Fields, err = customfields.Holding(ctx, s.db, models.FieldOnProject, id); err != nil {
 		return nil, err
+	}
+	if err := q.Where("project_id = ? AND status <> ?", id, models.InvoiceVoid).
+		Order("CASE WHEN status = '" + models.InvoiceDraft + "' THEN 0 ELSE 1 END").Order("issued_on DESC").
+		Order("id DESC").Find(&out.Invoices).Error; err != nil {
+		return nil, fmt.Errorf("read the project's invoices: %w", err)
+	}
+	if out.Billed, err = billed(ctx, q, out.Invoices); err != nil {
+		return nil, err
+	}
+	if p.CustomerID != nil && p.Billing != models.ProjectInternal {
+		if out.Overdue, err = overdue(ctx, s.db, *p.CustomerID, s.Today()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// billed is what each of invoices bills of its project's work, by its ID:
+// its lines of time or milestones, which carry a reference, added up.
+func billed(ctx context.Context, q *gorm.DB, invoices []models.Invoice) (map[uint64]int64, error) {
+	out := map[uint64]int64{}
+	if len(invoices) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, 0, len(invoices))
+	for _, inv := range invoices {
+		ids = append(ids, inv.ID)
+	}
+	var sums []struct {
+		InvoiceID uint64
+		Amount    int64
+	}
+	if err := q.WithContext(ctx).Model(&models.InvoiceLine{}).Select("invoice_id, SUM(amount) AS amount").
+		Where("invoice_id IN ? AND time_ref <> ?", ids, "").Group("invoice_id").Scan(&sums).Error; err != nil {
+		return nil, fmt.Errorf("add up what the project's invoices bill: %w", err)
+	}
+	for _, sum := range sums {
+		out[sum.InvoiceID] = sum.Amount
 	}
 	return out, nil
 }
@@ -201,6 +308,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}
 		p.Name, p.Billing, p.Rate, p.BudgetMinutes, p.DueOn, p.LeadID = c.name, c.billing, c.rate, c.budget, c.dueOn,
 			in.Lead
+		if err := invoicedAs(ctx, tx, &before, p); err != nil {
+			return err
+		}
 		// Its lead is told once its hours pass 80% of its budget
 		// (services/timekeeping), and again only once the budget is raised.
 		if raised(before.BudgetMinutes, c.budget) {
@@ -264,6 +374,33 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		return nil, err
 	}
 	return p, nil
+}
+
+// invoicedAs refuses, through tx, to move the project before was to
+// another customer, or bill it another way, as after has it, once any of
+// its work is on an invoice: what was invoiced was invoiced to its
+// customer, billed as it was, and so is the rest of it.
+func invoicedAs(ctx context.Context, tx *gorm.DB, before, after *models.Project) error {
+	field := "customer"
+	switch {
+	case !sameID(before.CustomerID, after.CustomerID):
+	case before.Billing != after.Billing:
+		field = "billing"
+	default:
+		return nil
+	}
+	var n int64
+	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
+		Where("project_id = ? AND status <> ?", before.ID, models.InvoiceVoid).Count(&n).Error; err != nil {
+		return fmt.Errorf("read whether the project is invoiced: %w", err)
+	}
+	switch {
+	case n == 0:
+		return nil
+	case field == "customer":
+		return invalid(field, "%s is invoiced to its customer already, so it stays theirs.", before.Name)
+	}
+	return invalid(field, "%s is invoiced already, so it stays billed as it was.", before.Name)
 }
 
 // find is the project with the ID, locked for the transaction when lock is
@@ -338,7 +475,8 @@ func lead(ctx context.Context, tx *gorm.DB, id, was *uint64) error {
 // milestones makes the project's milestones want, matched to those it has by
 // their IDs: one kept is changed where it differs, one new is added, and one
 // left out is removed. It says whether any of them changed. A milestone
-// named that is not the project's is refused.
+// named that is not the project's is refused, and so is removing one on an
+// invoice, or changing its amount: the invoice bills it as it was.
 func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []models.ProjectMilestone,
 	now time.Time,
 ) (bool, error) {
@@ -368,7 +506,11 @@ func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []model
 			return false, invalid(fmt.Sprintf("milestones.%d", i), "That milestone is not one of the project's.")
 		}
 		delete(kept, m.ID)
-		m.CreatedAt = was.CreatedAt
+		m.CreatedAt, m.InvoiceID = was.CreatedAt, was.InvoiceID
+		if was.InvoiceID != nil && m.Amount != was.Amount {
+			return false, invalid(fmt.Sprintf("milestones.%d.amount", i),
+				"%s is on an invoice, so its amount stays as it was invoiced.", was.Name)
+		}
 		if *m == was {
 			continue
 		}
@@ -382,9 +524,13 @@ func milestones(ctx context.Context, tx *gorm.DB, projectID uint64, want []model
 	}
 	gone := make([]uint64, 0, len(kept))
 	for _, m := range has {
-		if _, ok := kept[m.ID]; ok {
-			gone = append(gone, m.ID)
+		if _, ok := kept[m.ID]; !ok {
+			continue
 		}
+		if m.InvoiceID != nil {
+			return false, invalid("milestones", "%s is on an invoice, so it stays on the project.", m.Name)
+		}
+		gone = append(gone, m.ID)
 	}
 	// The time logged against a milestone removed, and a timer running on
 	// one, stay on the project.

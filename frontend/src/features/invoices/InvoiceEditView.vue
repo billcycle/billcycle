@@ -19,6 +19,7 @@ import { getCustomer, type Customer } from "@/features/customers/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
+  addDraftTime,
   createDraft,
   deleteDraft,
   getChoices,
@@ -51,6 +52,9 @@ import { wayOf } from "@/features/portal-pay/saved";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
 import { draftFields, type SheetInvoice } from "@/features/invoices/sheet";
 import type { Product } from "@/features/products/api";
+import { getCustomerProjects, type TimeChosen } from "@/features/projects/api";
+import InvoiceTimeModal from "@/features/projects/components/InvoiceTimeModal.vue";
+import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
@@ -79,8 +83,15 @@ import { upperFirst } from "@/utils/words";
 // page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
 // moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
-// do. The drawing's project time and How they can pay join as each is built, and with payments, what the email and the
-// checks say of paying.
+// do. The drawing's How they can pay joins as it is built, and with payments, what the email and the checks say of
+// paying.
+//
+// Time from a project, in Add a line's menu for the roles that invoice time, keeps the draft first, as Send does, then
+// opens the window a project's page invoices its time in, offering the customer's projects by the hour with time on no
+// invoice, priced in the draft's currency: the project the draft bills already, if it bills one, since a draft bills
+// one project's work. The time chosen goes under the lines. A draft billing a project's time says so in From project
+// time, under the notes, with the hours, the rate and who logged them, and each line billing it has a chip of its hours
+// from the project; a draft of a fixed price's milestone names the project too.
 //
 // The business's own fields on invoices, as Settings › Custom fields sets them, end Bill to as the drawing's PO number
 // does, every one, in their order: one required of the invoice, always or while the chosen customer's yes-or-no field
@@ -573,6 +584,60 @@ function addBlank(): void {
   rows.value = [...rows.value, row];
   void editor.value?.focus(row.key, "description");
 }
+
+// ---- time from a project
+const canTime = computed(() => session.can("time.invoice"));
+const projectWords = useProjectWords();
+const timing = ref(false);
+const timeProjects = ref<{ id: number; name: string }[]>([]);
+// addTime keeps the draft, then offers the projects of its customer with time to put on it.
+async function addTime(): Promise<void> {
+  if (!(await save(true))) {
+    return;
+  }
+  const bills = draft.value?.project?.id;
+  try {
+    const { items } = await getCustomerProjects(form.customer);
+    timeProjects.value = items
+      .filter(
+        (p) =>
+          p.billing === "hourly" &&
+          p.currency === currency.value &&
+          p.unbilled_minutes > p.drafted_minutes &&
+          (bills === undefined || p.id === bills),
+      )
+      .map((p) => ({ id: p.id, name: p.name }));
+  } catch (e) {
+    toasts.error(errorMessage(e));
+    return;
+  }
+  if (timeProjects.value.length === 0) {
+    toasts.error(t("invoices.noTimeToInvoice", { name: chosen.value?.name ?? draft.value?.customer.name ?? "" }));
+    return;
+  }
+  timing.value = true;
+}
+async function sendTime(project: number, time: TimeChosen): Promise<void> {
+  fill(await addDraftTime(id.value, { project, ...time }));
+  timing.value = false;
+  toasts.success(t("invoices.timeAdded"));
+}
+// What From project time says of the project the draft bills: its time's hours, rate and who logged them; or that it
+// is a milestone of a fixed price.
+const work = computed(() => draft.value?.project ?? null);
+const workLine = computed(() => {
+  const w = work.value;
+  if (!w) {
+    return "";
+  }
+  return w.billing === "hourly"
+    ? t("invoices.fromTimeLine", {
+        hours: projectWords.hours(w.minutes),
+        rate: money(w.rate, currency.value, locale.value),
+        who: and(w.logged_by),
+      })
+    : t("invoices.fromMilestoneLine");
+});
 
 // ---- what the server refused
 // A refusal names the field it is about, and is said under it until what is in the field changes. A line's field is
@@ -1272,10 +1337,24 @@ watch(
               <p class="bc-sub">{{ linesSub }}</p>
             </div>
           </div>
-          <LinesEditor ref="editor" v-model:rows="rows" :amounts="amounts" :currency="currency" :error-of="lineError" />
+          <LinesEditor
+            ref="editor"
+            v-model:rows="rows"
+            :amounts="amounts"
+            :currency="currency"
+            :error-of="lineError"
+            :project="work?.billing === 'hourly' ? work.name : ''"
+          />
           <div class="d-flex flex-wrap align-items-start gap-3 border-top bc-admin-strip">
             <div class="d-flex flex-wrap align-items-center gap-2">
-              <AddLineMenu :currency="currency" @product="addProduct" @discount="addDiscount" @blank="addBlank" />
+              <AddLineMenu
+                :currency="currency"
+                :time="canTime"
+                @product="addProduct"
+                @time="addTime"
+                @discount="addDiscount"
+                @blank="addBlank"
+              />
               <button type="button" class="btn btn-sm btn-link" @click="addDiscount">
                 {{ t("invoices.addDiscount") }}
               </button>
@@ -1355,6 +1434,26 @@ watch(
                   <div v-if="fieldError('terms_text')" class="invalid-feedback">{{ fieldError("terms_text") }}</div>
                   <div :id="ids.termsTextHelp" class="form-text">
                     {{ form.termsText ? t("invoices.termsTextTyped") : t("invoices.termsTextHelp") }}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="work" class="card" data-test="project-time">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ work.billing === "hourly" ? t("invoices.fromTime") : t("invoices.fromMilestone") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="d-flex align-items-start gap-3">
+                  <span class="bc-org" aria-hidden="true"><i class="bi bi-stopwatch"></i></span>
+                  <div class="min-w-0">
+                    <div class="fw-semibold">
+                      <RouterLink :to="{ name: 'admin-project', params: { id: String(work.id) } }">{{
+                        work.name
+                      }}</RouterLink>
+                    </div>
+                    <div class="small text-body-secondary">{{ workLine }}</div>
                   </div>
                 </div>
               </div>
@@ -1534,6 +1633,15 @@ watch(
       </div>
     </div>
   </template>
+
+  <InvoiceTimeModal
+    v-if="canTime && editing && timeProjects.length > 0"
+    v-model:open="timing"
+    :project="timeProjects[0]!.id"
+    :projects="timeProjects"
+    adding
+    :send="sendTime"
+  />
 
   <SendModal
     v-if="canSend && editing"

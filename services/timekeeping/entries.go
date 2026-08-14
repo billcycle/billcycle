@@ -163,6 +163,9 @@ func (s *Service) Change(ctx context.Context, who Who, id uint64, in Input) (*mo
 		if len(fields) == 0 {
 			return nil
 		}
+		if err := invoiced(ctx, tx, &before, fields); err != nil {
+			return err
+		}
 		now := s.now()
 		e.UpdatedAt = now
 		if err := tx.WithContext(ctx).Save(e).Error; err != nil {
@@ -185,6 +188,9 @@ func (s *Service) Remove(ctx context.Context, who Who, id uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		e, err := find(ctx, tx, who, id, "remove")
 		if err != nil {
+			return err
+		}
+		if err := invoiced(ctx, tx, e, nil); err != nil {
 			return err
 		}
 		var whose models.Staff
@@ -220,6 +226,37 @@ func find(ctx context.Context, tx *gorm.DB, who Who, id uint64, doing string) (*
 		return nil, apierr.Forbidden("Only Admins and Billing can %s time somebody else logged.", doing)
 	}
 	return &e, nil
+}
+
+// invoiced refuses, through tx, to change anything but the note of time on
+// an invoice, fields being what would change, or with none to remove it:
+// the invoice bills the time as it was. Time on a draft changes once its
+// line is taken off the draft, which frees it (services/invoices); time
+// invoiced stays as it was invoiced.
+func invoiced(ctx context.Context, tx *gorm.DB, e *models.TimeEntry, fields []string) error {
+	if e.InvoiceID == nil {
+		return nil
+	}
+	other := slices.IndexFunc(fields, func(f string) bool { return f != "note" })
+	if fields != nil && other < 0 {
+		return nil
+	}
+	var inv models.Invoice
+	if err := tx.WithContext(ctx).Select("id", "status").Where("id = ?", *e.InvoiceID).Take(&inv).
+		Error; err != nil {
+		return fmt.Errorf("read the invoice the time is on: %w", err)
+	}
+	draft := inv.Status == models.InvoiceDraft
+	switch {
+	case fields == nil && draft:
+		return apierr.InUse("This time is on a draft invoice: take its line off the draft to remove it.")
+	case fields == nil:
+		return apierr.InUse("This time is invoiced, so it stays.")
+	case draft:
+		return invalid(fields[other], "This time is on a draft invoice, so only its note can change: take its "+
+			"line off the draft to change the rest.")
+	}
+	return invalid(fields[other], "This time is invoiced, so only its note can change.")
 }
 
 // whose is the member of staff whose time it is: the one id names, or for

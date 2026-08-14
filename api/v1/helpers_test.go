@@ -241,7 +241,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Subscriptions: recurs,
 		CreditNotes:   notes,
 		Quotes:        quoted,
-		Projects:      projects.New(gdb, store, projects.Options{}, log),
+		Projects:      projects.New(gdb, store, projects.Options{Invoices: bills}, log),
 		Time: timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"},
 			log),
 	})

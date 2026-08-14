@@ -280,7 +280,9 @@ test("time is logged from a project's page, read in the week and the day, change
   await expect(cells(rows.first()).nth(2)).toHaveText("2 of 10 h");
   await page.goto(`/admin/customers/${slug}/projects`);
   await expect(page.getByRole("heading", { level: 1, name: customer })).toBeVisible();
-  await expect(card(page, "Projects").locator("[data-test=hours]")).toHaveText("2 h logged of 10 h");
+  await expect(card(page, "Projects").locator("[data-test=hours]")).toHaveText(
+    "2 h logged of 10 h0 h invoiced · 2 h not yet",
+  );
 
   // Removed from the day.
   await page.goto(`/admin/time?day=${day}`);

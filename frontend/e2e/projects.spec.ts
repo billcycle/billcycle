@@ -218,10 +218,10 @@ test("a project by the hour is started from a quote, gains a task, has one done,
   const theirs = card(page, "Projects");
   await expect(theirs.getByRole("link", { name })).toBeVisible();
   await expect(theirs.locator(".bc-badge")).toHaveText("Done");
-  // Under it, the hours logged of its budget: none yet.
+  // Under it, the hours logged of its budget, none yet, and of them those invoiced and not.
   await expect(theirs.locator(".small.text-body-secondary")).toHaveText([
     `By the hour at $135.00 · led by ${ADMIN.name} · due ${shown(due, now)}`,
-    "0 h logged of 24 h",
+    "0 h logged of 24 h0 h invoiced · 0 h not yet",
   ]);
   await theirs.getByRole("link", { name }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -267,8 +267,20 @@ test("a project at a fixed price is priced by its milestones, changed in its win
   await expect(tile(page, "Still to invoice").locator(".sub")).toHaveText(`2 milestones, next ${shown(first, now)}`);
   const milestones = card(page, "Milestones").locator("tbody tr");
   await expect(milestones).toHaveCount(2);
-  await expect(cells(milestones.nth(0))).toHaveText(["Design", "$3,000.00", shown(first, now), "Scheduled"]);
-  await expect(cells(milestones.nth(1))).toHaveText(["Launch", "$4,500.00", "When it launches", "Pending"]);
+  await expect(cells(milestones.nth(0))).toHaveText([
+    "Design",
+    "$3,000.00",
+    shown(first, now),
+    "Scheduled",
+    "Invoice now",
+  ]);
+  await expect(cells(milestones.nth(1))).toHaveText([
+    "Launch",
+    "$4,500.00",
+    "When it launches",
+    "Pending",
+    "Invoice now",
+  ]);
   // Its time is logged against its milestones, so it has no tasks to show.
   await expect(card(page, "Tasks")).toHaveCount(0);
 
@@ -282,7 +294,13 @@ test("a project at a fixed price is priced by its milestones, changed in its win
   await expect(toast(page, `Saved ${name}.`)).toBeVisible();
   await expect(editing).toBeHidden();
   await expect(tile(page, "Price").locator(".val")).toHaveText("$8,000.00");
-  await expect(cells(milestones.nth(1))).toHaveText(["Launch", "$5,000.00", "When it launches", "Pending"]);
+  await expect(cells(milestones.nth(1))).toHaveText([
+    "Launch",
+    "$5,000.00",
+    "When it launches",
+    "Pending",
+    "Invoice now",
+  ]);
 
   // The list finds it by its name.
   await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Projects" }).click();

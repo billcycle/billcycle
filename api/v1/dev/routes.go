@@ -20,12 +20,13 @@ import "github.com/gin-gonic/gin"
 // dashboard, for whoever holds the provider's keys; the hurrying of the
 // events' tries to replay, for whoever may replay an event; the runs, the
 // card reminders and the morning's late fees and reminders to send, for
-// whoever may set subscriptions up and send reminders; and autopay's charges
-// to charge, for whoever may charge a saved card. PayPal's stand-in has its
+// whoever may set subscriptions up and send reminders; autopay's charges to
+// charge, for whoever may charge a saved card; and the milestones' run to
+// bill, for whoever may invoice a project's work. PayPal's stand-in has its
 // approval page's two on site, as PayPal's page has no credential of
 // BillCycle's either, and settling a capture it held back on dashboard, as
 // is taking a saved method off at its stand-in.
-func RegisterRoutes(site, dashboard, replay, send, charge *gin.RouterGroup, h *Handler) {
+func RegisterRoutes(site, dashboard, replay, send, charge, bill *gin.RouterGroup, h *Handler) {
 	site.POST("/dev/authentications", h.postAuthentications)
 	site.GET("/dev/paypal/:token", h.getPayPal)
 	site.POST("/dev/paypal/:token/answers", h.postPayPalAnswers)
@@ -38,4 +39,5 @@ func RegisterRoutes(site, dashboard, replay, send, charge *gin.RouterGroup, h *H
 	send.POST("/dev/cards/reminders", h.postCardReminders)
 	send.POST("/dev/reminders", h.postReminders)
 	charge.POST("/dev/autopay", h.postAutopay)
+	bill.POST("/dev/milestones/runs", h.postMilestoneRuns)
 }

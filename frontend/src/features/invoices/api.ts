@@ -122,6 +122,20 @@ export interface Line {
   // A subscription's line has its ID, which the editor sends back with it, so that the line keeps what the editor does
   // not show of it (the quote that added it). No other line has one.
   id?: number;
+  // A line billing a project's time or milestone has the reference its work shares, which the editor sends back with it
+  // so that the work stays on the draft; a line sent without it frees the work. No other line has one.
+  time_ref?: string;
+}
+
+// Work is the project whose work a draft bills (workResponse): how it is billed and at what rate, and the minutes of its
+// time on the draft, with who logged them; 0 and none on a draft of a milestone.
+export interface Work {
+  id: number;
+  name: string;
+  billing: "hourly" | "fixed";
+  rate: number;
+  minutes: number;
+  logged_by: string[];
 }
 
 // InvoiceForm is the editor as it is sent: every field, each time (invoiceRequest). due_on "" is terms_days after
@@ -195,11 +209,14 @@ export interface Draft {
   currency: string;
   note: string;
   terms_text: string;
-  lines: (Line & { amount: number })[];
+  // Each line with what it came to, and the minutes of a project's time it bills, 0 for none.
+  lines: (Line & { amount: number; time_ref: string; minutes: number })[];
   taxes: Tax[];
   subtotal: number;
   tax_total: number;
   total: number;
+  // The project whose time or milestone it bills; null for none.
+  project: Work | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -508,6 +525,15 @@ export function getDraft(id: number, signal?: AbortSignal): Promise<Draft> {
 
 export function saveDraft(id: number, form: InvoiceForm): Promise<Draft> {
   return call<Draft>("PUT", draftPath(id), form);
+}
+
+// addDraftTime puts the time chosen on a project of the draft's customer under its lines, as Time from a project does,
+// and answers with the draft as the editor opens it.
+export function addDraftTime(
+  id: number,
+  time: { project: number; entries: number[]; lines: "all" | "task" | "entry" },
+): Promise<Draft> {
+  return call<Draft>("POST", `/admin/invoices/drafts/${id}/time`, time);
 }
 
 export function deleteDraft(id: number): Promise<void> {

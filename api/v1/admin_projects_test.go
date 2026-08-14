@@ -686,13 +686,13 @@ func TestProjectsWhenTheDatabaseFails(t *testing.T) {
 		{"reading a changed project back", request{method: http.MethodPut, path: path, body: own},
 			testsupport.Fault{Op: testsupport.Query, Table: "projects", After: 1}},
 		{"adding up their time", request{method: http.MethodGet, path: "/api/v1/admin/projects"},
-			testsupport.Fault{Op: testsupport.Row, Table: "time_entries"}},
+			testsupport.Fault{Op: testsupport.Row, Table: "time_entries", After: 2}},
 		{"adding up this week's", request{method: http.MethodGet, path: "/api/v1/admin/projects"},
 			testsupport.Fault{Op: testsupport.Query, Table: "time_entries"}},
 		{"reading a project's time", request{method: http.MethodGet, path: path},
 			testsupport.Fault{Op: testsupport.Query, Table: "time_entries"}},
 		{"adding up a customer's", request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law/projects"},
-			testsupport.Fault{Op: testsupport.Row, Table: "time_entries"}},
+			testsupport.Fault{Op: testsupport.Row, Table: "time_entries", After: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -17,6 +17,9 @@ import { startSentence } from "@/utils/words";
 // says who scheduled it, and a reminder somebody sent says who did. A change to it while it was a draft, and its sending
 // scheduled or called off, are left out: the invoice as sent is what the page is about, and Activity keeps every change.
 //
+// One made from a project's time says so, as drawn, and one of a fixed price's milestone names the milestone, which is
+// not drawn.
+//
 // Autopay's work at it is there too: a payment it made says "(autopay)", as drawn; each try the bank declined is in red,
 // in the bank's words; and autopay giving up after the last try (in red) and a new card asked for (in blue), which are
 // not drawn, say what became of the invoice and whom staff asked.
@@ -70,6 +73,8 @@ const NOT_ACTIONS = new Set([
   "lateFeeAddedFixed",
   "lateFeeRule",
   "lateFeeRemoved",
+  "fromTime",
+  "fromMilestone",
 ]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
@@ -238,6 +243,12 @@ function said(e: HistoryEntry): string {
   }
   if (verb === "draft_made" && text(e.details.subscription)) {
     return t("invoices.history.issuedByRun", { name: text(e.details.subscription) });
+  }
+  if (verb === "draft_made" && text(e.details.milestone)) {
+    return t("invoices.history.fromMilestone", { who: e.actor_name, milestone: text(e.details.milestone) });
+  }
+  if (verb === "draft_made" && text(e.details.project)) {
+    return t("invoices.history.fromTime", { who: e.actor_name });
   }
   if (verb === "sent" && text(e.details.scheduled_by)) {
     return t("invoices.sentAsScheduled", { to: to(e.details.to), name: text(e.details.scheduled_by) });

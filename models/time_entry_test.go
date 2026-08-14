@@ -64,3 +64,35 @@ func TestTimeTableNames(t *testing.T) {
 		})
 	}
 }
+
+// Time is billed in hours to the thousandth, as a line keeps its quantity,
+// and comes to that many hours at the rate, rounded half up as a line's
+// amount is.
+func TestTimeAmounts(t *testing.T) {
+	tests := []struct {
+		name    string
+		minutes int
+		rate    int64
+		hours   int64
+		amount  int64
+	}{
+		{"nine and a quarter hours at $125.00", 555, 12500, 9250, 115625},
+		{"a minute, a sixtieth of an hour", 1, 12000, 17, 204},
+		{"twenty minutes, a third", 20, 12500, 333, 4163},
+		{"forty minutes, two thirds", 40, 9000, 667, 6003},
+		{"half an amount rounds up", 3, 100, 50, 5},
+		{"nothing", 0, 12500, 0, 0},
+		{"twenty years of whole days at the dearest rate", 20 * 365 * MaxEntryMinutes, 99_999_999_999, 175_200_000,
+			17_519_999_999_824_800},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Hours(tt.minutes); got != tt.hours {
+				t.Errorf("Hours(%d) = %d, want %d", tt.minutes, got, tt.hours)
+			}
+			if got := TimeAmount(tt.minutes, tt.rate); got != tt.amount {
+				t.Errorf("TimeAmount(%d, %d) = %d, want %d", tt.minutes, tt.rate, got, tt.amount)
+			}
+		})
+	}
+}

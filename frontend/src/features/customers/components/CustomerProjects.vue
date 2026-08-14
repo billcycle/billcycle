@@ -9,17 +9,24 @@ import type { Customer } from "@/features/customers/api";
 import type { Project } from "@/features/projects/api";
 import HoursUsed from "@/features/projects/components/HoursUsed.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay } from "@/utils/dates";
 
 // A customer's Projects tab: each project of theirs, those under way first, with where it stands, how it is billed,
 // who leads it and when it is due, its name the way to its page, and under it the hours logged of its budget, over a
-// bar of them, or the hours alone for a project with no budget. All projects opens the Projects page. A customer has a
-// handful, so they are all on one card.
+// bar of them, or the hours alone for a project with no budget, and beside them, for a project by the hour, its hours
+// invoiced and those not yet. All projects opens the Projects page. A customer has a handful, so they are all on one
+// card.
 //
-// The drawing's hours invoiced and not yet, and its Invoice unbilled time, wait for time to be invoiced.
+// A project by the hour with time on no invoice has Invoice unbilled time, for the roles that invoice time, which opens
+// the project's window for it. The drawing has it beside a project with nothing left to invoice too; with nothing to
+// choose, it is left out.
 defineProps<{ customer: Customer; projects: Project[] }>();
 const { t } = useI18n();
 const words = useProjectWords();
+const session = useAdminSessionStore();
+const canInvoice = (p: Project): boolean =>
+  session.can("time.invoice") && p.billing === "hourly" && p.unbilled_minutes > p.drafted_minutes;
 
 // line is how one is billed, who leads it and when it is due, as the drawing has it: "By the hour at $125.00 · led by
 // Priya Nair · due Feb 26". Nobody leading it, or no day, goes unsaid.
@@ -63,6 +70,12 @@ function line(p: Project): string {
             </div>
             <div class="small text-body-secondary">{{ line(p) }}</div>
           </div>
+          <RouterLink
+            v-if="canInvoice(p)"
+            :to="{ name: 'admin-project', params: { id: String(p.id) }, query: { invoice: '1' } }"
+            class="btn btn-sm btn-outline-secondary"
+            >{{ t("projects.customerTab.invoiceTime") }}</RouterLink
+          >
         </div>
         <div class="mt-3" data-test="hours">
           <HoursUsed v-if="p.budget_minutes" :logged="p.logged_minutes" :budget="p.budget_minutes" />
@@ -77,6 +90,12 @@ function line(p: Project): string {
                     budget: words.hours(p.budget_minutes),
                   })
                 : t("projects.customerTab.loggedNone", { logged: words.hours(p.logged_minutes) })
+            }}</span>
+            <span v-if="p.billing === 'hourly'" data-test="invoiced">{{
+              t("projects.customerTab.invoiced", {
+                invoiced: words.hours(p.invoiced_minutes),
+                notYet: words.hours(p.unbilled_minutes),
+              })
             }}</span>
           </div>
         </div>

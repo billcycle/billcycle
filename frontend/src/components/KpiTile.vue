@@ -6,14 +6,15 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 // icon; the figure; a line on what it is made of, which a page may give as its own markup instead (the sub slot), as
 // the portal's Card fees gives a link; and a line for each other currency the figure leaves out, as a figure is never
 // converted ("+ CA$1,200.00"). The figure stays on one line however narrow the tile, and is red in the danger tone, as
-// Overdue's is while anything is. A tile that opens the list it counts is a link, the whole tile its target.
+// Overdue's is while anything is, and amber in the warn tone, as a project's time not invoiced yet is. A tile that
+// opens the list it counts is a link, the whole tile its target.
 withDefaults(
   defineProps<{
     label: string;
     value: string;
     sub?: string;
     icon?: string;
-    tone?: "" | "danger";
+    tone?: "" | "danger" | "warn";
     to?: RouteLocationRaw | null;
     extra?: string[];
   }>(),

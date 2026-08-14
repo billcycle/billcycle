@@ -53,6 +53,13 @@ type Draft struct {
 	// invoices, as the editor shows it (customfields.Form); a sent invoice
 	// keeps what it held when it was sent (models.SentAs) and has none.
 	Fields map[string]any
+	// Project is the project whose work the draft bills, nil for none; Time
+	// is the minutes of its time each line bills, by the line's reference
+	// (models.InvoiceLine.TimeRef), and LoggedBy who logged that time, by
+	// name.
+	Project  *models.Project
+	Time     map[string]int
+	LoggedBy []string
 }
 
 // WorkOut works out a draft's totals as it is typed, without saving it. A
@@ -79,6 +86,11 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*Draft,
 	if err != nil {
 		return nil, err
 	}
+	// A new draft bills no time yet: a project's comes onto a draft by Time
+	// from a project, or from the project's page.
+	if _, err := refsKept(nil, d.lines); err != nil {
+		return nil, err
+	}
 	now := s.now()
 	inv := d.invoice
 	inv.CustomerID, inv.Status, inv.Currency = c.ID, models.InvoiceDraft, c.Currency
@@ -97,6 +109,8 @@ func (s *Service) Create(ctx context.Context, by audit.Actor, in Input) (*Draft,
 		if out.Fields, err = keepFields(ctx, tx, created.ID, in.Fields, now); err != nil {
 			return err
 		}
+		// A new draft bills no project's work: that comes onto it after.
+		out.Time, out.LoggedBy = map[string]int{}, []string{}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionDraftMade, Details: details(created), About: audit.Invoice(created.ID, c.ID),
 		})
@@ -135,6 +149,10 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err != nil {
 			return err
 		}
+		freed, err := refsKept(beforeLines, d.lines)
+		if err != nil {
+			return err
+		}
 		inv := d.invoice
 		inv.ID, inv.CustomerID, inv.Status, inv.Currency = before.ID, c.ID, before.Status, c.Currency
 		inv.CreatedBy, inv.CreatedAt, inv.UpdatedAt = before.CreatedBy, before.CreatedAt, before.UpdatedAt
@@ -145,6 +163,13 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		// subscription reaches it, and sent it goes on autopay as the
 		// subscription charges itself.
 		inv.SubscriptionID, inv.RunOn = before.SubscriptionID, before.RunOn
+		// A project's draft stays its project's while it bills any of its
+		// work: the project's page counts it, and lists it with the
+		// invoices that bill the project.
+		inv.ProjectID = before.ProjectID
+		if len(freed) > 0 && !billsWork(d.lines) {
+			inv.ProjectID = nil
+		}
 		// The deposit taken off was billed to the quote's customer, so the
 		// rest stays theirs, and bills no less than it takes off.
 		if inv.Deposit > 0 && inv.CustomerID != before.CustomerID {
@@ -155,6 +180,10 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		// charge, so its draft is never moved to another.
 		if inv.SubscriptionID != nil && inv.CustomerID != before.CustomerID {
 			return invalid("customer", "This invoice bills its customer's subscription, so it stays theirs.")
+		}
+		// Nor is a project's work billed to anybody but its customer.
+		if inv.ProjectID != nil && inv.CustomerID != before.CustomerID {
+			return invalid("customer", "This invoice bills a project of its customer's, so it stays theirs.")
 		}
 		if in.Reminders == nil {
 			inv.RemindersOff = before.RemindersOff
@@ -185,10 +214,18 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err := clearParts(ctx, tx, id); err != nil {
 			return err
 		}
+		// What a line taken off billed is free to be invoiced again; a
+		// quantity changed by hand keeps the time its line bills.
+		if err := freeRefs(ctx, tx, id, freed); err != nil {
+			return err
+		}
 		if out, err = writeParts(ctx, tx, inv, d, worked, c); err != nil {
 			return err
 		}
 		if out.Fields, err = draftFields(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := projectWork(ctx, tx, out); err != nil {
 			return err
 		}
 		ds := details(inv)
@@ -222,6 +259,10 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, id uint64) error {
 			return fmt.Errorf("clear the draft's scheduled send: %w", err)
 		}
 		if err := clearParts(ctx, tx, id); err != nil {
+			return err
+		}
+		// The time and the milestones it billed may be invoiced again.
+		if err := freeWork(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := customfields.Forget(ctx, tx, models.FieldOnInvoice, id); err != nil {
@@ -295,6 +336,12 @@ func totals(inv *models.Invoice, worked Worked) {
 // comes to. Which draft it is, the entry is about.
 func details(inv models.Invoice) map[string]any {
 	return map[string]any{"title": inv.Title, "total": inv.Total, "currency": inv.Currency}
+}
+
+// billsWork reports whether any of lines bills a project's time or a
+// milestone.
+func billsWork(lines []line) bool {
+	return slices.ContainsFunc(lines, func(l line) bool { return l.TimeRef != "" })
 }
 
 // noDraft is the refusal of an id that names no draft.
@@ -484,6 +531,9 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 			return nil, err
 		}
 		if out.Fields, err = draftFields(ctx, tx, inv.ID); err != nil {
+			return nil, err
+		}
+		if err := projectWork(ctx, tx, out); err != nil {
 			return nil, err
 		}
 	}

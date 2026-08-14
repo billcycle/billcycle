@@ -79,6 +79,10 @@ type LineInput struct {
 	// other line is billed once. An invoice bills each of its lines once,
 	// and a discount comes off the lines billed once.
 	Monthly bool
+	// TimeRef is the reference of the time or the milestone an item of a
+	// draft bills, as the draft gave it (models.InvoiceLine.TimeRef), and ""
+	// on any other line.
+	TimeRef string
 }
 
 // The longest and largest each part may be. Lengths are in bytes, which is
@@ -238,7 +242,7 @@ func tidyLine(n int, in LineInput, monthly bool) (line, bool, error) {
 		if in.Monthly && !monthly {
 			return line{}, false, invalid(field("monthly"), "An invoice bills each of its lines once.")
 		}
-		l.Quantity, l.UnitPrice, l.Taxable = in.Quantity, in.UnitPrice, in.Taxable
+		l.Quantity, l.UnitPrice, l.Taxable, l.TimeRef = in.Quantity, in.UnitPrice, in.Taxable, in.TimeRef
 	case models.LineDiscount:
 		// A discount takes its share of the lines above it billed once: what
 		// is billed every month is billed later, by invoices of its own.

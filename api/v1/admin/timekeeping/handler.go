@@ -278,11 +278,14 @@ type barResponse struct {
 }
 
 // readyResponse is something ready to invoice: a project by the hour's
-// billable time, its minutes and what they come to at its rate, or a fixed
-// price's next dated milestone and its amount, in the project's currency.
+// billable time on no invoice, its minutes and what they come to at its
+// rate; its time on a draft, Draft being the draft the row opens, and the
+// drafts' totals; or a fixed price's next dated milestone and its amount,
+// in the project's currency.
 type readyResponse struct {
 	Project   projectRef         `json:"project"`
 	Minutes   int                `json:"minutes"`
+	Draft     *uint64            `json:"draft"`
 	Milestone *milestoneResponse `json:"milestone"`
 	Amount    int64              `json:"amount"`
 }
@@ -326,7 +329,7 @@ func newWeekResponse(w *timesvc.Week, ready []timesvc.Ready) weekResponse {
 	for _, r := range ready {
 		rr := readyResponse{
 			Project: *newOnResponse(timesvc.On{Project: &r.Project, Customer: r.Customer}).Project,
-			Minutes: r.Minutes, Amount: r.Amount,
+			Minutes: r.Minutes, Draft: r.Draft, Amount: r.Amount,
 		}
 		if m := r.Milestone; m != nil {
 			rr.Milestone = &milestoneResponse{ID: m.ID, Name: m.Name, DueOn: m.DueOn, Amount: m.Amount}

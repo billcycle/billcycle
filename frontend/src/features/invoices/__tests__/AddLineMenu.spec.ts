@@ -32,9 +32,9 @@ const care = product({
 const euros = product({ slug: "eu-hosting", name: "EU hosting", currency: "EUR" });
 const priceList = (items = [workstation, care, euros]) => ({ items, total: items.length, limit: 100, offset: 0 });
 
-function open(currency = "USD", answers: Answers = {}): void {
+function open(currency = "USD", answers: Answers = {}, time = false): void {
   answer(fetchMock, { "GET /admin/products": priceList(), ...answers });
-  wrapper = mount(AddLineMenu, { props: { currency }, attachTo: document.body });
+  wrapper = mount(AddLineMenu, { props: { currency, time }, attachTo: document.body });
 }
 
 const toggle = () => wrapper!.get("button[data-bs-toggle]");
@@ -194,6 +194,17 @@ describe("Add a line", () => {
     await show();
     await blank!.trigger("click");
     expect(wrapper!.emitted("blank")).toHaveLength(1);
+    expect(toggle().attributes("aria-expanded")).toBe("false");
+  });
+
+  it("offers time from a project to the roles that invoice time, and says it was chosen", async () => {
+    open("USD", {}, true);
+    await show();
+    const [time] = wrapper!.findAll(".bc-admin-addmenu > .dropdown-item");
+    expect(time!.text()).toBe("Time from a projectUnbilled hours: one line, or a line per task");
+    expect(time!.find(".bi-stopwatch").exists()).toBe(true);
+    await time!.trigger("click");
+    expect(wrapper!.emitted("time")).toHaveLength(1);
     expect(toggle().attributes("aria-expanded")).toBe("false");
   });
 

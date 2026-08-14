@@ -10,7 +10,7 @@ import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { DAYS, LAST, choices, day, lee, listed, nothing, running, week } from "./time";
+import { DAYS, LAST, choices, day, lee, listed, nothing, office, ready, running, week } from "./time";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The page is looked at on the Sunday of the week, at 9:12:16 in the morning, Priya's timer having run since 7:30.
@@ -39,6 +39,7 @@ const makeRouter = (): Router =>
       { path: "/time", name: "admin-time", component: TimeView },
       { path: "/projects", name: "admin-projects", component: Blank },
       { path: "/projects/:id(\\d+)", name: "admin-project", component: Blank },
+      { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: Blank },
     ],
   });
 
@@ -159,13 +160,36 @@ describe("Time", () => {
 
     const ready = wrapper!.get("[data-test=ready]");
     expect(ready.findAll("li").map(text)).toEqual([
-      "KLOffice move, network and phonesKestrel Law · 9.25 h not invoiced$1,156.25",
+      "KLOffice move, network and phonesKestrel Law · 9.25 h not invoiced$1,156.25Open",
       "CLFleet dashboard, version 2Copperline Logistics · Design milestone, Dec 15$3,000.00Open",
     ]);
-    // Time by the hour waits for the way to invoice it; a milestone opens its project.
-    expect(ready.findAll("li")[0]!.find(".btn").exists()).toBe(false);
-    expect(ready.get("li a.btn").attributes("href")).toBe("/projects/3");
+    // A role that may not invoice time opens the project; a milestone opens its project.
+    expect(ready.findAll("li a.btn").map((a) => a.attributes("href"))).toEqual(["/projects/4", "/projects/3"]);
     expect(ready.get(".bc-acts a").attributes("href")).toBe("/projects");
+  });
+
+  it("leads from what is ready to invoicing it: the project's Invoice unbilled time, or the draft it is on", async () => {
+    const invoicer: Staff = { ...admin, permissions: [...admin.permissions, "time.invoice", "documents.write"] };
+    await open(
+      "/time",
+      {
+        "GET /admin/time": week({
+          ready: [ready[0]!, { project: office, minutes: 120, draft: 77, milestone: null, amount: 25000 }, ready[1]!],
+        }),
+      },
+      invoicer,
+    );
+    const rows = wrapper!.get("[data-test=ready]").findAll("li");
+    expect(rows.map(text)).toEqual([
+      "KLOffice move, network and phonesKestrel Law · 9.25 h not invoiced$1,156.25Invoice",
+      "KLOffice move, network and phonesKestrel Law · 2 h on a draft$250.00Open draft",
+      "CLFleet dashboard, version 2Copperline Logistics · Design milestone, Dec 15$3,000.00Open",
+    ]);
+    expect(rows.map((li) => li.get("a.btn").attributes("href"))).toEqual([
+      "/projects/4?invoice=1",
+      "/invoices/drafts/77",
+      "/projects/3",
+    ]);
   });
 
   it("moves through the weeks, back as far as there is time, and back to this one", async () => {

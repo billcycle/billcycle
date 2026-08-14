@@ -23,7 +23,9 @@
 package projects
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -105,6 +107,25 @@ func (r projectRequest) input() projsvc.Input {
 	return in
 }
 
+// timeRequest is the time chosen to invoice, as Invoice unbilled time sends
+// it from a project's page: the entries, by their IDs, and how the lines
+// read, all, task or entry, empty being one line for all of it.
+type timeRequest struct {
+	Entries []uint64 `json:"entries"`
+	Lines   string   `json:"lines"`
+}
+
+// input is the request as the projects service takes it, of the project
+// with the ID.
+func (r timeRequest) input(project uint64) projsvc.TimeInput {
+	return projsvc.TimeInput{Project: project, Entries: r.Entries, Lines: r.Lines}
+}
+
+// draftMade is the draft invoicing made, by its ID, which the editor opens.
+type draftMade struct {
+	ID uint64 `json:"id"`
+}
+
 // taskRequest is a task as it is added, renamed, or ticked off or not: a
 // field left out stays as it is. A task is added with a name.
 type taskRequest struct {
@@ -180,6 +201,13 @@ type projectResponse struct {
 	Price          int64 `json:"price"`
 	ToInvoice      int64 `json:"to_invoice"`
 	MilestonesLeft int64 `json:"milestones_left"`
+	// UnbilledMinutes is a project by the hour's billable time on no sent
+	// invoice, which ToInvoice is at its rate, DraftedMinutes of it on a
+	// draft, and InvoicedMinutes its time on one sent; each 0 for a
+	// project billed any other way.
+	UnbilledMinutes int `json:"unbilled_minutes"`
+	DraftedMinutes  int `json:"drafted_minutes"`
+	InvoicedMinutes int `json:"invoiced_minutes"`
 	// LoggedMinutes is all the time logged on it, to the minute, which its
 	// hours used of the budget are.
 	LoggedMinutes int       `json:"logged_minutes"`
@@ -194,7 +222,8 @@ func newProjectResponse(l projsvc.Listed, logged int) projectResponse {
 		ID: p.ID, Name: p.Name, Billing: p.Billing, Currency: p.Currency, Rate: p.Rate,
 		BudgetMinutes: p.BudgetMinutes, DueOn: p.DueOn, StartedOn: p.StartedOn, Status: p.Status, DoneAt: p.DoneAt,
 		Customer: newCustomerRef(l.Customer), Lead: newPersonRef(l.Lead), Price: l.Price, ToInvoice: l.ToInvoice,
-		MilestonesLeft: l.Milestones, LoggedMinutes: logged, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
+		MilestonesLeft: l.Milestones, UnbilledMinutes: l.Unbilled, DraftedMinutes: l.Drafted,
+		InvoicedMinutes: l.Invoiced, LoggedMinutes: logged, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -238,7 +267,8 @@ type milestoneResponse struct {
 	DueOn    string `json:"due_on"`
 	WaitsFor string `json:"waits_for"`
 	// Status is scheduled, for one with a day, or pending, for one that
-	// waits for something to happen.
+	// waits for something to happen, until an invoice bills it: drafted
+	// while it is on a draft, then invoiced once sent, and paid.
 	Status string `json:"status"`
 }
 
@@ -271,17 +301,52 @@ type oneResponse struct {
 	WeekStart string          `json:"week_start"`
 	WeekEnd   string          `json:"week_end"`
 	Entries   []entryResponse `json:"entries"`
+	// Invoices are those billing its work, none void: its drafts, then the
+	// rest, the latest first. Overdue is what its customer owes past due,
+	// null for nothing and for an internal project. Time is where a project
+	// by the hour's billable time stands, null for one billed any other way.
+	Invoices []projectInvoice      `json:"invoices"`
+	Overdue  *overdueResponse      `json:"overdue"`
+	Time     *timeStandingResponse `json:"time"`
+}
+
+// projectInvoice is an invoice billing a project's work, as its Invoices
+// card lists it: a draft has no number yet. Billed is what it bills of the
+// work, before tax, and Minutes the time it bills.
+type projectInvoice struct {
+	ID       uint64  `json:"id"`
+	Number   *string `json:"number"`
+	Status   string  `json:"status"`
+	IssuedOn string  `json:"issued_on"`
+	DueOn    string  `json:"due_on"`
+	Total    int64   `json:"total"`
+	Billed   int64   `json:"billed"`
+	Minutes  int     `json:"minutes"`
+}
+
+// timeStandingResponse is where a project by the hour's billable time
+// stands: on no invoice, and what it comes to at the rate; on its drafts,
+// and their totals; and on its invoices sent, and what they billed for it.
+type timeStandingResponse struct {
+	FreeMinutes     int   `json:"free_minutes"`
+	FreeAmount      int64 `json:"free_amount"`
+	DraftedMinutes  int   `json:"drafted_minutes"`
+	DraftedAmount   int64 `json:"drafted_amount"`
+	InvoicedMinutes int   `json:"invoiced_minutes"`
+	InvoicedAmount  int64 `json:"invoiced_amount"`
 }
 
 // entryResponse is time logged on a project, as its page lists it: whose it
 // is, and the task or milestone it is on, each null for none or for one
-// removed since.
+// removed since. Billed is the status of the invoice it is on, draft, due
+// or paid, and "" while it is on none.
 type entryResponse struct {
 	ID        uint64    `json:"id"`
 	WorkedOn  string    `json:"worked_on"`
 	Minutes   int       `json:"minutes"`
 	Note      string    `json:"note"`
 	Billable  bool      `json:"billable"`
+	Billed    string    `json:"billed"`
 	Person    personRef `json:"person"`
 	Task      *partRef  `json:"task"`
 	Milestone *partRef  `json:"milestone"`
@@ -293,9 +358,9 @@ type partRef struct {
 	Name string `json:"name"`
 }
 
-func newEntryResponse(e timesvc.Entry) entryResponse {
+func newEntryResponse(e timesvc.Entry, billed string) entryResponse {
 	out := entryResponse{
-		ID: e.ID, WorkedOn: e.WorkedOn, Minutes: e.Minutes, Note: e.Note, Billable: e.Billable,
+		ID: e.ID, WorkedOn: e.WorkedOn, Minutes: e.Minutes, Note: e.Note, Billable: e.Billable, Billed: billed,
 		Person: personRef{ID: e.Staff.ID, Name: e.Staff.Name},
 	}
 	if e.Task != nil {
@@ -327,12 +392,36 @@ func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime)
 		Product: newProductRef(one.Product), Tasks: make([]taskResponse, 0, len(one.Tasks)),
 		Milestones: make([]milestoneResponse, 0, len(one.Milestones)), Today: today,
 		Fields: customfields.Form(one.Fields), WeekStart: logged.Start, WeekEnd: logged.End,
-		Entries: make([]entryResponse, 0, len(logged.Entries)),
+		Entries: make([]entryResponse, 0, len(logged.Entries)), Invoices: make([]projectInvoice, 0, len(one.Invoices)),
+		Overdue: newOverdueResponse(one.Overdue),
 	}
 	minutes := 0
+	onInvoice := map[uint64]int{}
+	entries := make([]models.TimeEntry, 0, len(logged.Entries))
 	for _, e := range logged.Entries {
-		out.Entries = append(out.Entries, newEntryResponse(e))
+		out.Entries = append(out.Entries, newEntryResponse(e, one.InvoiceStatus(e.InvoiceID)))
 		minutes += e.Minutes
+		if e.InvoiceID != nil {
+			onInvoice[*e.InvoiceID] += e.Minutes
+		}
+		entries = append(entries, e.TimeEntry)
+	}
+	for _, inv := range one.Invoices {
+		out.Invoices = append(out.Invoices, projectInvoice{
+			ID: inv.ID, Number: inv.Number, Status: inv.Status, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+			Total: inv.Total, Billed: one.Billed[inv.ID], Minutes: onInvoice[inv.ID],
+		})
+	}
+	if one.Project.Billing == models.ProjectHourly {
+		st := one.TimeStanding(entries)
+		out.Time = &timeStandingResponse{
+			FreeMinutes: st.FreeMinutes, FreeAmount: st.FreeAmount, DraftedMinutes: st.DraftedMinutes,
+			DraftedAmount: st.DraftedAmount, InvoicedMinutes: st.InvoicedMinutes, InvoicedAmount: st.InvoicedAmount,
+		}
+		// As the list says it: what is on a draft is still to invoice.
+		listed.Unbilled, listed.Drafted, listed.Invoiced = st.FreeMinutes+st.DraftedMinutes, st.DraftedMinutes,
+			st.InvoicedMinutes
+		listed.ToInvoice = models.TimeAmount(listed.Unbilled, one.Project.Rate)
 	}
 	if one.Quote != nil {
 		out.Quote = &quoteRef{Number: one.Quote.Number, Title: one.Quote.Title}
@@ -340,16 +429,106 @@ func newOneResponse(one *projsvc.One, today string, logged *timesvc.ProjectTime)
 	for i := range one.Tasks {
 		out.Tasks = append(out.Tasks, newTaskResponse(&one.Tasks[i]))
 	}
-	for _, m := range one.Milestones {
+	for i := range one.Milestones {
+		m := &one.Milestones[i]
+		status := one.MilestoneStatus(m)
 		out.Milestones = append(out.Milestones, milestoneResponse{
-			ID: m.ID, Name: m.Name, Amount: m.Amount, DueOn: m.DueOn, WaitsFor: m.WaitsFor, Status: m.Status(),
+			ID: m.ID, Name: m.Name, Amount: m.Amount, DueOn: m.DueOn, WaitsFor: m.WaitsFor, Status: status,
 		})
 		listed.Price += m.Amount
-		listed.Milestones++
+		// One on a draft is still to invoice until the draft is sent, as the
+		// list counts it.
+		if status != models.MilestoneInvoiced && status != models.MilestonePaid {
+			listed.ToInvoice += m.Amount
+			listed.Milestones++
+		}
 	}
-	// Nothing invoices a milestone yet, so each is still to invoice.
-	listed.ToInvoice = listed.Price
 	out.projectResponse = newProjectResponse(listed, minutes)
+	return out
+}
+
+// unbilledResponse is a project's time not invoiced yet, as Invoice unbilled
+// time offers it: the project, with its customer, rate and currency; what a
+// line of all of it is called; the tasks its entries are on, in the order a
+// line for each task takes, which the window's preview follows; each entry,
+// the latest first, with what it comes to; and what the customer owes past
+// due, null for nothing.
+type unbilledResponse struct {
+	Project unbilledProject  `json:"project"`
+	Line    string           `json:"line"`
+	Tasks   []partRef        `json:"tasks"`
+	Entries []unbilledEntry  `json:"entries"`
+	Overdue *overdueResponse `json:"overdue"`
+}
+
+// unbilledProject is the project whose time it is.
+type unbilledProject struct {
+	ID       uint64      `json:"id"`
+	Name     string      `json:"name"`
+	Customer customerRef `json:"customer"`
+	Currency string      `json:"currency"`
+	Rate     int64       `json:"rate"`
+}
+
+// unbilledEntry is an entry of time not invoiced: whose it is, the task it
+// is on, null for none, and what it comes to at the project's rate.
+type unbilledEntry struct {
+	ID       uint64    `json:"id"`
+	WorkedOn string    `json:"worked_on"`
+	Minutes  int       `json:"minutes"`
+	Note     string    `json:"note"`
+	Person   personRef `json:"person"`
+	Task     *partRef  `json:"task"`
+	Amount   int64     `json:"amount"`
+}
+
+// overdueResponse is what a customer owes past due: how much, on how many
+// invoices, and the one longest overdue, by its number, and its days late.
+type overdueResponse struct {
+	Amount int64  `json:"amount"`
+	Count  int    `json:"count"`
+	Number string `json:"number"`
+	Days   int    `json:"days"`
+}
+
+func newOverdueResponse(o *projsvc.Overdue) *overdueResponse {
+	if o == nil {
+		return nil
+	}
+	return &overdueResponse{Amount: o.Amount, Count: o.Count, Number: o.Number, Days: o.Days}
+}
+
+func newUnbilledResponse(u *projsvc.Unbilled) unbilledResponse {
+	out := unbilledResponse{
+		Project: unbilledProject{
+			ID: u.Project.ID, Name: u.Project.Name, Customer: customerRef{Slug: u.Customer.Slug, Name: u.Customer.Name},
+			Currency: u.Project.Currency, Rate: u.Project.Rate,
+		},
+		Line: u.Line, Tasks: []partRef{}, Entries: make([]unbilledEntry, 0, len(u.Entries)),
+		Overdue: newOverdueResponse(u.Overdue),
+	}
+	var tasks []models.ProjectTask
+	for _, e := range u.Entries {
+		if e.Task != nil && !slices.ContainsFunc(tasks, func(t models.ProjectTask) bool { return t.ID == e.Task.ID }) {
+			tasks = append(tasks, *e.Task)
+		}
+	}
+	slices.SortFunc(tasks, func(a, b models.ProjectTask) int {
+		return cmp.Or(cmp.Compare(a.SortNo, b.SortNo), cmp.Compare(a.ID, b.ID))
+	})
+	for _, t := range tasks {
+		out.Tasks = append(out.Tasks, partRef{ID: t.ID, Name: t.Name})
+	}
+	for _, e := range u.Entries {
+		entry := unbilledEntry{
+			ID: e.ID, WorkedOn: e.WorkedOn, Minutes: e.Minutes, Note: e.Note,
+			Person: personRef{ID: e.Staff.ID, Name: e.Staff.Name}, Amount: e.Amount,
+		}
+		if e.Task != nil {
+			entry.Task = &partRef{ID: e.Task.ID, Name: e.Task.Name}
+		}
+		out.Entries = append(out.Entries, entry)
+	}
 	return out
 }
 
@@ -374,17 +553,37 @@ type countsResponse struct {
 // are, are under way, and of those how many are internal; what the
 // milestones of fixed prices still have to invoice, in each currency, the
 // business's first, Currency being the business's; the next day one is
-// invoiced on, with its project, or null; and the minutes the team has
-// logged this week, all of them and those billable.
+// invoiced on, with its project, or null; the time of projects by the hour
+// still to invoice; and the minutes the team has logged this week, all of
+// them and those billable.
 type figuresResponse struct {
-	Currency     string        `json:"currency"`
-	All          int64         `json:"all"`
-	Active       int64         `json:"active"`
-	Internal     int64         `json:"internal"`
-	ToInvoice    []sumResponse `json:"to_invoice"`
-	Next         *nextResponse `json:"next"`
-	WeekMinutes  int           `json:"week_minutes"`
-	WeekBillable int           `json:"week_billable"`
+	Currency     string                `json:"currency"`
+	All          int64                 `json:"all"`
+	Active       int64                 `json:"active"`
+	Internal     int64                 `json:"internal"`
+	ToInvoice    []sumResponse         `json:"to_invoice"`
+	Next         *nextResponse         `json:"next"`
+	Time         timeToInvoiceResponse `json:"time"`
+	WeekMinutes  int                   `json:"week_minutes"`
+	WeekBillable int                   `json:"week_billable"`
+}
+
+// timeToInvoiceResponse is the billable time of projects by the hour on no
+// sent invoice: its minutes, what it comes to in each currency, the
+// business's first, and what of that is on a draft, in the same order.
+type timeToInvoiceResponse struct {
+	Minutes int           `json:"minutes"`
+	Amounts []sumResponse `json:"amounts"`
+	Drafted []sumResponse `json:"drafted"`
+}
+
+// newSumResponses are sums as the page reads them.
+func newSumResponses(sums []projsvc.Sum) []sumResponse {
+	out := make([]sumResponse, 0, len(sums))
+	for _, s := range sums {
+		out = append(out, sumResponse{Currency: s.Currency, Amount: s.Amount})
+	}
+	return out
 }
 
 // sumResponse is an amount in one currency.

@@ -101,6 +101,7 @@ type weekBody struct {
 	Ready   []struct {
 		Project   refBody `json:"project"`
 		Minutes   int     `json:"minutes"`
+		Draft     *uint64 `json:"draft"`
 		Milestone *struct {
 			ID     uint64 `json:"id"`
 			Name   string `json:"name"`
@@ -312,7 +313,8 @@ func TestTimeThroughTheAPI(t *testing.T) {
 		t.Fatalf("today's minutes %+v", week)
 	}
 	if len(week.Ready) != 2 || week.Ready[0].Project.Name != "Office move" || week.Ready[0].Minutes != 30 ||
-		week.Ready[0].Amount != 6750 || week.Ready[0].Milestone != nil || week.Ready[1].Milestone == nil {
+		week.Ready[0].Amount != 6750 || week.Ready[0].Draft != nil || week.Ready[0].Milestone != nil ||
+		week.Ready[1].Milestone == nil {
 		t.Fatalf("ready to invoice %+v", week.Ready)
 	}
 

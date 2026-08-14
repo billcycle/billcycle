@@ -57,6 +57,18 @@ describe("a draft's lines as the editor holds them", () => {
     });
   });
 
+  it("keep the reference of a line billing a project's work, and send it back, with the minutes it bills", () => {
+    const ref = "a".repeat(32);
+    const timed = rowOf({ ...draft.lines[0]!, time_ref: ref, minutes: 75 }, "USD", EN);
+    expect(timed).toMatchObject({ timeRef: ref, minutes: 75 });
+    expect(readRow(timed, "USD", EN).line.time_ref).toBe(ref);
+    // A milestone's line bills no time.
+    expect(rowOf({ ...draft.lines[0]!, time_ref: "milestone-3" }, "USD", EN)).toMatchObject({ minutes: 0 });
+    const plain = rowOf(draft.lines[0]!, "USD", EN);
+    expect(plain.timeRef).toBeUndefined();
+    expect(readRow(plain, "USD", EN).line).not.toHaveProperty("time_ref");
+  });
+
   it("put a quote's kept line back billed as it was, a discount always once", () => {
     expect(rowOf(draft.lines[0]!, "USD", EN).monthly).toBe(false);
     expect(rowOf({ ...draft.lines[0]!, monthly: true }, "USD", EN).monthly).toBe(true);

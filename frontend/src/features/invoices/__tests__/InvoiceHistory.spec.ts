@@ -431,6 +431,19 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says one made from a project's time, and one of a fixed price's milestone", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("invoices.draft_made", { project: "Fleet dashboard", milestone: "Design" }, 2, system),
+        entry("invoices.draft_made", { project: "Office move", minutes: 870 }, 1),
+      ]),
+    ).toEqual([
+      ["Created by BillCycle for the milestone Design", "Dec 2, 9:30 AM", ""],
+      ["Created by Sam Ortiz from project time", "Dec 1, 9:30 AM", ""],
+    ]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([

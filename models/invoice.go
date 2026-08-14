@@ -190,6 +190,12 @@ type Invoice struct {
 	// with the rest. It is 0 on any other invoice, and on the rest of a quote
 	// whose deposit was voided.
 	Deposit int64 `gorm:"column:deposit;not null;default:0"`
+	// ProjectID is the project whose time or milestones the invoice bills,
+	// drafted from its page, by the daily run of its dated milestones or
+	// with the editor's Time from a project; nil for one that bills no
+	// project. A draft holds one project's work at most, so that what each
+	// project has invoiced is the invoices that name it.
+	ProjectID *uint64 `gorm:"column:project_id;index:idx_invoices_project_id"`
 }
 
 // QuotePartDeposit is the part of a quote an invoice bills that is the
@@ -455,6 +461,12 @@ type InvoiceLine struct {
 	DiscountPercent int   `gorm:"column:discount_percent;not null"`
 	DiscountAmount  int64 `gorm:"column:discount_amount;not null"`
 	Amount          int64 `gorm:"column:amount;not null"`
+	// TimeRef ties a line made from a project's time to the entries it
+	// bills, which carry the same reference (TimeEntry.TimeRef), and a
+	// milestone's line to its milestone (MilestoneRef): a draft's lines are
+	// deleted and written again on each save, so their IDs cannot. It is
+	// blank on a line that bills neither.
+	TimeRef string `gorm:"column:time_ref;size:32;not null;default:''"`
 }
 
 // TableName is the invoice_lines table.
