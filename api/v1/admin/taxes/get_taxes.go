@@ -20,7 +20,8 @@ import (
 )
 
 // getTaxes is Settings › Taxes as it stands: the states listed, the
-// customers in each and elsewhere, the named rates, and who is exempt.
+// customers in each and elsewhere, the named rates, who is exempt, and this
+// year's tax.
 func (h *Handler) getTaxes(c *gin.Context) {
 	h.answer(c, http.StatusOK)
 }

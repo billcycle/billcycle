@@ -20,8 +20,8 @@ afterEach(() => {
 });
 
 const answered: TaxPage = page({ today: "2026-12-09" });
-const salesTax: Rate = { id: 1, name: "Sales tax", rate: "6", default: true };
-const reduced: Rate = { id: 2, name: "Reduced", rate: "2.5", default: false };
+const salesTax: Rate = { id: 1, name: "Sales tax", rate: "6", default: true, invoices: 9 };
+const reduced: Rate = { id: 2, name: "Reduced", rate: "2.5", default: false, invoices: 1 };
 
 async function open(rate: Rate | null, rates: Rate[], answers: Answers = {}) {
   answer(fetchMock, answers);

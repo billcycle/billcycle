@@ -44,12 +44,14 @@ export interface Elsewhere {
   no_place: number;
 }
 
-// Rate is a named rate of the one-rate way (rateResponse); the default is the one every customer pays.
+// Rate is a named rate of the one-rate way (rateResponse); the default is the one every customer pays. invoices is how
+// many of the invoices paid this year were taxed at it, by its name, as Reports › Tax collected counts them.
 export interface Rate {
   id: number;
   name: string;
   rate: string;
   default: boolean;
+  invoices: number;
 }
 
 // Exempt is a customer who pays no tax (exemptResponse), with their certificate as far as it was given.
@@ -61,14 +63,24 @@ export interface Exempt {
   expires: string;
 }
 
+// Collected is the tax collected this year in one currency, in its minor units (collectedResponse).
+export interface Collected {
+  currency: string;
+  amount: number;
+}
+
 // TaxPage is Settings › Taxes as it stands (pageResponse). today is the day where the business is, the earliest a
-// rate can change from.
+// rate can change from. collected is the tax collected this year in each currency there is anything to report in, the
+// business's own first, and exempt_invoices how many invoices the exempt customers were sent this year, both as
+// Reports › Tax collected says them.
 export interface TaxPage {
   today: string;
   regions: Region[];
   elsewhere: Elsewhere;
   rates: Rate[];
   exempt: Exempt[];
+  collected: Collected[];
+  exempt_invoices: number;
 }
 
 // How tax is charged: by where each customer is, or one rate for everyone (the taxes.tax_by setting).

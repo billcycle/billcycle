@@ -346,3 +346,51 @@ func TestTaxThatCannotBeRead(t *testing.T) {
 		})
 	}
 }
+
+// Settings › Taxes says of this year what the Tax collected tab says of it:
+// what was collected in each currency, the business's first; how many
+// invoices paid this year each named rate taxed, in any currency; and how
+// many invoices the exempt customers were sent this year, in any currency.
+func TestTaxYear(t *testing.T) {
+	w := taxWorld(t)
+	brauhaus := w.customer(t, "Brauhaus eG", "EUR", func(c *models.Customer) { c.TaxExempt = true })
+	w.bill(t, brauhaus, "2026-06-01", 5000)
+	w.bill(t, brauhaus, "2025-06-01", 5000, paidOn("2025-07-01"))
+	w.taxed(t, w.customer(t, "Cedar & Stone", "USD"), "2026-05-01", 10000,
+		[]models.InvoiceTax{oneRate("Reduced", 2000, 10000, 200)}, paidOn("2026-05-10"))
+
+	y, err := w.svc.TaxYear(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%+v %v %d", y.Collected, y.Rates, y.Exempt); got !=
+		"[{Currency:USD Amount:12380} {Currency:EUR Amount:600}] map[Reduced:1 Sales tax:1] 3" {
+		t.Fatalf("this year = %s", got)
+	}
+	for _, c := range y.Collected {
+		x, err := w.svc.Tax(t.Context(), reports.ThisYear, c.Currency)
+		if err != nil || x.Collected != c.Amount {
+			t.Fatalf("the Tax collected tab says %d in %s, %v; Settings › Taxes %d", x.Collected, c.Currency, err,
+				c.Amount)
+		}
+	}
+
+	// What cannot be read is an error that says what.
+	for _, tt := range []struct {
+		name  string
+		fault testsupport.Fault
+		want  string
+	}{
+		{"the currencies", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "find the currencies billed in"},
+		{"the invoices paid", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, "find the invoices paid"},
+		{"the exempt", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, "find the exempt customers"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, w.db, tt.fault)
+			if _, err := w.svc.TaxYear(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}

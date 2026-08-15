@@ -6957,6 +6957,9 @@ export const en = {
     ratesAbout: "A line marked taxable takes the default rate. A customer with an exemption takes none.",
     name: "Name",
     appliesTo: "Applies to",
+    // How many invoices each rate was on this year, as Reports › Tax collected counts them.
+    thisYear: "This year",
+    invoices: "{n} invoices | {n} invoice | {n} invoices",
     noRates: "No rate yet. Until one is added, no customer pays tax.",
     default: "Default",
     appliesDefault: "Products marked taxable",
@@ -7007,6 +7010,13 @@ export const en = {
     askCertificateHelp:
       "When a customer is marked exempt, staff type its number and when it expires, and can attach a copy.",
     askCertificateSwitch: "Ask for a certificate number",
+    // The tax collected this year, as Reports › Tax collected adds it up: "$376.10 on paid invoices this year · Reports",
+    // and a line for each other currency there is any in.
+    collected: "Tax collected",
+    collectedOn: "on paid invoices this year",
+    collectedPlus: "+ {amount}",
+    collectedReports: "Reports",
+    collectedFrom: "Added up from the invoices",
     // An exempt customer's certificate, as far as it was given.
     certificate: "Certificate {number}",
     certificateUntil: "Certificate {number}, until {date}",

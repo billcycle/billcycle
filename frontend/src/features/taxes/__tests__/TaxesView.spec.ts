@@ -29,6 +29,8 @@ afterEach(() => {
 
 const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
+// reader may read the reports too, as every role but Staff may.
+const reader: Staff = { ...admin, permissions: [...admin.permissions, "records.read"] };
 
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
@@ -58,6 +60,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/reports/:report", name: "admin-reports", component: Blank },
     ],
   });
   await router.push("/settings/taxes");
@@ -283,9 +286,10 @@ describe("choosing one rate everywhere", () => {
     expect(note(bare).text()).toBe(
       "No rate is added yet: until one is, no customer pays tax. Invoices already sent keep their tax.",
     );
+    expect(section(bare, "Tax rates").get("tbody td").attributes("colspan")).toBe("5");
     expect(table(bare, "Tax rates")).toEqual([
       ["No rate yet. Until one is added, no customer pays tax."],
-      ["Exempt", "0%", "Customers with an exemption certificate", ""],
+      ["Exempt", "0%", "Customers with an exemption certificate", "2 invoices", ""],
     ]);
   });
 });
@@ -296,18 +300,25 @@ describe("Settings › Taxes, one rate everywhere", () => {
       "GET /admin/settings": settings({ tax_by: { value: "one_rate", changed: null } }),
       "GET /admin/taxes": page({
         rates: [
-          { id: 1, name: "Sales tax", rate: "6", default: true },
-          { id: 2, name: "Reduced", rate: "2.5", default: false },
+          { id: 1, name: "Sales tax", rate: "6", default: true, invoices: 9 },
+          { id: 2, name: "Reduced", rate: "2.5", default: false, invoices: 1 },
         ],
+        exempt_invoices: 0,
       }),
     });
     expect(source(w, "Tax by")).toBe("Default: one rate everywhere");
     expect(note(w).exists()).toBe(false);
     expect(w.findAll(".bc-set h3").map((h) => h.text())).not.toContain("Where a customer is");
+    // This year is how many invoices paid this year each rate taxed, and how many the exempt customers were sent.
+    expect(
+      section(w, "Tax rates")
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["Name", "Rate", "Applies to", "This year", "Actions"]);
     expect(table(w, "Tax rates")).toEqual([
-      ["Sales tax / Default", "6%", "Products marked taxable", "Edit Sales tax"],
-      ["Reduced", "2.5%", "None while another is the default", "Edit Reduced"],
-      ["Exempt", "0%", "Customers with an exemption certificate", ""],
+      ["Sales tax / Default", "6%", "Products marked taxable", "9 invoices", "Edit Sales tax"],
+      ["Reduced", "2.5%", "None while another is the default", "1 invoice", "Edit Reduced"],
+      ["Exempt", "0%", "Customers with an exemption certificate", "0 invoices", ""],
     ]);
     expect(foot(w, "Tax rates")).toBe("Add a rate");
   });
@@ -355,6 +366,39 @@ describe("how tax is worked out, and exemptions", () => {
     expect(source(w, "Exempt customers")).toBe("3 customers, marked on the customer");
     expect(source(w, "Ask for the certificate")).toBe("Default: on");
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+  });
+
+  it("says the tax collected this year in each currency, and leads to the report that adds it up", async () => {
+    const w = await open(
+      {
+        "GET /admin/taxes": page({
+          collected: [
+            { currency: "USD", amount: 37610 },
+            { currency: "CAD", amount: 1200 },
+            { currency: "EUR", amount: 0 },
+          ],
+        }),
+      },
+      reader,
+    );
+    const titles = w.findAll(".bc-set h3").map((h) => h.text());
+    expect(titles.indexOf("Tax collected")).toBe(titles.indexOf("Ask for the certificate") + 1);
+    const collected = row(w, "Tax collected");
+    expect(collected.find("p").exists()).toBe(false);
+    expect(collected.get(".fw-semibold").text()).toBe("$376.10");
+    // A currency nothing was collected in is left out; none is added to another.
+    expect(collected.get("fieldset").element.textContent).toBe(
+      "$376.10 on paid invoices this year · Reports+ CA$12.00",
+    );
+    expect(collected.get("a").attributes("href")).toBe("/reports/tax");
+    expect(source(w, "Tax collected")).toBe("Added up from the invoices");
+  });
+
+  it("says nothing collected, and leads nowhere for whoever may not read the reports", async () => {
+    const w = await open({ "GET /admin/taxes": page({ collected: [{ currency: "USD", amount: 0 }] }) });
+    const collected = row(w, "Tax collected");
+    expect(collected.get("fieldset").element.textContent).toBe("$0.00 on paid invoices this year");
+    expect(collected.find("a").exists()).toBe(false);
   });
 
   it("says when nobody is exempt", async () => {
@@ -434,7 +478,13 @@ describe("whoever may only look", () => {
 
   it("sees the rates without Edit or Add a rate", async () => {
     const w = await open({ "GET /admin/settings": settings({ tax_by: { value: "one_rate" } }) }, viewer);
-    expect(table(w, "Tax rates")[0]).toEqual(["Sales tax / Default", "6%", "Products marked taxable", ""]);
+    expect(table(w, "Tax rates")[0]).toEqual([
+      "Sales tax / Default",
+      "6%",
+      "Products marked taxable",
+      "9 invoices",
+      "",
+    ]);
     expect(section(w, "Tax rates").find(".border-top").exists()).toBe(false);
   });
 });

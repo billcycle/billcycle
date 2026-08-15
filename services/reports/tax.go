@@ -488,3 +488,57 @@ func (s *Service) exempt(ctx context.Context, of Of) ([]Exempt, error) {
 	}
 	return out, nil
 }
+
+// Year is this year's sales tax as the Tax collected tab adds it up, in
+// every currency, for Settings › Taxes to say beside its rates and its
+// exemptions.
+type Year struct {
+	// Collected is what was collected in each currency there is anything
+	// to report in, the business's own first though it is nothing.
+	Collected []Collected
+	// Rates is how many of the invoices paid this year were taxed at each
+	// named rate, by its name.
+	Rates map[string]int
+	// Exempt is how many invoices the customers marked exempt were sent
+	// this year.
+	Exempt int
+}
+
+// Collected is the tax collected in one currency, in its minor units.
+type Collected struct {
+	Currency string
+	Amount   int64
+}
+
+// TaxYear adds up this year's sales tax for Settings › Taxes, each figure
+// as the Tax collected tab says it of this year in each currency, so that
+// the two pages agree. A count of invoices is the same in any currency, so
+// the counts are of all of them; the tax is never added across currencies.
+func (s *Service) TaxYear(ctx context.Context) (Year, error) {
+	of, err := s.of(ctx, ThisYear, "")
+	if err != nil {
+		return Year{}, err
+	}
+	out := Year{Collected: make([]Collected, 0, len(of.Currencies)), Rates: map[string]int{}}
+	for _, currency := range of.Currencies {
+		of.Currency = currency
+		c, err := s.collect(ctx, of)
+		if err != nil {
+			return Year{}, err
+		}
+		out.Collected = append(out.Collected, Collected{Currency: currency, Amount: c.Collected})
+		for k, r := range c.rates {
+			if k.Kind == taxes.KindRate {
+				out.Rates[k.Name] += r.Invoices
+			}
+		}
+		exempt, err := s.exempt(ctx, of)
+		if err != nil {
+			return Year{}, err
+		}
+		for _, e := range exempt {
+			out.Exempt += e.Invoices
+		}
+	}
+	return out, nil
+}
