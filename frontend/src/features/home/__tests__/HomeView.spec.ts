@@ -118,6 +118,7 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/activity", name: "admin-activity", component: Blank },
       { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+      { path: "/reports/:report", name: "admin-reports", component: Blank },
     ],
   });
   await router.push("/");
@@ -544,6 +545,19 @@ describe("admin's home, on a normal day", () => {
       "31–60 days: $4,400.00",
     ]);
     expect(aging.get(".bc-stackbar > span").attributes("style")).toContain("flex: 675000 1 0");
+    // Billing reads no reports, so neither card leads to them.
+    expect(billed.find(".bc-acts").exists()).toBe(false);
+    expect(aging.find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("leads from the chart to Revenue and from the ages to Aging, for a role that reads the reports", async () => {
+    const w = await open(normalDay(), reader, asked);
+    const button = (title: string) => card(w, title).get(".card-header .bc-acts a");
+    expect(button("Billed and collected").text()).toBe("Reports");
+    expect(button("Billed and collected").attributes("href")).toBe("/reports/revenue");
+    expect(button("Billed and collected").classes()).toEqual(["btn", "btn-outline-secondary", "btn-sm"]);
+    expect(button("Outstanding by age").text()).toBe("Aging report");
+    expect(button("Outstanding by age").attributes("href")).toBe("/reports/aging");
   });
 
   it("lists what needs somebody, each with its one button, and the latest activity, for a reader", async () => {

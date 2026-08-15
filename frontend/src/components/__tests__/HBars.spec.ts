@@ -35,6 +35,22 @@ describe("bars across", () => {
     expect(track.attributes("aria-hidden")).toBe("true");
   });
 
+  // An icon before a row's name is for the eye, and the name alone is read.
+  it("marks a row with its icon before its name", () => {
+    const w = mount(HBars, {
+      props: {
+        rows: [
+          { label: "Card", value: 100, shown: "$1.00", icon: "credit-card" },
+          { label: "Check", value: 50, shown: "$0.50" },
+        ],
+      },
+    });
+    const names = w.findAll(".bc-bar-row > span:first-child");
+    expect(names[0]!.get("i").attributes()).toMatchObject({ class: "bi bi-credit-card", "aria-hidden": "true" });
+    expect(names[0]!.element.textContent).toBe(" Card");
+    expect(names[1]!.find("i").exists()).toBe(false);
+  });
+
   it("draws nothing longer than its track when every row is none", () => {
     const w = mount(HBars, { props: { rows: [{ label: "No project", value: 0, shown: "0 h" }] } });
     expect(w.get(".bc-bar-fill").attributes("style")).toBe("width: 0%;");

@@ -462,6 +462,15 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/products/ProductsView.vue"),
         meta: { title: "products.title", permission: "customers.read" },
       },
+      // Reports: a tab to each report at an address of its own, for whoever reads the records; Reports alone opens the
+      // first, Revenue.
+      { path: "reports", redirect: { name: "admin-reports", params: { report: "revenue" } } },
+      {
+        path: "reports/:report(revenue|aging|methods|tax|fees)",
+        name: "admin-reports",
+        component: () => import("@/features/reports/ReportsView.vue"),
+        meta: { title: "reports.title", permission: "records.read" },
+      },
       {
         path: "emails",
         name: "admin-emails",

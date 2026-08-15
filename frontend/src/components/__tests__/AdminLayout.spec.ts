@@ -50,6 +50,7 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
         children: [
           { path: "", name: "admin-home", component: Page, meta: { title: "home.title" } },
           { path: "profile", name: "admin-profile", component: Page, meta: { title: "profile.title" } },
+          { path: "reports/:report", name: "admin-reports", component: Page, meta: { title: "reports.title" } },
           { path: "emails", name: "admin-emails", component: Page, meta: { title: "emails.title" } },
           {
             path: "payment-events/:event?",
@@ -636,10 +637,13 @@ describe("admin's rail", () => {
     expect(link("Products")!.attributes("aria-current")).toBeUndefined();
   });
 
-  it("has Emails, Payment events and Activity under Records for the roles that may see records, each marked on its page", async () => {
+  it("has Reports, Emails, Payment events and Activity under Records for the roles that may see records, each marked on its page", async () => {
     const router = await open("/activity", viewer);
     const records = wrapper!.findAll(".bc-admin-rail nav .bc-rail-link").map((a) => a.text());
-    expect(records.slice(-3)).toEqual(["Emails", "Payment events", "Activity"]);
+    expect(records.slice(-4)).toEqual(["Reports", "Emails", "Payment events", "Activity"]);
+    expect(link("Reports")!.attributes("href")).toBe("/reports/revenue");
+    expect(link("Reports")!.find(".bi-bar-chart-line").exists()).toBe(true);
+    expect(link("Reports")!.attributes("aria-current")).toBeUndefined();
     expect(link("Activity")!.attributes("href")).toBe("/activity");
     expect(link("Activity")!.attributes("aria-current")).toBe("page");
     expect(link("Activity")!.find(".bi-clock-history").exists()).toBe(true);
@@ -655,6 +659,11 @@ describe("admin's rail", () => {
     await flushPromises();
     expect(link("Payment events")!.attributes("aria-current")).toBe("page");
     expect(link("Emails")!.attributes("aria-current")).toBeUndefined();
+    // Every report is on Reports.
+    await router.push("/reports/aging?currency=cad");
+    await flushPromises();
+    expect(link("Reports")!.attributes("aria-current")).toBe("page");
+    expect(link("Payment events")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Billing and Work without Records for Staff", async () => {

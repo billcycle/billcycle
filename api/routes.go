@@ -55,6 +55,7 @@ import (
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/services/reports"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -104,6 +105,8 @@ type Deps struct {
 	Projects *projects.Service
 	// Time is the time staff log, and the timers running.
 	Time *timekeeping.Service
+	// Reports adds up the figures behind the business.
+	Reports *reports.Service
 	// Connect tries Stripe's keys and PayPal's, and puts them in force.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, nil but
@@ -150,6 +153,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Quotes:         d.Quotes,
 		Projects:       d.Projects,
 		Time:           d.Time,
+		Reports:        d.Reports,
 		DevPay:         d.DevPay,
 		DevPayPal:      d.DevPayPal,
 	})

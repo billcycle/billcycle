@@ -55,10 +55,11 @@ type taxPageBody struct {
 		NoPlace int `json:"no_place"`
 	} `json:"elsewhere"`
 	Rates []struct {
-		ID      uint64 `json:"id"`
-		Name    string `json:"name"`
-		Rate    string `json:"rate"`
-		Default bool   `json:"default"`
+		ID       uint64 `json:"id"`
+		Name     string `json:"name"`
+		Rate     string `json:"rate"`
+		Default  bool   `json:"default"`
+		Invoices int    `json:"invoices"`
 	} `json:"rates"`
 	Exempt []struct {
 		Slug        string `json:"slug"`
@@ -66,6 +67,11 @@ type taxPageBody struct {
 		Certificate string `json:"certificate"`
 		Expires     string `json:"expires"`
 	} `json:"exempt"`
+	Collected []struct {
+		Currency string `json:"currency"`
+		Amount   int64  `json:"amount"`
+	} `json:"collected"`
+	ExemptInvoices int `json:"exempt_invoices"`
 }
 
 // taxBody is what a customer, or a place, pays today.
@@ -121,7 +127,8 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 
 	page := a.taxPage(sam)
 	if page.Today != time.Now().UTC().Format(time.DateOnly) || page.Regions == nil || len(page.Regions) != 0 ||
-		page.Rates == nil || page.Exempt == nil || page.Elsewhere.Places == nil {
+		page.Rates == nil || page.Exempt == nil || page.Elsewhere.Places == nil || len(page.Collected) != 1 ||
+		page.Collected[0].Currency != "USD" || page.Collected[0].Amount != 0 || page.ExemptInvoices != 0 {
 		t.Fatalf("before anything: %+v", page)
 	}
 
@@ -248,8 +255,34 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 	rate := fmt.Sprintf("/api/v1/admin/taxes/rates/%d", rates[0].ID)
 	rec = a.do(request{method: http.MethodPut, path: rate, cookie: sam, body: map[string]any{"name": "Sales tax", "rate": "7", "default": true}})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[taxPageBody](t, rec).Rates; got[0].Rate != "7" {
+	if got := decode[taxPageBody](t, rec).Rates; got[0].Rate != "7" || got[0].Invoices != 0 {
 		t.Fatalf("rate changed: %s", rec.Body)
+	}
+
+	// This year's tax is said beside the rates and the exemptions, as
+	// Reports › Tax collected adds it up: an invoice paid at the rate today,
+	// to the customer marked exempt since.
+	var customer models.Customer
+	if err := a.db.Where("slug = ?", added.Slug).First(&customer).Error; err != nil {
+		t.Fatal(err)
+	}
+	today, number := time.Now().UTC().Format(time.DateOnly), "INV-2026-0001"
+	paid := models.Invoice{
+		CustomerID: customer.ID, Status: models.InvoicePaid, Number: &number, Title: "Phones", IssuedOn: today,
+		DueOn: today, Currency: "USD", SendTo: []string{}, Subtotal: 10000, TaxTotal: 700, Total: 10700,
+		AmountPaid: 10700, PaidOn: today, CreatedBy: "Sam Ortiz", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := a.db.Create(&paid).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Create(&models.InvoiceTax{
+		InvoiceID: paid.ID, LineNo: 1, Kind: "rate", Name: "Sales tax", Rate: 7000, Base: 10000, Amount: 700,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if page := a.taxPage(sam); page.Rates[0].Invoices != 1 || len(page.Collected) != 1 ||
+		page.Collected[0].Amount != 700 || page.ExemptInvoices != 1 {
+		t.Fatalf("this year: %+v", page)
 	}
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes", cookie: sam,
 		body: map[string]any{"tax_by": "one_rate"}}), http.StatusOK, "")
@@ -440,6 +473,8 @@ func TestTaxesWhenTheDatabaseFails(t *testing.T) {
 		fault testsupport.Fault
 	}{
 		{"reading the page", request{method: http.MethodGet, path: "/api/v1/admin/taxes"}, regions},
+		{"reading this year's tax", request{method: http.MethodGet, path: "/api/v1/admin/taxes"},
+			testsupport.Fault{Op: testsupport.Row, Table: "credit_notes"}},
 		{"asking what a place pays", request{method: http.MethodGet, path: "/api/v1/admin/taxes/place?country=US&region=VT"}, regions},
 		{"reading what a customer pays", request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental"}, regions},
 		{"listing a state", request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions",

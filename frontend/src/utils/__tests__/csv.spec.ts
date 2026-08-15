@@ -23,6 +23,8 @@ describe("csv", () => {
     ["=HYPERLINK(1)", `"'=HYPERLINK(1)"`],
     ["+1 802 555 0188", `"'+1 802 555 0188"`],
     ["-2+3", `"'-2+3"`],
+    ["-40.63+A1", `"'-40.63+A1"`],
+    ["-1.", `"'-1."`],
     ["@SUM(A1)", `"'@SUM(A1)"`],
     ["\t=1", `"'\t=1"`],
     ["\r=1", `"'\r=1"`],
@@ -31,7 +33,7 @@ describe("csv", () => {
     expect(csv([[value]])).toBe(`\uFEFF${want}\r\n`);
   });
 
-  it.each([["a=b"], ["Net 30"], ["2026-12-07"], ["Harbor & Pine Dental"], ["’quoted’"]])(
+  it.each([["a=b"], ["Net 30"], ["2026-12-07"], ["Harbor & Pine Dental"], ["’quoted’"], ["-40.63"], ["-7"]])(
     "leaves %j as it is",
     (value) => {
       expect(csv([[value]])).toBe(`\uFEFF"${value}"\r\n`);

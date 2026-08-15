@@ -61,7 +61,7 @@ export const page = (more: Partial<TaxPage> = {}): TaxPage => ({
     ],
     no_place: 0,
   },
-  rates: [{ id: 1, name: "Sales tax", rate: "6", default: true }],
+  rates: [{ id: 1, name: "Sales tax", rate: "6", default: true, invoices: 9 }],
   exempt: [
     {
       slug: "mapleton-library-foundation",
@@ -70,6 +70,8 @@ export const page = (more: Partial<TaxPage> = {}): TaxPage => ({
       expires: "2027-06-30",
     },
   ],
+  collected: [{ currency: "USD", amount: 37610 }],
+  exempt_invoices: 2,
   ...more,
 });
 

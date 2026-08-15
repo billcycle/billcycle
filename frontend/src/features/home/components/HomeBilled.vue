@@ -2,18 +2,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import BarsChart from "@/components/BarsChart.vue";
 import type { Figures } from "@/features/home/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { monthName } from "@/utils/dates";
 
 // What each month of this year billed and collected, January to December, the months to come empty, in the business's
 // currency: the invoices sent and not void, by the month they are dated, beside what payments brought in, by the day it
-// came in, each in the drawing's colour for it. Its Reports button waits for the reports. While anything is owed, was
-// billed or came in in another currency, which the bars leave out, the line under the title says which currency they
-// are in.
+// came in, each in the drawing's colour for it. Its Reports button opens Revenue, which adds the same up, for a role
+// that may read the reports. While anything is owed, was billed or came in in another currency, which the bars leave
+// out, the line under the title says which currency they are in.
 const props = defineProps<{ figures: Figures; currency: string; today: string }>();
 const { t } = useI18n();
+const session = useAdminSessionStore();
 
 const year = computed(() => props.today.slice(0, 4));
 const labels = computed(() =>
@@ -33,6 +36,14 @@ const sub = computed(() => {
       <div class="min-w-0">
         <h2>{{ t("home.billed") }}</h2>
         <p class="bc-sub">{{ sub }}</p>
+      </div>
+      <div v-if="session.can('records.read')" class="bc-acts">
+        <RouterLink
+          :to="{ name: 'admin-reports', params: { report: 'revenue' } }"
+          class="btn btn-outline-secondary btn-sm"
+        >
+          {{ t("home.reports") }}
+        </RouterLink>
       </div>
     </div>
     <div class="card-body">

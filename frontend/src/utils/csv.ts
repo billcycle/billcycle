@@ -7,10 +7,12 @@
 //
 // A field that starts with =, +, -, @, a tab or a carriage return is started with an apostrophe, so that a spreadsheet
 // shows it as the words it is rather than working it out as a formula: what is exported was typed by somebody, a
-// customer's name or a note, and a formula in it could reach out of the sheet when it is opened.
+// customer's name or a note, and a formula in it could reach out of the sheet when it is opened. A field that is only a
+// number, as an amount taken back is ("-40.63"), is left as it is: it is no formula, and with the apostrophe a
+// spreadsheet would take it for words and leave it out of a sum.
 export function csv(rows: string[][]): string {
-  const field = (value: string): string =>
-    `"${(/^[=+\-@\t\r]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
+  const formula = (value: string): boolean => /^[=+\-@\t\r]/.test(value) && !/^-\d+(\.\d+)?$/.test(value);
+  const field = (value: string): string => `"${(formula(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
   return `\uFEFF${rows.map((row) => row.map(field).join(",")).join("\r\n")}\r\n`;
 }
 

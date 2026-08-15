@@ -8,6 +8,8 @@ import { periods } from "@/features/invoices/api";
 import { kinds, type TaxBy } from "@/features/products/api";
 import { billings, statuses as projectStatuses } from "@/features/projects/api";
 import type { Device } from "@/features/profile/api";
+import { AGES } from "@/features/reports/ages";
+import { periods as reportPeriods, reports } from "@/features/reports/api";
 import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
 import { modes } from "@/stores/theme";
@@ -336,6 +338,17 @@ describe("the words", () => {
     "taxOneRateHelp",
   ])("customers.%s, which the customer form's currency or sales tax puts together, has words in English", (key) => {
     expect(typeof words(`customers.${key}`)).toBe("string");
+  });
+
+  // Reports puts together each report's name, its periods by the names the API gives them, a period at the end of a
+  // line and in a total row, the ages of what is owed, and what a provider kept by the way it came.
+  it.each([
+    ...reports.map((report) => `reports.names.${report}`),
+    ...reportPeriods.flatMap((p) => [`reports.periods.${p}`, `reports.when.${p}`, `reports.wholes.${p}`]),
+    ...AGES.flatMap((age) => [`reports.ages.${age}`, `reports.agesShort.${age}`]),
+    ...["card", "bank_account"].map((method) => `reports.methods.keptOn.${method}`),
+  ])("%s, which Reports puts together, has words in English", (key) => {
+    expect(typeof words(key), key).toBe("string");
   });
 
   // How a payment came and the card it was paid with, by the names the server gives them (models and the payment

@@ -241,6 +241,7 @@ export const en = {
     time: "Time",
     products: "Products",
     records: "Records",
+    reports: "Reports",
     emails: "Emails",
     paymentEvents: "Payment events",
     activity: "Activity",
@@ -2445,9 +2446,12 @@ export const en = {
     byMonth: "{year}, by month · {month} so far",
     inCurrency: "In {currency}",
     billedLabel: "Billed and collected by month, {year}",
-    // What is owed by how long past its due date: "$61,212.50 in 15 invoices".
+    // The button to the reports, where the same is added up in full.
+    reports: "Reports",
+    // What is owed by how long past its due date: "$61,212.50 in 15 invoices", and the button to the report of it.
     aging: "Outstanding by age",
     agingSub: "{amount} in {invoices}",
+    agingReport: "Aging report",
     ages: {
       notDue: "Not yet due",
       days30: "1–30 days",
@@ -6953,6 +6957,9 @@ export const en = {
     ratesAbout: "A line marked taxable takes the default rate. A customer with an exemption takes none.",
     name: "Name",
     appliesTo: "Applies to",
+    // How many invoices each rate was on this year, as Reports › Tax collected counts them.
+    thisYear: "This year",
+    invoices: "{n} invoices | {n} invoice | {n} invoices",
     noRates: "No rate yet. Until one is added, no customer pays tax.",
     default: "Default",
     appliesDefault: "Products marked taxable",
@@ -7003,6 +7010,13 @@ export const en = {
     askCertificateHelp:
       "When a customer is marked exempt, staff type its number and when it expires, and can attach a copy.",
     askCertificateSwitch: "Ask for a certificate number",
+    // The tax collected this year, as Reports › Tax collected adds it up: "$376.10 on paid invoices this year · Reports",
+    // and a line for each other currency there is any in.
+    collected: "Tax collected",
+    collectedOn: "on paid invoices this year",
+    collectedPlus: "+ {amount}",
+    collectedReports: "Reports",
+    collectedFrom: "Added up from the invoices",
     // An exempt customer's certificate, as far as it was given.
     certificate: "Certificate {number}",
     certificateUntil: "Certificate {number}, until {date}",
@@ -7953,6 +7967,271 @@ export const en = {
     pages: "Pages",
     previous: "Previous page",
     next: "Next page",
+  },
+  // Reports: the figures behind the business, a tab to each report, each over a period and in one currency.
+  reports: {
+    title: "Reports",
+    tabs: "Which report",
+    names: {
+      revenue: "Revenue",
+      aging: "Aging",
+      methods: "By method",
+      tax: "Tax collected",
+      fees: "Fees collected",
+    },
+    // Over the tabs: the period a report is of, which Aging, being of today, has none of; the currency, by its code;
+    // and the report as a CSV.
+    period: "Period",
+    periods: {
+      "this-year": "This year",
+      "last-12-months": "Last 12 months",
+      "this-quarter": "This quarter",
+      "last-year": "Last year",
+    },
+    currency: "Currency",
+    download: "Download CSV",
+    // The period as a line ends with it: "How customers paid this year", "… in the last 12 months".
+    when: {
+      "this-year": "this year",
+      "last-12-months": "in the last 12 months",
+      "this-quarter": "this quarter",
+      "last-year": "last year",
+    },
+    // What the row under a table by month or by quarter adds up.
+    wholes: {
+      "this-year": "Year",
+      "last-12-months": "12 months",
+      "this-quarter": "Quarter",
+      "last-year": "Year",
+    },
+    // Under the title, each report's own line: "Billed and collected, Jan 1 to Dec 6, 2026"; "What is owed on December
+    // 6, 2026, by how late it is". Tax collected says how tax is worked out: by where the customer is, or at one rate.
+    subs: {
+      revenue: "Billed and collected, {span}",
+      aging: "What is owed on {day}, by how late it is",
+      methods: "How customers paid {when}",
+      tax: "Sales tax by where the customer is, on the invoices paid {when}",
+      taxOneRate: "Sales tax at each rate, on the invoices paid {when}",
+      fees: "The processing fees customers paid, against what each provider kept",
+    },
+    // A period from its first day to the last it has figures for: "Jan 1 to Dec 6, 2026".
+    span: "{from} to {to}",
+    // Under the tabs: the currency the report is in, by its code. Nothing is ever converted.
+    inOne:
+      "In {currency}, the one currency your customers are billed in. Each currency is totalled on its own, and nothing is converted.",
+    inSome:
+      "In {currency}, one of the currencies your customers are billed in. Each currency is totalled on its own, and nothing is converted.",
+    // A period by name, as a chart's label says it: "2026", "Q4 2026", "Jan 2026 to Dec 2026"; and the line over a
+    // chart by month: "2026, by month · December so far", "2026 · December so far".
+    quarter: "Q{n} {year}",
+    months: "{from} to {to}",
+    byMonth: "{period}, by month",
+    soFar: "{period}, by month · {month} so far",
+    soFarAlone: "{period} · {month} so far",
+    // What the figures count.
+    invoices: "No invoices | {n} invoice | {n} invoices",
+    openInvoices: "No open invoices | {n} open invoice | {n} open invoices",
+    payments: "No payments | {n} payment | {n} payments",
+    customers: "No customers | {n} customer | {n} customers",
+    days: "{n} days | {n} day | {n} days",
+    // The tables' words that several reports share.
+    none: "—",
+    noFee: "No fee",
+    total: "Total",
+    month: "Month",
+    customer: "Customer",
+    invoicesHead: "Invoices",
+    amount: "Amount",
+    share: "Share",
+    figures: "The figures",
+    feesCollected: "Fees collected",
+    providersFees: "Provider's fees",
+    // Under a way money came: "Through Stripe", or "Recorded by staff".
+    through: "Through {provider}",
+    recordedByStaff: "Recorded by staff",
+    revenue: {
+      billed: "Billed",
+      collected: "Collected",
+      // What share of what was billed was collected, and what is still open on the period's invoices.
+      ofBilled: "Collected of billed",
+      stillOpen: "{amount} still open",
+      daysToPay: "Days to get paid",
+      daysToPaySub: "On average, leaving out autopay",
+      chart: "Billed and collected",
+      chartLabel: "Billed and collected by month, {period}",
+      top: "Top customers",
+      topSub: "By what was billed {when}",
+      allCustomers: "All customers",
+      shareLabel: "Share of what was billed",
+      openNow: "Open now",
+      nothing: "Nothing was billed {when}.",
+    },
+    // The spans of lateness, as home names them, and as the columns by customer name them.
+    ages: {
+      notDue: "Not yet due",
+      days30: "1–30 days",
+      days60: "31–60 days",
+      days90: "61–90 days",
+      over90: "Over 90 days",
+    },
+    agesShort: {
+      notDue: "Not yet due",
+      days30: "1–30",
+      days60: "31–60",
+      days90: "61–90",
+      over90: "Over 90",
+    },
+    aging: {
+      outstanding: "Outstanding",
+      overdue: "Overdue",
+      // The invoice overdue the longest: "93 days", "INV-2026-0281 · Osprey Charter Services".
+      oldest: "Oldest",
+      oldestSub: "{number} · {customer}",
+      nothingOverdue: "Nothing overdue",
+      byAge: "By age",
+      byAgeSub: "{amount} in {invoices}",
+      byAgeLabel: "Outstanding by age",
+      // A part of the bar, pointed at: "31–60 days: $4,400.00".
+      ageTitle: "{age}: {amount}",
+      age: "Age",
+      overdueFirst: "Overdue, oldest first",
+      overdueSub: "{invoices} · reminders and late fees go out on their own",
+      overdueInvoices: "Overdue invoices",
+      invoice: "Invoice",
+      title: "Title",
+      due: "Due",
+      daysLate: "Days late",
+      balance: "Balance",
+      noneOverdue: "Nothing is overdue.",
+      byCustomer: "By customer",
+      byCustomerSub: "{customers} with an open balance, the most overdue first",
+      noneOwed: "Nobody owes anything.",
+    },
+    methods: {
+      collected: "Collected",
+      online: "Paid online",
+      onlineSub: "{share} of it, by card, bank account or PayPal",
+      autopay: "By autopay",
+      byStaff: "Recorded by staff",
+      byStaffSub: "Checks and bank transfers",
+      howPaid: "How customers paid",
+      howPaidSub: "Money collected {when}, by method",
+      nothing: "Nothing came in {when}.",
+      brands: "Cards, by brand",
+      brandsSub: "{amount} on {payments}",
+      cardPayments: "no card payments | {n} card payment | {n} card payments",
+      noCards: "Nothing was paid by card {when}.",
+      // A card whose brand the payment provider did not say.
+      otherBrand: "Other cards",
+      brand: "Brand",
+      byMethod: "By method",
+      method: "Method",
+      payments: "Payments",
+      byAutopay: "By autopay",
+      // Under the table: what each provider kept of what was paid through it before the fee, of the payments whose fee
+      // it has said: "Of what was paid before the processing fee, Stripe kept 3.03% on cards and 0.45% on bank
+      // accounts, and PayPal kept 3.69%. See fees collected."
+      keptBefore: "Of what was paid before the processing fee, {kept}.",
+      kept: "{provider} kept {parts}",
+      keptOn: {
+        card: "{rate} on cards",
+        bank_account: "{rate} on bank accounts",
+      },
+      keptTwo: "{first}, and {second}",
+      seeFees: "See fees collected",
+    },
+    tax: {
+      collected: "Tax collected",
+      collectedSub: "On invoices paid {when}",
+      taxable: "Taxable sales",
+      taxableSub: "of {amount} in sales",
+      toCollect: "Still to collect",
+      toCollectSub: "On invoices not yet paid",
+      exempt: "Exempt customers",
+      noneExempt: "None",
+      byRegion: "By region",
+      byRegionSub: "From each invoice's own tax lines: the state's rate, and the town's where it has one",
+      byRate: "By rate",
+      byRateSub: "From each invoice's own tax lines",
+      where: "Where",
+      rate: "Rate",
+      registration: "Registration",
+      taxableHead: "Taxable",
+      collectedHead: "Collected",
+      // Under a state on a phone, where the column folds away: "$102.30 still to collect".
+      stillToCollect: "{amount} still to collect",
+      localTax: "Local tax",
+      nothing: "No tax was charged, and none is owed.",
+      byQuarter: "By quarter",
+      byQuarterSub: "Counted when the invoice was paid",
+      quarter: "Quarter",
+      invoicesPaid: "Invoices paid",
+      sales: "Sales",
+      taxHead: "Tax",
+      // How tax is worked out now: each state with its rate and its towns', "6%, plus 1% in 6 towns", or each named
+      // rate; what is taxed; where each town's local tax is charged; and the customers marked exempt.
+      how: "How tax is worked out",
+      howByLocation: "By where the customer is",
+      howOneRate: "One rate everywhere",
+      plus: "{rate}, plus {towns}",
+      inTowns: "{rate} in {towns}",
+      towns: "no towns | {n} town | {n} towns",
+      noSalesTax: "No sales tax",
+      elsewhere: "Anywhere else",
+      noneElsewhere: "None",
+      defaultRate: "{rate}, the default",
+      taxed: "Taxed",
+      taxedLines: "Lines marked taxable",
+      notTaxed: "Not taxed",
+      notTaxedLines: "Lines not marked taxable",
+      chargedIn: "{state}’s local tax is charged in {towns}.",
+      exemptOnFile: "Exempt, with a certificate on file:",
+      exemptList: "Exempt:",
+      // An exempt customer and what they were billed: "Mapleton Library Foundation, 2 invoices for $1,590.00".
+      exemptBilled: "{name}, {invoices} for {amount}",
+      noneExemptLine: "No customer is marked exempt.",
+      certificate: "Certificate",
+      settings: "Settings › Taxes",
+      settingsSets: "sets the rates and where each applies.",
+    },
+    fees: {
+      // What customers pay now: "Stripe 3% on cards, PayPal 3.5%".
+      onCards: "{provider} {terms} on cards",
+      onPayPal: "{provider} {terms}",
+      noneCharged: "No fee is charged now",
+      providersFees: "Providers' fees",
+      keptBy: "What {providers} kept",
+      // Payments whose fee their provider has yet to say, which count for nothing kept.
+      notKnown: "every fee known | {n} payment's fee not yet known | {n} payments' fees not yet known",
+      notCovered: "Not covered",
+      notCoveredSub: "Providers' fees less the fees collected",
+      covered: "Costs covered",
+      coveredSub: "On cards and PayPal, the fees against what the providers kept",
+      byMonth: "By month",
+      chartLabel: "Fees collected and providers' fees by month, {period}",
+      byProvider: "By provider",
+      provider: "Provider",
+      customersPay: "Customers pay",
+      difference: "Difference",
+      // A PayPal account is the one way PayPal takes.
+      everyPayment: "Every payment",
+      // Under the table: "Customers pay 3% on cards, 3.5% with PayPal, and nothing from a bank account; Settings ›
+      // Payments sets the rates."
+      customersPayLine: "Customers pay {parts};",
+      payOnCards: "{terms} on cards",
+      payNothingOnCards: "nothing on cards",
+      payWithPayPal: "{terms} with PayPal",
+      payNothingWithPayPal: "nothing with PayPal",
+      payNothingFromBank: "nothing from a bank account",
+      settings: "Settings › Payments",
+      settingsSets: "sets the rates.",
+    },
+    // The CSV: a town by its state, "Burlington, Vermont"; and the file, by the report, the last day it has figures for
+    // and the currency: "revenue-2026-12-06-usd.csv".
+    csv: {
+      local: "{town}, {state}",
+      file: "{report}-{day}-{currency}.csv",
+    },
   },
   // Emails: everything BillCycle sends, and what became of it.
   emails: {

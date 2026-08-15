@@ -91,6 +91,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Received(t.Context(), "2026-01-01", "2026-12-31")
 		return err
 	}
+	cameIn := func(w *world) error {
+		_, err := w.svc.CameIn(t.Context(), "2026-01-01", "2026-12-31")
+		return err
+	}
 	get := func(w *world) error {
 		_, err := w.svc.Get(t.Context(), "PAY-2026-0001")
 		return err
@@ -207,6 +211,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"autopay on PayPal accounts", q("customers", 0), onPayPal,
 			"count the customers autopay charges a PayPal account"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
+		{"came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, cameIn, "find how the money came in"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
 		{"get: the receipt's emails", q("emails", 0), get, "read the emails of the payment's receipt"},
 		{"get: the provider's events", q("payment_events", 0), get, "read what the payment provider said of the payment"},

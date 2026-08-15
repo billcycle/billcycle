@@ -14,7 +14,9 @@
 // Package taxes is admin's Settings › Taxes, past its settings: the states
 // the business collects sales tax in, with their rates over time and their
 // towns' rates, the named rates of the one-rate way, and what a place pays,
-// for the customer form to say as an address is typed.
+// for the customer form to say as an address is typed. Beside the rates and
+// the exemptions it says what this year's tax came to, as Reports › Tax
+// collected adds it up.
 //
 // Every rate goes both ways as the percentage written out ("6.5"), never as
 // a number with a fraction a float could get wrong.
@@ -27,16 +29,21 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/reports"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
 // Handler serves the taxes.
 type Handler struct {
-	taxes *taxsvc.Service
+	taxes   *taxsvc.Service
+	reports *reports.Service
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *taxsvc.Service) *Handler { return &Handler{taxes: s} }
+// NewHandler returns the handler, which reads this year's tax from the
+// reports.
+func NewHandler(s *taxsvc.Service, r *reports.Service) *Handler {
+	return &Handler{taxes: s, reports: r}
+}
 
 // answer is the page as a change left it, which every change answers with,
 // so that the counts beside each state are right without a second request.
@@ -46,11 +53,16 @@ func (h *Handler) answer(c *gin.Context, status int) {
 		response.Fail(c, err)
 		return
 	}
-	if status == http.StatusCreated {
-		response.Created(c, newPageResponse(&page))
+	year, err := h.reports.TaxYear(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPageResponse(&page))
+	if status == http.StatusCreated {
+		response.Created(c, newPageResponse(&page, &year))
+		return
+	}
+	response.OK(c, newPageResponse(&page, &year))
 }
 
 // regionRequest is Add a state or region: the country (US), the state by its
@@ -113,6 +125,19 @@ type pageResponse struct {
 	Elsewhere elsewhereResponse `json:"elsewhere"`
 	Rates     []rateResponse    `json:"rates"`
 	Exempt    []exemptResponse  `json:"exempt"`
+	// Collected is the tax collected this year in each currency there is
+	// anything to report in, the business's own first, and ExemptInvoices
+	// how many invoices the exempt customers were sent this year, both as
+	// Reports › Tax collected says them.
+	Collected      []collectedResponse `json:"collected"`
+	ExemptInvoices int                 `json:"exempt_invoices"`
+}
+
+// collectedResponse is the tax collected in one currency, in its minor
+// units.
+type collectedResponse struct {
+	Currency string `json:"currency"`
+	Amount   int64  `json:"amount"`
 }
 
 // regionResponse is a listed state: its rate today, the next change set for
@@ -173,16 +198,20 @@ type countResponse struct {
 	Customers int    `json:"customers"`
 }
 
-// rateResponse is a named rate.
+// rateResponse is a named rate, with how many of the invoices paid this
+// year were taxed at it, by its name.
 type rateResponse struct {
-	ID      uint64 `json:"id"`
-	Name    string `json:"name"`
-	Rate    string `json:"rate"`
-	Default bool   `json:"default"`
+	ID       uint64 `json:"id"`
+	Name     string `json:"name"`
+	Rate     string `json:"rate"`
+	Default  bool   `json:"default"`
+	Invoices int    `json:"invoices"`
 }
 
-func newRateResponse(r *models.TaxRate) rateResponse {
-	return rateResponse{ID: r.ID, Name: r.Name, Rate: taxsvc.FormatRate(r.Rate), Default: r.IsDefault}
+func newRateResponse(r *models.TaxRate, invoices int) rateResponse {
+	return rateResponse{
+		ID: r.ID, Name: r.Name, Rate: taxsvc.FormatRate(r.Rate), Default: r.IsDefault, Invoices: invoices,
+	}
 }
 
 // exemptResponse is a customer marked exempt, with their certificate's
@@ -194,7 +223,7 @@ type exemptResponse struct {
 	Expires     string `json:"expires"`
 }
 
-func newPageResponse(p *taxsvc.Page) pageResponse {
+func newPageResponse(p *taxsvc.Page, y *reports.Year) pageResponse {
 	out := pageResponse{
 		Today:   p.Today,
 		Regions: make([]regionResponse, 0, len(p.Regions)),
@@ -202,8 +231,10 @@ func newPageResponse(p *taxsvc.Page) pageResponse {
 			Customers: p.Elsewhere.Customers, Places: make([]countResponse, 0, len(p.Elsewhere.Places)),
 			NoPlace: p.Elsewhere.NoPlace,
 		},
-		Rates:  make([]rateResponse, 0, len(p.Rates)),
-		Exempt: make([]exemptResponse, 0, len(p.Exempt)),
+		Rates:          make([]rateResponse, 0, len(p.Rates)),
+		Exempt:         make([]exemptResponse, 0, len(p.Exempt)),
+		Collected:      make([]collectedResponse, 0, len(y.Collected)),
+		ExemptInvoices: y.Exempt,
 	}
 	for i := range p.Regions {
 		out.Regions = append(out.Regions, newRegionResponse(&p.Regions[i]))
@@ -212,7 +243,10 @@ func newPageResponse(p *taxsvc.Page) pageResponse {
 		out.Elsewhere.Places = append(out.Elsewhere.Places, countResponse{Country: c.Country, Region: c.Region, Customers: c.Customers})
 	}
 	for i := range p.Rates {
-		out.Rates = append(out.Rates, newRateResponse(&p.Rates[i]))
+		out.Rates = append(out.Rates, newRateResponse(&p.Rates[i], y.Rates[p.Rates[i].Name]))
+	}
+	for _, c := range y.Collected {
+		out.Collected = append(out.Collected, collectedResponse{Currency: c.Currency, Amount: c.Amount})
 	}
 	for _, e := range p.Exempt {
 		out.Exempt = append(out.Exempt, exemptResponse{

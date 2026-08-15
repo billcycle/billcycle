@@ -11,7 +11,7 @@ import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
-import { getTaxes, type Rate, type Region, type TaxPage } from "@/features/taxes/api";
+import { type Collected, getTaxes, type Rate, type Region, type TaxPage } from "@/features/taxes/api";
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
 import RegionModal from "@/features/taxes/components/RegionModal.vue";
@@ -21,6 +21,7 @@ import TaxRegions from "@/features/taxes/components/TaxRegions.vue";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
+import { money } from "@/utils/money";
 
 // Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states the business
 // collects sales tax in, or the named rates; how tax is worked out; and the customers who pay none. Admins and Billing
@@ -30,8 +31,10 @@ import { useToastsStore } from "@/stores/toasts";
 // the page shows what each answered. What the page shows follows Tax by as the form holds it, saved or not: choosing
 // one rate everywhere shows the rates it would charge, and who would start paying tax.
 //
-// The drawing's EU VAT section joins when a customer can be in the EU, the processing fee with Payments, and the tax
-// collected this year with paid invoices.
+// Beside the rates and the exempt customers it says what this year's tax came to, as Reports › Tax collected adds it
+// up, so that the two agree.
+//
+// The drawing's EU VAT section joins when a customer can be in the EU, and the processing fee with Payments.
 const BY = ["location", "one_rate"];
 const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
@@ -40,7 +43,7 @@ const ROWS = ["tax_by", "tax_prices", "tax_rounding", "tax_show_rates", "tax_lat
 // The settings whose change reaches documents not yet issued, which the bar says leaves those sent as they are.
 const REACH = ["tax_by", "tax_prices", "tax_rounding"];
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useTaxWords();
@@ -141,6 +144,19 @@ const why = computed(() => (REACH.some((n) => form.isDirty(n)) ? t("taxes.why") 
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
 const exemptCount = computed(() => data.value?.exempt.length ?? 0);
 
+// The tax collected this year: in the business's currency, though nothing was collected, and a line for each other
+// currency anything was in, never added to it. Whoever may read the reports is led to the one that adds it up.
+const collected = computed(() => {
+  const [first, ...others] = data.value?.collected ?? [];
+  const say = (c: Collected): string => money(c.amount, c.currency, locale.value);
+  return {
+    first: first ? say(first) : "",
+    on: ` ${t("taxes.collectedOn")}`,
+    others: others.filter((c) => c.amount !== 0).map((c) => t("taxes.collectedPlus", { amount: say(c) })),
+  };
+});
+const canSeeReports = computed(() => session.can("records.read"));
+
 async function submit(): Promise<void> {
   if (!canChange.value || form.busy.value || form.dirty.value.length === 0) {
     return;
@@ -217,7 +233,14 @@ function saved(answer: TaxPage, message: string, detail: string): void {
             @change="openChange"
             @edit="openRegion"
           />
-          <TaxRates v-else :rates="data.rates" :can-change="canChange" @add="openRate(null)" @edit="openRate" />
+          <TaxRates
+            v-else
+            :rates="data.rates"
+            :exempt-invoices="data.exempt_invoices"
+            :can-change="canChange"
+            @add="openRate(null)"
+            @edit="openRate"
+          />
         </template>
 
         <SettingsSection :title="t('taxes.howWorkedOut')">
@@ -329,6 +352,21 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               />
               <label class="form-check-label" :for="ids.ask">{{ t("taxes.askCertificateSwitch") }}</label>
             </div>
+          </SettingRow>
+          <SettingRow v-if="collected.first" :title="t('taxes.collected')">
+            <span class="fw-semibold">{{ collected.first }}</span>{{ collected.on
+            }}<template v-if="canSeeReports"
+              >{{ " · "
+              }}<RouterLink :to="{ name: 'admin-reports', params: { report: 'tax' } }">{{
+                t("taxes.collectedReports")
+              }}</RouterLink></template
+            >
+            <span v-for="line in collected.others" :key="line" class="d-block small text-body-secondary">{{
+              line
+            }}</span>
+            <template #source>
+              <span>{{ t("taxes.collectedFrom") }}</span>
+            </template>
           </SettingRow>
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>

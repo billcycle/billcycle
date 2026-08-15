@@ -73,6 +73,7 @@ import (
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/reports"
 	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -597,6 +598,11 @@ func runContext(ctx context.Context) error {
 	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online, payPal,
 		subscriptionService)
 
+	// The reports, added up from the invoices and the payments as home adds
+	// them up, and from the tax lines by the rates Settings › Taxes keeps.
+	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, online, payPal,
+		reports.Options{})
+
 	deps := api.Deps{
 		Config:         cfg,
 		Log:            log,
@@ -628,6 +634,7 @@ func runContext(ctx context.Context) error {
 		Quotes:         quoteService,
 		Projects:       projectService,
 		Time:           timeService,
+		Reports:        reportService,
 	}
 
 	r := newEngine(cfg, log, reg)
