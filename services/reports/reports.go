@@ -13,18 +13,18 @@
 
 // Package reports adds up the figures behind the business for the Reports
 // page: what was billed and what came in, what is owed by how late it is,
-// how customers paid, the sales tax collected and the processing fees, each
-// over a period where the business is and in one currency. Every sum is of
-// the one currency it is in and is never converted: a business that bills
-// in two reports on each of them alone.
+// monthly recurring, how customers paid, the sales tax collected and the
+// processing fees, each over a period where the business is and in one
+// currency. Every sum is of the one currency it is in and is never
+// converted: a business that bills in two reports on each of them alone.
 //
 // Where a domain's service already adds a figure up for another page, the
 // report reads it through that service, so that the two pages say the same:
 // what was billed and what is owed come from the invoices as admin's home
 // adds them up, by home's spans of lateness, and what came in from the
 // payments as home and the Payments list count it. What no other page adds
-// up, the tax lines and the days invoices took to be paid among them, is
-// read here.
+// up, the tax lines, the days invoices took to be paid and the
+// subscriptions' history among them, is read here.
 package reports
 
 import (
@@ -140,8 +140,8 @@ type Of struct {
 	Currencies []string
 }
 
-// Sum is what some invoices or payments come to, in minor units of the
-// report's currency, and how many there are.
+// Sum is what some invoices, payments or subscriptions come to, in minor
+// units of the report's currency, and how many there are.
 type Sum struct {
 	Amount int64
 	Count  int
