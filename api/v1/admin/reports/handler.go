@@ -12,9 +12,9 @@
 // limitations under the License.
 
 // Package reports is admin's Reports: revenue, what is owed by how late it
-// is, how customers paid, the sales tax collected and the processing fees,
-// each over a period and in one currency, added up from the records as they
-// are asked for.
+// is, monthly recurring, how customers paid, the sales tax collected, the
+// processing fees and the time logged and invoiced, each in one currency
+// and most over a period, added up from the records as they are asked for.
 //
 // Every amount is in minor units of the report's currency, never
 // converted, and every rate of tax goes as the percentage written out
@@ -63,8 +63,8 @@ func newOfResponse(o *reports.Of) ofResponse {
 	return out
 }
 
-// sumResponse is what some invoices or payments come to, and how many there
-// are.
+// sumResponse is what some invoices, payments or subscriptions come to, and
+// how many there are.
 type sumResponse struct {
 	Amount int64 `json:"amount"`
 	Count  int   `json:"count"`
@@ -402,6 +402,141 @@ func newFeesResponse(f *reports.Fees) feesResponse {
 	}
 	for _, w := range f.Ways {
 		out.Ways = append(out.Ways, newWayResponse(w))
+	}
+	return out
+}
+
+// recurringResponse is the Monthly recurring tab: monthly recurring at the
+// end of the period, or today while it runs, from how many subscriptions,
+// and how many of them charge themselves (null for a period over before
+// today); what the period gained and lost, each from how many
+// subscriptions; how many cancelled still run, to be lost once they end,
+// and the last day the last of them runs to (null with none); monthly
+// recurring the day before the period began, and churn, what the period
+// lost of it, as a percentage to the tenth (null with nothing to lose);
+// each month's figures; and the changes in the period, the oldest first.
+type recurringResponse struct {
+	ofResponse
+	Monthly       int64                     `json:"monthly"`
+	Subscriptions int                       `json:"subscriptions"`
+	Autopay       *int                      `json:"autopay"`
+	Gained        sumResponse               `json:"gained"`
+	Lost          sumResponse               `json:"lost"`
+	Ending        int                       `json:"ending"`
+	EndsBy        *string                   `json:"ends_by"`
+	Base          sumResponse               `json:"base"`
+	Churn         *float64                  `json:"churn"`
+	Months        []recurringMonthResponse  `json:"months"`
+	Changes       []recurringChangeResponse `json:"changes"`
+}
+
+// recurringMonthResponse is a month's monthly recurring at its end, or today
+// in this month, from how many subscriptions, both null for a month to
+// come, and what it gained and lost.
+type recurringMonthResponse struct {
+	Month         string `json:"month"`
+	Monthly       *int64 `json:"monthly"`
+	Subscriptions *int   `json:"subscriptions"`
+	Gained        int64  `json:"gained"`
+	Lost          int64  `json:"lost"`
+}
+
+// recurringChangeResponse is a change to a subscription's monthly
+// recurring: the day, its kind (started, paused, resumed, changed,
+// cancelled or ended), what it gained each month, or below zero what it
+// lost (for a cancellation, what it will lose once it ends), and a
+// cancellation's last day or a pause's end, or null; with the
+// subscription's ID, its name and status as they are now (cancelled for one
+// that runs to its end), and its customer's name.
+type recurringChangeResponse struct {
+	On           string  `json:"on"`
+	Kind         string  `json:"kind"`
+	Amount       int64   `json:"amount"`
+	EndsOn       *string `json:"ends_on"`
+	Subscription uint64  `json:"subscription"`
+	Name         string  `json:"name"`
+	Status       string  `json:"status"`
+	Customer     string  `json:"customer"`
+}
+
+func newRecurringResponse(r *reports.Recurring) recurringResponse {
+	out := recurringResponse{
+		ofResponse: newOfResponse(&r.Of), Monthly: r.Monthly, Subscriptions: r.Subscriptions, Autopay: r.Autopay,
+		Gained: newSumResponse(r.Gained), Lost: newSumResponse(r.Lost), Ending: r.Ending, EndsBy: r.EndsBy,
+		Base: newSumResponse(r.Base), Churn: r.Churn, Months: make([]recurringMonthResponse, 0, len(r.Months)),
+		Changes: make([]recurringChangeResponse, 0, len(r.Changes)),
+	}
+	for _, m := range r.Months {
+		out.Months = append(out.Months, recurringMonthResponse{
+			Month: m.Month, Monthly: m.Monthly, Subscriptions: m.Subscriptions, Gained: m.Gained, Lost: m.Lost,
+		})
+	}
+	for _, c := range r.Changes {
+		out.Changes = append(out.Changes, recurringChangeResponse{
+			On: c.On, Kind: c.Kind, Amount: c.Amount, EndsOn: c.EndsOn, Subscription: c.SubscriptionID, Name: c.Name,
+			Status: c.Status, Customer: c.Customer,
+		})
+	}
+	return out
+}
+
+// timeResponse is the Time tab: the minutes the team logged this week, all
+// of them and those billable; what the billable time on projects by the hour
+// in the currency still to invoice comes to, a draft's included, in how many
+// minutes; what the invoices sent this year billed of time, in how many
+// minutes, and of milestones; the projects under way and those done this
+// year; and each person's time this week.
+type timeResponse struct {
+	ofResponse
+	Minutes         int                   `json:"minutes"`
+	Billable        int                   `json:"billable"`
+	NotInvoiced     int64                 `json:"not_invoiced"`
+	Unbilled        int                   `json:"unbilled"`
+	FromTime        int64                 `json:"from_time"`
+	FromTimeMinutes int                   `json:"from_time_minutes"`
+	Milestones      int64                 `json:"milestones"`
+	Projects        []timeProjectResponse `json:"projects"`
+	People          []timePersonResponse  `json:"people"`
+}
+
+// timeProjectResponse is a project as the Time tab lists it: how it is
+// billed, its customer's name, empty for an internal project; the minutes
+// logged on it and its budget's, null for none; what of its time is still
+// to invoice, null but by the hour; and what its invoices billed of its time
+// or milestones, null for an internal project.
+type timeProjectResponse struct {
+	ID          uint64 `json:"id"`
+	Name        string `json:"name"`
+	Billing     string `json:"billing"`
+	Customer    string `json:"customer"`
+	Logged      int    `json:"logged"`
+	Budget      *int   `json:"budget"`
+	NotInvoiced *int64 `json:"not_invoiced"`
+	Invoiced    *int64 `json:"invoiced"`
+}
+
+// timePersonResponse is a member of staff's time this week, all of it and
+// what is billable.
+type timePersonResponse struct {
+	Name     string `json:"name"`
+	Minutes  int    `json:"minutes"`
+	Billable int    `json:"billable"`
+}
+
+func newTimeResponse(r *reports.Time) timeResponse {
+	out := timeResponse{
+		ofResponse: newOfResponse(&r.Of), Minutes: r.Minutes, Billable: r.Billable, NotInvoiced: r.NotInvoiced,
+		Unbilled: r.Unbilled, FromTime: r.FromTime, FromTimeMinutes: r.FromTimeMinutes, Milestones: r.Milestones,
+		Projects: make([]timeProjectResponse, 0, len(r.Projects)), People: make([]timePersonResponse, 0, len(r.People)),
+	}
+	for _, p := range r.Projects {
+		out.Projects = append(out.Projects, timeProjectResponse{
+			ID: p.ID, Name: p.Name, Billing: p.Billing, Customer: p.Customer, Logged: p.Logged, Budget: p.Budget,
+			NotInvoiced: p.NotInvoiced, Invoiced: p.Invoiced,
+		})
+	}
+	for _, p := range r.People {
+		out.People = append(out.People, timePersonResponse{Name: p.Name, Minutes: p.Minutes, Billable: p.Billable})
 	}
 	return out
 }
