@@ -26,7 +26,7 @@ import (
 )
 
 // snapshot is every subscription, its lines and how many entries the trail
-// has, for a test to tell whether anything changed.
+// and the history have, for a test to tell whether anything changed.
 func (w *world) snapshot(t *testing.T) string {
 	t.Helper()
 	var subs []models.Subscription
@@ -40,7 +40,9 @@ func (w *world) snapshot(t *testing.T) string {
 	for i := range subs {
 		subs[i].CreatedAt, subs[i].UpdatedAt = subs[i].CreatedAt.UTC(), subs[i].UpdatedAt.UTC()
 	}
-	return said(t, map[string]any{"subscriptions": subs, "lines": lines, "entries": w.entries(t)})
+	return said(t, map[string]any{
+		"subscriptions": subs, "lines": lines, "entries": w.entries(t), "changes": w.changesCount(t),
+	})
 }
 
 // Each statement the service sends, failed in turn, is an error that says
@@ -179,6 +181,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change: clearing its lines", op(testsupport.Delete, "subscription_lines"), change, "clear the subscription's lines"},
 		{"change: its lines", op(testsupport.Create, "subscription_lines"), change, "write the subscription's lines"},
 		{"change: the trail", op(testsupport.Create, "activity"), change, "record subscriptions.changed"},
+		{"change: the history", op(testsupport.Create, "subscription_changes"), reprice,
+			"write the subscription's history"},
 		{"change: whom to tell of a new amount", q("customer_people", 0), reprice, "read the customers' people"},
 		{"change: telling of a new amount", op(testsupport.Create, "emails"), reprice,
 			"queue the subscription_amount email"},
@@ -225,6 +229,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			"change what the subscription bills"},
 		{"new price: its line", op(testsupport.Update, "subscription_lines"), newPrice,
 			"change the subscription's lines"},
+		{"new price: the history", op(testsupport.Create, "subscription_changes"), newPrice,
+			"write the subscription's history"},
 		{"new price: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity", After: 1}, newPrice,
 			"record subscriptions.changed"},
 		{"new price: telling its customer", op(testsupport.Create, "emails"), newPrice,

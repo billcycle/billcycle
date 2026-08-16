@@ -16,6 +16,7 @@ package payments_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -372,8 +373,9 @@ func shortDay(t *testing.T, day string) string {
 // reminded as any other, and pause its subscription, until the customer
 // chooses another method or staff resume it; one that is not running is
 // left as it is, and so is one its customer cancelled, which runs to its
-// last day with no next run for a pause to keep. Settings may leave the
-// customer and staff unemailed.
+// last day with no next run for a pause to keep. The subscription's history
+// keeps the pause, with no day to end, from which it adds nothing to monthly
+// recurring. Settings may leave the customer and staff unemailed.
 func TestAutopayAfterItsLastTry(t *testing.T) {
 	tests := []struct {
 		name, status string
@@ -415,6 +417,21 @@ func TestAutopayAfterItsLastTry(t *testing.T) {
 			}
 			trail := w.trailOf(t, subscriptions.ActionPaused)
 			says := detailsOf(t, w.trailOf(t, payments.ActionAutopayGaveUp)[0])
+			var history []models.SubscriptionChange
+			if err := w.db.Where("subscription_id = ?", sub.ID).Find(&history).Error; err != nil {
+				t.Fatal(err)
+			}
+			kept := fmt.Sprint(len(history))
+			if len(history) == 1 {
+				h := history[0]
+				kept = fmt.Sprintf("%s %s %d>%d %s %v", h.HappenedOn, h.Kind, h.MonthlyBefore, h.MonthlyAfter, h.Currency,
+					h.EndsOn)
+			}
+			if want := fmt.Sprintf("2026-12-08 paused %d>0 USD <nil>", sub.Monthly); tt.paused && kept != want {
+				t.Errorf("the history keeps %s, want %s", kept, want)
+			} else if !tt.paused && kept != "0" {
+				t.Errorf("the history keeps %s, want nothing", kept)
+			}
 			if tt.paused {
 				if sub.Status != models.SubscriptionPaused || sub.PausedUntil != nil || sub.PausedBy != "BillCycle" {
 					t.Errorf("the subscription is %s until %v, by %q", sub.Status, sub.PausedUntil, sub.PausedBy)

@@ -70,6 +70,10 @@ func TestARunThatFailsMakesNothing(t *testing.T) {
 		{"the number it is written for", q("counters", 0), nil, "read the counts"},
 		{"its send", op(testsupport.Create, "scheduled_sends", 0), nil, "schedule the run's invoice to be sent"},
 		{"moving it on", op(testsupport.Update, "subscriptions", 0), nil, "move the subscription on"},
+		{"its start in its history", op(testsupport.Create, "subscription_changes", 0), nil,
+			"write the subscription's history"},
+		{"its end in its history", op(testsupport.Create, "subscription_changes", 1), last,
+			"write the subscription's history"},
 		{"its end", op(testsupport.Create, "activity", 1), last, "record subscriptions.ended"},
 	}
 	for _, tt := range tests {

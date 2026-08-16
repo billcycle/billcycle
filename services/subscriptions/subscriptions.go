@@ -293,6 +293,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}); err != nil {
 			return err
 		}
+		if err := s.markChange(ctx, tx, *before, sub, now); err != nil {
+			return err
+		}
 		if !ended {
 			// A customer chosen anew, before its first run, never had the
 			// old amount: there is nothing to tell them it changed from.
@@ -300,6 +303,15 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 				return nil
 			}
 			return s.tellAmount(ctx, tx, *c, sub, *before)
+		}
+		// Running, it added its new share until the change ended it, which
+		// markChange wrote; paused, it added nothing.
+		var share int64
+		if before.Status == models.SubscriptionActive {
+			share = sub.Monthly
+		}
+		if err := s.ended(ctx, tx, &sub, before.Status != models.SubscriptionScheduled, share, now); err != nil {
+			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},

@@ -128,6 +128,10 @@ func baselineTables() []any {
 		// (services/subscriptions).
 		&models.Subscription{},
 		&models.SubscriptionLine{},
+		// Each change to what a subscription adds to monthly recurring, by
+		// the day it happened, which Reports › Monthly recurring adds up
+		// (services/subscriptions).
+		&models.SubscriptionChange{},
 		// What each customer agreed to when they turned autopay on
 		// (services/payments).
 		&models.AutopayAgreement{},
