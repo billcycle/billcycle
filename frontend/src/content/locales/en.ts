@@ -2207,6 +2207,8 @@ export const en = {
   // Charts: what a bar says when it is pointed at, "Dec: Billed $4,000.00".
   charts: {
     bar: "{at}: {name} {amount}",
+    // A point on a line, pointed at: "Mar: $1,950.00".
+    point: "{at}: {amount}",
   },
   // Days in a list, as the drawing writes them: "3, 7 and 14", with no comma before the last, where the language's own
   // list puts one. Every day but the last goes between the commas, then the last.
