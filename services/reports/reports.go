@@ -13,18 +13,21 @@
 
 // Package reports adds up the figures behind the business for the Reports
 // page: what was billed and what came in, what is owed by how late it is,
-// monthly recurring, how customers paid, the sales tax collected and the
-// processing fees, each over a period where the business is and in one
-// currency. Every sum is of the one currency it is in and is never
-// converted: a business that bills in two reports on each of them alone.
+// monthly recurring, how customers paid, the sales tax collected, the
+// processing fees, and the time logged and invoiced, each over a period
+// where the business is and in one currency. Every sum is of the one
+// currency it is in and is never converted: a business that bills in two
+// reports on each of them alone.
 //
 // Where a domain's service already adds a figure up for another page, the
 // report reads it through that service, so that the two pages say the same:
 // what was billed and what is owed come from the invoices as admin's home
 // adds them up, by home's spans of lateness, and what came in from the
-// payments as home and the Payments list count it. What no other page adds
-// up, the tax lines, the days invoices took to be paid and the
-// subscriptions' history among them, is read here.
+// payments as home and the Payments list count it, and what is still to
+// invoice of the projects and the time logged as the Projects and Time
+// pages add them up. What no other page adds up, the tax lines, the days
+// invoices took to be paid, the subscriptions' history and what invoices
+// billed of the projects among them, is read here.
 package reports
 
 import (
@@ -98,6 +101,8 @@ type Service struct {
 	invoices      Invoices
 	payments      Payments
 	taxes         Taxes
+	work          Projects
+	logged        Logged
 	cards, paypal Online
 	now           func() time.Time
 }
@@ -105,15 +110,16 @@ type Service struct {
 // New returns the service, which names cards as the provider that takes
 // payments by card and bank account, and paypal as the one PayPal accounts
 // pay through.
-func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, tx Taxes, cards, paypal Online,
-	opts Options,
+func New(gdb *gorm.DB, st Settings, inv Invoices, pay Payments, tx Taxes, work Projects, logged Logged,
+	cards, paypal Online, opts Options,
 ) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, invoices: inv, payments: pay, taxes: tx, cards: cards, paypal: paypal, now: now,
+		db: gdb, settings: st, invoices: inv, payments: pay, taxes: tx, work: work, logged: logged, cards: cards,
+		paypal: paypal, now: now,
 	}
 }
 

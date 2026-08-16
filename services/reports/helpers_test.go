@@ -27,9 +27,11 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/reports"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/services/timekeeping"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -59,11 +61,13 @@ type world struct {
 	db    *gorm.DB
 	svc   *reports.Service
 	rules *rules
-	// invoices, payments and taxes are the services the reports read
-	// through.
+	// invoices, payments, taxes, projects and time are the services the
+	// reports read through.
 	invoices *invoices.Service
 	payments *payments.Service
 	taxes    *taxes.Service
+	projects *projects.Service
+	time     *timekeeping.Service
 	// clock is what the service's clock says; a test moves it.
 	clock time.Time
 	// bills and pays are how many invoices and payments there are, which
@@ -84,8 +88,10 @@ func newWorld(t *testing.T) *world {
 	w.payments = payments.New(gdb, w.rules, nil, payments.Receipts{}, payments.Options{Now: clock},
 		testsupport.Logger())
 	w.taxes = taxes.New(gdb, w.rules, taxes.Options{Now: clock}, testsupport.Logger())
-	w.svc = reports.New(gdb, w.rules, w.invoices, w.payments, w.taxes, named("stripe"), named("paypal"),
-		reports.Options{Now: clock})
+	w.projects = projects.New(gdb, w.rules, projects.Options{Now: clock}, testsupport.Logger())
+	w.time = timekeeping.New(gdb, w.rules, nil, timekeeping.Options{Now: clock}, testsupport.Logger())
+	w.svc = reports.New(gdb, w.rules, w.invoices, w.payments, w.taxes, w.projects, w.time, named("stripe"),
+		named("paypal"), reports.Options{Now: clock})
 	return w
 }
 

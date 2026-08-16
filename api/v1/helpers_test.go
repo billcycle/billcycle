@@ -222,6 +222,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// has it.
 	bills.MorningWith(quoted)
 
+	work := projects.New(gdb, store, projects.Options{Invoices: bills}, log)
+	logged := timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
@@ -242,10 +244,9 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Subscriptions: recurs,
 		CreditNotes:   notes,
 		Quotes:        quoted,
-		Reports:       reports.New(gdb, store, bills, pays, taxEngine, online, payPal, reports.Options{}),
-		Projects:      projects.New(gdb, store, projects.Options{Invoices: bills}, log),
-		Time: timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"},
-			log),
+		Reports:       reports.New(gdb, store, bills, pays, taxEngine, work, logged, online, payPal, reports.Options{}),
+		Projects:      work,
+		Time:          logged,
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
