@@ -16,6 +16,7 @@ package payments_test
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,6 +240,87 @@ func TestStaffRemoveTheMethodAutopayCharges(t *testing.T) {
 	if got := w.charging(t, harbor); len(got) != 1 || got[0] != "Website care" {
 		t.Errorf("paused, autopay is set to charge %q", got)
 	}
+}
+
+// Staff see why autopay is paused, as the latest pause has it: the invoice
+// whose last try was declined, when that paused it, and nothing when the
+// method it charged went, nor while it is on or off. The declined card
+// taken off after does not change why it waits; chosen again and then gone,
+// it waits for its method. An entry that says nothing readable says no
+// decline, and a trail that cannot be read is a failure.
+func TestStaffSeeWhyAutopayWaits(t *testing.T) {
+	tests := []struct {
+		name   string
+		steps  []string
+		status string
+		gaveUp string
+	}{
+		{"on", nil, models.AutopayOn, ""},
+		{"paused by its last try's decline", []string{"declined"}, models.AutopayPaused, "INV-2026-0434"},
+		{"paused as its card was removed", []string{"removed"}, models.AutopayPaused, ""},
+		{"paused by a decline, then its card removed", []string{"declined", "removed"}, models.AutopayPaused,
+			"INV-2026-0434"},
+		{"on again after a decline, then its card removed", []string{"declined", "chosen", "removed"},
+			models.AutopayPaused, ""},
+		{"turned off after a decline", []string{"declined", "off"}, models.AutopayOff, ""},
+		{"paused, saying nothing readable", []string{"declined", "garbled"}, models.AutopayPaused, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			svc, harbor, declined, _ := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+			w.rules.v.Autopay.RetryDays = ""
+			charged := declined
+			for _, step := range tt.steps {
+				c := w.customerNow(t, harbor)
+				var err error
+				switch step {
+				case "declined":
+					w.clock = at(t, "2026-12-08")
+					pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+				case "removed":
+					err = svc.RemoveMethod(t.Context(), sam, c, charged.ID)
+				case "chosen":
+					charged = w.save(t, svc, harbor, models.MethodCard, card(cardPays))
+					words := autopayOf(t, svc, c).Words[strconv.FormatUint(charged.ID, 10)][models.ChargeOnIssued]
+					_, err = svc.TurnOnAutopay(t.Context(), audit.Contact(c), c, charged.ID,
+						payments.AutopayChoice{ChargeOn: models.ChargeOnIssued, Words: words})
+				case "off":
+					_, err = svc.TurnOffAutopay(t.Context(), sam, c)
+				case "garbled":
+					err = w.db.Model(&models.Activity{}).Where("action = ?", payments.ActionAutopayPaused).
+						Update("details", "not what pausing writes").Error
+				}
+				if err != nil {
+					t.Fatalf("%s: %v", step, err)
+				}
+			}
+
+			a, err := svc.AutopayFor(t.Context(), harbor.Slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Status != tt.status || a.GaveUp != tt.gaveUp {
+				t.Errorf("autopay is %s, given up at %q, want %s at %q", a.Status, a.GaveUp, tt.status, tt.gaveUp)
+			}
+		})
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		w := newWorld(t)
+		svc, harbor, _, _ := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+		w.rules.v.Autopay.RetryDays = ""
+		w.clock = at(t, "2026-12-08")
+		pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "activity"})
+		_, err := svc.AutopayFor(t.Context(), harbor.Slug)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "why customer 1's autopay is paused") {
+			t.Fatalf("got %v, want the failure", err)
+		}
+		if _, ok := apierr.As(err); ok {
+			t.Errorf("the failure %v reads as the client's fault", err)
+		}
+	})
 }
 
 // The next charge is the soonest invoice autopay pays, by the day it charges

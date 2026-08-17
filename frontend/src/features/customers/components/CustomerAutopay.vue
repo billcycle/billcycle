@@ -15,8 +15,9 @@ import { money } from "@/utils/money";
 // A customer's autopay on their Overview, as the drawing's card has it, while it is on or paused: how it was turned
 // on, and Manage, which opens the Payment methods tab, where it is turned off; the card, bank account or PayPal account
 // it charges, with a card's expiry or a PayPal account's address, and who saved it; the subscriptions it pays; and its
-// next charge, with the card fee, or PayPal's, when the method adds one. Paused, it has no method, and says it waits
-// for another. The drawing's charges this year, and how many failed, join with the tries.
+// next charge, with the card fee, or PayPal's, when the method adds one. Paused, it has no method, and says why it
+// waits for another: the one it charged is gone, or its last try at an invoice was declined. The drawing's charges this
+// year, and how many failed, join with the tries.
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
@@ -43,6 +44,12 @@ const savedLine = computed(() => {
   return until
     ? t("customers.autopay.cardLine", { expiry: until, who: m.saved_by })
     : t("customers.autopay.savedLine", { who: m.saved_by });
+});
+
+const waits = computed(() => {
+  const who = words.who(props.customer.contact, props.customer.name);
+  const number = props.autopay.gave_up;
+  return number ? t("customers.autopay.waitsDeclined", { number, who }) : t("customers.autopay.waits", { who });
 });
 
 const pays = computed(() => {
@@ -79,9 +86,7 @@ const pays = computed(() => {
           <div class="small text-body-secondary">{{ savedLine }}</div>
         </div>
       </div>
-      <p v-else class="small text-body-secondary mb-0">
-        {{ t("customers.autopay.waits", { who: words.who(customer.contact, customer.name) }) }}
-      </p>
+      <p v-else class="small text-body-secondary mb-0">{{ waits }}</p>
       <div class="mt-3">
         <div class="bc-row-line">
           <span class="text-body-secondary">{{ t("customers.autopay.pays") }}</span>

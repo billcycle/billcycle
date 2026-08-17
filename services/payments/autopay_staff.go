@@ -15,6 +15,8 @@ package payments
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -28,12 +30,17 @@ import (
 // whether Settings lets staff (CodesOn), what a code would turn it on with
 // (ByCode, nil while no saved method could be charged), and the code sent
 // that still works (Code, nil while none does).
+//
+// While it is paused, GaveUp says why: the number of the invoice whose last
+// try was declined, when that paused it, and "" when the method it charged
+// was taken away, as it is while autopay is on or off.
 type StaffAutopay struct {
 	Customer models.Customer
 	*Autopay
 	CodesOn bool
 	ByCode  *CodeOffer
 	Code    *models.SupportCode
+	GaveUp  string
 }
 
 // AutopayFor is the autopay of the customer whose slug is slug, archived or
@@ -51,11 +58,49 @@ func (s *Service) AutopayFor(ctx context.Context, slug string) (*StaffAutopay, e
 	if a.Status == models.AutopayOn {
 		return out, nil
 	}
+	if a.Status == models.AutopayPaused {
+		if out.GaveUp, err = s.gaveUpAt(ctx, c.ID); err != nil {
+			return nil, err
+		}
+	}
 	out.ByCode = s.codeOffer(c, a.Methods)
 	if out.Code, err = openCode(ctx, s.db, c.ID, s.now()); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// gaveUpAt is the number of the invoice whose last try was declined, when
+// that is what paused the autopay of the customer with id, and "" when its
+// method's going did. Nothing but the trail keeps why: a pause clears the
+// method either way, and the card that was declined stays saved. The latest
+// pause is the one autopay waits in, as it is on again between any two.
+func (s *Service) gaveUpAt(ctx context.Context, id uint64) (string, error) {
+	var last models.Activity
+	if err := s.db.WithContext(ctx).Select("id", "details").
+		Where("customer_id = ? AND action = ?", id, ActionAutopayPaused).Order("id DESC").Limit(1).
+		Find(&last).Error; err != nil {
+		return "", fmt.Errorf("read why customer %d's autopay is paused: %w", id, err)
+	}
+	if invoice, declined := declinedAt(last.Details); declined {
+		return invoice, nil
+	}
+	return "", nil
+}
+
+// declinedAt reads the details a pause was logged with: the number of the
+// invoice whose last try was declined, and whether a decline is what paused
+// it. Details that are not what pausing writes, or none at all, say nothing
+// of a decline, and the page says the method is gone.
+func declinedAt(details string) (string, bool) {
+	var said struct {
+		Declined bool   `json:"declined"`
+		Invoice  string `json:"invoice"`
+	}
+	if json.Unmarshal([]byte(details), &said) != nil || !said.Declined {
+		return "", false
+	}
+	return said.Invoice, true
 }
 
 // TurnOffAutopayFor turns off the autopay of the customer whose slug is slug,

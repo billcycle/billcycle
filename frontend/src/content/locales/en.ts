@@ -2754,6 +2754,10 @@ export const en = {
       // A PayPal account, by its address: "stay{'@'}blueheroninn.example · saved by Martha Quinn".
       payPalLine: "{email} · saved by {who}",
       waits: "The method it charged is gone. It waits for {who} to choose another in the portal.",
+      // Paused after its last try at an invoice was declined, not drawn: "The last try at INV-2026-0434 was declined.
+      // It waits for Dana to choose another method in the portal."
+      waitsDeclined:
+        "The last try at {number} was declined. It waits for {who} to choose another method in the portal.",
       pays: "Pays",
       paysNone: "None of their subscriptions",
       noSubscriptions: "No subscription yet",
@@ -2784,6 +2788,9 @@ export const en = {
         "Staff can turn it off. Turning it back on takes {who}, in the portal, or a support code {who} reads back to staff.",
       pausedBody:
         "The method it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
+      // Paused after its last try at an invoice was declined.
+      pausedBodyDeclined:
+        "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Until then, each invoice is emailed to pay.",
       // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
       offOne: "{subscription}, {amount}, is emailed to {to} to pay.",
       offMany: "Their {n} subscriptions are emailed to {to} to pay.",
@@ -2810,6 +2817,9 @@ export const en = {
       formPaused: "Paused · waiting for another method",
       formPausedBody:
         "The method it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
+      // Paused after its last try at an invoice was declined.
+      formPausedBodyDeclined:
+        "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Staff can turn it off.",
       formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
       formOffCode:
         "Off until the customer turns it on in the portal, with a card or bank account they save there, or until staff turn it on with a support code the customer reads back.",

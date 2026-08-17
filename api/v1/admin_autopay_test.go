@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -57,6 +58,7 @@ type staffAutopayBody struct {
 	Contact string   `json:"contact"`
 	Retries []int    `json:"retries"`
 	Kinds   []string `json:"kinds"`
+	GaveUp  string   `json:"gave_up"`
 }
 
 // chargesBody is how autopay pays a subscription's invoices, as staff are
@@ -142,7 +144,7 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 	off := autopay()
 	if off.Status != models.AutopayOff || off.Method != nil || off.Agreement != nil || off.Next != nil ||
 		off.ChargeOn != models.ChargeOnIssued || len(off.Subscriptions) != 1 || off.Subscriptions[0].ID != made.ID ||
-		off.Subscriptions[0].Charges || off.Contact != "Maya Brooks" {
+		off.Subscriptions[0].Charges || off.Contact != "Maya Brooks" || off.GaveUp != "" {
 		t.Fatalf("before autopay: %+v", off)
 	}
 	// The customer's form names the ways they can save a method for it,
@@ -164,7 +166,7 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 		on.Method.SavedBy != "Maya Brooks" || on.ChargeOn != models.ChargeOnIssued || on.Fixed ||
 		on.Agreement == nil || on.Agreement.How != models.AgreedInPortal || on.Agreement.AgreedBy != "Maya Brooks" ||
 		on.Agreement.AgreedAt.IsZero() || len(on.Subscriptions) != 1 || !on.Subscriptions[0].Charges ||
-		!slices.Equal(on.Retries, []int{3, 7, 14}) {
+		!slices.Equal(on.Retries, []int{3, 7, 14}) || on.GaveUp != "" {
 		t.Fatalf("on: %+v", on)
 	}
 	if n := on.Next; n == nil || n.Subscription != made.ID || n.On != start || n.Total < made.Amount || n.Fee == 0 ||
@@ -274,6 +276,46 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		expect(t, a.do(request{method: method, path: "/api/v1/admin/payments/autopay/nobody", cookie: sam}),
 			http.StatusNotFound, "not_found")
+	}
+}
+
+// Staff are told why a customer's autopay is paused, as the trail keeps its
+// pause: the invoice whose last try was declined, when that paused it, and
+// nothing when the method it charged is gone.
+func TestStaffAreToldWhyAutopayWaits(t *testing.T) {
+	tests := []struct {
+		name    string
+		details string
+		want    string
+	}{
+		{"its last try declined", `{"declined":true,"invoice":"INV-2026-0434","method":"card","last4":"9995"}`,
+			"INV-2026-0434"},
+		{"its method gone", `{"method":"card","last4":"4242"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := standIn(t)
+			sam := billing(t, a)
+			var kestrel models.Customer
+			if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := a.db.Model(&kestrel).Update("autopay", models.AutopayPaused).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := a.db.Create(&models.Activity{
+				OccurredAt: time.Now().UTC(), ActorKind: models.ActorSystem, ActorName: "BillCycle",
+				Action: payments.ActionAutopayPaused, Details: tt.details, CustomerID: &kestrel.ID,
+				SubjectKind: models.SubjectCustomer, SubjectID: &kestrel.ID,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			rec := a.do(request{method: http.MethodGet, path: staffAutopayPath, cookie: sam})
+			expect(t, rec, http.StatusOK, "")
+			if got := decode[staffAutopayBody](t, rec); got.Status != models.AutopayPaused || got.GaveUp != tt.want {
+				t.Errorf("paused, staff are told %s", rec.Body)
+			}
+		})
 	}
 }
 
