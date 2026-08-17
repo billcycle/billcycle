@@ -3,12 +3,15 @@
 // report's currency, never converted, and every rate of tax is the percentage written out ("6.5").
 
 import { call } from "@/api/http";
+import type { Billing } from "@/features/projects/api";
+import type { Tab } from "@/features/subscriptions/api";
 
 // The reports, as the tabs name them, in the order they are drawn.
-export const reports = ["revenue", "aging", "methods", "tax", "fees"] as const;
+export const reports = ["revenue", "aging", "mrr", "methods", "tax", "fees", "time"] as const;
 export type Report = (typeof reports)[number];
 
-// The periods a report but Aging is of, in the order the Period select offers them; this year when none is asked.
+// The periods a report but Aging and Time is of, in the order the Period select offers them; this year when none is
+// asked.
 export const periods = ["this-year", "last-12-months", "this-quarter", "last-year"] as const;
 export type Period = (typeof periods)[number];
 
@@ -22,8 +25,8 @@ export interface Span {
   quarters: string[];
 }
 
-// Of is what a report is of (ofResponse): the day it is where the business is, the period (null for Aging, which is of
-// today), the currency, and every currency there is anything to report in, the business's first.
+// Of is what a report is of (ofResponse): the day it is where the business is, the period (null for Aging and Time,
+// which are of today), the currency, and every currency there is anything to report in, the business's first.
 export interface Of {
   today: string;
   period: Span | null;
@@ -31,7 +34,7 @@ export interface Of {
   currencies: string[];
 }
 
-// Sum is what some invoices or payments come to, and how many there are.
+// Sum is what some invoices, payments or subscriptions come to, and how many there are.
 export interface Sum {
   amount: number;
   count: number;
@@ -141,17 +144,84 @@ export interface Fees extends Of {
   terms: { card_provider: string; card: Fee; paypal_provider: string; paypal: boolean; paypal_fee: Fee };
 }
 
+// Change is a change to a subscription's monthly recurring (recurringChangeResponse): the day it happened, its kind,
+// what it gained each month, or below zero what it lost (a cancellation's, what it will lose once it ends), a
+// cancellation's last day or a pause's end (null for neither, and for a pause with no end), and the subscription: its
+// ID, its name, where it stands now (cancelled while it runs to its end) and its customer's name.
+export interface Change {
+  on: string;
+  kind: "started" | "paused" | "resumed" | "changed" | "cancelled" | "ended";
+  amount: number;
+  ends_on: string | null;
+  subscription: number;
+  name: string;
+  status: Tab;
+  customer: string;
+}
+
+// Recurring is monthly recurring over the period (recurringResponse): at its end, or today while it runs, from how many
+// subscriptions, and how many of them charge themselves (null for a period over before today); what the period gained
+// and lost, each from how many subscriptions; how many cancelled still run, to be lost once they end, and the last day
+// the last of them runs to; what was recurring the day before the period began, and churn, what the period lost of it
+// as a percentage to the tenth (null with nothing to lose); each month, whose figures are null while it is to come;
+// and the changes, the oldest first.
+export interface Recurring extends Of {
+  monthly: number;
+  subscriptions: number;
+  autopay: number | null;
+  gained: Sum;
+  lost: Sum;
+  ending: number;
+  ends_by: string | null;
+  base: Sum;
+  churn: number | null;
+  months: { month: string; monthly: number | null; subscriptions: number | null; gained: number; lost: number }[];
+  changes: Change[];
+}
+
+// TimeProject is a project as Time lists it (timeProjectResponse): how it is billed, its customer's name ("" for an
+// internal project), the minutes logged on it and its budget's (null for none), what of its time is still to invoice
+// (null but by the hour), and what its invoices billed of its time or its milestones (null for an internal project).
+export interface TimeProject {
+  id: number;
+  name: string;
+  billing: Billing;
+  customer: string;
+  logged: number;
+  budget: number | null;
+  not_invoiced: number | null;
+  invoiced: number | null;
+}
+
+// Time is the time logged and invoiced (timeResponse): the minutes the team logged this week and those billable; what
+// the billable time on projects by the hour still to invoice comes to, in how many minutes; what the invoices sent this
+// year billed of time, in how many minutes, and of milestones; the projects in the currency under way and done this
+// year; and each person's time this week.
+export interface Time extends Of {
+  minutes: number;
+  billable: number;
+  not_invoiced: number;
+  unbilled: number;
+  from_time: number;
+  from_time_minutes: number;
+  milestones: number;
+  projects: TimeProject[];
+  people: { name: string; minutes: number; billable: number }[];
+}
+
 // What each report answers, by its name.
 export interface Answers {
   revenue: Revenue;
   aging: Aging;
+  mrr: Recurring;
   methods: Methods;
   tax: Tax;
   fees: Fees;
+  time: Time;
 }
 
-// query is the report's address with what it is asked of: the period, which Aging takes none of, and the currency, each
-// left out when not chosen.
+// query is the report's address with what it is asked of: the period, which Aging and Time take none of, and the
+// currency, each left out when not chosen.
 function query(period: string, currency: string): string {
   const q = new URLSearchParams();
   if (period) {
@@ -177,3 +247,8 @@ export const getTax = (period: string, currency: string): Promise<Tax> =>
 
 export const getFees = (period: string, currency: string): Promise<Fees> =>
   call("GET", `/admin/reports/fees${query(period, currency)}`);
+
+export const getMrr = (period: string, currency: string): Promise<Recurring> =>
+  call("GET", `/admin/reports/mrr${query(period, currency)}`);
+
+export const getTime = (currency: string): Promise<Time> => call("GET", `/admin/reports/time${query("", currency)}`);

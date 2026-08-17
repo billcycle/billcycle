@@ -2,24 +2,40 @@
 import { useI18n } from "vue-i18n";
 
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { hoursTyped } from "@/features/projects/composables/useProjectWords";
 import { AGES } from "@/features/reports/ages";
-import type { Aging, Answers, Fees, Methods, Report, Revenue, Span, Tax, Way } from "@/features/reports/api";
+import type {
+  Aging,
+  Answers,
+  Fees,
+  Methods,
+  Recurring,
+  Report,
+  Revenue,
+  Span,
+  Tax,
+  Time,
+  Way,
+} from "@/features/reports/api";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { useWayWords } from "@/features/reports/composables/useWayWords";
 import { feeWays } from "@/features/reports/feeWays";
+import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { monthAndYear } from "@/utils/dates";
 
 // useReportCsv is a report as the rows of its CSV: what it is of, its figures, then each of its tables with its title,
 // its columns and its total row, in the tab's words. Amounts are numbers a spreadsheet adds up, in the report's
-// currency's places without its sign or thousands marks ("1234.50", "-40.63"); days are as the server writes them
-// (2026-11-14), and months by name and year ("Jan 2026"), as a year's twelve are told apart that way.
+// currency's places without its sign or thousands marks ("1234.50", "-40.63"), and what was lost is below zero; hours
+// are numbers of hours to the hundredth ("9.25"); days are as the server writes them (2026-11-14), and months by name
+// and year ("Jan 2026"), as a year's twelve are told apart that way. A month still to come has no figures.
 export function useReportCsv() {
   const { t } = useI18n();
   const words = useReportWords();
   const ways = useWayWords();
   const payments = usePaymentWords();
   const tax = useTaxWords();
+  const standing = useSubscriptionWords();
 
   // number is an amount in minor units of currency as a spreadsheet reads it.
   function number(minor: number, currency: string): string {
@@ -267,6 +283,92 @@ export function useReportCsv() {
     ];
   }
 
+  function recurring(r: Recurring): string[][] {
+    const n = (minor: number): string => number(minor, r.currency);
+    const span = r.period as Span;
+    return [
+      [t("reports.mrr.monthly"), n(r.monthly)],
+      [t("reports.mrr.subscriptionsHead"), count(r.subscriptions)],
+      [t("reports.mrr.new", { when: words.when(span.name) }), n(r.gained.amount)],
+      [t("reports.mrr.lost"), n(-r.lost.amount)],
+      [t("reports.mrr.churn"), r.churn === null ? "" : words.tenths(r.churn)],
+      [],
+      ...section(
+        t("reports.mrr.changed"),
+        [
+          t("reports.customer"),
+          t("reports.mrr.subscription"),
+          t("reports.mrr.whatHappened"),
+          t("reports.mrr.eachMonth"),
+          t("reports.mrr.status"),
+        ],
+        r.changes.map((c) => [c.customer, c.name, words.happened(c, r.today), n(c.amount), standing.status(c.status)]),
+      ),
+      ...section(
+        t("reports.mrr.byMonth"),
+        [
+          t("reports.month"),
+          t("reports.mrr.recurring"),
+          t("reports.mrr.subscriptionsHead"),
+          t("reports.mrr.newHead"),
+          t("reports.mrr.lostHead"),
+        ],
+        r.months.map((m) => [
+          month(m.month),
+          m.monthly === null ? "" : n(m.monthly),
+          m.subscriptions === null ? "" : count(m.subscriptions),
+          n(m.gained),
+          n(-m.lost),
+        ]),
+        [words.whole(span.name), n(r.monthly), count(r.subscriptions), n(r.gained.amount), n(-r.lost.amount)],
+      ),
+    ];
+  }
+
+  function time(r: Time): string[][] {
+    const n = (minor: number): string => number(minor, r.currency);
+    const or = (v: number | null, say: (v: number) => string): string => (v === null ? "" : say(v));
+    return [
+      [t("reports.time.logged"), hoursTyped(r.minutes)],
+      [t("reports.time.billable"), hoursTyped(r.billable)],
+      [t("reports.time.notInvoiced"), n(r.not_invoiced)],
+      [t("reports.time.unbilledHours"), hoursTyped(r.unbilled)],
+      [t("reports.time.fromTime"), n(r.from_time)],
+      [t("reports.time.fromTimeHours"), hoursTyped(r.from_time_minutes)],
+      [t("reports.time.milestones"), n(r.milestones)],
+      [],
+      ...section(
+        t("reports.time.projects"),
+        [
+          t("reports.time.project"),
+          t("reports.time.customer"),
+          t("reports.time.loggedHead"),
+          t("reports.time.budget"),
+          t("reports.time.notInvoicedHead"),
+          t("reports.time.invoiced"),
+        ],
+        r.projects.map((p) => [
+          p.name,
+          p.customer || t("reports.time.internal"),
+          hoursTyped(p.logged),
+          hoursTyped(p.budget),
+          or(p.not_invoiced, n),
+          or(p.invoiced, n),
+        ]),
+      ),
+      ...section(
+        t("reports.time.share"),
+        [t("reports.time.person"), t("reports.time.loggedHead"), t("reports.time.billable"), t("reports.share")],
+        r.people.map((p) => [
+          p.name,
+          hoursTyped(p.minutes),
+          hoursTyped(p.billable),
+          words.share(p.billable, p.minutes),
+        ]),
+      ),
+    ];
+  }
+
   // rows is the CSV of the report named, under a line saying what it is: the report, the line under the page's title,
   // and the currency.
   function rows<R extends Report>(report: R, answer: Answers[R], sub: string): string[][] {
@@ -276,12 +378,16 @@ export function useReportCsv() {
         return [...top, ...revenue(answer as Revenue)];
       case "aging":
         return [...top, ...aging(answer as Aging)];
+      case "mrr":
+        return [...top, ...recurring(answer as Recurring)];
       case "methods":
         return [...top, ...methods(answer as Methods)];
       case "tax":
         return [...top, ...taxes(answer as Tax)];
-      default:
+      case "fees":
         return [...top, ...fees(answer as Fees)];
+      default:
+        return [...top, ...time(answer as Time)];
     }
   }
 

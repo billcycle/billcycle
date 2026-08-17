@@ -28,17 +28,18 @@ import { money } from "@/utils/money";
 // coming back from a project finds the list as it was left.
 //
 // Over the list, the drawing's figures, whatever the filters: what the billable time of projects by the hour not on an
-// invoice sent comes to, its hours, and how much of it is on a draft; what the milestones of fixed prices still have to
-// invoice, and the next day one is, which opens its project, each in the business's currency with any other apart
-// under it, never converted; the hours the team has logged this week, and how many of them are billable, which opens
-// Time for the roles that log time; and how many projects are under way, and of those how many are the business's own.
-// With no project yet, the page says what one is rather than show an empty list.
+// invoice sent comes to, its hours, and how much of it is on a draft, which opens Reports' Time for the roles that read
+// the records; what the milestones of fixed prices still have to invoice, and the next day one is, which opens its
+// project, each in the business's currency with any other apart under it, never converted; the hours the team has
+// logged this week, and how many of them are billable, which opens Time for the roles that log time; and how many
+// projects are under way, and of those how many are the business's own. With no project yet, the page says what one
+// is rather than show an empty list.
 //
 // New project opens the window over the list, at an address of its own (/projects/new), for the roles that manage
 // projects; a project started opens its page. Time opens the team's week, for the roles that log time.
 //
-// The drawing's import button, with the empty state's sentence about it, waits for the import; the reports its time
-// figure opens, for the reports.
+// The drawing's import button, with the empty state's sentence about it, waits for the import; the reports are where
+// the time figure leads.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -143,6 +144,7 @@ const tiles = computed(() => {
       value: money(time, f.currency, locale.value),
       sub: t("projects.timeSub", { hours: say.hours(f.time.minutes), drafted: onDraft }),
       icon: "stopwatch",
+      to: session.can("records.read") ? { name: "admin-reports", params: { report: "time" } } : null,
       extra: others(f.time.amounts),
     },
     {

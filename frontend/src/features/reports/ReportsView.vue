@@ -10,8 +10,10 @@ import {
   getAging,
   getFees,
   getMethods,
+  getMrr,
   getRevenue,
   getTax,
+  getTime,
   periods,
   reports,
   type Answers,
@@ -21,18 +23,20 @@ import {
 import AgingReport from "@/features/reports/components/AgingReport.vue";
 import FeesReport from "@/features/reports/components/FeesReport.vue";
 import MethodsReport from "@/features/reports/components/MethodsReport.vue";
+import MrrReport from "@/features/reports/components/MrrReport.vue";
 import RevenueReport from "@/features/reports/components/RevenueReport.vue";
 import TaxReport from "@/features/reports/components/TaxReport.vue";
+import TimeReport from "@/features/reports/components/TimeReport.vue";
 import { useReportCsv } from "@/features/reports/composables/useReportCsv";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { csv, download } from "@/utils/csv";
 import { longDay } from "@/utils/dates";
 
 // Reports: the figures behind the business, for whoever reads the records, each report a tab at an address of its own
-// (/reports/revenue), as drawn: Revenue, Aging, By method, Tax collected and Fees collected. Each is of a period
-// (?period=, this year when none is asked), but Aging, which is of today, and in one currency (?currency=usd, the
-// business's when none is asked): every currency is reported on its own and nothing is converted, and the line under
-// the tabs says so. Changing the period or the currency changes the address, and a tab keeps both, so that the browser's
+// (/reports/revenue), as drawn: Revenue, Aging, Monthly recurring, By method, Tax collected, Fees collected and Time.
+// Each is of a period (?period=, this year when none is asked), but Aging and Time, which are of today, and in one
+// currency (?currency=usd, the business's when none is asked): every currency is reported on its own and nothing is
+// converted, and the line under the tabs says so. Changing the period or the currency changes the address, and a tab keeps both, so that the browser's
 // Back goes to what was shown before. Download CSV gives the report shown as a CSV, with its tables' columns.
 const { t } = useI18n();
 const route = useRoute();
@@ -46,7 +50,7 @@ const report = computed<Report>(() => {
 });
 const period = computed<Period>(() => periods.find((p) => p === route.query.period) ?? "this-year");
 const currency = computed(() => (typeof route.query.currency === "string" ? route.query.currency.toUpperCase() : ""));
-const periodic = computed(() => report.value !== "aging");
+const periodic = computed(() => report.value !== "aging" && report.value !== "time");
 
 // read is the report asked for, with its name, so that the tab shown is never given another's figures while the next
 // is on its way.
@@ -57,12 +61,16 @@ async function read(r: Report, p: Period, c: string): Promise<Read> {
       return { report: r, answer: await getRevenue(p, c) };
     case "aging":
       return { report: r, answer: await getAging(c) };
+    case "mrr":
+      return { report: r, answer: await getMrr(p, c) };
     case "methods":
       return { report: r, answer: await getMethods(p, c) };
     case "tax":
       return { report: r, answer: await getTax(p, c) };
-    default:
+    case "fees":
       return { report: r, answer: await getFees(p, c) };
+    default:
+      return { report: r, answer: await getTime(c) };
   }
 }
 const load = useLoad(() => read(report.value, period.value, currency.value));
@@ -88,14 +96,18 @@ const sub = computed(() => {
       return t("reports.subs.revenue", { span: words.span(s.answer.period!, a.today) });
     case "aging":
       return t("reports.subs.aging", { day: longDay(a.today) });
+    case "mrr":
+      return t("reports.subs.mrr", { when: words.when(s.answer.period!.name) });
     case "methods":
       return t("reports.subs.methods", { when: words.when(s.answer.period!.name) });
     case "tax":
       return s.answer.by === "location"
         ? t("reports.subs.tax", { when: words.when(s.answer.period!.name) })
         : t("reports.subs.taxOneRate", { when: words.when(s.answer.period!.name) });
-    default:
+    case "fees":
       return t("reports.subs.fees");
+    default:
+      return t("reports.subs.time");
   }
 });
 
@@ -177,8 +189,10 @@ function save(): void {
     </p>
     <RevenueReport v-if="shown.report === 'revenue'" :report="shown.answer" />
     <AgingReport v-else-if="shown.report === 'aging'" :report="shown.answer" />
+    <MrrReport v-else-if="shown.report === 'mrr'" :report="shown.answer" />
     <MethodsReport v-else-if="shown.report === 'methods'" :report="shown.answer" />
     <TaxReport v-else-if="shown.report === 'tax'" :report="shown.answer" />
-    <FeesReport v-else :report="shown.answer" />
+    <FeesReport v-else-if="shown.report === 'fees'" :report="shown.answer" />
+    <TimeReport v-else :report="shown.answer" />
   </template>
 </template>

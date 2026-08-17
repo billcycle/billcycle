@@ -2,7 +2,7 @@
 // Reports for the tests of the Reports page, as the API sends them: of this year, on Dec 6, 2026, in dollars, the
 // business's one currency, each adding up as the server's do.
 
-import type { Aging, Fees, Methods, Of, Revenue, Span, Tax, Way } from "@/features/reports/api";
+import type { Aging, Fees, Methods, Of, Recurring, Revenue, Span, Tax, Time, Way } from "@/features/reports/api";
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}`);
 
@@ -286,5 +286,149 @@ export const fees = (more: Partial<Fees> = {}): Fees => ({
     paypal: true,
     paypal_fee: { on: true, percent: 3.5, fixed: 0 },
   },
+  ...more,
+});
+
+// RECURRING is each month of this year's monthly recurring: $2,350.00 from three subscriptions on Jan 1; Osprey's
+// started in January; Harbor & Pine's paused in March; Kestrel Law's raised in June; Mapleton's started and ended in
+// July; and Kestrel Law's cancelled in December, to run to the month's end, so not yet lost.
+const RECURRING = [
+  { monthly: 280_000, subscriptions: 4, gained: 45_000, lost: 0 },
+  { monthly: 280_000, subscriptions: 4, gained: 0, lost: 0 },
+  { monthly: 230_000, subscriptions: 3, gained: 0, lost: 50_000 },
+  { monthly: 230_000, subscriptions: 3, gained: 0, lost: 0 },
+  { monthly: 230_000, subscriptions: 3, gained: 0, lost: 0 },
+  { monthly: 250_000, subscriptions: 3, gained: 20_000, lost: 0 },
+  { monthly: 250_000, subscriptions: 3, gained: 30_000, lost: 30_000 },
+  ...Array.from({ length: 5 }, () => ({ monthly: 250_000, subscriptions: 3, gained: 0, lost: 0 })),
+];
+
+// recurring is that year on Dec 6: $2,500.00 from three subscriptions, two on autopay, $950.00 gained from three and
+// $800.00 lost from two, with Kestrel Law's ending on Dec 31.
+export const recurring = (more: Partial<Recurring> = {}): Recurring => ({
+  ...of(),
+  monthly: 250_000,
+  subscriptions: 3,
+  autopay: 2,
+  gained: { amount: 95_000, count: 3 },
+  lost: { amount: 80_000, count: 2 },
+  ending: 1,
+  ends_by: "2026-12-31",
+  base: { amount: 235_000, count: 3 },
+  churn: 34,
+  months: MONTHS.map((month, i) => ({ month, ...RECURRING[i]! })),
+  changes: [
+    {
+      on: "2026-01-15",
+      kind: "started",
+      amount: 45_000,
+      ends_on: null,
+      subscription: 4,
+      name: "Managed IT",
+      status: "active",
+      customer: "Osprey Charter Services",
+    },
+    {
+      on: "2026-03-03",
+      kind: "paused",
+      amount: -50_000,
+      ends_on: "2027-01-01",
+      subscription: 2,
+      name: "Website care",
+      status: "paused",
+      customer: "Harbor & Pine Dental",
+    },
+    {
+      on: "2026-06-01",
+      kind: "changed",
+      amount: 20_000,
+      ends_on: null,
+      subscription: 1,
+      name: "Managed IT",
+      status: "cancelled",
+      customer: "Kestrel Law",
+    },
+    {
+      on: "2026-07-10",
+      kind: "started",
+      amount: 30_000,
+      ends_on: null,
+      subscription: 5,
+      name: "Hosting",
+      status: "ended",
+      customer: "Mapleton Library Foundation",
+    },
+    {
+      on: "2026-07-31",
+      kind: "ended",
+      amount: -30_000,
+      ends_on: null,
+      subscription: 5,
+      name: "Hosting",
+      status: "ended",
+      customer: "Mapleton Library Foundation",
+    },
+    {
+      on: "2026-12-04",
+      kind: "cancelled",
+      amount: -85_000,
+      ends_on: "2026-12-31",
+      subscription: 1,
+      name: "Managed IT",
+      status: "cancelled",
+      customer: "Kestrel Law",
+    },
+  ],
+  ...more,
+});
+
+// time is a week of 46.75 hours, 32.75 of them billable, by Sam and Lee; $1,156.25 of time still to invoice in 9.25
+// hours; $10,665.00 invoiced from 79 hours this year and $12,000.00 of milestones; and three projects: the office move
+// by the hour, the client portal at a fixed price and over its budget, and internal tooling.
+export const time = (more: Partial<Time> = {}): Time => ({
+  ...of({ period: null }),
+  minutes: 2805,
+  billable: 1965,
+  not_invoiced: 115_625,
+  unbilled: 555,
+  from_time: 1_066_500,
+  from_time_minutes: 4740,
+  milestones: 1_200_000,
+  projects: [
+    {
+      id: 1,
+      name: "Office move",
+      billing: "hourly",
+      customer: "Kestrel Law",
+      logged: 1110,
+      budget: 1440,
+      not_invoiced: 103_125,
+      invoiced: 135_000,
+    },
+    {
+      id: 2,
+      name: "Client portal",
+      billing: "fixed",
+      customer: "Kestrel Law",
+      logged: 2400,
+      budget: 2100,
+      not_invoiced: null,
+      invoiced: 1_200_000,
+    },
+    {
+      id: 3,
+      name: "Internal tooling",
+      billing: "internal",
+      customer: "",
+      logged: 600,
+      budget: null,
+      not_invoiced: null,
+      invoiced: null,
+    },
+  ],
+  people: [
+    { name: "Sam Ortiz", minutes: 1110, billable: 840 },
+    { name: "Lee Chen", minutes: 1695, billable: 1125 },
+  ],
   ...more,
 });

@@ -466,7 +466,7 @@ export const adminRoutes: RouteRecordRaw[] = [
       // first, Revenue.
       { path: "reports", redirect: { name: "admin-reports", params: { report: "revenue" } } },
       {
-        path: "reports/:report(revenue|aging|methods|tax|fees)",
+        path: "reports/:report(revenue|aging|mrr|methods|tax|fees|time)",
         name: "admin-reports",
         component: () => import("@/features/reports/ReportsView.vue"),
         meta: { title: "reports.title", permission: "records.read" },

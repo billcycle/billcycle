@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { currencySymbol, money, moneyShort, moneyTyped, parseMoney } from "@/utils/money";
+import { currencySymbol, money, moneyChange, moneyShort, moneyTyped, moneyWhole, parseMoney } from "@/utils/money";
 
 // A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
 const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
@@ -26,6 +26,28 @@ describe("money as the pages write it", () => {
     ["euros, to a French reader", "EUR", "fr-FR", "€"],
   ])("gives the sign of %s", (_, currency, locale, want) => {
     expect(currencySymbol(currency, locale)).toBe(want);
+  });
+});
+
+describe("money as a change, and to the whole", () => {
+  it.each([
+    ["a gain, with the plus sign", 95000, "USD", "en-US", "+$950.00"],
+    ["a loss, with the minus sign", -50000, "USD", "en-US", "\u2212$500.00"],
+    ["no change, with no sign", 0, "USD", "en-US", "$0.00"],
+    ["nothing lost, with no sign", -0, "USD", "en-US", "$0.00"],
+    ["yen gained", 500, "JPY", "en-US", "+¥500"],
+    ["euros lost, to a French reader", -123450, "EUR", "fr-FR", "\u22121 234,50 €"],
+  ])("writes %s", (_, minor, currency, locale, want) => {
+    expect(plain(moneyChange(minor, currency, locale))).toBe(want);
+  });
+
+  it.each([
+    ["dollars and cents, rounded", 1965850, "USD", "en-US", "$19,659"],
+    ["nothing", 0, "USD", "en-US", "$0"],
+    ["yen, which have no minor units", 50000, "JPY", "en-US", "¥50,000"],
+    ["dollars taken off", -1965812, "USD", "en-US", "\u2212$19,658"],
+  ])("writes %s whole", (_, minor, currency, locale, want) => {
+    expect(moneyWhole(minor, currency, locale)).toBe(want);
   });
 });
 

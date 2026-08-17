@@ -42,6 +42,7 @@ const makeRouter = (): Router =>
       { path: "/projects/:id(\\d+)", name: "admin-project", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/time", name: "admin-time", component: Blank },
+      { path: "/reports/:report", name: "admin-reports", component: Blank },
     ],
   });
 
@@ -290,6 +291,15 @@ describe("Projects", () => {
     await open("/projects", {}, viewer);
     expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/projects/2"]);
     expect(tiles()[2]).toBe("Logged this week | 46.75 h | 32.75 h billable (70%)");
+  });
+
+  it("opens Reports' Time from the time not invoiced, for the roles that read the records", async () => {
+    await open("/projects", {}, { ...manager, permissions: [...manager.permissions, "records.read"] });
+    expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual([
+      "/reports/time",
+      "/projects/2",
+      "/time",
+    ]);
   });
 
   it("says why the list could not be read", async () => {

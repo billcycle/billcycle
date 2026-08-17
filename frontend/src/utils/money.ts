@@ -18,6 +18,27 @@ export function money(minor: number, currency: string, locale: string): string {
   return minusSign(format.formatToParts(minor / 10 ** digits(format)));
 }
 
+// moneyChange is an amount in minor units as a change to a figure, signed either way as the drawings write what a month
+// gained and lost: +$950.00 for a gain, −$500.00 for a loss, and $0.00, with no sign, for no change.
+export function moneyChange(minor: number, currency: string, locale: string): string {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency, signDisplay: "exceptZero" });
+  return minusSign(format.formatToParts(minor / 10 ** digits(format)));
+}
+
+// moneyWhole is an amount in minor units to the whole of its currency, as a sentence rounds a large one: $19,658. The
+// places come from the currency written in full, as written whole it has none.
+export function moneyWhole(minor: number, currency: string, locale: string): string {
+  const places = digits(new Intl.NumberFormat(locale, { style: "currency", currency }));
+  return minusSign(
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).formatToParts(minor / 10 ** places),
+  );
+}
+
 // moneyShort is an amount in minor units written short, as a chart's axis writes it: $950, $1.3k, $20k, $1.2M. A
 // thousand is a small k, as the drawings write it, where the reader's language writes a capital K.
 // The places come from the currency written in full, as written short it rounds to none.
