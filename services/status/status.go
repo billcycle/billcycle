@@ -37,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -71,14 +72,15 @@ type Schedule struct {
 }
 
 // Workers are the workers Settings › Server lists, in its order: those that
-// run once a day first, the subscriptions' runs before autopay, which charges
-// what they issue an hour later, mail and the payment events next, card
-// expiry after them, and the clean-up last, as the page is drawn. The
-// catch-ups on the payment events have no rows of their own: each one's
-// trouble is its provider's, which that provider's row of Health says
-// (Events).
+// run once a day first, the subscriptions' runs and the milestones' drafts,
+// made at the same hour, before autopay, which charges what the runs issue an
+// hour later, mail and the payment events next, card expiry after them, and
+// the clean-up last, as the page is drawn. The catch-ups on the payment
+// events have no rows of their own: each one's trouble is its provider's,
+// which that provider's row of Health says (Events).
 var Workers = []Schedule{
 	{Name: jobs.Subscriptions, Every: subscriptions.RunDaily},
+	{Name: jobs.Milestones, Every: projects.RunDaily},
 	{Name: jobs.Autopay, Every: payments.AutopayDaily},
 	{Name: jobs.Reminders, Every: invoices.RemindDaily},
 	{Name: jobs.Mail, Every: mail.Poll},

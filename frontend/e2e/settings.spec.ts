@@ -167,8 +167,9 @@ test("an Admin sees how the server stands, with the level the environment sets l
       .filter({ has: page.getByText(name, { exact: true }) });
   await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
   await expect(item("Health", "Mail")).toContainText("Running");
-  await expect(card("Workers").locator(".list-group-item")).toHaveCount(8);
+  await expect(card("Workers").locator(".list-group-item")).toHaveCount(9);
   await expect(item("Workers", "Subscriptions")).toContainText("Daily at 6:00 AM.");
+  await expect(item("Workers", "Milestones")).toContainText("Daily at 6:00 AM.");
   await expect(item("Workers", "Autopay")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Reminders and late fees")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Card expiry")).toContainText("Daily at 9:00 AM.");

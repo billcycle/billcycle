@@ -9598,6 +9598,13 @@ export const en = {
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
       },
+      // The run that makes each dated milestone of a fixed price a draft invoice on its day, not drawn.
+      milestones: {
+        name: "Milestones",
+        what: "Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM.",
+        // What its last run did, by how many drafts it made.
+        result: "None due | {n} invoice drafted | {n} invoices drafted",
+      },
       autopay: {
         name: "Autopay",
         what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
