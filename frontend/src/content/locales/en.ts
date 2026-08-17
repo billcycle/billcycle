@@ -492,9 +492,12 @@ export const en = {
   // alike whether one was sent or not, so the page says nothing of who is a customer.
   portalSignIn: {
     title: "Sign in",
-    // Under the title: whose invoices. Paying joins it with payments.
+    // Under the title: whose invoices, and paying them while customers can pay online (a way to pay goes through a
+    // provider that takes payments, and Settings › Customer portal lets them pay); only seeing them while they cannot.
     lead: "to see your invoices from {business}.",
     leadNoName: "to see your invoices.",
+    leadPay: "to see and pay your invoices from {business}.",
+    leadPayNoName: "to see and pay your invoices.",
     email: "Email",
     emailPlaceholder: "you{'@'}company.example",
     password: "Password",

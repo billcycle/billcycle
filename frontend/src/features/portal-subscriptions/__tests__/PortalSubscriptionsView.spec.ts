@@ -38,6 +38,7 @@ async function open(subs: PortalSubscription[], answers: Answers = {}, business 
     brand: null,
     portal: firstStart,
     notice: "",
+    can_pay: false,
   };
   usePortalSessionStore().me = dana;
   answer(fetchMock, {

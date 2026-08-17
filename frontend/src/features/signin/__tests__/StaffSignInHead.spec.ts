@@ -13,6 +13,7 @@ const facts = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: false,
 };
 
 describe("the heading of staff's way in", () => {

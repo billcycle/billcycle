@@ -220,6 +220,7 @@ describe("the Autopay card", () => {
       brand: null,
       portal: { ...firstStart, autopay: false },
       notice: "",
+      can_pay: false,
     };
     await open(autopayOff);
     expect(card().findAll("button")).toHaveLength(0);
@@ -247,6 +248,7 @@ describe("the Autopay card", () => {
       brand: null,
       portal: { ...firstStart, save_methods: false },
       notice: "",
+      can_pay: false,
     };
     await open({ ...autopayOff, methods: [] });
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();

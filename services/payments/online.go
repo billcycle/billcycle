@@ -126,6 +126,24 @@ func (s *Service) PayingFor(c models.Customer, currency string) *models.SentPayi
 	return s.paying(s.paymentsFor(c), currency)
 }
 
+// CanPay reports whether customers can pay online now: Settings › Customer
+// portal lets them pay, and a way Settings › Payments offers goes through a
+// provider that takes payments. The portal's sign-in says so before anybody
+// has signed in, so it is nobody's in particular: a way offered for some
+// currencies alone counts, as an invoice in one of them can be paid by it.
+func (s *Service) CanPay() bool {
+	v := s.settings.Current()
+	if !v.Portal.Allows(settings.SwitchPay) {
+		return false
+	}
+	for _, m := range onlineMethods {
+		if offers(v.Payments, m) && ready(s.through(m)) {
+			return true
+		}
+	}
+	return false
+}
+
 // paying is Paying with the fees pay sets.
 func (s *Service) paying(pay settings.Payments, currency string) *models.SentPaying {
 	if s.site == "" {

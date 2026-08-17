@@ -37,6 +37,7 @@ const business = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: false,
 };
 
 const Blank = { template: "<p>page</p>" };

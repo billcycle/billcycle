@@ -251,7 +251,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	}
 
 	// One line per resource package, on the groups it needs.
-	business.RegisterRoutes(site, public, business.NewHandler(d.Settings, d.Brand, d.Config.App.Version,
+	business.RegisterRoutes(site, public, business.NewHandler(d.Settings, d.Brand, d.Payments, d.Config.App.Version,
 		d.Config.App.PublicSite()))
 	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
 	session.RegisterRoutes(public, signedIn, chosen, session.NewHandler(d.Staff, cookies))

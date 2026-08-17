@@ -31,6 +31,7 @@ const business = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: true,
 };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.
@@ -60,7 +61,7 @@ describe("the customers' sign-in", () => {
   it("asks for an address to email a link to, says whose invoices these are, and where an invoice's link opens", async () => {
     const { wrapper } = await open();
     expect(wrapper.get("h1").text()).toBe("Sign in");
-    expect(wrapper.text()).toContain("to see your invoices from Fjord Works.");
+    expect(wrapper.get(".bc-whose").text()).toBe("to see and pay your invoices from Fjord Works.");
     expect(wrapper.get('input[type="email"]').attributes("placeholder")).toBe("you@company.example");
     expect(wrapper.findAll(".card button").map((b) => b.text())).toEqual([
       "Email me a sign-in link",
@@ -70,11 +71,23 @@ describe("the customers' sign-in", () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
-  it("says whose invoices only once the business has a name", async () => {
+  it.each([
+    ["Fjord Works", true, "to see and pay your invoices from Fjord Works."],
+    ["Fjord Works", false, "to see your invoices from Fjord Works."],
+    ["", true, "to see and pay your invoices."],
+    ["", false, "to see your invoices."],
+  ])(
+    "says whose invoices once the business has a name, and paying them while customers can: %j, %j",
+    async (name, pay, says) => {
+      const { wrapper } = await open();
+      useBusinessStore().facts = { ...business, name, can_pay: pay };
+      await flushPromises();
+      expect(wrapper.get(".bc-whose").text()).toBe(says);
+    },
+  );
+
+  it("says nothing under the title until the server has said whose invoices", async () => {
     const { wrapper } = await open();
-    useBusinessStore().facts = { ...business, name: "" };
-    await flushPromises();
-    expect(wrapper.text()).toContain("to see your invoices.");
     useBusinessStore().facts = null;
     await flushPromises();
     expect(wrapper.get(".bc-whose").text()).toBe("");

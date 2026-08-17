@@ -15,8 +15,9 @@
 // BillCycle: the business's name and how to reach it, the version running, and
 // the address customers sign in at, which a quote tells them they can answer
 // it at; how the business looks, its logo and accent, which the site's pages
-// show; and what Settings › Customer portal lets customers do there, and how
-// long their sign-in and links last, which the portal's pages follow.
+// show; what Settings › Customer portal lets customers do there, and how
+// long their sign-in and links last, which the portal's pages follow; and
+// whether customers can pay online, which the portal's sign-in says.
 //
 // It is public, because the pages it is for are the ones open to anybody: the
 // sign-in pages, setup, the pages a link in an email opens, and the system's
@@ -30,6 +31,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -37,14 +39,15 @@ import (
 type Handler struct {
 	settings *settings.Service
 	brand    *brand.Service
+	payments *payments.Service
 	version  string
 	site     string
 }
 
 // NewHandler returns the handler. version is the build's, as main stamped it,
 // and site the public address as people type it (config.AppConfig.PublicSite).
-func NewHandler(s *settings.Service, b *brand.Service, version, site string) *Handler {
-	return &Handler{settings: s, brand: b, version: version, site: site}
+func NewHandler(s *settings.Service, b *brand.Service, p *payments.Service, version, site string) *Handler {
+	return &Handler{settings: s, brand: b, payments: p, version: version, site: site}
 }
 
 // businessResponse is the foot of a page. Before setup has named the business
@@ -64,6 +67,12 @@ type businessResponse struct {
 	// Notice is the portal's notice while it shows, which a customer's page
 	// shows under its bar, and "" while it does not (settings.Service.Notice).
 	Notice string `json:"notice"`
+	// CanPay is whether customers can pay online now: a way to pay goes
+	// through a provider that takes payments, and Settings › Customer portal
+	// lets them pay (payments.Service.CanPay). The portal's sign-in says
+	// what customers sign in to do by it, as every invoice's note on paying
+	// already says whether it can be paid online.
+	CanPay bool `json:"can_pay"`
 }
 
 // portalResponse is Settings › Customer portal as the portal's pages follow

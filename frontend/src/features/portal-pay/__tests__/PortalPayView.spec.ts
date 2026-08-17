@@ -72,6 +72,7 @@ async function open(
     brand: null,
     portal,
     notice: "",
+    can_pay: false,
   };
   answer(fetchMock, { "GET /portal/pay": toPay, ...more });
   router = createRouter({

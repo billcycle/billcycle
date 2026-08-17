@@ -105,6 +105,7 @@ describe("a payment", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`]);
@@ -400,6 +401,7 @@ describe("a payment that came to more than its invoices took", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, credit: 7500 };
@@ -470,6 +472,7 @@ describe("a payment that came to more than its invoices took", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     const entry = recordedEntry();
     entry.details = { ...entry.details, amount: 123125, give_back: 7500 };
@@ -588,6 +591,7 @@ describe("a payment paid online", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     await opened();
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Succeeded");
@@ -841,6 +845,7 @@ describe("what the payment provider kept of a payment", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
   });
 
@@ -1070,6 +1075,7 @@ describe("money given back from a payment", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     useAdminSessionStore().me = refunder;
     await open(undefined, { [`GET ${PAYMENT}`]: twiceRefunded });
@@ -1546,6 +1552,7 @@ describe("a bank payment", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     useAdminSessionStore().me = refunder;
   });

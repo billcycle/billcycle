@@ -246,3 +246,49 @@ func TestTheBusinessLooks(t *testing.T) {
 		t.Fatalf("read again: %+v", got)
 	}
 }
+
+// The portal's sign-in says customers sign in to pay their invoices while
+// they can, so GET /business says whether they can pay online: while a way
+// to pay goes through a provider that takes payments, and Settings ›
+// Customer portal lets them pay. It is the same for every customer, and
+// admin's API says what the site's does.
+func TestTheBusinessSaysWhetherCustomersCanPay(t *testing.T) {
+	canPay := func(t *testing.T, a *api, path string) bool {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			CanPay bool `json:"can_pay"`
+		}](t, rec).CanPay
+	}
+	app := config.AppConfig{PublicURL: "http://localhost:8080", MailSender: config.MailLog}
+	stand := app
+	stand.BillingProvider = config.ProviderDev
+	for _, c := range []struct {
+		name string
+		app  config.AppConfig
+		// portal is Settings › Customer portal as an Admin saves it, nil
+		// for as it starts.
+		portal map[string]any
+		want   bool
+	}{
+		{"with no provider taking payments", app, nil, false},
+		{"with a provider taking payments", stand, nil, true},
+		{"with Pay invoices off", stand, map[string]any{"pay": false}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newAPIFor(t, config.Config{App: c.app})
+			if c.portal != nil {
+				a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+				sam := a.signIn("sortiz", samPassword, computerUA)
+				expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/portal", cookie: sam,
+					body: c.portal}), http.StatusOK, "")
+			}
+			for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
+				if got := canPay(t, a, path); got != c.want {
+					t.Errorf("GET %s says customers can pay: %v, want %v", path, got, c.want)
+				}
+			}
+		})
+	}
+}

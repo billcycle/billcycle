@@ -6,12 +6,13 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Settings › Customer portal through the real server: with Pay invoices off the portal leaves Pay out and says who
-// takes payment, and the API refuses to take one; a notice shows under the bar of the portal, of an invoice's link and
-// of the sign-in page; Revoke every link, in its window, stops the link in an invoice's email, which then offers a
-// fresh one by email; sign-in links made shorter say so on the sign-in page and in their email; and with passwords off
-// the sign-in page offers only the emailed link, the API refuses a password, and Signing in says passwords are off.
-// Every one of these is install-wide, and would change what every other test running at once is offered, so each test
-// has a server to itself, with its first Admin, on a port no other test running at once has.
+// takes payment, the sign-in page says customers sign in to see their invoices, not to pay them, and the API refuses to
+// take one; a notice shows under the bar of the portal, of an invoice's link and of the sign-in page; Revoke every
+// link, in its window, stops the link in an invoice's email, which then offers a fresh one by email; sign-in links made
+// shorter say so on the sign-in page and in their email; and with passwords off the sign-in page offers only the
+// emailed link, the API refuses a password, and Signing in says passwords are off. Every one of these is install-wide,
+// and would change what every other test running at once is offered, so each test has a server to itself, with its
+// first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -171,6 +172,24 @@ test("with Pay invoices off, the portal leaves Pay out and says who takes paymen
     error: "Fjord Works has turned this off in the portal.",
     details: { setting: "pay" },
   });
+});
+
+test("the sign-in page says customers sign in to pay their invoices too, until Pay invoices is off", async ({
+  page,
+}) => {
+  const api = await staff();
+  const named = await api.patch("/api/v1/admin/settings/general", { data: { business_name: "Fjord Works" } });
+  expect(named.status()).toBe(200);
+  await api.dispose();
+  // The stand-ins take payments on a development server, so customers can pay while the portal lets them.
+  await page.goto(at("/sign-in"));
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("to see and pay your invoices from Fjord Works.", { exact: true })).toBeVisible();
+
+  await settle({ pay: false });
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("to see your invoices from Fjord Works.", { exact: true })).toBeVisible();
 });
 
 test("the notice shows under the bar in the portal, on an invoice's link and on the sign-in page", async ({

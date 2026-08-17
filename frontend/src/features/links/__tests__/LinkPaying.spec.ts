@@ -69,6 +69,7 @@ function box(
     brand: null,
     portal: firstStart,
     notice: "",
+    can_pay: false,
   };
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {

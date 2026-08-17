@@ -36,6 +36,9 @@ export interface Business {
   portal: Portal;
   // The portal's notice while it is in force, "" while it is not.
   notice: string;
+  // Whether customers can pay online now: a way to pay is offered whose provider takes payments, and Settings ›
+  // Customer portal lets them pay. The portal's sign-in says so under its title.
+  can_pay: boolean;
 }
 
 // Portal is Settings › Customer portal as the portal's pages follow it (portalResponse): each switch of what customers

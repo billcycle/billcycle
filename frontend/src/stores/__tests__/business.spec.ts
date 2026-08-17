@@ -21,6 +21,7 @@ const larkspur: Business = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: false,
 };
 
 describe("the business's facts", () => {

@@ -25,6 +25,7 @@ const larkspur: Business = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: false,
 };
 
 const router = () =>
@@ -77,6 +78,7 @@ describe("the foot of a bare page", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     expect(await foot(before)).toBe("BillCycle 1.0.0");
     expect(await foot(before, "business")).toBe("BillCycle 1.0.0");

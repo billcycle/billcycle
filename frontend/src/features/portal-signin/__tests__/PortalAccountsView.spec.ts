@@ -27,6 +27,7 @@ const business = {
   brand: null,
   portal: firstStart,
   notice: "",
+  can_pay: false,
 };
 
 // bluebird is Jamie signed in to Bluebird Bakery's portal, as the server answers a switch to it.

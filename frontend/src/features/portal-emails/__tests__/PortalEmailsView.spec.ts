@@ -123,6 +123,7 @@ async function open(
     brand: null,
     portal: firstStart,
     notice: "",
+    can_pay: false,
   };
   answer(fetchMock, { "GET /portal/emails": page, ...answers });
   const router = createRouter({

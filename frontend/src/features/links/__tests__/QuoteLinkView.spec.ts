@@ -123,6 +123,7 @@ async function open(answers: Answers, at = "/q/0090-Lk4d"): Promise<Router> {
     brand: null,
     portal: firstStart,
     notice: "",
+    can_pay: false,
   };
   answer(fetchMock, answers);
   const router = createRouter({

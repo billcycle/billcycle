@@ -46,6 +46,7 @@ async function open(path: string, me: PortalSession, email = "billing@fjord.exam
     brand: null,
     portal: firstStart,
     notice: "",
+    can_pay: false,
   };
   const router: Router = createRouter({
     history: createMemoryHistory(),

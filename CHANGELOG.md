@@ -269,6 +269,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Export on Customers, Invoices and Payments saves the list as it stands, with its tab, search and filters, every page of it, as a CSV: each customer's details, balance, subscription, autopay and portal; each invoice's dates, total, balance and status; and on Payments, the payments, those clearing, autopay's failed tries or the refunds.
 * [BUGFIX] Once autopay's last try at an invoice is declined, the customer's Autopay card, Payment methods tab and form say so, naming the invoice, where they said the method it charged was gone.
 * [ENHANCEMENT] Settings › Server lists the Milestones worker, daily at 6:00 AM, with how many invoices its last run drafted.
+* [BUGFIX] The portal's sign-in page says customers sign in to see and pay their invoices while they can pay online, where it said only to see them.
 
 ## 0.1.0 / 2026-12-07
 

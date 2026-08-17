@@ -151,6 +151,7 @@ describe("a quote in the portal", () => {
       brand: null,
       portal: { ...firstStart, approve: false },
       notice: "",
+      can_pay: false,
     };
     await open({ [`GET ${QUOTE}`]: opened() });
     const w = wrapper!;
