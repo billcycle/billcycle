@@ -6,11 +6,11 @@ import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 import BaseChip from "@/components/BaseChip.vue";
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import type { Listed, ListedSubscription, Owed } from "@/features/customers/api";
+import type { Listed, Owed } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { chargedIcon, useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { useTriesWords } from "@/features/payments/composables/useTriesWords";
-import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { calendarDay, shortDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -33,7 +33,7 @@ withDefaults(defineProps<{ customers: Listed[]; empty: string; foot?: { count: n
   foot: null,
 });
 const { t, locale } = useI18n();
-const { place } = useCustomerWords();
+const { place, subscription: state } = useCustomerWords();
 const subWords = useSubscriptionWords();
 const autopay = useAutopayWords();
 const tries = useTriesWords();
@@ -43,24 +43,6 @@ const opening = (c: Listed): RouteLocationRaw => ({ name: "admin-customer", para
 const under = (c: Listed): string => [c.contact, place(c)].filter(Boolean).join(" · ");
 const amount = (o: Owed): string => money(o.total, o.currency, locale.value);
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
-
-// state is the line under a subscription's amount: how it stands when that is not billing as usual, else its name;
-// then how many others the customer has that have not ended.
-function state(s: ListedSubscription): string {
-  let said = s.name;
-  if (s.cancelled && standing(s) === "cancelled") {
-    said = t("customers.subCancelled", { day: calendarDay(s.cancelled.ends_on) });
-  } else if (s.status === "scheduled") {
-    said = t("customers.subStarts", { day: calendarDay(s.starts_on) });
-  } else if (s.status === "paused") {
-    said = s.paused_until
-      ? t("customers.subPausedUntil", { day: calendarDay(s.paused_until) })
-      : t("customers.subPaused");
-  } else if (s.status === "ended") {
-    said = s.ended_on ? t("customers.subEnded", { day: calendarDay(s.ended_on) }) : t("customers.subEndedNoDay");
-  }
-  return s.more > 0 ? t("customers.subMore", { what: said, n: count(s.more) }) : said;
-}
 
 // expires is the warning under a card autopay charges that runs out this month or next, or "".
 function expires(c: Listed): string {

@@ -197,6 +197,62 @@ type feesReportBody struct {
 	} `json:"terms"`
 }
 
+type recurringReportBody struct {
+	reportOfBody
+	Monthly       int64         `json:"monthly"`
+	Subscriptions int           `json:"subscriptions"`
+	Autopay       *int          `json:"autopay"`
+	Gained        reportSumBody `json:"gained"`
+	Lost          reportSumBody `json:"lost"`
+	Ending        int           `json:"ending"`
+	EndsBy        *string       `json:"ends_by"`
+	Base          reportSumBody `json:"base"`
+	Churn         *float64      `json:"churn"`
+	Months        []struct {
+		Month         string `json:"month"`
+		Monthly       *int64 `json:"monthly"`
+		Subscriptions *int   `json:"subscriptions"`
+		Gained        int64  `json:"gained"`
+		Lost          int64  `json:"lost"`
+	} `json:"months"`
+	Changes []struct {
+		On           string  `json:"on"`
+		Kind         string  `json:"kind"`
+		Amount       int64   `json:"amount"`
+		EndsOn       *string `json:"ends_on"`
+		Subscription uint64  `json:"subscription"`
+		Name         string  `json:"name"`
+		Status       string  `json:"status"`
+		Customer     string  `json:"customer"`
+	} `json:"changes"`
+}
+
+type timeReportBody struct {
+	reportOfBody
+	Minutes         int   `json:"minutes"`
+	Billable        int   `json:"billable"`
+	NotInvoiced     int64 `json:"not_invoiced"`
+	Unbilled        int   `json:"unbilled"`
+	FromTime        int64 `json:"from_time"`
+	FromTimeMinutes int   `json:"from_time_minutes"`
+	Milestones      int64 `json:"milestones"`
+	Projects        []struct {
+		ID          uint64 `json:"id"`
+		Name        string `json:"name"`
+		Billing     string `json:"billing"`
+		Customer    string `json:"customer"`
+		Logged      int    `json:"logged"`
+		Budget      *int   `json:"budget"`
+		NotInvoiced *int64 `json:"not_invoiced"`
+		Invoiced    *int64 `json:"invoiced"`
+	} `json:"projects"`
+	People []struct {
+		Name     string `json:"name"`
+		Minutes  int    `json:"minutes"`
+		Billable int    `json:"billable"`
+	} `json:"people"`
+}
+
 // report reads the report at path, as the person signed in with cookie.
 func report[T any](a *api, cookie *http.Cookie, path string) T {
 	a.t.Helper()
@@ -410,6 +466,8 @@ func TestReportsRefuseWhatIsNoReport(t *testing.T) {
 		{"fees?period=forever", "period"},
 		{"aging?currency=dollars", "currency"},
 		{"revenue?currency=12", "currency"},
+		{"mrr?period=last-week", "period"},
+		{"time?currency=dollars", "currency"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
@@ -449,7 +507,7 @@ func TestWhoReadsReports(t *testing.T) {
 		"Staff": http.StatusForbidden, "nobody": http.StatusUnauthorized,
 	}
 	for who, cookie := range cookies {
-		for _, path := range []string{"revenue", "aging", "methods", "tax", "fees"} {
+		for _, path := range []string{"revenue", "aging", "mrr", "methods", "tax", "fees", "time"} {
 			t.Run(who+" "+path, func(t *testing.T) {
 				expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/reports/" + path, cookie: cookie}),
 					status[who], "")
@@ -464,10 +522,121 @@ func TestReportsWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
-	for _, path := range []string{"revenue", "aging", "methods", "tax", "fees"} {
+	for _, path := range []string{"revenue", "aging", "mrr", "methods", "tax", "fees", "time"} {
 		t.Run(path, func(t *testing.T) {
 			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "customers"})
 			failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/reports/" + path, cookie: sam}))
 		})
+	}
+}
+
+// Monthly recurring follows the subscriptions as staff and customers act on
+// them, and says what home says: Kestrel Law's, started now, is this
+// month's gain, and running though Kestrel cancelled it, with autopay on,
+// one more that ends; Harbor & Pine's, yet to start, adds nothing.
+func TestRecurringReportFollowsTheSubscriptions(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	subscribe := func(customer, start string) subscriptionBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+			body: careBody(customer, start)})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[subscriptionBody](t, rec)
+	}
+	kestrel := subscribe("kestrel-law", firstOfMonths(1))
+	subscribe("harbor-pine-dental", firstOfMonths(2))
+	if r := report[recurringReportBody](a, sam, "mrr"); r.Monthly != 0 || r.Subscriptions != 0 || r.Autopay == nil ||
+		*r.Autopay != 0 || r.Changes == nil || len(r.Changes) != 0 || r.Churn != nil || len(r.Months) != 12 {
+		t.Fatalf("before any starts: %+v", r)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, cookie: sam,
+		path: fmt.Sprintf("/api/v1/admin/subscriptions/%d/run-now", kestrel.ID)}), http.StatusOK, "")
+	a.kestrelTurnsOnAutopay(t)
+	expect(t, a.do(request{method: http.MethodPost, cookie: a.kestrelSignedIn(), body: map[string]any{},
+		path: fmt.Sprintf("/api/v1/portal/subscriptions/%d/cancel", kestrel.ID)}), http.StatusOK, "")
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/home", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	h := decode[homeBody](t, rec).Figures.Recurring
+	r := report[recurringReportBody](a, sam, "mrr")
+	today := r.Today
+	month := -1
+	for i, m := range r.Months {
+		if m.Month == today[:7] {
+			month = i
+		}
+	}
+	ends := time.Now().UTC().AddDate(0, 1, -time.Now().UTC().Day()).Format(time.DateOnly)
+	if r.Monthly != h.Monthly || r.Monthly != kestrel.Monthly || r.Subscriptions != int(h.Active) ||
+		r.Autopay == nil || *r.Autopay != int(h.Autopay) || r.Gained != (reportSumBody{kestrel.Monthly, 1}) ||
+		r.Lost != (reportSumBody{}) || r.Ending != 1 || r.EndsBy == nil || *r.EndsBy != ends || month < 0 ||
+		r.Months[month].Monthly == nil || *r.Months[month].Monthly != kestrel.Monthly ||
+		r.Months[month].Gained != kestrel.Monthly {
+		t.Fatalf("monthly recurring: %+v, home %+v", r, h)
+	}
+	if len(r.Changes) != 2 {
+		t.Fatalf("changes %+v, want its start and its cancellation", r.Changes)
+	}
+	for i, want := range []struct {
+		kind   string
+		amount int64
+	}{{"started", kestrel.Monthly}, {"cancelled", -kestrel.Monthly}} {
+		c := r.Changes[i]
+		if c.On != today || c.Kind != want.kind || c.Amount != want.amount || c.Subscription != kestrel.ID ||
+			c.Name != "Managed IT" || c.Status != "cancelled" || c.Customer != "Kestrel Law" {
+			t.Errorf("change %d: %+v, want %s of %d", i, c, want.kind, want.amount)
+		}
+	}
+	if c := r.Changes[1]; c.EndsOn == nil || *c.EndsOn != ends {
+		t.Errorf("the cancellation runs to %v, want %s", c.EndsOn, ends)
+	}
+}
+
+// The Time report says what the Projects and Time pages say of the same
+// time: Sam's hour and a half on the office move this week, billable and
+// still to invoice at its rate, half an hour past its budget.
+func TestTimeReportAgreesWithTheProjects(t *testing.T) {
+	w := newTimeWorld(t)
+	a := w.a
+	today := w.week(t, "").Today
+	w.log(t, w.sam, map[string]any{
+		"worked_on": today, "project": w.move, "task": w.survey, "minutes": 90, "billable": true,
+	})
+	r := report[timeReportBody](a, w.sam, "time")
+	week := w.week(t, "")
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/projects", cookie: w.sam})
+	expect(t, rec, http.StatusOK, "")
+	f := decode[struct {
+		Figures struct {
+			Time struct {
+				Minutes int `json:"minutes"`
+				Amounts []struct {
+					Currency string `json:"currency"`
+					Amount   int64  `json:"amount"`
+				} `json:"amounts"`
+			} `json:"time"`
+		} `json:"figures"`
+	}](t, rec).Figures.Time
+	if r.Period != nil || r.Currency != "USD" || r.Minutes != week.Minutes || r.Billable != week.Billable ||
+		r.Minutes != 90 || len(f.Amounts) != 1 || r.NotInvoiced != f.Amounts[0].Amount || r.NotInvoiced != 20250 ||
+		r.Unbilled != f.Minutes || r.FromTime != 0 || r.Milestones != 0 || len(r.People) != 1 ||
+		r.People[0].Name != "Sam Ortiz" || r.People[0].Minutes != 90 || r.People[0].Billable != 90 {
+		t.Fatalf("time: %+v, week %d/%d, projects %+v", r, week.Minutes, week.Billable, f)
+	}
+	if len(r.Projects) != 2 {
+		t.Fatalf("projects %+v", r.Projects)
+	}
+	portal, move := r.Projects[0], r.Projects[1]
+	if portal.ID != w.portal || portal.Billing != "fixed" || portal.Customer != "Kestrel Law" || portal.Logged != 0 ||
+		portal.Budget != nil || portal.NotInvoiced != nil || portal.Invoiced == nil || *portal.Invoiced != 0 {
+		t.Errorf("the portal: %+v", portal)
+	}
+	if move.ID != w.move || move.Name != "Office move" || move.Logged != 90 || move.Budget == nil || *move.Budget != 60 ||
+		move.NotInvoiced == nil || *move.NotInvoiced != 20250 || move.Invoiced == nil || *move.Invoiced != 0 {
+		t.Errorf("the office move: %+v", move)
 	}
 }

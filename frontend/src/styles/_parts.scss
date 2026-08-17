@@ -864,6 +864,18 @@
 .bc-chart .pulse {
   stroke: var(--bc-icon-pulse);
 }
+// A line's last point (LineChart), ringed in the accent on the card's ground, and its amount beside it.
+.bc-chart .dot {
+  fill: var(--bc-surface);
+  stroke: var(--bc-accent);
+  stroke-width: 2;
+}
+.bc-chart .lbl {
+  fill: var(--bs-body-color);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 // Bars (BarsChart): what was collected in the accent, and what was billed in its track, as the drawing colours them.
 .bc-chart .s1 {
   fill: var(--bc-accent);

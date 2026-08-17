@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { currencySymbol, money, moneyShort, moneyTyped, parseMoney } from "@/utils/money";
+import {
+  currencySymbol,
+  money,
+  moneyChange,
+  moneyNumber,
+  moneyShort,
+  moneyTyped,
+  moneyWhole,
+  parseMoney,
+} from "@/utils/money";
 
 // A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
 const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
@@ -29,6 +38,28 @@ describe("money as the pages write it", () => {
   });
 });
 
+describe("money as a change, and to the whole", () => {
+  it.each([
+    ["a gain, with the plus sign", 95000, "USD", "en-US", "+$950.00"],
+    ["a loss, with the minus sign", -50000, "USD", "en-US", "\u2212$500.00"],
+    ["no change, with no sign", 0, "USD", "en-US", "$0.00"],
+    ["nothing lost, with no sign", -0, "USD", "en-US", "$0.00"],
+    ["yen gained", 500, "JPY", "en-US", "+¥500"],
+    ["euros lost, to a French reader", -123450, "EUR", "fr-FR", "\u22121 234,50 €"],
+  ])("writes %s", (_, minor, currency, locale, want) => {
+    expect(plain(moneyChange(minor, currency, locale))).toBe(want);
+  });
+
+  it.each([
+    ["dollars and cents, rounded", 1965850, "USD", "en-US", "$19,659"],
+    ["nothing", 0, "USD", "en-US", "$0"],
+    ["yen, which have no minor units", 50000, "JPY", "en-US", "¥50,000"],
+    ["dollars taken off", -1965812, "USD", "en-US", "\u2212$19,658"],
+  ])("writes %s whole", (_, minor, currency, locale, want) => {
+    expect(moneyWhole(minor, currency, locale)).toBe(want);
+  });
+});
+
 describe("money written short, on a chart's axis", () => {
   it.each([
     ["nothing", 0, "USD", "en-US", "$0"],
@@ -52,6 +83,15 @@ describe("money in a price field", () => {
     ["euros, to a French reader", 8550, "EUR", "fr-FR", "85,50"],
   ])("shows %s to be changed", (_, minor, currency, locale, want) => {
     expect(moneyTyped(minor, currency, locale)).toBe(want);
+  });
+
+  it.each([
+    ["dollars", 123450, "USD", "1234.50"],
+    ["nothing", 0, "USD", "0.00"],
+    ["yen", 500, "JPY", "500"],
+    ["an amount taken off", -4063, "USD", "-40.63"],
+  ])("writes %s for a spreadsheet", (_, minor, currency, want) => {
+    expect(moneyNumber(minor, currency)).toBe(want);
   });
 
   it.each<[string, string, string, string, number | null]>([

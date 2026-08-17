@@ -137,6 +137,9 @@ func (s *Service) repriceOne(ctx context.Context, tx *gorm.DB, by audit.Actor, i
 			return fmt.Errorf("change the subscription's lines: %w", err)
 		}
 	}
+	if err := s.markChange(ctx, tx, *was, sub, now); err != nil {
+		return err
+	}
 	ds := details(sub)
 	ds["amount_before"], ds["product"] = was.Amount, after.Name
 	if err := audit.Record(ctx, tx, now, audit.Event{

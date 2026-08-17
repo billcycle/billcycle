@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import type { Period, Span } from "@/features/reports/api";
-import { dayAndYear, monthAndYear, monthDay, monthName } from "@/utils/dates";
+import type { Change, Period, Span } from "@/features/reports/api";
+import { calendarDay, dayAndYear, monthAndYear, monthDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // useReportWords says a report's figures as the tabs write them: amounts in the report's currency, counts and shares in
@@ -31,6 +31,14 @@ export function useReportWords() {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(whole ? part / whole : 0);
+
+  // tenths is a percentage the server worked out to the tenth, as churn is said: "3.8%", "0.0%".
+  const tenths = (n: number): string =>
+    new Intl.NumberFormat(locale.value, {
+      style: "percent",
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(n / 100);
 
   // days is how many days on average invoices took to be paid, to a tenth: "12.4".
   const days = (n: number): string =>
@@ -76,6 +84,23 @@ export function useReportWords() {
     return today <= s.to ? t("reports.soFarAlone", { period, month: monthName(today) }) : period;
   }
 
+  // day is a day as the pages write it, with its year when it is not the year of the report's today: "Jan 15", "Jan 1,
+  // 2027".
+  const day = (d: string, today: string): string => calendarDay(d, new Date(Number(today.slice(0, 4)), 6, 1));
+
+  // happened is what happened to a subscription's monthly recurring, on the day it did, as What changed says it:
+  // "Started Jan 15", "Paused Mar 3, until Jan 1, 2027", "Cancelled Dec 4, ends Dec 31".
+  function happened(c: Change, today: string): string {
+    const on = day(c.on, today);
+    if (c.kind === "paused" && c.ends_on) {
+      return t("reports.mrr.happened.pausedUntil", { day: on, until: day(c.ends_on, today) });
+    }
+    if (c.kind === "cancelled") {
+      return t("reports.mrr.happened.cancelled", { day: on, ends: day(c.ends_on ?? c.on, today) });
+    }
+    return t(`reports.mrr.happened.${c.kind}`, { day: on });
+  }
+
   // month is a month the server names (2026-01) as a table's row says it: "Jan".
   const month = (m: string): string => monthName(`${m}-01`, "short");
 
@@ -86,5 +111,23 @@ export function useReportWords() {
   // months".
   const whole = (p: Period): string => t(`reports.wholes.${p}`);
 
-  return { amount, count, share, rate, days, when, last, span, periodName, byMonth, soFar, month, quarter, whole };
+  return {
+    amount,
+    count,
+    share,
+    rate,
+    tenths,
+    days,
+    when,
+    last,
+    span,
+    periodName,
+    byMonth,
+    soFar,
+    day,
+    happened,
+    month,
+    quarter,
+    whole,
+  };
 }

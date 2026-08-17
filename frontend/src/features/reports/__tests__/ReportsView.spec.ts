@@ -6,9 +6,9 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import ReportsView from "@/features/reports/ReportsView.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
+import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
-import { aging, fees, lastYear, methods, oneRate, online, revenue, tax, way } from "./reports";
+import { aging, fees, lastYear, methods, oneRate, online, recurring, revenue, tax, time, way } from "./reports";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -26,14 +26,19 @@ afterEach(() => {
 
 const Blank = { template: "<p>page</p>" };
 
-// open shows Reports at the address given, with the API answering as answers say, for an Admin who reads the records.
-async function open(path: string, answers: Answers) {
-  useAdminSessionStore().me = { ...sam, permissions: ["records.read", "settings.read"] };
+// open shows Reports at the address given, with the API answering as answers say, for an Admin who reads the records,
+// or for one with the permissions given.
+async function open(path: string, answers: Answers, permissions: Permission[] = ["records.read", "settings.read"]) {
+  useAdminSessionStore().me = { ...sam, permissions };
   answer(fetchMock, answers);
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: "/reports/:report(revenue|aging|methods|tax|fees)", name: "admin-reports", component: ReportsView },
+      {
+        path: "/reports/:report(revenue|aging|mrr|methods|tax|fees|time)",
+        name: "admin-reports",
+        component: ReportsView,
+      },
       { path: "/invoices", name: "admin-invoices", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/payments", name: "admin-payments", component: Blank },
@@ -41,6 +46,11 @@ async function open(path: string, answers: Answers) {
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
+      { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+      { path: "/projects", name: "admin-projects", component: Blank },
+      { path: "/projects/:id", name: "admin-project", component: Blank },
+      { path: "/time", name: "admin-time", component: Blank },
     ],
   });
   await router.push(path);
@@ -69,8 +79,16 @@ describe("Reports", () => {
     expect(w.get("h1").text()).toBe("Reports");
     expect(w.get(".bc-head .bc-sub").text()).toBe("Billed and collected, Jan 1 to Dec 6, 2026");
     const tabs = w.findAll(".bc-tabs .nav-link");
-    expect(tabs.map((t) => t.text())).toEqual(["Revenue", "Aging", "By method", "Tax collected", "Fees collected"]);
-    expect(tabs.map((t) => t.attributes("aria-current") ?? "")).toEqual(["page", "", "", "", ""]);
+    expect(tabs.map((t) => t.text())).toEqual([
+      "Revenue",
+      "Aging",
+      "Monthly recurring",
+      "By method",
+      "Tax collected",
+      "Fees collected",
+      "Time",
+    ]);
+    expect(tabs.map((t) => t.attributes("aria-current") ?? "")).toEqual(["page", "", "", "", "", "", ""]);
     expect(w.get("[data-test=currency-line]").text()).toBe(
       "In USD, the one currency your customers are billed in. Each currency is totalled on its own, and nothing is converted.",
     );
@@ -119,9 +137,11 @@ describe("Reports", () => {
     expect(w.findAll(".bc-tabs .nav-link").map((t) => t.attributes("href"))).toEqual([
       "/reports/revenue?period=last-year&currency=cad",
       "/reports/aging?period=last-year&currency=cad",
+      "/reports/mrr?period=last-year&currency=cad",
       "/reports/methods?period=last-year&currency=cad",
       "/reports/tax?period=last-year&currency=cad",
       "/reports/fees?period=last-year&currency=cad",
+      "/reports/time?period=last-year&currency=cad",
     ]);
   });
 
@@ -129,6 +149,13 @@ describe("Reports", () => {
     const w = await open("/reports/aging?period=last-year&currency=usd", { "GET /admin/reports/aging": aging() });
     expect(asked(fetchMock)).toEqual(["GET /admin/reports/aging?currency=usd"]);
     expect(w.get(".bc-head .bc-sub").text()).toBe("What is owed on December 6, 2026, by how late it is");
+    expect(w.findAll(".bc-head select").map((s) => s.attributes("aria-label"))).toEqual(["Currency"]);
+  });
+
+  it("reads Time of today, in the currency chosen, with no period to choose", async () => {
+    const w = await open("/reports/time?period=last-year&currency=usd", { "GET /admin/reports/time": time() });
+    expect(asked(fetchMock)).toEqual(["GET /admin/reports/time?currency=usd"]);
+    expect(w.get(".bc-head .bc-sub").text()).toBe("Hours logged, invoiced and still to invoice");
     expect(w.findAll(".bc-head select").map((s) => s.attributes("aria-label"))).toEqual(["Currency"]);
   });
 
@@ -519,6 +546,241 @@ describe("Fees collected", () => {
   });
 });
 
+describe("Monthly recurring", () => {
+  it("adds up what the subscriptions bring in, what each month gained and lost, each change, and churn", async () => {
+    const w = await open("/reports/mrr", { "GET /admin/reports/mrr": recurring() });
+    expect(asked(fetchMock)).toEqual(["GET /admin/reports/mrr?period=this-year"]);
+    expect(w.get(".bc-head .bc-sub").text()).toBe("What subscriptions bring in each month, and what changed this year");
+    expect(w.findAll(".bc-head select").map((s) => s.attributes("aria-label"))).toEqual(["Period", "Currency"]);
+    expect(tiles(w)).toEqual([
+      ["Monthly recurring", "$2,500.00", "3 subscriptions · 2 on autopay"],
+      ["New this year", "+$950.00", "3 subscriptions"],
+      ["Lost or paused", "\u2212$800.00", "2 subscriptions · 1 more ends Dec 31"],
+      ["Churn", "34.0%", "of the $2,350 recurring on Jan 1, from 3 subscriptions"],
+    ]);
+    expect(w.findAll(".bc-kpis a").map((a) => a.attributes("href"))).toEqual(["/subscriptions"]);
+    expect(sub(w, "mrr-chart")).toBe("At the end of each month, 2026");
+    expect(w.get("[data-test=mrr-chart] [role=img]").attributes("aria-label")).toBe(
+      "Monthly recurring revenue at the end of each month, 2026",
+    );
+    expect(sub(w, "moves")).toBe("Each month's change, in recurring amount");
+    expect(w.findAll("[data-test=moves] .bc-legend span").map((s) => s.text())).toEqual(["Lost or paused", "New"]);
+    expect(w.get("[data-test=moves] [role=img]").attributes("aria-label")).toBe(
+      "Monthly recurring gained and lost each month, 2026",
+    );
+    expect(sub(w, "changes")).toBe("6 changes this year");
+    expect(body(w, "changes")).toEqual([
+      ["Osprey Charter ServicesManaged IT · Started Jan 15", "Started Jan 15", "+$450.00", "Active"],
+      [
+        "Harbor & Pine DentalWebsite care · Paused Mar 3, until Jan 1, 2027",
+        "Paused Mar 3, until Jan 1, 2027",
+        "\u2212$500.00",
+        "Paused",
+      ],
+      ["Kestrel LawManaged IT · Changed Jun 1", "Changed Jun 1", "+$200.00", "Cancelled"],
+      ["Mapleton Library FoundationHosting · Started Jul 10", "Started Jul 10", "+$300.00", "Ended"],
+      ["Mapleton Library FoundationHosting · Ended Jul 31", "Ended Jul 31", "\u2212$300.00", "Ended"],
+      [
+        "Kestrel LawManaged IT · Cancelled Dec 4, ends Dec 31",
+        "Cancelled Dec 4, ends Dec 31",
+        "\u2212$850.00",
+        "Cancelled",
+      ],
+    ]);
+    expect(w.findAll("[data-test=changes] .bc-badge").map((b) => b.attributes("data-tone") ?? "")).toEqual([
+      "ok",
+      "warn",
+      "warn",
+      "",
+      "",
+      "warn",
+    ]);
+    const months = body(w, "by-month");
+    expect(months).toHaveLength(12);
+    expect(months.slice(0, 3)).toEqual([
+      ["Jan", "$2,800.00", "4", "+$450.00", "—"],
+      ["Feb", "$2,800.00", "4", "—", "—"],
+      ["Mar", "$2,300.00", "3", "—", "\u2212$500.00"],
+    ]);
+    expect(months[6]).toEqual(["Jul", "$2,500.00", "3", "+$300.00", "\u2212$300.00"]);
+    expect(foot(w, "by-month")).toEqual(["Year", "$2,500.00", "3", "+$950.00", "\u2212$800.00"]);
+  });
+
+  it("opens a subscription from its row, and leaves a click on its customer to the link", async () => {
+    const w = await open("/reports/mrr", { "GET /admin/reports/mrr": recurring() });
+    expect(w.findAll("[data-test=changes] tbody a").map((a) => a.attributes("href"))).toEqual([
+      "/subscriptions/4",
+      "/subscriptions/2",
+      "/subscriptions/1",
+      "/subscriptions/5",
+      "/subscriptions/5",
+      "/subscriptions/1",
+    ]);
+    await w.findAll("[data-test=changes] tbody tr")[1]!.findAll("td")[2]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/2");
+  });
+
+  it("says those ending by the last day they run to, a pause with no end, and a period over before today", async () => {
+    const w = await open("/reports/mrr?period=last-year", {
+      "GET /admin/reports/mrr": recurring({
+        period: lastYear,
+        autopay: null,
+        ending: 2,
+        ends_by: "2026-01-15",
+        changes: [
+          {
+            on: "2025-11-20",
+            kind: "paused",
+            amount: -50_000,
+            ends_on: null,
+            subscription: 2,
+            name: "Website care",
+            status: "paused",
+            customer: "Harbor & Pine Dental",
+          },
+          {
+            on: "2025-12-01",
+            kind: "resumed",
+            amount: 50_000,
+            ends_on: null,
+            subscription: 2,
+            name: "Website care",
+            status: "active",
+            customer: "Harbor & Pine Dental",
+          },
+        ],
+      }),
+    });
+    expect(tiles(w)[0]).toEqual(["Monthly recurring", "$2,500.00", "3 subscriptions"]);
+    expect(tiles(w)[1]![0]).toBe("New last year");
+    expect(tiles(w)[2]).toEqual(["Lost or paused", "\u2212$800.00", "2 subscriptions · 2 more end by Jan 15"]);
+    expect(tiles(w)[3]![2]).toBe("of the $2,350 recurring on Jan 1, 2025, from 3 subscriptions");
+    expect(sub(w, "changes")).toBe("2 changes last year");
+    expect(body(w, "changes").map((r) => r[1])).toEqual(["Paused Nov 20, 2025", "Resumed Dec 1, 2025"]);
+    expect(sub(w, "mrr-chart")).toBe("At the end of each month, 2025");
+  });
+
+  it("says when nothing changed, has no churn with nothing recurring, and no figures for the months to come", async () => {
+    const w = await open("/reports/mrr", {
+      "GET /admin/reports/mrr": recurring({
+        today: "2026-06-10",
+        monthly: 0,
+        subscriptions: 0,
+        autopay: 0,
+        gained: { amount: 0, count: 0 },
+        lost: { amount: 0, count: 0 },
+        ending: 0,
+        ends_by: null,
+        base: { amount: 0, count: 0 },
+        churn: null,
+        months: recurring().months.map((m, i) => ({
+          month: m.month,
+          monthly: i < 6 ? 0 : null,
+          subscriptions: i < 6 ? 0 : null,
+          gained: 0,
+          lost: 0,
+        })),
+        changes: [],
+      }),
+    });
+    expect(tiles(w)).toEqual([
+      ["Monthly recurring", "$0.00", "No subscriptions · 0 on autopay"],
+      ["New this year", "$0.00", "No subscriptions"],
+      ["Lost or paused", "$0.00", "No subscriptions"],
+      ["Churn", "—", "Nothing was recurring on Jan 1"],
+    ]);
+    expect(sub(w, "changes")).toBe("No changes this year");
+    expect(body(w, "changes")).toEqual([["Nothing changed this year."]]);
+    const months = body(w, "by-month");
+    expect(months[5]).toEqual(["Jun", "$0.00", "0", "—", "—"]);
+    expect(months[6]).toEqual(["Jul", "—", "—", "—", "—"]);
+    expect(foot(w, "by-month")).toEqual(["Year", "$0.00", "0", "—", "—"]);
+  });
+});
+
+describe("Time", () => {
+  it("adds up the week's hours, the time still to invoice and invoiced, each project and each person's share", async () => {
+    const w = await open("/reports/time", { "GET /admin/reports/time": time() });
+    expect(asked(fetchMock)).toEqual(["GET /admin/reports/time"]);
+    expect(tiles(w)).toEqual([
+      ["Logged this week", "46.75 h", "32.75 h billable (70%)"],
+      ["Not invoiced", "$1,156.25", "9.25 h on hourly projects"],
+      ["Invoiced from time", "$10,665.00", "79 h this year"],
+      ["Milestones invoiced", "$12,000.00", "On fixed-price projects"],
+    ]);
+    // Time is for the roles that log time: one who only reads the records is not offered it.
+    expect(w.findAll(".bc-kpis a").map((a) => a.attributes("href"))).toEqual(["/projects"]);
+    expect(w.findAll("[data-test=projects] thead th").map((th) => th.text())).toEqual([
+      "Project",
+      "Logged",
+      "Budget",
+      "Used",
+      "Not invoiced",
+      "Invoiced",
+    ]);
+    expect(body(w, "projects")).toEqual([
+      ["Office moveKestrel Law", "18.5 h", "24 h", "", "$1,031.25", "$1,350.00"],
+      ["Client portalKestrel Law", "40 h", "35 h", "", "—", "$12,000.00"],
+      ["Internal toolingInternal", "10 h", "—", "—", "—", "—"],
+    ]);
+    const used = w.findAll("[data-test=projects] .progress");
+    expect(used.map((p) => [p.attributes("aria-label"), p.attributes("aria-valuenow")])).toEqual([
+      ["Hours used of the budget", "77"],
+      ["Hours used of the budget", "100"],
+    ]);
+    expect(used[1]!.get(".progress-bar").classes()).toContain("bg-warning");
+    expect(sub(w, "share")).toBe("Billable hours of each person's hours");
+    expect(
+      w
+        .findAll("[data-test=share] .vstack > div")
+        .map((p) => [
+          p.get(".fw-semibold").text(),
+          p.get(".bc-num").text(),
+          p.get(".progress").attributes("aria-label"),
+          p.get(".progress-bar").attributes("style"),
+        ]),
+    ).toEqual([
+      ["Sam Ortiz", "76% · 14 of 18.5 h", "Sam Ortiz's billable share", "width: 76%;"],
+      ["Lee Chen", "66% · 18.75 of 28.25 h", "Lee Chen's billable share", "width: 66%;"],
+    ]);
+  });
+
+  it("opens Time for the roles that log time, and a project from its row", async () => {
+    const w = await open("/reports/time", { "GET /admin/reports/time": time() }, ["records.read", "time.log"]);
+    expect(w.findAll(".bc-kpis a").map((a) => a.attributes("href"))).toEqual(["/time", "/projects"]);
+    expect(w.findAll("[data-test=projects] tbody a").map((a) => a.attributes("href"))).toEqual([
+      "/projects/1",
+      "/projects/2",
+      "/projects/3",
+    ]);
+    await w.findAll("[data-test=projects] tbody tr")[2]!.findAll("td")[1]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/3");
+  });
+
+  it("says when no project is listed and nobody has logged time this week", async () => {
+    const w = await open("/reports/time?currency=cad", {
+      "GET /admin/reports/time": time({
+        currency: "CAD",
+        currencies: ["USD", "CAD"],
+        minutes: 0,
+        billable: 0,
+        not_invoiced: 0,
+        unbilled: 0,
+        from_time: 0,
+        from_time_minutes: 0,
+        milestones: 0,
+        projects: [],
+        people: [],
+      }),
+    });
+    expect(tiles(w)[0]).toEqual(["Logged this week", "0 h", "0 h billable (0%)"]);
+    expect(body(w, "projects")).toEqual([["No projects in CAD are under way, or were done this year."]]);
+    expect(w.get("[data-test=share] .card-body").text()).toBe("Nobody has logged time this week.");
+  });
+});
+
 describe("Download CSV", () => {
   // The file the page gave, by its name and its lines, read as its bytes are: a Blob's text() takes the byte order mark
   // away.
@@ -595,6 +857,75 @@ describe("Download CSV", () => {
     expect(lines).toContain('"Burlington, Vermont","","1%","10","5000.00","50.00","6.30"');
     expect(lines).toContain('"Q4 2026","8","4900.50","4238.54","263.12"');
     expect(lines).toContain('"Mapleton Library Foundation","EX-2231","2","1590.00"');
+  });
+
+  it("gives Monthly recurring's changes and months, with what was lost below zero", async () => {
+    const lines = await download("/reports/mrr", { "GET /admin/reports/mrr": recurring() });
+    expect(saved!.name).toBe("mrr-2026-12-06-usd.csv");
+    expect(lines.slice(0, 18)).toEqual([
+      '\uFEFF"Monthly recurring","What subscriptions bring in each month, and what changed this year","USD"',
+      "",
+      '"Monthly recurring","2500.00"',
+      '"Subscriptions","3"',
+      '"New this year","950.00"',
+      '"Lost or paused","-800.00"',
+      '"Churn","34.0%"',
+      "",
+      '"What changed"',
+      '"Customer","Subscription","What happened","Each month","Status"',
+      '"Osprey Charter Services","Managed IT","Started Jan 15","450.00","Active"',
+      '"Harbor & Pine Dental","Website care","Paused Mar 3, until Jan 1, 2027","-500.00","Paused"',
+      '"Kestrel Law","Managed IT","Changed Jun 1","200.00","Cancelled"',
+      '"Mapleton Library Foundation","Hosting","Started Jul 10","300.00","Ended"',
+      '"Mapleton Library Foundation","Hosting","Ended Jul 31","-300.00","Ended"',
+      '"Kestrel Law","Managed IT","Cancelled Dec 4, ends Dec 31","-850.00","Cancelled"',
+      "",
+      '"By month"',
+    ]);
+    expect(lines).toContain('"Month","Recurring","Subscriptions","New","Lost"');
+    expect(lines).toContain('"Mar 2026","2300.00","3","0.00","-500.00"');
+    expect(lines.slice(-3)).toEqual(['"Year","2500.00","3","950.00","-800.00"', "", ""]);
+  });
+
+  it("gives no churn without any, and no figures for a month to come", async () => {
+    const ahead = await download("/reports/mrr?period=last-year", {
+      "GET /admin/reports/mrr": recurring({
+        period: lastYear,
+        churn: null,
+        months: recurring().months.map((m) => ({ ...m, monthly: null, subscriptions: null })),
+      }),
+    });
+    expect(ahead).toContain('"Churn",""');
+    expect(ahead).toContain('"Jan 2026","","","450.00","0.00"');
+  });
+
+  it("gives Time's hours as numbers, each project and each person, named for today", async () => {
+    const lines = await download("/reports/time", { "GET /admin/reports/time": time() });
+    expect(saved!.name).toBe("time-2026-12-06-usd.csv");
+    expect(lines).toEqual([
+      '\uFEFF"Time","Hours logged, invoiced and still to invoice","USD"',
+      "",
+      '"Logged this week","46.75"',
+      '"Billable","32.75"',
+      '"Not invoiced","1156.25"',
+      '"Hours not invoiced","9.25"',
+      '"Invoiced from time","10665.00"',
+      '"Hours invoiced from time","79"',
+      '"Milestones invoiced","12000.00"',
+      "",
+      '"Projects"',
+      '"Project","Customer","Logged","Budget","Not invoiced","Invoiced"',
+      '"Office move","Kestrel Law","18.5","24","1031.25","1350.00"',
+      '"Client portal","Kestrel Law","40","35","","12000.00"',
+      '"Internal tooling","Internal","10","","",""',
+      "",
+      '"Billable share this week"',
+      '"Person","Logged","Billable","Share"',
+      '"Sam Ortiz","18.5","14","76%"',
+      '"Lee Chen","28.25","18.75","66%"',
+      "",
+      "",
+    ]);
   });
 
   it("gives Fees collected's differences as numbers a spreadsheet adds up", async () => {

@@ -2207,6 +2207,8 @@ export const en = {
   // Charts: what a bar says when it is pointed at, "Dec: Billed $4,000.00".
   charts: {
     bar: "{at}: {name} {amount}",
+    // A point on a line, pointed at: "Mar: $1,950.00".
+    point: "{at}: {amount}",
   },
   // Days in a list, as the drawing writes them: "3, 7 and 14", with no comma before the last, where the language's own
   // list puts one. Every day but the last goes between the commas, then the last.
@@ -2529,6 +2531,35 @@ export const en = {
     // Then "· 19 on autopay" while autopay charges anybody's subscriptions.
     onAutopay: "{n} on autopay",
     new: "New customer",
+    // Export: the list as it stands, every page of it, as a CSV of the list's columns and each customer's main facts.
+    export: "Export",
+    csv: {
+      file: "customers-{day}.csv",
+      name: "Customer",
+      contact: "Contact",
+      email: "Email",
+      phone: "Phone",
+      address1: "Address",
+      address2: "Address line 2",
+      city: "City",
+      region: "State or region",
+      postcode: "Postcode",
+      country: "Country",
+      currency: "Currency",
+      terms: "Terms (days)",
+      since: "Customer since",
+      subscription: "Subscription",
+      autopay: "Autopay",
+      portal: "Portal",
+      balance: "Balance",
+      overdue: "Overdue",
+      credit: "Credit",
+      // A subscription as the list says it: "$950.00 a month · Managed IT", "$950.00 a month · Cancelled, ends Dec 31".
+      subscriptionLine: "{amount} {per} · {state}",
+      // How far the contact has come into the portal, by the day: "Visited 2026-12-04", "Invited 2026-12-01".
+      visited: "Visited {day}",
+      invited: "Invited {day}",
+    },
     tabs: "Customers",
     all: "All",
     owing: "Owing",
@@ -4284,6 +4315,20 @@ export const en = {
   invoices: {
     title: "Invoices",
     new: "New invoice",
+    // Export: the list as it stands, every page of it, as a CSV of the list's columns and each invoice's currency.
+    export: "Export",
+    csv: {
+      file: "invoices-{day}.csv",
+      number: "Invoice",
+      title: "Title",
+      customer: "Customer",
+      issued: "Issued",
+      due: "Due",
+      currency: "Currency",
+      total: "Total",
+      balance: "Balance",
+      status: "Status",
+    },
     // Under the title: "14 invoices this year".
     count: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     // After the year's count: "· $6,112.50 outstanding", what every open invoice comes to.
@@ -5591,6 +5636,35 @@ export const en = {
   // ---- payments
   payments: {
     title: "Payments",
+    // Export: the tab as it stands, every page of it, as a CSV of its columns: the payments, those clearing, autopay's
+    // failed tries or the refunds.
+    export: "Export",
+    csv: {
+      files: {
+        all: "payments-{day}.csv",
+        pending: "payments-clearing-{day}.csv",
+        failed: "payments-failed-{day}.csv",
+        refunds: "refunds-{day}.csv",
+      },
+      payment: "Payment",
+      receipt: "Receipt",
+      customer: "Customer",
+      date: "Date",
+      came: "How it came",
+      method: "Method",
+      currency: "Currency",
+      amount: "Amount",
+      fee: "Fee",
+      status: "Status",
+      clears: "Clears about",
+      failure: "Why it failed",
+      try: "Try",
+      invoice: "Invoice",
+      why: "Why",
+      refundOf: "Refund of",
+      to: "To",
+      by: "By",
+    },
     // A customer's autopay as staff's pages say it: the day it charges each invoice, inside a sentence ("on the issue
     // date, Dana's choice") and starting one ("On the issue date, Dana's choice"), or the day an Admin fixed for
     // everyone in Settings › Autopay; and whose choice it is, by the name a sentence calls the contact by ("Dana's"),
@@ -7975,12 +8049,14 @@ export const en = {
     names: {
       revenue: "Revenue",
       aging: "Aging",
+      mrr: "Monthly recurring",
       methods: "By method",
       tax: "Tax collected",
       fees: "Fees collected",
+      time: "Time",
     },
-    // Over the tabs: the period a report is of, which Aging, being of today, has none of; the currency, by its code;
-    // and the report as a CSV.
+    // Over the tabs: the period a report is of, which Aging and Time, being of today, have none of; the currency, by
+    // its code; and the report as a CSV.
     period: "Period",
     periods: {
       "this-year": "This year",
@@ -8013,6 +8089,8 @@ export const en = {
       tax: "Sales tax by where the customer is, on the invoices paid {when}",
       taxOneRate: "Sales tax at each rate, on the invoices paid {when}",
       fees: "The processing fees customers paid, against what each provider kept",
+      mrr: "What subscriptions bring in each month, and what changed {when}",
+      time: "Hours logged, invoiced and still to invoice",
     },
     // A period from its first day to the last it has figures for: "Jan 1 to Dec 6, 2026".
     span: "{from} to {to}",
@@ -8225,6 +8303,87 @@ export const en = {
       payNothingFromBank: "nothing from a bank account",
       settings: "Settings › Payments",
       settingsSets: "sets the rates.",
+    },
+    // Monthly recurring: what the subscriptions bring in each month, and what changed it.
+    mrr: {
+      // The figures: monthly recurring, "3 subscriptions · 2 on autopay" under it while the period runs to today; what
+      // the period gained, "New this year"; what it lost, with those cancelled that run to their end after it, "1 more
+      // ends Dec 31", "2 more end by Jan 15, 2027"; and churn, what it lost of what was recurring as it began, "of the
+      // $19,658 recurring on Jan 1, from 30 subscriptions".
+      monthly: "Monthly recurring",
+      subscriptions: "No subscriptions | {n} subscription | {n} subscriptions",
+      onAutopay: "{subscriptions} · {n} on autopay",
+      new: "New {when}",
+      lost: "Lost or paused",
+      ending: "{n} more ends {day} | {n} more end by {day}",
+      lostSub: "{subscriptions} · {ending}",
+      churn: "Churn",
+      churnSub: "of the {amount} recurring on {day}, from {subscriptions}",
+      noBase: "Nothing was recurring on {day}",
+      chart: "Monthly recurring",
+      chartSub: "At the end of each month, {period}",
+      chartLabel: "Monthly recurring revenue at the end of each month, {period}",
+      moves: "Gained and lost",
+      movesSub: "Each month's change, in recurring amount",
+      movesLabel: "Monthly recurring gained and lost each month, {period}",
+      gained: "New",
+      changed: "What changed",
+      changes: "No changes {when} | {n} change {when} | {n} changes {when}",
+      whatHappened: "What happened",
+      subscription: "Subscription",
+      eachMonth: "Each month",
+      status: "Status",
+      nothing: "Nothing changed {when}.",
+      // What happened to a subscription, on the day it did: "Started Jan 15", "Paused Mar 3, until Jan 1, 2027",
+      // "Cancelled Dec 4, ends Dec 31". A pause with no end, as autopay's last try leaves one, has no until.
+      happened: {
+        started: "Started {day}",
+        paused: "Paused {day}",
+        pausedUntil: "Paused {day}, until {until}",
+        resumed: "Resumed {day}",
+        changed: "Changed {day}",
+        cancelled: "Cancelled {day}, ends {ends}",
+        ended: "Ended {day}",
+      },
+      byMonth: "By month",
+      recurring: "Recurring",
+      subscriptionsHead: "Subscriptions",
+      newHead: "New",
+      lostHead: "Lost",
+    },
+    // Time: the week's hours, what of the time is still to invoice, what invoices billed of it and of milestones this
+    // year, each project, and each person's billable share of the week.
+    time: {
+      logged: "Logged this week",
+      // "32.75 h billable (70%)".
+      loggedSub: "{hours} billable ({share})",
+      notInvoiced: "Not invoiced",
+      notInvoicedSub: "{hours} on hourly projects",
+      fromTime: "Invoiced from time",
+      fromTimeSub: "{hours} this year",
+      milestones: "Milestones invoiced",
+      milestonesSub: "On fixed-price projects",
+      projects: "Projects",
+      project: "Project",
+      internal: "Internal",
+      loggedHead: "Logged",
+      budget: "Budget",
+      used: "Used",
+      notInvoicedHead: "Not invoiced",
+      invoiced: "Invoiced",
+      noProjects: "No projects in {currency} are under way, or were done this year.",
+      share: "Billable share this week",
+      shareSub: "Billable hours of each person's hours",
+      // A person's share: "76% · 14 of 18.5 h", and the bar's name, "Sam Ortiz's billable share".
+      shareOf: "{share} · {billable} of {hours}",
+      shareLabel: "{name}'s billable share",
+      nobody: "Nobody has logged time this week.",
+      // The CSV's own rows and columns: the hours under the figures, and each person's.
+      unbilledHours: "Hours not invoiced",
+      fromTimeHours: "Hours invoiced from time",
+      customer: "Customer",
+      person: "Person",
+      billable: "Billable",
     },
     // The CSV: a town by its state, "Burlington, Vermont"; and the file, by the report, the last day it has figures for
     // and the currency: "revenue-2026-12-06-usd.csv".

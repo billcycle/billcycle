@@ -265,6 +265,8 @@ release notes from pull request labels, not here.
 * [FEATURE] Invoice a project's unbilled time or its milestones as a draft; dated milestones make their draft on the day.
 * [FEATURE] Reports: revenue, aging, payments by method, tax collected and fees collected, per currency, each with a CSV.
 * [ENHANCEMENT] Settings › Taxes says how many invoices each rate was on this year, and the tax collected this year, as Reports adds them up.
+* [FEATURE] Reports' Monthly recurring and Time tabs. Monthly recurring: what subscriptions bring in at the end of each month, what each month gained and lost, each start, pause, resume, change, cancellation and end on its day, and churn. Time: the week's hours, what is still to invoice, what was invoiced from time and from milestones, each project, and each person's billable share; Projects' time not invoiced opens it.
+* [FEATURE] Export on Customers, Invoices and Payments saves the list as it stands, with its tab, search and filters, every page of it, as a CSV: each customer's details, balance, subscription, autopay and portal; each invoice's dates, total, balance and status; and on Payments, the payments, those clearing, autopay's failed tries or the refunds.
 
 ## 0.1.0 / 2026-12-07
 

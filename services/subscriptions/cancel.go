@@ -115,6 +115,11 @@ func (s *Service) Cancel(ctx context.Context, by audit.Actor, c models.Customer,
 			Updates(sub).Error; err != nil {
 			return fmt.Errorf("cancel the subscription: %w", err)
 		}
+		// It adds its share as before, until it ends: the report says it
+		// will be lost, and on which day.
+		if err := s.marked(ctx, tx, sub, models.RecurringCancelled, sub.Monthly, &ends, now); err != nil {
+			return err
+		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionCancelled,
 			Details: map[string]any{"name": sub.Name, "ends_on": ends, "reason": reason},
@@ -185,6 +190,12 @@ func (s *Service) keep(ctx context.Context, by audit.Actor, customer *uint64, id
 			Updates(sub).Error; err != nil {
 			return fmt.Errorf("keep the subscription: %w", err)
 		}
+		// Kept, it was never lost: its cancellation changed nothing it adds,
+		// and the report should not say it will end.
+		if err := tx.WithContext(ctx).Where("subscription_id = ? AND kind = ?", sub.ID, models.RecurringCancelled).
+			Delete(&models.SubscriptionChange{}).Error; err != nil {
+			return fmt.Errorf("take the cancellation off the subscription's history: %w", err)
+		}
 		ds := map[string]any{"name": sub.Name, "next_run_on": next}
 		if how != "" {
 			ds["how"] = how
@@ -231,11 +242,15 @@ func (s *Service) endOne(ctx context.Context, id uint64, through string) error {
 		if !sub.Cancelled() || *sub.CancelEndsOn >= through {
 			return nil
 		}
+		before := sub.Recurring()
 		sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
 		sub.UpdatedAt = s.now()
 		if err := tx.WithContext(ctx).Select("status", "next_run_on", "paused_until", "paused_by", "updated_at").
 			Updates(sub).Error; err != nil {
 			return fmt.Errorf("end the subscription: %w", err)
+		}
+		if err := s.ended(ctx, tx, sub, true, before, sub.UpdatedAt); err != nil {
+			return err
 		}
 		return audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
 			Actor: audit.System, Action: ActionEnded,

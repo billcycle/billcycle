@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createApp, defineComponent, h } from "vue";
 
-import type { Fees, Span } from "@/features/reports/api";
+import type { Change, Fees, Span } from "@/features/reports/api";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { useWayWords } from "@/features/reports/composables/useWayWords";
 import { feeWays } from "@/features/reports/feeWays";
@@ -83,6 +83,32 @@ describe("a report's words", () => {
     expect(words.quarter("2026-Q3")).toBe("Q3 2026");
     expect(words.whole("last-12-months")).toBe("12 months");
     expect(words.when("last-12-months")).toBe("in the last 12 months");
+    expect(words.tenths(3.8)).toBe("3.8%");
+    expect(words.tenths(0)).toBe("0.0%");
+  });
+
+  it("say a day with its year when it is not the report's, and what happened to a subscription on it", () => {
+    const words = inPage(useReportWords);
+    expect(words.day("2026-01-15", TODAY)).toBe("Jan 15");
+    expect(words.day("2027-01-01", TODAY)).toBe("Jan 1, 2027");
+    expect(words.day("2026-01-15", "2027-03-01")).toBe("Jan 15, 2026");
+    const change = (kind: Change["kind"], ends_on: string | null = null): Change => ({
+      on: "2026-03-03",
+      kind,
+      amount: 0,
+      ends_on,
+      subscription: 1,
+      name: "Managed IT",
+      status: "active",
+      customer: "Kestrel Law",
+    });
+    expect(words.happened(change("started"), TODAY)).toBe("Started Mar 3");
+    expect(words.happened(change("paused"), TODAY)).toBe("Paused Mar 3");
+    expect(words.happened(change("paused", "2027-01-01"), TODAY)).toBe("Paused Mar 3, until Jan 1, 2027");
+    expect(words.happened(change("resumed"), TODAY)).toBe("Resumed Mar 3");
+    expect(words.happened(change("changed"), TODAY)).toBe("Changed Mar 3");
+    expect(words.happened(change("cancelled", "2026-03-31"), TODAY)).toBe("Cancelled Mar 3, ends Mar 31");
+    expect(words.happened(change("ended"), TODAY)).toBe("Ended Mar 3");
   });
 });
 

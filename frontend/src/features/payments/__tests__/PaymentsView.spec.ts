@@ -4,13 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
+import { catchDownloads, type Saved } from "@/__tests__/download";
 import { json, sam } from "@/__tests__/staff";
 import PaymentsView from "@/features/payments/PaymentsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
 import type { FailedPage, FailedTry, ListedRefund, RefundPage, ToGiveBack } from "@/features/payments/api";
 
-import { failedTry, kestrelRef, listedCheck, listedClearing, listedTransfer, paymentPage } from "./payments";
+import {
+  failedTry,
+  kestrelRef,
+  listedCheck,
+  listedClearing,
+  listedOnline,
+  listedReturned,
+  listedTransfer,
+  paymentPage,
+} from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -25,6 +35,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 // The roles, by what they may do with payments: a biller records them, and a viewer reads them.
@@ -151,7 +162,7 @@ describe("Payments", () => {
     await open("/payments", viewer, {
       "GET /admin/payments": paymentPage([listedCheck], { this_year: 1, collected_count: 1 }),
     });
-    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts > *").map((e) => e.text())).toEqual(["Export"]);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 payment this year · $21,145.90 in the last 30 days");
     expect(tabs().map((a) => a.text())).toEqual(["All 1", "Failed 0", "Clearing 0", "Refunds 0"]);
     expect(
@@ -969,5 +980,114 @@ describe("Payments' Failed tab", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
+describe("Payments' export", () => {
+  let saved: () => Saved | null;
+  beforeEach(() => {
+    saved = catchDownloads();
+  });
+  const exported = async (): Promise<string[]> => {
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    return saved()!.lines();
+  };
+
+  it("gives All's payments as the search and the filters have them, in the list's columns", async () => {
+    const EXPORT = "GET /admin/payments?q=harbor&method=card&provider=stripe&when=any-time&limit=500&offset=0";
+    await open("/payments?q=harbor&method=card&provider=stripe&when=any-time", viewer, {
+      [EXPORT]: paymentPage([listedCheck, listedOnline, listedClearing, listedReturned], { limit: 500 }),
+    });
+    const lines = await exported();
+    expect(asked(fetchMock).at(-1)).toBe(EXPORT);
+    expect(saved()!.name).toBe("payments-2026-12-08.csv");
+    expect(lines).toEqual([
+      '\uFEFF"Payment","Receipt","Customer","Date","How it came","Method","Currency","Amount","Fee","Status",' +
+        '"Clears about","Why it failed"',
+      '"PAY-2026-0414","RCT-2026-0414","Kestrel Law","2026-12-06","Recorded by Sam Ortiz","Check 3134","USD",' +
+        '"1156.25","0.00","Succeeded","",""',
+      '"PAY-2026-0398","RCT-2026-0398","Harbor & Pine Dental","2026-12-01","Paid online","Visa ••4242","USD",' +
+        '"950.00","28.50","Succeeded","",""',
+      '"PAY-2026-0412","","Osprey Charter Services","2026-12-04","Paid online","Ledyard Bank ••3307","USD",' +
+        '"650.00","0.00","Pending","2026-12-10",""',
+      '"PAY-2026-0409","","Harbor & Pine Dental","2026-12-02","Paid online","Ledyard Bank ••3307","USD","1200.00",' +
+        '"0.00","Failed","","The bank account has insufficient funds to cover this payment."',
+      "",
+    ]);
+  });
+
+  it("gives the payments clearing on Clearing, whatever All's filters", async () => {
+    const EXPORT = "GET /admin/payments?show=pending&limit=500&offset=0";
+    await open("/payments?show=pending&method=check", biller, {
+      [`GET ${CLEARING}`]: clearingPage(),
+      [EXPORT]: clearingPage([listedClearing], { limit: 500 }),
+    });
+    const lines = await exported();
+    expect(asked(fetchMock).at(-1)).toBe(EXPORT);
+    expect(saved()!.name).toBe("payments-clearing-2026-12-08.csv");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]!.startsWith('"PAY-2026-0412","",')).toBe(true);
+  });
+
+  it("gives autopay's declined tries on Failed, each by its number at its invoice", async () => {
+    const EXPORT = "GET /admin/payments/tries?limit=500&offset=0";
+    await open("/payments?show=failed", viewer, {
+      [`GET ${FAILED}`]: failedPage(),
+      [EXPORT]: failedPage(twoTries(), { limit: 500 }),
+    });
+    const lines = await exported();
+    expect(asked(fetchMock).at(-1)).toBe(EXPORT);
+    expect(saved()!.name).toBe("payments-failed-2026-12-08.csv");
+    expect(lines).toEqual([
+      '\uFEFF"Try","Invoice","Customer","Date","Method","Currency","Amount","Fee","Status","Why"',
+      '"ATT-2","INV-2026-0004","Harbor & Pine Dental","2026-12-07","Visa ••4242","USD","1038.69","31.16","Failed",' +
+        '"Declined. Your card has insufficient funds. Tried now by Sam Ortiz."',
+      '"ATT-1","INV-2026-0004","Harbor & Pine Dental","2026-12-02","Ledyard Bank ••3307","USD","1069.85","0.00",' +
+        '"Failed","Declined"',
+      "",
+    ]);
+  });
+
+  it("gives every refund on Refunds, without the money still to give back", async () => {
+    const EXPORT = "GET /admin/payments/refunds?limit=500&offset=0";
+    const card = refundOf({
+      payment: "PAY-2026-0398",
+      credit_note: "CN-2026-0002",
+      customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+      method: "card",
+      reference: "",
+      card: "visa",
+      last4: "4242",
+      amount: 9500,
+      reason: "billed_by_mistake",
+      note: "",
+      refunded_on: "2026-12-03",
+    });
+    await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds({ to_give_back: [toGiveBack()] }),
+      [EXPORT]: twoRefunds({ items: [card, ...twoRefunds().items], total: 3, limit: 500 }),
+    });
+    const lines = await exported();
+    expect(asked(fetchMock).at(-1)).toBe(EXPORT);
+    expect(saved()!.name).toBe("refunds-2026-12-08.csv");
+    expect(lines).toEqual([
+      '\uFEFF"Refund of","Customer","Date","To","Currency","Amount","Why","By"',
+      '"CN-2026-0002","Harbor & Pine Dental","2026-12-03","Visa ••4242","USD","95.00","Billed by mistake","Sam Ortiz"',
+      '"PAY-2026-0414","Kestrel Law","2026-11-27","By hand","USD","210.00","Customer asked","Lee Chen"',
+      '"PAY-2026-0222","Pinecrest Montessori","2026-07-18","By hand","USD","405.00",' +
+        '"Booking widget dropped from the project","Sam Ortiz"',
+      "",
+    ]);
+  });
+
+  it("says when the tab could not be read for it, and gives nothing", async () => {
+    await open("/payments", biller, {
+      "GET /admin/payments?limit=500&offset=0": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved()).toBeNull();
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 });

@@ -295,10 +295,23 @@ func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscrip
 	if err := tx.WithContext(ctx).Select("status", "starts_on", "next_run_on", "runs").Updates(sub).Error; err != nil {
 		return false, fmt.Errorf("move the subscription on: %w", err)
 	}
+	now := s.now()
+	// Its first invoice starts it, on the day of the run, which is the day it
+	// starts: from then it adds its monthly share, even when that run was
+	// its last, which ends it as soon.
+	started := len(due) > 0 || !scheduled
+	if scheduled && started {
+		if err := mark(ctx, tx, sub.Change(models.RecurringStarted, sub.StartsOn, 0, sub.Monthly, nil, now)); err != nil {
+			return false, err
+		}
+	}
 	if !ended {
 		return len(due) > 0, nil
 	}
-	return len(due) > 0, audit.Record(ctx, tx, s.now(), audit.Event{
+	if err := s.ended(ctx, tx, sub, started, sub.Monthly, now); err != nil {
+		return false, err
+	}
+	return len(due) > 0, audit.Record(ctx, tx, now, audit.Event{
 		Actor: audit.System, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
 		About: audit.Subscription(sub.ID, c.ID),
 	})

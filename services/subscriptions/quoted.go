@@ -107,6 +107,9 @@ func (s *Service) Grow(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint
 	if err := writeQuoted(ctx, tx, sub, lastLine(have), q.ID, s.billsFrom(*was), lines, once); err != nil {
 		return nil, err
 	}
+	if err := s.markChange(ctx, tx, *was, sub, now); err != nil {
+		return nil, err
+	}
 	ds := details(sub)
 	ds["amount_before"], ds["quote"] = was.Amount, q.Number
 	if err := audit.Record(ctx, tx, now, audit.Event{

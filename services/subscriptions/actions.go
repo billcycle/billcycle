@@ -146,6 +146,9 @@ func (s *Service) Pause(ctx context.Context, by audit.Actor, id uint64, until st
 			Updates(sub).Error; err != nil {
 			return fmt.Errorf("pause the subscription: %w", err)
 		}
+		if err := s.marked(ctx, tx, sub, models.RecurringPaused, sub.Monthly, &until, sub.UpdatedAt); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
 			Actor: by, Action: ActionPaused, Details: map[string]any{"name": sub.Name, "until": until},
 			About: audit.Subscription(sub.ID, sub.CustomerID),
@@ -186,6 +189,17 @@ func (s *Service) resume(ctx context.Context, tx *gorm.DB, by audit.Actor, sub *
 	if err := tx.WithContext(ctx).Select("status", "next_run_on", "paused_until", "paused_by", "updated_at").
 		Updates(sub).Error; err != nil {
 		return fmt.Errorf("resume the subscription: %w", err)
+	}
+	// Paused, it added nothing: resumed, it adds its share again; ended, it
+	// still adds nothing, and never will.
+	var err error
+	if action == ActionEnded {
+		err = s.ended(ctx, tx, sub, true, 0, sub.UpdatedAt)
+	} else {
+		err = s.marked(ctx, tx, sub, models.RecurringResumed, 0, nil, sub.UpdatedAt)
+	}
+	if err != nil {
+		return err
 	}
 	return audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
 		Actor: by, Action: action, Details: ds, About: audit.Subscription(sub.ID, sub.CustomerID),
@@ -375,6 +389,8 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 		case EndNow:
 			on = ""
 		}
+		// What it added, and whether it had started, before it ended.
+		started, before := sub.Status != models.SubscriptionScheduled, sub.Recurring()
 		action, ds := ActionEndSet, map[string]any{"name": sub.Name}
 		if on != "" {
 			sub.EndsOn, sub.EndsAfter = &on, nil
@@ -389,6 +405,11 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 			Select("status", "next_run_on", "ends_on", "ends_after", "paused_until", "paused_by", "updated_at").
 			Updates(sub).Error; err != nil {
 			return fmt.Errorf("end the subscription: %w", err)
+		}
+		if action == ActionEnded {
+			if err := s.ended(ctx, tx, sub, started, before, sub.UpdatedAt); err != nil {
+				return err
+			}
 		}
 		if err := audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
 			Actor: by, Action: action, Details: ds, About: audit.Subscription(sub.ID, sub.CustomerID),

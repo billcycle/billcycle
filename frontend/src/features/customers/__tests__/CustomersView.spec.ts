@@ -3,8 +3,9 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { catchDownloads, type Saved } from "@/__tests__/download";
 import { json, sam } from "@/__tests__/staff";
-import type { CustomerPage } from "@/features/customers/api";
+import type { CustomerPage, Listed } from "@/features/customers/api";
 import CustomersView from "@/features/customers/CustomersView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -19,6 +20,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const editor: Staff = { ...sam, permissions: ["customers.read", "customers.edit"] };
@@ -88,6 +90,7 @@ describe("Customers", () => {
       page({ items: [harborListed], total: 1, counts: { all: 1, owing: 0, overdue: 0, archived: 0, autopay: 0 } }),
     );
     expect(wrapper!.find(".bc-head a").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts > *").map((e) => e.text())).toEqual(["Export"]);
     expect(wrapper!.find(".bc-sub").text()).toBe("1 customer");
   });
 
@@ -375,6 +378,7 @@ describe("Customers", () => {
     expect(wrapper!.text()).toContain("Add the first, with a name and an email; the rest can come later.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
     expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.findAll("a[href='/customers/new']")).toHaveLength(1);
   });
 
@@ -395,5 +399,97 @@ describe("Customers", () => {
     wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
     await flushPromises();
     expect(wrapper.find(".alert-danger").text()).toBe('There is no status "gone".');
+  });
+});
+
+describe("Customers' export", () => {
+  let saved: () => Saved | null;
+  beforeEach(() => {
+    saved = catchDownloads();
+  });
+
+  // dental is Harbor as the export reads it: owing, some of it late, with some credit, a subscription and a card on
+  // autopay, and a visit to the portal at midday, the same day wherever the tests run.
+  const dental: Listed = {
+    ...harborListed,
+    credit: 2500,
+    portal: { ...harborListed.portal, standing: "visited", at: "2026-12-04T12:00:00Z" },
+    subscription: {
+      id: 1,
+      name: "Website care",
+      status: "active",
+      currency: "USD",
+      amount: 95000,
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: "2024-09-01",
+      paused_until: null,
+      cancelled: { ends_on: "2026-12-31" },
+      ended_on: null,
+      more: 0,
+    },
+    autopay: {
+      status: "on",
+      method: { method: "card", brand: "visa", bank: "", last4: "4242", expires_in: null },
+      failing: null,
+    },
+  };
+  const HEAD =
+    '\uFEFF"Customer","Contact","Email","Phone","Address","Address line 2","City","State or region","Postcode",' +
+    '"Country","Currency","Terms (days)","Customer since","Subscription","Autopay","Portal","Balance","Overdue","Credit"';
+
+  it("gives the list as it stands, its tab, search, filters and order, with each customer's main facts", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 20, 12), toFake: ["Date"] });
+    await open("/customers?status=owing&q=dental&portal=visited&autopay=on&sort=newest");
+    fetchMock.mockResolvedValueOnce(json(page({ items: [dental, juniperListed], total: 2, limit: 500 })));
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(asked(1)).toBe(
+      "/api/v1/admin/customers?status=owing&q=dental&portal=visited&autopay=on&sort=newest&limit=500&offset=0",
+    );
+    expect(saved()!.name).toBe("customers-2026-12-20.csv");
+    expect(await saved()!.lines()).toEqual([
+      HEAD,
+      '"Harbor & Pine Dental","Dana Whitfield","billing@harborpine.example","(207) 555-0186","88 Commercial Street",' +
+        '"Suite 2","Portland","ME","04101","United States","USD","15","2026-12-07",' +
+        '"$950.00 a month · Cancelled, ends Dec 31","Visa ••4242","Visited 2026-12-04","3607.50","1200.00","25.00"',
+      '"Juniper Ridge Veterinary","","office@juniper.example","","","","","","","","USD","0","2026-12-07","","Off",' +
+        '"Never signed in","0.00","0.00","0.00"',
+      "",
+    ]);
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+  });
+
+  it("reads every page, a customer added while it reads given once, and leaves the tab's own order out", async () => {
+    await open("/customers?status=overdue&sort=balance");
+    const many = Array.from({ length: 500 }, (_, i): Listed => ({ ...juniperListed, slug: `c${i}`, name: `C${i}` }));
+    fetchMock.mockResolvedValueOnce(json(page({ items: many, total: 502, limit: 500 })));
+    fetchMock.mockResolvedValueOnce(
+      json(page({ items: [many[499]!, { ...dental, autopay: { status: "paused", method: null, failing: null } }] })),
+    );
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect([asked(1), asked(2)]).toEqual([
+      "/api/v1/admin/customers?status=overdue&limit=500&offset=0",
+      "/api/v1/admin/customers?status=overdue&limit=500&offset=500",
+    ]);
+    const lines = await saved()!.lines();
+    expect(lines).toHaveLength(1 + 501 + 1);
+    expect(lines[500]!.startsWith('"C499",')).toBe(true);
+    expect(lines[501]!.startsWith('"Harbor & Pine Dental",')).toBe(true);
+    expect(lines[501]).toContain(',"Paused","Visited 2026-12-04",');
+  });
+
+  it("says when the list could not be read for it, and gives nothing", async () => {
+    await open();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved()).toBeNull();
+    expect(wrapper!.get(".alert-danger").text()).toBe(
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+    expect(wrapper!.get<HTMLButtonElement>(".bc-head .bc-acts button").element.disabled).toBe(false);
   });
 });

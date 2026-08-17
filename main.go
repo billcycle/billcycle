@@ -599,9 +599,11 @@ func runContext(ctx context.Context) error {
 		subscriptionService)
 
 	// The reports, added up from the invoices and the payments as home adds
-	// them up, and from the tax lines by the rates Settings › Taxes keeps.
-	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, online, payPal,
-		reports.Options{})
+	// them up, from the tax lines by the rates Settings › Taxes keeps, from
+	// the subscriptions' history, and from the projects and the time logged
+	// as their pages add them up.
+	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, projectService,
+		timeService, online, payPal, reports.Options{})
 
 	deps := api.Deps{
 		Config:         cfg,

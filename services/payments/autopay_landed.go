@@ -228,7 +228,8 @@ func (s *Service) gaveUp(ctx context.Context, tx *gorm.DB, inv *models.Invoice, 
 	sub := ""
 	if ap.PauseSubscription && inv.SubscriptionID != nil {
 		var err error
-		if sub, err = pauseSubscription(ctx, tx, *inv.SubscriptionID, number, now); err != nil {
+		on := now.In(s.zone()).Format(time.DateOnly)
+		if sub, err = pauseSubscription(ctx, tx, *inv.SubscriptionID, number, now, on); err != nil {
 			return err
 		}
 	}
@@ -264,8 +265,11 @@ func (s *Service) gaveUp(ctx context.Context, tx *gorm.DB, inv *models.Invoice, 
 // staff resume it (services/subscriptions). One not active is left as it is,
 // and so is one its customer cancelled: it makes no more invoices, and
 // resuming it would give it a next run again, undoing the cancellation.
-// Its name is returned when it was paused.
-func pauseSubscription(ctx context.Context, tx *gorm.DB, id uint64, number string, now time.Time) (string, error) {
+// Its history (models.SubscriptionChange) keeps the pause as on, the day
+// it is where the business is, from which it adds nothing to monthly
+// recurring. Its name is returned when it was paused.
+func pauseSubscription(ctx context.Context, tx *gorm.DB, id uint64, number string, now time.Time, on string,
+) (string, error) {
 	var sub models.Subscription
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&sub, id).Error; err != nil {
 		return "", fmt.Errorf("lock subscription %d: %w", id, err)
@@ -277,6 +281,10 @@ func pauseSubscription(ctx context.Context, tx *gorm.DB, id uint64, number strin
 		"status": models.SubscriptionPaused, "paused_until": nil, "paused_by": audit.System.Name, "updated_at": now,
 	}).Error; err != nil {
 		return "", fmt.Errorf("pause subscription %d: %w", id, err)
+	}
+	paused := sub.Change(models.RecurringPaused, on, sub.Monthly, 0, nil, now)
+	if err := tx.WithContext(ctx).Create(&paused).Error; err != nil {
+		return "", fmt.Errorf("write subscription %d's history: %w", id, err)
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: audit.System, Action: actionSubscriptionPaused, About: audit.Subscription(sub.ID, sub.CustomerID),

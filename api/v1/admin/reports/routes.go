@@ -20,7 +20,9 @@ import "github.com/gin-gonic/gin"
 func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
 	see.GET("/reports/revenue", h.getRevenue)
 	see.GET("/reports/aging", h.getAging)
+	see.GET("/reports/mrr", h.getMRR)
 	see.GET("/reports/methods", h.getMethods)
 	see.GET("/reports/tax", h.getTax)
 	see.GET("/reports/fees", h.getFees)
+	see.GET("/reports/time", h.getTime)
 }

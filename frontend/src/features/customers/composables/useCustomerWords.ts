@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import type { Customer, PortalUse } from "@/features/customers/api";
-import { shortDay } from "@/utils/dates";
+import type { Customer, ListedSubscription, PortalUse } from "@/features/customers/api";
+import { standing } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { calendarDay, shortDay } from "@/utils/dates";
 
 // useCustomerWords says a customer's facts as the pages write them: where they are, their address as invoices print it,
-// their terms, the names of their currency, language and country, and how far their contact has come into the portal,
-// in the interface's language.
+// their terms, the names of their currency, language and country, how far their contact has come into the portal, and
+// how their subscription stands, in the interface's language.
 export function useCustomerWords() {
   const { t, te, locale } = useI18n();
 
@@ -50,5 +51,26 @@ export function useCustomerWords() {
   const portal = (p: PortalUse): string =>
     p.at ? t(`customers.portal.${p.standing}`, { day: shortDay(p.at) }) : t("customers.portal.never");
 
-  return { place, country, addressLines, terms, currency, language, portal };
+  // subscription is the line a list says of a customer's subscription under its amount: how it stands when that is not
+  // billing as usual ("Cancelled, ends Dec 31", "Starts Jan 1, 2027", "Paused until Jan 1, 2027", "Ended Jul 31"), else
+  // its name; then how many others the customer has that have not ended.
+  function subscription(s: ListedSubscription): string {
+    let said = s.name;
+    if (s.cancelled && standing(s) === "cancelled") {
+      said = t("customers.subCancelled", { day: calendarDay(s.cancelled.ends_on) });
+    } else if (s.status === "scheduled") {
+      said = t("customers.subStarts", { day: calendarDay(s.starts_on) });
+    } else if (s.status === "paused") {
+      said = s.paused_until
+        ? t("customers.subPausedUntil", { day: calendarDay(s.paused_until) })
+        : t("customers.subPaused");
+    } else if (s.status === "ended") {
+      said = s.ended_on ? t("customers.subEnded", { day: calendarDay(s.ended_on) }) : t("customers.subEndedNoDay");
+    }
+    return s.more > 0
+      ? t("customers.subMore", { what: said, n: new Intl.NumberFormat(locale.value).format(s.more) })
+      : said;
+  }
+
+  return { place, country, addressLines, terms, currency, language, portal, subscription };
 }

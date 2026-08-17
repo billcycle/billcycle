@@ -262,6 +262,8 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 		{"pausing autopay", fault(testsupport.Update, "customers", 0), "give up", "stop autopay for customer"},
 		{"locking the subscription", fault(testsupport.Query, "subscriptions", 1), "give up", "lock subscription"},
 		{"pausing the subscription", fault(testsupport.Update, "subscriptions", 0), "give up", "pause subscription"},
+		{"the history of the pause", fault(testsupport.Create, "subscription_changes", 0), "give up",
+			"write subscription"},
 		{"the trail of the pause", fault(testsupport.Create, "activity", 1), "give up", "record subscriptions.paused"},
 		{"the trail of giving up", fault(testsupport.Create, "activity", 2), "give up",
 			"record payments.autopay_gave_up"},
