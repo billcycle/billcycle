@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router"
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import {
   getCustomers,
@@ -17,7 +18,10 @@ import {
   type Tab,
 } from "@/features/customers/api";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
+import { useCustomerCsv } from "@/features/customers/composables/useCustomerCsv";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { csv, download } from "@/utils/csv";
+import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
 
 // Customers: everybody the business bills, each with what they owe, their subscription and their autopay. All is those
@@ -31,7 +35,8 @@ import { money } from "@/utils/money";
 // a customer finds the list as it was left. Under the title, how many there are; while anybody owes, how many owe and
 // what, in each currency, the business's first; and while autopay charges anybody, how many.
 //
-// The drawing's Export comes with the export.
+// Export gives the list as it stands, its tab, search, filters and order, every page of it, as a CSV of the list's
+// columns and each customer's main facts, read a few hundred at a time. Like New customer, it waits for the first.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -123,6 +128,26 @@ const sub = computed(() => {
   }
   return said.join(" · ");
 });
+// The list as it stands, every page of it, as a CSV. A customer added while it reads moves the rest a place along, so one
+// can be read twice: each is kept once.
+const files = useCustomerCsv();
+const exporting = useAction(async () => {
+  const listed = await everyPage(
+    (limit, at) =>
+      getCustomers({
+        status: status.value,
+        q: searched.value,
+        portal: portal.value,
+        autopay: autopay.value,
+        sort: sort.value === usual.value ? undefined : sort.value,
+        limit,
+        offset: at,
+      }),
+    (c) => c.slug,
+  );
+  download(files.file(), csv(files.rows(listed)));
+});
+
 // With nobody added yet, and no search, the page says how to begin rather than show an empty list.
 const nobody = computed(() => page.value !== null && page.value.counts.all + page.value.counts.archived === 0);
 
@@ -173,13 +198,26 @@ const foot = computed(() => {
 
 <template>
   <PageHead :title="t('customers.title')" :sub="nobody ? '' : sub">
-    <template v-if="session.can('customers.edit') && !nobody" #actions>
-      <RouterLink :to="{ name: 'admin-customer-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+    <template v-if="!nobody" #actions>
+      <button
+        type="button"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        :disabled="exporting.busy.value"
+        @click="exporting.run()"
+      >
+        <i class="bi bi-download" aria-hidden="true"></i>{{ t("customers.export") }}
+      </button>
+      <RouterLink
+        v-if="session.can('customers.edit')"
+        :to="{ name: 'admin-customer-new' }"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+      >
         <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("customers.new") }}
       </RouterLink>
     </template>
   </PageHead>
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
+  <div v-if="exporting.error.value" class="alert alert-danger" role="alert">{{ exporting.error.value }}</div>
 
   <div v-if="nobody" class="card">
     <div class="card-body">

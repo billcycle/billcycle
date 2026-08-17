@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import {
@@ -20,10 +21,13 @@ import {
   type When,
 } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
+import { useInvoiceCsv } from "@/features/invoices/composables/useInvoiceCsv";
 import { useReminded } from "@/features/invoices/composables/useReminded";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
+import { csv, download } from "@/utils/csv";
+import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
 
 // Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
@@ -38,8 +42,11 @@ import { money } from "@/utils/money";
 // as it was left.
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
-// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid; Export and
-// More filters with what they name.
+// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid; More
+// filters with what it names.
+//
+// Export gives the list as it stands, its tab, search, customer and period, every page of it, as a CSV of the list's
+// columns, read a few hundred at a time. Like New invoice, it waits for the first.
 //
 // Over the Overdue tab, while anything is, the drawing's notice says what is overdue across every invoice, whatever the
 // filters, in each currency it is owed in, and when reminders go out on their own, as Settings › Late fees sets them,
@@ -189,6 +196,25 @@ watch(offset, () => void list.load());
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const nobody = computed(() => page.value !== null && page.value.customers.length === 0);
+
+// The list as it stands, every page of it, as a CSV. An invoice made while it reads moves the rest a place along, so
+// one can be read twice: each is kept once.
+const files = useInvoiceCsv();
+const exporting = useAction(async () => {
+  const listed = await everyPage(
+    (limit, at) =>
+      getInvoices({
+        status: status.value || undefined,
+        customer: customer.value || undefined,
+        q: searched.value,
+        when: when.value === "this-year" ? undefined : when.value,
+        limit,
+        offset: at,
+      }),
+    (inv) => inv.id,
+  );
+  download(files.file(), csv(files.rows(listed)));
+});
 const sub = computed(() => {
   const p = page.value;
   if (!p || nobody.value) {
@@ -234,13 +260,26 @@ const matched = computed(() => {
 
 <template>
   <PageHead :title="t('invoices.title')" :sub="sub">
-    <template v-if="canWrite && !nobody" #actions>
-      <RouterLink :to="{ name: 'admin-invoice-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+    <template v-if="!nobody" #actions>
+      <button
+        type="button"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        :disabled="exporting.busy.value"
+        @click="exporting.run()"
+      >
+        <i class="bi bi-download" aria-hidden="true"></i>{{ t("invoices.export") }}
+      </button>
+      <RouterLink
+        v-if="canWrite"
+        :to="{ name: 'admin-invoice-new' }"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+      >
         <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("invoices.new") }}
       </RouterLink>
     </template>
   </PageHead>
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
+  <div v-if="exporting.error.value" class="alert alert-danger" role="alert">{{ exporting.error.value }}</div>
 
   <div v-if="nobody" class="card">
     <div class="card-body">

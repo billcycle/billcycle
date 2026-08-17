@@ -4,7 +4,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
-import { refundReasons, type ListedRefund } from "@/features/payments/api";
+import type { ListedRefund } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { calendarDay } from "@/utils/dates";
@@ -21,9 +21,7 @@ const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
 
-const reasons: readonly string[] = refundReasons;
-const why = (r: ListedRefund): string =>
-  r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+const why = (r: ListedRefund): string => words.why(r);
 
 // Where a row leads: the credit note whose credit went back, or else the payment.
 const target = (r: ListedRefund) =>

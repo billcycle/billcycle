@@ -2531,6 +2531,35 @@ export const en = {
     // Then "· 19 on autopay" while autopay charges anybody's subscriptions.
     onAutopay: "{n} on autopay",
     new: "New customer",
+    // Export: the list as it stands, every page of it, as a CSV of the list's columns and each customer's main facts.
+    export: "Export",
+    csv: {
+      file: "customers-{day}.csv",
+      name: "Customer",
+      contact: "Contact",
+      email: "Email",
+      phone: "Phone",
+      address1: "Address",
+      address2: "Address line 2",
+      city: "City",
+      region: "State or region",
+      postcode: "Postcode",
+      country: "Country",
+      currency: "Currency",
+      terms: "Terms (days)",
+      since: "Customer since",
+      subscription: "Subscription",
+      autopay: "Autopay",
+      portal: "Portal",
+      balance: "Balance",
+      overdue: "Overdue",
+      credit: "Credit",
+      // A subscription as the list says it: "$950.00 a month · Managed IT", "$950.00 a month · Cancelled, ends Dec 31".
+      subscriptionLine: "{amount} {per} · {state}",
+      // How far the contact has come into the portal, by the day: "Visited 2026-12-04", "Invited 2026-12-01".
+      visited: "Visited {day}",
+      invited: "Invited {day}",
+    },
     tabs: "Customers",
     all: "All",
     owing: "Owing",
@@ -4286,6 +4315,20 @@ export const en = {
   invoices: {
     title: "Invoices",
     new: "New invoice",
+    // Export: the list as it stands, every page of it, as a CSV of the list's columns and each invoice's currency.
+    export: "Export",
+    csv: {
+      file: "invoices-{day}.csv",
+      number: "Invoice",
+      title: "Title",
+      customer: "Customer",
+      issued: "Issued",
+      due: "Due",
+      currency: "Currency",
+      total: "Total",
+      balance: "Balance",
+      status: "Status",
+    },
     // Under the title: "14 invoices this year".
     count: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     // After the year's count: "· $6,112.50 outstanding", what every open invoice comes to.
@@ -5593,6 +5636,35 @@ export const en = {
   // ---- payments
   payments: {
     title: "Payments",
+    // Export: the tab as it stands, every page of it, as a CSV of its columns: the payments, those clearing, autopay's
+    // failed tries or the refunds.
+    export: "Export",
+    csv: {
+      files: {
+        all: "payments-{day}.csv",
+        pending: "payments-clearing-{day}.csv",
+        failed: "payments-failed-{day}.csv",
+        refunds: "refunds-{day}.csv",
+      },
+      payment: "Payment",
+      receipt: "Receipt",
+      customer: "Customer",
+      date: "Date",
+      came: "How it came",
+      method: "Method",
+      currency: "Currency",
+      amount: "Amount",
+      fee: "Fee",
+      status: "Status",
+      clears: "Clears about",
+      failure: "Why it failed",
+      try: "Try",
+      invoice: "Invoice",
+      why: "Why",
+      refundOf: "Refund of",
+      to: "To",
+      by: "By",
+    },
     // A customer's autopay as staff's pages say it: the day it charges each invoice, inside a sentence ("on the issue
     // date, Dana's choice") and starting one ("On the issue date, Dana's choice"), or the day an Admin fixed for
     // everyone in Settings › Autopay; and whose choice it is, by the name a sentence calls the contact by ("Dana's"),

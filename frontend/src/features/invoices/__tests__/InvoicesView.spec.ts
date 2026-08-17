@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { catchDownloads, type Saved } from "@/__tests__/download";
 import { json, sam } from "@/__tests__/staff";
+import type { Listed } from "@/features/invoices/api";
 import InvoicesView from "@/features/invoices/InvoicesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { invoicePage, listedDraft, listedOverdue, listedSent } from "./invoices";
+import { invoicePage, listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the day the list's today is.
@@ -24,6 +26,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
@@ -102,7 +105,7 @@ describe("Invoices", () => {
         counts: { all: 1, draft: 0, due: 1, overdue: 0, paid: 0, void: 0, this_year: 1 },
       }),
     });
-    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts > *").map((e) => e.text())).toEqual(["Export"]);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year · $620.00 outstanding");
   });
 
@@ -479,5 +482,60 @@ describe("the Overdue tab's notice", () => {
     await router.push("/invoices?status=due");
     await flushPromises();
     expect(notice().exists()).toBe(false);
+  });
+});
+
+describe("Invoices' export", () => {
+  let saved: () => Saved | null;
+  beforeEach(() => {
+    saved = catchDownloads();
+  });
+
+  const HEAD = '\uFEFF"Invoice","Title","Customer","Issued","Due","Currency","Total","Balance","Status"';
+  const EXPORT = "GET /admin/invoices?status=due&customer=kestrel-law&q=care&when=last-year&limit=500&offset=0";
+
+  it("gives the list as it stands, its tab, search, customer and period, in the list's columns", async () => {
+    const partly: Listed = { ...listedSent, id: 5, number: "INV-2026-0004", title: "=1+1", balance: 12000 };
+    const scheduled: Listed = {
+      ...listedDraft,
+      id: 6,
+      schedule: {
+        send_at: "2026-12-09T14:00:00Z",
+        local: "2026-12-09T09:00",
+        scheduled_by: "Sam Ortiz",
+        to: [],
+        failed_at: null,
+        problem: "",
+      },
+    };
+    await open("/invoices?status=due&customer=kestrel-law&q=care&when=last-year", biller, {
+      [EXPORT]: invoicePage([listedDraft, scheduled, listedSent, partly, listedOverdue, listedVoid], { limit: 500 }),
+    });
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe(EXPORT);
+    expect(saved()!.name).toBe("invoices-2026-12-08.csv");
+    expect(await saved()!.lines()).toEqual([
+      HEAD,
+      '"","Website care, December","Harbor & Pine Dental","2026-12-07","","USD","1038.69","1038.69","Draft"',
+      '"","Website care, December","Harbor & Pine Dental","2026-12-07","","USD","1038.69","1038.69","Scheduled"',
+      '"INV-2026-0001","","Kestrel Law","2026-11-30","2026-12-30","USD","620.00","620.00","Due"',
+      `"INV-2026-0004","'=1+1","Kestrel Law","2026-11-30","2026-12-30","USD","620.00","120.00","Part paid"`,
+      '"INV-2026-0002","Website care, October","Harbor & Pine Dental","2026-10-20","2026-11-19","USD","500.00","500.00",' +
+        '"Overdue"',
+      '"INV-2026-0003","Network survey","Kestrel Law","2026-12-01","2026-12-31","USD","450.00","","Void"',
+      "",
+    ]);
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+  });
+
+  it("says when the list could not be read for it, and gives nothing", async () => {
+    await open("/invoices", biller, {
+      "GET /admin/invoices?limit=500&offset=0": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved()).toBeNull();
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 });

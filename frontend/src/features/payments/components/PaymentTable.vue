@@ -30,17 +30,8 @@ const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
 
-// How each came, under its number: charged by autopay, by itself or when staff tried it now, which the payment's page
-// says apart; paid online; charged by whom to the customer's saved card or bank account; or recorded by whom.
-const came = (p: Listed): string => {
-  if (p.autopay) {
-    return t("payments.byAutopay");
-  }
-  if (!p.provider) {
-    return t("payments.recordedBy", { who: p.recorded_by });
-  }
-  return p.recorded_by ? t("payments.chargedBy", { who: p.recorded_by }) : t("payments.paidOnline");
-};
+// How each came, under its number.
+const came = (p: Listed): string => words.came(p);
 
 // The widths the method and the fee fold away below.
 const methodCell = computed(() => (props.withCustomer ? "d-none d-lg-table-cell" : "d-none d-md-table-cell"));

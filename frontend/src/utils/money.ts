@@ -58,6 +58,13 @@ export function currencySymbol(currency: string, locale: string): string {
   return parts.find((p) => p.type === "currency")?.value ?? currency;
 }
 
+// moneyNumber is an amount in minor units as a spreadsheet reads it from an export: its currency's places written out,
+// without the currency's sign or the thousands marked, "1234.50", and a minus before one below zero, "-40.63".
+export function moneyNumber(minor: number, currency: string): string {
+  const places = digits(new Intl.NumberFormat("en", { style: "currency", currency }));
+  return (minor / 10 ** places).toFixed(places);
+}
+
 // moneyTyped is an amount in minor units as a price field shows it to be changed: its places written out, without the
 // currency's sign or the thousands marked, "1250.00", and with the reader's decimal mark.
 export function moneyTyped(minor: number, currency: string, locale: string): string {

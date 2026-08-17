@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import type { PaymentStatus } from "@/features/payments/api";
+import { refundReasons, type Listed, type ListedRefund, type PaymentStatus } from "@/features/payments/api";
 import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
@@ -39,7 +39,8 @@ const ICONS: Record<string, string> = {
 };
 
 // usePaymentWords says a payment's facts as the pages write them: where it stands, in a word and as its badge; how it
-// came, as a list names it, and the icon beside that; and amounts in its currency.
+// came, as a list names it, and the icon beside that; who or what brought it in; why a refund was given; and amounts in
+// its currency.
 export function usePaymentWords() {
   const { t, te, locale } = useI18n();
 
@@ -99,6 +100,24 @@ export function usePaymentWords() {
     return method(w.method, w.reference);
   };
 
+  // came is how a payment came in, as a list says it under its number: charged by autopay, by itself or when staff tried
+  // it now, which the payment's page says apart; paid online; charged by whom to the customer's saved card or bank
+  // account; or recorded by whom.
+  const came = (p: Pick<Listed, "autopay" | "provider" | "recorded_by">): string => {
+    if (p.autopay) {
+      return t("payments.byAutopay");
+    }
+    if (!p.provider) {
+      return t("payments.recordedBy", { who: p.recorded_by });
+    }
+    return p.recorded_by ? t("payments.chargedBy", { who: p.recorded_by }) : t("payments.paidOnline");
+  };
+
+  // why is why a refund was given, as the list says it: the note staff wrote, or else the reason it was given for.
+  const reasons: readonly string[] = refundReasons;
+  const why = (r: Pick<ListedRefund, "note" | "reason">): string =>
+    r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+
   // icon is the icon beside a way a payment came.
   const icon = (m: string): string => ICONS[m] ?? "cash-coin";
 
@@ -113,5 +132,5 @@ export function usePaymentWords() {
   const toWhom = (addresses: string[]): string =>
     t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
 
-  return { status, badge, methodName, method, card, bank, how, icon, mark, amount, toWhom };
+  return { status, badge, methodName, method, card, bank, how, came, why, icon, mark, amount, toWhom };
 }

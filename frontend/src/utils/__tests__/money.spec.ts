@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { currencySymbol, money, moneyChange, moneyShort, moneyTyped, moneyWhole, parseMoney } from "@/utils/money";
+import {
+  currencySymbol,
+  money,
+  moneyChange,
+  moneyNumber,
+  moneyShort,
+  moneyTyped,
+  moneyWhole,
+  parseMoney,
+} from "@/utils/money";
 
 // A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
 const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
@@ -74,6 +83,15 @@ describe("money in a price field", () => {
     ["euros, to a French reader", 8550, "EUR", "fr-FR", "85,50"],
   ])("shows %s to be changed", (_, minor, currency, locale, want) => {
     expect(moneyTyped(minor, currency, locale)).toBe(want);
+  });
+
+  it.each([
+    ["dollars", 123450, "USD", "1234.50"],
+    ["nothing", 0, "USD", "0.00"],
+    ["yen", 500, "JPY", "500"],
+    ["an amount taken off", -4063, "USD", "-40.63"],
+  ])("writes %s for a spreadsheet", (_, minor, currency, want) => {
+    expect(moneyNumber(minor, currency)).toBe(want);
   });
 
   it.each<[string, string, string, string, number | null]>([

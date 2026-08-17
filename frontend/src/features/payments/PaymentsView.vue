@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router"
 import BasePager from "@/components/BasePager.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
+import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import {
   byHand,
@@ -23,10 +24,13 @@ import FailedTryTable from "@/features/payments/components/FailedTryTable.vue";
 import GiveBackTable from "@/features/payments/components/GiveBackTable.vue";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
 import RefundTable from "@/features/payments/components/RefundTable.vue";
+import { usePaymentCsv } from "@/features/payments/composables/usePaymentCsv";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { csv, download } from "@/utils/csv";
 import { longDay } from "@/utils/dates";
+import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
 
 // Payments: every payment that came in, the latest received first, a page at a time, as the drawing's All. A search
@@ -57,6 +61,10 @@ import { money } from "@/utils/money";
 // payment it is part of, the one waiting longest first, every one of them on every page of refunds, as each is
 // something still to do. The tab counts them all, refunds and money to give back. Like the drawing's, neither tab has
 // the figures or the filters, which are about every payment and stay in the address for coming back to All.
+//
+// Export gives the tab as it stands, every page of it, as a CSV of its columns, read a few hundred at a time: All's
+// payments with its search and filters, those clearing, autopay's failed tries, or the refunds, without the money
+// still to give back, which is something to do rather than something done.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -293,6 +301,42 @@ const retryingLine = computed(() => {
   };
 });
 
+// The tab as it stands, every page of it, as a CSV. What comes in while it reads moves the rest a place along, so a
+// payment or a try can be read twice: each is kept once. A refund has nothing of its own to tell two apart by, so each
+// is kept as it comes.
+const files = usePaymentCsv();
+const exporting = useAction(async () => {
+  const tab = showing.value;
+  let rows: string[][];
+  if (tab === "failed") {
+    rows = files.failed(
+      await everyPage(
+        (limit, at) => getFailedTries({ limit, offset: at }),
+        (tr) => `${tr.invoice}:${tr.attempt}`,
+      ),
+    );
+  } else if (tab === "refunds") {
+    rows = files.refunds(await everyPage((limit, at) => getRefunds({ limit, offset: at })));
+  } else {
+    const chosen =
+      tab === "pending"
+        ? { show: "pending" as const }
+        : {
+            q: searched.value,
+            method: method.value || undefined,
+            provider: provider.value || undefined,
+            when: when.value === "this-year" ? undefined : when.value,
+          };
+    rows = files.payments(
+      await everyPage(
+        (limit, at) => getPayments({ ...chosen, limit, offset: at }),
+        (p) => p.number,
+      ),
+    );
+  }
+  download(files.file(tab), csv(rows));
+});
+
 const filtered = computed(() =>
   Boolean(searched.value || method.value || provider.value || when.value !== "this-year"),
 );
@@ -307,13 +351,26 @@ const matched = computed(() => {
 
 <template>
   <PageHead :title="t('payments.title')" :sub="sub">
-    <template v-if="canRecord" #actions>
-      <RouterLink :to="{ name: 'admin-payment-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+    <template #actions>
+      <button
+        type="button"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        :disabled="exporting.busy.value"
+        @click="exporting.run()"
+      >
+        <i class="bi bi-download" aria-hidden="true"></i>{{ t("payments.export") }}
+      </button>
+      <RouterLink
+        v-if="canRecord"
+        :to="{ name: 'admin-payment-new' }"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+      >
         <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("payments.record") }}
       </RouterLink>
     </template>
   </PageHead>
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
+  <div v-if="exporting.error.value" class="alert alert-danger" role="alert">{{ exporting.error.value }}</div>
 
   <div class="border-bottom mb-4">
     <nav class="nav nav-underline bc-tabs" :aria-label="t('payments.tabs')">
