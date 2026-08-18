@@ -216,7 +216,7 @@ describe("Time", () => {
     expect(named("Last week").attributes("disabled")).toBeDefined();
   });
 
-  it("says when nothing is logged, with the ways to log some", async () => {
+  it("says when nothing is logged, with the ways to log some, as drawn while nothing is ready to invoice", async () => {
     await open("/time", { "GET /admin/time": nothing() });
     expect(head().get(".bc-sub").text()).toBe("Week of Nov 30 – Dec 6 · nothing logged yet");
     const card = wrapper!.get("[data-test=nothing-logged]");
@@ -230,6 +230,25 @@ describe("Time", () => {
     for (const gone of ["running", "week", "by-project", "ready"]) {
       expect(wrapper!.find(`[data-test=${gone}]`).exists()).toBe(false);
     }
+  });
+
+  // Not drawn: what is ready to invoice is not the week's, so a week with nothing logged, as on a Monday morning, keeps
+  // it under its card, in the column it has beside the hours by project.
+  it("keeps what is ready to invoice under a week with nothing logged, in its column, leading to invoicing it", async () => {
+    const invoicer: Staff = { ...admin, permissions: [...admin.permissions, "time.invoice"] };
+    await open("/time", { "GET /admin/time": nothing({ ready }) }, invoicer);
+    expect(head().get(".bc-sub").text()).toBe("Week of Nov 30 – Dec 6 · nothing logged yet");
+    expect(wrapper!.findAll("[data-test]").map((w) => w.attributes("data-test"))).toEqual(["nothing-logged", "ready"]);
+    expect(text(wrapper!.get("[data-test=nothing-logged] .bc-empty-title"))).toBe("Nothing logged this week");
+    const card = wrapper!.get("[data-test=ready]");
+    const column = card.element.parentElement!;
+    expect(column.className).toBe("col-xl-5");
+    expect(column.parentElement!.className).toBe("row g-4 mt-0");
+    expect(card.findAll("li").map(text)).toEqual([
+      "KLOffice move, network and phonesKestrel Law · 9.25 h not invoiced$1,156.25Invoice",
+      "CLFleet dashboard, version 2Copperline Logistics · Design milestone, Dec 15$3,000.00Open",
+    ]);
+    expect(card.findAll("li a.btn").map((a) => a.attributes("href"))).toEqual(["/projects/4?invoice=1", "/projects/3"]);
   });
 
   it("says a week gone by had nothing logged, with the timers running now over it", async () => {

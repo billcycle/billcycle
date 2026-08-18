@@ -271,6 +271,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Settings › Server lists the Milestones worker, daily at 6:00 AM, with how many invoices its last run drafted.
 * [BUGFIX] The portal's sign-in page says customers sign in to see and pay their invoices while they can pay online, where it said only to see them.
 * [BUGFIX] In the portal, autopay paused after its last try at an invoice was declined says so, naming the invoice, where it said the method it charged was gone.
+* [BUGFIX] Time shows Ready to invoice under a week with nothing logged while anything is ready, as on a Monday morning, where it hid last week's time not invoiced and its drafts.
 
 ## 0.1.0 / 2026-12-07
 

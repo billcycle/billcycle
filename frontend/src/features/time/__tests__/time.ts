@@ -162,9 +162,18 @@ export const week = (more: Partial<Week> = {}): Week => ({
   ...more,
 });
 
-// nothing is a week nobody has logged time in.
+// nothing is a week nobody has logged time in, with nothing ready to invoice either, as drawn.
 export const nothing = (more: Partial<Week> = {}): Week =>
-  week({ people: [], by_day: [0, 0, 0, 0, 0, 0, 0], minutes: 0, billable: 0, projects: [], running: [], ...more });
+  week({
+    people: [],
+    by_day: [0, 0, 0, 0, 0, 0, 0],
+    minutes: 0,
+    billable: 0,
+    projects: [],
+    running: [],
+    ready: [],
+    ...more,
+  });
 
 // listed is time as the Day view lists it.
 export const listed = (more: Partial<Listed> = {}): Listed => ({

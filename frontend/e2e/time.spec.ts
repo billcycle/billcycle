@@ -12,9 +12,10 @@ import { startWithAdmin, type Started } from "./start";
 // counted against the budget. Everybody who logs time sees everybody's, so these tests share one server
 // (e2e/global-setup.ts) with people, customers and projects of their own, read only their own rows and totals, and
 // each person runs one timer at most. A day is chosen two days back and its week and day asked for by their addresses,
-// as midnight may move the business's today meanwhile. A week with nothing logged needs a server with no time at all,
-// so the last test has one to itself, where it also starts the week on a Sunday, which is the whole install's to
-// choose.
+// as midnight may move the business's today meanwhile. A week with nothing logged needs a server with no time in it,
+// so the last two tests have one each to themselves: one with no time at all, where it also starts the week on a
+// Sunday, which is the whole install's to choose, and one whose time was all logged in a week gone by, as on a Monday
+// morning, where what is ready to invoice stays under the empty week.
 
 // tag is this test's own, in either browser, on a retry included.
 function tag(): string {
@@ -441,6 +442,8 @@ test.describe("on a server of its own", () => {
       "Start a timer, or add time by hand. Time logged on a project can be invoiced from the project.",
     );
     await expect(none.getByRole("button", { name: "Start timer" })).toBeEnabled();
+    // With nothing ready to invoice either, the empty week is alone, as drawn.
+    await expect(page.locator("[data-test=ready]")).toHaveCount(0);
 
     // The New menu's Time entry opens Add time, here on no project: there is none.
     await page.getByRole("button", { name: "New", exact: true }).click();
@@ -462,5 +465,55 @@ test.describe("on a server of its own", () => {
     await expect(week.locator(".bc-work-span")).toHaveText(`${initials(ADMIN.name)}${ADMIN.name}2 h · 0 h billable`);
     await expect(week.locator(".bc-week > div").nth(10)).toHaveText("No projectCustomer calls · not billable");
     await expect(page.locator(".bc-head .bc-sub")).toHaveText(/^Week of .+, \d{4}$/);
+  });
+
+  test("with time logged only in a week gone by, Time keeps what is ready to invoice under the empty week", async ({
+    page,
+  }) => {
+    const api = await asAdmin(own!.address);
+    const customer = mine("Kestrel Law");
+    const slug = await addCustomer(api, customer);
+    const name = mine("Office move");
+    const id = await addProject(api, { customer: slug, name, billing: "hourly", rate: 12_500 });
+    // A week back is in the week before this one, whatever day this is, so this week has nothing logged, as on a Monday
+    // morning.
+    const logged = await api.post("/api/v1/admin/time", {
+      data: {
+        staff: null,
+        worked_on: addDays(await today(api), -7),
+        project: id,
+        task: null,
+        milestone: null,
+        minutes: 90,
+        note: "Vendor quotes",
+        billable: true,
+      },
+    });
+    expect(logged.status()).toBe(201);
+    await api.dispose();
+
+    await page.goto(`${own!.address}/admin/time`);
+    await signIn(page, admin);
+    await expect(page).toHaveTitle("Time · BillCycle");
+    await expect(page.locator(".bc-head .bc-sub")).toHaveText(/^Week of .+ · nothing logged yet$/);
+    await expect(
+      page.locator("[data-test=nothing-logged]").getByRole("heading", { name: "Nothing logged this week" }),
+    ).toBeVisible();
+    await expect(page.locator("[data-test=week]")).toHaveCount(0);
+    // What is ready to invoice is not the week's, and stays under it (not drawn).
+    const ready = page.locator("[data-test=ready] li");
+    await expect(ready).toHaveCount(1);
+    await expect(ready).toContainText(name);
+    await expect(ready).toContainText(`${customer} · 1.5 h not invoiced`);
+    await expect(ready).toContainText("$187.50");
+
+    // Its Invoice leads to the project's Invoice unbilled time, with the time logged that week.
+    await ready.getByRole("link", { name: "Invoice", exact: true }).click();
+    await expect(page).toHaveURL(`${own!.address}/admin/projects/${id}?invoice=1`);
+    const win = page.getByRole("dialog", { name: "Invoice unbilled time" });
+    await expect(win).toBeVisible();
+    await expect(win.locator("tbody tr")).toHaveCount(1);
+    await expect(win.locator("tbody tr")).toContainText("Vendor quotes");
+    await expect(win.getByRole("button", { name: "Make a draft for $187.50" })).toBeEnabled();
   });
 });
