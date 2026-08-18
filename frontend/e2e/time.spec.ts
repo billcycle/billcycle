@@ -12,9 +12,9 @@ import { startWithAdmin, type Started } from "./start";
 // counted against the budget. Everybody who logs time sees everybody's, so these tests share one server
 // (e2e/global-setup.ts) with people, customers and projects of their own, read only their own rows and totals, and
 // each person runs one timer at most. A day is chosen two days back and its week and day asked for by their addresses,
-// as another test may move the business's time zone, and so its today, meanwhile. A week with nothing logged needs a
-// server with no time at all, so the last test has one to itself, where it also starts the week on a Sunday, which
-// is the whole install's to choose.
+// as midnight may move the business's today meanwhile. A week with nothing logged needs a server with no time at all,
+// so the last test has one to itself, where it also starts the week on a Sunday, which is the whole install's to
+// choose.
 
 // tag is this test's own, in either browser, on a retry included.
 function tag(): string {

@@ -100,9 +100,9 @@ test("on a normal day, Home adds up the invoices and lists what needs somebody, 
 }) => {
   // An invoice dated 120 days ago on fifteen days' terms, so 105 days overdue, sent to an address that does not exist,
   // so its email fails. No other test leaves an invoice so far overdue, nor so many failures that this one is not
-  // among the five Home lists. Another test moving the business's time zone across midnight meanwhile moves its today,
-  // so the days are taken a day either side. The customer's name is no other test's: one with the same browser, worker
-  // and try would be refused as a customer who has it already.
+  // among the five Home lists. Midnight passing meanwhile moves the business's today, so the days are taken a day
+  // either side. The customer's name is no other test's: one with the same browser, worker and try would be refused as
+  // a customer who has it already.
   const info = test.info();
   const name = `Linden Bakery ${info.project.name} ${info.workerIndex} ${info.retry}`;
   const address = `${name.replaceAll(" ", "-").toLowerCase()}@linden.invalid`;

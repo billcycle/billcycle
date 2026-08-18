@@ -257,10 +257,9 @@ test("a reminder going out in the next days is on Emails › Coming up, and open
   page,
 }) => {
   // Due 9 to 14 days after the day the run began, on a day no other try's invoice falls due, so that its reminder is a
-  // row of its own. The days are counted from that day, not the business's today: another test changes the time zone,
-  // which in the evening moves today back a day while the run goes on, and the browsers' invoices would then fall due on
-  // the same day. Today is a day either side of it at most, and the reminder before the due date still goes within 14
-  // days, whether 3 days before it or 7, as either browser may have it.
+  // row of its own. The days are counted from that day, not the business's today, which midnight moves on while the run
+  // goes on, and the browsers' invoices would then fall due on the same day. Today is that day or the next, and the
+  // reminder before the due date still goes within 14 days, 3 days before it or 7, as either browser may have it.
   const ahead = AHEAD[test.info().project.name as keyof typeof AHEAD] + 2 * test.info().retry;
   const api = await asAdmin();
   const owed = await owing(api, "Wren Bakery", 15 - ahead, process.env.E2E_DAY);
