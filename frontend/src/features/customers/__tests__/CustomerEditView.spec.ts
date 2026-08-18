@@ -1268,14 +1268,24 @@ describe("the form's autopay", () => {
           "can turn it off.",
         "AutopayPaused",
       ],
+      [
+        "paused by a decline",
+        EDIT,
+        { [AUTOPAY]: staffAutopay({ status: "paused", method: null, gave_up: "INV-2026-0434" }) },
+        "Paused · waiting for another method",
+        "The last try at INV-2026-0434 was declined, so it waits for Dana to choose another method in the portal. " +
+          "Staff can turn it off.",
+        "AutopayPaused",
+      ],
     ];
     for (const [name, at, more, head, body, line] of cases) {
       await open(at, charger, more);
+      const paused = name.startsWith("paused");
       expect(box().get(".fw-semibold").text(), name).toBe(head);
       expect(box().get(".small.text-body-secondary").text(), name).toBe(body);
       expect(lines()[0], name).toBe(line);
-      expect(box().find(".bc-brand").exists(), name).toBe(name !== "paused");
-      expect(box().find(".bi-pause-circle").exists(), name).toBe(name === "paused");
+      expect(box().find(".bc-brand").exists(), name).toBe(!paused);
+      expect(box().find(".bi-pause-circle").exists(), name).toBe(paused);
       wrapper!.unmount();
       wrapper = null;
     }

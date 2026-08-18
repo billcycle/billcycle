@@ -2,7 +2,8 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { emailTitled, inbox, newEmail } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin, type Started } from "./start";
 
 // Signing in to the portal through the real server. A customer's contact asks for a link at the sign-in page, reads it
 // in their email (the server's log, as a development server writes email), and opens it to their account. The link
@@ -29,8 +30,10 @@ import { ADDRESS, ADMIN } from "./server";
 // the try's page, and in search, whose Try now the bank declines again; once the customer replaces the card, Try now
 // pays the invoice, which staff's lists and the portal say autopay paid: the invoice is named by its run's month,
 // Payments counts the payment as autopay's, and the overview shows the subscription beside it, while an invoice made by
-// hand says it waits for the customer. One server serves every test in both browsers (e2e/global-setup.ts), so each
-// test's customer has an address no other test uses.
+// hand says it waits for the customer. Autopay's last try at an invoice, declined, pauses it, and staff's pages of the
+// customer say at which invoice. One server serves every test in both browsers (e2e/global-setup.ts), so each test's
+// customer has an address no other test uses; the test of the last try has a server to itself, where autopay tries
+// once.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -1583,3 +1586,152 @@ async function firstInvoiceOf(api: APIRequestContext, id: number): Promise<strin
     .toBeTruthy();
   return number;
 }
+
+// How many times autopay tries an invoice is a rule of Settings › Autopay & retries, one per install, and the tests on
+// the shared server that autopay declines count its tries, so a test of the last try has a server to itself, with its
+// first Admin, on a port no other test running at once has, where autopay tries once.
+test.describe("on a server of its own", () => {
+  let own: Started | undefined;
+
+  test.beforeEach(async () => {
+    own = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  });
+
+  test.afterEach(async () => {
+    await own?.stop();
+  });
+
+  const at = (path: string) => `${own!.address}${path}`;
+
+  // inPortal signs the customer at email in to the portal of the test's own server, with a link emailed to them, as
+  // they would.
+  async function inPortal(page: Page, email: string): Promise<void> {
+    const links = () => inbox(email, own!.log).filter((m) => m.subject === "Sign-in link");
+    const seen = links().length;
+    const api = await request.newContext({ baseURL: own!.address });
+    expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+    await api.dispose();
+    await expect
+      .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
+      .toBeGreaterThan(seen);
+    const link = new RegExp(`${own!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(
+      links().at(-1)!.text,
+    );
+    expect(link, "a sign-in link in the email").not.toBeNull();
+    await page.goto(link![0]);
+    await expect(page).toHaveURL(at("/"));
+  }
+
+  test("autopay's last try declined pauses it, and the portal and staff's pages say at which invoice", async ({
+    page,
+    browser,
+  }) => {
+    const email = "office@harborpine.example";
+    const api = await request.newContext({ baseURL: own!.address });
+    const signedIn = await api.post("/api/v1/admin/sessions", {
+      data: { username: ADMIN.username, password: ADMIN.password },
+    });
+    expect(signedIn.status()).toBe(201);
+    // Autopay tries each invoice once, with no day to try again.
+    expect((await api.patch("/api/v1/admin/settings/autopay", { data: { retry_days: "" } })).status()).toBe(200);
+    const added = await api.post("/api/v1/admin/customers", {
+      data: { name: "Harbor & Pine Dental", contact: "Dana Whitlock", email },
+    });
+    expect(added.status()).toBe(201);
+    const { slug } = (await added.json()) as { slug: string };
+    const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+    const made = await api.post("/api/v1/admin/subscriptions", {
+      data: {
+        customer: slug,
+        name: "Website care",
+        lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+        every_count: 1,
+        every_unit: "months",
+        on_day: 1,
+        starts_on: firstOf(today, 1),
+        terms_days: 15,
+        ends: "never",
+        send_itself: true,
+      },
+    });
+    expect(made.status()).toBe(201);
+    const { id } = (await made.json()) as { id: number };
+
+    // The customer turns autopay on with a card the bank declines every charge to, for want of funds.
+    await inPortal(page, email);
+    await page.goto(at(`/subscriptions/${id}`));
+    const autopay = page.locator('[data-test="autopay"]');
+    await autopay.getByRole("button", { name: "Turn on autopay" }).click();
+    const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+    await typeCard(page, "4000 0000 0000 9995");
+    await turning.getByRole("button", { name: "Turn on autopay" }).click();
+    await expect(turning).toBeHidden();
+    await expect(autopay).toContainText("Autopay is on");
+
+    // Run now issues its invoice, which autopay charges the day it is issued: the bank declines it, and as that was the
+    // last try, autopay is paused until the customer chooses another method.
+    expect((await api.post(`/api/v1/admin/subscriptions/${id}/run-now`)).status()).toBe(200);
+    const number = await firstInvoiceOf(api, id);
+    expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
+    await expect
+      .poll(async () => {
+        const read = (await (await api.get(`/api/v1/admin/payments/autopay/${slug}`)).json()) as { status: string };
+        return read.status;
+      })
+      .toBe("paused");
+    await api.dispose();
+
+    // The customer, back on the subscription's page, is told the last try at the invoice was declined: the card is not
+    // gone. Their list of subscriptions says the same.
+    await page.reload();
+    await expect(autopay).toContainText("Autopay is waiting for a method");
+    await expect(autopay).toContainText(
+      `The last try at ${number} was declined. Choose another method, and autopay goes on paying each invoice.`,
+    );
+    await expect(autopay).not.toContainText("is gone");
+    await page.goto(at("/subscriptions"));
+    const column = page.locator('[data-test="subscription"] [data-test="autopay"]');
+    await expect(column).toContainText("Paused");
+    await expect(column).toContainText(`The last try at ${number} was declined`);
+
+    // Staff, in another browser, find it paused on the customer's Overview, which says the last try at the invoice was
+    // declined: the card is not gone.
+    const office = await browser.newContext();
+    const admin = await office.newPage();
+    await admin.goto(at(`/admin/customers/${slug}`));
+    await admin.getByLabel("Username").fill(ADMIN.username);
+    await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+    await admin.getByRole("button", { name: "Sign in" }).click();
+    const card = admin
+      .locator(".card")
+      .filter({ has: admin.getByRole("heading", { level: 2, name: "Autopay", exact: true }) });
+    await expect(card).toContainText("Paused, waiting for another method");
+    await expect(card).toContainText(
+      `The last try at ${number} was declined. It waits for Dana to choose another method in the portal.`,
+    );
+    await expect(card).not.toContainText("is gone");
+
+    // Payment methods keeps the card, no longer on autopay, and its Autopay card says the same.
+    await card.getByRole("link", { name: "Manage" }).click();
+    await expect(admin).toHaveURL(at(`/admin/customers/${slug}/payment-methods`));
+    await expect(admin.locator(".list-group-item").filter({ hasText: "Visa ••9995" })).toContainText(
+      "Saved, not on autopay",
+    );
+    const staffCard = admin.locator('[data-test="autopay"]');
+    await expect(staffCard).toContainText("Autopay is paused");
+    await expect(staffCard).toContainText(
+      `The last try at ${number} was declined, so it waits for Dana to choose another method in the portal. Until ` +
+        "then, each invoice is emailed to pay.",
+    );
+
+    // So does the customer's form, under Billing.
+    await admin.goto(at(`/admin/customers/${slug}/edit`));
+    const billing = admin.locator('[data-test="autopay"]');
+    await expect(billing).toContainText("Paused · waiting for another method");
+    await expect(billing).toContainText(
+      `The last try at ${number} was declined, so it waits for Dana to choose another method in the portal. Staff ` +
+        "can turn it off.",
+    );
+    await office.close();
+  });
+});

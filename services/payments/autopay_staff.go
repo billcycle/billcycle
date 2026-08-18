@@ -22,7 +22,8 @@ import (
 
 // StaffAutopay is a customer's autopay as staff see it, on the customer's
 // page and in the subscription editor: the customer, and their autopay as
-// the portal has it, with the agreement in force and how it was given.
+// the portal has it, with the agreement in force and how it was given, and
+// why it waits while it is paused (GaveUp).
 //
 // While it is not on, it has what turning it on with a support code takes:
 // whether Settings lets staff (CodesOn), what a code would turn it on with

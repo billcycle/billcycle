@@ -229,17 +229,30 @@ describe("a customer's autopay on their Overview", () => {
     expect(detail("Autopay charges")).toBe("On the issue date, Harbor & Pine Dental's choice");
   });
 
-  it("says it waits for another method while it is paused, and leaves it out while it is off", async () => {
-    await open(OVERVIEW, viewer, { [`GET ${AUTOPAY}`]: staffAutopay({ status: "paused", method: null, next: null }) });
-    const a = card("Autopay")!;
-    expect(a.get(".bc-sub").text()).toBe("Paused, waiting for another method");
-    expect(a.find(".bc-brand").exists()).toBe(false);
-    expect(a.get(".card-body p").text()).toBe(
-      "The method it charged is gone. It waits for Dana to choose another in the portal.",
-    );
-    expect(a.findAll(".bc-row-line").map((l) => l.get("span").text())).toEqual(["Pays"]);
-    expect(detail("Autopay charges")).toBe("On the issue date, Dana's choice");
-    wrapper!.unmount();
+  it("says why it waits for another method while it is paused, and leaves it out while it is off", async () => {
+    const cases: [string, string, string][] = [
+      ["its method gone", "", "The method it charged is gone. It waits for Dana to choose another in the portal."],
+      [
+        "its last try declined",
+        "INV-2026-0434",
+        "The last try at INV-2026-0434 was declined. It waits for Dana to choose another method in the portal.",
+      ],
+    ];
+    for (const [name, gaveUp, waits] of cases) {
+      const paused = staffAutopay({ status: "paused", method: null, next: null, gave_up: gaveUp });
+      await open(OVERVIEW, viewer, { [`GET ${AUTOPAY}`]: paused });
+      const a = card("Autopay")!;
+      expect(a.get(".bc-sub").text(), name).toBe("Paused, waiting for another method");
+      expect(a.find(".bc-brand").exists(), name).toBe(false);
+      expect(a.get(".card-body p").text(), name).toBe(waits);
+      expect(
+        a.findAll(".bc-row-line").map((l) => l.get("span").text()),
+        name,
+      ).toEqual(["Pays"]);
+      expect(detail("Autopay charges"), name).toBe("On the issue date, Dana's choice");
+      wrapper!.unmount();
+      wrapper = null;
+    }
     await open(OVERVIEW, viewer, { [`GET ${AUTOPAY}`]: autopayOff() });
     expect(wrapper!.findAll(".col-xl-4 .card-header h2").map((h) => h.text())).toEqual(["Details", "Activity"]);
     expect(detail("Autopay charges")).toBeUndefined();
@@ -392,6 +405,14 @@ describe("a customer's autopay on their Payment methods tab", () => {
         "Autopay is paused",
         "The method it charged is gone, so it waits for Dana to choose another in the portal. Until " +
           "then, each invoice is emailed to pay.",
+        true,
+      ],
+      [
+        "paused by a decline",
+        { status: "paused", method: null, gave_up: "INV-2026-0434" },
+        "Autopay is paused",
+        "The last try at INV-2026-0434 was declined, so it waits for Dana to choose another method in the portal. " +
+          "Until then, each invoice is emailed to pay.",
         true,
       ],
       [

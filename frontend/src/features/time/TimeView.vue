@@ -25,6 +25,9 @@ import { addDays, monthDay, weekColumn, weekdayAndDay } from "@/utils/dates";
 // Time: the team's week, as drawn. Everybody who logs time sees everybody's: the timers running, each with its clock
 // and Stop; the week, a row for each person, project and task with the hours each day; the week's hours by project,
 // billable or not; and what is ready to invoice. A week with nothing logged says so, with the ways to log some.
+// What is ready to invoice is not the week's: while anything is, Ready to invoice stays under the empty week, in the
+// column it has beside the hours by project (not drawn, as the drawing's empty week has nothing ready either), so that
+// a Monday morning, before anybody has logged time, does not hide last week's time not invoiced and its drafts.
 //
 // The week is this one unless the address names another by one of its days (?week=2026-11-23), which the arrows move
 // through: Next week goes no further than this one, and Last week no further back than the first week anybody logged
@@ -327,8 +330,13 @@ usePageCrumb(() => t("time.title"));
         </EmptyState>
       </div>
     </div>
+    <div v-if="none && shown.ready.length > 0" class="row g-4 mt-0">
+      <div class="col-xl-5">
+        <ReadyCard :ready="shown.ready" />
+      </div>
+    </div>
 
-    <template v-else>
+    <template v-if="!none">
       <div :class="{ 'mt-4': shown.running.length > 0 }">
         <div v-if="day && theDay" class="card" data-test="day">
           <div class="card-header">

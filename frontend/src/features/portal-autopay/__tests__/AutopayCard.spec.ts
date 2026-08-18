@@ -220,6 +220,7 @@ describe("the Autopay card", () => {
       brand: null,
       portal: { ...firstStart, autopay: false },
       notice: "",
+      can_pay: false,
     };
     await open(autopayOff);
     expect(card().findAll("button")).toHaveLength(0);
@@ -247,6 +248,7 @@ describe("the Autopay card", () => {
       brand: null,
       portal: { ...firstStart, save_methods: false },
       notice: "",
+      can_pay: false,
     };
     await open({ ...autopayOff, methods: [] });
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
@@ -274,6 +276,29 @@ describe("the Autopay card", () => {
     const off = modal("Turn off autopay?");
     expect(said(off.get(".modal-body"))).toBe("Each invoice then waits for you to pay it.");
   });
+
+  // A decline pauses it too, and the card names the invoice, in the same words whether or not autopay may charge a
+  // PayPal account.
+  it.each([
+    ["a card or bank account", ["card", "bank_account"]],
+    ["a PayPal account too", ["card", "paypal", "bank_account"]],
+  ] as const)(
+    "says autopay waits for a method once its last try at an invoice was declined, naming it, with %s to choose",
+    async (_, kinds) => {
+      await open({
+        ...autopayOn,
+        status: "paused",
+        method: null,
+        agreement: null,
+        kinds: [...kinds],
+        gave_up: "INV-2026-0434",
+      });
+      expect(said(card().get(".card-body"))).toBe(
+        "Autopay is waiting for a method The last try at INV-2026-0434 was declined. Choose another method, and " +
+          "autopay goes on paying each invoice. Choose a method Turn off autopay",
+      );
+    },
+  );
 
   it("has nothing more to pay for a subscription that has ended, or that the customer cancelled", async () => {
     await open(autopayOn, {}, { ...carePage, status: "ended", next: null });

@@ -149,7 +149,9 @@ const state = computed(() => {
     return {
       icon: "bi-pause-circle-fill text-warning",
       title: t("customers.autopay.isPaused"),
-      body: t("customers.autopay.pausedBody", { who }),
+      body: a.gave_up
+        ? t("customers.autopay.pausedBodyDeclined", { number: a.gave_up, who })
+        : t("customers.autopay.pausedBody", { who }),
     };
   }
   const to = c.send_to[0] ?? c.email;

@@ -38,6 +38,7 @@ describe("the line where a control is turned off", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     const wrapper = mount(PortalTurnedOff, { props: { what } });
     expect(wrapper.text()).toBe(says);
@@ -54,6 +55,7 @@ describe("the line where a control is turned off", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     const wrapper = mount(PortalTurnedOff, { props: { what: "cancel" } });
     expect(wrapper.text()).toBe("To cancel, write to Fjord Works: Fjord Works cancels it for you.");

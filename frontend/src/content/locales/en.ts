@@ -492,9 +492,12 @@ export const en = {
   // alike whether one was sent or not, so the page says nothing of who is a customer.
   portalSignIn: {
     title: "Sign in",
-    // Under the title: whose invoices. Paying joins it with payments.
+    // Under the title: whose invoices, and paying them while customers can pay online (a way to pay goes through a
+    // provider that takes payments, and Settings › Customer portal lets them pay); only seeing them while they cannot.
     lead: "to see your invoices from {business}.",
     leadNoName: "to see your invoices.",
+    leadPay: "to see and pay your invoices from {business}.",
+    leadPayNoName: "to see and pay your invoices.",
     email: "Email",
     emailPlaceholder: "you{'@'}company.example",
     password: "Password",
@@ -1402,13 +1405,15 @@ export const en = {
     // Under No more invoices: "INV-2026-0412, for December 2026, was the last."
     theLast: "{number}, for {month}, was the last.",
     // Each card's Autopay column: "On", over the method it charges, "Visa ••4242"; "Off"; or "Paused", while it waits
-    // for a method (not drawn).
+    // for a method (not drawn), over why: its card or bank account gone, or its last try at an invoice declined, "The
+    // last try at INV-2026-0434 was declined".
     autopay: "Autopay",
     autopayOn: "On",
     autopayOff: "Off",
     autopayOffSub: "Each invoice waits for you",
     autopayPaused: "Paused",
     autopayPausedSub: "Its card or bank account is gone",
+    autopayPausedSubDeclined: "The last try at {number} was declined",
     paidThisYear: "Paid this year",
     // Under what was paid, how many invoices, and how many of them autopay paid, as drawn: "12 invoices, all by autopay",
     // or "12 invoices, 9 by autopay"; with none by autopay, how many alone.
@@ -1565,13 +1570,17 @@ export const en = {
     onSub: "{method} pays each invoice of this subscription.",
     off: "Autopay is off",
     offSub: "Each invoice waits for you to pay it.",
-    // Paused when the method it charged went: not drawn.
+    // Paused when the method it charged went, or its last try at an invoice was declined: not drawn.
     paused: "Autopay is waiting for a method",
     pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
     // The same while autopay may charge a PayPal account, which may be the one that went: taken off in PayPal's own
     // settings.
     pausedSubPayPal:
       "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // Paused after its last try at an invoice was declined: "The last try at INV-2026-0434 was declined. Choose
+    // another method, and autopay goes on paying each invoice."
+    pausedSubDeclined:
+      "The last try at {number} was declined. Choose another method, and autopay goes on paying each invoice.",
     // A subscription staff took off autopay: not drawn.
     excluded: "Autopay is off for this subscription",
     excludedSub:
@@ -2754,6 +2763,10 @@ export const en = {
       // A PayPal account, by its address: "stay{'@'}blueheroninn.example · saved by Martha Quinn".
       payPalLine: "{email} · saved by {who}",
       waits: "The method it charged is gone. It waits for {who} to choose another in the portal.",
+      // Paused after its last try at an invoice was declined, not drawn: "The last try at INV-2026-0434 was declined.
+      // It waits for Dana to choose another method in the portal."
+      waitsDeclined:
+        "The last try at {number} was declined. It waits for {who} to choose another method in the portal.",
       pays: "Pays",
       paysNone: "None of their subscriptions",
       noSubscriptions: "No subscription yet",
@@ -2784,6 +2797,9 @@ export const en = {
         "Staff can turn it off. Turning it back on takes {who}, in the portal, or a support code {who} reads back to staff.",
       pausedBody:
         "The method it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
+      // Paused after its last try at an invoice was declined.
+      pausedBodyDeclined:
+        "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Until then, each invoice is emailed to pay.",
       // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
       offOne: "{subscription}, {amount}, is emailed to {to} to pay.",
       offMany: "Their {n} subscriptions are emailed to {to} to pay.",
@@ -2810,6 +2826,9 @@ export const en = {
       formPaused: "Paused · waiting for another method",
       formPausedBody:
         "The method it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
+      // Paused after its last try at an invoice was declined.
+      formPausedBodyDeclined:
+        "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Staff can turn it off.",
       formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
       formOffCode:
         "Off until the customer turns it on in the portal, with a card or bank account they save there, or until staff turn it on with a support code the customer reads back.",
@@ -9587,6 +9606,13 @@ export const en = {
         what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
+      },
+      // The run that makes each dated milestone of a fixed price a draft invoice on its day, not drawn.
+      milestones: {
+        name: "Milestones",
+        what: "Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM.",
+        // What its last run did, by how many drafts it made.
+        result: "None due | {n} invoice drafted | {n} invoices drafted",
       },
       autopay: {
         name: "Autopay",

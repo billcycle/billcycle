@@ -741,7 +741,9 @@ export interface ByCode {
 // declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try; and the ways
 // the customer can save a method for it now (kinds), a PayPal account among them only while they can save one. Then
 // what turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works,
-// and what a code turns it on with, both null while there is none and while autopay is on.
+// and what a code turns it on with, both null while there is none and while autopay is on. Last, why it is paused
+// (gave_up): the number of the invoice whose last try was declined, when that paused it, and "" when the method it
+// charged is gone, as it is while autopay is on or off.
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -756,6 +758,7 @@ export interface StaffAutopay {
   codes: boolean;
   code: SupportCode | null;
   by_code: ByCode | null;
+  gave_up: string;
 }
 
 // getAutopay reads the autopay of the customer whose slug is given.

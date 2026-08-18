@@ -8,8 +8,10 @@ import { startWithAdmin, type Started } from "./start";
 // Settings › General, saved and read back through the real server, and a test of Sending mail, which the server writes
 // to its log as a development server writes all email. One server serves every test in both browsers
 // (e2e/global-setup.ts), and the business's settings are one per install, so the browsers never change the same
-// setting: each changes its own, and reads back only what it changed. What both may change, the time zone, is read
-// from the answer to its own save, which no other save can come between.
+// setting: each changes its own, and reads back only what it changed. The time zone is not changed there: every test
+// that reads an hour or a day where the business is would see it move, a send scheduled for 8:00 AM read as 6:00 AM, so
+// the test that changes it has a server to itself (ownServer), with its first Admin, on a port no other test running at
+// once has.
 
 // Each browser's own: the setting it changes, its value, and the zone it moves to.
 const OWN = {
@@ -74,7 +76,8 @@ test("an Admin changes a detail of the business, and it stays changed", async ({
 
 test("a new time zone is saved once the Admin has read what moves with it", async ({ page }) => {
   const mine = own();
-  await page.goto("/admin/settings/general");
+  ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  await page.goto(`${ownServer.address}/admin/settings/general`);
   await signIn(page, ADMIN.username, ADMIN.password);
   const zone = row(page, "Time zone");
   await zone.getByRole("combobox").selectOption(mine.zone);
@@ -167,8 +170,9 @@ test("an Admin sees how the server stands, with the level the environment sets l
       .filter({ has: page.getByText(name, { exact: true }) });
   await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
   await expect(item("Health", "Mail")).toContainText("Running");
-  await expect(card("Workers").locator(".list-group-item")).toHaveCount(8);
+  await expect(card("Workers").locator(".list-group-item")).toHaveCount(9);
   await expect(item("Workers", "Subscriptions")).toContainText("Daily at 6:00 AM.");
+  await expect(item("Workers", "Milestones")).toContainText("Daily at 6:00 AM.");
   await expect(item("Workers", "Autopay")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Reminders and late fees")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Card expiry")).toContainText("Daily at 9:00 AM.");

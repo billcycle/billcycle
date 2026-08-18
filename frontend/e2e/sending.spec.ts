@@ -568,11 +568,10 @@ test("BillCycle sends a draft itself when the time it was scheduled for comes, a
   const title = mine("Patient portal, December");
   const id = await drafted(customer, "Noor Haddad", email, title);
 
-  // Scheduled for a day and a time chosen in the send window, two minutes from now where the business is. The server
-  // reads them in the time zone the business has when the window schedules, and that zone is one setting on a server
-  // every test shares, which Settings' own test moves (e2e/settings.spec.ts). Moved between reading it here and
-  // scheduling, the time is read hours from the one meant, or as passed; so the moment the server took is checked, and
-  // the send called off and scheduled again until it is the one meant.
+  // Scheduled for a day and a time chosen in the send window, two minutes from now where the business is, whose time
+  // zone is read here first, as the server reads the day and time in it. The moment the server took is checked, and the
+  // send called off and scheduled again until it is the one meant: a slow page can let the time pass before it is
+  // scheduled.
   await page.goto(`/admin/invoices/drafts/${id}`);
   await signIn(page);
   const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });

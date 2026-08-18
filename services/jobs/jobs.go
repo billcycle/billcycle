@@ -74,9 +74,7 @@ const (
 	Autopay = "autopay"
 	// Milestones drafts the invoices of the fixed prices' milestones whose
 	// days have come, each morning (services/projects). Its runs say which
-	// days it has drafted, so that it drafts each milestone once; it has no
-	// row on Settings › Server, as each draft waits on Invoices for whoever
-	// sends it.
+	// days it has drafted, so that it drafts each milestone once.
 	Milestones = "milestones"
 )
 

@@ -62,8 +62,9 @@ const off = computed(() => ({
   said: t("portalSubscriptions.autopayOff"),
   sub: t("portalSubscriptions.autopayOffSub"),
 }));
-// autopay is the Autopay column: on, with the method it charges, off, or paused for want of one; autopayOf is a
-// subscription's, which is off while it does not charge itself.
+// autopay is the Autopay column: on, with the method it charges, off, or paused for want of one, saying why: its last
+// try at an invoice was declined, or its card or bank account is gone; autopayOf is a subscription's, which is off while
+// it does not charge itself.
 const autopay = computed(() => {
   const a = list.value?.autopay;
   if (a?.status === "on" && a.method) {
@@ -77,7 +78,9 @@ const autopay = computed(() => {
     return {
       icon: "bi-exclamation-triangle-fill text-warning",
       said: t("portalSubscriptions.autopayPaused"),
-      sub: t("portalSubscriptions.autopayPausedSub"),
+      sub: a.gave_up
+        ? t("portalSubscriptions.autopayPausedSubDeclined", { number: a.gave_up })
+        : t("portalSubscriptions.autopayPausedSub"),
     };
   }
   return off.value;

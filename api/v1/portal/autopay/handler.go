@@ -34,21 +34,24 @@ func NewHandler(s *paysvc.Service) *Handler {
 }
 
 // autopayResponse is the customer's autopay: its status (on, paused or off);
-// the method it charges, null while off or paused by the method's removal;
-// the day it charges each invoice (issued or due), and whether Settings fixes
-// it for everyone (fixed) rather than the customer choosing; the agreement
-// in force, null while off or paused; the saved methods it may charge; what a
-// new one is saved with, as Payment methods saves one (ready, provider,
+// the method it charges, null while off or paused; the day it charges each
+// invoice (issued or due), and whether Settings fixes it for everyone
+// (fixed) rather than the customer choosing; the agreement in force, null
+// while off or paused; the saved methods it may charge; what a new one is
+// saved with, as Payment methods saves one (ready, provider,
 // publishable_key, currency, the ways one can be saved for autopay, "paypal"
 // among them while a PayPal account can be, the card fee and PayPal's, and
 // whether the customer's processing fees are waived, fees_off, when nothing
-// is said of fees, not even that a way has none);
-// and the words the customer agrees to, by the method (a saved one's ID, or
-// card, bank_account, paypal or either for one being saved) and by the day. How autopay works, as the portal tells it: how many days before each
-// charge the customer is emailed (email_before, 0 while they are not), the
-// days after a declined first try that it is tried again (retries, empty
-// for one try), and whether they are emailed when a try is declined
-// (email_failed).
+// is said of fees, not even that a way has none); and the words the
+// customer agrees to, by the method (a saved one's ID, or card,
+// bank_account, paypal or either for one being saved) and by the day. How
+// autopay works, as the portal tells it: how many days before each charge
+// the customer is emailed (email_before, 0 while they are not), the days
+// after a declined first try that it is tried again (retries, empty for one
+// try), and whether they are emailed when a try is declined (email_failed).
+// While it is paused, gave_up is the number of the invoice whose last try
+// was declined, when that paused it, and "" when the method it charged was
+// taken away, as it is while autopay is on or off.
 type autopayResponse struct {
 	Status         string                       `json:"status"`
 	Method         *methodResponse              `json:"method"`
@@ -68,6 +71,7 @@ type autopayResponse struct {
 	EmailBefore    int                          `json:"email_before"`
 	Retries        []int                        `json:"retries"`
 	EmailFailed    bool                         `json:"email_failed"`
+	GaveUp         string                       `json:"gave_up"`
 }
 
 // methodResponse is a saved method, as Payment methods shows it: a PayPal
@@ -112,7 +116,7 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 		CardFee:   feeResponse{Percent: a.Offer.FeePercent, Fixed: a.Offer.FeeFixed},
 		PayPalFee: feeResponse{Percent: a.Offer.PayPalFeePercent, Fixed: a.Offer.PayPalFeeFixed},
 		FeesOff:   a.Offer.FeesOff, Words: a.Words,
-		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed,
+		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed, GaveUp: a.GaveUp,
 	}
 	if a.Method != nil {
 		m := newMethodResponse(*a.Method)

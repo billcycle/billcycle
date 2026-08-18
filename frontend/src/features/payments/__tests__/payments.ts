@@ -560,6 +560,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     codes: false,
     code: null,
     by_code: null,
+    gave_up: "",
     ...more,
   };
 }

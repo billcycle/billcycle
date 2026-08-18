@@ -2,7 +2,8 @@
 import { call } from "@/api/http";
 import type { PayWay, SavedMethod } from "@/features/portal-pay/api";
 
-// The states a customer's autopay is in: on, off, or paused, waiting for another method once the one it charged went.
+// The states a customer's autopay is in: on, off, or paused, waiting for another method once the one it charged went or
+// its last try at an invoice was declined.
 export type AutopayStatus = "on" | "paused" | "off";
 
 // The days autopay charges an invoice on: the day it is issued, or its due date.
@@ -19,15 +20,17 @@ export interface Agreement {
   agreed_at: string;
 }
 
-// Autopay is the customer's autopay (autopayResponse): its status; the method it charges, null while off or paused by
-// the method's removal; the day it charges, and whether Settings fixes it for everyone; the agreement in force; the
+// Autopay is the customer's autopay (autopayResponse): its status; the method it charges, null while off or paused,
+// as any pause clears it; the day it charges, and whether Settings fixes it for everyone; the agreement in force; the
 // saved methods it may charge; what a new one is saved with, as Payment methods saves one, with the ways one can be
 // saved for autopay, PayPal's among them while a PayPal account can be saved, the fee of a card and of a PayPal account,
 // and whether the customer's processing fees are waived (fees_off), when nothing is said of fees, not even that a way
 // has none; and the words the customer agrees to, by the method (a saved one's ID, or card, bank_account, paypal or
 // either for one being saved) and the day. How autopay works, as Settings has it now: how many days before each charge
 // the customer is emailed (email_before, 0 while they are not), the days after a declined first try that it is tried
-// again (retries, none for one try), and whether they are emailed when a try is declined (email_failed).
+// again (retries, none for one try), and whether they are emailed when a try is declined (email_failed). While it is
+// paused, gave_up is the number of the invoice whose last try was declined, when that paused it, and "" when the method
+// it charged was taken away, as it is while autopay is on or off.
 export interface Autopay {
   status: AutopayStatus;
   method: SavedMethod | null;
@@ -47,6 +50,7 @@ export interface Autopay {
   email_before: number;
   retries: number[];
   email_failed: boolean;
+  gave_up: string;
 }
 
 // Agreeing is what the customer agrees to (autopayRequest): the day it charges, not asked while Settings fixes one,

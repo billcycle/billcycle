@@ -38,8 +38,8 @@ import { money } from "@/utils/money";
 // New project opens the window over the list, at an address of its own (/projects/new), for the roles that manage
 // projects; a project started opens its page. Time opens the team's week, for the roles that log time.
 //
-// The drawing's import button, with the empty state's sentence about it, waits for the import; the reports are where
-// the time figure leads.
+// The drawing's import button, with the empty state's sentence about it, waits for the import on Settings › Data; the
+// reports are where the time figure leads.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();

@@ -131,7 +131,7 @@ type Customer struct {
 	// it, or one added with nothing said, is not charged.
 	Autopay string `gorm:"column:autopay;size:8;not null;default:'off'"`
 	// AutopayMethodID is the saved method autopay charges, and nil while it
-	// is off, or paused by that method's removal.
+	// is off or paused.
 	AutopayMethodID *uint64 `gorm:"column:autopay_method_id"`
 	// AutopayChargeOn is the day the customer chose for it to charge each
 	// invoice, one of the ChargeOn days below. It is kept while an Admin fixes

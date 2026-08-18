@@ -15,6 +15,7 @@ package payments
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/mail"
 	"strconv"
@@ -36,7 +37,7 @@ import (
 // The actions autopay is logged under, each about its customer: turned on,
 // moved to another saved method, its charge day changed, each with the
 // agreement that says so; turned off; and paused, waiting for another method
-// once the one it charged is gone.
+// once the one it charged is gone or its last try at an invoice was declined.
 const (
 	ActionAutopayOn     = "payments.autopay_on"
 	ActionAutopayMoved  = "payments.autopay_moved"
@@ -72,7 +73,7 @@ type Autopay struct {
 	// Status is one of the models' Autopay states.
 	Status string
 	// Method is the saved card, bank account or PayPal account it charges,
-	// nil while it is off, or paused by that method's removal.
+	// nil while it is off or paused.
 	Method *models.PaymentMethod
 	// ChargeOn is the day it charges each invoice: the day Settings ›
 	// Autopay fixes for everyone, when it does (Fixed), and the customer's
@@ -105,6 +106,11 @@ type Autopay struct {
 	EmailBefore int
 	Retries     []int
 	EmailFailed bool
+	// GaveUp is why it waits while it is paused: the number of the invoice
+	// whose last try was declined, when that paused it, and "" when the
+	// method it charged was taken away, as it is while autopay is on or off.
+	// The portal and staff's pages of the customer say which.
+	GaveUp string
 }
 
 // AutopayOf is customer c's autopay, as the portal shows it.
@@ -128,6 +134,11 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	}
 	if out.Status != models.AutopayOn && out.Status != models.AutopayPaused {
 		out.Status = models.AutopayOff
+	}
+	if out.Status == models.AutopayPaused {
+		if out.GaveUp, err = s.gaveUpAt(ctx, c.ID); err != nil {
+			return nil, err
+		}
 	}
 	for i, m := range saved {
 		if c.AutopayMethodID != nil && m.ID == *c.AutopayMethodID {
@@ -172,6 +183,39 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 		}
 	}
 	return out, nil
+}
+
+// gaveUpAt is the number of the invoice whose last try was declined, when
+// that is what paused the autopay of the customer with id, and "" when its
+// method's going did. Nothing but the trail keeps why: a pause clears the
+// method either way, and the card that was declined stays saved. The latest
+// pause is the one autopay waits in, as it is on again between any two.
+func (s *Service) gaveUpAt(ctx context.Context, id uint64) (string, error) {
+	var last models.Activity
+	if err := s.db.WithContext(ctx).Select("id", "details").
+		Where("customer_id = ? AND action = ?", id, ActionAutopayPaused).Order("id DESC").Limit(1).
+		Find(&last).Error; err != nil {
+		return "", fmt.Errorf("read why customer %d's autopay is paused: %w", id, err)
+	}
+	if invoice, declined := declinedAt(last.Details); declined {
+		return invoice, nil
+	}
+	return "", nil
+}
+
+// declinedAt reads the details a pause was logged with: the number of the
+// invoice whose last try was declined, and whether a decline is what paused
+// it. Details that are not what pausing writes, or none at all, say nothing
+// of a decline, and the pages say the method is gone.
+func declinedAt(details string) (string, bool) {
+	var said struct {
+		Declined bool   `json:"declined"`
+		Invoice  string `json:"invoice"`
+	}
+	if json.Unmarshal([]byte(details), &said) != nil || !said.Declined {
+		return "", false
+	}
+	return said.Invoice, true
 }
 
 // chargeDay is the day autopay charges customer c's invoices, and whether it

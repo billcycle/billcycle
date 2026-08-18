@@ -52,6 +52,7 @@ type autopayBody struct {
 	EmailBefore    int                          `json:"email_before"`
 	Retries        []int                        `json:"retries"`
 	EmailFailed    bool                         `json:"email_failed"`
+	GaveUp         string                       `json:"gave_up"`
 }
 
 // autopayPath is where a customer's autopay is.
@@ -83,7 +84,7 @@ func TestAutopayInThePortal(t *testing.T) {
 		!slices.Equal(before.Kinds, []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}) ||
 		before.CardFee.Percent != 3 || before.PayPalFee.Percent != 3.5 || before.EmailBefore != 0 ||
 		!strings.Contains(either, "this card, bank account or PayPal account") ||
-		!slices.Equal(before.Retries, []int{3, 7, 14}) || !before.EmailFailed {
+		!slices.Equal(before.Retries, []int{3, 7, 14}) || !before.EmailFailed || before.GaveUp != "" {
 		t.Fatalf("before: %+v", before)
 	}
 	// How autopay works follows Settings › Autopay & retries.

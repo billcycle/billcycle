@@ -38,6 +38,9 @@ const (
 	// day's at the run hour, give or take this, and those of the days a
 	// server was down as soon as it is back.
 	RunEvery = time.Minute
+	// RunDaily is how often the run is recorded, at the run hour, as
+	// Settings › Server lists the worker and says when it is late.
+	RunDaily = 24 * time.Hour
 )
 
 // Runs records how each pass of the milestones' run went (services/jobs),

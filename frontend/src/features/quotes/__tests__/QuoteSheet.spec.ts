@@ -280,6 +280,7 @@ describe("a quote as the customer reads it", () => {
       brand: null,
       portal: firstStart,
       notice: "",
+      can_pay: false,
     };
     const how =
       "ApprovingApprove or decline online with the link in your email, or in your account at billing.fjord.example.";

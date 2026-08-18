@@ -268,7 +268,8 @@ test("a project's time is invoiced a line for each task, the draft opens, and se
   await expect(invoices.first()).toContainText("$312.50");
   await expect(invoices.first().locator(".bc-badge")).toHaveText("Draft");
 
-  // Ready to invoice has the project twice: its time left, which Invoice leads to, and its draft.
+  // Ready to invoice has the project twice: its time left, which Invoice leads to, and its draft. It does whether or not
+  // this week has time logged, as on a Monday all of it was logged last week.
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Time", exact: true }).click();
   await expect(page).toHaveTitle("Time · BillCycle");
   const ready = page.locator("[data-test=ready] li").filter({ hasText: name });

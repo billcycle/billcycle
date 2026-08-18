@@ -84,9 +84,15 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
 const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
   name,
   every_seconds:
-    { mail: 10, payment_events: 15, sending: 60, reminders: 86_400, subscriptions: 86_400, card_expiry: 86_400 }[
-      name
-    ] ?? 3600,
+    {
+      mail: 10,
+      payment_events: 15,
+      sending: 60,
+      reminders: 86_400,
+      subscriptions: 86_400,
+      milestones: 86_400,
+      card_expiry: 86_400,
+    }[name] ?? 3600,
   state: "ok",
   last_run_at:
     {
@@ -94,12 +100,13 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
       payment_events: at(7, 16, 59),
       reminders: at(7, 7, 0),
       subscriptions: at(7, 6, 0),
+      milestones: at(7, 6, 0),
       card_expiry: at(7, 9, 0),
     }[name] ?? at(7, 16, 0),
   failing_since: null,
   problem: "",
   late: false,
-  count: { reminders: 3, subscriptions: 12, card_expiry: 1 }[name] ?? 0,
+  count: { reminders: 3, subscriptions: 12, milestones: 2, card_expiry: 1 }[name] ?? 0,
   ...more,
 });
 
@@ -143,6 +150,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
     failed_events: 0,
     workers: [
       worker("subscriptions"),
+      worker("milestones"),
       worker("reminders"),
       worker("mail"),
       worker("payment_events"),
@@ -261,6 +269,7 @@ describe("Settings › Server", () => {
     ]);
     expect(items(w, "Workers")).toEqual([
       "Subscriptions | Issues the day’s subscription invoices and emails them. Daily at 6:00 AM. | Last run today, 6:00 AM | 12 invoices issued",
+      "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | 2 invoices drafted",
       "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
       "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
@@ -487,6 +496,24 @@ describe("Settings › Server", () => {
       report({ workers: [worker("subscriptions", { count: 1 }), worker("subscriptions", { count: 0 })] }),
     );
     expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual(["1 invoice issued", "None due"]);
+  });
+
+  it("says how many invoices the milestones' last run drafted, and when none were due", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [
+          worker("milestones", { count: 1 }),
+          worker("milestones", { count: 0 }),
+          worker("milestones", { last_run_at: null, count: 0 }),
+        ],
+      }),
+    );
+    expect(items(w, "Workers")).toEqual([
+      "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | 1 invoice drafted",
+      "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | None due",
+      "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Not run yet",
+    ]);
   });
 
   it("says how many tries autopay's last run made, and when none were due", async () => {

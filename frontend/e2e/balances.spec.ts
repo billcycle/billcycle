@@ -85,8 +85,8 @@ function billedThisYear(lateOn: string, today: string): string {
 test("what a customer owes is on the customers' lists and their page, with how much of it is overdue", async ({
   page,
 }) => {
-  // Sixty days ago on fifteen days' terms is late, and today's on thirty days' is not, whatever another test moving the
-  // business's time zone across midnight meanwhile does to its today.
+  // Sixty days ago on fifteen days' terms is late, and today's on thirty days' is not, whatever midnight passing
+  // meanwhile does to the business's today.
   const info = test.info();
   const name = `Juniper Florist ${info.project.name} ${info.workerIndex} ${info.retry}`;
   const email = `${name.replaceAll(" ", "-").toLowerCase()}@juniper.example`;

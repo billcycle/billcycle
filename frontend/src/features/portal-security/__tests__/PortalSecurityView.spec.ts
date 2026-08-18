@@ -120,6 +120,7 @@ describe("Signing in", () => {
       brand: null,
       portal: { ...firstStart, link_for: "1h", stay_for: "2160h" },
       notice: "",
+      can_pay: false,
     };
     const w = await open();
     expect(w.get(".card-header .bc-sub").text()).toBe(
@@ -147,6 +148,7 @@ describe("Signing in", () => {
         brand: null,
         portal: { ...firstStart, passwords: false },
         notice: "",
+        can_pay: false,
       };
       const w = await open(page);
       expect(pw(w).get(".fw-semibold").text()).toBe("A password");

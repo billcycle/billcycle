@@ -35,7 +35,9 @@ import { safeNext } from "@/utils/links";
 // drawn: they are drawn as staff's sign-in draws its own. Signing in with a password goes to the page the link asked for
 // (?next=), or to the overview.
 //
-// The drawing's line under the title says "to see and pay your invoices": paying joins it with payments.
+// The line under the title says "to see and pay your invoices", as drawn, while customers can pay online: a way to pay
+// goes through a provider that takes payments, and Settings › Customer portal lets them pay (can_pay). While they
+// cannot, it says only "to see your invoices".
 //
 // "Keep me signed in on this device", which the drawing has not, goes above the button in both ways in: ticked, the
 // device the link opens, or the one the password is typed on, stays signed in as long as Settings › Customer portal
@@ -55,6 +57,17 @@ const lengths = usePortalLengths();
 const ids = { email: useId(), password: useId(), emailError: useId(), remember: useId() };
 
 const name = computed(() => business.facts?.name ?? "");
+// lead is the line under the title: nothing until the server has said, whose invoices once the business has a name,
+// and paying them while customers can.
+const lead = computed(() => {
+  if (business.facts === null) {
+    return "";
+  }
+  if (business.facts.can_pay) {
+    return name.value ? t("portalSignIn.leadPay", { business: name.value }) : t("portalSignIn.leadPayNoName");
+  }
+  return name.value ? t("portalSignIn.lead", { business: name.value }) : t("portalSignIn.leadNoName");
+});
 const passwords = computed(() => business.portal.passwords);
 watch(passwords, (on) => {
   if (!on && mode.value === "password") {
@@ -231,15 +244,7 @@ function otherEmail(): void {
         </template>
         <form v-else novalidate @submit.prevent="submit">
           <h1 class="h2 mb-1">{{ t("portalSignIn.title") }}</h1>
-          <p class="bc-whose text-body-secondary mb-4">
-            {{
-              business.facts === null
-                ? ""
-                : name
-                  ? t("portalSignIn.lead", { business: name })
-                  : t("portalSignIn.leadNoName")
-            }}
-          </p>
+          <p class="bc-whose text-body-secondary mb-4">{{ lead }}</p>
           <div v-if="expired" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
             <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
             <div class="flex-grow-1 min-w-0">

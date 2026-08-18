@@ -22,8 +22,10 @@ import { useToastsStore } from "@/stores/toasts";
 // unless an Admin fixes one for everyone, said then in place of the choice, and which is agreed to as it is chosen, in
 // the words that follow it; What you agreed to; Use another method, which is Payment methods; and Turn off autopay,
 // which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
-// method once the one it charged went (not drawn): what happened, and Choose a method, which opens the same. A
-// subscription that has ended, or that the customer cancelled, has nothing more for autopay to pay, as the drawing's
+// method once the one it charged went or its last try at an invoice was declined (not drawn): which happened, naming
+// the invoice that was declined, and Choose a method, which opens the same.
+//
+// A subscription that has ended, or that the customer cancelled, has nothing more for autopay to pay, as the drawing's
 // cancelled one says, once what it sent is paid: while autopay is still to charge an invoice it sent (not drawn), which
 // stays owed and is paid as usual, the card says what it will charge, to which method, on which day and for which
 // invoice. One staff took off autopay (not drawn) says so, with no button, as only staff put it back: its invoices are
@@ -70,6 +72,14 @@ const excludedSub = computed(() => {
       : t("portalAutopay.excludedSubNoName", { method: named.value });
   }
   return business ? t("portalAutopay.excludedSubNone", { business }) : t("portalAutopay.excludedSubNoneNoName");
+});
+// pausedSub says why autopay waits: its last try at an invoice was declined, naming the invoice, or the method it
+// charged went, which may have been a PayPal account while autopay may charge one.
+const pausedSub = computed(() => {
+  if (a.value.gave_up) {
+    return t("portalAutopay.pausedSubDeclined", { number: a.value.gave_up });
+  }
+  return a.value.kinds.includes("paypal") ? t("portalAutopay.pausedSubPayPal") : t("portalAutopay.pausedSub");
 });
 const ended = computed(() => props.sub.status === "ended" || props.sub.cancelled !== null);
 const owed = computed(() => (ended.value ? words.owed(a.value, props.sub, props.sub.today) : null));
@@ -254,9 +264,7 @@ async function turnOff(): Promise<void> {
           <i class="bi bi-exclamation-triangle-fill text-warning flex-none mt-1" aria-hidden="true"></i>
           <div class="min-w-0">
             <div class="fw-semibold">{{ t("portalAutopay.paused") }}</div>
-            <div class="small text-body-secondary">
-              {{ a.kinds.includes("paypal") ? t("portalAutopay.pausedSubPayPal") : t("portalAutopay.pausedSub") }}
-            </div>
+            <div class="small text-body-secondary">{{ pausedSub }}</div>
           </div>
         </div>
         <div v-if="changes" class="d-flex flex-wrap gap-2 mt-3">

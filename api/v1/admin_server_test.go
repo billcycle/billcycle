@@ -100,6 +100,7 @@ func TestTheServerReport(t *testing.T) {
 	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.example.com:587: it did not answer in time"))
 	a.runs.Done(t.Context(), jobs.Cleanup)
 	a.runs.Counted(t.Context(), jobs.Reminders, 3)
+	a.runs.Counted(t.Context(), jobs.Milestones, 2)
 	a.runs.Failed(t.Context(), jobs.CatchUp, errors.New("could not ask the payment provider for its events: it did not answer"))
 	path := "/api/v1/admin/server"
 
@@ -130,7 +131,7 @@ func TestTheServerReport(t *testing.T) {
 		e.CatchUpFailingSince != nil || e.CatchUpProblem != "" {
 		t.Fatalf("PayPal's events: %+v", e)
 	}
-	if len(r.Workers) != 8 {
+	if len(r.Workers) != 9 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	// The subscriptions' runs have not gone yet on a server that has only
@@ -139,12 +140,17 @@ func TestTheServerReport(t *testing.T) {
 		w.LastRunAt != nil || w.Late {
 		t.Fatalf("the subscriptions' runs: %+v", w)
 	}
-	// Nor have autopay's charges, an hour after them.
-	if w := r.Workers[1]; w.Name != "autopay" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt != nil ||
+	// The milestones' drafts, made at the same hour, say how many it made.
+	if w := r.Workers[1]; w.Name != "milestones" || w.EverySeconds != 86400 || w.State != "ok" ||
+		w.LastRunAt == nil || w.Late || w.Count != 2 {
+		t.Fatalf("the milestones' drafts: %+v", w)
+	}
+	// Autopay's charges, an hour after them, have not gone yet either.
+	if w := r.Workers[2]; w.Name != "autopay" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt != nil ||
 		w.Late {
 		t.Fatalf("autopay's charges: %+v", w)
 	}
-	r.Workers = r.Workers[2:]
+	r.Workers = r.Workers[3:]
 	if w := r.Workers[0]; w.Name != "reminders" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt == nil ||
 		w.Count != 3 {
 		t.Fatalf("the reminders: %+v", w)

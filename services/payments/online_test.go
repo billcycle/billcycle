@@ -489,3 +489,42 @@ func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
 	}
 	w.rules.v.Portal.Pay = true
 }
+
+// Customers can pay online while Settings › Customer portal lets them and a
+// way offered goes through a provider that takes payments, whatever the
+// currency, as the portal's sign-in says before anybody has signed in.
+func TestWhetherCustomersCanPay(t *testing.T) {
+	w := newWorld(t)
+	ready := online{name: "stripe", ready: true}
+	pal := online{name: "paypal", ready: true}
+	for _, c := range []struct {
+		name   string
+		online payments.Online
+		paypal payments.Online
+		pay    settings.Payments
+		portal bool
+		want   bool
+	}{
+		{"by card", ready, nil, settings.Payments{OfferCards: true}, true, true},
+		{"from a bank account alone, which is for dollars alone", ready, nil,
+			settings.Payments{OfferBankAccounts: true}, true, true},
+		{"with PayPal alone", online{name: "stripe"}, pal, settings.Payments{OfferCards: true, OfferPayPal: true},
+			true, true},
+		{"with Pay invoices off", ready, pal, settings.Payments{OfferCards: true, OfferPayPal: true}, false, false},
+		{"no provider", nil, nil, settings.Payments{OfferCards: true, OfferPayPal: true}, true, false},
+		{"no provider taking payments", online{name: "stripe"}, online{name: "paypal"},
+			settings.Payments{OfferCards: true, OfferPayPal: true}, true, false},
+		{"PayPal taking payments, but not offered", nil, pal, settings.Payments{OfferCards: true}, true, false},
+		{"nothing offered", ready, pal, settings.Payments{}, true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w.rules.v.Payments, w.rules.v.Portal.Pay = c.pay, c.portal
+			t.Cleanup(func() { w.rules.v.Portal.Pay = true })
+			svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
+				payments.Options{Cards: c.online, PayPal: c.paypal, Site: "billing.example"}, testsupport.Logger())
+			if got := svc.CanPay(); got != c.want {
+				t.Errorf("CanPay = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
