@@ -167,7 +167,7 @@ describe("the portal's subscriptions", () => {
     ]);
   });
 
-  it("says autopay is off, or paused for want of a method, and leaves it out of one that has ended", async () => {
+  it("says autopay is off, or paused for want of a method and why, and leaves it out of one that has ended", async () => {
     let w = await open([care, old]);
     const autopay = () => w.findAll('[data-test="subscription"]').map((c) => card(c).autopay);
     expect(autopay()).toEqual([["Autopay", "Off", "Each invoice waits for you"], []]);
@@ -175,6 +175,12 @@ describe("the portal's subscriptions", () => {
     w = await open([care], { "GET /portal/autopay": { ...autopayOn, status: "paused", method: null } });
     expect(autopay()).toEqual([["Autopay", "Paused", "Its card or bank account is gone"]]);
     expect(w.find('[data-test="autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
+    w.unmount();
+    // A decline pauses it too, naming the invoice.
+    w = await open([care], {
+      "GET /portal/autopay": { ...autopayOn, status: "paused", method: null, gave_up: "INV-2026-0434" },
+    });
+    expect(autopay()).toEqual([["Autopay", "Paused", "The last try at INV-2026-0434 was declined"]]);
   });
 
   it("says autopay is off for a subscription staff took off it, while it pays the others", async () => {

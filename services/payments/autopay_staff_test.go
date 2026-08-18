@@ -242,13 +242,13 @@ func TestStaffRemoveTheMethodAutopayCharges(t *testing.T) {
 	}
 }
 
-// Staff see why autopay is paused, as the latest pause has it: the invoice
-// whose last try was declined, when that paused it, and nothing when the
-// method it charged went, nor while it is on or off. The declined card
-// taken off after does not change why it waits; chosen again and then gone,
-// it waits for its method. An entry that says nothing readable says no
-// decline, and a trail that cannot be read is a failure.
-func TestStaffSeeWhyAutopayWaits(t *testing.T) {
+// The portal and staff see why autopay is paused, as the latest pause has
+// it: the invoice whose last try was declined, when that paused it, and
+// nothing when the method it charged went, nor while it is on or off. The
+// declined card taken off after does not change why it waits; chosen again
+// and then gone, it waits for its method. An entry that says nothing
+// readable says no decline, and a trail that cannot be read is a failure.
+func TestWhyAutopayWaits(t *testing.T) {
 	tests := []struct {
 		name   string
 		steps  []string
@@ -301,7 +301,12 @@ func TestStaffSeeWhyAutopayWaits(t *testing.T) {
 				t.Fatal(err)
 			}
 			if a.Status != tt.status || a.GaveUp != tt.gaveUp {
-				t.Errorf("autopay is %s, given up at %q, want %s at %q", a.Status, a.GaveUp, tt.status, tt.gaveUp)
+				t.Errorf("staff see autopay %s, given up at %q, want %s at %q", a.Status, a.GaveUp, tt.status,
+					tt.gaveUp)
+			}
+			if p := autopayOf(t, svc, w.customerNow(t, harbor)); p.Status != tt.status || p.GaveUp != tt.gaveUp {
+				t.Errorf("the portal sees autopay %s, given up at %q, want %s at %q", p.Status, p.GaveUp, tt.status,
+					tt.gaveUp)
 			}
 		})
 	}
@@ -312,13 +317,18 @@ func TestStaffSeeWhyAutopayWaits(t *testing.T) {
 		w.rules.v.Autopay.RetryDays = ""
 		w.clock = at(t, "2026-12-08")
 		pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+		c := w.customerNow(t, harbor)
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "activity"})
-		_, err := svc.AutopayFor(t.Context(), harbor.Slug)
-		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "why customer 1's autopay is paused") {
-			t.Fatalf("got %v, want the failure", err)
-		}
-		if _, ok := apierr.As(err); ok {
-			t.Errorf("the failure %v reads as the client's fault", err)
+		_, staff := svc.AutopayFor(t.Context(), harbor.Slug)
+		_, portal := svc.AutopayOf(t.Context(), c)
+		for _, err := range []error{staff, portal} {
+			if !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), "why customer 1's autopay is paused") {
+				t.Fatalf("got %v, want the failure", err)
+			}
+			if _, ok := apierr.As(err); ok {
+				t.Errorf("the failure %v reads as the client's fault", err)
+			}
 		}
 	})
 }

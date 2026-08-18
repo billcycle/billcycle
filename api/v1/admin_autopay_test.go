@@ -279,10 +279,11 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 	}
 }
 
-// Staff are told why a customer's autopay is paused, as the trail keeps its
-// pause: the invoice whose last try was declined, when that paused it, and
-// nothing when the method it charged is gone.
-func TestStaffAreToldWhyAutopayWaits(t *testing.T) {
+// Staff and the customer, in the portal, are told why a customer's autopay
+// is paused, as the trail keeps its pause: the invoice whose last try was
+// declined, when that paused it, and nothing when the method it charged is
+// gone.
+func TestWhyAutopayWaitsIsSaid(t *testing.T) {
 	tests := []struct {
 		name    string
 		details string
@@ -314,6 +315,11 @@ func TestStaffAreToldWhyAutopayWaits(t *testing.T) {
 			expect(t, rec, http.StatusOK, "")
 			if got := decode[staffAutopayBody](t, rec); got.Status != models.AutopayPaused || got.GaveUp != tt.want {
 				t.Errorf("paused, staff are told %s", rec.Body)
+			}
+			rec = a.do(request{method: http.MethodGet, path: autopayPath, cookie: a.kestrelSignedIn()})
+			expect(t, rec, http.StatusOK, "")
+			if got := decode[autopayBody](t, rec); got.Status != models.AutopayPaused || got.GaveUp != tt.want {
+				t.Errorf("paused, the customer is told %s", rec.Body)
 			}
 		})
 	}

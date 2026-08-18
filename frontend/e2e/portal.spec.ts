@@ -1622,7 +1622,7 @@ test.describe("on a server of its own", () => {
     await expect(page).toHaveURL(at("/"));
   }
 
-  test("autopay's last try declined pauses it, and staff's pages of the customer say at which invoice", async ({
+  test("autopay's last try declined pauses it, and the portal and staff's pages say at which invoice", async ({
     page,
     browser,
   }) => {
@@ -1680,6 +1680,19 @@ test.describe("on a server of its own", () => {
       })
       .toBe("paused");
     await api.dispose();
+
+    // The customer, back on the subscription's page, is told the last try at the invoice was declined: the card is not
+    // gone. Their list of subscriptions says the same.
+    await page.reload();
+    await expect(autopay).toContainText("Autopay is waiting for a method");
+    await expect(autopay).toContainText(
+      `The last try at ${number} was declined. Choose another method, and autopay goes on paying each invoice.`,
+    );
+    await expect(autopay).not.toContainText("is gone");
+    await page.goto(at("/subscriptions"));
+    const column = page.locator('[data-test="subscription"] [data-test="autopay"]');
+    await expect(column).toContainText("Paused");
+    await expect(column).toContainText(`The last try at ${number} was declined`);
 
     // Staff, in another browser, find it paused on the customer's Overview, which says the last try at the invoice was
     // declined: the card is not gone.

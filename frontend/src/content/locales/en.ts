@@ -1405,13 +1405,15 @@ export const en = {
     // Under No more invoices: "INV-2026-0412, for December 2026, was the last."
     theLast: "{number}, for {month}, was the last.",
     // Each card's Autopay column: "On", over the method it charges, "Visa ••4242"; "Off"; or "Paused", while it waits
-    // for a method (not drawn).
+    // for a method (not drawn), over why: its card or bank account gone, or its last try at an invoice declined, "The
+    // last try at INV-2026-0434 was declined".
     autopay: "Autopay",
     autopayOn: "On",
     autopayOff: "Off",
     autopayOffSub: "Each invoice waits for you",
     autopayPaused: "Paused",
     autopayPausedSub: "Its card or bank account is gone",
+    autopayPausedSubDeclined: "The last try at {number} was declined",
     paidThisYear: "Paid this year",
     // Under what was paid, how many invoices, and how many of them autopay paid, as drawn: "12 invoices, all by autopay",
     // or "12 invoices, 9 by autopay"; with none by autopay, how many alone.
@@ -1568,13 +1570,17 @@ export const en = {
     onSub: "{method} pays each invoice of this subscription.",
     off: "Autopay is off",
     offSub: "Each invoice waits for you to pay it.",
-    // Paused when the method it charged went: not drawn.
+    // Paused when the method it charged went, or its last try at an invoice was declined: not drawn.
     paused: "Autopay is waiting for a method",
     pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
     // The same while autopay may charge a PayPal account, which may be the one that went: taken off in PayPal's own
     // settings.
     pausedSubPayPal:
       "The card, bank account or PayPal account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // Paused after its last try at an invoice was declined: "The last try at INV-2026-0434 was declined. Choose
+    // another method, and autopay goes on paying each invoice."
+    pausedSubDeclined:
+      "The last try at {number} was declined. Choose another method, and autopay goes on paying each invoice.",
     // A subscription staff took off autopay: not drawn.
     excluded: "Autopay is off for this subscription",
     excludedSub:
