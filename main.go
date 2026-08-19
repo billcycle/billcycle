@@ -56,6 +56,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
@@ -383,15 +384,21 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// the support codes that no longer work and the files nothing came to
-	// name, so that Settings › Server shows one clean-up; one sweep that
-	// fails does not keep the others from their turn. The payments, which keep the codes, are made further down:
-	// the clean-up first runs once the workers start, after everything is.
-	var paymentService *payments.Service
+	// the support codes that no longer work, the files nothing came to name
+	// and the import files kept too long, so that Settings › Server shows one
+	// clean-up; one sweep that fails does not keep the others from their
+	// turn. The payments, which keep the codes, and the imports are made
+	// further down: the clean-up first runs once the workers start, after
+	// everything is.
+	var (
+		paymentService *payments.Service
+		importService  *imports.Service
+	)
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 		AlsoSweep: func(ctx context.Context) error {
-			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx))
+			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx),
+				importService.Sweep(ctx))
 		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
@@ -604,6 +611,10 @@ func runContext(ctx context.Context) error {
 	// as their pages add them up.
 	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, projectService,
 		timeService, online, payPal, reports.Options{})
+
+	// The imports, which bring a business's records in from an import file
+	// into a BillCycle that holds none yet.
+	importService = imports.New(gdb, store, imports.Options{}, log)
 
 	deps := api.Deps{
 		Config:         cfg,

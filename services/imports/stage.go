@@ -1,0 +1,255 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"path"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// StagedFor is how long an uploaded file is kept, at most, for its import
+// to go on with: a month, after which it is deleted however far the import
+// came, as it holds every record of a business.
+const StagedFor = 30 * 24 * time.Hour
+
+// open are the states of an import still to be imported or given up,
+// whose file is kept for it.
+var open = []string{
+	models.ImportCounting, models.ImportCounted, models.ImportWaiting, models.ImportDryRunning,
+	models.ImportReady, models.ImportProblems, models.ImportFailed,
+}
+
+// running are the states of an import whose run is writing, which nothing
+// may cut short.
+var running = []string{models.ImportImporting, models.ImportUndoing}
+
+// Upload is a file uploaded to import: its name as it was uploaded, and
+// its bytes.
+type Upload struct {
+	Name string
+	Data []byte
+}
+
+// errNotEmpty refuses an import file to a BillCycle that holds records
+// already, which the file's records would be mixed with, beyond undoing.
+func errNotEmpty() error {
+	return apierr.Conflict("BillCycle already holds customers or documents, and an import file goes only into an " +
+		"empty BillCycle.")
+}
+
+// errRunning refuses what would cut short an import that is writing.
+func errRunning() error {
+	return apierr.Conflict("An import is running. Try again once it has ended.")
+}
+
+// Stage keeps up, an uploaded import file, as a new import that reads it
+// next, by, who uploaded it, and gives up any earlier import not yet
+// imported, deleting its file. The file is kept in the database in parts
+// (models.FilePart), so that whichever instance runs the import reads it,
+// until the import is done or given up, and for StagedFor at most.
+//
+// A BillCycle that holds records already takes no import file, nor does
+// one where an import is writing.
+func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models.Import, error) {
+	now := s.now()
+	sum := sha256.Sum256(up.Data)
+	until := now.Add(StagedFor)
+	imp := &models.Import{
+		Source: models.ImportSourceFile, Status: models.ImportCounting, FileName: fileName(up.Name),
+		FileSHA256: hex.EncodeToString(sum[:]), ByteCount: int64(len(up.Data)), StartedBy: by.Name,
+		StagedUntil: &until, CreatedAt: now, UpdatedAt: now,
+	}
+	if by.ID != nil {
+		imp.StartedByID = *by.ID
+	}
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		if err := s.refuseUnlessEmpty(ctx, tx); err != nil {
+			return err
+		}
+		var busy int64
+		if err := tx.WithContext(ctx).Model(&models.Import{}).Where("status IN ?", running).Count(&busy).Error; err != nil {
+			return fmt.Errorf("look for an import running: %w", err)
+		}
+		if busy > 0 {
+			return errRunning()
+		}
+		if err := s.giveUp(ctx, tx, open, now); err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Create(imp).Error; err != nil {
+			return fmt.Errorf("keep the import: %w", err)
+		}
+		return stage(ctx, tx, imp.ID, up.Data)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("import file uploaded", "import", imp.ID, "name", imp.FileName, "bytes", imp.ByteCount, "by", by.Name)
+	return imp, nil
+}
+
+// fileName is the name a file was uploaded with as it is kept: its last
+// part, as a browser may send a path, and short enough for its column.
+func fileName(name string) string {
+	name = strings.TrimSpace(path.Base(strings.ReplaceAll(name, `\`, "/")))
+	if name == "" || name == "." || name == "/" {
+		return "import.zip"
+	}
+	return utils.Truncate(name, 255)
+}
+
+// refuseUnlessEmpty refuses an import file to a BillCycle that holds any
+// customer, product, document or payment, read through q. Settings, staff,
+// taxes and custom fields set by hand are not records an import file
+// brings, and stay out of the way.
+func (s *Service) refuseUnlessEmpty(ctx context.Context, q *gorm.DB) error {
+	for _, m := range []any{
+		&models.Customer{}, &models.Product{}, &models.Invoice{}, &models.Quote{}, &models.CreditNote{},
+		&models.Payment{}, &models.Subscription{}, &models.Project{},
+	} {
+		var ids []uint64
+		if err := q.WithContext(ctx).Model(m).Limit(1).Pluck("id", &ids).Error; err != nil {
+			return fmt.Errorf("see whether BillCycle is empty: %w", err)
+		}
+		if len(ids) > 0 {
+			return errNotEmpty()
+		}
+	}
+	return nil
+}
+
+// giveUp cancels each import in one of the states given, through tx at
+// now, and deletes the file kept for it.
+func (s *Service) giveUp(ctx context.Context, tx *gorm.DB, states []string, now time.Time) error {
+	var ids []uint64
+	if err := tx.WithContext(ctx).Model(&models.Import{}).Where("status IN ?", states).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("find the imports to give up: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := tx.WithContext(ctx).Model(&models.Import{}).Where("id IN ?", ids).Updates(map[string]any{
+		"status": models.ImportCancelled, "running_key": nil, "staged_until": nil, "updated_at": now,
+	}).Error; err != nil {
+		return fmt.Errorf("give up the earlier import: %w", err)
+	}
+	return unstage(ctx, tx, ids...)
+}
+
+// stage keeps data, the file of the import with id, through tx, in parts
+// of models.FilePartSize.
+func stage(ctx context.Context, tx *gorm.DB, id uint64, data []byte) error {
+	for n := 0; n == 0 || n*models.FilePartSize < len(data); n++ {
+		part := data[n*models.FilePartSize : min(len(data), (n+1)*models.FilePartSize)]
+		row := models.FilePart{OwnerKind: models.FilePartImport, OwnerID: id, PartNo: n, Data: part}
+		if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
+			return fmt.Errorf("keep the file: %w", err)
+		}
+	}
+	return nil
+}
+
+// unstage deletes the files of the imports with ids, through tx.
+func unstage(ctx context.Context, tx *gorm.DB, ids ...uint64) error {
+	err := tx.WithContext(ctx).Where("owner_kind = ? AND owner_id IN ?", models.FilePartImport, ids).
+		Delete(&models.FilePart{}).Error
+	if err != nil {
+		return fmt.Errorf("delete the file: %w", err)
+	}
+	return nil
+}
+
+// File is the file kept for the import with id, whole, or a refusal when
+// none is kept: the import was done, given up, or its file kept so long
+// that it was deleted.
+func (s *Service) File(ctx context.Context, id uint64) ([]byte, error) {
+	var parts []models.FilePart
+	if err := s.db.WithContext(ctx).Where("owner_kind = ? AND owner_id = ?", models.FilePartImport, id).
+		Order("part_no").Find(&parts).Error; err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+	if len(parts) == 0 {
+		return nil, apierr.NotFound("The file is no longer kept: upload it again.")
+	}
+	var data []byte
+	for _, p := range parts {
+		data = append(data, p.Data...)
+	}
+	return data, nil
+}
+
+// Sweep deletes the files kept longer than StagedFor, giving up an import
+// that was waiting on its file, and forgets each dry run older than that
+// of an import never imported, which Settings › Data shows until then. An
+// import that is running is let be: its run ends, or is found stopped.
+func (s *Service) Sweep(ctx context.Context) error {
+	now := s.now()
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&models.Import{}).
+		Where("staged_until IS NOT NULL AND staged_until <= ? AND status NOT IN ?", now, running).
+		Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("find the files kept too long: %w", err)
+	}
+	if len(ids) > 0 {
+		err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+			if err := tx.WithContext(ctx).Model(&models.Import{}).Where("id IN ? AND status IN ?", ids, open).
+				Updates(map[string]any{"status": models.ImportCancelled, "updated_at": now}).Error; err != nil {
+				return fmt.Errorf("give up the imports kept too long: %w", err)
+			}
+			if err := tx.WithContext(ctx).Model(&models.Import{}).Where("id IN ?", ids).
+				Update("staged_until", nil).Error; err != nil {
+				return fmt.Errorf("forget the files kept too long: %w", err)
+			}
+			return unstage(ctx, tx, ids...)
+		})
+		if err != nil {
+			return err
+		}
+		s.log.Info("deleted import files kept too long", "count", len(ids))
+	}
+	// The old dry runs are found first and forgotten by their IDs, as the
+	// files are, so that the update locks only their imports: one that
+	// looked through the table would lock it all on MySQL and MariaDB, the
+	// import a run is writing included.
+	old := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.Import{}).
+			Where("dry_run_at <= ? AND status NOT IN ? AND result <> ''", now.Add(-StagedFor),
+				[]string{models.ImportImported, models.ImportUndoing, models.ImportUndone})
+	}
+	var forget []uint64
+	if err := old().Pluck("id", &forget).Error; err != nil {
+		return fmt.Errorf("find the old dry runs: %w", err)
+	}
+	if len(forget) == 0 {
+		return nil
+	}
+	if err := old().Where("id IN ?", forget).Updates(map[string]any{"result": "", "dry_run_key": "", "updated_at": now}).
+		Error; err != nil {
+		return fmt.Errorf("forget the old dry runs: %w", err)
+	}
+	return nil
+}
