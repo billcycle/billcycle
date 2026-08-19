@@ -266,6 +266,16 @@ func TestReadKeepsWhatItReads(t *testing.T) {
 	}
 }
 
+func TestDrop(t *testing.T) {
+	f := &importfile.File{Customers: []importfile.Customer{{ID: "c1"}}, Products: []importfile.Product{{ID: "p1"}}}
+	f.Drop("customers")
+	// A kind this BillCycle does not read has nothing to drop.
+	f.Drop("quotes")
+	if f.Len("customers") != 0 || f.Customers != nil || f.Len("products") != 1 {
+		t.Errorf("customers %v, products %v", f.Customers, f.Products)
+	}
+}
+
 func TestReadKeepsTheFirstProblems(t *testing.T) {
 	var lines []string
 	for i := range importfile.MaxProblems + 50 {

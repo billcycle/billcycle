@@ -82,6 +82,14 @@ func (f *File) Len(kind string) int {
 	return v.Len()
 }
 
+// Drop takes kind's records out of f, as when the kind is left out of an
+// import.
+func (f *File) Drop(kind string) {
+	if v := f.records(kind); v.IsValid() {
+		v.SetZero()
+	}
+}
+
 // reading is one file being read: what is wrong with it so far, and the
 // lines each kind's member holds, records or not.
 type reading struct {
