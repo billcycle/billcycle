@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // Found is what counting an upload found, which the counts step shows:
@@ -82,7 +83,7 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 		cols["status"], cols["result"] = models.ImportProblems, jsonOf(Result{Problems: ps})
 	} else {
 		m := batch.File.Manifest
-		cols["status"], cols["found"] = models.ImportCounted, jsonOf(found(batch.File))
+		cols["status"], cols["found"] = models.ImportCounted, jsonOf(found(batch.File, s.settings.Current().Invoicing))
 		cols["written_by"], cols["written_at"] = m.WrittenBy, writtenAt(m)
 	}
 	if err := s.db.WithContext(ctx).Model(&models.Import{}).Where("id = ? AND status = ?", id, models.ImportCounting).
@@ -98,8 +99,9 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 // documents are made of. It holds every kind importfile reads, once.
 var shown = []string{"customers", "invoices", "payments", "products", "tax_rates"}
 
-// found is what f holds, kind by kind, in the order the page lists them.
-func found(f *importfile.File) Found {
+// found is what f holds, kind by kind, in the order the page lists them,
+// its invoice numbers read as in says invoices are numbered.
+func found(f *importfile.File, in settings.Invoicing) Found {
 	out := Found{Kinds: []FoundKind{}}
 	for _, kind := range shown {
 		if f.Len(kind) == 0 {
@@ -107,16 +109,17 @@ func found(f *importfile.File) Found {
 		}
 		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(kind)}
 		if kind == "invoices" {
-			k.First, k.Last = firstAndLast(f.Invoices)
+			k.First, k.Last = firstAndLast(f.Invoices, in.InvoiceFormat, in.InvoiceDigits)
 		}
 		out.Kinds = append(out.Kinds, k)
 	}
 	return out
 }
 
-// firstAndLast are the lowest and highest numbers the invoices hold, as
-// text sorts them; empty when none is numbered.
-func firstAndLast(invoices []importfile.Invoice) (string, string) {
+// firstAndLast are the first and last numbers the invoices hold: of those
+// that fit form at digits, by year and place, or else the lowest and
+// highest as text sorts them; empty when none is numbered.
+func firstAndLast(invoices []importfile.Invoice, form string, digits int) (string, string) {
 	var numbers []string
 	for _, inv := range invoices {
 		if inv.Number != "" {
@@ -125,6 +128,9 @@ func firstAndLast(invoices []importfile.Invoice) (string, string) {
 	}
 	if len(numbers) == 0 {
 		return "", ""
+	}
+	if fits := fitting(numbers, form, digits); len(fits) > 0 {
+		return fits[0], fits[len(fits)-1]
 	}
 	return slices.Min(numbers), slices.Max(numbers)
 }
