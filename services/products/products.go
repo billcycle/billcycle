@@ -55,7 +55,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Pr
 			base = p.Name
 		}
 		var err error
-		if p.Slug, err = freeSlug(ctx, tx, utils.Slug(base, "product")); err != nil {
+		if p.Slug, err = FreeSlug(ctx, tx, utils.Slug(base, "product")); err != nil {
 			return err
 		}
 		if err := tx.WithContext(ctx).Create(p).Error; err != nil {
@@ -262,9 +262,11 @@ func (s *Service) raced(ctx context.Context, err error, p *models.Product) error
 // /products/new is the form for a new one.
 var reservedSlugs = []string{"new"}
 
-// freeSlug is base, or base with the first number after it that no product
-// has, archived products included, and none of admin's own addresses.
-func freeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
+// FreeSlug is base, or base with the first number after it that no product
+// has, archived products included, and none of admin's own addresses, as
+// read through tx: what a product added there is addressed by. An import
+// names the products it writes by it too.
+func FreeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
 	var taken []string
 	if err := tx.WithContext(ctx).Model(&models.Product{}).
 		Where("slug = ? OR slug LIKE ?", base, base+"-%").Pluck("slug", &taken).Error; err != nil {

@@ -139,7 +139,7 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	if err != nil {
 		return err
 	}
-	where, err := place(in.Address)
+	where, err := Place(in.Address)
 	if err != nil {
 		return err
 	}
@@ -262,9 +262,10 @@ func recipients(typed []string, email string) ([]string, error) {
 	return out, nil
 }
 
-// place is an address as it is kept: each part trimmed, the country by its
-// code, and a US state by its postal code.
-func place(a Address) (Address, error) {
+// Place is an address as it is kept: each part trimmed, the country by its
+// code, and a US state by its postal code; or a refusal naming the part
+// that cannot be kept. An import keeps the addresses it brings by it too.
+func Place(a Address) (Address, error) {
 	var out Address
 	var err error
 	for _, f := range []struct {

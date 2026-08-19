@@ -95,7 +95,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		if len(found) > 0 {
 			return conflict(found)
 		}
-		if c.Slug, err = freeSlug(ctx, tx, utils.Slug(c.Name, "customer")); err != nil {
+		if c.Slug, err = FreeSlug(ctx, tx, utils.Slug(c.Name, "customer")); err != nil {
 			return err
 		}
 		if err := s.keepCopy(ctx, tx, c, nil); err != nil {
@@ -382,9 +382,11 @@ func idOf(c *models.Customer) uint64 {
 	return c.ID
 }
 
-// freeSlug is base, or base with the first number after it that no customer
-// has, archived customers included, and none of admin's own addresses.
-func freeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
+// FreeSlug is base, or base with the first number after it that no customer
+// has, archived customers included, and none of admin's own addresses, as
+// read through tx: what a customer added there is addressed by. An import
+// names the customers it writes by it too.
+func FreeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
 	var taken []string
 	if err := tx.WithContext(ctx).Model(&models.Customer{}).
 		Where("slug = ? OR slug LIKE ?", base, base+"-%").Pluck("slug", &taken).Error; err != nil {
