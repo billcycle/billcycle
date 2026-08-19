@@ -359,3 +359,34 @@ func TestWithTxHonoursContextCancellation(t *testing.T) {
 		t.Fatalf("WithTx with a cancelled context = %v, want a cancellation error", err)
 	}
 }
+
+// A write that can wait is not tried while SQLite is writing, which it
+// would wait out the busy timeout for; anywhere else it is.
+func TestTryWrite(t *testing.T) {
+	gdb := setup(t)
+	write := func(name string) error {
+		return db.TryWrite(gdb, func(gdb *gorm.DB) error { return gdb.Create(&widget{Name: name}).Error })
+	}
+	release := testsupport.HoldWrite(t, gdb)
+	err := write("while busy")
+	release()
+	if db.IsSQLite(gdb) != errors.Is(err, db.ErrBusy) || (err != nil && !errors.Is(err, db.ErrBusy)) {
+		t.Fatalf("TryWrite while a transaction writes = %v", err)
+	}
+	if err := write("after"); err != nil {
+		t.Fatalf("TryWrite = %v", err)
+	}
+	sentinel := errors.New("the write's own")
+	if err := db.TryWrite(gdb, func(*gorm.DB) error { return sentinel }); !errors.Is(err, sentinel) {
+		t.Fatalf("TryWrite = %v, want the write's own error", err)
+	}
+	var names []string
+	gdb.Model(&widget{}).Order("id").Pluck("name", &names)
+	want := []string{"while busy", "after"}
+	if db.IsSQLite(gdb) {
+		want = want[1:]
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("written %v, want %v", names, want)
+	}
+}
