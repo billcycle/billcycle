@@ -14,12 +14,15 @@
 package imports
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -27,6 +30,25 @@ import (
 // zone, its currencies, and how its documents are numbered.
 type Settings interface {
 	Current() settings.Values
+}
+
+// Invoices are what an import asks of the invoices (invoices.Service): what
+// a sent invoice says beside its lines, frozen as it is sent, through the
+// import's transaction.
+type Invoices interface {
+	SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, currency string, id uint64) (*models.SentAs, error)
+}
+
+// Counters moves the counts of Settings › Invoices & quotes on from the
+// numbers an import brought (counters.Service).
+type Counters interface {
+	Imported(ctx context.Context, tx *gorm.DB, name string, held []counters.Held) (counters.Moved, error)
+}
+
+// Uses are the services an import works through.
+type Uses struct {
+	Invoices Invoices
+	Counters Counters
 }
 
 // Options configure the service.
@@ -43,15 +65,16 @@ type Options struct {
 type Service struct {
 	db       *gorm.DB
 	settings Settings
+	uses     Uses
 	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New returns the service.
-func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
+func New(gdb *gorm.DB, st Settings, uses Uses, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, now: now, log: log.With("component", "imports")}
+	return &Service{db: gdb, settings: st, uses: uses, now: now, log: log.With("component", "imports")}
 }

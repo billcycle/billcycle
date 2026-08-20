@@ -1,0 +1,181 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+)
+
+func TestPaymentsThatStopTheImport(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(f *importfile.File)
+		says   string
+	}{
+		{"a number another payment has", func(f *importfile.File) {
+			f.Payments[1].Number = strings.ToLower(f.Payments[0].Number)
+		}, "payments.jsonl, line 2, pay-2025-0397: its number is that of pay-2025-0388, on line 1: each payment's " +
+			"number is its own."},
+		{"another currency than its customer's", func(f *importfile.File) { f.Payments[0].Currency = "CAD" },
+			"currency is CAD, and Harbor & Pine Dental is billed in USD."},
+		{"nothing paid", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-summit-september")
+			p.Amount, p.Allocations = "0.00", nil
+		}, "amount is 0.00: a payment is above 0."},
+		{"an amount with too many places", func(f *importfile.File) { f.Payments[0].Amount = "950.001" },
+			"pay-2025-0388: amount has more places than USD has."},
+		{"an allocation of nothing", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[0].Amount = "0.00"
+		}, "allocations[1].amount is 0.00: an allocation is above 0."},
+		{"an allocation with too many places", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[0].Amount = "120.001"
+		}, "allocations[1].amount has more places than USD has."},
+		{"another customer's invoice", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[0].Invoice = "inv-2026-0009"
+		}, "allocations[1] is to INV-2026-0009, an invoice of Copperline Logistics: a payment pays its own " +
+			"customer's invoices."},
+		{"credit applied on no day", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[1].AppliedOn = ""
+		}, "allocations[2].applied_on is missing: credit applied says the day it was."},
+		{"a day applied without credit", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[0].AppliedOn = "2026-09-10"
+		}, "allocations[1].applied_on is given, and only credit applied has one."},
+		{"credit applied before the payment came", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Allocations[1].AppliedOn = "2026-09-09"
+		}, "allocations[2].applied_on is before received_on: a payment's credit is applied once it came in."},
+		{"more paid than came", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").Amount = "200.00"
+		}, "its allocations come to 240.00, more than its amount of 200.00."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			tc.change(f)
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(*gorm.DB, *work) { t.Error("written") })
+			if got := said(w); !strings.Contains(got, tc.says) {
+				t.Errorf("problems:\n%s\nwant %q", got, tc.says)
+			}
+		})
+	}
+}
+
+func TestPaymentsWorthKnowing(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	f.Payments[1].Method = models.MethodPayPal
+	w := l.workOut(t, fileOf(t, f), Choices{}, nil)
+	if x := warning(w, WarnPaymentsNumbered); x == nil || x.Count != 10 || x.Values["first"] != "PAY-2026-0001" ||
+		x.Values["last"] != "PAY-2026-0010" {
+		t.Errorf("numbered: %+v", x)
+	}
+	if x := warning(w, WarnProviderPayments); x == nil || x.Count != 5 || x.Values["card"] != "4" ||
+		x.Values["paypal"] != "1" {
+		t.Errorf("by a provider: %+v", x)
+	}
+	var next []*Warning
+	for _, x := range w.warnings {
+		if x.Code == WarnNextNumber {
+			next = append(next, x)
+		}
+	}
+	if len(next) != 2 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0015" ||
+		next[0].Values["next"] != "INV-2026-0016" || next[0].Count != 17 || next[1].Values["next"] != "PAY-2026-0011" {
+		t.Errorf("next numbers: %+v", next)
+	}
+}
+
+func TestNumbersThatDoNotFit(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	f.Invoices[0].Number, f.Invoices[1].Number = "K-418", "H-431"
+	w := l.workOut(t, fileOf(t, f), Choices{}, nil)
+	x := warning(w, WarnNextNumber)
+	if x == nil || x.Values["misfits"] != "2" || x.Values["first_misfit"] != "K-418" ||
+		x.Values["last_misfit"] != "H-431" {
+		t.Errorf("next number: %+v", x)
+	}
+
+	// With another form, none fits, and the count stays as it was set.
+	l = newLab(t)
+	l.rules.v.Invoicing.InvoiceFormat = "B{year}-{number}"
+	w = l.workOut(t, Sample(), Choices{}, nil)
+	x = warning(w, WarnNoNumberFits)
+	if x == nil || x.Values["kind"] != models.CounterInvoice || x.Values["next"] != "B2026-0001" ||
+		x.Values["misfits"] != "17" || x.Values["last"] != "" {
+		t.Errorf("no number fits: %+v", x)
+	}
+}
+
+func TestOnlyDraftsMoveNoCount(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	var drafts []importfile.Invoice
+	for _, inv := range f.Invoices {
+		if inv.Status == models.InvoiceDraft {
+			drafts = append(drafts, inv)
+		}
+	}
+	f.Invoices, f.Payments = drafts, nil
+	f.Manifest.Counts["invoices"], f.Manifest.Counts["payments"] = len(drafts), 0
+	f.Manifest.Totals = importfile.Totals{}
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+		var n int64
+		tx.Model(&models.Counter{}).Count(&n)
+		if n != 0 {
+			t.Errorf("%d counts moved", n)
+		}
+	})
+	if warning(w, WarnNextNumber) != nil || warning(w, WarnPaymentsNumbered) != nil {
+		t.Error("a count said to move")
+	}
+}
+
+func TestPaymentsLeftOut(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	// An allocation the payments' own checks would refuse brings nothing.
+	summit := paymentOf(t, f, "pay-summit-september")
+	summit.Allocations = append(summit.Allocations,
+		importfile.Allocation{Invoice: "inv-2026-0006", Amount: "0.00"},
+		importfile.Allocation{Invoice: "inv-2026-0006", Amount: "1.001"})
+	w := l.workOut(t, fileOf(t, f), Choices{Leave: []string{"payments"}}, func(tx *gorm.DB, w *work) {
+		var n int64
+		tx.Model(&models.Payment{}).Count(&n)
+		invs := invoicesOf(t, tx)
+		credited, partly := invs["INV-2026-0011"], invs["INV-2026-0009"]
+		if n != 0 || credited.AmountPaid != 12000 || credited.AmountCredit != 12000 || credited.PaidOn != "2026-10-01" ||
+			partly.AmountPaid != 45000 || partly.PaidOn != "" {
+			t.Errorf("%d payments; INV-2026-0011 %+v; INV-2026-0009 %+v", n, credited, partly)
+		}
+	})
+	if x := warning(w, WarnUnlinked); x == nil || x.Values["link"] != "invoice_payments" || x.Count != 13 {
+		t.Errorf("unlinked: %+v", x)
+	}
+	if warning(w, WarnPaymentsNumbered) != nil {
+		t.Error("payments left out were numbered")
+	}
+
+	// With the invoices left out too, nothing is kept of what was paid.
+	b, _, err := FileSource().Read(context.Background(), Staged{Data: Sample()}, Choices{Leave: []string{"tax_rates"}})
+	if err != nil || b.Paid != nil || b.Unlinked["invoice_payments"] != 0 {
+		t.Errorf("%+v, %v", b, err)
+	}
+}

@@ -15,9 +15,13 @@ package imports
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strconv"
 
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/services/settings"
@@ -94,4 +98,51 @@ func fitting(numbers []string, form string, digits int) []string {
 		out[i] = f.number
 	}
 	return out
+}
+
+// moveCounters moves the counts of the invoices' and the payments' numbers
+// on from those the import brought, through tx, and says where each goes
+// on from: a kind with no number among what came leaves its count alone.
+func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
+	var invoices, payments []counters.Held
+	for _, inv := range w.invoices {
+		if inv.row.Number != nil {
+			invoices = append(invoices, counters.Held{Number: *inv.row.Number, On: inv.row.IssuedOn})
+		}
+	}
+	for _, p := range w.payments {
+		payments = append(payments, counters.Held{Number: p.row.Number, On: p.row.ReceivedOn})
+	}
+	for _, kind := range []struct {
+		name string
+		held []counters.Held
+	}{{models.CounterInvoice, invoices}, {models.CounterPayment, payments}} {
+		if len(kind.held) == 0 {
+			continue
+		}
+		moved, err := w.s.uses.Counters.Imported(ctx, tx, kind.name, kind.held)
+		if err != nil {
+			return err
+		}
+		w.warnNumbers(moved, len(kind.held))
+	}
+	return nil
+}
+
+// warnNumbers says where moved, the count of held numbers, goes on from:
+// the next number after the highest that fits, or, when none does, the
+// next as it was set; and how many did not fit, and which.
+func (w *work) warnNumbers(moved counters.Moved, held int) {
+	x := &Warning{Code: WarnNextNumber, Count: held, Values: map[string]string{
+		"kind": moved.Kind, "last": moved.Last, "next": moved.Next,
+	}}
+	if moved.Last == "" {
+		x.Code = WarnNoNumberFits
+		delete(x.Values, "last")
+	}
+	if moved.Misfits > 0 {
+		x.Values["misfits"] = strconv.Itoa(moved.Misfits)
+		x.Values["first_misfit"], x.Values["last_misfit"] = moved.FirstMisfit, moved.LastMisfit
+	}
+	w.warnings = append(w.warnings, x)
 }

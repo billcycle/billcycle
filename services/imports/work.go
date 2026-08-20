@@ -66,6 +66,39 @@ const (
 	// WarnUnlinked are records that named one of a kind left out (Values:
 	// link), which come across without it.
 	WarnUnlinked = "unlinked"
+	// WarnAutopayOff says the customers come across with autopay off, as
+	// no card or account is saved for any.
+	WarnAutopayOff = "autopay_off"
+	// WarnTaxesKept says the invoices keep the tax they were issued with,
+	// and new ones are taxed as Settings › Taxes says (Values: by).
+	WarnTaxesKept = "taxes_kept"
+	// WarnBusiness says what sent invoices show of the business, as
+	// Settings › General has it now (Values: business, address).
+	WarnBusiness = "business"
+	// WarnVoid are the void invoices. Each example is an invoice's number
+	// and the reason it was voided.
+	WarnVoid = "void"
+	// WarnItemAmounts are items whose amount is not their quantity times
+	// their price, kept as written. Each example is an invoice's number,
+	// the line's place, its amount and price in minor units, its quantity
+	// as the file wrote it, and the currency.
+	WarnItemAmounts = "item_amounts"
+	// WarnPaymentsNumbered are the payments the import numbers (Values:
+	// first, last).
+	WarnPaymentsNumbered = "payments_numbered"
+	// WarnProviderPayments are payments by card, bank account or PayPal,
+	// which BillCycle has no record of at the provider, so that a refund
+	// of one is made by hand (Values: how many by each method).
+	WarnProviderPayments = "provider_payments"
+	// WarnNextNumber says where a count goes on from: the highest number
+	// that fits, and the next (Values: kind, last, next; and misfits,
+	// first_misfit, last_misfit when some do not fit). One is given for
+	// each kind of number.
+	WarnNextNumber = "next_number"
+	// WarnNoNumberFits says no number of a kind fits the form, so the next
+	// is as it was set (Values: kind, next, misfits, first_misfit,
+	// last_misfit).
+	WarnNoNumberFits = "no_number_fits"
 )
 
 // work is one import worked out from a batch: what each record becomes,
@@ -93,6 +126,12 @@ type work struct {
 	customers []*customer
 	products  []*product
 	rates     map[string]rate
+	invoices  []*invoice
+	payments  []*payment
+	// customerByID and invoiceByID are the customers and the invoices by
+	// the file's ids, which other records name them by.
+	customerByID map[string]*customer
+	invoiceByID  map[string]*invoice
 
 	// ids are the IDs the records were written with, by kind and the
 	// file's id.
@@ -110,6 +149,7 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 	v := s.settings.Current()
 	return &work{
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
+		customerByID: map[string]*customer{}, invoiceByID: map[string]*invoice{},
 		ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
 }
@@ -163,6 +203,9 @@ func (w *work) check(ctx context.Context) error {
 	w.checkProducts()
 	w.checkRates()
 	w.checkCustomers()
+	w.checkInvoices()
+	w.checkPayments()
+	w.checkPaid()
 	for _, link := range slices.Sorted(maps.Keys(w.batch.Unlinked)) {
 		w.warnings = append(w.warnings, &Warning{
 			Code: WarnUnlinked, Count: w.batch.Unlinked[link], Values: map[string]string{"link": link},
@@ -182,6 +225,15 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writeCustomers(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeInvoices(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writePayments(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.moveCounters(ctx, tx); err != nil {
 		return err
 	}
 	return w.keepRows(ctx, tx)

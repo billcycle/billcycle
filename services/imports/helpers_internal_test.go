@@ -28,7 +28,9 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -59,7 +61,12 @@ func newLab(t *testing.T) *lab {
 	v := settings.FromConfig(config.Config{})
 	v.General.BusinessName, v.General.TimeZone = "Northwind IT", "America/New_York"
 	l := &lab{db: gdb, rules: &testRules{v: v}}
-	l.svc = New(gdb, l.rules, Options{Now: func() time.Time { return testNow }}, testsupport.Logger())
+	clock := func() time.Time { return testNow }
+	log := testsupport.Logger()
+	l.svc = New(gdb, l.rules, Uses{
+		Invoices: invoices.New(gdb, l.rules, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
+		Counters: counters.New(gdb, l.rules, counters.Options{Now: clock}, log),
+	}, Options{Now: clock}, log)
 	alex := models.Staff{
 		Username: "alex", Name: "Alex Rivera", Email: "alex@northwind.example", Role: models.RoleAdmin,
 		CreatedAt: testNow, UpdatedAt: testNow,

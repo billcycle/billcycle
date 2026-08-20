@@ -53,6 +53,18 @@ type Batch struct {
 	// Unlinked counts the records that named one of a kind left out, by
 	// what they named: their link is dropped, and they come without it.
 	Unlinked map[string]int
+	// Paid is what the payments paid of each invoice, by its id in the
+	// file, when the payments are left out and the invoices are not: the
+	// invoices keep it, paid or owing as they were, with no payment to
+	// show for it.
+	Paid map[string]Paid
+}
+
+// Paid is what payments paid of an invoice: in all, what of it was their
+// account credit, and the day the last of it came in.
+type Paid struct {
+	Amount, Credit int64
+	On             string
 }
 
 // Source reads an upload into a batch: the file BillCycle documents, and
@@ -127,12 +139,42 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	b := &Batch{File: f, Left: kinds, Unlinked: map[string]int{}}
 	for _, kind := range kinds {
+		if kind == "payments" && !slices.Contains(kinds, "invoices") {
+			b.keepPaid()
+		}
 		f.Drop(kind)
 		if kind == "products" {
 			b.unlinkProducts()
 		}
 	}
 	return b, Problems{}, nil
+}
+
+// keepPaid keeps what the payments paid of each invoice, the payments
+// being left out, counting the invoices they paid. An amount the payments'
+// own checks would refuse brings nothing, and the invoice's status then
+// says what it disagrees with.
+func (b *Batch) keepPaid() {
+	b.Paid = map[string]Paid{}
+	for _, p := range b.File.Payments {
+		for _, a := range p.Allocations {
+			n, ok := a.Amount.Minor(p.Currency)
+			if !ok || n <= 0 || n > maxAmount {
+				continue
+			}
+			paid, day := b.Paid[a.Invoice], p.ReceivedOn
+			paid.Amount += n
+			if a.FromCredit {
+				paid.Credit += n
+				day = max(day, a.AppliedOn)
+			}
+			paid.On = max(paid.On, day)
+			b.Paid[a.Invoice] = paid
+		}
+	}
+	if len(b.Paid) > 0 {
+		b.Unlinked["invoice_payments"] = len(b.Paid)
+	}
 }
 
 // unlinkProducts drops the products invoices' lines name, the products

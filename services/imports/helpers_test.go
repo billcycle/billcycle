@@ -25,7 +25,9 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -63,9 +65,19 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w := &world{db: gdb, rules: business(), clock: now}
-	w.svc = imports.New(gdb, w.rules, imports.Options{Now: func() time.Time { return w.clock }},
-		testsupport.Logger())
+	clock := func() time.Time { return w.clock }
+	w.svc = imports.New(gdb, w.rules, uses(gdb, w.rules, clock), imports.Options{Now: clock}, testsupport.Logger())
 	return w
+}
+
+// uses are the invoices and the counts an import works through, over gdb,
+// as st has the settings, on clock.
+func uses(gdb *gorm.DB, st imports.Settings, clock func() time.Time) imports.Uses {
+	log := testsupport.Logger()
+	return imports.Uses{
+		Invoices: invoices.New(gdb, st, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
+		Counters: counters.New(gdb, st, counters.Options{Now: clock}, log),
+	}
 }
 
 // alex is the Admin the tests import as.

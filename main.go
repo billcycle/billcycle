@@ -613,8 +613,11 @@ func runContext(ctx context.Context) error {
 		timeService, online, payPal, reports.Options{})
 
 	// The imports, which bring a business's records in from an import file
-	// into a BillCycle that holds none yet.
-	importService = imports.New(gdb, store, imports.Options{}, log)
+	// into a BillCycle that holds none yet: each sent invoice frozen as the
+	// invoices freeze one they send, and the counts moved on from the
+	// numbers brought.
+	importService = imports.New(gdb, store, imports.Uses{Invoices: invoiceService, Counters: counterService},
+		imports.Options{}, log)
 
 	deps := api.Deps{
 		Config:         cfg,

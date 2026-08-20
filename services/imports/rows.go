@@ -49,6 +49,11 @@ var carried = []table{
 	{"people", models.Person{}},
 	{"customer_people", models.Membership{}},
 	{"customer_notes", models.CustomerNote{}},
+	{"invoices", models.Invoice{}},
+	{"invoice_lines", models.InvoiceLine{}},
+	{"invoice_taxes", models.InvoiceTax{}},
+	{"payments", models.Payment{}},
+	{"payment_allocations", models.PaymentAllocation{}},
 }
 
 // readBefore notes the highest ID each table the import writes holds before

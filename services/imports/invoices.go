@@ -1,0 +1,450 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"fmt"
+	"math/big"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/taxes"
+)
+
+// The most of each part an invoice may have, as the invoice's editor allows
+// it: lines, a quantity in thousandths (a million), and an amount in minor
+// units (ten billion in major units), within which every sum an import adds
+// stays well inside int64.
+const (
+	maxLines          = 200
+	maxQuantity int64 = 1_000_000_000
+	maxAmount   int64 = 1_000_000_000_000
+)
+
+// invoice is an invoice of the file, checked, as it will be written: the
+// row, its customer, its lines, with the product each names by the file's
+// id, and its taxes; and what the payments brought it, as they are checked.
+type invoice struct {
+	file     *importfile.Invoice
+	customer *customer
+	row      models.Invoice
+	lines    []models.InvoiceLine
+	products []string
+	taxes    []models.InvoiceTax
+	// summed is whether every amount on it was read, without which its
+	// sums and what was paid of it say nothing.
+	summed bool
+	// paid is what the payments brought it, credit what of that was their
+	// account credit, and lastIn the day the last of it came in.
+	paid, credit int64
+	lastIn       string
+}
+
+// name is how the dry run names the invoice: by its number, or by the
+// file's id while it is a draft.
+func (inv *invoice) name() string {
+	if inv.row.Number != nil {
+		return *inv.row.Number
+	}
+	return inv.file.ID
+}
+
+// checkInvoices works out each invoice as it will be written, with its
+// lines and taxes as the file gives them, never worked out again, and
+// notes what stops the import: sums that do not add up, a number another
+// invoice has, a status its number, its dates or its void disagree with,
+// a currency other than its customer's, a part out of what the editor
+// allows. What payments paid of each is checked once they are
+// (checkPaid).
+func (w *work) checkInvoices() {
+	numbers := map[string]*importfile.Invoice{}
+	sent := 0
+	for i := range w.file.Invoices {
+		f := &w.file.Invoices[i]
+		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
+		c := w.customerByID[f.Customer]
+		inv := &invoice{file: f, customer: c, row: models.Invoice{
+			Status: f.Status, Title: oneLine(f.Title), IssuedOn: f.IssuedOn, TermsDays: f.TermsDays, DueOn: f.DueOn,
+			Currency: f.Currency, SendTo: slices.Clone(c.row.SendTo), Note: strings.TrimSpace(f.Note),
+			TermsText: strings.TrimSpace(f.TermsText), CreatedBy: w.user(f.CreatedBy).name,
+			CreatedAt: instant(f.CreatedAt, w.now), UpdatedAt: w.now, SentAt: instantOrNil(f.SentAt),
+			VoidedAt: instantOrNil(f.VoidedAt), VoidReason: strings.TrimSpace(f.VoidReason),
+			RemindersOff: f.RemindersOff, LateFeesOff: f.LateFeesOff,
+		}}
+		r := &inv.row
+		if p, ok := w.batch.Paid[f.ID]; ok {
+			inv.paid, inv.credit, inv.lastIn = p.Amount, p.Credit, p.On
+		}
+		if f.Number != "" {
+			number := f.Number
+			r.Number = &number
+			// Numbers are told apart without regard to case, as some
+			// engines' unique indexes are.
+			key := strings.ToLower(number)
+			if first, ok := numbers[key]; ok {
+				bad("its number is that of %s, on line %d: each invoice's number is its own.", first.ID, first.At)
+			} else {
+				numbers[key] = f
+			}
+		}
+		if len(f.SendTo) > 0 {
+			r.SendTo = sendTo(f.SendTo, "")
+		}
+		if len(r.SendTo) > models.MaxSendTo {
+			bad("send_to has %d addresses, and invoices go to %d at most.", len(r.SendTo), models.MaxSendTo)
+		}
+		if f.SentBy != "" {
+			r.SentBy = w.user(f.SentBy).name
+		}
+		if f.VoidedBy != "" {
+			r.VoidedBy = w.user(f.VoidedBy).name
+		}
+		if f.Currency != c.row.Currency {
+			bad("currency is %s, and %s is billed in %s.", f.Currency, c.row.Name, c.row.Currency)
+		}
+		if f.DueOn < f.IssuedOn {
+			bad("due_on is before issued_on.")
+		}
+		if f.TermsDays < 0 || f.TermsDays > maxTermsDays {
+			bad("terms_days is %d, and terms are from 0 days to %d.", f.TermsDays, maxTermsDays)
+		}
+		w.checkStatus(inv, bad)
+		inv.summed = w.checkLines(inv, bad)
+		if f.Status != models.InvoiceDraft {
+			sent++
+		}
+		if f.Status == models.InvoiceVoid {
+			w.warn(WarnVoid).example(map[string]string{"number": inv.name(), "reason": r.VoidReason})
+		}
+		if f.RemindersOff {
+			w.warn(WarnOptOuts).Count++
+		}
+		w.invoiceByID[f.ID] = inv
+		w.invoices = append(w.invoices, inv)
+	}
+	if len(w.invoices) > 0 {
+		x := w.warn(WarnTaxesKept)
+		x.Count, x.Values = len(w.invoices), map[string]string{"by": w.v.Taxes.By}
+	}
+	if sent > 0 {
+		g := w.v.General
+		x := w.warn(WarnBusiness)
+		x.Count, x.Values = sent, map[string]string{"business": g.BusinessName, "address": oneLine(strings.Join(
+			strings.FieldsFunc(g.Address, func(r rune) bool { return r == '\n' || r == '\r' }), ", "))}
+	}
+}
+
+// checkStatus notes what an invoice's status disagrees with, of what the
+// invoice says itself: a draft was never sent and has no number yet; every
+// other invoice was sent, with a number; a void invoice says when and why,
+// and no other does.
+func (w *work) checkStatus(inv *invoice, bad func(string, ...any)) {
+	f := inv.file
+	if f.Status == models.InvoiceDraft {
+		if f.Number != "" {
+			bad("number is given, and a draft has none until it is sent.")
+		}
+		if f.SentAt != "" {
+			bad("sent_at is given, and a draft was never sent.")
+		}
+	} else {
+		if f.Number == "" {
+			bad("number is missing: every invoice but a draft has one.")
+		}
+		if f.SentAt == "" {
+			bad("sent_at is missing: every invoice but a draft was sent.")
+		}
+	}
+	if f.Status == models.InvoiceVoid {
+		if f.VoidedAt == "" {
+			bad("voided_at is missing: a void invoice says when it was voided.")
+		}
+		if inv.row.VoidReason == "" {
+			bad("void_reason is missing: a void invoice says why.")
+		}
+		return
+	}
+	if f.VoidedAt != "" {
+		bad("voided_at is given, and only a void invoice has one.")
+	}
+	if f.VoidReason != "" {
+		bad("void_reason is given, and only a void invoice has one.")
+	}
+}
+
+// checkLines reads an invoice's lines, taxes and sums, as written, noting
+// what is out of what the editor allows and sums that do not add up: the
+// lines to the subtotal, or to the total where the prices included the
+// tax; the taxes to the tax; the subtotal and the tax to the total. It
+// reports whether every amount was read.
+func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
+	f, cur := inv.file, inv.file.Currency
+	read := true
+	amount := func(field string, m importfile.Money) (int64, bool) {
+		n, ok := w.amount(bad, field, m, cur)
+		read = read && ok
+		return n, ok
+	}
+	sum := func(field string, m importfile.Money) int64 {
+		n, _ := amount(field, m)
+		return n
+	}
+	if len(f.Lines) > maxLines {
+		bad("it has %d lines, and an invoice has %d at most.", len(f.Lines), maxLines)
+	}
+	var lines, taxed int64
+	for j, l := range f.Lines {
+		at := "lines[" + strconv.Itoa(j+1) + "]"
+		line := models.InvoiceLine{
+			LineNo: j + 1, Kind: l.Kind, Description: oneLine(l.Description), Details: strings.TrimSpace(l.Details),
+			Taxable: l.Taxable,
+		}
+		var ok bool
+		line.Amount, ok = amount(at+".amount", l.Amount)
+		if l.Kind == models.LineItem {
+			w.checkItem(inv, &line, l, at, bad, amount, ok)
+		} else {
+			w.checkDiscount(&line, l, at, bad, amount)
+		}
+		lines += line.Amount
+		inv.lines = append(inv.lines, line)
+		inv.products = append(inv.products, l.Product)
+	}
+	for j, t := range f.Taxes {
+		at := "taxes[" + strconv.Itoa(j+1) + "]"
+		rate := w.rates[t.TaxRate]
+		tax := models.InvoiceTax{
+			LineNo: j + 1, Kind: taxes.KindRate, Name: rate.name, Rate: rate.thousandths,
+			Base: sum(at+".base", t.Base), Amount: sum(at+".amount", t.Amount),
+		}
+		if tax.Base < 0 {
+			bad("%s.base is below 0.", at)
+		}
+		if tax.Amount < 0 {
+			bad("%s.amount is below 0.", at)
+		}
+		taxed += tax.Amount
+		inv.taxes = append(inv.taxes, tax)
+	}
+	r := &inv.row
+	r.Subtotal, r.TaxTotal, r.Total = sum("subtotal", f.Subtotal), sum("tax", f.Tax), sum("total", f.Total)
+	if !read {
+		return false
+	}
+	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, cur) }
+	if lines != r.Subtotal && lines != r.Total {
+		bad("its lines come to %s, not its subtotal of %s.", money(lines), money(r.Subtotal))
+	}
+	if taxed != r.TaxTotal {
+		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(r.TaxTotal))
+	}
+	if r.Subtotal+r.TaxTotal != r.Total {
+		bad("its subtotal and tax come to %s, not its total of %s.", money(r.Subtotal+r.TaxTotal), money(r.Total))
+	}
+	if r.Total < 0 {
+		bad("total is below 0.")
+	}
+	return true
+}
+
+// checkItem reads the item l, at, into line: what it is for, its quantity
+// and its price, which every item gives, and nothing of a discount's. An
+// amount that is not its quantity times its price, rounded, is kept as
+// written, and the dry run says so; read is whether the amount was.
+func (w *work) checkItem(inv *invoice, line *models.InvoiceLine, l importfile.Line, at string,
+	bad func(string, ...any), amount func(string, importfile.Money) (int64, bool), read bool) {
+	if line.Description == "" {
+		bad("%s.description is missing: every item says what it is for.", at)
+	}
+	quantity, priced := true, false
+	if l.Quantity == "" {
+		bad("%s.quantity is missing: every item has one.", at)
+		quantity = false
+	} else {
+		// The reader has checked it is a quantity.
+		line.Quantity, _ = l.Quantity.Thousandths()
+		if line.Quantity <= 0 || line.Quantity > maxQuantity {
+			bad("%s.quantity is %s: a quantity is above 0, and a million at most.", at, l.Quantity)
+			quantity = false
+		}
+	}
+	if l.UnitPrice == "" {
+		bad("%s.unit_price is missing: every item has one.", at)
+	} else if line.UnitPrice, priced = amount(at+".unit_price", l.UnitPrice); line.UnitPrice < 0 {
+		bad("%s.unit_price is below 0: a price never is, and a discount takes money off.", at)
+		priced = false
+	}
+	if l.DiscountPercent != "" || l.DiscountAmount != "" {
+		bad("%s gives a discount, and only a discount's line does.", at)
+	}
+	if line.Amount < 0 {
+		bad("%s.amount is below 0, and only a discount's is.", at)
+	}
+	if !quantity || !priced || !read {
+		return
+	}
+	if want := times(line.Quantity, line.UnitPrice); want != line.Amount {
+		w.warn(WarnItemAmounts).example(map[string]string{
+			"number": inv.name(), "line": strconv.Itoa(line.LineNo), "amount": strconv.FormatInt(line.Amount, 10),
+			"quantity": string(l.Quantity), "unit_price": strconv.FormatInt(line.UnitPrice, 10),
+			"currency": inv.file.Currency,
+		})
+	}
+}
+
+// checkDiscount reads the discount l, at, into line: a share of the lines
+// above it or an amount, one of the two, above 0, and nothing of an
+// item's; it comes to 0 or below.
+func (w *work) checkDiscount(line *models.InvoiceLine, l importfile.Line, at string, bad func(string, ...any),
+	amount func(string, importfile.Money) (int64, bool)) {
+	if l.Quantity != "" || l.UnitPrice != "" {
+		bad("%s gives a quantity or a price, and only an item's line does.", at)
+	}
+	switch {
+	case l.DiscountPercent != "" && l.DiscountAmount != "":
+		bad("%s gives discount_percent and discount_amount: a discount gives one of them.", at)
+	case l.DiscountPercent == "" && l.DiscountAmount == "":
+		bad("%s gives neither discount_percent nor discount_amount: a discount gives one of them.", at)
+	case l.DiscountPercent != "":
+		// The reader has checked it is a percentage.
+		line.DiscountPercent, _ = l.DiscountPercent.Thousandths()
+		if line.DiscountPercent == 0 {
+			bad("%s.discount_percent is 0: a discount is above 0.", at)
+		}
+	default:
+		var ok bool
+		if line.DiscountAmount, ok = amount(at+".discount_amount", l.DiscountAmount); ok && line.DiscountAmount <= 0 {
+			bad("%s.discount_amount is %s: a discount is above 0.", at, l.DiscountAmount)
+		}
+	}
+	if line.Amount > 0 {
+		bad("%s.amount is above 0, and a discount's is 0 or below.", at)
+	}
+}
+
+// amount is m, the field named of a record, in minor units of currency,
+// noting a problem through bad, and reporting false, when it has more
+// places than currency has or is beyond what BillCycle keeps either side
+// of 0.
+func (w *work) amount(bad func(string, ...any), field string, m importfile.Money, currency string) (int64, bool) {
+	n, ok := m.Minor(currency)
+	switch {
+	case !ok:
+		bad("%s has more places than %s has.", field, currency)
+	case n > maxAmount || n < -maxAmount:
+		bad("%s is %s, and an amount is %s at most either side of 0.", field, m, importfile.MoneyOf(maxAmount, currency))
+	default:
+		return n, true
+	}
+	return 0, false
+}
+
+// times is quantity, in thousandths, times price, in minor units, rounded
+// half up as the invoice's editor rounds an item's amount, worked out in
+// as many digits as it needs.
+func times(quantity, price int64) int64 {
+	n := new(big.Int).Mul(big.NewInt(quantity), big.NewInt(price))
+	n.Add(n, big.NewInt(500)).Quo(n, big.NewInt(1000))
+	return n.Int64()
+}
+
+// checkPaid notes each invoice whose status disagrees with what the
+// payments brought it, once they are checked: a draft and a void invoice
+// are paid nothing, a due one less than its total, a paid one all of it,
+// and none more. Each keeps what it was paid, what of it was account
+// credit, and, once paid, the day the last of it came in, as recording a
+// payment leaves them (payments' paidInFullOn).
+func (w *work) checkPaid() {
+	for _, inv := range w.invoices {
+		f, r := inv.file, &inv.row
+		if !inv.summed {
+			continue
+		}
+		money := func(n int64) importfile.Money { return importfile.MoneyOf(n, f.Currency) }
+		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
+		switch {
+		case inv.paid > 0 && f.Status == models.InvoiceDraft:
+			bad("payments pay %s of it, and a draft is paid nothing.", money(inv.paid))
+		case inv.paid > 0 && f.Status == models.InvoiceVoid:
+			bad("payments pay %s of it, and a void invoice is paid nothing.", money(inv.paid))
+		case inv.paid > r.Total:
+			bad("payments pay %s of it, more than its total of %s.", money(inv.paid), money(r.Total))
+		case f.Status == models.InvoiceDue && inv.paid == r.Total:
+			bad("payments pay all of its %s, so it is paid, not due.", money(r.Total))
+		case f.Status == models.InvoicePaid && inv.paid < r.Total:
+			bad("payments pay %s of its %s, so it is due, not paid.", money(inv.paid), money(r.Total))
+		}
+		r.AmountPaid, r.AmountCredit = inv.paid, inv.credit
+		if f.Status == models.InvoicePaid {
+			r.PaidOn = inv.lastIn
+		}
+	}
+}
+
+// writeInvoices writes the invoices through tx: each one at a time, so
+// that it is certain of its ID on every engine, each sent one frozen as it
+// would be sent now (SentAs), then their lines and taxes together, read
+// back by their invoices.
+func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
+	var lines []models.InvoiceLine
+	var taxed []models.InvoiceTax
+	for _, inv := range w.invoices {
+		inv.row.CustomerID = inv.customer.row.ID
+		if err := tx.WithContext(ctx).Create(&inv.row).Error; err != nil {
+			return fmt.Errorf("write invoice %s: %w", inv.file.ID, err)
+		}
+		w.setID("invoices", inv.file.ID, inv.row.ID)
+		w.noteRow("invoices", inv.row.ID, inv.file.ID)
+		if inv.row.Status != models.InvoiceDraft {
+			// What it says is frozen once it is written, as its custom
+			// fields are read by its ID.
+			as, err := w.s.uses.Invoices.SentAsFor(ctx, tx, inv.customer.row, inv.row.Currency, inv.row.ID)
+			if err != nil {
+				return err
+			}
+			if err := tx.WithContext(ctx).Model(&inv.row).Select("sent_as").Updates(&models.Invoice{SentAs: as}).
+				Error; err != nil {
+				return fmt.Errorf("freeze invoice %s as sent: %w", inv.file.ID, err)
+			}
+		}
+		for j, l := range inv.lines {
+			l.InvoiceID = inv.row.ID
+			if product := inv.products[j]; product != "" {
+				id := w.ids["products"][product]
+				l.ProductID = &id
+			}
+			lines = append(lines, l)
+		}
+		for _, t := range inv.taxes {
+			t.InvoiceID = inv.row.ID
+			taxed = append(taxed, t)
+		}
+	}
+	if err := writeChildren(ctx, tx, "the invoices' lines", lines); err != nil {
+		return err
+	}
+	if err := writeChildren(ctx, tx, "the invoices' taxes", taxed); err != nil {
+		return err
+	}
+	if err := w.readBack(ctx, tx, "invoice_lines", "invoice_id", w.idsOf("invoices")); err != nil {
+		return err
+	}
+	return w.readBack(ctx, tx, "invoice_taxes", "invoice_id", w.idsOf("invoices"))
+}

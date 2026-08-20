@@ -135,10 +135,14 @@ func (w *work) checkCustomers() {
 				CreatedAt: instant(n.WrittenAt, w.now),
 			})
 		}
+		w.customerByID[f.ID] = c
 		w.customers = append(w.customers, c)
 	}
 	if english := len(w.file.Customers); english > 0 && !w.has(WarnNotEnglish) {
 		w.warn(WarnEnglish).Count = english
+	}
+	if len(w.customers) > 0 {
+		w.warn(WarnAutopayOff).Count = len(w.customers)
 	}
 }
 

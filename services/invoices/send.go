@@ -261,9 +261,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		now := s.now()
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
-		inv.SentAs = s.sentAs(s.settings.Current(), c, inv.Currency)
-		if inv.SentAs.Fields, inv.SentAs.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnInvoice,
-			inv.ID, c); err != nil {
+		if inv.SentAs, err = s.SentAsFor(ctx, tx, c, inv.Currency, inv.ID); err != nil {
 			return err
 		}
 		s.underRule(s.settings.Current(), inv, c)
@@ -596,6 +594,20 @@ func (s *Service) sentAs(v settings.Values, c models.Customer, currency string) 
 		Business: v.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates,
 		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingFor(c, currency),
 	}
+}
+
+// SentAsFor is what the invoice with id, to c in currency, says beside its
+// lines as it is sent now, read through tx: sentAs, as the settings stand,
+// with its custom fields and c's frozen. An invoice an import brings is
+// frozen so too, as it was sent before BillCycle held it.
+func (s *Service) SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, currency string, id uint64,
+) (*models.SentAs, error) {
+	as := s.sentAs(s.settings.Current(), c, currency)
+	var err error
+	if as.Fields, as.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnInvoice, id, c); err != nil {
+		return nil, err
+	}
+	return as, nil
 }
 
 // payingNow is how an invoice in currency can be paid online now, as

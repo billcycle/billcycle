@@ -345,7 +345,7 @@ func TestSweepFails(t *testing.T) {
 
 func TestTheServiceTellsTheTimeByItself(t *testing.T) {
 	w := newWorld(t)
-	svc := imports.New(w.db, w.rules, imports.Options{}, testsupport.Logger())
+	svc := imports.New(w.db, w.rules, imports.Uses{}, imports.Options{}, testsupport.Logger())
 	before := time.Now().Add(-time.Second)
 	imp, err := svc.Stage(ctx, alex, imports.Upload{Name: "billcycle-import.zip", Data: []byte("PK")})
 	if err != nil {
