@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/testsupport"
@@ -289,6 +291,32 @@ func TestWhatIsOutstanding(t *testing.T) {
 	if _, err := w.svc.Outstanding(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
 		!strings.Contains(err.Error(), "find the invoices owed") {
 		t.Fatalf("got %v, want the injected failure, saying what was being done", err)
+	}
+}
+
+// What is outstanding is read through a transaction, as an import adds up
+// what it wrote before it commits: its own invoices are owed then.
+func TestWhatIsOutstandingInATransaction(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	number := "INV-2026-0001"
+	err := w.db.Transaction(func(tx *gorm.DB) error {
+		inv := models.Invoice{
+			CustomerID: harbor.ID, Status: models.InvoiceDue, Number: &number, IssuedOn: "2026-11-01",
+			DueOn: "2026-12-01", Currency: "USD", SendTo: []string{}, Total: 42000, AmountPaid: 2000,
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := tx.Create(&inv).Error; err != nil {
+			return err
+		}
+		got, err := w.svc.OutstandingIn(t.Context(), tx)
+		if want := []invoices.Owed{{Currency: "USD", Total: 40000}}; err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("OutstandingIn = %+v, %v, want %+v", got, err, want)
+		}
+		return errors.New("rolled back")
+	})
+	if err == nil {
+		t.Fatal("the transaction was kept")
 	}
 }
 

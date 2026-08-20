@@ -23,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -33,10 +34,12 @@ type Settings interface {
 }
 
 // Invoices are what an import asks of the invoices (invoices.Service): what
-// a sent invoice says beside its lines, frozen as it is sent, through the
-// import's transaction.
+// a sent invoice says beside its lines, frozen as it is sent, and what the
+// open invoices come to, which the totals are checked against; each
+// through the import's transaction.
 type Invoices interface {
 	SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, currency string, id uint64) (*models.SentAs, error)
+	OutstandingIn(ctx context.Context, q *gorm.DB) ([]invoices.Owed, error)
 }
 
 // Counters moves the counts of Settings › Invoices & quotes on from the

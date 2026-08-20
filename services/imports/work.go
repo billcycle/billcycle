@@ -140,6 +140,9 @@ type work struct {
 	wrote map[string][]written
 	// before is the highest ID each table the import writes had before it.
 	before map[string]uint64
+	// open is what the open invoices come to once written, by currency,
+	// which the dry run says matched the file's totals.
+	open []Open
 }
 
 // newWork starts working out the import of b, by the importing Admin, at
@@ -234,6 +237,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.moveCounters(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.compareTotals(ctx, tx); err != nil {
 		return err
 	}
 	return w.keepRows(ctx, tx)
