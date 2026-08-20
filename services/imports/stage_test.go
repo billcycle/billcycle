@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/testsupport"
@@ -175,6 +176,10 @@ func TestStageRefuses(t *testing.T) {
 		}, "already holds"},
 		{"an invoice", func(t *testing.T, w *world) { mustCreate(t, w, &models.Invoice{CustomerID: 1, UpdatedAt: now}) }, "already holds"},
 		{"a payment", func(t *testing.T, w *world) { mustCreate(t, w, &models.Payment{CustomerID: 1, UpdatedAt: now}) }, "already holds"},
+		{"a dry run", func(t *testing.T, w *world) {
+			imp := w.stage(t, "running.zip", []byte("PK"))
+			w.set(t, imp.ID, map[string]any{"status": models.ImportDryRunning})
+		}, "is running"},
 		{"an import writing", func(t *testing.T, w *world) {
 			imp := w.stage(t, "running.zip", []byte("PK"))
 			w.set(t, imp.ID, map[string]any{"status": models.ImportImporting})
@@ -224,7 +229,13 @@ func TestStageFails(t *testing.T) {
 			if tc.earlier {
 				w.stage(t, "earlier.zip", []byte("PK"))
 			}
-			testsupport.Fail(t, w.db, tc.fault)
+			// Elsewhere than on SQLite, staging first looks for runs
+			// stopped with their server, by one read of the imports.
+			fault := tc.fault
+			if fault.Op == testsupport.Query && fault.Table == "imports" && !db.SingleWriter(w.db) {
+				fault.After++
+			}
+			testsupport.Fail(t, w.db, fault)
 			_, err := w.svc.Stage(ctx, alex, imports.Upload{Name: "billcycle-import.zip", Data: []byte("PK")})
 			wantInjected(t, err)
 		})

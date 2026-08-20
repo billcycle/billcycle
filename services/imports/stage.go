@@ -36,17 +36,6 @@ import (
 // came, as it holds every record of a business.
 const StagedFor = 30 * 24 * time.Hour
 
-// open are the states of an import still to be imported or given up,
-// whose file is kept for it.
-var open = []string{
-	models.ImportCounting, models.ImportCounted, models.ImportWaiting, models.ImportDryRunning,
-	models.ImportReady, models.ImportProblems, models.ImportFailed,
-}
-
-// running are the states of an import whose run is writing, which nothing
-// may cut short.
-var running = []string{models.ImportImporting, models.ImportUndoing}
-
 // Upload is a file uploaded to import: its name as it was uploaded, and
 // its bytes.
 type Upload struct {
@@ -61,20 +50,19 @@ func errNotEmpty() error {
 		"empty BillCycle.")
 }
 
-// errRunning refuses what would cut short an import that is writing.
-func errRunning() error {
-	return apierr.Conflict("An import is running. Try again once it has ended.")
-}
-
-// Stage keeps up, an uploaded import file, as a new import that reads it
-// next, by, who uploaded it, and gives up any earlier import not yet
-// imported, deleting its file. The file is kept in the database in parts
-// (models.FilePart), so that whichever instance runs the import reads it,
-// until the import is done or given up, and for StagedFor at most.
+// Stage keeps up, an uploaded import file, as a new import that this
+// instance reads and counts next, in the background (Run), by, who
+// uploaded it, and gives up any earlier import not yet imported, deleting
+// its file. The file is kept in the database in parts (models.FilePart),
+// so that whichever instance runs the import reads it, until the import is
+// done or given up, and for StagedFor at most.
 //
 // A BillCycle that holds records already takes no import file, nor does
-// one where an import is writing.
+// one where an import is running.
 func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models.Import, error) {
+	if err := s.failStale(ctx); err != nil {
+		return nil, err
+	}
 	now := s.now()
 	sum := sha256.Sum256(up.Data)
 	until := now.Add(StagedFor)
@@ -108,6 +96,7 @@ func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models
 	if err != nil {
 		return nil, err
 	}
+	s.enqueue(job{kind: runCount, id: imp.ID})
 	s.log.Info("import file uploaded", "import", imp.ID, "name", imp.FileName, "bytes", imp.ByteCount, "by", by.Name)
 	return imp, nil
 }

@@ -50,6 +50,18 @@ type FoundKind struct {
 type Result struct {
 	// Problems are what stop the import, none when nothing does.
 	Problems Problems `json:"problems"`
+	// Warnings are what is worth knowing before importing, and Open what
+	// the open invoices come to once imported, by currency.
+	Warnings []*Warning `json:"warnings,omitempty"`
+	Open     []Open     `json:"open,omitempty"`
+	// Brought is what the import brings, kind by kind.
+	Brought []Brought `json:"brought,omitempty"`
+}
+
+// Brought is how many records of a kind an import brings.
+type Brought struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
 }
 
 // sources are the sources an import can read, by name.

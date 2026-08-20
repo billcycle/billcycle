@@ -9113,6 +9113,10 @@ export const en = {
       counters: {
         raised: "raised the next {kind} number to {number}",
       },
+      // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest".
+      data: {
+        imported: "imported {file}: {brought}",
+      },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
         region_changed: "changed {state}’s {fields}",
@@ -9223,6 +9227,15 @@ export const en = {
       // place of Mastercard ••4444".
       inPlaceOf: "In place of {how}",
       replacedBy: "Replaced by {how}",
+    },
+    // What an import brought of each kind, as its entry counts it, and more kinds than it names.
+    brought: {
+      customers: "{n} customers | {n} customer | {n} customers",
+      invoices: "{n} invoices | {n} invoice | {n} invoices",
+      payments: "{n} payments | {n} payment | {n} payments",
+      products: "{n} products | {n} product | {n} products",
+      tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
+      rest: "{counts} and the rest",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {

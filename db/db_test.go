@@ -70,6 +70,9 @@ func TestName(t *testing.T) {
 	if got != 1 {
 		t.Fatalf("%d dialect predicates were true for %q, want exactly 1", got, name)
 	}
+	if db.SingleWriter(gdb) != db.IsSQLite(gdb) {
+		t.Fatalf("SingleWriter() = %v on %q", db.SingleWriter(gdb), name)
+	}
 }
 
 // Describe names the engine the tests run on, MariaDB apart from MySQL, and

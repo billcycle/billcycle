@@ -16,6 +16,7 @@ package imports
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -58,10 +59,16 @@ type Uses struct {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Beat is how often a run says it is still running, and a run that
+	// waits its turn tries again; zero means every two seconds. Tests
+	// shorten it.
+	Beat time.Duration
 }
 
 // Service brings records in from import files: it keeps each file while it
 // is worked on, reads it, checks it, writes it, and takes it back out.
+// Reading, the dry run and the import run in the background, one at a
+// time, on the instance that was asked for them (Run).
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
@@ -70,7 +77,16 @@ type Service struct {
 	settings Settings
 	uses     Uses
 	now      func() time.Time
+	beat     time.Duration
 	log      *slog.Logger
+
+	// mu guards the runs asked of this instance and not yet begun, and how
+	// far each run under way here has come. wake tells Run that a run was
+	// asked for.
+	mu       sync.Mutex
+	jobs     []job
+	progress map[uint64]Progress
+	wake     chan struct{}
 }
 
 // New returns the service.
@@ -79,5 +95,12 @@ func New(gdb *gorm.DB, st Settings, uses Uses, opts Options, log *slog.Logger) *
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, uses: uses, now: now, log: log.With("component", "imports")}
+	every := opts.Beat
+	if every <= 0 {
+		every = beat
+	}
+	return &Service{
+		db: gdb, settings: st, uses: uses, now: now, beat: every, log: log.With("component", "imports"),
+		progress: map[uint64]Progress{}, wake: make(chan struct{}, 1),
+	}
 }

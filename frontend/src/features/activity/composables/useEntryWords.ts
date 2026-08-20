@@ -340,8 +340,22 @@ export function useEntryWords() {
       template: known(`emailTemplates.kinds.${text(e.details.template)}.name`, text(e.details.template)),
       language: known(`languages.${text(e.details.language)}`, text(e.details.language)),
       hours: hours(e.details.minutes),
+      // An import's file, by the name it was uploaded with, and what it brought.
+      file: text(e.details.file),
+      brought: brought(e),
       action: e.action,
     });
+  }
+
+  // brought is what an import brought, as its Done says it: the first two kinds by their counts, then the rest in
+  // words, "8 customers, 18 invoices and the rest"; or every kind, when there are two at most.
+  function brought(e: Entry): string {
+    const counts = objects(e.details.brought).map((b) => {
+      const kind = text(b.kind);
+      const n = typeof b.count === "number" ? b.count : 0;
+      return te(`activity.brought.${kind}`) ? t(`activity.brought.${kind}`, n) : `${n} ${kind}`;
+    });
+    return counts.length > 2 ? t("activity.brought.rest", { counts: counts.slice(0, 2).join(", ") }) : and(counts);
   }
 
   // hours is how long time logged was, in hours to the minute: "3 hours", "1.5 hours", "1 hour".

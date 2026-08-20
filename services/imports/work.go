@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -143,6 +144,14 @@ type work struct {
 	// open is what the open invoices come to once written, by currency,
 	// which the dry run says matched the file's totals.
 	open []Open
+	// moved are the counts the import moved on, as they were and as it
+	// left them, which undo puts back.
+	moved []counters.Moved
+
+	// progress, when set, is told how far the write has come: done of the
+	// total records it writes, each with what is part of it.
+	progress    func(Progress)
+	done, total int64
 }
 
 // newWork starts working out the import of b, by the importing Admin, at
@@ -221,6 +230,8 @@ func (w *work) check(ctx context.Context) error {
 // write writes what check worked out through tx, the import's transaction,
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
+	w.total = int64(len(w.products) + len(w.customers) + len(w.invoices) + len(w.payments))
+	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
 	}
@@ -257,12 +268,41 @@ func (w *work) noteRow(table string, id uint64, fileID string) {
 	w.wrote[table] = append(w.wrote[table], written{id, fileID})
 }
 
-// setID notes the ID the record of kind with the file's id was written with.
+// setID notes the ID the record of kind with the file's id was written
+// with: one more of the records the write counts done.
 func (w *work) setID(kind, id string, rowID uint64) {
 	if w.ids[kind] == nil {
 		w.ids[kind] = map[string]uint64{}
 	}
 	w.ids[kind][id] = rowID
+	w.done++
+	w.report()
+}
+
+// report tells progress, when there is one, how far the write has come.
+func (w *work) report() {
+	if w.progress != nil {
+		w.progress(Progress{Phase: PhaseWriting, Done: w.done, Total: w.total})
+	}
+}
+
+// result is what the import came to: what stops it, what is worth knowing
+// before it is imported, what the open invoices come to, and what it
+// brings of each kind.
+func (w *work) result() Result {
+	return Result{Problems: w.problems, Warnings: w.warnings, Open: w.open, Brought: w.brought()}
+}
+
+// brought is how many records of each kind the import brings, those left
+// out apart, in the order the page lists them.
+func (w *work) brought() []Brought {
+	var out []Brought
+	for _, kind := range shown {
+		if n := w.file.Len(kind); n > 0 {
+			out = append(out, Brought{Kind: kind, Count: n})
+		}
+	}
+	return out
 }
 
 // oneLine is s as a line of text is kept: its runs of spaces one, and none

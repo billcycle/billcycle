@@ -681,6 +681,10 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { subscriptionService.Run(workCtx) })
 	workers.Go(func() { projectService.RunMilestones(workCtx) })
 	workers.Go(func() { paymentService.RunAutopay(workCtx) })
+	// An import's reading, dry run and writing run here, on the instance
+	// asked for them, one at a time; a shutdown rolls back what one was
+	// writing.
+	workers.Go(func() { importService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

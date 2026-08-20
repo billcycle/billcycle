@@ -124,6 +124,7 @@ func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
 		if err != nil {
 			return err
 		}
+		w.moved = append(w.moved, moved)
 		w.warnNumbers(moved, len(kind.held))
 	}
 	return nil

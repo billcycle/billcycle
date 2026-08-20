@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
@@ -139,6 +140,10 @@ var actions = map[string]string{
 	// The counts documents are numbered by are raised in Settings ›
 	// Invoices & quotes.
 	counters.ActionRaised: AreaSettings,
+
+	// An import is made under Settings › Import & export, and its records
+	// came from elsewhere: it is one entry, never one per record.
+	imports.ActionImported: AreaSettings,
 
 	// Fields of the business's own are kept in Settings › Custom fields.
 	customfields.ActionAdded:   AreaSettings,
