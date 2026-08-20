@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,11 +39,13 @@ import (
 const ActionImported = "data.imported"
 
 // The phases of a run, as its progress names them: reading the file,
-// checking its records in memory, and writing them.
+// checking its records in memory, and writing them; or, for an undo,
+// deleting them.
 const (
 	PhaseReading  = "reading"
 	PhaseChecking = "checking"
 	PhaseWriting  = "writing"
+	PhaseUndoing  = "undoing"
 )
 
 // Progress is how far a run has come: its phase, and in the writing, how
@@ -109,6 +112,8 @@ const (
 	runDry
 	// runImport does the same, and keeps it.
 	runImport
+	// runUndo takes an import back out.
+	runUndo
 )
 
 // job is a run asked of this instance: of the import with id, by whom, and
@@ -334,8 +339,21 @@ func (s *Service) start(ctx context.Context) {
 // came to. Reading an upload needs no right, as it writes nothing but the
 // import's own row.
 func (s *Service) do(ctx context.Context, j job) {
-	if j.kind == runCount {
+	switch j.kind {
+	case runCount:
 		s.count(ctx, j.id)
+		return
+	case runUndo:
+		// An undo claimed the right to run as it was asked for (Undo).
+		defer s.forget(j.id)
+		s.mark(j.id, Progress{Phase: PhaseUndoing})
+		stop := s.heartbeat(ctx, j.id)
+		reason, err := s.undo(ctx, j)
+		stop()
+		if err != nil {
+			s.log.Error("an import's undo failed", "import", j.id, "error", err)
+		}
+		s.settleUndo(ctx, j, reason, err)
 		return
 	}
 	if !s.claim(ctx, j) {
@@ -627,8 +645,9 @@ func (s *Service) failStale(ctx context.Context) error {
 }
 
 // failRuns marks failed every run waiting or running whose last word that
-// it was came before before, or every one when before is nil. Its right to
-// run is let go, and it wrote nothing, as its transaction never ended.
+// it was came before before, or every one when before is nil: its right
+// to run is let go, and it wrote nothing, as its transaction never ended.
+// An undo stopped so undid nothing, and its import is imported again.
 //
 // The runs are found first, by one read that locks nothing, and only those
 // found are changed, by their IDs. The page asks every second while a run
@@ -637,31 +656,45 @@ func (s *Service) failStale(ctx context.Context) error {
 // the run's last statement, moving its own import to another state, has to
 // write into, and the two would deadlock.
 func (s *Service) failRuns(ctx context.Context, before *time.Time) error {
-	stale := func() *gorm.DB {
-		q := s.db.WithContext(ctx).Model(&models.Import{}).
-			Where("status IN ?", []string{models.ImportWaiting, models.ImportDryRunning, models.ImportImporting})
+	now := s.now()
+	stops := []struct {
+		from []string
+		cols map[string]any
+	}{
+		{[]string{models.ImportWaiting, models.ImportDryRunning, models.ImportImporting}, map[string]any{
+			"status": models.ImportFailed, "problem": stopped, "dry_run_key": "",
+		}},
+		{[]string{models.ImportUndoing}, map[string]any{"status": models.ImportImported, "problem": undoStopped}},
+	}
+	stale := func(from []string) *gorm.DB {
+		q := s.db.WithContext(ctx).Model(&models.Import{}).Where("status IN ?", from)
 		if before != nil {
 			q = q.Where("heartbeat_at < ?", *before)
 		}
 		return q
 	}
+	var from []string
+	for _, stop := range stops {
+		from = append(from, stop.from...)
+	}
 	var ids []uint64
-	if err := stale().Pluck("id", &ids).Error; err != nil {
+	if err := stale(from).Pluck("id", &ids).Error; err != nil {
 		return fmt.Errorf("look for the stopped imports: %w", err)
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	// Still stale as they are changed: a run that spoke meanwhile is let be.
-	res := stale().Where("id IN ?", ids).Updates(map[string]any{
-		"status": models.ImportFailed, "problem": stopped, "running_key": nil, "phase": "", "done": 0, "total": 0,
-		"dry_run_key": "", "updated_at": s.now(),
-	})
-	if res.Error != nil {
-		return fmt.Errorf("mark the stopped imports failed: %w", res.Error)
-	}
-	if res.RowsAffected > 0 {
-		s.log.Warn("imports stopped with the server that ran them", "count", res.RowsAffected)
+	for _, stop := range stops {
+		cols := map[string]any{"running_key": nil, "phase": "", "done": 0, "total": 0, "updated_at": now}
+		maps.Copy(cols, stop.cols)
+		// Still stale as they are changed: a run that spoke meanwhile is let be.
+		res := stale(stop.from).Where("id IN ?", ids).Updates(cols)
+		if res.Error != nil {
+			return fmt.Errorf("mark the stopped imports failed: %w", res.Error)
+		}
+		if res.RowsAffected > 0 {
+			s.log.Warn("imports stopped with the server that ran them", "count", res.RowsAffected)
+		}
 	}
 	return nil
 }

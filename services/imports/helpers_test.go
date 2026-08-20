@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports"
@@ -75,8 +76,9 @@ func newWorld(t *testing.T) *world {
 func uses(gdb *gorm.DB, st imports.Settings, clock func() time.Time) imports.Uses {
 	log := testsupport.Logger()
 	return imports.Uses{
-		Invoices: invoices.New(gdb, st, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
-		Counters: counters.New(gdb, st, counters.Options{Now: clock}, log),
+		Invoices:     invoices.New(gdb, st, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
+		Counters:     counters.New(gdb, st, counters.Options{Now: clock}, log),
+		AboutRecords: activity.AboutRecords,
 	}
 }
 

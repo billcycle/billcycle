@@ -231,3 +231,67 @@ func TestImportedFails(t *testing.T) {
 		})
 	}
 }
+
+// putBack puts the count m moved back in a transaction of its own, as an
+// undo does.
+func (w *world) putBack(t *testing.T, m counters.Moved) (bool, error) {
+	t.Helper()
+	var back bool
+	err := db.WithTx(t.Context(), w.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var err error
+		back, err = w.svc.PutBack(t.Context(), tx, m)
+		return err
+	})
+	return back, err
+}
+
+func TestPutBack(t *testing.T) {
+	w := newWorld(t)
+	moved := w.imported(t, on("INV-2026-0007", "2026-05-01"))
+	if back, err := w.putBack(t, moved); err != nil || !back {
+		t.Fatalf("PutBack = %v, %v", back, err)
+	}
+	if n := w.issue(t); n.Text != "INV-2026-0001" {
+		t.Errorf("the next invoice is %s, as if nothing was imported", n.Text)
+	}
+}
+
+// A count moved since the import, by an invoice sent, stays: its number is
+// never given again.
+func TestPutBackLeavesACountMovedSince(t *testing.T) {
+	w := newWorld(t)
+	moved := w.imported(t, on("INV-2026-0007", "2026-05-01"))
+	w.issue(t)
+	if back, err := w.putBack(t, moved); err != nil || back {
+		t.Fatalf("PutBack = %v, %v", back, err)
+	}
+	if n := w.issue(t); n.Text != "INV-2026-0009" {
+		t.Errorf("the next invoice is %s", n.Text)
+	}
+}
+
+func TestPutBackFails(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fault testsupport.Fault
+		moved counters.Moved
+	}{
+		{"a count there is not", testsupport.Fault{}, counters.Moved{Kind: "receipt"}},
+		{"reading the count", testsupport.Fault{Op: testsupport.Query, Table: "counters"}, counters.Moved{}},
+		{"putting it back", testsupport.Fault{Op: testsupport.Update, Table: "counters"}, counters.Moved{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			moved := w.imported(t, on("INV-2026-0007", "2026-05-01"))
+			if tc.moved.Kind != "" {
+				moved = tc.moved
+			}
+			if tc.fault.Op != "" {
+				testsupport.Fail(t, w.db, tc.fault)
+			}
+			if _, err := w.putBack(t, moved); err == nil {
+				t.Error("put back")
+			}
+		})
+	}
+}

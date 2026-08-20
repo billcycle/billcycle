@@ -9113,9 +9113,11 @@ export const en = {
       counters: {
         raised: "raised the next {kind} number to {number}",
       },
-      // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest".
+      // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest"; and
+      // taken back out: "undid the import of Dec 4, 2026".
       data: {
         imported: "imported {file}: {brought}",
+        import_undone: "undid the import of {importedOn}",
       },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
@@ -9133,6 +9135,9 @@ export const en = {
     },
     // The quiet line under what somebody did.
     detail: {
+      // Under an undone import, the counts that stayed as they moved since: "Invoice numbers go on from where they are,
+      // as they moved since".
+      countsKept: "{kinds} numbers go on from where they are, as they moved since",
       // Under the morning's runs: "28 invoices, 26 emailed, 2 kept as drafts".
       ranInvoices: "{n} invoices | {n} invoice | {n} invoices",
       ranEmailed: "{n} emailed",

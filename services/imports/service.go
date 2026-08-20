@@ -44,15 +44,20 @@ type Invoices interface {
 }
 
 // Counters moves the counts of Settings › Invoices & quotes on from the
-// numbers an import brought (counters.Service).
+// numbers an import brought, and puts them back as an undo takes the
+// import out (counters.Service).
 type Counters interface {
 	Imported(ctx context.Context, tx *gorm.DB, name string, held []counters.Held) (counters.Moved, error)
+	PutBack(ctx context.Context, tx *gorm.DB, m counters.Moved) (bool, error)
 }
 
-// Uses are the services an import works through.
+// Uses are the services an import works through, and AboutRecords says
+// whether Activity's entries of an action are about the business's records
+// (activity.AboutRecords), which ends an import's undo.
 type Uses struct {
-	Invoices Invoices
-	Counters Counters
+	Invoices     Invoices
+	Counters     Counters
+	AboutRecords func(action string) bool
 }
 
 // Options configure the service.

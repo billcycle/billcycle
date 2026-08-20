@@ -706,6 +706,18 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an import undone, by the day it came",
+      entry(1, "data.import_undone", { details: { file: "billcycle-import.zip", on: "2026-12-04", kept: [] } }),
+      "undid the import of Dec 4, 2026",
+      "",
+    ],
+    [
+      "an import undone, with the counts that moved since",
+      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "payment"] } }),
+      "undid the import of Dec 4, 2026",
+      "Invoice and payment numbers go on from where they are, as they moved since",
+    ],
+    [
       "a draft written, by what it is for and what it comes to",
       entry(1, "invoices.draft_made", {
         customer: harbor,

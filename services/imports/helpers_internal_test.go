@@ -64,8 +64,9 @@ func newLab(t *testing.T) *lab {
 	clock := func() time.Time { return testNow }
 	log := testsupport.Logger()
 	l.svc = New(gdb, l.rules, Uses{
-		Invoices: invoices.New(gdb, l.rules, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
-		Counters: counters.New(gdb, l.rules, counters.Options{Now: clock}, log),
+		Invoices:     invoices.New(gdb, l.rules, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
+		Counters:     counters.New(gdb, l.rules, counters.Options{Now: clock}, log),
+		AboutRecords: aboutRecords,
 	}, Options{Now: clock}, log)
 	alex := models.Staff{
 		Username: "alex", Name: "Alex Rivera", Email: "alex@northwind.example", Role: models.RoleAdmin,
@@ -76,6 +77,14 @@ func newLab(t *testing.T) *lab {
 	}
 	l.alex = audit.Staff(alex.ID, alex.Name)
 	return l
+}
+
+// aboutRecords is activity.AboutRecords, which these tests cannot import,
+// as the trail's areas name the imports' own actions: sign-ins, the
+// settings and the imports are not about records, and the rest are.
+func aboutRecords(action string) bool {
+	return !strings.HasPrefix(action, "staff.") && !strings.HasPrefix(action, "settings.") &&
+		!strings.HasPrefix(action, "data.")
 }
 
 // sample is the sample file, read, for a test to change before writing it

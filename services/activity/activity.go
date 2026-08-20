@@ -142,8 +142,10 @@ var actions = map[string]string{
 	counters.ActionRaised: AreaSettings,
 
 	// An import is made under Settings › Import & export, and its records
-	// came from elsewhere: it is one entry, never one per record.
+	// came from elsewhere: it is one entry, never one per record, as is
+	// taking it back out.
 	imports.ActionImported: AreaSettings,
+	imports.ActionUndone:   AreaSettings,
 
 	// Fields of the business's own are kept in Settings › Custom fields.
 	customfields.ActionAdded:   AreaSettings,
@@ -295,6 +297,15 @@ func AreaOf(action string) string {
 		return area
 	}
 	return AreaOther
+}
+
+// AboutRecords reports whether entries of action are about the business's
+// records, as every area's but sign-ins' and the settings' are: an entry
+// about an imported record means it has been used since, and the import
+// can no longer be undone.
+func AboutRecords(action string) bool {
+	area := AreaOf(action)
+	return area != AreaSignIns && area != AreaSettings
 }
 
 // Areas are the areas in the order the page offers them.

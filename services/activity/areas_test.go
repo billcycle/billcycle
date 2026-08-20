@@ -38,6 +38,26 @@ func TestEveryActionHasAnArea(t *testing.T) {
 	}
 }
 
+// Entries about sign-ins and the settings leave the records alone; every
+// other is about them, an action no area knows included.
+func TestAboutRecords(t *testing.T) {
+	for _, tc := range []struct {
+		action string
+		want   bool
+	}{
+		{"staff.signed_in", false},
+		{"settings.changed", false},
+		{"data.imported", false},
+		{"invoices.sent", true},
+		{"payments.recorded", true},
+		{"nobody.knows", true},
+	} {
+		if got := activity.AboutRecords(tc.action); got != tc.want {
+			t.Errorf("AboutRecords(%s) = %v, want %v", tc.action, got, tc.want)
+		}
+	}
+}
+
 // Every action a service records has words on the Activity page, under its
 // name (activity.entries.staff.signed_in), rather than being said as "did"
 // and its name.

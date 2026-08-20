@@ -15,6 +15,7 @@ package counters
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -198,4 +199,30 @@ func moveOn(c models.Counter, fits []place, restart bool) models.Counter {
 		}
 	}
 	return c
+}
+
+// PutBack puts the count an import moved, m, back as it was before the
+// import, through tx, the undo's transaction, while it stands where the
+// import left it; and reports whether it did. A count that moved since, by
+// a document given its number or by a raise, stays where it is, so that
+// no number given since is ever given again.
+func (s *Service) PutBack(ctx context.Context, tx *gorm.DB, m Moved) (bool, error) {
+	k, err := kindNamed(m.Kind)
+	if err != nil {
+		return false, err
+	}
+	c, err := lockedRow(ctx, tx, k.name)
+	if err != nil {
+		return false, fmt.Errorf("read the %s count: %w", k.word, err)
+	}
+	if a := m.After; c.Year != a.Year || c.Next != a.Next || c.Issued != a.Issued || c.Skipped != a.Skipped {
+		return false, nil
+	}
+	b := m.Before
+	c.Year, c.Next, c.Issued, c.Skipped, c.RaisedAt, c.RaisedBy, c.UpdatedAt = b.Year, b.Next, b.Issued, b.Skipped,
+		b.RaisedAt, b.RaisedBy, s.now()
+	if err := save(ctx, tx, c, k); err != nil {
+		return false, err
+	}
+	return true, nil
 }
