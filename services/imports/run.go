@@ -183,15 +183,26 @@ func (s *Service) Import(ctx context.Context, by audit.Actor, id uint64, key str
 	if imp.Status != models.ImportReady || imp.DryRunKey == "" || key != imp.DryRunKey {
 		return nil, apierr.Conflict("Do a dry run of these choices first.")
 	}
-	if took := time.Duration(imp.DryRunMs) * time.Millisecond; db.SingleWriter(s.db) && took > sqliteBound {
-		return nil, apierr.Conflict("This file takes %s to write, and BillCycle on SQLite holds every other change "+
-			"meanwhile. Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", spoken(took))
+	if bound := s.bound(imp); bound != "" {
+		return nil, apierr.Conflict("%s", bound)
 	}
 	var choices Choices
 	if err := json.Unmarshal([]byte(imp.Choices), &choices); err != nil {
 		return nil, fmt.Errorf("read the dry run's choices: %w", err)
 	}
 	return s.queue(ctx, imp, job{kind: runImport, id: id, by: by, choices: choices})
+}
+
+// bound is why imp may not be imported from the page, in words: on SQLite,
+// its dry run's write took longer than sqliteBound, and BillCycle would
+// hold every other change for as long. It is "" when it may.
+func (s *Service) bound(imp *models.Import) string {
+	took := time.Duration(imp.DryRunMs) * time.Millisecond
+	if !db.SingleWriter(s.db) || took <= sqliteBound {
+		return ""
+	}
+	return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change meanwhile. "+
+		"Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", spoken(took))
 }
 
 // Cancel gives up the import with id before it is imported, and deletes

@@ -366,3 +366,15 @@ func TestTheServiceTellsTheTimeByItself(t *testing.T) {
 		t.Errorf("staged at %v, before %v", imp.CreatedAt, before)
 	}
 }
+
+func TestStageReadsTheSourcesItHas(t *testing.T) {
+	w := newWorld(t)
+	imp, err := w.svc.Stage(ctx, alex, imports.Upload{
+		Source: models.ImportSourceFile, Name: "billcycle-import.zip", Data: []byte("PK"),
+	})
+	if err != nil || imp.Source != models.ImportSourceFile {
+		t.Fatalf("staged %+v (%v)", imp, err)
+	}
+	_, err = w.svc.Stage(ctx, alex, imports.Upload{Source: "spreadsheet", Name: "customers.csv", Data: []byte("name")})
+	wantCode(t, err, apierr.CodeValidation)
+}

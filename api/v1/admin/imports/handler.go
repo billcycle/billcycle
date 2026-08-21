@@ -1,0 +1,245 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package imports is Settings › Data's import: an import file uploaded,
+// then read and counted, its dry run, the import itself and its undo. Each
+// runs in the background, on the server that was asked, and the page
+// follows it by asking for the import again, every second while it runs.
+//
+// An import is addressed by its ID (/admin/imports/7).
+package imports
+
+import (
+	"time"
+
+	importsvc "github.com/billcycle/billcycle/services/imports"
+)
+
+// Handler serves the imports.
+type Handler struct {
+	imports *importsvc.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *importsvc.Service) *Handler {
+	return &Handler{imports: s}
+}
+
+// dryRunRequest is a dry run's choices: the kinds of record the file holds
+// that are left out, each with the kinds that need it.
+type dryRunRequest struct {
+	Leave []string `json:"leave"`
+}
+
+// runRequest is Import now: the key of the dry run it follows, which must
+// be the last, of the same file and choices.
+type runRequest struct {
+	Key string `json:"key"`
+}
+
+// standingResponse is where importing stands, as the overview shows it.
+type standingResponse struct {
+	// Current is the import under way, from its upload until it is imported
+	// or given up: null when there is none.
+	Current *importResponse `json:"current"`
+	// DryRun is the import whose dry run was the last, while what it came
+	// to is kept: null when there is none.
+	DryRun *importResponse `json:"dry_run"`
+	// Last is the last import of all when it was imported, being undone or
+	// undone: null otherwise.
+	Last *importResponse `json:"last"`
+}
+
+// importResponse is an import as the page follows it.
+type importResponse struct {
+	ID uint64 `json:"id"`
+	// Status is where it stands: counting, counted, waiting, dry_running,
+	// ready, problems, importing, imported, failed, cancelled, undoing or
+	// undone.
+	Status string `json:"status"`
+	// Progress is how far its run has come.
+	Progress progressResponse `json:"progress"`
+	// FileName and ByteCount are the file's name as it was uploaded, and
+	// its size; WrittenBy and WrittenAt what its manifest says wrote it, and
+	// when: "" and null until it is read.
+	FileName  string     `json:"file_name"`
+	ByteCount int64      `json:"byte_count"`
+	WrittenBy string     `json:"written_by"`
+	WrittenAt *time.Time `json:"written_at"`
+	// Found is what the file holds, kind by kind, once it is read, and
+	// Leave the kinds its last dry run left out.
+	Found []foundResponse `json:"found"`
+	Leave []string        `json:"leave"`
+	// Result is what its last dry run or its import came to, or the
+	// problems that stopped its file being read: null before any of them.
+	Result *resultResponse `json:"result"`
+	// DryRunKey is the key Import now sends back, "" until a dry run went
+	// through clean; DryRunAt, DryRunBy and DryRunMs when the last dry run
+	// ended, who asked for it, and how long its write took.
+	DryRunKey string     `json:"dry_run_key"`
+	DryRunAt  *time.Time `json:"dry_run_at"`
+	DryRunBy  string     `json:"dry_run_by"`
+	DryRunMs  int64      `json:"dry_run_ms"`
+	// StartedBy and CreatedAt are who uploaded the file, and when.
+	StartedBy string    `json:"started_by"`
+	CreatedAt time.Time `json:"created_at"`
+	// ImportedAt, ImportedBy and TookMs are when it was imported, by whom
+	// and how long it took; UndoneAt and UndoneBy when it was undone, and by
+	// whom.
+	ImportedAt *time.Time `json:"imported_at"`
+	ImportedBy string     `json:"imported_by"`
+	TookMs     int64      `json:"took_ms"`
+	UndoneAt   *time.Time `json:"undone_at"`
+	UndoneBy   string     `json:"undone_by"`
+	// Problem is why its last run failed, in words: "" when none did.
+	Problem string `json:"problem"`
+	// Refusal is why an import imported can no longer be undone, as the end
+	// of a sentence: "" while it can.
+	Refusal string `json:"refusal"`
+	// Bound is why Import now is refused for the time the dry run's write
+	// took, on SQLite, in words: "" when it is not.
+	Bound string `json:"bound"`
+}
+
+// progressResponse is how far a run has come: reading, checking, writing
+// or undoing, and in the writing and the undoing, how many records of how
+// many.
+type progressResponse struct {
+	Phase string `json:"phase"`
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+}
+
+// foundResponse is one kind of record the file holds: how many, the kinds
+// it cannot come without, and for invoices the first and last numbers.
+type foundResponse struct {
+	Kind  string   `json:"kind"`
+	Count int      `json:"count"`
+	Needs []string `json:"needs"`
+	First string   `json:"first"`
+	Last  string   `json:"last"`
+}
+
+// resultResponse is what a dry run or an import came to.
+type resultResponse struct {
+	// Problems are what stop the import, with the number of those not
+	// listed: none when nothing does.
+	Problems     []problemResponse `json:"problems"`
+	MoreProblems int               `json:"more_problems"`
+	// Warnings are what is worth knowing before importing.
+	Warnings []warningResponse `json:"warnings"`
+	// Open is what the open invoices come to, by currency.
+	Open []openResponse `json:"open"`
+	// Brought is what the import brings, kind by kind.
+	Brought []broughtResponse `json:"brought"`
+}
+
+// problemResponse is one problem: the member of the file, the line and the
+// record's id it is in, where it is in one, and what it is.
+type problemResponse struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// warningResponse is one thing worth knowing, by its code, which the page
+// words: how many records it is of, the values its words name, up to ten
+// examples, and how many more there are.
+type warningResponse struct {
+	Code     string              `json:"code"`
+	Count    int                 `json:"count"`
+	Values   map[string]string   `json:"values"`
+	Examples []map[string]string `json:"examples"`
+	More     int                 `json:"more"`
+}
+
+// openResponse is what the open invoices in a currency come to, in its
+// minor units, and how many they are.
+type openResponse struct {
+	Currency    string `json:"currency"`
+	Outstanding int64  `json:"outstanding"`
+	Count       int    `json:"count"`
+}
+
+// broughtResponse is how many records of a kind an import brings.
+type broughtResponse struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+}
+
+func newStandingResponse(st *importsvc.Standing) standingResponse {
+	return standingResponse{
+		Current: newImportResponse(st.Current), DryRun: newImportResponse(st.DryRun), Last: newImportResponse(st.Last),
+	}
+}
+
+// newImportResponse is o as the page reads it, or nil for none.
+func newImportResponse(o *importsvc.One) *importResponse {
+	if o == nil {
+		return nil
+	}
+	imp := o.Import
+	out := &importResponse{
+		ID: imp.ID, Status: imp.Status,
+		Progress: progressResponse{Phase: o.Progress.Phase, Done: o.Progress.Done, Total: o.Progress.Total},
+		FileName: imp.FileName, ByteCount: imp.ByteCount, WrittenBy: imp.WrittenBy, WrittenAt: imp.WrittenAt,
+		Found: []foundResponse{}, Leave: []string{}, Result: newResultResponse(o.Result),
+		DryRunKey: imp.DryRunKey, DryRunAt: imp.DryRunAt, DryRunBy: imp.DryRunBy, DryRunMs: imp.DryRunMs,
+		StartedBy: imp.StartedBy, CreatedAt: imp.CreatedAt, ImportedAt: imp.ImportedAt, ImportedBy: imp.ImportedBy,
+		TookMs: imp.TookMs, UndoneAt: imp.UndoneAt, UndoneBy: imp.UndoneBy, Problem: imp.Problem,
+		Refusal: o.Refusal, Bound: o.Bound,
+	}
+	for _, k := range o.Found.Kinds {
+		needs := k.Needs
+		if needs == nil {
+			needs = []string{}
+		}
+		out.Found = append(out.Found, foundResponse{Kind: k.Kind, Count: k.Count, Needs: needs, First: k.First,
+			Last: k.Last})
+	}
+	out.Leave = append(out.Leave, o.Choices.Leave...)
+	return out
+}
+
+// newResultResponse is r as the page reads it, or nil for none.
+func newResultResponse(r *importsvc.Result) *resultResponse {
+	if r == nil {
+		return nil
+	}
+	out := &resultResponse{
+		Problems: []problemResponse{}, MoreProblems: r.Problems.More, Warnings: []warningResponse{},
+		Open: []openResponse{}, Brought: []broughtResponse{},
+	}
+	for _, p := range r.Problems.List {
+		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: p.Text})
+	}
+	for _, w := range r.Warnings {
+		values, examples := w.Values, w.Examples
+		if values == nil {
+			values = map[string]string{}
+		}
+		if examples == nil {
+			examples = []map[string]string{}
+		}
+		out.Warnings = append(out.Warnings, warningResponse{Code: w.Code, Count: w.Count, Values: values,
+			Examples: examples, More: w.More})
+	}
+	for _, o := range r.Open {
+		out.Open = append(out.Open, openResponse{Currency: o.Currency, Outstanding: o.Outstanding, Count: o.Count})
+	}
+	for _, b := range r.Brought {
+		out.Brought = append(out.Brought, broughtResponse{Kind: b.Kind, Count: b.Count})
+	}
+	return out
+}

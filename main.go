@@ -652,6 +652,7 @@ func runContext(ctx context.Context) error {
 		Quotes:         quoteService,
 		Projects:       projectService,
 		Time:           timeService,
+		Imports:        importService,
 		Reports:        reportService,
 	}
 

@@ -36,11 +36,16 @@ import (
 // came, as it holds every record of a business.
 const StagedFor = 30 * 24 * time.Hour
 
-// Upload is a file uploaded to import: its name as it was uploaded, and
-// its bytes.
+// UploadLimit is the largest file the page uploads: 64 MB, which the
+// file's documentation gives. The file is read whole, in memory.
+const UploadLimit = 64 << 20
+
+// Upload is a file uploaded to import: the source it is read with, by its
+// name ("" for an import file), its name as it was uploaded, and its bytes.
 type Upload struct {
-	Name string
-	Data []byte
+	Source string
+	Name   string
+	Data   []byte
 }
 
 // errNotEmpty refuses an import file to a BillCycle that holds records
@@ -57,9 +62,15 @@ func errNotEmpty() error {
 // so that whichever instance runs the import reads it, until the import is
 // done or given up, and for StagedFor at most.
 //
-// A BillCycle that holds records already takes no import file, nor does
-// one where an import is running.
+// A source it has no reader for is refused. A BillCycle that holds records
+// already takes no import file, nor does one where an import is running.
 func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models.Import, error) {
+	if up.Source == "" {
+		up.Source = models.ImportSourceFile
+	}
+	if _, ok := sources[up.Source]; !ok {
+		return nil, apierr.Validation("Choose where the file comes from.").WithDetails(map[string]any{"field": "source"})
+	}
 	if err := s.failStale(ctx); err != nil {
 		return nil, err
 	}
@@ -67,7 +78,7 @@ func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models
 	sum := sha256.Sum256(up.Data)
 	until := now.Add(StagedFor)
 	imp := &models.Import{
-		Source: models.ImportSourceFile, Status: models.ImportCounting, FileName: fileName(up.Name),
+		Source: up.Source, Status: models.ImportCounting, FileName: fileName(up.Name),
 		FileSHA256: hex.EncodeToString(sum[:]), ByteCount: int64(len(up.Data)), StartedBy: by.Name,
 		StagedUntil: &until, CreatedAt: now, UpdatedAt: now,
 	}
