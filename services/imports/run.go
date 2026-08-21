@@ -202,7 +202,7 @@ func (s *Service) bound(imp *models.Import) string {
 		return ""
 	}
 	return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change meanwhile. "+
-		"Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", spoken(took))
+		"Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", Spoken(took))
 }
 
 // Cancel gives up the import with id before it is imported, and deletes
@@ -710,9 +710,13 @@ func (s *Service) failRuns(ctx context.Context, before *time.Time) error {
 	return nil
 }
 
-// spoken is d as a sentence says it, to the second: "1 minute 12 seconds".
-func spoken(d time.Duration) string {
+// Spoken is d as a sentence says it, to the second: "1 minute 12 seconds",
+// or "less than a second" for what took no longer.
+func Spoken(d time.Duration) string {
 	secs := int(d.Round(time.Second) / time.Second)
+	if secs == 0 {
+		return "less than a second"
+	}
 	minutes, seconds := secs/60, secs%60
 	var parts []string
 	if minutes > 0 {

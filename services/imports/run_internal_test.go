@@ -432,15 +432,16 @@ func TestSpoken(t *testing.T) {
 		d    time.Duration
 		want string
 	}{
-		{0, "0 seconds"},
+		{0, "less than a second"},
+		{400 * time.Millisecond, "less than a second"},
 		{time.Second, "1 second"},
 		{20*time.Second + 400*time.Millisecond, "20 seconds"},
 		{time.Minute, "1 minute"},
 		{72 * time.Second, "1 minute 12 seconds"},
 		{125 * time.Second, "2 minutes 5 seconds"},
 	} {
-		if got := spoken(tc.d); got != tc.want {
-			t.Errorf("spoken(%v) = %q, want %q", tc.d, got, tc.want)
+		if got := Spoken(tc.d); got != tc.want {
+			t.Errorf("Spoken(%v) = %q, want %q", tc.d, got, tc.want)
 		}
 	}
 }

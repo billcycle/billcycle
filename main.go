@@ -144,6 +144,13 @@ func handleArgs(args []string) (code int, handled bool) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		return runSetup(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
+
+	case "import":
+		// An import file imported at once, on the server (cli_import.go); a
+		// Ctrl-C rolls it back, as it ends its transaction.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runImport(ctx, args[1:], os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }
@@ -163,6 +170,9 @@ Usage:
                             and turning them on: for a lost Admin password
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
+  billcycle import [--dry-run] [--as USERNAME] FILE
+                            import FILE, a BillCycle import file, into an empty
+                            BillCycle, after a dry run of it that writes nothing
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
   billcycle --version       print the version
   billcycle --help          print this message
@@ -170,6 +180,38 @@ Usage:
 Configuration is read from the environment, or from a .env file in the working
 directory. See .env.example for every variable and its default.
 `)
+}
+
+// onlinePayments are who takes payments online, as the configuration and
+// the keys saved under Settings › Payments say (runContext), for the server
+// and for a command that freezes how an invoice can be paid as the server
+// would: the switches for cards and bank accounts, and for PayPal; the
+// stand-ins a development server takes them through, nil elsewhere; and
+// what puts each provider's keys in force.
+type onlinePayments struct {
+	online, payPal *provider.Switch
+	standIn        *devpay.Provider
+	palStandIn     *devpaypal.Provider
+	keys           *connect.Service
+}
+
+// newOnlinePayments sets up who takes payments online, with the keys v,
+// the settings, holds put in force.
+func newOnlinePayments(cfg config.Config, v settings.Values, log *slog.Logger) onlinePayments {
+	p := onlinePayments{
+		online: provider.NewSwitch(cfg.App.BillingProvider, nil),
+		payPal: provider.NewSwitch(paypal.Name, nil),
+	}
+	if cfg.App.BillingProvider == config.ProviderDev {
+		p.standIn = devpay.New(devpay.Options{}, log)
+		p.online.Set(p.standIn)
+		p.palStandIn = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
+		p.payPal = provider.NewSwitch(devpaypal.Name, p.palStandIn)
+	}
+	p.keys = connect.New(p.online, p.payPal, cfg.App.PublicURL, connect.Options{}, log)
+	p.keys.Apply(v)
+	p.keys.ApplyPayPal(v)
+	return p
 }
 
 // healthcheck probes the server's own /health endpoint.
@@ -469,21 +511,9 @@ func runContext(ctx context.Context) error {
 	// stand-in for PayPal too, whose approval page is a page of the server's,
 	// and everywhere else PayPal, set into the switch once Settings ›
 	// Payments has its keys.
-	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
-	payPal := provider.NewSwitch(paypal.Name, nil)
-	var (
-		standIn    *devpay.Provider
-		palStandIn *devpaypal.Provider
-	)
-	if cfg.App.BillingProvider == config.ProviderDev {
-		standIn = devpay.New(devpay.Options{}, log)
-		online.Set(standIn)
-		palStandIn = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
-		payPal = provider.NewSwitch(devpaypal.Name, palStandIn)
-	}
-	providerKeys := connect.New(online, payPal, cfg.App.PublicURL, connect.Options{}, log)
-	providerKeys.Apply(store.Current())
-	providerKeys.ApplyPayPal(store.Current())
+	taking := newOnlinePayments(cfg, store.Current(), log)
+	online, payPal, standIn, palStandIn := taking.online, taking.payPal, taking.standIn, taking.palStandIn
+	providerKeys := taking.keys
 	log.Info("payments online", "provider", online.Name(), "ready", online.Ready(),
 		"paypal", payPal.Name(), "paypal_ready", payPal.Ready())
 

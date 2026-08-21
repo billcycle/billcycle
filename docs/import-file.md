@@ -35,8 +35,9 @@ each kind of record:
 
 A kind with no records may be left out. The file holds nothing else: a
 member BillCycle does not read, a folder included, is a problem, as is a
-member given twice. It comes to 512 MB at most unpacked, and is uploaded
-whole, so it is 64 MB at most packed.
+member given twice. It comes to 512 MB at most unpacked. The page uploads
+it whole, so there it is 64 MB at most packed; the import command takes a
+larger one ([Importing on the server](#importing-on-the-server)).
 
 Each line of a `.jsonl` member is one record: a JSON object, in UTF-8,
 with no byte order mark, of 1 MB at most. A blank line is passed over.
@@ -427,3 +428,24 @@ email templates are set under Settings and Email templates; files, as
 logos and certificates' copies, are not carried; and Stripe's and
 PayPal's keys are entered under Settings › Payments. Nothing the import
 writes sends an email or makes a charge.
+
+## Importing on the server
+
+A file larger than the page takes, or one to import while BillCycle is
+stopped, is imported on the server, recorded as the Admin `--as` names:
+
+```bash
+billcycle import --dry-run billcycle-import.zip
+billcycle import --as alex billcycle-import.zip
+```
+
+The import is its own dry run: it keeps nothing unless it finds no
+problem, and `--dry-run` writes nothing at all. It says what the file
+holds, what is worth knowing and what stops the import, as the page does,
+and exits 0 once the file is imported or its dry run is clean, 1 when
+something stops it, and 2 when it is asked wrongly. Settings › Import &
+export shows the import once it is kept, and can undo it. `--as` is needed
+when there is more than one Admin.
+
+On SQLite, stop BillCycle first: the import holds the database for as
+long as it writes.

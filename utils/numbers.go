@@ -39,3 +39,12 @@ func Thousandths(n int64) string {
 func Percent(thousandths int) string {
 	return Thousandths(int64(thousandths)) + "%"
 }
+
+// Whole is a count as English writes it, its thousands marked: "8",
+// "1,250".
+func Whole(n int) string {
+	if n < 0 {
+		return "-" + grouped(-int64(n))
+	}
+	return grouped(int64(n))
+}
