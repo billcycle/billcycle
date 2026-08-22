@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+
+import type { Found } from "@/features/data/api";
+import FoundTable from "@/features/data/components/FoundTable.vue";
+
+import { found } from "./imports";
+
+function table(rows: Found[] = found, left: string[] = [], disabled = false) {
+  const w = mount(FoundTable, {
+    props: { found: rows, left, disabled, "onUpdate:left": (now: string[]) => w.setProps({ left: now }) },
+  });
+  return w;
+}
+// waiting are the kinds whose boxes wait for a kind left out, each with its line.
+const waiting = (w: ReturnType<typeof table>): string[][] =>
+  w
+    .findAll("tbody tr")
+    .filter((tr) => (tr.get("input").element as HTMLInputElement).disabled)
+    .map((tr) => [tr.attributes("data-kind")!, tr.get("td:nth-child(2) .small").text()]);
+const ticked = (w: ReturnType<typeof table>): string[] =>
+  w
+    .findAll("tbody tr")
+    .filter((tr) => (tr.get("input").element as HTMLInputElement).checked)
+    .map((tr) => tr.attributes("data-kind")!);
+
+describe("what was found", () => {
+  it("lists each kind, how many, what it becomes and how it comes across", () => {
+    const w = table();
+    expect(w.findAll("thead th").map((th) => th.text())).toEqual(["Bring", "In the file", "Found", "Becomes", "How"]);
+    expect(w.findAll("tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()))).toEqual([
+      ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
+      ["", "Invoices", "18", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0015"],
+      ["", "Payments", "12", "Payments", "With what each paid, and account credit"],
+      ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
+      ["", "Tax rates", "3", "Taxes", "Kept on the invoices that used them"],
+    ]);
+    expect(w.findAll("input").map((i) => i.attributes("aria-label"))).toEqual([
+      "Bring customers",
+      "Bring invoices",
+      "Bring payments",
+      "Bring products",
+      "Bring tax rates",
+    ]);
+    expect(ticked(w)).toEqual(["customers", "invoices", "payments", "products", "tax_rates"]);
+  });
+
+  it("says the invoices' numbers as there are", () => {
+    const one = table([{ kind: "invoices", count: 1, needs: [], first: "INV-2026-0001", last: "INV-2026-0001" }]);
+    expect(one.get("tbody tr td:last-child").text()).toBe("Number kept, INV-2026-0001");
+    const drafts = table([{ kind: "invoices", count: 2, needs: [], first: "", last: "" }]);
+    expect(drafts.get("tbody tr td:last-child").text()).toBe("Drafts, which have no number yet");
+    const later = table([{ kind: "later", count: 1_234, needs: [], first: "", last: "" }]);
+    expect(later.findAll("tbody td").map((td) => td.text())).toEqual(["", "later", "1,234", "later", ""]);
+    expect(later.get("input").attributes("aria-label")).toBe("Bring later");
+  });
+
+  it("leaves out what needs a kind left out, whose boxes wait for it with a line saying why", async () => {
+    const w = table();
+    await w.get("tr[data-kind=customers] input").setValue(false);
+    expect(w.emitted("update:left")!.at(-1)).toEqual([["customers", "invoices", "payments"]]);
+    expect(ticked(w)).toEqual(["products", "tax_rates"]);
+    expect(waiting(w)).toEqual([
+      ["invoices", "Invoices need their customers."],
+      ["payments", "Payments need their customers and invoices."],
+    ]);
+    // Each box that waits is described by its line.
+    for (const tr of w.findAll("tbody tr").filter((row) => row.find("td:nth-child(2) .small").exists())) {
+      expect(w.get(`[id="${tr.get("input").attributes("aria-describedby")}"]`).text()).toBe(
+        tr.get("td:nth-child(2) .small").text(),
+      );
+    }
+
+    // Brought back, the customers free the invoices, which the payments still wait for; neither comes back by itself.
+    await w.get("tr[data-kind=customers] input").setValue(true);
+    expect(ticked(w)).toEqual(["customers", "products", "tax_rates"]);
+    expect(waiting(w)).toEqual([["payments", "Payments need their invoices."]]);
+    expect(w.get("tr[data-kind=invoices] input").attributes("aria-describedby")).toBeUndefined();
+    await w.get("tr[data-kind=invoices] input").setValue(true);
+    await w.get("tr[data-kind=payments] input").setValue(true);
+    expect(ticked(w)).toEqual(["customers", "invoices", "payments", "products", "tax_rates"]);
+    expect(waiting(w)).toEqual([]);
+
+    await w.get("tr[data-kind=tax_rates] input").setValue(false);
+    expect(ticked(w)).toEqual(["customers", "products"]);
+    expect(waiting(w)).toEqual([
+      ["invoices", "Invoices need their tax rates."],
+      ["payments", "Payments need their invoices."],
+    ]);
+  });
+
+  it("is not changed while a run is asked for", () => {
+    const w = table(found, [], true);
+    expect(w.findAll("input").every((i) => (i.element as HTMLInputElement).disabled)).toBe(true);
+  });
+});

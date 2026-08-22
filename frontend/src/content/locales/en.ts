@@ -6625,6 +6625,7 @@ export const en = {
     team: "Team",
     roles: "Roles",
     server: "Server",
+    data: "Import & export",
     // Beside a section in the side nav that reports on something, for those who cannot see its dot.
     health: {
       warn: "Needs attention",
@@ -6881,7 +6882,8 @@ export const en = {
     alwaysOn: "Always on",
     numbered:
       "No invoices numbered yet this year | {n} invoice numbered this year, none missing | {n} invoices numbered this year, none missing",
-    skipped: "{n} skipped on purpose",
+    // Numbers below the next that no invoice holds: raised past, or left by an import whose numbers had gaps.
+    skipped: "{n} skipped",
     terms: "Terms",
     paymentTerms: "Payment terms",
     paymentTermsHelp: "Where a new customer starts. A customer’s own terms win.",
@@ -9712,6 +9714,269 @@ export const en = {
     standIns: "Development stand-ins",
     standInsHelp:
       "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe and PayPal. Production refuses both.",
+  },
+  // Settings › Import & export: everything brought across from a BillCycle import file, after a dry run that writes
+  // nothing, in four steps, and undone while nothing new has been added.
+  imports: {
+    sub: "Bring everything across from another system, and take everything out.",
+    section: "Import everything",
+    sectionAbout: "Brings everything across from a BillCycle import file, after a dry run that writes nothing.",
+    // The kinds of record, as the file names them (In the file), and as BillCycle does (Becomes).
+    kinds: {
+      customers: "Customers",
+      invoices: "Invoices",
+      payments: "Payments",
+      products: "Products",
+      tax_rates: "Tax rates",
+    },
+    becomes: {
+      customers: "Customers",
+      invoices: "Invoices",
+      payments: "Payments",
+      products: "Products",
+      tax_rates: "Taxes",
+    },
+    // How each kind comes across. Invoices keep their numbers: the first and the last that fit the form set for them.
+    how: {
+      customers: "With their people, notes, terms and tax exemptions",
+      invoices: "Numbers kept, {first} to {last}",
+      invoicesOne: "Number kept, {first}",
+      invoicesNone: "Drafts, which have no number yet",
+      payments: "With what each paid, and account credit",
+      products: "SKU, name, price, unit and tax",
+      tax_rates: "Kept on the invoices that used them",
+    },
+    // So many of a kind, as the end of an import counts them.
+    counted: {
+      customers: "{n} customers | {n} customer | {n} customers",
+      invoices: "{n} invoices | {n} invoice | {n} invoices",
+      payments: "{n} payments | {n} payment | {n} payments",
+      products: "{n} products | {n} product | {n} products",
+      tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
+    },
+    // How long a run took, to the second, and roughly how long one takes.
+    took: {
+      quick: "less than a second",
+      minutes: "{n} minutes | {n} minute | {n} minutes",
+      seconds: "{n} seconds | {n} second | {n} seconds",
+    },
+    about: {
+      minutes: "about {n} minutes | about a minute | about {n} minutes",
+      seconds: "about {n} seconds | about a second | about {n} seconds",
+    },
+    // The overview: what comes across, the last dry run, and once imported, when, with Undo.
+    overview: {
+      comes: "What comes across",
+      came: "What came across",
+      nothingYet: "Nothing read yet",
+      countedFirst: "Counted at the first dry run",
+      countedLast: "Counted at the last dry run",
+      undone: "Nothing: the import of {date} was undone",
+      undoneBy: "Undone {date} by {who}",
+      importedBy: "Imported {date} by {who}",
+      lastDryRun: "Last dry run",
+      none: "None yet",
+      noneAbout: "A dry run writes nothing; its result is kept for 30 days.",
+      clean: "{date} by {who} · no problems",
+      problems: "{date} by {who} · {n} problems | {date} by {who} · {n} problem | {date} by {who} · {n} problems",
+      wouldCome:
+        "No invoices would come across, totals matching | {n} invoice would come across, totals matching | {n} invoices would come across, totals matching",
+      kept: "Kept for 30 days",
+      imported: "Imported",
+      importedWhen: "{date} by {who}, in {took}",
+      matched: "The totals matched the file's: {list}.",
+      matchedNothing: "The totals matched the file's, and nothing was outstanding.",
+      undoAbout: "Removes everything it brought, while nothing new has been added.",
+      noUndo: "Undo is no longer possible: {reason}.",
+      start: "Start the import",
+      startAbout: "Upload the file, see what was found, do a dry run, then import.",
+      sample: "Download a sample file",
+      onlyEmpty: "Another import file goes only into an empty BillCycle.",
+    },
+    steps: {
+      upload: "Upload the file",
+      found: "What was found",
+      dryRun: "Dry run",
+      done: "Done",
+    },
+    // The first step: the file, where it comes from, and reading it.
+    upload: {
+      what: "the import file",
+      hint: "A BillCycle import file (.zip), up to 64 MB.",
+      chosen: "{file} · chosen",
+      uploaded: "{file} · uploaded",
+      another: "Drop another here, or {choose}. A BillCycle import file (.zip), up to 64 MB.",
+      whereFrom: "Where from",
+      fromFile: "A BillCycle import file",
+      whereFromHelp: "Other importers join this list as they come.",
+      howTitle: "Where an import file comes from",
+      how: "For another system, a converter written for it makes one; the file's documentation says what each record holds. {sample} to see one.",
+      note: "BillCycle reads the file and writes nothing until you import. The system you are leaving keeps running until you stop it. The file is deleted when the import is done or cancelled, and after 30 days at most.",
+      read: "Read and count",
+      cancel: "Cancel",
+      asks: "Asks you to sign in again first.",
+    },
+    // The second step: what the file holds, and what each becomes.
+    found: {
+      read: "Read {file}.",
+      written: "Written by {by} on {date}.",
+      bring: "Bring",
+      inFile: "In the file",
+      count: "Found",
+      becomes: "Becomes",
+      how: "How",
+      bringKind: {
+        customers: "Bring customers",
+        invoices: "Bring invoices",
+        payments: "Bring payments",
+        products: "Bring products",
+        tax_rates: "Bring tax rates",
+      },
+      // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
+      needs: "{kind} need their {list}.",
+      their: {
+        customers: "customers",
+        invoices: "invoices",
+        payments: "payments",
+        products: "products",
+        tax_rates: "tax rates",
+      },
+      leftOut:
+        "Not in an import file: staff (add them on {team}), settings and email templates (set them under {settings} and {templates}), files, and Stripe's and PayPal's keys (enter them under {payments}).",
+      team: "Team",
+      settings: "Settings",
+      templates: "Email templates",
+      payments: "Payments",
+      dryRun: "Do a dry run",
+      back: "Back",
+      dryRunAbout: "Works the whole import out, and writes nothing.",
+    },
+    // The third step: the dry run, ready or stopped.
+    dryRun: {
+      ready: "Ready, and nothing written yet.",
+      match: "The totals match the file's: {list}.",
+      matchNothing: "The totals match the file's, and nothing is outstanding.",
+      // What the open invoices come to in the first currency, and in each after it: "$5,791.65 outstanding in 4 open
+      // invoices and €1,200.00 in 2".
+      outstanding:
+        "{amount} outstanding in no open invoices | {amount} outstanding in {n} open invoice | {amount} outstanding in {n} open invoices",
+      outstandingMore: "{amount} in {n}",
+      worth: "Worth knowing before you import",
+      importNow: "Import now",
+      takes: "Takes {about}. Undo stays possible until something new is added.",
+      quick: "Takes less than a second. Undo stays possible until something new is added.",
+      another: "Upload another file",
+      back: "Back",
+      stopped: "The import stopped.",
+      again: "Do a dry run again",
+    },
+    // What stops the import, each where it is in the file.
+    problems: {
+      stop: "{n} problems stop the import, and nothing was written. | {n} problem stops the import, and nothing was written. | {n} problems stop the import, and nothing was written.",
+      line: "line {n}",
+      more: "and {n} more",
+    },
+    // A run as it goes on: reading the file, the dry run, the import and undoing it, or waiting for another.
+    running: {
+      labels: {
+        reading: "Reading the file",
+        waits: "Waiting",
+        dryRun: "Doing the dry run",
+        importing: "Importing",
+        undoing: "Undoing the import",
+      },
+      reading: "Reading the file…",
+      waits: "Waits for the import that is running.",
+      dryRun: "Doing the dry run: {percent}%.",
+      dryRunLeft: "Doing the dry run: {percent}%, {left}.",
+      dryRunStarting: "Doing the dry run…",
+      importing: "Importing: {percent}%. Nothing is written until it ends.",
+      importingLeft: "Importing: {percent}%, {left}. Nothing is written until it ends.",
+      importingStarting: "Importing… Nothing is written until it ends.",
+      undoing: "Undoing the import: {percent}%.",
+      undoingLeft: "Undoing the import: {percent}%, {left}.",
+      undoingStarting: "Undoing the import…",
+      secondsLeft: "about {n} seconds left | about a second left | about {n} seconds left",
+      minutesLeft: "about {n} minutes left | about a minute left | about {n} minutes left",
+    },
+    // The last step: what came across, and what to do next.
+    done: {
+      imported: "Imported in {took}.",
+      brought: "{counts}.",
+      broughtRest: "{counts} and the rest.",
+      match: "The totals match.",
+      next: "Next",
+      stop: "Stop the earlier system",
+      stopAbout: "So it sends no more invoices or reminders of its own.",
+      invite: "Invite customers to the portal",
+      inviteAbout: "From Customers, one at a time or all at once.",
+      connect: "Connect Stripe and PayPal",
+      connectAbout: "Their keys are not in an import file. They take cards, bank accounts and PayPal, and autopay.",
+      open: "Open",
+      undo: "Undo the import",
+      undoAbout: "Removes everything it brought, while nothing new has been added. Asks you to sign in again.",
+      undone: "The import was undone.",
+    },
+    // What is worth knowing before importing, each line only when it applies, in the import command's words. A line on
+    // so many records has a word for one and a word for more, as there is always one at least.
+    worth: {
+      opt_outs: "Reminder opt-outs, per customer, per person and per invoice, come across as they are.",
+      english:
+        "Each customer's language comes across: the one there is is in English. | Each customer's language comes across: all {n} are in English.",
+      not_english:
+        "{n} customer's language is not English, which BillCycle does not write yet: they come across in English. | {n} customers' language is not English, which BillCycle does not write yet: they come across in English.",
+      person_names: "{email} is {name} under one customer and {other} under another, and comes across as {name}.",
+      person_namesMore:
+        "{n} more person is named otherwise under another customer, and keeps the name they have first. | {n} more people are named otherwise under another customer, and keep the name they have first.",
+      tax_exempt:
+        "{n} customer is tax exempt: their certificate's number and expiry come across, and their copy does not. | {n} customers are tax exempt: their certificate's number and expiry come across, and their copy does not.",
+      unlinked: {
+        invoice_payments:
+          "{n} invoice was paid by payments, which are left out: it keeps what was paid of it. | {n} invoices were paid by payments, which are left out: they keep what was paid of them.",
+        invoice_products:
+          "{n} invoice names a product, which are left out: it comes across without it. | {n} invoices name a product, which are left out: they come across without it.",
+        other:
+          "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
+      },
+      autopay_off: "Customers come across with autopay off: no card or account is saved yet.",
+      taxesKept:
+        "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as {taxes} sets.",
+      taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
+      business: "Sent invoices show the business as Settings › General has it now: {business}.",
+      businessNone: "Sent invoices show the business as Settings › General has it now, which names none yet.",
+      void: "{number} comes across void: “{reason}”.",
+      voidPlain: "{number} comes across void.",
+      voidMore: "{n} more invoice comes across void. | {n} more invoices come across void.",
+      item_amounts: "Line {line} of {number} comes to {amount}, not {quantity} × {price}: kept as written.",
+      item_amountsMore:
+        "{n} more line comes to other than its quantity times its price, and is kept as written. | {n} more lines come to other than their quantity times their price, and are kept as written.",
+      payments_numbered:
+        "{n} payment had no number, and is numbered {first}. | {n} payments had no number, and are numbered {first} to {last}, in the order they came in.",
+      provider_payments:
+        "{n} payment was made by {methods}. BillCycle has no record of it at the provider, so a refund of it is made by hand. | {n} payments were made by {methods}. BillCycle has no record of them at the provider, so a refund of one is made by hand.",
+      methods: {
+        card: "card",
+        bank_account: "bank account",
+        paypal: "PayPal",
+      },
+      // The kinds of document numbered, as the lines on their numbers name them.
+      numbered: {
+        invoice: "invoice",
+        payment: "payment",
+      },
+      next_number: "The next {kind} number goes on from {last}: {next}.",
+      misfits:
+        "{n} number does not fit the form set under {invoicing}: {first}. It is kept as it is, and the count goes on from those that fit. | {n} numbers do not fit the form set under {invoicing}, from {first} to {last}. They are kept as they are, and the count goes on from those that fit.",
+      no_number_fits: "No {kind} number fits the form set under {invoicing}, so the next is {next}, as set.",
+      users:
+        "{names} is not on Team: what they did comes across as yours, {name}. | {names} are not on Team: what they did comes across as yours, {name}.",
+      usersMore: "{n} more",
+      links: {
+        taxes: "Taxes",
+        invoicing: "Invoices & quotes",
+      },
+      other: "{code} ({n}).",
+    },
   },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {

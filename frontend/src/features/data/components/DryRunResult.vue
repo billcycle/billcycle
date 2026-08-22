@@ -1,0 +1,231 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import type { Open, Problem, Result, Warning } from "@/features/data/api";
+import { inOrder } from "@/features/data/steps";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { money } from "@/utils/money";
+
+// What a dry run came to, as the drawing's step has it: ready, with the totals that match the file's, what would come
+// across, kind by kind, and what is worth knowing before importing; or the problems that stop the import, each where it
+// is in the file. Reading the file can stop at problems too, which are listed the same way.
+//
+// Each thing worth knowing comes from the server as a code with its values, and is said here as the import command says
+// it, but for the importer's own work, said to them: what the people not on Team did comes across as theirs.
+const props = defineProps<{ result: Result }>();
+const { t, te, locale } = useI18n();
+const session = useAdminSessionStore();
+
+const problems = computed(() => props.result.problems.length + props.result.more_problems);
+
+// problemLine is where a problem is in the file and what it is, as the server's own list writes it: "invoices.jsonl,
+// line 12, inv-0012: …", or the problem alone, as a sentence, where it is in no one place.
+function problemLine(p: Problem): string {
+  const at = [p.file, p.line > 0 ? t("imports.problems.line", { n: p.line }) : "", p.id].filter(Boolean);
+  return at.length > 0 ? `${at.join(", ")}: ${p.text}` : p.text.charAt(0).toUpperCase() + p.text.slice(1);
+}
+
+// totals is what the open invoices come to, in each currency, which match the file's.
+const totals = computed(() => matched(props.result.open));
+function matched(open: Open[]): string {
+  if (open.length === 0) {
+    return t("imports.dryRun.matchNothing");
+  }
+  const parts = open.map((o, i) =>
+    i === 0
+      ? t("imports.dryRun.outstanding", { amount: money(o.outstanding, o.currency, locale.value), n: o.count }, o.count)
+      : t("imports.dryRun.outstandingMore", { amount: money(o.outstanding, o.currency, locale.value), n: o.count }),
+  );
+  return t("imports.dryRun.match", { list: and(parts) });
+}
+const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+
+// The cards: what would come across, kind by kind, by what each becomes.
+const cards = computed(() =>
+  inOrder(props.result.brought).map((b) => ({
+    kind: b.kind,
+    label: te(`imports.becomes.${b.kind}`) ? t(`imports.becomes.${b.kind}`) : b.kind,
+    count: b.count.toLocaleString(locale.value),
+  })),
+);
+
+// A line worth knowing is said in parts: words, or words that name a settings page, which link to it (Settings › Taxes
+// as "Taxes", and Settings › Invoices & quotes), and are put together around the link.
+type Part = { text: string } | { keypath: string; plural?: number; slots: Record<string, string>; link: Link };
+type Link = "taxes" | "invoicing";
+const LINKS: Record<Link, string> = { taxes: "admin-settings-taxes", invoicing: "admin-settings-invoicing" };
+
+const lines = computed<Part[][]>(() => props.result.warnings.flatMap((w) => said(w)));
+
+const whole = (x: number): string => x.toLocaleString(locale.value);
+const text = (words: string): Part[] => [{ text: words }];
+
+// said is what w says: a line, or a line for each of its examples, with one for the rest of them.
+function said(w: Warning): Part[][] {
+  const v = w.values;
+  const n = w.count;
+  const each = (say: (e: Record<string, string>) => string, more: string): Part[][] => [
+    ...w.examples.map((e) => text(say(e))),
+    ...(w.more > 0 ? [text(t(`imports.worth.${more}`, { n: whole(w.more) }, w.more))] : []),
+  ];
+  switch (w.code) {
+    case "opt_outs":
+    case "autopay_off":
+      return [text(t(`imports.worth.${w.code}`))];
+    case "english":
+    case "not_english":
+    case "tax_exempt":
+      return [text(t(`imports.worth.${w.code}`, { n: whole(n) }, n))];
+    case "person_names":
+      return each((e) => t("imports.worth.person_names", { ...e }), "person_namesMore");
+    case "unlinked": {
+      const link = ["invoice_payments", "invoice_products"].includes(v.link ?? "") ? v.link : "other";
+      return [text(t(`imports.worth.unlinked.${link}`, { n: whole(n) }, n))];
+    }
+    case "taxes_kept":
+      return [
+        [
+          {
+            keypath: v.by === "one_rate" ? "imports.worth.taxesOneRate" : "imports.worth.taxesKept",
+            slots: {},
+            link: "taxes",
+          },
+        ],
+      ];
+    case "business":
+      return [
+        text(
+          v.business
+            ? t("imports.worth.business", { business: v.address ? `${v.business}, ${v.address}` : v.business })
+            : t("imports.worth.businessNone"),
+        ),
+      ];
+    case "void":
+      return each((e) => t(e.reason ? "imports.worth.void" : "imports.worth.voidPlain", { ...e }), "voidMore");
+    case "item_amounts":
+      return each((e) => {
+        const currency = e.currency ?? "";
+        return t("imports.worth.item_amounts", {
+          line: e.line,
+          number: e.number,
+          amount: money(Number(e.amount), currency, locale.value),
+          quantity: e.quantity,
+          price: money(Number(e.unit_price), currency, locale.value),
+        });
+      }, "item_amountsMore");
+    case "payments_numbered":
+      return [text(t("imports.worth.payments_numbered", { n: whole(n), first: v.first, last: v.last }, n))];
+    case "provider_payments":
+      return [text(t("imports.worth.provider_payments", { n: whole(n), methods: methods(v) }, n))];
+    case "next_number":
+      return [nextNumber(v)];
+    case "no_number_fits":
+      return [
+        [
+          {
+            keypath: "imports.worth.no_number_fits",
+            slots: { kind: kind(v.kind), next: v.next ?? "" },
+            link: "invoicing",
+          },
+        ],
+      ];
+    case "users": {
+      const names = w.examples.map((e) => e.username ?? "");
+      if (w.more > 0) {
+        names.push(t("imports.worth.usersMore", { n: whole(w.more) }));
+      }
+      return [text(t("imports.worth.users", { names: and(names), name: session.me?.name ?? "" }, n))];
+    }
+    default:
+      return [text(t("imports.worth.other", { code: w.code, n: whole(n) }))];
+  }
+}
+
+// The ways the payments made through a provider were made: "card or PayPal".
+function methods(v: Record<string, string>): string {
+  const ways = ["card", "bank_account", "paypal"].filter((m) => v[m]).map((m) => t(`imports.worth.methods.${m}`));
+  return new Intl.ListFormat(locale.value, { type: "disjunction" }).format(ways);
+}
+
+const kind = (k = ""): string => (te(`imports.worth.numbered.${k}`) ? t(`imports.worth.numbered.${k}`) : k);
+
+// The line on where a count goes on from, and after it the numbers that did not fit the form, when some did not.
+function nextNumber(v: Record<string, string>): Part[] {
+  const line = text(t("imports.worth.next_number", { kind: kind(v.kind), last: v.last, next: v.next }));
+  const misfits = Number(v.misfits ?? 0);
+  if (!misfits) {
+    return line;
+  }
+  return [
+    ...line,
+    {
+      keypath: "imports.worth.misfits",
+      plural: misfits,
+      slots: { n: whole(misfits), first: v.first_misfit ?? "", last: v.last_misfit ?? "" },
+      link: "invoicing",
+    },
+  ];
+}
+</script>
+
+<template>
+  <template v-if="problems > 0">
+    <div class="bc-set-pad pt-3">
+      <div class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="alert">
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ t("imports.problems.stop", { n: problems.toLocaleString(locale) }, problems) }}</b>
+        </div>
+      </div>
+    </div>
+    <div class="bc-set-pad pb-3">
+      <ul class="small ps-3 mb-0" data-test="problems">
+        <li v-for="(p, i) in result.problems" :key="i" class="mb-1">{{ problemLine(p) }}</li>
+        <li v-if="result.more_problems > 0">
+          {{ t("imports.problems.more", { n: result.more_problems.toLocaleString(locale) }, result.more_problems) }}
+        </li>
+      </ul>
+    </div>
+  </template>
+  <template v-else>
+    <div class="bc-set-pad pt-3">
+      <div class="alert alert-success d-flex gap-2 align-items-start mb-3" role="alert">
+        <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ t("imports.dryRun.ready") }}</b> {{ totals }}
+        </div>
+      </div>
+    </div>
+    <div class="bc-set-pad">
+      <div class="row g-3">
+        <div v-for="c in cards" :key="c.kind" class="col-6 col-md-4" :data-kind="c.kind">
+          <div class="border rounded-3 p-3 h-100">
+            <div class="small text-body-secondary">{{ c.label }}</div>
+            <div class="fs-5 fw-bold bc-num">{{ c.count }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div v-if="lines.length > 0" class="bc-set-pad py-3">
+      <h3 class="h6 fw-semibold">{{ t("imports.dryRun.worth") }}</h3>
+      <ul class="small ps-3 mb-0" data-test="worth">
+        <li v-for="(l, i) in lines" :key="i" :class="{ 'mb-1': i < lines.length - 1 }">
+          <template v-for="(part, j) in l" :key="j">
+            <template v-if="j > 0">{{ " " }}</template>
+            <I18nT v-if="'keypath' in part" :keypath="part.keypath" :plural="part.plural" scope="global">
+              <template v-for="(value, slot) in part.slots" :key="slot" #[slot]>{{ value }}</template>
+              <template #[part.link]>
+                <RouterLink :to="{ name: LINKS[part.link] }">{{ t(`imports.worth.links.${part.link}`) }}</RouterLink>
+              </template>
+            </I18nT>
+            <template v-else>{{ part.text }}</template>
+          </template>
+        </li>
+      </ul>
+    </div>
+    <div v-else class="pb-3"></div>
+  </template>
+</template>

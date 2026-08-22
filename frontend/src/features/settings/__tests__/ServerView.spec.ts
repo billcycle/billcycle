@@ -211,6 +211,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: ServerView },
+      { path: "/settings/data", name: "admin-settings-data", component: Blank },
       { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
     ],
   });
@@ -655,6 +656,7 @@ describe("Settings › Server", () => {
         "team",
         "roles",
         "server",
+        "data",
       ].map((n) => ({
         path: `/settings/${n}`,
         name: `admin-settings-${n}`,

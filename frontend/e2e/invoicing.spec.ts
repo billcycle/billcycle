@@ -170,7 +170,7 @@ test("the next invoice number is raised, never lowered, and Activity says which 
   const number = /INV-\d{4}-\d+/.exec((await raised.textContent()) ?? "")![0];
   await expect(nextRow).toContainText(number);
   await expect(nextRow.locator(".src")).toHaveText(new RegExp(`^Raised by ${ADMIN.name}, \\w{3} \\d{1,2}$`));
-  await expect(row(page, "No gaps").locator(".src")).toContainText(/\d+ skipped on purpose$/);
+  await expect(row(page, "No gaps").locator(".src")).toContainText(/\d+ skipped$/);
 
   // Activity has the raise, and the numbers it skipped, up to the one before it.
   await page.goto("/admin/activity");

@@ -755,7 +755,7 @@ describe("the count invoices are numbered by", () => {
     expect(sent(fetchMock, "PUT /admin/counters/invoice")).toEqual({ next: 500 });
     expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0500");
     expect(source(w, "Next invoice number")).toBe("Raised by Sam Ortiz, Dec 8");
-    expect(source(w, "No gaps")).toBe("435 invoices numbered this year, none missing · 64 skipped on purpose");
+    expect(source(w, "No gaps")).toBe("435 invoices numbered this year, none missing · 64 skipped");
     expect(row(w, "Invoice numbers").get(".small.mt-2").text()).toBe("Next: INV-2026-0500");
     expect(toasts()).toEqual(["The next invoice is now INV-2026-0500."]);
   });

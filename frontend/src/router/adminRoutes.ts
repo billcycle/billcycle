@@ -646,6 +646,28 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "settings.title", name: "admin-settings" }],
         },
       },
+      // Import & export, and the import's steps at an address of their own: only those who may change the server's
+      // settings (settings.server), which are Admins, as an import writes everything at once.
+      {
+        path: "settings/data",
+        name: "admin-settings-data",
+        component: () => import("@/features/data/DataView.vue"),
+        meta: {
+          title: "settings.data",
+          permission: "settings.server",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
+        path: "settings/data/import",
+        name: "admin-settings-data-import",
+        component: () => import("@/features/data/ImportView.vue"),
+        meta: {
+          title: "settings.data",
+          permission: "settings.server",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
     ],
   },
   // Every system page is drawn in the bare shell, so admin's is the site's own page, in admin's words.
