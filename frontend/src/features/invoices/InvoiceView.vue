@@ -901,7 +901,11 @@ function wasVoided(s: Sent): void {
             </template>
             <template v-else>
               <p class="small text-body-secondary" :class="canSend ? 'mb-2' : 'mb-0'">
-                {{ t("invoices.view.noLink", { length: lengths.linksFor.value }) }}
+                {{
+                  inv.linked
+                    ? t("invoices.view.noLink", { length: lengths.linksFor.value })
+                    : t("invoices.view.neverLinked")
+                }}
               </p>
               <button
                 v-if="canSend"

@@ -401,7 +401,8 @@ export interface HistoryEntry {
 // Sent is a sent invoice as its page shows it (sentResponse). status is where it stands on today, the business's day.
 // customer is who it is to as they are now, for the page to lead to; sent_as is what it said of the business and the
 // customer when it was sent, which the sheet prints. Its lines name no product. staff_link is the address staff copy
-// to open it without signing in, "" when none still opens it; history is what has happened to it, the latest first.
+// to open it without signing in, "" when none still opens it, and linked whether any link to it was ever made, which
+// none was for one imported; history is what has happened to it, the latest first.
 export interface Sent {
   id: number;
   number: string;
@@ -428,6 +429,7 @@ export interface Sent {
   void_reason: string;
   sent_as: SentAs;
   staff_link: string;
+  linked: boolean;
   amount_paid: number;
   // What of amount_paid the customer's account credit paid, which the sheet prints apart as Credit applied.
   amount_credit: number;

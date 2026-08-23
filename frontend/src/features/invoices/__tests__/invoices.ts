@@ -330,6 +330,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       customer_fields: [],
     },
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
+    linked: true,
     amount_paid: 0,
     amount_credit: 0,
     balance: draft.total,

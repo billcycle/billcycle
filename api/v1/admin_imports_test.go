@@ -516,8 +516,17 @@ func TestImportedInvoices(t *testing.T) {
 		}
 	}
 
-	// It never had a link: staff make one, and whoever has it pays.
-	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/INV-2026-0010/link", cookie: sam})
+	// It never had a link, which its page says rather than that its links
+	// ran out: staff make one, and whoever has it pays.
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/INV-2026-0010", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		StaffLink string `json:"staff_link"`
+		Linked    bool   `json:"linked"`
+	}](t, rec); got.StaffLink != "" || got.Linked {
+		t.Errorf("an imported invoice's link %q, linked %v, want none ever", got.StaffLink, got.Linked)
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/INV-2026-0010/link", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	token := tokenOf(t, decode[struct {
 		StaffLink string `json:"staff_link"`

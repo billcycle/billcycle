@@ -4722,6 +4722,8 @@ export const en = {
       linkAboutPay: "Opens this invoice only, to view, download and pay. Safe to forward.",
       // When every link to it has run out: links last as long as Settings › Customer portal says, "90 days".
       noLink: "Its links work for {length}, and every one has run out.",
+      // When no link to it was ever made, as for one imported, which was sent before BillCycle had it.
+      neverLinked: "No link to it has been made yet.",
       makeLink: "Make a new link",
       linkMade: "A new link is ready to copy.",
       history: "History",
