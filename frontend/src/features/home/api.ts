@@ -4,8 +4,7 @@
 import { call } from "@/api/http";
 import type { Unit } from "@/features/subscriptions/api";
 
-// Setup is how far setting BillCycle up has come, a step at a time (setupResponse). Only the steps that can be taken
-// today are here: bringing in the customers joins when BillCycle comes to do it.
+// Setup is how far setting BillCycle up has come, a step at a time (setupResponse).
 export interface Setup {
   // business is done once the business has a name.
   business: boolean;
@@ -28,6 +27,9 @@ export interface Setup {
   tested: boolean;
   // team are the people who can sign in, those turned off left out: the step is done once there is more than one.
   team: number;
+  // customers is how many customers there are, the archived among them: bringing them in is done once there is one,
+  // however it came, imported or added by hand.
+  customers: number;
 }
 
 // Sum is what some invoices or payments come to, in the currency's minor units, and how many there are (sumResponse).

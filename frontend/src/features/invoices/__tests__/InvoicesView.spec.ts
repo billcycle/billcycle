@@ -8,7 +8,7 @@ import { catchDownloads, type Saved } from "@/__tests__/download";
 import { json, sam } from "@/__tests__/staff";
 import type { Listed } from "@/features/invoices/api";
 import InvoicesView from "@/features/invoices/InvoicesView.vue";
-import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useAdminSessionStore, type Permission, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
 import { invoicePage, listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
@@ -48,6 +48,8 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
@@ -130,11 +132,39 @@ describe("Invoices", () => {
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No invoices yet");
-    expect(wrapper!.get(".bc-empty").text()).toContain("Write one, and it is kept as a draft until it is sent.");
-    expect(wrapper!.get(".bc-empty a").attributes("href")).toBe("/invoices/new");
+    expect(wrapper!.get(".bc-empty p").text()).toBe("Create one, or let a subscription make them for you.");
+    expect(wrapper!.findAll(".bc-empty a").map((a) => a.attributes("href"))).toEqual(["/invoices/new"]);
     wrapper!.unmount();
     await open("/invoices", viewer, { "GET /admin/invoices": invoicePage([]) });
     expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it.each<[string, Permission[], string[]]>([
+    ["a role that sends invoices", ["invoices.send"], ["New invoice", "New subscription"]],
+    [
+      "an Admin, who may import too",
+      ["invoices.send", "settings.server"],
+      ["New invoice", "New subscription", "Import from another system"],
+    ],
+  ])("offers what makes invoices before the first to %s", async (_, more, offered) => {
+    await open(
+      "/invoices",
+      { ...biller, permissions: [...biller.permissions, ...more] },
+      {
+        "GET /admin/invoices": invoicePage([]),
+      },
+    );
+    const buttons = wrapper!.findAll(".bc-empty a");
+    expect(buttons.map((a) => a.text())).toEqual(offered);
+    expect(buttons.map((a) => a.attributes("href"))).toEqual(
+      ["/invoices/new", "/subscriptions/new", "/settings/data/import"].slice(0, offered.length),
+    );
+    // Only those who may import are told what an import brings.
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      more.includes("settings.server")
+        ? "Create one, or let a subscription make them for you. Invoices from another system come across with their numbers when you import."
+        : "Create one, or let a subscription make them for you.",
+    );
   });
 
   it("lists the drafts on their tab, keeping the filters, and goes back to them all", async () => {

@@ -236,7 +236,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
+		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs, people), Customers: people, Files: kept,
 		EmailTemplates: templates, Brand: looks,
 		CustomFields: customfields.New(gdb, customfields.Options{Templates: templates}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,

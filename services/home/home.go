@@ -122,6 +122,11 @@ type Subscriptions interface {
 	Endings(ctx context.Context) ([]subscriptions.Ending, error)
 }
 
+// Customers are how many customers there are (customers.Service).
+type Customers interface {
+	Total(ctx context.Context) (int64, error)
+}
+
 // Service reads what the home page shows.
 type Service struct {
 	settings      Settings
@@ -131,13 +136,17 @@ type Service struct {
 	payments      Payments
 	cards, paypal Online
 	subscriptions Subscriptions
+	customers     Customers
 }
 
 // New returns the service, which cards takes payments by card and bank
 // account through, and paypal from PayPal accounts.
-func New(s Settings, m Mailer, t Team, i Invoices, p Payments, cards, paypal Online, subs Subscriptions) *Service {
+func New(s Settings, m Mailer, t Team, i Invoices, p Payments, cards, paypal Online, subs Subscriptions,
+	c Customers,
+) *Service {
 	return &Service{
 		settings: s, mail: m, team: t, invoices: i, payments: p, cards: cards, paypal: paypal, subscriptions: subs,
+		customers: c,
 	}
 }
 
@@ -195,6 +204,10 @@ type Setup struct {
 	// Team are the people who can sign in, those turned off left out. The
 	// step is done once there is somebody besides whoever set BillCycle up.
 	Team int
+	// Customers are how many customers there are, archived ones too. The
+	// step that brings them in, by an import or by hand, is done once there
+	// is one.
+	Customers int64
 }
 
 // Sum is what some invoices or payments come to, and how many there are.
@@ -310,6 +323,10 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 	if err != nil {
 		return Home{}, err
 	}
+	customers, err := s.customers.Total(ctx)
+	if err != nil {
+		return Home{}, err
+	}
 	signsIn := 0
 	for _, m := range team {
 		if !m.Disabled {
@@ -325,7 +342,7 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 			Live: strings.HasPrefix(v.Stripe.PublishableKey, "pk_live_"), Keys: v.Stripe.SecretKey != "",
 			PayPal: pal, PayPalLive: v.PayPal.Live,
 			Mail: !s.mail.Held(), From: v.From().Address, Tested: tested,
-			Team: signsIn,
+			Team: signsIn, Customers: customers,
 		},
 		Today:   s.invoices.Today(),
 		Figures: Figures{Others: []Other{}},

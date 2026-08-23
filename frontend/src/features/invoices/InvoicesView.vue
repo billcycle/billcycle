@@ -42,8 +42,10 @@ import { money } from "@/utils/money";
 // as it was left.
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
-// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid; More
-// filters with what it names.
+// the Customer filter's choices say whatever the filters. It offers New invoice to the roles that write invoices, New
+// subscription to those that send them, which a subscription does, and the import from another system to those who may
+// import (Admins), whose sentence alone says what an import brings. The drawing's Paid tab joins as invoices are paid;
+// More filters with what it names.
 //
 // Export gives the list as it stands, its tab, search, customer and period, every page of it, as a CSV of the list's
 // columns, read a few hundred at a time. Like New invoice, it waits for the first.
@@ -77,6 +79,7 @@ const when = computed<When>(() =>
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const canWrite = computed(() => session.can("documents.write"));
 const canSend = computed(() => session.can("invoices.send"));
+const canImport = computed(() => session.can("settings.server"));
 const canSettings = computed(() => session.can("settings.read"));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
@@ -284,13 +287,20 @@ const matched = computed(() => {
   <div v-if="nobody" class="card">
     <div class="card-body">
       <EmptyState :title="t('invoices.none')">
-        {{ t("invoices.noneMore") }}
-        <template v-if="canWrite" #actions>
+        {{ canImport ? t("invoices.noneImport") : t("invoices.noneMore") }}
+        <template v-if="canWrite || canSend || canImport" #actions>
           <RouterLink
+            v-if="canWrite"
             :to="{ name: 'admin-invoice-new' }"
             class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("invoices.new") }}
+          </RouterLink>
+          <RouterLink v-if="canSend" :to="{ name: 'admin-subscription-new' }" class="btn btn-outline-secondary">
+            {{ t("invoices.newSubscription") }}
+          </RouterLink>
+          <RouterLink v-if="canImport" :to="{ name: 'admin-settings-data-import' }" class="btn btn-outline-secondary">
+            {{ t("invoices.importElsewhere") }}
           </RouterLink>
         </template>
       </EmptyState>

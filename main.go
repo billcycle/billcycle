@@ -630,10 +630,10 @@ func runContext(ctx context.Context) error {
 	searchService := search.New(customerService, invoiceService, paymentService, subscriptionService, quoteService)
 
 	// What admin's home page shows: the business, how far setting it up has
-	// come, and the day's figures, added up from the invoices, the payments
-	// and the subscriptions.
+	// come, with whether there are customers yet, and the day's figures,
+	// added up from the invoices, the payments and the subscriptions.
 	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online, payPal,
-		subscriptionService)
+		subscriptionService, customerService)
 
 	// The reports, added up from the invoices and the payments as home adds
 	// them up, from the tax lines by the rates Settings › Taxes keeps, from

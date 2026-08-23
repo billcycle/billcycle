@@ -159,6 +159,7 @@ export function normalDay(more: Partial<Home> = {}): Home {
       from: "billing@harborpine.example",
       tested: true,
       team: 3,
+      customers: 12,
     },
     today: "2026-12-09",
     billed: true,

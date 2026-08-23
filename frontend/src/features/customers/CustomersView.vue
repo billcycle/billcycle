@@ -148,7 +148,9 @@ const exporting = useAction(async () => {
   download(files.file(), csv(files.rows(listed)));
 });
 
-// With nobody added yet, and no search, the page says how to begin rather than show an empty list.
+// With nobody added yet, and no search, the page says how to begin rather than show an empty list: New customer, and
+// for those who may import (Admins) the import from another system beside it, which the sentence offers only to them.
+const importer = computed(() => session.can("settings.server"));
 const nobody = computed(() => page.value !== null && page.value.counts.all + page.value.counts.archived === 0);
 
 const tabs = computed(() => {
@@ -222,13 +224,17 @@ const foot = computed(() => {
   <div v-if="nobody" class="card">
     <div class="card-body">
       <EmptyState :title="t('customers.none')">
-        {{ t("customers.noneMore") }}
-        <template v-if="session.can('customers.edit')" #actions>
+        {{ importer ? t("customers.noneImport") : t("customers.noneMore") }}
+        <template v-if="session.can('customers.edit') || importer" #actions>
           <RouterLink
+            v-if="session.can('customers.edit')"
             :to="{ name: 'admin-customer-new' }"
             class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("customers.new") }}
+          </RouterLink>
+          <RouterLink v-if="importer" :to="{ name: 'admin-settings-data-import' }" class="btn btn-outline-secondary">
+            {{ t("customers.importElsewhere") }}
           </RouterLink>
         </template>
       </EmptyState>

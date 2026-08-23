@@ -167,6 +167,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the archived customers"},
+		{"total", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Total(t.Context())
+			return err
+		}, "count the customers"},
 		{"portal use: visited", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.PortalUse(t.Context())
 			return err

@@ -21,7 +21,7 @@ import type { Attention, Home, Setup } from "@/features/home/api";
 import HomeView from "@/features/home/HomeView.vue";
 import { disputed, event } from "@/features/payment-events/__tests__/events";
 import type { EventPage, PaymentEvent } from "@/features/payment-events/api";
-import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useAdminSessionStore, type Permission, type Staff } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 
@@ -65,6 +65,7 @@ function home(setup: Partial<Setup> = {}, business: Partial<Home> = {}): Home {
       from: "",
       tested: false,
       team: 1,
+      customers: 0,
       ...setup,
     },
     ...firstDay(),
@@ -74,7 +75,10 @@ function home(setup: Partial<Setup> = {}, business: Partial<Home> = {}): Home {
 const harborPine = { business_name: "Harbor & Pine Dental", time_zone: "America/New_York" };
 
 // An Admin may take every step; Billing may name the business, and nothing else on the list.
-const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing", "settings.providers"] };
+const admin: Staff = {
+  ...sam,
+  permissions: [...sam.permissions, "settings.billing", "settings.providers", "settings.server"],
+};
 const billing: Staff = {
   ...sam,
   name: "Lee Chen",
@@ -106,6 +110,7 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices", name: "admin-invoices", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
@@ -146,12 +151,14 @@ describe("admin's home, on the first day", () => {
       "Your business | Its name, contact details, time zone and currency | Fill in",
       "Take payments online | Connect Stripe for cards and US bank accounts, or PayPal | Connect",
       "Sending mail | Your mail server, and the address email is from | Set up",
+      "Bring your customers | Import them from another system, or add the first by hand | Import",
       "Add your team | Each with a temporary password | Add",
     ]);
     expect(w.findAll(".list-group-item .btn").map((b) => b.attributes("href"))).toEqual([
       "/settings/general",
       "/settings/payments",
       "/settings/mail",
+      "/settings/data/import",
       "/settings/team",
     ]);
     // Each button is described by its step's name, as "Add" alone says little.
@@ -160,7 +167,7 @@ describe("admin's home, on the first day", () => {
       expect(named.exists() && named.text()).toBeTruthy();
     }
     expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("0");
-    expect(w.text()).toContain("0 of 4 done");
+    expect(w.text()).toContain("0 of 5 done");
   });
 
   it("says what each step done was set to", async () => {
@@ -185,16 +192,17 @@ describe("admin's home, on the first day", () => {
       "Your business | Harbor & Pine Dental · US dollars · Eastern time | Done",
       "Take payments online | Stripe connected, live mode · PayPal can be added too | Done",
       "Sending mail | From billing@harborpine.example, test sent | Done",
+      "Bring your customers | Import them from another system, or add the first by hand | Import",
       "Add your team | Each with a temporary password | Add",
     ]);
-    expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("75");
-    expect(w.text()).toContain("3 of 4 done");
+    expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("60");
+    expect(w.text()).toContain("3 of 5 done");
   });
 
   it("names a zone with no everyday name by its own name, mail not tested by its address alone, and the team", async () => {
     const w = await open(
       home(
-        { business: true, payments: true, mail: true, from: "accounts@harborpine.example", team: 3 },
+        { business: true, payments: true, mail: true, from: "accounts@harborpine.example", team: 3, customers: 40 },
         { business_name: "Harbor & Pine Dental", currency: "EUR", time_zone: "Europe/Dublin" },
       ),
     );
@@ -213,6 +221,7 @@ describe("admin's home, on the first day", () => {
           mail: true,
           from: "accounts@harborpine.example",
           team: 3,
+          customers: 1,
         },
         { business_name: "", currency: "EUR", time_zone: "Europe/Dublin" },
       ),
@@ -221,6 +230,7 @@ describe("admin's home, on the first day", () => {
       "Your business | Its name, contact details, time zone and currency | Fill in",
       "Take payments online | The development stand-ins take them for Stripe and PayPal, and move no money | Done",
       "Sending mail | From accounts@harborpine.example | Done",
+      "Bring your customers | 1 customer | Done",
       "Add your team | 3 people can sign in | Done",
     ]);
   });
@@ -230,7 +240,7 @@ describe("admin's home, on the first day", () => {
     expect(steps(w)[1]).toBe(
       "Take payments online | Stripe’s keys are saved: add its payment events to finish | Finish",
     );
-    expect(w.text()).toContain("1 of 4 done");
+    expect(w.text()).toContain("1 of 5 done");
   });
 
   it.each([
@@ -250,7 +260,7 @@ describe("admin's home, on the first day", () => {
     async (_, setup, said) => {
       const w = await open(home({ business: true, payments: true, ...setup }, harborPine));
       expect(steps(w)[1]).toBe(`Take payments online | ${said} | Done`);
-      expect(w.text()).toContain("2 of 4 done");
+      expect(w.text()).toContain("2 of 5 done");
     },
   );
 
@@ -275,8 +285,8 @@ describe("admin's home, on the first day", () => {
   });
 
   it("says how each card fills, with no way on to a page not built", async () => {
-    // This Admin writes no invoices, so the Billed card offers no New invoice.
-    const w = await open(home());
+    // Billing writes no invoices here and may not import, so the Billed card offers neither.
+    const w = await open(home(), billing);
     const cards = w
       .findAll(".card")
       .filter((c) => c.find(".bc-empty").exists())
@@ -297,6 +307,21 @@ describe("admin's home, on the first day", () => {
     const make = w.findAll(".bc-empty .btn");
     expect(make.map((b) => [b.text(), b.attributes("href")])).toEqual([["New invoice", "/invoices/new"]]);
     expect(make[0]!.element.closest(".card")!.querySelector("h2")!.textContent).toBe("Billed and collected");
+  });
+
+  it.each<[string, Permission[], string[]]>([
+    [
+      "an Admin who writes invoices",
+      [...admin.permissions, "documents.write"],
+      ["New invoice", "Import from another system"],
+    ],
+    ["an Admin who does not", admin.permissions, ["Import from another system"]],
+  ])("offers the import from another system in the Billed card to %s", async (_, permissions, buttons) => {
+    const w = await open(home(), { ...admin, permissions });
+    const offered = w.findAll(".bc-empty .btn");
+    expect(offered.map((b) => b.text())).toEqual(buttons);
+    expect(offered.at(-1)!.attributes("href")).toBe("/settings/data/import");
+    expect(offered.at(-1)!.classes()).toContain("btn-outline-secondary");
   });
 
   it("says why when the page cannot be read", async () => {
@@ -1041,6 +1066,7 @@ describe("admin's home, on a normal day", () => {
           from: "",
           tested: false,
           team: 1,
+          customers: 0,
         },
       }),
     );

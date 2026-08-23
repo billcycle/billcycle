@@ -2352,6 +2352,8 @@ export const en = {
     both: "{stripe}; {paypal}",
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
+    import: "Import from another system",
+    importDetail: "Customers, invoices and payments, with their numbers",
     team: "Add your team",
     teamDetail: "Each with a temporary password",
     open: "Open",
@@ -2408,6 +2410,11 @@ export const en = {
       mailTested: "From {from}, test sent",
       mailTodo: "Your mail server, and the address email is from",
       mailGo: "Set up",
+      // Done once there is a customer, imported or added by hand: "40 customers".
+      customers: "Bring your customers",
+      customersDone: "{n} customers | {n} customer | {n} customers",
+      customersTodo: "Import them from another system, or add the first by hand",
+      customersGo: "Import",
       team: "Add your team",
       teamDone: "{count} people can sign in",
       teamTodo: "Each with a temporary password",
@@ -2426,6 +2433,7 @@ export const en = {
     billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
     recordPayment: "Record payment",
     newInvoice: "New invoice",
+    importElsewhere: "Import from another system",
     attention: "Needs attention",
     attentionNone: "Nothing needs you",
     attentionEmpty: "Failed charges, overdue invoices and bounced emails land here.",
@@ -2614,6 +2622,9 @@ export const en = {
     footOwe: "{n} customers owe | {n} customer owes | {n} customers owe",
     none: "No customers yet",
     noneMore: "Add the first, with a name and an email; the rest can come later.",
+    // For those who may import, the import beside New customer.
+    noneImport: "Add the first, or bring them across from another system with their invoices, payments and balances.",
+    importElsewhere: "Import from another system",
     noOwing: "Nobody owes anything.",
     noOverdue: "Nobody is overdue.",
     noAutopay:
@@ -4405,7 +4416,12 @@ export const en = {
     // Under the due day of one a bank payment is clearing towards.
     paymentClearing: "Payment clearing",
     none: "No invoices yet",
-    noneMore: "Write one, and it is kept as a draft until it is sent.",
+    noneMore: "Create one, or let a subscription make them for you.",
+    // For those who may import, the import beside New invoice and New subscription.
+    noneImport:
+      "Create one, or let a subscription make them for you. Invoices from another system come across with their numbers when you import.",
+    newSubscription: "New subscription",
+    importElsewhere: "Import from another system",
     noMatch: "Nothing here matches. Try other filters.",
     // Under a search: "2 invoices match “hosting”, by number, title, customer or total".
     matched:
