@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+import { readFile } from "node:fs/promises";
+
+import { expect, request, test, type Page } from "@playwright/test";
+
+import { ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin, type Started } from "./start";
+
+// Importing BillCycle's own file through the real server, as somebody moving in from another system does on their
+// first day. Home's setup list leads an Admin to the import; they download the sample file there and upload it, see what
+// it holds, do a dry run that writes nothing, import it, and read Done. The overview then says what came across, with
+// Undo, which takes everything back out while the sign-in is recent, and the overview says that too. Billing, who may
+// not import, is offered no import on the pages that start empty, and has no Import & export under Settings.
+//
+// An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
+// on a port no other test running at once has.
+
+let server: Started | undefined;
+
+test.beforeEach(async () => {
+  server = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+});
+
+test.afterEach(async () => {
+  await server?.stop();
+});
+
+// at is path on the test's own server.
+function at(path: string): string {
+  return `${server!.address}${path}`;
+}
+
+// signIn opens path in admin and signs in there as username.
+async function signIn(page: Page, path: string, username: string, password: string): Promise<void> {
+  await page.goto(at(path));
+  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+// rows are a table's rows, each as its cells read.
+async function rows(page: Page): Promise<string[][]> {
+  return page
+    .locator("tbody tr")
+    .evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent!.trim())));
+}
+
+// row is the overview's row titled title.
+function row(page: Page, title: string) {
+  return page.locator(".bc-set").filter({ has: page.locator("h3").getByText(title, { exact: true }) });
+}
+
+test("an Admin imports the sample file from Home's first day, and undoes it", async ({ page }) => {
+  await signIn(page, "/admin/", ADMIN.username, ADMIN.password);
+  await expect(page).toHaveTitle("Home · BillCycle");
+
+  // Home's setup list asks for the customers, until there is one, and leads to the import.
+  const step = page.locator(".list-group-item").filter({ hasText: "Bring your customers" });
+  await expect(step).toContainText("Import them from another system, or add the first by hand");
+  await step.getByRole("link", { name: "Import" }).click();
+  await expect(page).toHaveURL(at("/admin/settings/data/import"));
+  await expect(page).toHaveTitle("Import & export · BillCycle");
+  const steps = page.locator("[data-test=import-steps]");
+  await expect(steps).toHaveAttribute("data-stage", "upload");
+
+  // Upload the file: the sample, downloaded where the step says where an import file comes from.
+  await page.getByText("Where an import file comes from").click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download a sample file" }).click();
+  const sample = await download;
+  expect(sample.suggestedFilename()).toBe("billcycle-import.zip");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "billcycle-import.zip",
+    mimeType: "application/zip",
+    buffer: await readFile(await sample.path()),
+  });
+  await expect(page.getByText("billcycle-import.zip · chosen")).toBeVisible();
+  // The sign-in is recent, so the file goes at once.
+  await page.getByRole("button", { name: "Read and count" }).click();
+
+  // What was found: each kind, how many, and what it becomes.
+  await expect(steps).toHaveAttribute("data-stage", "counted", { timeout: 15_000 });
+  await expect(page.getByRole("alert")).toContainText(
+    /^Read billcycle-import\.zip\. Written by BillCycle's sample on [A-Z][a-z]+ \d+, 2026\.$/,
+  );
+  expect(await rows(page)).toEqual([
+    ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
+    ["", "Invoices", "18", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0015"],
+    ["", "Payments", "12", "Payments", "With what each paid, and account credit"],
+    ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
+    ["", "Tax rates", "3", "Taxes", "Kept on the invoices that used them"],
+  ]);
+  // Leaving the customers out leaves out what needs them, whose boxes wait for them; brought back, all is as it was.
+  await page.getByRole("checkbox", { name: "Bring customers" }).uncheck();
+  await expect(page.getByRole("checkbox", { name: "Bring invoices" })).toBeDisabled();
+  await expect(page.getByText("Invoices need their customers.")).toBeVisible();
+  await page.getByRole("checkbox", { name: "Bring customers" }).check();
+  await page.getByRole("checkbox", { name: "Bring invoices" }).check();
+  await page.getByRole("checkbox", { name: "Bring payments" }).check();
+  await page.getByRole("button", { name: "Do a dry run" }).click();
+
+  // The dry run: ready, nothing written, and the totals as the file has them.
+  await expect(steps).toHaveAttribute("data-stage", "ready", { timeout: 15_000 });
+  await expect(page.getByRole("alert").first()).toHaveText(
+    "Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.",
+  );
+  await expect(page.getByRole("heading", { name: "Worth knowing before you import" })).toBeVisible();
+  await expect(page.locator("[data-test=worth]")).toContainText(
+    "The next invoice number goes on from INV-2026-0015: INV-2026-0016.",
+  );
+  await page.getByRole("button", { name: "Import now" }).click();
+
+  // Done: what came across, and what to do next.
+  await expect(steps).toHaveAttribute("data-stage", "imported", { timeout: 30_000 });
+  await expect(page.locator("[data-test=imported]")).toHaveText(
+    /^Imported in .+\. 8 customers, 18 invoices, 12 payments, 6 products and the rest\. The totals match\.$/,
+  );
+  await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
+    "Stop the earlier system",
+    "Invite customers to the portal",
+    "Connect Stripe and PayPal",
+  ]);
+
+  // The overview says what came across, when and by whom, with Undo while nothing new has been added.
+  await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
+  await expect(page).toHaveURL(at("/admin/settings/data"));
+  await expect(page.locator("[data-test=comes]")).toHaveText(
+    "Customers 8 · Invoices 18 · Payments 12 · Products 6 · Tax rates 3",
+  );
+  await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
+  await expect(row(page, "Imported")).toContainText(
+    "The totals matched the file's: $5,791.65 outstanding in 4 open invoices.",
+  );
+  await expect(page.getByText("Another import file goes only into an empty BillCycle.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Start the import" })).toHaveCount(0);
+
+  // What came across is BillCycle's now.
+  await page.goto(at("/admin/customers"));
+  await expect(page).toHaveTitle("Customers · BillCycle");
+  await expect(page.getByRole("link", { name: "Harbor & Pine Dental" })).toBeVisible();
+
+  // Undo, with the sign-in still recent, takes it all back out, and the overview says so.
+  await page.goto(at("/admin/settings/data"));
+  await expect(page).toHaveTitle("Import & export · BillCycle");
+  await row(page, "Imported").getByRole("button", { name: "Undo the import" }).click();
+  await expect(page.locator(".toast", { hasText: "The import was undone." })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-test=comes]")).toHaveText(
+    /^Nothing: the import of [A-Z][a-z]{2} \d+, \d{4} was undone$/,
+  );
+  await expect(row(page, "What came across")).toContainText(/Undone [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
+  await expect(page.getByRole("link", { name: "Start the import" })).toBeVisible();
+
+  // BillCycle is empty again, and offers the import where it starts empty.
+  await page.goto(at("/admin/customers"));
+  await expect(page).toHaveTitle("Customers · BillCycle");
+  await expect(page.getByRole("heading", { name: "No customers yet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import from another system" })).toHaveAttribute(
+    "href",
+    "/admin/settings/data/import",
+  );
+});
+
+test("Billing is offered no import, and has no Import & export under Settings", async ({ page }) => {
+  // Somebody on Billing, with a password of their own.
+  const admin = await request.newContext({ baseURL: server!.address });
+  expect(
+    (
+      await admin.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
+    ).status(),
+  ).toBe(201);
+  const added = await admin.post("/api/v1/admin/team", {
+    data: { name: "Lee Chen", username: "lchen", email: "lee@example.com", role: "billing" },
+  });
+  expect(added.status()).toBe(201);
+  const temporary = ((await added.json()) as { temporary_password: string }).temporary_password;
+  await admin.dispose();
+  const password = "harbor-quill-orbit-48";
+  const first = await request.newContext({ baseURL: server!.address });
+  expect(
+    (await first.post("/api/v1/admin/sessions", { data: { username: "lchen", password: temporary } })).status(),
+  ).toBe(201);
+  expect((await first.put("/api/v1/admin/first-password", { data: { password } })).status()).toBe(200);
+  await first.dispose();
+
+  // Home's first day offers New invoice, and no import.
+  await signIn(page, "/admin/", "lchen", password);
+  await expect(page).toHaveTitle("Home · BillCycle");
+  const billed = page.locator(".card", { has: page.getByRole("heading", { name: "Billed and collected" }) });
+  await expect(billed.getByRole("link", { name: "New invoice" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import from another system" })).toHaveCount(0);
+  await expect(page.getByText("Bring your customers")).toHaveCount(0);
+
+  // Nor do the empty Customers and Invoices.
+  await page.goto(at("/admin/customers"));
+  await expect(page).toHaveTitle("Customers · BillCycle");
+  await expect(page.getByRole("heading", { name: "No customers yet" })).toBeVisible();
+  await expect(page.getByText("Add the first, with a name and an email; the rest can come later.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import from another system" })).toHaveCount(0);
+  await page.goto(at("/admin/invoices"));
+  await expect(page).toHaveTitle("Invoices · BillCycle");
+  await expect(page.getByRole("heading", { name: "No invoices yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New invoice", "New subscription"]);
+
+  // Settings lists no Import & export, and its address is not theirs to open.
+  await page.goto(at("/admin/settings/general"));
+  await expect(page).toHaveTitle("General · BillCycle");
+  await expect(page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" })).toHaveCount(0);
+  await page.goto(at("/admin/settings/data/import"));
+  await expect(page.getByRole("heading", { level: 1, name: "You can't open this page" })).toBeVisible();
+});

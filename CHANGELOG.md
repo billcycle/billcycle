@@ -272,6 +272,9 @@ release notes from pull request labels, not here.
 * [BUGFIX] The portal's sign-in page says customers sign in to see and pay their invoices while they can pay online, where it said only to see them.
 * [BUGFIX] In the portal, autopay paused after its last try at an invoice was declined says so, naming the invoice, where it said the method it charged was gone.
 * [BUGFIX] Time shows Ready to invoice under a week with nothing logged while anything is ready, as on a Monday morning, where it hid last week's time not invoiced and its drafts.
+* [FEATURE] Import everything from a BillCycle import file under Settings › Import & export, after a dry run that writes nothing, and undo it while nothing new has been added; also with `billcycle import`. The file's format is documented, with a sample to download.
+* [FEATURE] Home's setup list, setup's last page and the empty Customers and Invoices pages offer the import to Admins; the empty Invoices page offers New subscription too.
+* [CHANGE] Settings › Invoices & quotes counts numbers not used as skipped, whatever skipped them.
 
 ## 0.1.0 / 2026-12-07
 
