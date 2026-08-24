@@ -382,6 +382,9 @@ func worthKnowing(x *imports.Warning) []string {
 		}
 		return []string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, " +
 			"as Settings › Taxes sets."}
+	case imports.WarnQuoteReminders:
+		return []string{fmt.Sprintf("%s within a week: %s reminder is taken as sent.",
+			counted(x.Count, "pending quote runs out", "pending quotes run out"), pick(x.Count, "its", "their"))}
 	case imports.WarnBusiness:
 		business := v["business"]
 		if business == "" {

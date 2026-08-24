@@ -14,7 +14,10 @@
 package imports
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +27,10 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/links"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -294,6 +301,98 @@ func TestWritingQuotesFails(t *testing.T) {
 			testsupport.Fail(t, l.db, tc.fault)
 			if _, err := l.tryWorkOut(Sample(), Choices{}, nil); !errors.Is(err, testsupport.ErrInjected) {
 				t.Errorf("err = %v, want the injected failure", err)
+			}
+		})
+	}
+}
+
+// queued is an outbox that keeps what it is given to send.
+type queued []mailer.Message
+
+func (q *queued) Queue(_ context.Context, _ *gorm.DB, m mailer.Message) error {
+	*q = append(*q, m)
+	return nil
+}
+
+// A quote waiting on its customer whose reminder's day came on the day of
+// the import or before is taken as reminded at the import, which the dry
+// run counts, and the morning's pass after it reminds of none of them; one
+// whose day is the morning after is reminded of then, and the sample's own
+// on its day.
+func TestQuoteRemindersAfterAnImport(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	harbor := quoteOf(t, f, "q-harbor-refresh")
+	total := int64(431320)
+	for i, tc := range []struct{ until, sent string }{
+		// Its reminder's day was Dec 5, before the import.
+		{"2026-12-12", ""},
+		// Dec 8, the import's own day.
+		{"2026-12-15", ""},
+		// Dec 9, the morning after.
+		{"2026-12-16", ""},
+		// Sent in its last week, so never reminded of.
+		{"2026-12-13", "2026-12-07T10:00:00-05:00"},
+		// Run out already.
+		{"2026-12-07", ""},
+	} {
+		q := *harbor
+		q.ID, q.Number, q.ValidUntil = fmt.Sprintf("q-harbor-%d", i+1), fmt.Sprintf("QUO-2026-%04d", 101+i), tc.until
+		if tc.sent != "" {
+			q.SentAt, q.ViewedAt = tc.sent, ""
+		}
+		f.Quotes = append(f.Quotes, q)
+		total += 130820
+	}
+	f.Manifest.Totals.Quotes["USD"] = importfile.QuoteTotals{Total: importfile.MoneyOf(total, "USD")}
+	data := fileOf(t, f)
+
+	w := l.workOut(t, data, Choices{}, nil)
+	if x := warning(w, WarnQuoteReminders); x == nil || x.Count != 2 {
+		t.Errorf("reminders: %+v", x)
+	}
+	l.importedFrom(t, data)
+	reminded := func() []string {
+		var numbers []string
+		if err := l.db.Model(&models.Quote{}).Where("reminded_at IS NOT NULL").Order("number").
+			Pluck("number", &numbers).Error; err != nil {
+			t.Fatal(err)
+		}
+		return numbers
+	}
+	if got := reminded(); !slices.Equal(got, []string{"QUO-2026-0101", "QUO-2026-0102"}) {
+		t.Errorf("taken as reminded: %v", got)
+	}
+
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		at     time.Time
+		number string
+	}{
+		{"the morning after", time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC), "QUO-2026-0103"},
+		{"the sample's own day", time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), "QUO-2026-0007"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := func() time.Time { return tc.at }
+			var sent queued
+			qs := quotes.New(l.db, l.rules, quotes.Needs{
+				Links: links.New(l.db, keys, "https://billing.northwind.example", clock, nil), Outbox: &sent,
+			}, quotes.Options{Now: clock}, testsupport.Logger())
+			n, err := qs.RemindDue(context.Background())
+			if err != nil || n != 1 || len(sent) == 0 || sent[0].Template != mailer.TemplateQuoteReminder {
+				t.Fatalf("reminded of %d (%v): %+v", n, err, sent)
+			}
+			var q models.Quote
+			if err := l.db.Where("number = ?", tc.number).Take(&q).Error; err != nil {
+				t.Fatal(err)
+			}
+			if sent[0].Document == nil || sent[0].Document.ID != q.ID || q.RemindedAt == nil ||
+				!q.RemindedAt.Equal(tc.at) {
+				t.Errorf("reminded of %+v, not %s (%+v)", sent[0].Document, tc.number, q.RemindedAt)
 			}
 		})
 	}

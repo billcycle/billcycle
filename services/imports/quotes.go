@@ -44,8 +44,14 @@ type quote struct {
 // stops the import: sums that do not add up, a number another quote has, a
 // status its sending or its answer disagrees with, a currency other than
 // its customer's, a part out of what the editor allows.
+//
+// A quote the morning's pass would remind its customer of now, its
+// reminder's day come on the day of the import or before, is taken as
+// reminded at the import: the pass catches a missed day up, and the system
+// the quote came from had its day to remind them.
 func (w *work) checkQuotes() {
 	numbers := map[string]*importfile.Quote{}
+	zone := zoneOf(w.v)
 	for i := range w.file.Quotes {
 		f := &w.file.Quotes[i]
 		bad := func(format string, args ...any) { w.problem("quotes", f.At, f.ID, format, args...) }
@@ -94,6 +100,10 @@ func (w *work) checkQuotes() {
 		}
 		w.checkQuoteStatus(q, bad)
 		w.checkQuoteLines(q, bad)
+		if quotes.ReminderDue(q.row, w.today, zone) {
+			r.RemindedAt = &w.now
+			w.warn(WarnQuoteReminders).Count++
+		}
 		w.quotes = append(w.quotes, q)
 	}
 }

@@ -9969,6 +9969,8 @@ export const en = {
       taxesKept:
         "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as {taxes} sets.",
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
+      quote_reminders:
+        "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
       business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
       businessNone:
         "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",

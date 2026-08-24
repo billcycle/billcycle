@@ -409,6 +409,12 @@ does. No link to it was ever made: staff remind the customer of a
 pending one, which sends one. A quote that asked for a deposit comes
 across without one.
 
+A pending quote is reminded of a week before `valid_until`. One whose
+reminder's day is the day of the import or before it is taken as
+reminded already, as the system it came from had that day to remind its
+customer: the morning after the import sends nothing for it. The dry run
+counts them. One whose day comes later is reminded on that day.
+
 <!-- importfile: Quote -->
 | Field | Type | Required | What it holds |
 |---|---|---|---|

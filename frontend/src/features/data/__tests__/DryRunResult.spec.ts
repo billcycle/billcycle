@@ -130,6 +130,16 @@ describe("a dry run's result", () => {
       want: ["Invoices keep the tax they were issued with. New ones are taxed at the one rate Taxes sets."],
     },
     {
+      name: "quotes whose reminder is taken as sent",
+      warning: { code: "quote_reminders", count: 2 },
+      want: ["2 pending quotes run out within a week: their reminder is taken as sent."],
+    },
+    {
+      name: "a quote whose reminder is taken as sent",
+      warning: { code: "quote_reminders", count: 1 },
+      want: ["1 pending quote runs out within a week: its reminder is taken as sent."],
+    },
+    {
       name: "the business",
       warning: { code: "business", values: { business: "Harbor & Pine Studio", address: "Portland, OR" } },
       want: [

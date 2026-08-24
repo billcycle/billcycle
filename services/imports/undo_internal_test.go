@@ -32,7 +32,13 @@ import (
 // imported is the sample, imported.
 func (l *lab) imported(t *testing.T) models.Import {
 	t.Helper()
-	ready := l.ready(t, Sample())
+	return l.importedFrom(t, Sample())
+}
+
+// importedFrom is the import file data, imported.
+func (l *lab) importedFrom(t *testing.T, data []byte) models.Import {
+	t.Helper()
+	ready := l.ready(t, data)
 	if _, err := l.svc.Import(context.Background(), l.alex, ready.ID, ready.DryRunKey); err != nil {
 		t.Fatal(err)
 	}

@@ -133,16 +133,21 @@ func (s *Service) remindDue(ctx context.Context, id uint64) (bool, error) {
 	return sent, err
 }
 
-// dueReminder reports whether q is due its reminder today: it waits on its
-// customer, has not run out, nobody reminded them of it since it was last
-// sent, and its reminder's day has come, after the day it was last sent.
-func (s *Service) dueReminder(q models.Quote) bool {
-	today := s.Today()
+// dueReminder reports whether q is due its reminder today (ReminderDue).
+func (s *Service) dueReminder(q models.Quote) bool { return ReminderDue(q, s.Today(), s.zone()) }
+
+// ReminderDue reports whether q is due its reminder on today, a day where
+// the business is, in loc: it waits on its customer, has not run out,
+// nobody reminded them of it since it was last sent, and its reminder's day
+// has come, after the day it was last sent. The morning's pass sends it, a
+// day late when the pass did not run on it; an import takes it as sent
+// already, as the system the quote came from had its day to send it.
+func ReminderDue(q models.Quote, today string, loc *time.Location) bool {
 	if q.Status != models.QuotePending || q.RemindedAt != nil || q.ValidUntil < today || q.SentAt == nil {
 		return false
 	}
 	on := remindOn(q)
-	return on <= today && s.local(*q.SentAt) < on
+	return on <= today && q.SentAt.In(loc).Format(time.DateOnly) < on
 }
 
 // remindOn is the day q's customer is reminded of it: a week before its last

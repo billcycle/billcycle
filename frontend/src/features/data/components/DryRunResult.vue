@@ -78,6 +78,7 @@ function said(w: Warning): Part[][] {
     case "english":
     case "not_english":
     case "tax_exempt":
+    case "quote_reminders":
       return [text(t(`imports.worth.${w.code}`, { n: whole(n) }, n))];
     case "person_names":
       return each((e) => t("imports.worth.person_names", { ...e }), "person_namesMore");

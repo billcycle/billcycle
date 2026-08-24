@@ -73,6 +73,9 @@ const (
 	// WarnTaxesKept says the invoices keep the tax they were issued with,
 	// and new ones are taxed as Settings › Taxes says (Values: by).
 	WarnTaxesKept = "taxes_kept"
+	// WarnQuoteReminders are the quotes waiting on their customers that run
+	// out within a week, whose reminder the import takes as sent.
+	WarnQuoteReminders = "quote_reminders"
 	// WarnBusiness says what sent invoices and quotes show of the
 	// business, as Settings › General has it now (Values: business,
 	// address).
