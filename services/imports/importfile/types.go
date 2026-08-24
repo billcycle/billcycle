@@ -39,6 +39,7 @@ type File struct {
 	Customers []Customer `kind:"customers"`
 	Products  []Product  `kind:"products"`
 	TaxRates  []TaxRate  `kind:"tax_rates"`
+	Quotes    []Quote    `kind:"quotes"`
 	Invoices  []Invoice  `kind:"invoices"`
 	Payments  []Payment  `kind:"payments"`
 }
@@ -59,6 +60,7 @@ type Manifest struct {
 type Totals struct {
 	Invoices map[string]InvoiceTotals `json:"invoices,omitempty" import:"object"`
 	Payments map[string]PaymentTotals `json:"payments,omitempty" import:"object"`
+	Quotes   map[string]QuoteTotals   `json:"quotes,omitempty" import:"object"`
 }
 
 // InvoiceTotals are what the invoices in one currency come to: the total
@@ -75,6 +77,13 @@ type InvoiceTotals struct {
 type PaymentTotals struct {
 	Amount    Money `json:"amount" import:"money,required"`
 	Unapplied Money `json:"unapplied" import:"money,required"`
+}
+
+// QuoteTotals are what the quotes in one currency that were sent come to:
+// those waiting on their customers, approved and declined, as a draft was
+// never offered.
+type QuoteTotals struct {
+	Total Money `json:"total" import:"money,required"`
 }
 
 // Customer is a line of customers.jsonl.
@@ -243,4 +252,58 @@ type Allocation struct {
 	FromCredit bool   `json:"from_credit,omitempty" import:"bool"`
 	AppliedOn  string `json:"applied_on,omitempty" import:"day"`
 	AppliedBy  string `json:"applied_by,omitempty" import:"user"`
+}
+
+// Quote is a line of quotes.jsonl: work offered to a customer, with its
+// answer once it has one.
+type Quote struct {
+	At           int         `json:"-"`
+	ID           string      `json:"id" import:"id,required"`
+	Customer     string      `json:"customer" import:"ref(customers),required"`
+	Number       string      `json:"number" import:"text 64,required"`
+	Status       string      `json:"status" import:"one of,required" words:"draft pending approved declined"`
+	Title        string      `json:"title,omitempty" import:"text 255"`
+	Note         string      `json:"note,omitempty" import:"text 1000"`
+	IssuedOn     string      `json:"issued_on" import:"day,required"`
+	ValidUntil   string      `json:"valid_until" import:"day,required"`
+	Currency     string      `json:"currency" import:"text 3,required"`
+	SendTo       []string    `json:"send_to,omitempty" import:"list of email"`
+	PreparedBy   string      `json:"prepared_by,omitempty" import:"user"`
+	Lines        []QuoteLine `json:"lines" import:"list,required"`
+	Taxes        []Tax       `json:"taxes,omitempty" import:"list"`
+	Subtotal     Money       `json:"subtotal" import:"money,required"`
+	Tax          Money       `json:"tax" import:"money,required"`
+	Total        Money       `json:"total" import:"money,required"`
+	MonthlyTotal Money       `json:"monthly_total" import:"money,required"`
+	OneTimeAs    string      `json:"one_time_as,omitempty" import:"one of" words:"invoice later subscription"`
+	MonthlyAs    string      `json:"monthly_as,omitempty" import:"one of" words:"add own"`
+	SentAt       string      `json:"sent_at,omitempty" import:"instant"`
+	SentBy       string      `json:"sent_by,omitempty" import:"user"`
+	ViewedAt     string      `json:"viewed_at,omitempty" import:"instant"`
+	Decision     *Decision   `json:"decision,omitempty" import:"object"`
+	CreatedBy    string      `json:"created_by,omitempty" import:"user"`
+	CreatedAt    string      `json:"created_at,omitempty" import:"instant"`
+}
+
+// QuoteLine is one of a quote's lines: as an invoice's, billed once, or
+// every month once the quote is approved.
+type QuoteLine struct {
+	Line
+	Monthly bool `json:"monthly,omitempty" import:"bool"`
+}
+
+// Decision is a quote's answer: who gave it, how it came, and, for one
+// given online, what they signed it with and from where.
+type Decision struct {
+	ByName      string `json:"by_name" import:"text 255,required"`
+	CameThrough string `json:"came_through" import:"one of,required" words:"link portal staff"`
+	GivenAs     string `json:"given_as,omitempty" import:"one of" words:"phone email in_person paper"`
+	GivenOn     string `json:"given_on" import:"day,required"`
+	DecidedAt   string `json:"decided_at" import:"instant,required"`
+	RecordedBy  string `json:"recorded_by,omitempty" import:"user"`
+	TypedName   string `json:"typed_name,omitempty" import:"text 255"`
+	Terms       string `json:"terms,omitempty" import:"text 16000"`
+	Reason      string `json:"reason,omitempty" import:"text 1000"`
+	IPAddress   string `json:"ip_address,omitempty" import:"text 45"`
+	UserAgent   string `json:"user_agent,omitempty" import:"text 255"`
 }

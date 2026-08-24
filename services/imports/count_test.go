@@ -60,16 +60,19 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 		name  string
 		leave []string
 		left  []string
-		// unlinked are the invoices that come without their products.
-		unlinked int
+		// unlinked are the invoices and the quotes that come without their
+		// products.
+		unlinked, quotes int
 	}{
-		{"nothing", nil, nil, 0},
-		{"customers, and what names them", []string{"customers"}, []string{"customers", "invoices", "payments"}, 0},
-		{"tax rates, and the invoices that name them", []string{"tax_rates"},
-			[]string{"tax_rates", "invoices", "payments"}, 0},
-		{"invoices, and the payments of them", []string{"invoices"}, []string{"invoices", "payments"}, 0},
-		{"products, from the invoices' lines too", []string{"products"}, []string{"products"}, 6},
-		{"payments alone", []string{"payments"}, []string{"payments"}, 0},
+		{"nothing", nil, nil, 0, 0},
+		{"customers, and what names them", []string{"customers"},
+			[]string{"customers", "quotes", "invoices", "payments"}, 0, 0},
+		{"tax rates, and the documents that name them", []string{"tax_rates"},
+			[]string{"tax_rates", "quotes", "invoices", "payments"}, 0, 0},
+		{"invoices, and the payments of them", []string{"invoices"}, []string{"invoices", "payments"}, 0, 0},
+		{"products, from the documents' lines too", []string{"products"}, []string{"products"}, 6, 4},
+		{"payments alone", []string{"payments"}, []string{"payments"}, 0, 0},
+		{"quotes alone", []string{"quotes"}, []string{"quotes"}, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := read(t, imports.Sample(), imports.Choices{Leave: tc.leave})
@@ -84,10 +87,20 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 			if got := b.Unlinked["invoice_products"]; got != tc.unlinked {
 				t.Errorf("unlinked = %d, want %d", got, tc.unlinked)
 			}
+			if got := b.Unlinked["quote_products"]; got != tc.quotes {
+				t.Errorf("quotes unlinked = %d, want %d", got, tc.quotes)
+			}
 			for _, inv := range b.File.Invoices {
 				for _, l := range inv.Lines {
 					if l.Product != "" && tc.unlinked > 0 {
 						t.Errorf("%s still names %s", inv.ID, l.Product)
+					}
+				}
+			}
+			for _, q := range b.File.Quotes {
+				for _, l := range q.Lines {
+					if l.Product != "" && tc.quotes > 0 {
+						t.Errorf("%s still names %s", q.ID, l.Product)
 					}
 				}
 			}
@@ -104,6 +117,11 @@ func TestTheFileSourceRefuses(t *testing.T) {
 			f.Invoices[i].Lines[j].Product = ""
 		}
 	}
+	for i := range f.Quotes {
+		for j := range f.Quotes[i].Lines {
+			f.Quotes[i].Lines[j].Product = ""
+		}
+	}
 	withoutProducts := written(t, f)
 	for _, tc := range []struct {
 		name  string
@@ -111,7 +129,7 @@ func TestTheFileSourceRefuses(t *testing.T) {
 		leave []string
 	}{
 		{"a kind the file does not hold", withoutProducts, []string{"products"}},
-		{"a kind BillCycle does not read", sample, []string{"refunds"}},
+		{"a kind BillCycle does not read", sample, []string{"projects"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := imports.FileSource().Read(ctx, imports.Staged{Data: tc.data}, imports.Choices{Leave: tc.leave})
@@ -132,6 +150,9 @@ func TestNeeds(t *testing.T) {
 	needs[0] = "changed"
 	if got := imports.Needs("payments"); !slices.Equal(got, []string{"customers", "invoices"}) {
 		t.Errorf("needs = %v", got)
+	}
+	if got := imports.Needs("quotes"); !slices.Equal(got, []string{"customers", "tax_rates"}) {
+		t.Errorf("quotes need %v", got)
 	}
 	if got := imports.Needs("customers"); got != nil {
 		t.Errorf("customers need %v", got)
@@ -164,6 +185,7 @@ func TestCountTheSample(t *testing.T) {
 		{Kind: "invoices", Count: 18, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
 			Last: "INV-2026-0015"},
 		{Kind: "payments", Count: 12, Needs: []string{"customers", "invoices"}},
+		{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}},
 		{Kind: "products", Count: 6},
 		{Kind: "tax_rates", Count: 3},
 	}
@@ -186,10 +208,10 @@ func TestCountAFileWithNoNumbersAndNoProducts(t *testing.T) {
 	for _, k := range found.Kinds {
 		kinds = append(kinds, k.Kind)
 	}
-	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "tax_rates"}) {
+	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "quotes", "tax_rates"}) {
 		t.Errorf("found %v", kinds)
 	}
-	if inv := found.Kinds[2]; inv.First != "" || inv.Last != "" {
+	if inv := found.Kinds[1]; inv.First != "" || inv.Last != "" {
 		t.Errorf("first %q, last %q", inv.First, inv.Last)
 	}
 }

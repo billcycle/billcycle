@@ -110,6 +110,11 @@ describe("a dry run's result", () => {
       want: ["1 invoice names a product, which are left out: it comes across without it."],
     },
     {
+      name: "quotes naming a product left out",
+      warning: { code: "unlinked", count: 4, values: { link: "quote_products" } },
+      want: ["4 quotes name a product, which are left out: they come across without it."],
+    },
+    {
       name: "records naming another left out",
       warning: { code: "unlinked", count: 3, values: { link: "elsewhere" } },
       want: ["3 records name a record left out, and come across without it."],
@@ -127,17 +132,19 @@ describe("a dry run's result", () => {
     {
       name: "the business",
       warning: { code: "business", values: { business: "Harbor & Pine Studio", address: "Portland, OR" } },
-      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio, Portland, OR."],
+      want: [
+        "Sent invoices and quotes show the business as Settings › General has it now: Harbor & Pine Studio, Portland, OR.",
+      ],
     },
     {
       name: "the business without an address",
       warning: { code: "business", values: { business: "Harbor & Pine Studio" } },
-      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio."],
+      want: ["Sent invoices and quotes show the business as Settings › General has it now: Harbor & Pine Studio."],
     },
     {
       name: "no business",
       warning: { code: "business", values: {} },
-      want: ["Sent invoices show the business as Settings › General has it now, which names none yet."],
+      want: ["Sent invoices and quotes show the business as Settings › General has it now, which names none yet."],
     },
     {
       name: "void invoices",

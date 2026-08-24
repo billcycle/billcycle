@@ -204,8 +204,9 @@ func progressTo(w io.Writer, name string, dry bool) func(imports.Progress) {
 var foundHow = map[string]string{
 	"customers": "With their people, notes, terms and tax exemptions",
 	"payments":  "With what each paid, and account credit",
+	"quotes":    "With their answers, and what an approval started",
 	"products":  "SKU, name, price, unit and tax",
-	"tax_rates": "Kept on the invoices that used them",
+	"tax_rates": "Kept on the invoices and quotes that used them",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -265,6 +266,7 @@ var kindNames = map[string][2]string{
 	"customers": {"customer", "customers"},
 	"invoices":  {"invoice", "invoices"},
 	"payments":  {"payment", "payments"},
+	"quotes":    {"quote", "quotes"},
 	"products":  {"product", "products"},
 	"tax_rates": {"tax rate", "tax rates"},
 }
@@ -383,12 +385,14 @@ func worthKnowing(x *imports.Warning) []string {
 	case imports.WarnBusiness:
 		business := v["business"]
 		if business == "" {
-			return []string{"Sent invoices show the business as Settings › General has it now, which names none yet."}
+			return []string{"Sent invoices and quotes show the business as Settings › General has it now, which names " +
+				"none yet."}
 		}
 		if v["address"] != "" {
 			business += ", " + v["address"]
 		}
-		return []string{fmt.Sprintf("Sent invoices show the business as Settings › General has it now: %s.", business)}
+		return []string{fmt.Sprintf("Sent invoices and quotes show the business as Settings › General has it now: %s.",
+			business)}
 	case imports.WarnVoid:
 		return each(func(e map[string]string) string {
 			if e["reason"] == "" {
@@ -445,9 +449,10 @@ func unlinked(link string, count int) string {
 	case "invoice_payments":
 		return fmt.Sprintf("%s paid by payments, which are left out: %s what was paid of %s.",
 			counted(count, "invoice was", "invoices were"), pick(count, "it keeps", "they keep"), pick(count, "it", "them"))
-	case "invoice_products":
+	case "invoice_products", "quote_products":
+		document := strings.TrimSuffix(link, "_products")
 		return fmt.Sprintf("%s a product, which are left out: %s without it.",
-			counted(count, "invoice names", "invoices name"), pick(count, "it comes across", "they come across"))
+			counted(count, document+" names", document+"s name"), pick(count, "it comes across", "they come across"))
 	}
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))

@@ -9258,6 +9258,7 @@ export const en = {
       customers: "{n} customers | {n} customer | {n} customers",
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
+      quotes: "{n} quotes | {n} quote | {n} quotes",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
       rest: "{counts} and the rest",
@@ -9744,6 +9745,7 @@ export const en = {
       customers: "Customers",
       invoices: "Invoices",
       payments: "Payments",
+      quotes: "Quotes",
       products: "Products",
       tax_rates: "Tax rates",
     },
@@ -9751,6 +9753,7 @@ export const en = {
       customers: "Customers",
       invoices: "Invoices",
       payments: "Payments",
+      quotes: "Quotes",
       products: "Products",
       tax_rates: "Taxes",
     },
@@ -9761,14 +9764,16 @@ export const en = {
       invoicesOne: "Number kept, {first}",
       invoicesNone: "Drafts, which have no number yet",
       payments: "With what each paid, and account credit",
+      quotes: "With their answers, and what an approval started",
       products: "SKU, name, price, unit and tax",
-      tax_rates: "Kept on the invoices that used them",
+      tax_rates: "Kept on the invoices and quotes that used them",
     },
     // So many of a kind, as the end of an import counts them.
     counted: {
       customers: "{n} customers | {n} customer | {n} customers",
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
+      quotes: "{n} quotes | {n} quote | {n} quotes",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
     },
@@ -9847,6 +9852,7 @@ export const en = {
         customers: "Bring customers",
         invoices: "Bring invoices",
         payments: "Bring payments",
+        quotes: "Bring quotes",
         products: "Bring products",
         tax_rates: "Bring tax rates",
       },
@@ -9856,6 +9862,7 @@ export const en = {
         customers: "customers",
         invoices: "invoices",
         payments: "payments",
+        quotes: "quotes",
         products: "products",
         tax_rates: "tax rates",
       },
@@ -9953,6 +9960,8 @@ export const en = {
           "{n} invoice was paid by payments, which are left out: it keeps what was paid of it. | {n} invoices were paid by payments, which are left out: they keep what was paid of them.",
         invoice_products:
           "{n} invoice names a product, which are left out: it comes across without it. | {n} invoices name a product, which are left out: they come across without it.",
+        quote_products:
+          "{n} quote names a product, which are left out: it comes across without it. | {n} quotes name a product, which are left out: they come across without it.",
         other:
           "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
       },
@@ -9960,8 +9969,9 @@ export const en = {
       taxesKept:
         "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as {taxes} sets.",
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
-      business: "Sent invoices show the business as Settings › General has it now: {business}.",
-      businessNone: "Sent invoices show the business as Settings › General has it now, which names none yet.",
+      business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
+      businessNone:
+        "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",
       void: "{number} comes across void: “{reason}”.",
       voidPlain: "{number} comes across void.",
       voidMore: "{n} more invoice comes across void. | {n} more invoices come across void.",

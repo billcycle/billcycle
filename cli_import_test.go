@@ -85,7 +85,8 @@ func TestTheImportCommand(t *testing.T) {
 		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
 		"\n  Customers   8  With their people, notes, terms and tax exemptions\n",
 		"\n  Invoices   18  Numbers kept, INV-2025-0418 to INV-2026-0015\n",
-		"\n  Tax rates   3  Kept on the invoices that used them\n",
+		"\n  Quotes      5  With their answers, and what an approval started\n",
+		"\n  Tax rates   3  Kept on the invoices and quotes that used them\n",
 		"Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
@@ -104,7 +105,7 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 18 invoices, 12 payments, 6 products and 3 tax rates. The totals match the file's: ",
+		": 8 customers, 18 invoices, 12 payments, 5 quotes, 6 products and 3 tax rates. The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
 	prepared(t, func(gdb *gorm.DB) error {
@@ -274,6 +275,12 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		{"naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
 			Values: map[string]string{"link": "invoice_products"}},
 			[]string{"2 invoices name a product, which are left out: they come across without it."}},
+		{"quotes naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 4,
+			Values: map[string]string{"link": "quote_products"}},
+			[]string{"4 quotes name a product, which are left out: they come across without it."}},
+		{"a quote naming a product left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "quote_products"}},
+			[]string{"1 quote names a product, which are left out: it comes across without it."}},
 		{"naming a record left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "invoice_projects"}},
 			[]string{"1 record names a record left out, and comes across without it."}},
@@ -285,12 +292,12 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate Settings › Taxes sets."}},
 		{"the business", imports.Warning{Code: imports.WarnBusiness, Count: 17,
 			Values: map[string]string{"business": "Northwind IT", "address": "12 Pier Road, Portland, ME 04101"}},
-			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},
 		{"the business, nowhere", imports.Warning{Code: imports.WarnBusiness, Count: 17,
 			Values: map[string]string{"business": "Northwind IT"}},
-			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now: Northwind IT."}},
 		{"no business", imports.Warning{Code: imports.WarnBusiness, Count: 17, Values: map[string]string{"business": ""}},
-			[]string{"Sent invoices show the business as Settings › General has it now, which names none yet."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now, which names none yet."}},
 		{"void", imports.Warning{Code: imports.WarnVoid, Count: 13, More: 11, Examples: []map[string]string{
 			{"number": "INV-2026-0003", "reason": "Billed twice"}, {"number": "INV-2026-0004"},
 		}}, []string{

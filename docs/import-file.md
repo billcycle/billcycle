@@ -1,12 +1,12 @@
 # The BillCycle import file
 
 A BillCycle import file brings a business's records into BillCycle in one
-go: its customers with their people and notes, its products, and its
-invoices and payments with their numbers, as they stand. BillCycle reads
-the whole file and checks it before anything is written, does a dry run
-that works the whole import out and writes nothing, and then imports it,
-in one transaction. Until something new is added, the import can be
-undone.
+go: its customers with their people and notes, its products, its invoices
+and payments with their numbers, and its quotes with their answers, as
+they stand. BillCycle reads the whole file and checks it before anything
+is written, does a dry run that works the whole import out and writes
+nothing, and then imports it, in one transaction. Until something new is
+added, the import can be undone.
 
 Export everything on another BillCycle holds one, named
 `billcycle-import.zip`. For any other system, a converter written for it
@@ -32,6 +32,7 @@ each kind of record:
 | `tax_rates.jsonl` | the tax rates documents' taxes name |
 | `invoices.jsonl` | invoices, with their lines and taxes |
 | `payments.jsonl` | payments, with what each paid |
+| `quotes.jsonl` | quotes, with their lines, taxes and answers |
 
 A kind with no records may be left out. The file holds nothing else: a
 member BillCycle does not read, a folder included, is a problem, as is a
@@ -105,8 +106,8 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices` and `payments`. Each must equal the lines its member holds, and every kind the file holds must be counted |
-| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices or payments |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments or quotes |
 
 ### totals
 
@@ -121,6 +122,7 @@ nothing at all in it.
 |---|---|---|---|
 | `invoices` | object | no | the invoices' totals, by currency |
 | `payments` | object | no | the payments' totals, by currency |
+| `quotes` | object | no | the quotes' totals, by currency |
 
 <!-- importfile: InvoiceTotals -->
 | Field | Type | Required | What it holds |
@@ -134,6 +136,11 @@ nothing at all in it.
 |---|---|---|---|
 | `amount` | money | yes | the payments' amounts |
 | `unapplied` | money | yes | what of them went to no invoice: the customers' account credit |
+
+<!-- importfile: QuoteTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `total` | money | yes | the totals of the quotes sent: pending, approved and declined |
 
 ## customers.jsonl
 
@@ -380,6 +387,98 @@ pays their next invoices.
 An invoice is paid on the day the last of its money came in: the latest
 `received_on`, or `applied_on` for credit, among its allocations.
 
+## quotes.jsonl
+
+A quote's lines and taxes are taken as written, as an invoice's are. The
+lines billed once add up to `subtotal`, or to `total` where the prices
+included the tax, and the taxes to `tax`; those billed every month add up
+to `monthly_total`, before tax, as each invoice that bills them is taxed
+on its own day. Each status must agree with what the quote says:
+
+| Status | Must have |
+|---|---|
+| `draft` | no `sent_at` and no `decision`: it was never offered |
+| `pending` | `sent_at`, and no `decision`: it waits on its customer |
+| `approved` | `sent_at` and an approving `decision` |
+| `declined` | `sent_at` and a declining `decision` |
+
+Whether a pending quote has run out BillCycle works out itself, from
+`valid_until`. A quote sent keeps the business as Settings › General has
+it at the import, and the customer as imported, as one BillCycle sends
+does. No link to it was ever made: staff remind the customer of a
+pending one, which sends one. A quote that asked for a deposit comes
+across without one.
+
+<!-- importfile: Quote -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `customer` | ref(customers) | yes | who it is offered to |
+| `number` | text 64 | yes | its number, kept as written, and unique among the file's quotes: a draft has one too |
+| `status` | one of | yes | `draft`, `pending`, `approved` or `declined`, as above |
+| `title` | text 255 | no | |
+| `note` | text 1000 | no | printed on it |
+| `issued_on` | day | yes | the day it is dated |
+| `valid_until` | day | yes | its last day, on or after `issued_on` |
+| `currency` | text 3 | yes | its customer's currency |
+| `send_to` | list of email | no | where it went, 20 at most; where a new quote to its customer goes if left out |
+| `prepared_by` | user | no | who it is from, as it prints them; the importing Admin if left out |
+| `lines` | list | yes | from 1 to 200, below |
+| `taxes` | list | no | the taxes on the lines billed once, as an invoice's, in the order they apply |
+| `subtotal` | money | yes | the lines billed once |
+| `tax` | money | yes | |
+| `total` | money | yes | from 0 |
+| `monthly_total` | money | yes | the lines billed every month, before tax, from 0 |
+| `one_time_as` | one of | no | what approving it does with what it bills once: `invoice`, an invoice for all of it; `later`, nothing yet, staff invoicing it when they choose; `subscription`, billed with the first invoice of the subscription its monthly lines start. `invoice` if left out |
+| `monthly_as` | one of | no | what approving it does with what it bills every month: `own`, a subscription of its own; `add`, added to one of the customer's. `own` if left out |
+| `sent_at` | instant | no | when it was last sent: given on every quote but a draft |
+| `sent_by` | user | no | who sent it |
+| `viewed_at` | instant | no | when its customer first opened it after it was last sent |
+| `decision` | object | no | its answer: given on an approved or declined quote alone, below |
+| `created_by` | user | no | who wrote it; the importing Admin if left out |
+| `created_at` | instant | no | when it was written; the moment of the import if left out |
+
+### lines
+
+As an invoice's lines, with one more field.
+
+<!-- importfile: QuoteLine -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `kind` | one of | yes | `item`, or `discount`: an amount, or a share, off the lines above it |
+| `product` | ref(products) | no | the product an item bills |
+| `description` | text 255 | no | what the line is for: given on every item |
+| `details` | text 2000 | no | printed under it |
+| `quantity` | qty | no | an item's quantity, above 0 and a million at most: given on every item alone |
+| `unit_price` | money | no | an item's price, from 0: given on every item alone |
+| `taxable` | bool | yes | the line is taxed |
+| `discount_percent` | pct | no | a discount's share of the lines above it, above 0 |
+| `discount_amount` | money | no | a discount's amount, above 0. A discount gives one of `discount_percent` and `discount_amount` |
+| `amount` | money | yes | what the line comes to: from 0 on an item, and 0 or below on a discount |
+| `monthly` | bool | no | it is billed every month once the quote is approved; billed once if left out |
+
+### decision
+
+Who answered the quote, and how. A yes or a no given online, by the
+emailed link or in the portal, keeps what it was signed with and where
+it came from; one given to staff keeps how, and who recorded it. A proof
+or a signed copy does not come across.
+
+<!-- importfile: Decision -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `by_name` | text 255 | yes | who answered, by name |
+| `came_through` | one of | yes | `link`, the emailed link; `portal`; or `staff`, given to staff, who recorded it |
+| `given_as` | one of | no | how it was given to staff: `phone`, `email`, `in_person` or `paper`. Given when it came through staff alone |
+| `given_on` | day | yes | the day it was given |
+| `decided_at` | instant | yes | when it was given, or recorded |
+| `recorded_by` | user | no | who recorded it: given when it came through staff alone; the importing Admin if left out then |
+| `typed_name` | text 255 | no | the name typed to sign a yes given online |
+| `terms` | text 16000 | no | the terms a yes given online agreed to |
+| `reason` | text 1000 | no | why it was declined: given on a declined quote alone |
+| `ip_address` | text 45 | no | the address an answer given online came from |
+| `user_agent` | text 255 | no | the browser it came from |
+
 ## Numbers
 
 Numbers are kept as written. The counts of Settings › Invoices & quotes
@@ -414,6 +513,7 @@ there were. Problems are:
   currency than its customer's;
 - two customers with one name or one contact's email, and numbers given
   twice;
+- a quote whose status disagrees with its sending or its answer;
 - a BillCycle that is not empty.
 
 What is worth knowing does not stop the import, and the dry run lists it

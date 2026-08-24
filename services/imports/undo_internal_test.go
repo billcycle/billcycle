@@ -52,8 +52,8 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
-	"products", "customers", "people", "customer_people", "customer_notes", "invoices", "invoice_lines",
-	"invoice_taxes", "payments", "payment_allocations", "import_rows",
+	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
+	"quote_decisions", "invoices", "invoice_lines", "invoice_taxes", "payments", "payment_allocations", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -194,6 +194,50 @@ func TestUndoRefuses(t *testing.T) {
 			}
 			l.change(t, "invoice_lines", line.ID, "description", "Something else")
 		}, "an invoice has changed since"},
+		{"a quote added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.Quote{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Status: models.QuoteDraft,
+				Number: "QUO-2026-0009", SendTo: []string{}, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a quote has been added since"},
+		{"a quote answered", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.QuoteDecision{
+				QuoteID: l.idOf(t, imp, "quotes", "q-harbor-refresh"), Answer: models.QuoteApproved, Version: 1,
+				Through: models.QuoteThroughLink, GivenOn: "2026-12-08", DecidedAt: later,
+			})
+		}, "a quote has been answered since"},
+		{"a link to a quote", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.DocumentLink{
+				Kind: models.LinkQuote, DocumentID: l.idOf(t, imp, "quotes", "q-harbor-refresh"), CreatedAt: later,
+				ExpiresAt: later,
+			})
+		}, "a link to a quote has been made"},
+		{"a project from a quote", func(t *testing.T, l *lab, imp models.Import) {
+			quote, customer := l.idOf(t, imp, "quotes", "q-juniper-cabling"), l.idOf(t, imp, "customers", "cus-juniper-ridge")
+			mustCreate(t, l.db, &models.Project{
+				CustomerID: &customer, Name: "Exam-room cabling",
+				Status: models.ProjectActive, QuoteID: &quote, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a project has been started from a quote"},
+		{"a quote's answer changed", func(t *testing.T, l *lab, imp models.Import) {
+			var d models.QuoteDecision
+			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-juniper-cabling")).Take(&d).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "quote_decisions", d.ID, "typed_name", "E. Park")
+		}, "a quote's answer has changed since"},
+		{"a quote's line changed", func(t *testing.T, l *lab, imp models.Import) {
+			var line models.QuoteLine
+			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-harbor-refresh")).Take(&line).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "quote_lines", line.ID, "description", "Something else")
+		}, "a quote has changed since"},
+		{"a quote changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "quotes", l.idOf(t, imp, "quotes", "q-harbor-refresh"), "title", "Something else")
+		}, "a quote has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)
@@ -333,8 +377,9 @@ func TestAnUndoThatFails(t *testing.T) {
 		{"looking at the activity", testsupport.Fault{Op: testsupport.Query, Table: "activity"}, nil},
 		{"reading what it wrote", testsupport.Fault{Op: testsupport.Query, Table: "import_rows"}, nil},
 		{"summing a row", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations", After: 1}, nil},
-		{"reading what it wrote, to delete", testsupport.Fault{Op: testsupport.Query, Table: "import_rows", After: 10},
-			nil},
+		// After the reading of each table's rows, to sum them.
+		{"reading what it wrote, to delete", testsupport.Fault{Op: testsupport.Query, Table: "import_rows",
+			After: len(carried)}, nil},
 		{"deleting a row", testsupport.Fault{Op: testsupport.Delete, Table: "customers"}, nil},
 		{"putting a count back", testsupport.Fault{Op: testsupport.Update, Table: "counters"}, nil},
 		{"forgetting what it wrote", testsupport.Fault{Op: testsupport.Delete, Table: "import_rows"}, nil},

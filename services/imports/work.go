@@ -73,8 +73,9 @@ const (
 	// WarnTaxesKept says the invoices keep the tax they were issued with,
 	// and new ones are taxed as Settings › Taxes says (Values: by).
 	WarnTaxesKept = "taxes_kept"
-	// WarnBusiness says what sent invoices show of the business, as
-	// Settings › General has it now (Values: business, address).
+	// WarnBusiness says what sent invoices and quotes show of the
+	// business, as Settings › General has it now (Values: business,
+	// address).
 	WarnBusiness = "business"
 	// WarnVoid are the void invoices. Each example is an invoice's number
 	// and the reason it was voided.
@@ -127,6 +128,7 @@ type work struct {
 	customers []*customer
 	products  []*product
 	rates     map[string]rate
+	quotes    []*quote
 	invoices  []*invoice
 	payments  []*payment
 	// customerByID and invoiceByID are the customers and the invoices by
@@ -215,6 +217,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkProducts()
 	w.checkRates()
 	w.checkCustomers()
+	w.checkQuotes()
 	w.checkInvoices()
 	w.checkPayments()
 	w.checkPaid()
@@ -230,7 +233,7 @@ func (w *work) check(ctx context.Context) error {
 // write writes what check worked out through tx, the import's transaction,
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
-	w.total = int64(len(w.products) + len(w.customers) + len(w.invoices) + len(w.payments))
+	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.invoices) + len(w.payments))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -239,6 +242,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writeCustomers(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeQuotes(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.writeInvoices(ctx, tx); err != nil {

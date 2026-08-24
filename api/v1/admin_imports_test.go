@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -172,8 +173,9 @@ func TestImportingAFile(t *testing.T) {
 		t.Fatalf("uploaded: %+v", up)
 	}
 	counted := a.importUntil(sam, up.ID, models.ImportCounted)
-	if len(counted.Found) != 5 || counted.Found[1].Kind != "invoices" || counted.Found[1].Count != 18 ||
-		counted.Found[1].First != "INV-2025-0418" || !slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
+	if len(counted.Found) != len(importfile.Kinds()) || counted.Found[1].Kind != "invoices" ||
+		counted.Found[1].Count != 18 || counted.Found[1].First != "INV-2025-0418" ||
+		!slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
 		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
 		t.Fatalf("counted: %+v", counted)
 	}
@@ -189,7 +191,8 @@ func TestImportingAFile(t *testing.T) {
 	}
 	ready := a.importUntil(sam, up.ID, models.ImportReady)
 	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
-		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != 5 || len(ready.Result.Warnings) == 0 ||
+		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != len(importfile.Kinds()) ||
+		len(ready.Result.Warnings) == 0 ||
 		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 579165 || ready.Bound != "" {
 		t.Fatalf("ready: %+v", ready)
 	}
@@ -204,7 +207,7 @@ func TestImportingAFile(t *testing.T) {
 		body: map[string]string{"key": ready.DryRunKey}}), http.StatusOK, "")
 	done := a.importUntil(sam, up.ID, models.ImportImported)
 	if done.ImportedBy != "Sam Ortiz" || done.TookMs == nil || done.Refusal != "" || done.Result == nil ||
-		len(done.Result.Brought) != 5 {
+		len(done.Result.Brought) != len(importfile.Kinds()) {
 		t.Fatalf("imported: %+v", done)
 	}
 	if n := a.rows(&models.Customer{}); n != 8 {
@@ -305,7 +308,7 @@ func TestImportsRefuse(t *testing.T) {
 		a.runImports()
 		a.importUntil(sam, id, models.ImportCounted)
 		expect(t, a.do(request{method: http.MethodPost, path: path + "/dry-runs", cookie: sam,
-			body: map[string]any{"leave": []string{"refunds"}}}), http.StatusUnprocessableEntity, "validation_failed")
+			body: map[string]any{"leave": []string{"projects"}}}), http.StatusUnprocessableEntity, "validation_failed")
 	})
 
 	t.Run("cancelling", func(t *testing.T) {

@@ -81,6 +81,7 @@ type Source interface {
 // needs are the kinds each kind cannot come without, as its records name
 // theirs: leaving a kind out leaves out every kind that needs it.
 var needs = map[string][]string{
+	"quotes":   {"customers", "tax_rates"},
 	"invoices": {"customers", "tax_rates"},
 	"payments": {"customers", "invoices"},
 }
@@ -177,18 +178,29 @@ func (b *Batch) keepPaid() {
 	}
 }
 
-// unlinkProducts drops the products invoices' lines name, the products
-// being left out, counting the invoices that named one.
+// unlinkProducts drops the products documents' lines name, the products
+// being left out, counting the documents of each kind that named one.
 func (b *Batch) unlinkProducts() {
 	for i := range b.File.Invoices {
-		named := false
-		for j := range b.File.Invoices[i].Lines {
-			if b.File.Invoices[i].Lines[j].Product != "" {
-				b.File.Invoices[i].Lines[j].Product, named = "", true
-			}
-		}
-		if named {
+		if unlinkLines(b.File.Invoices[i].Lines, func(l *importfile.Line) *importfile.Line { return l }) {
 			b.Unlinked["invoice_products"]++
 		}
 	}
+	for i := range b.File.Quotes {
+		if unlinkLines(b.File.Quotes[i].Lines, func(l *importfile.QuoteLine) *importfile.Line { return &l.Line }) {
+			b.Unlinked["quote_products"]++
+		}
+	}
+}
+
+// unlinkLines drops the product each of lines names, each a line as line
+// finds it, and reports whether any named one.
+func unlinkLines[T any](lines []T, line func(*T) *importfile.Line) bool {
+	named := false
+	for j := range lines {
+		if l := line(&lines[j]); l.Product != "" {
+			l.Product, named = "", true
+		}
+	}
+	return named
 }

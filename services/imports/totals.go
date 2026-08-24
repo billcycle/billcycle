@@ -47,7 +47,12 @@ func (w *work) compareTotals(ctx context.Context, tx *gorm.DB) error {
 		}
 	}
 	if !slices.Contains(w.batch.Left, "payments") {
-		return w.comparePayments(ctx, tx)
+		if err := w.comparePayments(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if !slices.Contains(w.batch.Left, "quotes") {
+		return w.compareQuotes(ctx, tx)
 	}
 	return nil
 }
@@ -118,6 +123,28 @@ func (w *work) comparePayments(ctx context.Context, tx *gorm.DB) error {
 		w.compare(at+".amount", file[cur].Amount, cur, amount[cur], "the payments imported come to %s.")
 		w.compare(at+".unapplied", file[cur].Unapplied, cur, unapplied[cur],
 			"the payments imported leave %s unapplied.")
+	}
+	return nil
+}
+
+// compareQuotes compares the quotes' totals: what those sent come to,
+// waiting on their customers or answered, as a draft was never offered.
+func (w *work) compareQuotes(ctx context.Context, tx *gorm.DB) error {
+	var rows []struct {
+		Currency string
+		Total    int64
+	}
+	if err := tx.WithContext(ctx).Model(&models.Quote{}).Select("currency", "total").
+		Where("status <> ?", models.QuoteDraft).Find(&rows).Error; err != nil {
+		return fmt.Errorf("add up the quotes imported: %w", err)
+	}
+	total := map[string]int64{}
+	for _, r := range rows {
+		total[r.Currency] += r.Total
+	}
+	file := w.file.Manifest.Totals.Quotes
+	for _, cur := range currencies(file, total) {
+		w.compare("totals.quotes."+cur+".total", file[cur].Total, cur, total[cur], "the quotes imported come to %s.")
 	}
 	return nil
 }

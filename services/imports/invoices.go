@@ -75,7 +75,14 @@ func (inv *invoice) name() string {
 // (checkPaid).
 func (w *work) checkInvoices() {
 	numbers := map[string]*importfile.Invoice{}
+	// What the sent quotes show of the business is said with what the sent
+	// invoices do, as both are frozen alike.
 	sent := 0
+	for _, q := range w.quotes {
+		if q.row.Status != models.QuoteDraft {
+			sent++
+		}
+	}
 	for i := range w.file.Invoices {
 		f := &w.file.Invoices[i]
 		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
@@ -195,116 +202,163 @@ func (w *work) checkStatus(inv *invoice, bad func(string, ...any)) {
 // tax; the taxes to the tax; the subtotal and the tax to the total. It
 // reports whether every amount was read.
 func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
-	f, cur := inv.file, inv.file.Currency
-	read := true
-	amount := func(field string, m importfile.Money) (int64, bool) {
-		n, ok := w.amount(bad, field, m, cur)
-		read = read && ok
-		return n, ok
+	f := inv.file
+	m := &amounts{w: w, bad: bad, currency: f.Currency, read: true}
+	var summed int64
+	inv.lines, inv.products = w.linesOf(inv.name(), "an invoice", f.Lines, m)
+	for _, l := range inv.lines {
+		summed += l.Amount
 	}
-	sum := func(field string, m importfile.Money) int64 {
-		n, _ := amount(field, m)
-		return n
+	var taxed int64
+	inv.taxes, taxed = w.taxesOf(f.Taxes, m)
+	r := &inv.row
+	r.Subtotal, r.TaxTotal, r.Total = m.sum("subtotal", f.Subtotal), m.sum("tax", f.Tax), m.sum("total", f.Total)
+	if !m.read {
+		return false
 	}
-	if len(f.Lines) > maxLines {
-		bad("it has %d lines, and an invoice has %d at most.", len(f.Lines), maxLines)
+	w.checkSums(bad, f.Currency, summed, taxed, r.Subtotal, r.TaxTotal, r.Total)
+	return true
+}
+
+// checkSums notes a document's sums that do not add up, in currency: its
+// lines, summed, to its subtotal, or to its total where the prices
+// included the tax; its taxes, taxed, to its tax; its subtotal and tax to
+// its total, which is never below 0.
+func (w *work) checkSums(bad func(string, ...any), currency string, summed, taxed, subtotal, tax, total int64) {
+	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, currency) }
+	if summed != subtotal && summed != total {
+		bad("its lines come to %s, not its subtotal of %s.", money(summed), money(subtotal))
 	}
-	var lines, taxed int64
-	for j, l := range f.Lines {
+	if taxed != tax {
+		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(tax))
+	}
+	if subtotal+tax != total {
+		bad("its subtotal and tax come to %s, not its total of %s.", money(subtotal+tax), money(total))
+	}
+	if total < 0 {
+		bad("total is below 0.")
+	}
+}
+
+// amounts reads the amounts of one record, in its currency, noting each
+// that cannot be read through bad; read is whether every one so far could
+// be, without which its sums say nothing.
+type amounts struct {
+	w        *work
+	bad      func(string, ...any)
+	currency string
+	read     bool
+}
+
+// of is m, the field named, in minor units, and whether it could be read.
+func (a *amounts) of(field string, m importfile.Money) (int64, bool) {
+	n, ok := a.w.amount(a.bad, field, m, a.currency)
+	a.read = a.read && ok
+	return n, ok
+}
+
+// sum is m, the field named, in minor units, or 0 when it could not be
+// read.
+func (a *amounts) sum(field string, m importfile.Money) int64 {
+	n, _ := a.of(field, m)
+	return n
+}
+
+// linesOf reads a document's lines, as written, noting what is out of what
+// the editor allows: the lines, as an invoice keeps them, and the product
+// each names by the file's id. name is how the dry run names the document,
+// and what it is, as "an invoice", how a problem says what it allows.
+func (w *work) linesOf(name, what string, ls []importfile.Line, m *amounts) ([]models.InvoiceLine, []string) {
+	if len(ls) > maxLines {
+		m.bad("it has %d lines, and %s has %d at most.", len(ls), what, maxLines)
+	}
+	lines := make([]models.InvoiceLine, 0, len(ls))
+	products := make([]string, 0, len(ls))
+	for j, l := range ls {
 		at := "lines[" + strconv.Itoa(j+1) + "]"
 		line := models.InvoiceLine{
 			LineNo: j + 1, Kind: l.Kind, Description: oneLine(l.Description), Details: strings.TrimSpace(l.Details),
 			Taxable: l.Taxable,
 		}
 		var ok bool
-		line.Amount, ok = amount(at+".amount", l.Amount)
+		line.Amount, ok = m.of(at+".amount", l.Amount)
 		if l.Kind == models.LineItem {
-			w.checkItem(inv, &line, l, at, bad, amount, ok)
+			w.checkItem(name, m.currency, &line, l, at, m, ok)
 		} else {
-			w.checkDiscount(&line, l, at, bad, amount)
+			w.checkDiscount(&line, l, at, m)
 		}
-		lines += line.Amount
-		inv.lines = append(inv.lines, line)
-		inv.products = append(inv.products, l.Product)
+		lines = append(lines, line)
+		products = append(products, l.Product)
 	}
-	for j, t := range f.Taxes {
+	return lines, products
+}
+
+// taxesOf reads a document's taxes, as written, each with the name and rate
+// of the rate it names, and what they come to.
+func (w *work) taxesOf(ts []importfile.Tax, m *amounts) ([]models.InvoiceTax, int64) {
+	var taxed int64
+	out := make([]models.InvoiceTax, 0, len(ts))
+	for j, t := range ts {
 		at := "taxes[" + strconv.Itoa(j+1) + "]"
 		rate := w.rates[t.TaxRate]
 		tax := models.InvoiceTax{
 			LineNo: j + 1, Kind: taxes.KindRate, Name: rate.name, Rate: rate.thousandths,
-			Base: sum(at+".base", t.Base), Amount: sum(at+".amount", t.Amount),
+			Base: m.sum(at+".base", t.Base), Amount: m.sum(at+".amount", t.Amount),
 		}
 		if tax.Base < 0 {
-			bad("%s.base is below 0.", at)
+			m.bad("%s.base is below 0.", at)
 		}
 		if tax.Amount < 0 {
-			bad("%s.amount is below 0.", at)
+			m.bad("%s.amount is below 0.", at)
 		}
 		taxed += tax.Amount
-		inv.taxes = append(inv.taxes, tax)
+		out = append(out, tax)
 	}
-	r := &inv.row
-	r.Subtotal, r.TaxTotal, r.Total = sum("subtotal", f.Subtotal), sum("tax", f.Tax), sum("total", f.Total)
-	if !read {
-		return false
-	}
-	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, cur) }
-	if lines != r.Subtotal && lines != r.Total {
-		bad("its lines come to %s, not its subtotal of %s.", money(lines), money(r.Subtotal))
-	}
-	if taxed != r.TaxTotal {
-		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(r.TaxTotal))
-	}
-	if r.Subtotal+r.TaxTotal != r.Total {
-		bad("its subtotal and tax come to %s, not its total of %s.", money(r.Subtotal+r.TaxTotal), money(r.Total))
-	}
-	if r.Total < 0 {
-		bad("total is below 0.")
-	}
-	return true
+	return out, taxed
 }
 
-// checkItem reads the item l, at, into line: what it is for, its quantity
-// and its price, which every item gives, and nothing of a discount's. An
-// amount that is not its quantity times its price, rounded, is kept as
-// written, and the dry run says so; read is whether the amount was.
-func (w *work) checkItem(inv *invoice, line *models.InvoiceLine, l importfile.Line, at string,
-	bad func(string, ...any), amount func(string, importfile.Money) (int64, bool), read bool) {
+// checkItem reads the item l, at, of the document the dry run names name,
+// in currency, into line: what it is for, its quantity and its price,
+// which every item gives, and nothing of a discount's. An amount that is
+// not its quantity times its price, rounded, is kept as written, and the
+// dry run says so; read is whether the amount was.
+func (w *work) checkItem(name, currency string, line *models.InvoiceLine, l importfile.Line, at string, m *amounts,
+	read bool) {
 	if line.Description == "" {
-		bad("%s.description is missing: every item says what it is for.", at)
+		m.bad("%s.description is missing: every item says what it is for.", at)
 	}
 	quantity, priced := true, false
 	if l.Quantity == "" {
-		bad("%s.quantity is missing: every item has one.", at)
+		m.bad("%s.quantity is missing: every item has one.", at)
 		quantity = false
 	} else {
 		// The reader has checked it is a quantity.
 		line.Quantity, _ = l.Quantity.Thousandths()
 		if line.Quantity <= 0 || line.Quantity > maxQuantity {
-			bad("%s.quantity is %s: a quantity is above 0, and a million at most.", at, l.Quantity)
+			m.bad("%s.quantity is %s: a quantity is above 0, and a million at most.", at, l.Quantity)
 			quantity = false
 		}
 	}
 	if l.UnitPrice == "" {
-		bad("%s.unit_price is missing: every item has one.", at)
-	} else if line.UnitPrice, priced = amount(at+".unit_price", l.UnitPrice); line.UnitPrice < 0 {
-		bad("%s.unit_price is below 0: a price never is, and a discount takes money off.", at)
+		m.bad("%s.unit_price is missing: every item has one.", at)
+	} else if line.UnitPrice, priced = m.of(at+".unit_price", l.UnitPrice); line.UnitPrice < 0 {
+		m.bad("%s.unit_price is below 0: a price never is, and a discount takes money off.", at)
 		priced = false
 	}
 	if l.DiscountPercent != "" || l.DiscountAmount != "" {
-		bad("%s gives a discount, and only a discount's line does.", at)
+		m.bad("%s gives a discount, and only a discount's line does.", at)
 	}
 	if line.Amount < 0 {
-		bad("%s.amount is below 0, and only a discount's is.", at)
+		m.bad("%s.amount is below 0, and only a discount's is.", at)
 	}
 	if !quantity || !priced || !read {
 		return
 	}
 	if want := times(line.Quantity, line.UnitPrice); want != line.Amount {
 		w.warn(WarnItemAmounts).example(map[string]string{
-			"number": inv.name(), "line": strconv.Itoa(line.LineNo), "amount": strconv.FormatInt(line.Amount, 10),
+			"number": name, "line": strconv.Itoa(line.LineNo), "amount": strconv.FormatInt(line.Amount, 10),
 			"quantity": string(l.Quantity), "unit_price": strconv.FormatInt(line.UnitPrice, 10),
-			"currency": inv.file.Currency,
+			"currency": currency,
 		})
 	}
 }
@@ -312,30 +366,29 @@ func (w *work) checkItem(inv *invoice, line *models.InvoiceLine, l importfile.Li
 // checkDiscount reads the discount l, at, into line: a share of the lines
 // above it or an amount, one of the two, above 0, and nothing of an
 // item's; it comes to 0 or below.
-func (w *work) checkDiscount(line *models.InvoiceLine, l importfile.Line, at string, bad func(string, ...any),
-	amount func(string, importfile.Money) (int64, bool)) {
+func (w *work) checkDiscount(line *models.InvoiceLine, l importfile.Line, at string, m *amounts) {
 	if l.Quantity != "" || l.UnitPrice != "" {
-		bad("%s gives a quantity or a price, and only an item's line does.", at)
+		m.bad("%s gives a quantity or a price, and only an item's line does.", at)
 	}
 	switch {
 	case l.DiscountPercent != "" && l.DiscountAmount != "":
-		bad("%s gives discount_percent and discount_amount: a discount gives one of them.", at)
+		m.bad("%s gives discount_percent and discount_amount: a discount gives one of them.", at)
 	case l.DiscountPercent == "" && l.DiscountAmount == "":
-		bad("%s gives neither discount_percent nor discount_amount: a discount gives one of them.", at)
+		m.bad("%s gives neither discount_percent nor discount_amount: a discount gives one of them.", at)
 	case l.DiscountPercent != "":
 		// The reader has checked it is a percentage.
 		line.DiscountPercent, _ = l.DiscountPercent.Thousandths()
 		if line.DiscountPercent == 0 {
-			bad("%s.discount_percent is 0: a discount is above 0.", at)
+			m.bad("%s.discount_percent is 0: a discount is above 0.", at)
 		}
 	default:
 		var ok bool
-		if line.DiscountAmount, ok = amount(at+".discount_amount", l.DiscountAmount); ok && line.DiscountAmount <= 0 {
-			bad("%s.discount_amount is %s: a discount is above 0.", at, l.DiscountAmount)
+		if line.DiscountAmount, ok = m.of(at+".discount_amount", l.DiscountAmount); ok && line.DiscountAmount <= 0 {
+			m.bad("%s.discount_amount is %s: a discount is above 0.", at, l.DiscountAmount)
 		}
 	}
 	if line.Amount > 0 {
-		bad("%s.amount is above 0, and a discount's is 0 or below.", at)
+		m.bad("%s.amount is above 0, and a discount's is 0 or below.", at)
 	}
 }
 

@@ -377,14 +377,8 @@ func (s *Service) keepSent(ctx context.Context, tx *gorm.DB, q *models.Quote, r 
 			return b == a
 		})
 	now := s.now()
-	v := s.settings.Current()
 	after.Status, after.Version, after.SentAt, after.SentBy = models.QuotePending, q.Version+1, &now, by.Name
-	after.SentAs = &models.SentAs{
-		Business: v.Sent(), Customer: r.customer.Sent(), ShowRates: v.Taxes.ShowRates,
-		Language: r.customer.Language,
-	}
-	if after.SentAs.Fields, after.SentAs.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, q.ID,
-		*r.customer); err != nil {
+	if after.SentAs, err = SentAsFor(ctx, tx, s.settings.Current(), *r.customer, q.ID); err != nil {
 		return err
 	}
 	after.SendTo, after.ViewedAt, after.ViewedBy, after.RemindedAt, after.UpdatedAt = e.to, nil, "", nil, now
@@ -401,6 +395,21 @@ func (s *Service) keepSent(ctx context.Context, tx *gorm.DB, q *models.Quote, r 
 	}
 	*q = after
 	return nil
+}
+
+// SentAsFor is what the quote with id, to c, says beside its lines as it is
+// sent now, read through tx: the business as v, the settings, have it, the
+// customer as they stand, and what the business's own fields hold of each,
+// frozen until it is sent again. Quotes an import brings are frozen as
+// they come, as sent ones.
+func SentAsFor(ctx context.Context, tx *gorm.DB, v settings.Values, c models.Customer, id uint64,
+) (*models.SentAs, error) {
+	as := &models.SentAs{Business: v.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates, Language: c.Language}
+	var err error
+	if as.Fields, as.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnQuote, id, c); err != nil {
+		return nil, err
+	}
+	return as, nil
 }
 
 // deliver makes a link to q for each address e goes to, and queues the email

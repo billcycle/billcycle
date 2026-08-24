@@ -132,7 +132,7 @@ func resultOf(t *testing.T, imp models.Import) Result {
 // The sample's records, kind by kind, as the page lists them.
 var sampleBrought = []Brought{
 	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 18}, {Kind: "payments", Count: 12},
-	{Kind: "products", Count: 6}, {Kind: "tax_rates", Count: 3},
+	{Kind: "quotes", Count: 5}, {Kind: "products", Count: 6}, {Kind: "tax_rates", Count: 3},
 }
 
 func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
@@ -319,8 +319,8 @@ func TestDryRunRefuses(t *testing.T) {
 			apierr.CodeConflict, "This file cannot be read"},
 		{"a reading that failed", map[string]any{"status": models.ImportFailed, "found": ""}, Choices{},
 			apierr.CodeConflict, "This file cannot be read"},
-		{"a kind the file does not hold", map[string]any{}, Choices{Leave: []string{"quotes"}},
-			apierr.CodeValidation, "The file holds no quotes to leave out."},
+		{"a kind the file does not hold", map[string]any{}, Choices{Leave: []string{"projects"}},
+			apierr.CodeValidation, "The file holds no projects to leave out."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -833,8 +833,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 45 || told[0] != (Progress{Phase: PhaseWriting, Total: 44}) ||
-		told[44] != (Progress{Phase: PhaseWriting, Done: 44, Total: 44}) {
+	if len(told) != 50 || told[0] != (Progress{Phase: PhaseWriting, Total: 49}) ||
+		told[49] != (Progress{Phase: PhaseWriting, Done: 49, Total: 49}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

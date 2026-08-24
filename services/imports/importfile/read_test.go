@@ -96,9 +96,9 @@ func TestRead(t *testing.T) {
 		{"no manifest", zipOf(t, entry{"customers.jsonl", customer("c1", "")}),
 			[]string{"The file holds no manifest.json, which says what it is."}},
 		{"a member it does not read", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
-			entry{"files/logo.png", "png"}, entry{"quotes.jsonl", "{}"}), []string{
+			entry{"files/logo.png", "png"}, entry{"projects.jsonl", "{}"}), []string{
 			"files/logo.png: this is not part of an import file this BillCycle reads.",
-			"quotes.jsonl: this is not part of an import file this BillCycle reads.",
+			"projects.jsonl: this is not part of an import file this BillCycle reads.",
 		}},
 		{"a member twice", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
 			entry{"customers.jsonl", customer("c2", "")}), []string{"customers.jsonl: the file holds it twice."}},
@@ -125,19 +125,21 @@ func TestRead(t *testing.T) {
 		{"manifest without a version", zipOf(t, entry{importfile.ManifestName, `{"format": "billcycle-import",
 			"written_by": "A test", "written_at": "2026-12-04T10:15:00-05:00", "counts": {}, "totals": {}}`}),
 			[]string{"manifest.json: version is missing."}},
-		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "quotes": 0`, ""),
+		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "projects": 0`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"products.jsonl", `{"id": "p1", "name": "Care",
 				"kind": "service", "price": "79.00", "currency": "USD", "taxable": false}`}), []string{
 			"manifest.json: counts gives 2 customers, and customers.jsonl holds 1.",
-			"manifest.json: counts names quotes, which this BillCycle does not read.",
+			"manifest.json: counts names projects, which this BillCycle does not read.",
 			"manifest.json: counts does not give the products, and products.jsonl holds 1.",
 		}},
 		{"totals that are not amounts", zipOf(t, manifestOf("", `"invoices": {"XYZ": {"total": "1.00",
 			"outstanding": "0", "open": 0}, "JPY": {"total": "1.50", "outstanding": "1", "open": 1}},
-			"payments": {"USD": {"amount": "1.005", "unapplied": "0.00"}}`)), []string{
+			"payments": {"USD": {"amount": "1.005", "unapplied": "0.00"}},
+			"quotes": {"JPY": {"total": "0.5"}}`)), []string{
 			"manifest.json: totals.invoices.JPY.total has more places than JPY has.",
 			"manifest.json: totals.invoices.XYZ is not a currency BillCycle bills in.",
 			"manifest.json: totals.payments.USD.amount has more places than USD has.",
+			"manifest.json: totals.quotes.JPY.total has more places than JPY has.",
 		}},
 		{"totals with a field missing", zipOf(t, manifestOf("", `"payments": {"USD": {"amount": "1.00"}}`)),
 			[]string{"manifest.json: totals.payments.USD.unapplied is missing."}},
@@ -270,7 +272,7 @@ func TestDrop(t *testing.T) {
 	f := &importfile.File{Customers: []importfile.Customer{{ID: "c1"}}, Products: []importfile.Product{{ID: "p1"}}}
 	f.Drop("customers")
 	// A kind this BillCycle does not read has nothing to drop.
-	f.Drop("quotes")
+	f.Drop("projects")
 	if f.Len("customers") != 0 || f.Customers != nil || f.Len("products") != 1 {
 		t.Errorf("customers %v, products %v", f.Customers, f.Products)
 	}

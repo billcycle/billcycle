@@ -7,6 +7,7 @@
     "customers": 8,
     "products": 6,
     "tax_rates": 3,
+    "quotes": 5,
     "invoices": 18,
     "payments": 12
   },
@@ -22,6 +23,11 @@
       "USD": {
         "amount": "12415.00",
         "unapplied": "150.00"
+      }
+    },
+    "quotes": {
+      "USD": {
+        "total": "4313.20"
       }
     }
   }

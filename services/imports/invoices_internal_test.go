@@ -322,7 +322,8 @@ func TestInvoicesWorthKnowing(t *testing.T) {
 		x.Examples[0]["unit_price"] != "180000" || x.Examples[0]["currency"] != "USD" {
 		t.Errorf("item amounts: %+v", x)
 	}
-	if x := warning(w, WarnBusiness); x == nil || x.Count != 17 ||
+	// The 17 invoices sent, and the 4 quotes.
+	if x := warning(w, WarnBusiness); x == nil || x.Count != 21 ||
 		x.Values["address"] != "12 Pearl Street, Burlington, VT 05401" || x.Values["business"] != "Northwind IT" {
 		t.Errorf("business: %+v", x)
 	}
@@ -367,26 +368,30 @@ func TestAnInvoiceWhosePricesIncludeTheTax(t *testing.T) {
 }
 
 func TestWritingInvoicesFails(t *testing.T) {
+	// What a sent invoice says is read as a sent quote's is, which are
+	// written first, so those cases leave the quotes out.
+	quotesLeft := []string{"quotes"}
 	for _, tc := range []struct {
 		name  string
 		fault testsupport.Fault
+		leave []string
 	}{
-		{"an invoice", testsupport.Fault{Op: testsupport.Create, Table: "invoices"}},
-		{"what a sent invoice says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}},
-		{"freezing it", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}},
-		{"the lines", testsupport.Fault{Op: testsupport.Create, Table: "invoice_lines"}},
-		{"the taxes", testsupport.Fault{Op: testsupport.Create, Table: "invoice_taxes"}},
-		{"reading the lines back", testsupport.Fault{Op: testsupport.Query, Table: "invoice_lines"}},
-		{"reading the taxes back", testsupport.Fault{Op: testsupport.Query, Table: "invoice_taxes"}},
-		{"a payment", testsupport.Fault{Op: testsupport.Create, Table: "payments"}},
-		{"what the payments paid", testsupport.Fault{Op: testsupport.Create, Table: "payment_allocations"}},
-		{"reading that back", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations"}},
-		{"moving a count on", testsupport.Fault{Op: testsupport.Query, Table: "counters"}},
+		{"an invoice", testsupport.Fault{Op: testsupport.Create, Table: "invoices"}, nil},
+		{"what a sent invoice says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}, quotesLeft},
+		{"freezing it", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, nil},
+		{"the lines", testsupport.Fault{Op: testsupport.Create, Table: "invoice_lines"}, nil},
+		{"the taxes", testsupport.Fault{Op: testsupport.Create, Table: "invoice_taxes"}, nil},
+		{"reading the lines back", testsupport.Fault{Op: testsupport.Query, Table: "invoice_lines"}, nil},
+		{"reading the taxes back", testsupport.Fault{Op: testsupport.Query, Table: "invoice_taxes"}, nil},
+		{"a payment", testsupport.Fault{Op: testsupport.Create, Table: "payments"}, nil},
+		{"what the payments paid", testsupport.Fault{Op: testsupport.Create, Table: "payment_allocations"}, nil},
+		{"reading that back", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations"}, nil},
+		{"moving a count on", testsupport.Fault{Op: testsupport.Query, Table: "counters"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
 			testsupport.Fail(t, l.db, tc.fault)
-			if _, err := l.tryWorkOut(Sample(), Choices{}, nil); !errors.Is(err, testsupport.ErrInjected) {
+			if _, err := l.tryWorkOut(Sample(), Choices{Leave: tc.leave}, nil); !errors.Is(err, testsupport.ErrInjected) {
 				t.Errorf("err = %v, want the injected failure", err)
 			}
 		})

@@ -357,6 +357,9 @@ func (r *reading) totals(f *File) {
 		t := f.Manifest.Totals.Payments[c]
 		amounts("payments", c, map[string]Money{"amount": t.Amount, "unapplied": t.Unapplied})
 	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.Quotes)) {
+		amounts("quotes", c, map[string]Money{"total": f.Manifest.Totals.Quotes[c].Total})
+	}
 }
 
 // refs finds each ref's record: a ref to no record of its kind is a

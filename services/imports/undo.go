@@ -53,6 +53,10 @@ var since = map[string]struct{ added, changed string }{
 	"invoice_taxes":       {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoice_lines":       {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoices":            {"an invoice has been added since", "an invoice has changed since"},
+	"quote_decisions":     {"a quote has been answered since", "a quote's answer has changed since"},
+	"quote_taxes":         {"a quote has been added or changed since", "a quote has changed since"},
+	"quote_lines":         {"a quote has been added or changed since", "a quote has changed since"},
+	"quotes":              {"a quote has been added since", "a quote has changed since"},
 	"customer_notes":      {"a note has been added to a customer since", "a customer has changed since"},
 	"customer_people":     {"someone has been added to a customer since", "a customer has changed since"},
 	"people":              {"someone has been added to a customer since", "a customer has changed since"},
@@ -88,6 +92,7 @@ var namers = []namer{
 	{"sign_in_links", "person_id", "people", "", "", "a customer has been sent a way into the portal"},
 	{"emails", "customer_id", "customers", "", "", "an email has been sent to a customer"},
 	{"document_links", "document_id", "invoices", models.LinkInvoice, "", "a link to an invoice has been made"},
+	{"document_links", "document_id", "quotes", models.LinkQuote, "", "a link to a quote has been made"},
 	{"scheduled_sends", "invoice_id", "invoices", "", "", "an invoice has been set to send"},
 	{"payment_tries", "customer_id", "customers", "", "", "a customer has tried to pay"},
 	{"payment_try_invoices", "invoice_id", "invoices", "", "", "a customer has tried to pay an invoice"},
@@ -97,6 +102,7 @@ var namers = []namer{
 	{"support_codes", "customer_id", "customers", "", "", "a support code has been sent to a customer"},
 	{"late_fees", "invoice_id", "invoices", "", "", "a late fee has been added to an invoice"},
 	{"subscription_changes", "customer_id", "customers", "", "", "a customer's subscription has changed"},
+	{"projects", "quote_id", "quotes", "", "", "a project has been started from a quote"},
 }
 
 // worked is why undo is refused when Activity holds an entry about an

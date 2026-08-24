@@ -72,6 +72,11 @@ func TestTotalsThatDiffer(t *testing.T) {
 			usd.Unapplied = "0.00"
 			t.Payments["USD"] = usd
 		}, "totals.payments.USD.unapplied is 0.00, and the payments imported leave 150.00 unapplied."},
+		{"what was quoted", func(t *importfile.Totals) {
+			t.Quotes["USD"] = importfile.QuoteTotals{Total: "4313.21"}
+		}, "manifest.json: totals.quotes.USD.total is 4313.21, and the quotes imported come to 4313.20."},
+		{"quotes in a currency left out", func(t *importfile.Totals) { t.Quotes = nil },
+			"totals.quotes.USD.total is 0.00, and the quotes imported come to 4313.20."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -86,13 +91,27 @@ func TestTotalsThatDiffer(t *testing.T) {
 }
 
 func TestTotalsOfKindsLeftOut(t *testing.T) {
-	for _, leave := range []string{"payments", "tax_rates"} {
+	wrong := map[string]func(t *importfile.Totals){
+		"invoices": func(t *importfile.Totals) {
+			t.Invoices["USD"] = importfile.InvoiceTotals{Total: "1.00", Outstanding: "1.00", Open: 1}
+		},
+		"payments": func(t *importfile.Totals) {
+			t.Payments["USD"] = importfile.PaymentTotals{Amount: "1.00", Unapplied: "1.00"}
+		},
+		"quotes": func(t *importfile.Totals) { t.Quotes["USD"] = importfile.QuoteTotals{Total: "1.00"} },
+	}
+	// Each kind left out, with the totals of every kind it leaves out
+	// wrong, which are not compared.
+	for leave, totals := range map[string][]string{
+		"payments":  {"payments"},
+		"tax_rates": {"invoices", "payments", "quotes"},
+		"quotes":    {"quotes"},
+	} {
 		t.Run(leave, func(t *testing.T) {
 			l := newLab(t)
 			f := sample(t)
-			f.Manifest.Totals.Payments["USD"] = importfile.PaymentTotals{Amount: "1.00", Unapplied: "1.00"}
-			if leave == "tax_rates" {
-				f.Manifest.Totals.Invoices["USD"] = importfile.InvoiceTotals{Total: "1.00", Outstanding: "1.00", Open: 1}
+			for _, kind := range totals {
+				wrong[kind](&f.Manifest.Totals)
 			}
 			w := l.workOut(t, fileOf(t, f), Choices{Leave: []string{leave}}, func(*gorm.DB, *work) {})
 			if got := said(w); got != "" {
@@ -110,6 +129,7 @@ func TestAddingUpFails(t *testing.T) {
 		{"the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 		{"what is outstanding", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1}},
 		{"the payments", testsupport.Fault{Op: testsupport.Query, Table: "payments"}},
+		{"the quotes", testsupport.Fault{Op: testsupport.Query, Table: "quotes"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
