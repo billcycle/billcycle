@@ -33,7 +33,8 @@ var documented = map[string]any{
 	"TaxRate": importfile.TaxRate{}, "Invoice": importfile.Invoice{}, "Line": importfile.Line{},
 	"Tax": importfile.Tax{}, "Payment": importfile.Payment{}, "Allocation": importfile.Allocation{},
 	"QuoteTotals": importfile.QuoteTotals{}, "Quote": importfile.Quote{}, "QuoteLine": importfile.QuoteLine{},
-	"Decision": importfile.Decision{},
+	"Decision": importfile.Decision{}, "CreditNoteTotals": importfile.CreditNoteTotals{},
+	"CreditNote": importfile.CreditNote{}, "CreditNoteAllocation": importfile.CreditNoteAllocation{},
 }
 
 // row is a row of a table of fields in the documentation.

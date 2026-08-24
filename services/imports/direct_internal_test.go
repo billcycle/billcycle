@@ -51,13 +51,13 @@ func TestADirectDryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if run.Import != 0 || run.Result.Problems.Count() != 0 || len(run.Result.Brought) != len(sampleBrought) ||
-		len(run.Result.Open) != 1 || run.Result.Open[0].Outstanding != 579165 || len(run.Result.Warnings) == 0 {
+		len(run.Result.Open) != 1 || run.Result.Open[0].Outstanding != 614165 || len(run.Result.Warnings) == 0 {
 		t.Errorf("came to %+v", run)
 	}
 	if want := []string{PhaseReading, PhaseChecking, PhaseWriting}; !slices.Equal(seen, want) {
 		t.Errorf("told %v, want %v", seen, want)
 	}
-	if len(run.Found.Kinds) != len(sampleFound) || run.Found.Kinds[1].First != "INV-2025-0418" || run.Found.Kinds[1].Last != "INV-2026-0015" {
+	if len(run.Found.Kinds) != len(sampleFound) || run.Found.Kinds[1].First != "INV-2025-0418" || run.Found.Kinds[1].Last != "INV-2026-0016" {
 		t.Errorf("found %+v", run.Found)
 	}
 	for _, table := range []string{"imports", "import_rows", "customers", "invoices", "payments", "activity"} {

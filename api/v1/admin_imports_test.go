@@ -16,6 +16,7 @@ package v1_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -174,7 +175,7 @@ func TestImportingAFile(t *testing.T) {
 	}
 	counted := a.importUntil(sam, up.ID, models.ImportCounted)
 	if len(counted.Found) != len(importfile.Kinds()) || counted.Found[1].Kind != "invoices" ||
-		counted.Found[1].Count != 18 || counted.Found[1].First != "INV-2025-0418" ||
+		counted.Found[1].Count != 19 || counted.Found[1].First != "INV-2025-0418" ||
 		!slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
 		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
 		t.Fatalf("counted: %+v", counted)
@@ -193,7 +194,7 @@ func TestImportingAFile(t *testing.T) {
 	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
 		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != len(importfile.Kinds()) ||
 		len(ready.Result.Warnings) == 0 ||
-		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 579165 || ready.Bound != "" {
+		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 614165 || ready.Bound != "" {
 		t.Fatalf("ready: %+v", ready)
 	}
 	if n := a.rows(&models.Customer{}); n != 0 {
@@ -508,8 +509,8 @@ func TestImportedInvoices(t *testing.T) {
 	if err := a.db.Where("status <> ?", models.InvoiceDraft).Order("id").Find(&sent).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(sent) != 17 {
-		t.Fatalf("%d invoices sent, want 17", len(sent))
+	if len(sent) != 18 {
+		t.Fatalf("%d invoices sent, want 18", len(sent))
 	}
 	for _, inv := range sent {
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + *inv.Number + "/pdf", cookie: sam})
@@ -563,5 +564,87 @@ func TestImportedInvoices(t *testing.T) {
 	var paid models.Invoice
 	if err := a.db.Where("number = ?", "INV-2026-0013").Take(&paid).Error; err != nil || paid.Status != models.InvoicePaid {
 		t.Errorf("paid in the portal, it is %s (%v)", paid.Status, err)
+	}
+}
+
+// An imported credit note is the business's as one issued in BillCycle is:
+// its page says where its credit went, its PDF is drawn, its customer opens
+// it in the portal, and what is left of one is applied to its customer's
+// open invoice, or would go back through one of their payments, by hand, as
+// an imported payment has no record at a payment provider.
+func TestImportedCreditNotes(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	for _, number := range []string{"CN-2026-0001", "CN-2026-0002", "CN-2026-0003"} {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/" + number + "/pdf", cookie: sam})
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("%s's PDF: %d %s", number, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	type page struct {
+		Status  string `json:"status"`
+		Unused  int64  `json:"unused"`
+		Invoice string `json:"invoice"`
+		Applied []struct {
+			Invoice string `json:"invoice"`
+			On      string `json:"on"`
+			Amount  int64  `json:"amount"`
+			How     string `json:"how"`
+		} `json:"applied"`
+		History []json.RawMessage `json:"history"`
+		UseOn   *string           `json:"use_on"`
+		Back    *struct {
+			Payment struct {
+				Number string `json:"number"`
+				Online bool   `json:"online"`
+			} `json:"payment"`
+			Amount int64 `json:"amount"`
+		} `json:"back"`
+	}
+	note := func(number string) page {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[page](t, rec)
+	}
+
+	// 100.00 of a 450.00 invoice, applied to it: nothing happened to it in
+	// BillCycle, so its history is empty.
+	applied := note("CN-2026-0002")
+	if applied.Status != models.CreditNoteApplied || applied.Unused != 0 || applied.Invoice != "INV-2026-0016" ||
+		len(applied.Applied) != 1 || applied.Applied[0].Invoice != "INV-2026-0016" ||
+		applied.Applied[0].Amount != 10000 || applied.Applied[0].On != "2026-12-03" || applied.Applied[0].How != "" ||
+		applied.History == nil || len(applied.History) != 0 || applied.UseOn != nil || applied.Back != nil {
+		t.Errorf("CN-2026-0002: %+v", applied)
+	}
+	// Held as credit, it can be applied to the invoice it is for, or go back
+	// by hand through the payment that came in last.
+	open := note("CN-2026-0003")
+	if open.Status != models.CreditNoteOpen || open.Unused != 10550 || open.UseOn == nil ||
+		*open.UseOn != "INV-2026-0013" || open.Back == nil || open.Back.Payment.Online || open.Back.Amount != 95000 {
+		t.Errorf("CN-2026-0003: %+v", open)
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/credit", cookie: sam,
+		body: map[string]any{"invoice": "INV-2026-0013", "amount": 10550}})
+	expect(t, rec, http.StatusOK, "")
+	if used := note("CN-2026-0003"); used.Status != models.CreditNoteApplied || used.Unused != 0 ||
+		len(used.Applied) != 1 || len(used.History) != 1 {
+		t.Errorf("CN-2026-0003 once applied: %+v", used)
+	}
+
+	// Its customer opens it in the portal.
+	var jr models.Customer
+	if err := a.db.Where("name = ?", "Juniper Ridge Veterinary").Take(&jr).Error; err != nil {
+		t.Fatal(err)
+	}
+	elena := a.portalSignIn(jr)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/credit-notes/CN-2026-0002/pdf", cookie: elena})
+	if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+		t.Errorf("in the portal, CN-2026-0002's PDF: %d", rec.Code)
 	}
 }

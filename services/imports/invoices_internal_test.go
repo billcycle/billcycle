@@ -72,7 +72,7 @@ func TestWriteTheSample(t *testing.T) {
 	l := newLab(t)
 	l.workOut(t, Sample(), Choices{}, func(tx *gorm.DB, w *work) {
 		invs := invoicesOf(t, tx)
-		if len(invs) != 18 {
+		if len(invs) != 19 {
 			t.Fatalf("%d invoices", len(invs))
 		}
 		draft := invs[""]
@@ -167,7 +167,7 @@ func TestWriteTheSample(t *testing.T) {
 		for _, c := range counts {
 			next[c.Kind] = c.Next
 		}
-		if next[models.CounterInvoice] != 16 || next[models.CounterPayment] != 11 {
+		if next[models.CounterInvoice] != 17 || next[models.CounterCreditNote] != 4 || next[models.CounterPayment] != 11 {
 			t.Errorf("the counts go on at %v", next)
 		}
 
@@ -322,8 +322,8 @@ func TestInvoicesWorthKnowing(t *testing.T) {
 		x.Examples[0]["unit_price"] != "180000" || x.Examples[0]["currency"] != "USD" {
 		t.Errorf("item amounts: %+v", x)
 	}
-	// The 17 invoices sent, and the 4 quotes.
-	if x := warning(w, WarnBusiness); x == nil || x.Count != 21 ||
+	// The 18 invoices sent, and the 4 quotes.
+	if x := warning(w, WarnBusiness); x == nil || x.Count != 22 ||
 		x.Values["address"] != "12 Pearl Street, Burlington, VT 05401" || x.Values["business"] != "Northwind IT" {
 		t.Errorf("business: %+v", x)
 	}
@@ -331,7 +331,7 @@ func TestInvoicesWorthKnowing(t *testing.T) {
 		x.Examples[0]["reason"] != "Billed twice" {
 		t.Errorf("void: %+v", x)
 	}
-	if x := warning(w, WarnTaxesKept); x == nil || x.Count != 18 || x.Values["by"] != l.rules.v.Taxes.By {
+	if x := warning(w, WarnTaxesKept); x == nil || x.Count != 19 || x.Values["by"] != l.rules.v.Taxes.By {
 		t.Errorf("taxes kept: %+v", x)
 	}
 	if x := warning(w, WarnOptOuts); x == nil || x.Count != 2 {

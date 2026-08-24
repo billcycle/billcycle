@@ -128,12 +128,13 @@ type work struct {
 	team    map[string]member
 	unknown []string
 
-	customers []*customer
-	products  []*product
-	rates     map[string]rate
-	quotes    []*quote
-	invoices  []*invoice
-	payments  []*payment
+	customers   []*customer
+	products    []*product
+	rates       map[string]rate
+	quotes      []*quote
+	invoices    []*invoice
+	payments    []*payment
+	creditNotes []*creditNote
 	// customerByID and invoiceByID are the customers and the invoices by
 	// the file's ids, which other records name them by.
 	customerByID map[string]*customer
@@ -223,6 +224,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkQuotes()
 	w.checkInvoices()
 	w.checkPayments()
+	w.checkCreditNotes()
 	w.checkPaid()
 	for _, link := range slices.Sorted(maps.Keys(w.batch.Unlinked)) {
 		w.warnings = append(w.warnings, &Warning{
@@ -236,7 +238,8 @@ func (w *work) check(ctx context.Context) error {
 // write writes what check worked out through tx, the import's transaction,
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
-	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.invoices) + len(w.payments))
+	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.invoices) + len(w.payments) +
+		len(w.creditNotes))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -254,6 +257,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writePayments(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeCreditNotes(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.moveCounters(ctx, tx); err != nil {

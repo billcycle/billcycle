@@ -59,7 +59,8 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
 	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
-	"quote_decisions", "invoices", "invoice_lines", "invoice_taxes", "payments", "payment_allocations", "import_rows",
+	"quote_decisions", "invoices", "invoice_lines", "invoice_taxes", "payments", "payment_allocations", "credit_notes",
+	"credit_note_taxes", "credit_note_allocations", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -244,6 +245,32 @@ func TestUndoRefuses(t *testing.T) {
 		{"a quote changed", func(t *testing.T, l *lab, imp models.Import) {
 			l.change(t, "quotes", l.idOf(t, imp, "quotes", "q-harbor-refresh"), "title", "Something else")
 		}, "a quote has changed since"},
+		{"a credit note issued", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CreditNote{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Number: "CN-2026-0004",
+				Status: models.CreditNoteOpen, Reason: "Goodwill", IssuedOn: "2026-12-08", Currency: "USD", Amount: 100,
+				Total: 100, Unused: 100, IssuedAt: later, UpdatedAt: later,
+			})
+		}, "a credit note has been issued since"},
+		{"a credit note applied", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CreditNoteAllocation{
+				CreditNoteID: l.idOf(t, imp, "credit_notes", "cn-harbor-workstation"),
+				InvoiceID:    l.idOf(t, imp, "invoices", "inv-2026-0013"), Amount: 100, AppliedOn: "2026-12-08",
+				AppliedAt: later,
+			})
+		}, "a credit note has been applied since"},
+		{"a credit note's tax changed", func(t *testing.T, l *lab, imp models.Import) {
+			var x models.CreditNoteTax
+			if err := l.db.Where("credit_note_id = ?", l.idOf(t, imp, "credit_notes", "cn-harbor-workstation")).
+				Take(&x).Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "credit_note_taxes", x.ID, "amount", 600)
+		}, "a credit note has changed since"},
+		{"a credit note voided", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "credit_notes", l.idOf(t, imp, "credit_notes", "cn-harbor-workstation"), "status",
+				models.CreditNoteVoid)
+		}, "a credit note has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)
@@ -363,7 +390,7 @@ func TestAnUndoRefusedAsItRuns(t *testing.T) {
 	if got.Problem != "Undo is no longer possible: a customer has been added since." || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 18 {
+	if n := l.rows(t, "invoices"); n != 19 {
 		t.Errorf("%d invoices kept", n)
 	}
 }
@@ -419,7 +446,7 @@ func TestAnUndoThatFails(t *testing.T) {
 			if got.Status != models.ImportImported || got.Problem != undoFailed || got.RunningKey != nil {
 				t.Errorf("the import is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 			}
-			if n := l.rows(t, "invoices"); n != 18 {
+			if n := l.rows(t, "invoices"); n != 19 {
 				t.Errorf("%d invoices kept", n)
 			}
 		})
@@ -446,7 +473,7 @@ func TestAnUndoTheServerStopped(t *testing.T) {
 	if got.Problem != undoStopped || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 18 {
+	if n := l.rows(t, "invoices"); n != 19 {
 		t.Errorf("%d invoices kept", n)
 	}
 }

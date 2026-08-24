@@ -108,9 +108,9 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 
 // shown are the kinds of record a file holds, in the order the page lists
 // them: the customers, then the documents and the money, then what the
-// documents are made of, as the page is drawn. It holds every kind
-// importfile reads, once.
-var shown = []string{"customers", "invoices", "payments", "quotes", "products", "tax_rates"}
+// documents are made of, as the page is drawn, and after them the kinds it
+// does not draw. It holds every kind importfile reads, once.
+var shown = []string{"customers", "invoices", "payments", "quotes", "products", "tax_rates", "credit_notes"}
 
 // found is what f holds, kind by kind, in the order the page lists them,
 // its invoice numbers read as in says invoices are numbered.

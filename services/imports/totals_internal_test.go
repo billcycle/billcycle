@@ -31,7 +31,7 @@ func TestTheSamplesTotalsMatch(t *testing.T) {
 	if got := said(w); got != "" {
 		t.Fatalf("problems:\n%s", got)
 	}
-	if want := []Open{{Currency: "USD", Outstanding: 579165, Count: 4}}; !reflect.DeepEqual(w.open, want) {
+	if want := []Open{{Currency: "USD", Outstanding: 614165, Count: 5}}; !reflect.DeepEqual(w.open, want) {
 		t.Errorf("open: %+v, want %+v", w.open, want)
 	}
 }
@@ -44,24 +44,24 @@ func TestTotalsThatDiffer(t *testing.T) {
 	}{
 		{"what was billed", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
-			usd.Total = "18056.66"
+			usd.Total = "18506.66"
 			t.Invoices["USD"] = usd
-		}, "manifest.json: totals.invoices.USD.total is 18056.66, and the invoices imported come to 18056.65."},
+		}, "manifest.json: totals.invoices.USD.total is 18506.66, and the invoices imported come to 18506.65."},
 		{"what is outstanding", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
-			usd.Outstanding = "5791.00"
+			usd.Outstanding = "6141.00"
 			t.Invoices["USD"] = usd
-		}, "totals.invoices.USD.outstanding is 5791.00, and the invoices imported leave 5791.65 outstanding."},
+		}, "totals.invoices.USD.outstanding is 6141.00, and the invoices imported leave 6141.65 outstanding."},
 		{"how many are open", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
-			usd.Open = 5
+			usd.Open = 4
 			t.Invoices["USD"] = usd
-		}, "totals.invoices.USD.open is 5, and 4 of the invoices imported are open."},
+		}, "totals.invoices.USD.open is 4, and 5 of the invoices imported are open."},
 		{"a currency nothing is in", func(t *importfile.Totals) {
 			t.Invoices["CAD"] = importfile.InvoiceTotals{Total: "1.00", Outstanding: "0.00"}
 		}, "totals.invoices.CAD.total is 1.00, and the invoices imported come to 0.00."},
 		{"a currency left out", func(t *importfile.Totals) { delete(t.Invoices, "USD") },
-			"totals.invoices.USD.total is 0.00, and the invoices imported come to 18056.65."},
+			"totals.invoices.USD.total is 0.00, and the invoices imported come to 18506.65."},
 		{"what was paid", func(t *importfile.Totals) {
 			usd := t.Payments["USD"]
 			usd.Amount = "12415.01"
@@ -72,6 +72,14 @@ func TestTotalsThatDiffer(t *testing.T) {
 			usd.Unapplied = "0.00"
 			t.Payments["USD"] = usd
 		}, "totals.payments.USD.unapplied is 0.00, and the payments imported leave 150.00 unapplied."},
+		{"the credit given", func(t *importfile.Totals) {
+			t.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "325.00", Unused: "225.50"}
+		}, "manifest.json: totals.credit_notes.USD.total is 325.00, and the credit notes imported come to 325.50."},
+		{"the credit left", func(t *importfile.Totals) {
+			t.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "325.50", Unused: "0.00"}
+		}, "totals.credit_notes.USD.unused is 0.00, and the credit notes imported leave 225.50 unused."},
+		{"credit notes in a currency left out", func(t *importfile.Totals) { t.CreditNotes = nil },
+			"totals.credit_notes.USD.total is 0.00, and the credit notes imported come to 325.50."},
 		{"what was quoted", func(t *importfile.Totals) {
 			t.Quotes["USD"] = importfile.QuoteTotals{Total: "4313.21"}
 		}, "manifest.json: totals.quotes.USD.total is 4313.21, and the quotes imported come to 4313.20."},
@@ -99,13 +107,17 @@ func TestTotalsOfKindsLeftOut(t *testing.T) {
 			t.Payments["USD"] = importfile.PaymentTotals{Amount: "1.00", Unapplied: "1.00"}
 		},
 		"quotes": func(t *importfile.Totals) { t.Quotes["USD"] = importfile.QuoteTotals{Total: "1.00"} },
+		"credit_notes": func(t *importfile.Totals) {
+			t.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "1.00", Unused: "1.00"}
+		},
 	}
 	// Each kind left out, with the totals of every kind it leaves out
 	// wrong, which are not compared.
 	for leave, totals := range map[string][]string{
-		"payments":  {"payments"},
-		"tax_rates": {"invoices", "payments", "quotes"},
-		"quotes":    {"quotes"},
+		"payments":     {"payments"},
+		"tax_rates":    {"invoices", "payments", "quotes", "credit_notes"},
+		"quotes":       {"quotes"},
+		"credit_notes": {"credit_notes"},
 	} {
 		t.Run(leave, func(t *testing.T) {
 			l := newLab(t)
@@ -129,6 +141,7 @@ func TestAddingUpFails(t *testing.T) {
 		{"the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 		{"what is outstanding", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1}},
 		{"the payments", testsupport.Fault{Op: testsupport.Query, Table: "payments"}},
+		{"the credit notes", testsupport.Fault{Op: testsupport.Query, Table: "credit_notes"}},
 		{"the quotes", testsupport.Fault{Op: testsupport.Query, Table: "quotes"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

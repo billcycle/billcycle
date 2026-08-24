@@ -89,7 +89,7 @@ export function stepOf(stage: Stage): number {
 }
 
 // The kinds as the page lists them, the order the server counts them in: a kind it does not know yet goes last.
-export const KINDS = ["customers", "invoices", "payments", "quotes", "products", "tax_rates"];
+export const KINDS = ["customers", "invoices", "payments", "quotes", "products", "tax_rates", "credit_notes"];
 
 // inOrder is what a run brings, in the order the page lists the kinds in.
 export function inOrder(brought: Brought[]): Brought[] {

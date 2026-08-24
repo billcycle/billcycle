@@ -35,13 +35,14 @@ package importfile
 // manifest's counts do and its member is named, in the order a file is read
 // and written in.
 type File struct {
-	Manifest  Manifest   `json:"-"`
-	Customers []Customer `kind:"customers"`
-	Products  []Product  `kind:"products"`
-	TaxRates  []TaxRate  `kind:"tax_rates"`
-	Quotes    []Quote    `kind:"quotes"`
-	Invoices  []Invoice  `kind:"invoices"`
-	Payments  []Payment  `kind:"payments"`
+	Manifest    Manifest     `json:"-"`
+	Customers   []Customer   `kind:"customers"`
+	Products    []Product    `kind:"products"`
+	TaxRates    []TaxRate    `kind:"tax_rates"`
+	Quotes      []Quote      `kind:"quotes"`
+	Invoices    []Invoice    `kind:"invoices"`
+	Payments    []Payment    `kind:"payments"`
+	CreditNotes []CreditNote `kind:"credit_notes"`
 }
 
 // Manifest is manifest.json: what the file is, who wrote it and when, and
@@ -58,9 +59,10 @@ type Manifest struct {
 // Totals are what the file's records come to, by kind and then by
 // currency, which BillCycle's own sums must equal once they are written.
 type Totals struct {
-	Invoices map[string]InvoiceTotals `json:"invoices,omitempty" import:"object"`
-	Payments map[string]PaymentTotals `json:"payments,omitempty" import:"object"`
-	Quotes   map[string]QuoteTotals   `json:"quotes,omitempty" import:"object"`
+	Invoices    map[string]InvoiceTotals    `json:"invoices,omitempty" import:"object"`
+	Payments    map[string]PaymentTotals    `json:"payments,omitempty" import:"object"`
+	CreditNotes map[string]CreditNoteTotals `json:"credit_notes,omitempty" import:"object"`
+	Quotes      map[string]QuoteTotals      `json:"quotes,omitempty" import:"object"`
 }
 
 // InvoiceTotals are what the invoices in one currency come to: the total
@@ -77,6 +79,13 @@ type InvoiceTotals struct {
 type PaymentTotals struct {
 	Amount    Money `json:"amount" import:"money,required"`
 	Unapplied Money `json:"unapplied" import:"money,required"`
+}
+
+// CreditNoteTotals are what the credit notes in one currency that are not
+// void come to, and what of them their customers still hold.
+type CreditNoteTotals struct {
+	Total  Money `json:"total" import:"money,required"`
+	Unused Money `json:"unused" import:"money,required"`
 }
 
 // QuoteTotals are what the quotes in one currency that were sent come to:
@@ -252,6 +261,39 @@ type Allocation struct {
 	FromCredit bool   `json:"from_credit,omitempty" import:"bool"`
 	AppliedOn  string `json:"applied_on,omitempty" import:"day"`
 	AppliedBy  string `json:"applied_by,omitempty" import:"user"`
+}
+
+// CreditNote is a line of credit_notes.jsonl: credit given to a customer
+// against what they were billed, and where it went.
+type CreditNote struct {
+	At          int                    `json:"-"`
+	ID          string                 `json:"id" import:"id,required"`
+	Customer    string                 `json:"customer" import:"ref(customers),required"`
+	Invoice     string                 `json:"invoice,omitempty" import:"ref(invoices)"`
+	Number      string                 `json:"number" import:"text 64,required"`
+	Status      string                 `json:"status" import:"one of,required" words:"open applied void"`
+	Reason      string                 `json:"reason" import:"text 1000,required"`
+	IssuedOn    string                 `json:"issued_on" import:"day,required"`
+	Currency    string                 `json:"currency" import:"text 3,required"`
+	Amount      Money                  `json:"amount" import:"money,required"`
+	Taxable     bool                   `json:"taxable,omitempty" import:"bool"`
+	Taxes       []Tax                  `json:"taxes,omitempty" import:"list"`
+	Tax         Money                  `json:"tax" import:"money,required"`
+	Total       Money                  `json:"total" import:"money,required"`
+	IssuedBy    string                 `json:"issued_by,omitempty" import:"user"`
+	IssuedAt    string                 `json:"issued_at,omitempty" import:"instant"`
+	Allocations []CreditNoteAllocation `json:"allocations,omitempty" import:"list"`
+	VoidedOn    string                 `json:"voided_on,omitempty" import:"day"`
+	VoidedBy    string                 `json:"voided_by,omitempty" import:"user"`
+}
+
+// CreditNoteAllocation is what of a credit note's credit went to one
+// invoice, and when.
+type CreditNoteAllocation struct {
+	Invoice   string `json:"invoice" import:"ref(invoices),required"`
+	Amount    Money  `json:"amount" import:"money,required"`
+	AppliedOn string `json:"applied_on" import:"day,required"`
+	AppliedBy string `json:"applied_by,omitempty" import:"user"`
 }
 
 // Quote is a line of quotes.jsonl: work offered to a customer, with its

@@ -83,11 +83,12 @@ func TestTheImportCommand(t *testing.T) {
 	}
 	wantAll(t, "the dry run", out,
 		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
-		"\n  Customers   8  With their people, notes, terms and tax exemptions\n",
-		"\n  Invoices   18  Numbers kept, INV-2025-0418 to INV-2026-0015\n",
-		"\n  Quotes      5  With their answers, and what an approval started\n",
-		"\n  Tax rates   3  Kept on the invoices and quotes that used them\n",
-		"Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.\n",
+		"\n  Customers      8  With their people, notes, terms and tax exemptions\n",
+		"\n  Invoices      19  Numbers kept, INV-2025-0418 to INV-2026-0016\n",
+		"\n  Quotes         5  With their answers, and what an approval started\n",
+		"\n  Tax rates      3  Kept on the invoices, quotes and credit notes that used them\n",
+		"\n  Credit notes   3  With their taxes, and where they were applied\n",
+		"Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
 		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
@@ -105,7 +106,8 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 18 invoices, 12 payments, 5 quotes, 6 products and 3 tax rates. The totals match the file's: ",
+		": 8 customers, 19 invoices, 12 payments, 5 quotes, 6 products, 3 tax rates and 3 credit notes. The totals "+
+			"match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
 	prepared(t, func(gdb *gorm.DB) error {
@@ -272,6 +274,9 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		{"one paid by payments left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "invoice_payments"}},
 			[]string{"1 invoice was paid by payments, which are left out: it keeps what was paid of it."}},
+		{"paid by credit notes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "invoice_credit_notes"}},
+			[]string{"2 invoices were paid by credit notes, which are left out: they keep what was paid of them."}},
 		{"naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
 			Values: map[string]string{"link": "invoice_products"}},
 			[]string{"2 invoices name a product, which are left out: they come across without it."}},
@@ -347,6 +352,13 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		}}, []string{"The next payment number goes on from PAY-2026-0011: PAY-2026-0012. 1 number does not fit the form " +
 			"set under Settings › Invoices & quotes: P-9. It is kept as it is, and the count goes on from those that " +
 			"fit."}},
+		{"the next credit note's number", imports.Warning{Code: imports.WarnNextNumber, Count: 3,
+			Values: map[string]string{"kind": "credit_note", "last": "CN-2026-0003", "next": "CN-2026-0004"}},
+			[]string{"The next credit note number goes on from CN-2026-0003: CN-2026-0004."}},
+		{"no credit note's number fits", imports.Warning{Code: imports.WarnNoNumberFits, Count: 3,
+			Values: map[string]string{"kind": "credit_note", "next": "CN-2026-0001"}},
+			[]string{"No credit note number fits the form set under Settings › Invoices & quotes, so the next is " +
+				"CN-2026-0001, as set."}},
 		{"no number fits", imports.Warning{Code: imports.WarnNoNumberFits, Count: 4,
 			Values: map[string]string{"kind": "invoice", "next": "INV-2026-0001"}},
 			[]string{"No invoice number fits the form set under Settings › Invoices & quotes, so the next is INV-2026-0001, as set."}},

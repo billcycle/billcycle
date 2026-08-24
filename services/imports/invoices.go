@@ -40,7 +40,8 @@ const (
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
-// id, and its taxes; and what the payments brought it, as they are checked.
+// id, and its taxes; and what the payments and the credit notes brought
+// it, as they are checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -51,10 +52,11 @@ type invoice struct {
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
 	summed bool
-	// paid is what the payments brought it, credit what of that was their
-	// account credit, and lastIn the day the last of it came in.
-	paid, credit int64
-	lastIn       string
+	// paid is what the payments and the credit notes brought it, credit
+	// what of that was account credit, noted what of that the credit notes
+	// brought, and lastIn the day the last of it came in.
+	paid, credit, noted int64
+	lastIn              string
 }
 
 // name is how the dry run names the invoice: by its number, or by the
@@ -71,8 +73,8 @@ func (inv *invoice) name() string {
 // notes what stops the import: sums that do not add up, a number another
 // invoice has, a status its number, its dates or its void disagree with,
 // a currency other than its customer's, a part out of what the editor
-// allows. What payments paid of each is checked once they are
-// (checkPaid).
+// allows. What payments and credit notes paid of each is checked once they
+// are (checkPaid).
 func (w *work) checkInvoices() {
 	numbers := map[string]*importfile.Invoice{}
 	// What the sent quotes show of the business is said with what the sent
@@ -97,7 +99,7 @@ func (w *work) checkInvoices() {
 		}}
 		r := &inv.row
 		if p, ok := w.batch.Paid[f.ID]; ok {
-			inv.paid, inv.credit, inv.lastIn = p.Amount, p.Credit, p.On
+			inv.paid, inv.credit, inv.noted, inv.lastIn = p.Amount, p.Credit, p.Noted, p.On
 		}
 		if f.Number != "" {
 			number := f.Number
@@ -419,11 +421,12 @@ func times(quantity, price int64) int64 {
 }
 
 // checkPaid notes each invoice whose status disagrees with what the
-// payments brought it, once they are checked: a draft and a void invoice
-// are paid nothing, a due one less than its total, a paid one all of it,
-// and none more. Each keeps what it was paid, what of it was account
-// credit, and, once paid, the day the last of it came in, as recording a
-// payment leaves them (payments' paidInFullOn).
+// payments and the credit notes brought it, once they are checked: a draft
+// and a void invoice are paid nothing, a due one less than its total, a
+// paid one all of it, and none more. Each keeps what it was paid, what of
+// it was account credit, and, once paid, the day the last of it came in,
+// as recording a payment and applying credit leave them (payments'
+// paidInFullOn).
 func (w *work) checkPaid() {
 	for _, inv := range w.invoices {
 		f, r := inv.file, &inv.row
@@ -432,23 +435,36 @@ func (w *work) checkPaid() {
 		}
 		money := func(n int64) importfile.Money { return importfile.MoneyOf(n, f.Currency) }
 		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
+		pay := inv.paidBy()
 		switch {
 		case inv.paid > 0 && f.Status == models.InvoiceDraft:
-			bad("payments pay %s of it, and a draft is paid nothing.", money(inv.paid))
+			bad("%s %s of it, and a draft is paid nothing.", pay, money(inv.paid))
 		case inv.paid > 0 && f.Status == models.InvoiceVoid:
-			bad("payments pay %s of it, and a void invoice is paid nothing.", money(inv.paid))
+			bad("%s %s of it, and a void invoice is paid nothing.", pay, money(inv.paid))
 		case inv.paid > r.Total:
-			bad("payments pay %s of it, more than its total of %s.", money(inv.paid), money(r.Total))
+			bad("%s %s of it, more than its total of %s.", pay, money(inv.paid), money(r.Total))
 		case f.Status == models.InvoiceDue && inv.paid == r.Total:
-			bad("payments pay all of its %s, so it is paid, not due.", money(r.Total))
+			bad("%s all of its %s, so it is paid, not due.", pay, money(r.Total))
 		case f.Status == models.InvoicePaid && inv.paid < r.Total:
-			bad("payments pay %s of its %s, so it is due, not paid.", money(inv.paid), money(r.Total))
+			bad("%s %s of its %s, so it is due, not paid.", pay, money(inv.paid), money(r.Total))
 		}
 		r.AmountPaid, r.AmountCredit = inv.paid, inv.credit
 		if f.Status == models.InvoicePaid {
 			r.PaidOn = inv.lastIn
 		}
 	}
+}
+
+// paidBy is what paid an invoice, as a problem with what it was paid names
+// it: its payments, its credit notes, or both.
+func (inv *invoice) paidBy() string {
+	switch inv.noted {
+	case 0:
+		return "payments pay"
+	case inv.paid:
+		return "credit notes pay"
+	}
+	return "payments and credit notes pay"
 }
 
 // writeInvoices writes the invoices through tx: each one at a time, so

@@ -202,11 +202,12 @@ func progressTo(w io.Writer, name string, dry bool) func(imports.Progress) {
 // foundHow is what becomes of each kind of record, as the counts step says
 // it beside the kind; the invoices' numbers are said apart.
 var foundHow = map[string]string{
-	"customers": "With their people, notes, terms and tax exemptions",
-	"payments":  "With what each paid, and account credit",
-	"quotes":    "With their answers, and what an approval started",
-	"products":  "SKU, name, price, unit and tax",
-	"tax_rates": "Kept on the invoices and quotes that used them",
+	"customers":    "With their people, notes, terms and tax exemptions",
+	"payments":     "With what each paid, and account credit",
+	"quotes":       "With their answers, and what an approval started",
+	"products":     "SKU, name, price, unit and tax",
+	"tax_rates":    "Kept on the invoices, quotes and credit notes that used them",
+	"credit_notes": "With their taxes, and where they were applied",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -263,12 +264,13 @@ func sayImport(w io.Writer, name string, dry bool, run *imports.DirectRun) {
 
 // kindNames are the kinds of record, one and more than one.
 var kindNames = map[string][2]string{
-	"customers": {"customer", "customers"},
-	"invoices":  {"invoice", "invoices"},
-	"payments":  {"payment", "payments"},
-	"quotes":    {"quote", "quotes"},
-	"products":  {"product", "products"},
-	"tax_rates": {"tax rate", "tax rates"},
+	"customers":    {"customer", "customers"},
+	"invoices":     {"invoice", "invoices"},
+	"payments":     {"payment", "payments"},
+	"quotes":       {"quote", "quotes"},
+	"products":     {"product", "products"},
+	"tax_rates":    {"tax rate", "tax rates"},
+	"credit_notes": {"credit note", "credit notes"},
 }
 
 // kindName is kind as n of its records are named: "1 customer", "8
@@ -422,11 +424,11 @@ func worthKnowing(x *imports.Warning) []string {
 			"made by hand.", counted(x.Count, "payment was made", "payments were made"), providerMethods(v),
 			pick(x.Count, "it", "them"), pick(x.Count, "it", "one"))}
 	case imports.WarnNextNumber:
-		line := fmt.Sprintf("The next %s number goes on from %s: %s.", v["kind"], v["last"], v["next"])
+		line := fmt.Sprintf("The next %s number goes on from %s: %s.", numbered(v["kind"]), v["last"], v["next"])
 		return []string{line + misfits(v)}
 	case imports.WarnNoNumberFits:
 		return []string{fmt.Sprintf("No %s number fits the form set under Settings › Invoices & quotes, so the next "+
-			"is %s, as set.", v["kind"], v["next"])}
+			"is %s, as set.", numbered(v["kind"]), v["next"])}
 	case imports.WarnUsers:
 		var names []string
 		for _, e := range x.Examples {
@@ -449,9 +451,10 @@ func worthKnowing(x *imports.Warning) []string {
 // link they named it by, and come across without it.
 func unlinked(link string, count int) string {
 	switch link {
-	case "invoice_payments":
-		return fmt.Sprintf("%s paid by payments, which are left out: %s what was paid of %s.",
-			counted(count, "invoice was", "invoices were"), pick(count, "it keeps", "they keep"), pick(count, "it", "them"))
+	case "invoice_payments", "invoice_credit_notes":
+		return fmt.Sprintf("%s paid by %s, which are left out: %s what was paid of %s.",
+			counted(count, "invoice was", "invoices were"), kindName(strings.TrimPrefix(link, "invoice_"), 2),
+			pick(count, "it keeps", "they keep"), pick(count, "it", "them"))
 	case "invoice_products", "quote_products":
 		document := strings.TrimSuffix(link, "_products")
 		return fmt.Sprintf("%s a product, which are left out: %s without it.",
@@ -460,6 +463,10 @@ func unlinked(link string, count int) string {
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))
 }
+
+// numbered is the kind of document a count numbers, as a sentence names
+// it: "credit note".
+func numbered(kind string) string { return strings.ReplaceAll(kind, "_", " ") }
 
 // pick is one when count is 1, and more otherwise.
 func pick(count int, one, more string) string {

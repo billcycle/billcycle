@@ -51,6 +51,11 @@ func (w *work) compareTotals(ctx context.Context, tx *gorm.DB) error {
 			return err
 		}
 	}
+	if !slices.Contains(w.batch.Left, "credit_notes") {
+		if err := w.compareCreditNotes(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if !slices.Contains(w.batch.Left, "quotes") {
 		return w.compareQuotes(ctx, tx)
 	}
@@ -123,6 +128,32 @@ func (w *work) comparePayments(ctx context.Context, tx *gorm.DB) error {
 		w.compare(at+".amount", file[cur].Amount, cur, amount[cur], "the payments imported come to %s.")
 		w.compare(at+".unapplied", file[cur].Unapplied, cur, unapplied[cur],
 			"the payments imported leave %s unapplied.")
+	}
+	return nil
+}
+
+// compareCreditNotes compares the credit notes' totals: what those not
+// void come to, and what of them their customers still hold.
+func (w *work) compareCreditNotes(ctx context.Context, tx *gorm.DB) error {
+	var rows []struct {
+		Currency string
+		Total    int64
+		Unused   int64
+	}
+	if err := tx.WithContext(ctx).Model(&models.CreditNote{}).Select("currency", "total", "unused").
+		Where("status <> ?", models.CreditNoteVoid).Find(&rows).Error; err != nil {
+		return fmt.Errorf("add up the credit notes imported: %w", err)
+	}
+	total, unused := map[string]int64{}, map[string]int64{}
+	for _, r := range rows {
+		total[r.Currency] += r.Total
+		unused[r.Currency] += r.Unused
+	}
+	file := w.file.Manifest.Totals.CreditNotes
+	for _, cur := range currencies(file, total) {
+		at := "totals.credit_notes." + cur
+		w.compare(at+".total", file[cur].Total, cur, total[cur], "the credit notes imported come to %s.")
+		w.compare(at+".unused", file[cur].Unused, cur, unused[cur], "the credit notes imported leave %s unused.")
 	}
 	return nil
 }

@@ -53,18 +53,19 @@ type Batch struct {
 	// Unlinked counts the records that named one of a kind left out, by
 	// what they named: their link is dropped, and they come without it.
 	Unlinked map[string]int
-	// Paid is what the payments paid of each invoice, by its id in the
-	// file, when the payments are left out and the invoices are not: the
-	// invoices keep it, paid or owing as they were, with no payment to
-	// show for it.
+	// Paid is what the payments and the credit notes paid of each invoice,
+	// by its id in the file, when they are left out and the invoices are
+	// not: the invoices keep it, paid or owing as they were, with no
+	// payment or credit note to show for it.
 	Paid map[string]Paid
 }
 
-// Paid is what payments paid of an invoice: in all, what of it was their
-// account credit, and the day the last of it came in.
+// Paid is what payments and credit notes paid of an invoice: in all, what
+// of it was account credit, what of it the credit notes brought, and the
+// day the last of it came in.
 type Paid struct {
-	Amount, Credit int64
-	On             string
+	Amount, Credit, Noted int64
+	On                    string
 }
 
 // Source reads an upload into a batch: the file BillCycle documents, and
@@ -81,9 +82,10 @@ type Source interface {
 // needs are the kinds each kind cannot come without, as its records name
 // theirs: leaving a kind out leaves out every kind that needs it.
 var needs = map[string][]string{
-	"quotes":   {"customers", "tax_rates"},
-	"invoices": {"customers", "tax_rates"},
-	"payments": {"customers", "invoices"},
+	"quotes":       {"customers", "tax_rates"},
+	"invoices":     {"customers", "tax_rates"},
+	"payments":     {"customers", "invoices"},
+	"credit_notes": {"customers", "tax_rates", "invoices"},
 }
 
 // Needs are the kinds kind cannot come without, in the order the file
@@ -140,8 +142,13 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	b := &Batch{File: f, Left: kinds, Unlinked: map[string]int{}}
 	for _, kind := range kinds {
-		if kind == "payments" && !slices.Contains(kinds, "invoices") {
-			b.keepPaid()
+		if !slices.Contains(kinds, "invoices") {
+			switch kind {
+			case "payments":
+				b.keepPaid(kind, paidByPayments(f.Payments))
+			case "credit_notes":
+				b.keepPaid(kind, paidByNotes(f.CreditNotes))
+			}
 		}
 		f.Drop(kind)
 		if kind == "products" {
@@ -151,30 +158,72 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	return b, Problems{}, nil
 }
 
-// keepPaid keeps what the payments paid of each invoice, the payments
-// being left out, counting the invoices they paid. An amount the payments'
-// own checks would refuse brings nothing, and the invoice's status then
-// says what it disagrees with.
-func (b *Batch) keepPaid() {
-	b.Paid = map[string]Paid{}
-	for _, p := range b.File.Payments {
+// paidIn is what a record of a kind left out paid of an invoice, by the
+// invoice's id in the file: how much, in its currency, whether it was
+// account credit, and the day it came in.
+type paidIn struct {
+	invoice  string
+	amount   importfile.Money
+	currency string
+	credit   bool
+	on       string
+}
+
+// paidByPayments is what the payments, pays, paid of each invoice: as they
+// came in, or later from the account credit they left.
+func paidByPayments(pays []importfile.Payment) []paidIn {
+	var out []paidIn
+	for _, p := range pays {
 		for _, a := range p.Allocations {
-			n, ok := a.Amount.Minor(p.Currency)
-			if !ok || n <= 0 || n > maxAmount {
-				continue
-			}
-			paid, day := b.Paid[a.Invoice], p.ReceivedOn
-			paid.Amount += n
+			on := p.ReceivedOn
 			if a.FromCredit {
-				paid.Credit += n
-				day = max(day, a.AppliedOn)
+				on = max(on, a.AppliedOn)
 			}
-			paid.On = max(paid.On, day)
-			b.Paid[a.Invoice] = paid
+			out = append(out, paidIn{a.Invoice, a.Amount, p.Currency, a.FromCredit, on})
 		}
 	}
-	if len(b.Paid) > 0 {
-		b.Unlinked["invoice_payments"] = len(b.Paid)
+	return out
+}
+
+// paidByNotes is what the credit notes, notes, paid of each invoice, all
+// of it account credit.
+func paidByNotes(notes []importfile.CreditNote) []paidIn {
+	var out []paidIn
+	for _, n := range notes {
+		for _, a := range n.Allocations {
+			out = append(out, paidIn{a.Invoice, a.Amount, n.Currency, true, a.AppliedOn})
+		}
+	}
+	return out
+}
+
+// keepPaid keeps what the records of kind paid of each invoice, paid, they
+// being left out, counting the invoices they paid. An amount their own
+// checks would refuse brings nothing, and the invoice's status then says
+// what it disagrees with.
+func (b *Batch) keepPaid(kind string, paid []paidIn) {
+	if b.Paid == nil {
+		b.Paid = map[string]Paid{}
+	}
+	invoices := map[string]bool{}
+	for _, x := range paid {
+		n, ok := x.amount.Minor(x.currency)
+		if !ok || n <= 0 || n > maxAmount {
+			continue
+		}
+		p := b.Paid[x.invoice]
+		p.Amount += n
+		if x.credit {
+			p.Credit += n
+		}
+		if kind == "credit_notes" {
+			p.Noted += n
+		}
+		p.On = max(p.On, x.on)
+		b.Paid[x.invoice], invoices[x.invoice] = p, true
+	}
+	if len(invoices) > 0 {
+		b.Unlinked["invoice_"+kind] = len(invoices)
 	}
 }
 

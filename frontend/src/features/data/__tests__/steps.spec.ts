@@ -90,12 +90,21 @@ describe("lengths of time", () => {
     const brought = inOrder([
       { kind: "tax_rates", count: 3 },
       { kind: "later", count: 1 },
+      { kind: "credit_notes", count: 3 },
       { kind: "products", count: 6 },
       { kind: "quotes", count: 5 },
       { kind: "payments", count: 12 },
       { kind: "customers", count: 8 },
     ]);
-    expect(brought.map((b) => b.kind)).toEqual(["customers", "payments", "quotes", "products", "tax_rates", "later"]);
+    expect(brought.map((b) => b.kind)).toEqual([
+      "customers",
+      "payments",
+      "quotes",
+      "products",
+      "tax_rates",
+      "credit_notes",
+      "later",
+    ]);
   });
 
   const spokenCases: { ms: number; want: { minutes: number; seconds: number } }[] = [

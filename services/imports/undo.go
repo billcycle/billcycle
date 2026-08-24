@@ -48,20 +48,23 @@ const (
 // the import did not write means, and what one of its rows changed since
 // does: the reasons undo gives for being refused.
 var since = map[string]struct{ added, changed string }{
-	"payment_allocations": {"an invoice has been paid since", "a payment has changed since"},
-	"payments":            {"a payment has been recorded since", "a payment has changed since"},
-	"invoice_taxes":       {"an invoice has been added or changed since", "an invoice has changed since"},
-	"invoice_lines":       {"an invoice has been added or changed since", "an invoice has changed since"},
-	"invoices":            {"an invoice has been added since", "an invoice has changed since"},
-	"quote_decisions":     {"a quote has been answered since", "a quote's answer has changed since"},
-	"quote_taxes":         {"a quote has been added or changed since", "a quote has changed since"},
-	"quote_lines":         {"a quote has been added or changed since", "a quote has changed since"},
-	"quotes":              {"a quote has been added since", "a quote has changed since"},
-	"customer_notes":      {"a note has been added to a customer since", "a customer has changed since"},
-	"customer_people":     {"someone has been added to a customer since", "a customer has changed since"},
-	"people":              {"someone has been added to a customer since", "a customer has changed since"},
-	"customers":           {"a customer has been added since", "a customer has changed since"},
-	"products":            {"a product has been added since", "a product has changed since"},
+	"credit_note_allocations": {"a credit note has been applied since", "a credit note has changed since"},
+	"credit_note_taxes":       {"a credit note has been issued since", "a credit note has changed since"},
+	"credit_notes":            {"a credit note has been issued since", "a credit note has changed since"},
+	"payment_allocations":     {"an invoice has been paid since", "a payment has changed since"},
+	"payments":                {"a payment has been recorded since", "a payment has changed since"},
+	"invoice_taxes":           {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoice_lines":           {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoices":                {"an invoice has been added since", "an invoice has changed since"},
+	"quote_decisions":         {"a quote has been answered since", "a quote's answer has changed since"},
+	"quote_taxes":             {"a quote has been added or changed since", "a quote has changed since"},
+	"quote_lines":             {"a quote has been added or changed since", "a quote has changed since"},
+	"quotes":                  {"a quote has been added since", "a quote has changed since"},
+	"customer_notes":          {"a note has been added to a customer since", "a customer has changed since"},
+	"customer_people":         {"someone has been added to a customer since", "a customer has changed since"},
+	"people":                  {"someone has been added to a customer since", "a customer has changed since"},
+	"customers":               {"a customer has been added since", "a customer has changed since"},
+	"products":                {"a product has been added since", "a product has changed since"},
 }
 
 // namer is a column of a table BillCycle writes as it works that names a

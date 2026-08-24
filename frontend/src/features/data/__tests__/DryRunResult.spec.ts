@@ -105,6 +105,11 @@ describe("a dry run's result", () => {
       want: ["2 invoices were paid by payments, which are left out: they keep what was paid of them."],
     },
     {
+      name: "an invoice paid by credit notes left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_credit_notes" } },
+      want: ["1 invoice was paid by credit notes, which are left out: it keeps what was paid of it."],
+    },
+    {
       name: "an invoice naming a product left out",
       warning: { code: "unlinked", count: 1, values: { link: "invoice_products" } },
       want: ["1 invoice names a product, which are left out: it comes across without it."],
@@ -242,6 +247,11 @@ describe("a dry run's result", () => {
       want: [
         "The next payment number goes on from PAY-2026-0010: PAY-2026-0011. 1 number does not fit the form set under Invoices & quotes: P-7. It is kept as it is, and the count goes on from those that fit.",
       ],
+    },
+    {
+      name: "where the credit notes' count goes on from",
+      warning: { code: "next_number", values: { kind: "credit_note", last: "CN-2026-0003", next: "CN-2026-0004" } },
+      want: ["The next credit note number goes on from CN-2026-0003: CN-2026-0004."],
     },
     {
       name: "no number that fits",

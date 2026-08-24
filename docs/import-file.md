@@ -1,9 +1,9 @@
 # The BillCycle import file
 
 A BillCycle import file brings a business's records into BillCycle in one
-go: its customers with their people and notes, its products, its invoices
-and payments with their numbers, and its quotes with their answers, as
-they stand. BillCycle reads the whole file and checks it before anything
+go: its customers with their people and notes, its products, its
+invoices, payments and credit notes with their numbers, and its quotes
+with their answers, as they stand. BillCycle reads the whole file and checks it before anything
 is written, does a dry run that works the whole import out and writes
 nothing, and then imports it, in one transaction. Until something new is
 added, the import can be undone.
@@ -32,6 +32,7 @@ each kind of record:
 | `tax_rates.jsonl` | the tax rates documents' taxes name |
 | `invoices.jsonl` | invoices, with their lines and taxes |
 | `payments.jsonl` | payments, with what each paid |
+| `credit_notes.jsonl` | credit notes, with their taxes and where they were applied |
 | `quotes.jsonl` | quotes, with their lines, taxes and answers |
 
 A kind with no records may be left out. The file holds nothing else: a
@@ -106,8 +107,8 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
-| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments or quotes |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes or quotes |
 
 ### totals
 
@@ -122,6 +123,7 @@ nothing at all in it.
 |---|---|---|---|
 | `invoices` | object | no | the invoices' totals, by currency |
 | `payments` | object | no | the payments' totals, by currency |
+| `credit_notes` | object | no | the credit notes' totals, by currency |
 | `quotes` | object | no | the quotes' totals, by currency |
 
 <!-- importfile: InvoiceTotals -->
@@ -136,6 +138,12 @@ nothing at all in it.
 |---|---|---|---|
 | `amount` | money | yes | the payments' amounts |
 | `unapplied` | money | yes | what of them went to no invoice: the customers' account credit |
+
+<!-- importfile: CreditNoteTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `total` | money | yes | the totals of the credit notes not void |
+| `unused` | money | yes | what of them their customers still hold |
 
 <!-- importfile: QuoteTotals -->
 | Field | Type | Required | What it holds |
@@ -275,8 +283,8 @@ must add up exactly:
 An item whose amount is not its quantity times its price, rounded, is
 kept as written, and the dry run says so.
 
-What an invoice has been paid is what payments' allocations brought it.
-Each status must agree with it:
+What an invoice has been paid is what the allocations of payments and of
+credit notes brought it. Each status must agree with it:
 
 | Status | Must have |
 |---|---|
@@ -385,7 +393,77 @@ pays their next invoices.
 | `applied_by` | user | no | who applied it |
 
 An invoice is paid on the day the last of its money came in: the latest
-`received_on`, or `applied_on` for credit, among its allocations.
+`received_on`, or `applied_on` for credit, among the allocations of
+payments and of credit notes that paid it.
+
+## credit_notes.jsonl
+
+A credit note is credit given to a customer against what they were
+billed. Its amount, taxes and total are taken as written: the taxes add
+up to `tax`, and `amount` and `tax` to `total`. The credit is its
+customer's until it is used: applied to their invoices, as its
+allocations say. What is left of it they still hold, and their next
+invoice takes it as BillCycle sends it, as it takes the credit of a
+credit note issued in BillCycle. Each status must agree with what is
+left:
+
+| Status | Must have |
+|---|---|
+| `open` | some of its total left |
+| `applied` | none of it left: its allocations used it all |
+| `void` | `voided_on`, and some of it left when it was voided, which voiding took back; what its allocations used before stays used |
+
+A credit note keeps nothing frozen, and is drawn as it is, as one issued
+in BillCycle is. No email carried it from BillCycle: staff email it from
+its page.
+
+A credit note for part of an invoice, applied to that invoice, names the
+invoice twice: as the one it is for, and in its allocation. Here 100.00
+of a 450.00 invoice, which is then due with 350.00 owed:
+
+```json
+{"id": "cn-0002", "customer": "cus-0003", "invoice": "inv-0016", "number": "CN-2026-0002", "status": "applied",
+ "reason": "The cabling took one visit, not the two quoted.", "issued_on": "2026-12-03", "currency": "USD",
+ "amount": "100.00", "tax": "0.00", "total": "100.00",
+ "allocations": [{"invoice": "inv-0016", "amount": "100.00", "applied_on": "2026-12-03"}]}
+```
+
+<!-- importfile: CreditNote -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `customer` | ref(customers) | yes | who it credits |
+| `invoice` | ref(invoices) | no | the invoice it was issued for: one of its customer's, and not a draft. It comes to that invoice's total at most |
+| `number` | text 64 | yes | its number, kept as written, and unique among the file's credit notes |
+| `status` | one of | yes | `open`, `applied` or `void`, as above |
+| `reason` | text 1000 | yes | why the credit was given, as the customer reads it on the credit note |
+| `issued_on` | day | yes | the day it is dated |
+| `currency` | text 3 | yes | its customer's currency |
+| `amount` | money | yes | the credit before tax, above 0 |
+| `taxable` | bool | no | the customer's sales tax on the amount was credited too |
+| `taxes` | list | no | the taxes credited, as an invoice's: given on a taxable credit note alone |
+| `tax` | money | yes | from 0 |
+| `total` | money | yes | `amount` and `tax`: the credit given |
+| `issued_by` | user | no | who issued it; the importing Admin if left out |
+| `issued_at` | instant | no | when it was issued; the moment of the import if left out |
+| `allocations` | list | no | where its credit went, below |
+| `voided_on` | day | no | the day it was voided, on or after `issued_on`: given on a void credit note alone |
+| `voided_by` | user | no | who voided it; the importing Admin if left out |
+
+### allocations
+
+What of a credit note's credit went to each invoice. Together they come
+to its total at most. Each names an invoice of its customer's, which is
+neither a draft nor void, and with what else paid that invoice comes to
+its total at most.
+
+<!-- importfile: CreditNoteAllocation -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `invoice` | ref(invoices) | yes | the invoice it paid |
+| `amount` | money | yes | above 0 |
+| `applied_on` | day | yes | the day it was applied, on or after `issued_on`, and on or before `voided_on` |
+| `applied_by` | user | no | who applied it |
 
 ## quotes.jsonl
 
@@ -514,7 +592,8 @@ there were. Problems are:
   twice, a ref to no record;
 - money with more places than its currency has;
 - sums that do not add up, and a status that disagrees with them;
-- allocations that pass what they may;
+- allocations that pass what they may, and a credit note's status that
+  disagrees with what is left of it;
 - a currency Settings › General does not allow, or a record in another
   currency than its customer's;
 - two customers with one name or one contact's email, and numbers given

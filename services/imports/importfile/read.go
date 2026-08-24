@@ -357,6 +357,10 @@ func (r *reading) totals(f *File) {
 		t := f.Manifest.Totals.Payments[c]
 		amounts("payments", c, map[string]Money{"amount": t.Amount, "unapplied": t.Unapplied})
 	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.CreditNotes)) {
+		t := f.Manifest.Totals.CreditNotes[c]
+		amounts("credit_notes", c, map[string]Money{"total": t.Total, "unused": t.Unused})
+	}
 	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.Quotes)) {
 		amounts("quotes", c, map[string]Money{"total": f.Manifest.Totals.Quotes[c].Total})
 	}

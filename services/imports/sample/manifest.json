@@ -8,21 +8,28 @@
     "products": 6,
     "tax_rates": 3,
     "quotes": 5,
-    "invoices": 18,
-    "payments": 12
+    "invoices": 19,
+    "payments": 12,
+    "credit_notes": 3
   },
   "totals": {
     "invoices": {
       "USD": {
-        "total": "18056.65",
-        "outstanding": "5791.65",
-        "open": 4
+        "total": "18506.65",
+        "outstanding": "6141.65",
+        "open": 5
       }
     },
     "payments": {
       "USD": {
         "amount": "12415.00",
         "unapplied": "150.00"
+      }
+    },
+    "credit_notes": {
+      "USD": {
+        "total": "325.50",
+        "unused": "225.50"
       }
     },
     "quotes": {

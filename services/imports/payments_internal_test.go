@@ -96,8 +96,10 @@ func TestPaymentsWorthKnowing(t *testing.T) {
 			next = append(next, x)
 		}
 	}
-	if len(next) != 2 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0015" ||
-		next[0].Values["next"] != "INV-2026-0016" || next[0].Count != 17 || next[1].Values["next"] != "PAY-2026-0011" {
+	if len(next) != 3 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0016" ||
+		next[0].Values["next"] != "INV-2026-0017" || next[0].Count != 18 ||
+		next[1].Values["kind"] != models.CounterCreditNote || next[1].Values["last"] != "CN-2026-0003" ||
+		next[1].Values["next"] != "CN-2026-0004" || next[1].Count != 3 || next[2].Values["next"] != "PAY-2026-0011" {
 		t.Errorf("next numbers: %+v", next)
 	}
 }
@@ -119,7 +121,7 @@ func TestNumbersThatDoNotFit(t *testing.T) {
 	w = l.workOut(t, Sample(), Choices{}, nil)
 	x = warning(w, WarnNoNumberFits)
 	if x == nil || x.Values["kind"] != models.CounterInvoice || x.Values["next"] != "B2026-0001" ||
-		x.Values["misfits"] != "17" || x.Values["last"] != "" {
+		x.Values["misfits"] != "18" || x.Values["last"] != "" {
 		t.Errorf("no number fits: %+v", x)
 	}
 }
@@ -133,8 +135,8 @@ func TestOnlyDraftsMoveNoCount(t *testing.T) {
 			drafts = append(drafts, inv)
 		}
 	}
-	f.Invoices, f.Payments = drafts, nil
-	f.Manifest.Counts["invoices"], f.Manifest.Counts["payments"] = len(drafts), 0
+	f.Invoices, f.Payments, f.CreditNotes = drafts, nil, nil
+	f.Manifest.Counts["invoices"], f.Manifest.Counts["payments"], f.Manifest.Counts["credit_notes"] = len(drafts), 0, 0
 	f.Manifest.Totals = importfile.Totals{}
 	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 		var n int64

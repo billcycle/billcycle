@@ -34,7 +34,7 @@ describe("what was found", () => {
       ["", "Invoices", "18", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0015"],
       ["", "Payments", "12", "Payments", "With what each paid, and account credit"],
       ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
-      ["", "Tax rates", "3", "Taxes", "Kept on the invoices and quotes that used them"],
+      ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
     ]);
     expect(w.findAll("input").map((i) => i.attributes("aria-label"))).toEqual([
       "Bring customers",
@@ -56,6 +56,17 @@ describe("what was found", () => {
       "With their answers, and what an approval started",
     ]);
     expect(w.get("input").attributes("aria-label")).toBe("Bring quotes");
+    const notes = table([
+      { kind: "credit_notes", count: 3, needs: ["customers", "tax_rates", "invoices"], first: "", last: "" },
+    ]);
+    expect(notes.findAll("tbody td").map((td) => td.text())).toEqual([
+      "",
+      "Credit notes",
+      "3",
+      "Credit notes",
+      "With their taxes, and where they were applied",
+    ]);
+    expect(notes.get("input").attributes("aria-label")).toBe("Bring credit notes");
   });
 
   it("says the invoices' numbers as there are", () => {

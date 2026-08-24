@@ -131,8 +131,9 @@ func resultOf(t *testing.T, imp models.Import) Result {
 
 // The sample's records, kind by kind, as the page lists them.
 var sampleBrought = []Brought{
-	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 18}, {Kind: "payments", Count: 12},
+	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 19}, {Kind: "payments", Count: 12},
 	{Kind: "quotes", Count: 5}, {Kind: "products", Count: 6}, {Kind: "tax_rates", Count: 3},
+	{Kind: "credit_notes", Count: 3},
 }
 
 func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
@@ -145,7 +146,7 @@ func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
 	}
 	r := resultOf(t, ready)
 	if r.Problems.Count() > 0 || !reflect.DeepEqual(r.Brought, sampleBrought) ||
-		!reflect.DeepEqual(r.Open, []Open{{Currency: "USD", Outstanding: 579165, Count: 4}}) || len(r.Warnings) == 0 {
+		!reflect.DeepEqual(r.Open, []Open{{Currency: "USD", Outstanding: 614165, Count: 5}}) || len(r.Warnings) == 0 {
 		t.Errorf("the dry run came to %+v", r)
 	}
 	for _, table := range []string{"customers", "invoices", "payments", "import_rows", "activity"} {
@@ -167,8 +168,9 @@ func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
 			done.StagedUntil, done.RunningKey)
 	}
 	var moved []counters.Moved
-	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 2 ||
-		moved[0].Kind != models.CounterInvoice || moved[0].After.Next != 16 {
+	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 3 ||
+		moved[0].Kind != models.CounterInvoice || moved[0].After.Next != 17 ||
+		moved[1].Kind != models.CounterCreditNote || moved[1].After.Next != 4 {
 		t.Errorf("counters before: %s (%v)", done.CountersBefore, err)
 	}
 	var before map[string]uint64
@@ -833,8 +835,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 50 || told[0] != (Progress{Phase: PhaseWriting, Total: 49}) ||
-		told[49] != (Progress{Phase: PhaseWriting, Done: 49, Total: 49}) {
+	if len(told) != 54 || told[0] != (Progress{Phase: PhaseWriting, Total: 53}) ||
+		told[53] != (Progress{Phase: PhaseWriting, Done: 53, Total: 53}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

@@ -156,10 +156,11 @@ func (w *work) checkShare(p *payment, n int, a importfile.Allocation, bad func(s
 	return amount, read
 }
 
-// appliedAt is when credit applied on day, from a payment recorded at
-// recorded, is taken to have been applied, which orders it among what paid
-// an invoice: the day's start where the business is, and never before the
-// payment it came from was recorded.
+// appliedAt is when what was done on day to a record made at recorded is
+// taken to have been done, which orders it among what else was: the day's
+// start where the business is, and never before the record was made. So
+// credit a payment or a credit note gave an invoice is ordered among what
+// paid it, and a credit note voided after what used it.
 func (w *work) appliedAt(day string, recorded time.Time) time.Time {
 	// The reader has checked it is a day.
 	start, _ := time.ParseInLocation(time.DateOnly, day, zoneOf(w.v))
