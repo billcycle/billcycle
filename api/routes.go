@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
@@ -105,6 +106,9 @@ type Deps struct {
 	Projects *projects.Service
 	// Time is the time staff log, and the timers running.
 	Time *timekeeping.Service
+	// Imports bring a business's records in from an import file, and take
+	// them back out.
+	Imports *imports.Service
 	// Reports adds up the figures behind the business.
 	Reports *reports.Service
 	// Connect tries Stripe's keys and PayPal's, and puts them in force.
@@ -153,6 +157,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Quotes:         d.Quotes,
 		Projects:       d.Projects,
 		Time:           d.Time,
+		Imports:        d.Imports,
 		Reports:        d.Reports,
 		DevPay:         d.DevPay,
 		DevPayPal:      d.DevPayPal,

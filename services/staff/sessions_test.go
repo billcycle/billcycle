@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -600,4 +601,36 @@ func TestAConfirmedPasswordThatCannotBeNoted(t *testing.T) {
 		t.Fatalf("ConfirmPassword = %v, want the failure", err)
 	}
 	unchanged(t, gdb, lee.ID, before)
+}
+
+// While SQLite is busy with a long write, such as an import's, a session is
+// found without its use being noted, which would wait out the busy timeout
+// and then fail: the next request notes it. Elsewhere it is noted then.
+func TestUseIsNotedLaterWhileSQLiteWrites(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	start := c.now()
+	c.advance(touchEvery)
+
+	release := testsupport.HoldWrite(t, gdb)
+	p, err := s.Authenticate(t.Context(), in.Token)
+	release()
+	if err != nil || p.Staff.ID != lee.ID {
+		t.Fatalf("Authenticate = %+v, %v", p, err)
+	}
+	want := c.now()
+	if db.IsSQLite(gdb) {
+		want = start
+	}
+	if got := sessionsOf(t, gdb, lee.ID)[0].LastSeenAt; !got.Equal(want) || !p.Session.LastSeenAt.Equal(want) {
+		t.Fatalf("last seen %s, want %s", got, want)
+	}
+	if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionsOf(t, gdb, lee.ID)[0].LastSeenAt; !got.Equal(c.now()) {
+		t.Fatalf("last seen %s once the write ended, want %s", got, c.now())
+	}
 }

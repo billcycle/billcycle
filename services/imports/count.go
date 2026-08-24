@@ -1,0 +1,162 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// Found is what counting an upload found, which the counts step shows:
+// each kind of record it holds.
+type Found struct {
+	Kinds []FoundKind `json:"kinds"`
+}
+
+// FoundKind is one kind of record an upload holds: how many, the kinds it
+// cannot come without, and for invoices the first and last numbers kept.
+type FoundKind struct {
+	Kind  string   `json:"kind"`
+	Count int      `json:"count"`
+	Needs []string `json:"needs,omitempty"`
+	First string   `json:"first,omitempty"`
+	Last  string   `json:"last,omitempty"`
+}
+
+// Result is what stopped a step of an import, or what its dry run or its
+// import came to.
+type Result struct {
+	// Problems are what stop the import, none when nothing does.
+	Problems Problems `json:"problems"`
+	// Warnings are what is worth knowing before importing, and Open what
+	// the open invoices come to once imported, by currency.
+	Warnings []*Warning `json:"warnings,omitempty"`
+	Open     []Open     `json:"open,omitempty"`
+	// Brought is what the import brings, kind by kind.
+	Brought []Brought `json:"brought,omitempty"`
+}
+
+// Brought is how many records of a kind an import brings.
+type Brought struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+}
+
+// sources are the sources an import can read, by name.
+var sources = map[string]Source{models.ImportSourceFile: FileSource()}
+
+// Count reads the upload of the import with id and counts what it holds,
+// which the counts step shows, or keeps the problems that stop its import
+// when it cannot be read. An import that is no longer counting, given up
+// or counted already, is let be.
+func (s *Service) Count(ctx context.Context, id uint64) error {
+	var imp models.Import
+	if err := s.db.WithContext(ctx).Take(&imp, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return apierr.NotFound("There is no import %d.", id)
+		}
+		return fmt.Errorf("read the import: %w", err)
+	}
+	if imp.Status != models.ImportCounting {
+		return nil
+	}
+	data, err := s.File(ctx, id)
+	if err != nil {
+		return err
+	}
+	batch, ps, err := sources[imp.Source].Read(ctx, Staged{Name: imp.FileName, Data: data}, Choices{})
+	if err != nil {
+		return err
+	}
+	cols := map[string]any{"updated_at": s.now()}
+	if ps.Count() > 0 {
+		cols["status"], cols["result"] = models.ImportProblems, jsonOf(Result{Problems: ps})
+	} else {
+		m := batch.File.Manifest
+		cols["status"], cols["found"] = models.ImportCounted, jsonOf(found(batch.File, s.settings.Current().Invoicing))
+		cols["written_by"], cols["written_at"] = m.WrittenBy, writtenAt(m)
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Import{}).Where("id = ? AND status = ?", id, models.ImportCounting).
+		Updates(cols).Error; err != nil {
+		return fmt.Errorf("keep what was counted: %w", err)
+	}
+	s.log.Info("import file counted", "import", id, "status", cols["status"], "problems", ps.Count())
+	return nil
+}
+
+// shown are the kinds of record a file holds, in the order the page lists
+// them: the customers, then the documents and the money, then what the
+// documents are made of. It holds every kind importfile reads, once.
+var shown = []string{"customers", "invoices", "payments", "products", "tax_rates"}
+
+// found is what f holds, kind by kind, in the order the page lists them,
+// its invoice numbers read as in says invoices are numbered.
+func found(f *importfile.File, in settings.Invoicing) Found {
+	out := Found{Kinds: []FoundKind{}}
+	for _, kind := range shown {
+		if f.Len(kind) == 0 {
+			continue
+		}
+		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(kind)}
+		if kind == "invoices" {
+			k.First, k.Last = firstAndLast(f.Invoices, in.InvoiceFormat, in.InvoiceDigits)
+		}
+		out.Kinds = append(out.Kinds, k)
+	}
+	return out
+}
+
+// firstAndLast are the first and last numbers the invoices hold: of those
+// that fit form at digits, by year and place, or else the lowest and
+// highest as text sorts them; empty when none is numbered.
+func firstAndLast(invoices []importfile.Invoice, form string, digits int) (string, string) {
+	var numbers []string
+	for _, inv := range invoices {
+		if inv.Number != "" {
+			numbers = append(numbers, inv.Number)
+		}
+	}
+	if len(numbers) == 0 {
+		return "", ""
+	}
+	if fits := fitting(numbers, form, digits); len(fits) > 0 {
+		return fits[0], fits[len(fits)-1]
+	}
+	return slices.Min(numbers), slices.Max(numbers)
+}
+
+// writtenAt is when the manifest says its file was written, which the
+// reader has checked is an instant.
+func writtenAt(m importfile.Manifest) time.Time {
+	at, _ := importfile.Instant(m.WrittenAt)
+	return at.UTC()
+}
+
+// jsonOf is v as JSON, for a text column. The values it is given are
+// structs of strings, numbers and lists, which always encode.
+func jsonOf(v any) string {
+	out, _ := json.Marshal(v)
+	return string(out)
+}

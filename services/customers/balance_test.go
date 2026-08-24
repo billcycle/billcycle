@@ -144,6 +144,10 @@ func TestListByWhatIsOwed(t *testing.T) {
 	if want := (customers.Counts{All: 4, Owing: 2, Overdue: 1, Archived: 1}); err != nil || counts != want {
 		t.Errorf("Counts = %+v, %v, want %+v", counts, err, want)
 	}
+	// Every customer is counted for Home's first day, archived ones too.
+	if total, err := w.svc.Total(t.Context()); err != nil || total != 5 {
+		t.Errorf("Total = %d, %v, want 5", total, err)
+	}
 }
 
 // Each customer's balance is what their open invoices come to, in each

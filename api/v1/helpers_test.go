@@ -39,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
@@ -108,6 +109,9 @@ type api struct {
 	pal    *devpaypal.Provider
 	// files keeps the files staff upload.
 	files *files.Service
+	// imports brings records in from import files, whose runs no one
+	// makes until a test starts the runner (runImports).
+	imports *imports.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -224,11 +228,15 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 
 	work := projects.New(gdb, store, projects.Options{Invoices: bills}, log)
 	logged := timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"}, log)
+	// The imports as main builds them, with Activity telling the undo
+	// which entries are about the business's records.
+	brought := imports.New(gdb, store, imports.Uses{Invoices: bills, Counters: counts, AboutRecords: activity.AboutRecords},
+		imports.Options{}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs), Customers: people, Files: kept,
+		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs, people), Customers: people, Files: kept,
 		EmailTemplates: templates, Brand: looks,
 		CustomFields: customfields.New(gdb, customfields.Options{Templates: templates}, log),
 		Activity:     activity.New(gdb), Taxes: taxEngine,
@@ -247,10 +255,11 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Reports:       reports.New(gdb, store, bills, pays, taxEngine, work, logged, online, payPal, reports.Options{}),
 		Projects:      work,
 		Time:          logged,
+		Imports:       brought,
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
-		paypal: payPal, pal: pal, files: kept,
+		paypal: payPal, pal: pal, files: kept, imports: brought,
 	}
 }
 

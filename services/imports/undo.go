@@ -1,0 +1,351 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
+)
+
+// ActionUndone is the trail's word for an import taken back out: its file,
+// the day it was imported, and the counts that stayed where they were, as
+// they moved since.
+const ActionUndone = "data.import_undone"
+
+// What an undo that ended without undoing anything says: one the server
+// stopped during, and one that went wrong for a reason of BillCycle's own,
+// which is logged.
+const (
+	undoStopped = "BillCycle stopped while it undid the import. Nothing was undone."
+	undoFailed  = "Something went wrong on the server, and nothing was undone. Try again."
+)
+
+// since says, of each table an import writes, what a row added since that
+// the import did not write means, and what one of its rows changed since
+// does: the reasons undo gives for being refused.
+var since = map[string]struct{ added, changed string }{
+	"payment_allocations": {"an invoice has been paid since", "a payment has changed since"},
+	"payments":            {"a payment has been recorded since", "a payment has changed since"},
+	"invoice_taxes":       {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoice_lines":       {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoices":            {"an invoice has been added since", "an invoice has changed since"},
+	"customer_notes":      {"a note has been added to a customer since", "a customer has changed since"},
+	"customer_people":     {"someone has been added to a customer since", "a customer has changed since"},
+	"people":              {"someone has been added to a customer since", "a customer has changed since"},
+	"customers":           {"a customer has been added since", "a customer has changed since"},
+	"products":            {"a product has been added since", "a product has changed since"},
+}
+
+// namer is a column of a table BillCycle writes as it works that names a
+// record of one of the tables an import writes: a row there that names an
+// imported record means a customer or staff has used it, and the import is
+// no longer only the import's.
+type namer struct {
+	table, column string
+	// of is the table of the records it names, and kind, when set, the
+	// value the row's kind column has when it names one of them, as a
+	// document link's does.
+	of, kind string
+	// also, when set, is what else the row must be to be one of those it
+	// stands for, as a staff's view of the portal's session is.
+	also string
+	// says is why undo is refused, as the end of a sentence.
+	says string
+}
+
+// namers are the columns that name imported records, in the order undo
+// gives its reasons in.
+var namers = []namer{
+	{"portal_sessions", "customer_id", "customers", "", "viewer_id IS NULL", "a customer has signed in to the portal"},
+	{"portal_sessions", "person_id", "people", "", "viewer_id IS NULL", "a customer has signed in to the portal"},
+	{"portal_sessions", "customer_id", "customers", "", "viewer_id IS NOT NULL",
+		"the portal has been viewed as a customer"},
+	{"sign_in_links", "customer_id", "customers", "", "", "a customer has been sent a way into the portal"},
+	{"sign_in_links", "person_id", "people", "", "", "a customer has been sent a way into the portal"},
+	{"emails", "customer_id", "customers", "", "", "an email has been sent to a customer"},
+	{"document_links", "document_id", "invoices", models.LinkInvoice, "", "a link to an invoice has been made"},
+	{"scheduled_sends", "invoice_id", "invoices", "", "", "an invoice has been set to send"},
+	{"payment_tries", "customer_id", "customers", "", "", "a customer has tried to pay"},
+	{"payment_try_invoices", "invoice_id", "invoices", "", "", "a customer has tried to pay an invoice"},
+	{"payment_methods", "customer_id", "customers", "", "", "a customer has saved a way to pay"},
+	{"method_setups", "customer_id", "customers", "", "", "a customer has begun saving a way to pay"},
+	{"autopay_agreements", "customer_id", "customers", "", "", "a customer has turned autopay on"},
+	{"support_codes", "customer_id", "customers", "", "", "a support code has been sent to a customer"},
+	{"late_fees", "invoice_id", "invoices", "", "", "a late fee has been added to an invoice"},
+	{"subscription_changes", "customer_id", "customers", "", "", "a customer's subscription has changed"},
+}
+
+// worked is why undo is refused when Activity holds an entry about an
+// imported record that is not a sign-in or a setting.
+const worked = "a customer's records have been worked on, as Activity shows"
+
+// Undo starts taking the import with id back out, by by, in the
+// background: every row it wrote, the last written first, in one
+// transaction, with the counts it moved put back, each that still stands
+// where it left it. It is refused, with the reason (Refusal), once
+// anything done since names what it brought, as BillCycle then holds more
+// than the import did and it would take that away too.
+func (s *Service) Undo(ctx context.Context, by audit.Actor, id uint64) (*models.Import, error) {
+	imp, err := s.current(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if imp.Status == models.ImportUndoing {
+		return nil, errRunning()
+	}
+	if imp.Status != models.ImportImported {
+		return nil, apierr.Conflict("Only an import that was imported can be undone.")
+	}
+	reason, err := s.refusal(ctx, s.db, imp)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		return nil, apierr.Conflict("Undo is no longer possible: %s.", reason)
+	}
+	if err := s.claimUndo(ctx, id); err != nil {
+		return nil, err
+	}
+	s.enqueue(job{kind: runUndo, id: id, by: by})
+	s.log.Info("import undo asked for", "import", id, "by", by.Name)
+	return s.current(ctx, id)
+}
+
+// claimUndo claims the right to run for the undo of the import with id as
+// it is asked for, rather than waiting its turn, as nothing else may begin
+// while an import that holds records is taken out: one that is imported,
+// unless it was moved on meanwhile.
+func (s *Service) claimUndo(ctx context.Context, id uint64) error {
+	now := s.now()
+	res := s.db.WithContext(ctx).Model(&models.Import{}).Where("id = ? AND status = ?", id, models.ImportImported).
+		Updates(map[string]any{
+			"status": models.ImportUndoing, "running_key": models.ImportRunning, "heartbeat_at": now, "problem": "",
+			"updated_at": now,
+		})
+	switch {
+	case db.IsDuplicateKey(res.Error):
+		return errRunning()
+	case res.Error != nil:
+		return fmt.Errorf("start the undo: %w", res.Error)
+	case res.RowsAffected == 0:
+		return errChanged()
+	}
+	return nil
+}
+
+// Refusal is why imp can no longer be undone, in words, or "" while it
+// can, which the page says in place of Undo.
+func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, error) {
+	return s.refusal(ctx, s.db, imp)
+}
+
+// refusal is why imp can no longer be undone, read through q, or "" while
+// it can: a row added since to a table it wrote, which an ID above the
+// highest the table held before it tells; a row elsewhere that names a
+// record it wrote, as a customer's sign-in to the portal does, or an entry
+// in Activity about one that is not a sign-in or a setting; or a row it
+// wrote that has changed since, or gone, which its sum tells.
+func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
+	var before map[string]uint64
+	if err := json.Unmarshal([]byte(imp.IDsBefore), &before); err != nil {
+		return "", fmt.Errorf("read where the tables stood before the import: %w", err)
+	}
+	mine := func(table string) *gorm.DB {
+		return q.Model(&models.ImportRow{}).Select("row_id").Where("import_id = ? AND table_name = ?", imp.ID, table)
+	}
+	for _, t := range slices.Backward(carried) {
+		var ids []uint64
+		if err := q.WithContext(ctx).Table(t.name).Where("id > ? AND id NOT IN (?)", before[t.name], mine(t.name)).
+			Limit(1).Pluck("id", &ids).Error; err != nil {
+			return "", fmt.Errorf("look for %s added since: %w", t.name, err)
+		}
+		if len(ids) > 0 {
+			return since[t.name].added, nil
+		}
+	}
+	for _, n := range namers {
+		x := q.WithContext(ctx).Table(n.table).Where(n.column+" IN (?)", mine(n.of))
+		if n.kind != "" {
+			x = x.Where("kind = ?", n.kind)
+		}
+		if n.also != "" {
+			x = x.Where(n.also)
+		}
+		var ids []uint64
+		if err := x.Limit(1).Pluck("id", &ids).Error; err != nil {
+			return "", fmt.Errorf("look for %s naming what was imported: %w", n.table, err)
+		}
+		if len(ids) > 0 {
+			return n.says, nil
+		}
+	}
+	var actions []string
+	if err := q.WithContext(ctx).Model(&models.Activity{}).Distinct("action").
+		Where("customer_id IN (?) OR (subject_kind = ? AND subject_id IN (?))", mine("customers"),
+			models.SubjectProduct, mine("products")).Pluck("action", &actions).Error; err != nil {
+		return "", fmt.Errorf("look for activity about what was imported: %w", err)
+	}
+	if slices.ContainsFunc(actions, s.uses.AboutRecords) {
+		return worked, nil
+	}
+	for _, t := range slices.Backward(carried) {
+		var rows []models.ImportRow
+		if err := q.WithContext(ctx).Where("import_id = ? AND table_name = ?", imp.ID, t.name).Order("row_id").
+			Find(&rows).Error; err != nil {
+			return "", fmt.Errorf("read the %s the import wrote: %w", t.name, err)
+		}
+		ids := make([]uint64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.RowID
+		}
+		sums, err := sumsOf(ctx, q, t, ids)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range rows {
+			if sums[r.RowID] != r.RowSum {
+				return since[t.name].changed, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// undo takes the import of the run j back out, in one transaction, unless
+// it can no longer be undone, which it says why: each row it wrote, the
+// last written first, as rows name those written before them; the counts
+// it moved, each put back while it stands where the import left it; and
+// what it noted of the rows. The trail says it was undone, and which
+// counts stayed.
+func (s *Service) undo(ctx context.Context, j job) (string, error) {
+	var imp models.Import
+	if err := s.db.WithContext(ctx).Take(&imp, j.id).Error; err != nil {
+		return "", fmt.Errorf("read the import: %w", err)
+	}
+	var moved []counters.Moved
+	if err := json.Unmarshal([]byte(imp.CountersBefore), &moved); err != nil {
+		return "", fmt.Errorf("read the counts the import moved: %w", err)
+	}
+	var reason string
+	err := db.WithTx(ctx, s.db, 0, func(tx *gorm.DB) error {
+		var err error
+		if reason, err = s.refusal(ctx, tx, &imp); err != nil {
+			return err
+		}
+		if reason != "" {
+			return errRolledBack
+		}
+		var rows []models.ImportRow
+		if err := tx.WithContext(ctx).Where("import_id = ?", imp.ID).Find(&rows).Error; err != nil {
+			return fmt.Errorf("read what the import wrote: %w", err)
+		}
+		ids := map[string][]uint64{}
+		for _, r := range rows {
+			ids[r.Table] = append(ids[r.Table], r.RowID)
+		}
+		done := int64(0)
+		for _, t := range slices.Backward(carried) {
+			for part := range slices.Chunk(ids[t.name], chunk) {
+				row := reflect.New(reflect.TypeOf(t.model)).Interface()
+				if err := tx.WithContext(ctx).Where("id IN ?", part).Delete(row).Error; err != nil {
+					return fmt.Errorf("delete the %s the import wrote: %w", t.name, err)
+				}
+				done += int64(len(part))
+				s.mark(j.id, Progress{Phase: PhaseUndoing, Done: done, Total: int64(len(rows))})
+			}
+		}
+		kept := []string{}
+		for _, m := range moved {
+			back, err := s.uses.Counters.PutBack(ctx, tx, m)
+			if err != nil {
+				return err
+			}
+			if !back {
+				kept = append(kept, m.Kind)
+			}
+		}
+		if err := tx.WithContext(ctx).Where("import_id = ?", imp.ID).Delete(&models.ImportRow{}).Error; err != nil {
+			return fmt.Errorf("forget what the import wrote: %w", err)
+		}
+		return s.undone(ctx, tx, &imp, j.by, kept)
+	})
+	if errors.Is(err, errRolledBack) {
+		return reason, nil
+	}
+	return "", err
+}
+
+// undone keeps imp as undone, by by, through tx, the undo's transaction:
+// the trail's entry, with the day it was imported and the counts kept as
+// they moved since, then its own row, last.
+func (s *Service) undone(ctx context.Context, tx *gorm.DB, imp *models.Import, by audit.Actor, kept []string) error {
+	now := s.now()
+	on := ""
+	if imp.ImportedAt != nil {
+		on = imp.ImportedAt.In(zoneOf(s.settings.Current())).Format(time.DateOnly)
+	}
+	if err := audit.Record(ctx, tx, now, audit.Event{Actor: by, Action: ActionUndone, Details: map[string]any{
+		"file": imp.FileName, "on": on, "kept": kept,
+	}}); err != nil {
+		return err
+	}
+	if err := tx.WithContext(ctx).Model(&models.Import{}).Where("id = ?", imp.ID).Updates(map[string]any{
+		"status": models.ImportUndone, "undone_at": now, "undone_by": by.Name, "running_key": nil, "phase": "",
+		"done": 0, "total": 0, "updated_at": now,
+	}).Error; err != nil {
+		return fmt.Errorf("keep the import as undone: %w", err)
+	}
+	return nil
+}
+
+// settleUndo keeps what the undo of the run j came to, unless it was kept
+// as undone in its own transaction, and lets go of the right to run: the
+// import is imported again, saying why it was not undone.
+func (s *Service) settleUndo(ctx context.Context, j job, reason string, failure error) {
+	if failure == nil && reason == "" {
+		s.log.Info("import undone", "import", j.id, "by", j.by.Name)
+		return
+	}
+	halted := ctx.Err() != nil
+	ctx = context.WithoutCancel(ctx)
+	problem := "Undo is no longer possible: " + reason + "."
+	switch {
+	case failure != nil && halted:
+		problem = undoStopped
+	case failure != nil:
+		problem = undoFailed
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Import{}).
+		Where("id = ? AND running_key = ?", j.id, models.ImportRunning).Updates(map[string]any{
+		"status": models.ImportImported, "problem": problem, "running_key": nil, "phase": "", "done": 0, "total": 0,
+		"updated_at": s.now(),
+	}).Error; err != nil {
+		s.log.Error("could not keep what an import's undo came to", "import", j.id, "error", err)
+		return
+	}
+	s.log.Info("import not undone", "import", j.id, "problem", problem)
+}

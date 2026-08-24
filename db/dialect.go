@@ -56,6 +56,13 @@ func IsMySQL(gdb *gorm.DB) bool { return Name(gdb) == MySQL }
 // IsSQLite reports whether the handle is SQLite.
 func IsSQLite(gdb *gorm.DB) bool { return Name(gdb) == SQLite }
 
+// SingleWriter reports whether the handle's database writes one
+// transaction at a time and belongs to one server: SQLite. A long write
+// there holds every other, so work that writes long keeps how far it has
+// come in memory rather than in the database; and anything left marked as
+// running when the server starts was left by this server, as it stopped.
+func SingleWriter(gdb *gorm.DB) bool { return IsSQLite(gdb) }
+
 // LockForUpdate adds SELECT ... FOR UPDATE, and is a no-op on SQLite.
 //
 // SQLite has no row locks and does not need them: a write transaction takes the

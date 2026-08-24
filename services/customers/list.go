@@ -224,6 +224,16 @@ func (s *Service) Counts(ctx context.Context) (Counts, error) {
 	return c, nil
 }
 
+// Total is how many customers BillCycle holds, on the lists or archived.
+// Until there is one, Home's first day asks for them to be brought in.
+func (s *Service) Total(ctx context.Context) (int64, error) {
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Count(&n).Error; err != nil {
+		return 0, fmt.Errorf("count the customers: %w", err)
+	}
+	return n, nil
+}
+
 // PortalUse is how far into the portal the customers on the lists have
 // come, counted per customer from its people (models.PortalStanding):
 // Visited, any of them having signed in; Invited, none having signed in but

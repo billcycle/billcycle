@@ -455,6 +455,17 @@ describe("an invoice sent", () => {
     expect(summary().find("button").exists()).toBe(false);
   });
 
+  it("says when no link to it was ever made, as for an invoice imported", async () => {
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ staff_link: "", linked: false }),
+      [`POST ${INVOICE}/link`]: due,
+    });
+    expect(summary().get("p.mb-2").text()).toBe("No link to it has been made yet.");
+    await linkButton().trigger("click");
+    await flushPromises();
+    expect(summary().get(".bc-code span").text()).toBe("billing.fjordworks.example/i/4-Hq2Lk7");
+  });
+
   it("sends a reminder from under what is owed, says to whom, and puts who sent it first in History", async () => {
     // Dana turned her reminders off, so it went to the billing address alone, which the toast says.
     const reminded = sentInvoice({

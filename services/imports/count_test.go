@@ -1,0 +1,245 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// read reads data as the file source does, choosing as choices say,
+// failing the test unless it reads clean.
+func read(t *testing.T, data []byte, choices imports.Choices) *imports.Batch {
+	t.Helper()
+	b, ps, err := imports.FileSource().Read(ctx, imports.Staged{Name: "billcycle-import.zip", Data: data}, choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps.List {
+		t.Error(p.String())
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+	return b
+}
+
+// written is f as an import file.
+func written(t *testing.T, f *importfile.File) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := importfile.Write(&buf, f); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestTheFileSourceLeavesKindsOut(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		leave []string
+		left  []string
+		// unlinked are the invoices that come without their products.
+		unlinked int
+	}{
+		{"nothing", nil, nil, 0},
+		{"customers, and what names them", []string{"customers"}, []string{"customers", "invoices", "payments"}, 0},
+		{"tax rates, and the invoices that name them", []string{"tax_rates"},
+			[]string{"tax_rates", "invoices", "payments"}, 0},
+		{"invoices, and the payments of them", []string{"invoices"}, []string{"invoices", "payments"}, 0},
+		{"products, from the invoices' lines too", []string{"products"}, []string{"products"}, 6},
+		{"payments alone", []string{"payments"}, []string{"payments"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := read(t, imports.Sample(), imports.Choices{Leave: tc.leave})
+			if !slices.Equal(b.Left, tc.left) {
+				t.Errorf("left = %v, want %v", b.Left, tc.left)
+			}
+			for _, kind := range importfile.Kinds() {
+				if held := b.File.Len(kind) > 0; held == slices.Contains(tc.left, kind) {
+					t.Errorf("%s held = %v", kind, held)
+				}
+			}
+			if got := b.Unlinked["invoice_products"]; got != tc.unlinked {
+				t.Errorf("unlinked = %d, want %d", got, tc.unlinked)
+			}
+			for _, inv := range b.File.Invoices {
+				for _, l := range inv.Lines {
+					if l.Product != "" && tc.unlinked > 0 {
+						t.Errorf("%s still names %s", inv.ID, l.Product)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTheFileSourceRefuses(t *testing.T) {
+	sample := imports.Sample()
+	f := read(t, sample, imports.Choices{}).File
+	f.Products = nil
+	for i := range f.Invoices {
+		for j := range f.Invoices[i].Lines {
+			f.Invoices[i].Lines[j].Product = ""
+		}
+	}
+	withoutProducts := written(t, f)
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		leave []string
+	}{
+		{"a kind the file does not hold", withoutProducts, []string{"products"}},
+		{"a kind BillCycle does not read", sample, []string{"refunds"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := imports.FileSource().Read(ctx, imports.Staged{Data: tc.data}, imports.Choices{Leave: tc.leave})
+			wantCode(t, err, apierr.CodeValidation)
+		})
+	}
+}
+
+func TestTheFileSourceGivesTheFilesProblems(t *testing.T) {
+	b, ps, err := imports.FileSource().Read(ctx, imports.Staged{Data: []byte("not a zip")}, imports.Choices{})
+	if err != nil || b != nil || ps.Count() != 1 || imports.FileSource().Name() != models.ImportSourceFile {
+		t.Errorf("batch %v, problems %+v, err %v", b, ps, err)
+	}
+}
+
+func TestNeeds(t *testing.T) {
+	needs := imports.Needs("payments")
+	needs[0] = "changed"
+	if got := imports.Needs("payments"); !slices.Equal(got, []string{"customers", "invoices"}) {
+		t.Errorf("needs = %v", got)
+	}
+	if got := imports.Needs("customers"); got != nil {
+		t.Errorf("customers need %v", got)
+	}
+}
+
+// count stages data and counts it, failing the test if it cannot.
+func (w *world) count(t *testing.T, data []byte) models.Import {
+	t.Helper()
+	imp := w.stage(t, "billcycle-import.zip", data)
+	if err := w.svc.Count(ctx, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	return w.imp(t, imp.ID)
+}
+
+func TestCountTheSample(t *testing.T) {
+	w := newWorld(t)
+	imp := w.count(t, imports.Sample())
+	if imp.Status != models.ImportCounted || imp.WrittenBy != "BillCycle's sample" || imp.WrittenAt == nil ||
+		!imp.WrittenAt.Equal(time.Date(2026, 12, 4, 15, 15, 0, 0, time.UTC)) {
+		t.Fatalf("counted %s, written by %q at %v", imp.Status, imp.WrittenBy, imp.WrittenAt)
+	}
+	var found imports.Found
+	if err := json.Unmarshal([]byte(imp.Found), &found); err != nil {
+		t.Fatal(err)
+	}
+	want := []imports.FoundKind{
+		{Kind: "customers", Count: 8},
+		{Kind: "invoices", Count: 18, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
+			Last: "INV-2026-0015"},
+		{Kind: "payments", Count: 12, Needs: []string{"customers", "invoices"}},
+		{Kind: "products", Count: 6},
+		{Kind: "tax_rates", Count: 3},
+	}
+	if !reflect.DeepEqual(found.Kinds, want) {
+		t.Errorf("found %+v,\nwant %+v", found.Kinds, want)
+	}
+}
+
+func TestCountAFileWithNoNumbersAndNoProducts(t *testing.T) {
+	w := newWorld(t)
+	f := read(t, imports.Sample(), imports.Choices{Leave: []string{"products"}}).File
+	for i := range f.Invoices {
+		f.Invoices[i].Number = ""
+	}
+	var found imports.Found
+	if err := json.Unmarshal([]byte(w.count(t, written(t, f)).Found), &found); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, k := range found.Kinds {
+		kinds = append(kinds, k.Kind)
+	}
+	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "tax_rates"}) {
+		t.Errorf("found %v", kinds)
+	}
+	if inv := found.Kinds[2]; inv.First != "" || inv.Last != "" {
+		t.Errorf("first %q, last %q", inv.First, inv.Last)
+	}
+}
+
+func TestCountKeepsTheProblems(t *testing.T) {
+	w := newWorld(t)
+	imp := w.count(t, []byte("not a zip"))
+	var result imports.Result
+	if err := json.Unmarshal([]byte(imp.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if imp.Status != models.ImportProblems || result.Problems.Count() != 1 ||
+		result.Problems.List[0].Text != "this is not a ZIP file, which an import file is." {
+		t.Errorf("status %s, result %+v", imp.Status, result)
+	}
+}
+
+func TestCountLetsBe(t *testing.T) {
+	w := newWorld(t)
+	imp := w.stage(t, "billcycle-import.zip", imports.Sample())
+	w.set(t, imp.ID, map[string]any{"status": models.ImportCancelled})
+	if err := w.svc.Count(ctx, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.imp(t, imp.ID); got.Status != models.ImportCancelled || got.Found != "" {
+		t.Errorf("an import given up is %s, found %q", got.Status, got.Found)
+	}
+}
+
+func TestCountRefuses(t *testing.T) {
+	w := newWorld(t)
+	wantCode(t, w.svc.Count(ctx, 99), apierr.CodeNotFound)
+	// An import whose file is no longer kept.
+	imp := w.keep(t, models.Import{Status: models.ImportCounting}, false)
+	wantCode(t, w.svc.Count(ctx, imp), apierr.CodeNotFound)
+}
+
+func TestCountFails(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fault testsupport.Fault
+	}{
+		{"reading the import", testsupport.Fault{Op: testsupport.Query, Table: "imports"}},
+		{"keeping what was counted", testsupport.Fault{Op: testsupport.Update, Table: "imports"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			imp := w.stage(t, "billcycle-import.zip", imports.Sample())
+			testsupport.Fail(t, w.db, tc.fault)
+			wantInjected(t, w.svc.Count(ctx, imp.ID))
+		})
+	}
+}

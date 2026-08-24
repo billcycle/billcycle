@@ -54,8 +54,8 @@ func TestSentShowsTheInvoiceAsItWasSent(t *testing.T) {
 		t.Errorf("lines %q, taxes %q", lineWords(got.Lines), taxWords(got.Taxes))
 	}
 	ls := w.linksOf(t, d.Invoice.ID)
-	if got.StaffLink != w.links.URL(ls[1]) {
-		t.Errorf("staff's link %q, want %q", got.StaffLink, w.links.URL(ls[1]))
+	if got.StaffLink != w.links.URL(ls[1]) || !got.Linked {
+		t.Errorf("staff's link %q, linked %v, want %q", got.StaffLink, got.Linked, w.links.URL(ls[1]))
 	}
 	if acts := actions(got.History); !slices.Equal(acts, []string{invoices.ActionSent, invoices.ActionDraftMade}) {
 		t.Errorf("history %q", acts)
@@ -111,8 +111,8 @@ func TestSentShowsTheInvoiceAsItWasSent(t *testing.T) {
 	// Ninety days on, staff's links have run out, and the page has none to
 	// copy until a fresh one is made.
 	w.clock = ls[2].ExpiresAt.UTC()
-	if got, err := w.svc.Sent(t.Context(), number); err != nil || got.StaffLink != "" {
-		t.Errorf("staff's link %q, %v, want none", got.StaffLink, err)
+	if got, err := w.svc.Sent(t.Context(), number); err != nil || got.StaffLink != "" || !got.Linked {
+		t.Errorf("staff's link %q, linked %v, %v, want none, though links were made", got.StaffLink, got.Linked, err)
 	}
 	if made, err = w.svc.MakeLink(t.Context(), sam, number); err != nil {
 		t.Fatal(err)

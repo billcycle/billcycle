@@ -24,7 +24,7 @@ import { money } from "@/utils/money";
 // Admin's home, where signing in lands. Until an invoice has gone out it is the first day's page: what is left to set
 // up, for whoever may set it up; the four figures, at nothing, in the business's currency; and a card for the chart
 // and one for what needs somebody, each saying how it fills. The Billed card's New invoice is for the roles that write
-// invoices; the drawing's import beside it joins with importing.
+// invoices, and Import from another system beside it for those who may import: Admins.
 //
 // Once an invoice has gone out it is a normal day, as the drawing's is: a hello to whoever is signed in, with the date
 // where the business is under it, Record payment for the roles that record payments and New invoice for those that
@@ -223,12 +223,20 @@ const beside = computed(() => runs.value.length > 0 || session.can("records.read
           <div class="card-body">
             <EmptyState :title="t('home.noInvoices')" :level="3">
               {{ t("home.billedEmpty") }}
-              <template v-if="session.can('documents.write')" #actions>
+              <template v-if="session.can('documents.write') || session.can('settings.server')" #actions>
                 <RouterLink
+                  v-if="session.can('documents.write')"
                   :to="{ name: 'admin-invoice-new' }"
                   class="btn btn-primary d-inline-flex align-items-center gap-2"
                 >
                   <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("home.newInvoice") }}
+                </RouterLink>
+                <RouterLink
+                  v-if="session.can('settings.server')"
+                  :to="{ name: 'admin-settings-data-import' }"
+                  class="btn btn-outline-secondary"
+                >
+                  {{ t("home.importElsewhere") }}
                 </RouterLink>
               </template>
             </EmptyState>

@@ -185,6 +185,7 @@ const home = (setup: Partial<Home["setup"]> = {}): Home => ({
     from: "billing@harborpine.example",
     tested: true,
     team: 1,
+    customers: 0,
     ...setup,
   },
   ...firstDay(),
@@ -200,6 +201,7 @@ function makeRouter(): Router {
       { path: "/sign-in", name: "admin-sign-in", component: Blank },
       { path: "/", name: "admin-home", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
     ],
   });
   return router;
@@ -472,9 +474,21 @@ describe("setting BillCycle up", () => {
     ]);
     const links = w.findAll("a.btn").map((a) => [a.text(), a.attributes("href")]);
     expect(links).toEqual([
+      ["Open", "/settings/data/import"],
       ["Open", "/settings/team"],
       ["Open BillCycle", "/"],
     ]);
+    // The import comes first of what can wait, each Open described by what it opens.
+    const later = w.findAll("h2 + .list-group .list-group-item");
+    expect(later.map((li) => [li.get(".fw-semibold").text(), li.get(".small").text()])).toEqual([
+      ["Import from another system", "Customers, invoices and payments, with their numbers"],
+      ["Add your team", "Each with a temporary password"],
+    ]);
+    for (const li of later) {
+      expect(w.get(`[id="${li.get("a.btn").attributes("aria-describedby")}"]`).text()).toBe(
+        li.get(".fw-semibold").text(),
+      );
+    }
   });
 
   it("names the field the server refused, and makes nobody", async () => {

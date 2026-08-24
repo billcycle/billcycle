@@ -1,0 +1,451 @@
+# The BillCycle import file
+
+A BillCycle import file brings a business's records into BillCycle in one
+go: its customers with their people and notes, its products, and its
+invoices and payments with their numbers, as they stand. BillCycle reads
+the whole file and checks it before anything is written, does a dry run
+that works the whole import out and writes nothing, and then imports it,
+in one transaction. Until something new is added, the import can be
+undone.
+
+Export everything on another BillCycle holds one, named
+`billcycle-import.zip`. For any other system, a converter written for it
+makes one: this document says what each record holds and how BillCycle
+reads it. A sample, with invented records, is offered under Settings ›
+Import & export as "Download a sample file", and its members are in
+[`services/imports/sample/`](../services/imports/sample).
+
+An import file goes only into an empty BillCycle: one that holds no
+customers, products, documents or payments yet. Settings, staff, taxes and
+custom fields set by hand before it are fine.
+
+## The file
+
+The file is a ZIP holding `manifest.json` and one file of JSON lines for
+each kind of record:
+
+| Member | Holds |
+|---|---|
+| `manifest.json` | what the file is, who wrote it and when, and what its records come to |
+| `customers.jsonl` | customers, with their people and notes |
+| `products.jsonl` | products and services |
+| `tax_rates.jsonl` | the tax rates documents' taxes name |
+| `invoices.jsonl` | invoices, with their lines and taxes |
+| `payments.jsonl` | payments, with what each paid |
+
+A kind with no records may be left out. The file holds nothing else: a
+member BillCycle does not read, a folder included, is a problem, as is a
+member given twice. It comes to 512 MB at most unpacked. The page uploads
+it whole, so there it is 64 MB at most packed; the import command takes a
+larger one ([Importing on the server](#importing-on-the-server)).
+
+Each line of a `.jsonl` member is one record: a JSON object, in UTF-8,
+with no byte order mark, of 1 MB at most. A blank line is passed over.
+
+## Values
+
+Every field is one of these types. Each field's row below says which.
+
+| Type | Written as |
+|---|---|
+| `id` | text of 1 to 64 characters, unique among the records of its kind |
+| `ref(kind)` | the id of a record of that kind in the same file |
+| `text N` | text of at most N bytes in UTF-8, which is N characters of plain English |
+| `email` | an email address, of 254 characters at most |
+| `list of email` | a list of them: `["office@example.com"]` |
+| `int` | a whole number, without quotes: `30` |
+| `bool` | `true` or `false` |
+| `day` | a day as `2026-12-04`, in the business's time zone |
+| `instant` | a moment in RFC 3339, with its offset: `"2026-12-04T10:15:00-05:00"` |
+| `money` | an amount as a decimal string in the currency's units: `"1234.50"`, with no more places than the currency has (two, or none for the yen), and below zero (`"-10.00"`) only where the field says so |
+| `qty` | a quantity as a decimal string, with 3 places at most: `"1.5"` |
+| `pct` | a percentage from 0 to 100 as a decimal string, with 3 places at most: `"6.25"` |
+| `user` | a member of staff, by their username |
+| `one of` | one of the words its row lists |
+| `object` | a JSON object, whose fields have a table of their own |
+| `list` | a list of JSON objects, whose fields have a table of their own |
+
+Reading is strict:
+
+- A field this BillCycle does not read, a value of another type, and a
+  required field left out are each a problem, naming the file, the line
+  and the field. A field within a list is named by its place, counting
+  from 1: `lines[2].amount`.
+- `null` is the field left out.
+- Money is never a JSON number, so that nothing between the two systems
+  rounds it.
+
+A **user** is matched to Team without regard to case. A username that is
+not on Team becomes the Admin who imports the file, and the dry run names
+each such username. What keeps only a name, as "sent by" does, takes that
+person's name.
+
+## manifest.json
+
+The manifest is one JSON object, which may span several lines.
+
+```json
+{
+  "format": "billcycle-import",
+  "version": 1,
+  "written_by": "The converter for our old system, 2.3",
+  "written_at": "2026-12-04T10:15:00-05:00",
+  "counts": {"customers": 40, "products": 12, "tax_rates": 2, "invoices": 435, "payments": 410},
+  "totals": {
+    "invoices": {"USD": {"total": "512300.00", "outstanding": "15866.30", "open": 22}},
+    "payments": {"USD": {"amount": "496433.70", "unapplied": "0.00"}}
+  }
+}
+```
+
+<!-- importfile: Manifest -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `format` | text 64 | yes | `billcycle-import`, and nothing else |
+| `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
+| `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
+| `written_at` | instant | yes | when it was written |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices` and `payments`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices or payments |
+
+### totals
+
+Once the import has written the records, BillCycle adds them up its own
+way, in the import's transaction, and each total must equal the file's. A
+total that differs is a problem, and nothing is written. Each kind is
+given by currency, by its ISO code. A currency left out is taken as
+nothing at all in it.
+
+<!-- importfile: Totals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `invoices` | object | no | the invoices' totals, by currency |
+| `payments` | object | no | the payments' totals, by currency |
+
+<!-- importfile: InvoiceTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `total` | money | yes | the totals of the invoices sent and not void: due and paid |
+| `outstanding` | money | yes | what is still owed on the invoices due |
+| `open` | int | yes | how many invoices are due |
+
+<!-- importfile: PaymentTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `amount` | money | yes | the payments' amounts |
+| `unapplied` | money | yes | what of them went to no invoice: the customers' account credit |
+
+## customers.jsonl
+
+<!-- importfile: Customer -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `name` | text 255 | yes | unique among the file's customers, compared without regard to case or accents |
+| `contact` | object | yes | the person the customer's documents are addressed to, below. They become the first of its people, an owner |
+| `people` | list | no | more of the customer's people, below |
+| `send_to` | list of email | no | where the customer's invoices and reminders go, 20 at most; the contact's email alone if left out |
+| `phone` | text 64 | no | |
+| `tax_id` | text 64 | no | their tax number, as their documents print it |
+| `address` | object | no | where they are, below |
+| `terms_days` | int | yes | how many days they have to pay, from 0 (due on receipt) to 365 |
+| `currency` | text 3 | yes | what they are billed in, by its ISO code: the currency Settings › General bills every customer in, or, where customers choose theirs, one of those it offers. The import never changes those settings |
+| `language` | text 16 | no | what they are written to in. BillCycle writes in English, `en`, and a customer in any other language comes across in English, which the dry run says |
+| `since` | day | no | the day they became a customer; the day of the import if left out |
+| `tax_exempt` | bool | no | they pay no tax on documents made from now on. The documents in the file keep the taxes they hold |
+| `exemption_number` | text 64 | no | an exempt customer's certificate number |
+| `exemption_expires` | day | no | the last day an exempt customer's certificate holds. A copy of the certificate does not come across |
+| `reminders_off` | bool | no | none of their invoices is reminded |
+| `late_fees_off` | bool | no | none of their invoices takes a late fee |
+| `fees_off` | bool | no | their payments online take no processing fee |
+| `archived_at` | instant | no | when they were archived; left out for a customer who is not |
+| `created_at` | instant | no | when they were added; the moment of the import if left out |
+| `added_by` | user | no | who added them; the importing Admin if left out |
+| `notes` | list | no | what staff wrote down about them, below |
+
+No two customers share a name, or a contact's email; the problem names
+both records.
+
+### contact
+
+<!-- importfile: Contact -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `name` | text 255 | yes | their name |
+| `email` | email | yes | their address, which sign-in links and notices go to |
+| `title` | text 255 | no | what they do there: "Office manager" |
+| `had_login` | bool | no | they could sign in to the system the file comes from. Their password never comes across: they are invited to BillCycle's portal |
+| `receipts_off` | bool | no | they are sent no receipts |
+| `quotes_off` | bool | no | they are sent no quotes |
+| `reminders_off` | bool | no | they are sent no reminders |
+
+### people
+
+Each of the customer's other people: as the contact, with their role.
+One address under several customers is one person, who signs in once for
+all of them; a person named otherwise under another customer keeps the
+name they were first given, which the dry run says. A person is one of a
+customer's people once, the contact included.
+
+<!-- importfile: Person -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `name` | text 255 | yes | their name |
+| `email` | email | yes | their address |
+| `title` | text 255 | no | what they do there |
+| `had_login` | bool | no | as the contact's |
+| `receipts_off` | bool | no | they are sent no receipts |
+| `quotes_off` | bool | no | they are sent no quotes |
+| `reminders_off` | bool | no | they are sent no reminders |
+| `role` | one of | yes | `owner`: everything a customer can do in the portal; `pays`: sees and pays invoices, and sees payments and receipts; `quotes`: sees invoices and quotes, and answers quotes; `email`: gets copies by email, and does not sign in |
+
+### address
+
+Each part is as the customer's form keeps it. A US state may be given by
+its name or its postal code, and is kept by its code.
+
+<!-- importfile: Address -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `line1` | text 255 | no | the street |
+| `line2` | text 255 | no | the suite, floor or building |
+| `city` | text 128 | no | |
+| `region` | text 64 | no | the state or province |
+| `postcode` | text 32 | no | |
+| `country` | text 2 | no | the country by its ISO 3166 code: `US` |
+
+### notes
+
+<!-- importfile: Note -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `body` | text 4000 | yes | what was written |
+| `pinned` | bool | no | it is kept at the top of the customer's notes |
+| `author` | user | no | who wrote it; the importing Admin if left out |
+| `written_at` | instant | yes | when |
+
+## products.jsonl
+
+<!-- importfile: Product -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `name` | text 255 | yes | unique among the file's products, compared as customers' names are |
+| `sku` | text 64 | no | unique among the file's products where given |
+| `kind` | one of | yes | `product`, `service`, `time` or `recurring` |
+| `unit` | text 64 | no | what its price is for: "hour", "seat / month" |
+| `price` | money | yes | its price, from 0 |
+| `currency` | text 3 | yes | its currency, as a customer's is allowed |
+| `taxable` | bool | yes | lines billing it are taxed, where the customer's taxes say so |
+| `description` | text 2000 | no | |
+| `archived_at` | instant | no | when it was archived |
+| `created_at` | instant | no | when it was added; the moment of the import if left out |
+
+## tax_rates.jsonl
+
+A tax rate writes nothing of its own. Each tax a document holds names one,
+and keeps its name and rate, as BillCycle's own named rates are kept.
+Settings › Taxes is set by hand, and says how documents made from now on
+are taxed.
+
+<!-- importfile: TaxRate -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `name` | text 255 | yes | the tax as documents name it: "Vermont sales tax" |
+| `rate` | pct | yes | its rate |
+
+## invoices.jsonl
+
+Lines and taxes are taken as written, and never worked out again. They
+must add up exactly:
+
+- the lines add up to `subtotal`, or to `total` where the prices included
+  the tax;
+- the taxes add up to `tax`;
+- `subtotal` and `tax` add up to `total`.
+
+An item whose amount is not its quantity times its price, rounded, is
+kept as written, and the dry run says so.
+
+What an invoice has been paid is what payments' allocations brought it.
+Each status must agree with it:
+
+| Status | Must have |
+|---|---|
+| `draft` | no number and no `sent_at`, and nothing paid |
+| `due` | a number and `sent_at`, and paid less than its total |
+| `paid` | a number and `sent_at`, and paid its total |
+| `void` | a number, `sent_at`, `voided_at` and `void_reason`, and nothing paid |
+
+Whether an invoice is overdue BillCycle works out itself. An invoice
+sent keeps the business as Settings › General has it at the import, and
+the customer as imported, as one BillCycle sends does. It takes no late
+fee, and no reminder is sent for a reminder's day before the import.
+
+<!-- importfile: Invoice -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `customer` | ref(customers) | yes | who it bills |
+| `status` | one of | yes | `draft`, `due`, `paid` or `void`, as above |
+| `number` | text 64 | no | its number, kept as written, and unique among the file's invoices; none on a draft |
+| `title` | text 255 | no | |
+| `issued_on` | day | yes | |
+| `due_on` | day | yes | on or after `issued_on` |
+| `terms_days` | int | yes | from 0 to 365 |
+| `currency` | text 3 | yes | its customer's currency |
+| `send_to` | list of email | no | where it goes, 20 at most; where its customer's invoices go if left out |
+| `note` | text 1000 | no | printed on it |
+| `terms_text` | text 1000 | no | its terms, printed on it |
+| `lines` | list | yes | from 1 to 200, below |
+| `taxes` | list | no | below, in the order they apply |
+| `subtotal` | money | yes | |
+| `tax` | money | yes | |
+| `total` | money | yes | from 0 |
+| `sent_at` | instant | no | when it was sent: given on every invoice but a draft |
+| `sent_by` | user | no | who sent it |
+| `voided_at` | instant | no | when it was voided: given on a void invoice alone |
+| `voided_by` | user | no | who voided it |
+| `void_reason` | text 1000 | no | why: given on a void invoice alone |
+| `reminders_off` | bool | no | it is never reminded |
+| `late_fees_off` | bool | no | it never takes a late fee |
+| `created_by` | user | no | who made it; the importing Admin if left out |
+| `created_at` | instant | no | when it was made; the moment of the import if left out |
+
+### lines
+
+<!-- importfile: Line -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `kind` | one of | yes | `item`, or `discount`: an amount, or a share, off the lines above it |
+| `product` | ref(products) | no | the product an item bills |
+| `description` | text 255 | no | what the line is for: given on every item |
+| `details` | text 2000 | no | printed under it |
+| `quantity` | qty | no | an item's quantity, above 0 and a million at most: given on every item alone |
+| `unit_price` | money | no | an item's price, from 0: given on every item alone |
+| `taxable` | bool | yes | the line is taxed |
+| `discount_percent` | pct | no | a discount's share of the lines above it, above 0 |
+| `discount_amount` | money | no | a discount's amount, above 0. A discount gives one of `discount_percent` and `discount_amount` |
+| `amount` | money | yes | what the line comes to: from 0 on an item, and 0 or below on a discount |
+
+### taxes
+
+<!-- importfile: Tax -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `tax_rate` | ref(tax_rates) | yes | the rate, whose name and rate the tax keeps |
+| `base` | money | yes | what it is on, from 0 |
+| `amount` | money | yes | what it comes to, from 0 |
+
+## payments.jsonl
+
+A payment by card, bank account or PayPal comes across as one made that
+way, with no record of it at the payment provider: a refund of it is made
+by hand, as the dry run says.
+
+<!-- importfile: Payment -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `customer` | ref(customers) | yes | who paid |
+| `number` | text 64 | no | its number, kept as written, and unique among the file's payments. A payment without one is numbered by the import, in the order the payments came in, as Settings › Invoices & quotes writes a payment's number, in the year it came in |
+| `method` | one of | yes | `check`, `transfer`, `cash`, `other`, `card`, `bank_account` or `paypal` |
+| `reference` | text 200 | no | the check's number, or the transfer's reference |
+| `amount` | money | yes | above 0 |
+| `currency` | text 3 | yes | its customer's currency |
+| `received_on` | day | yes | the day it came in |
+| `status` | one of | yes | `succeeded` |
+| `recorded_by` | user | no | who recorded it; the importing Admin if left out |
+| `created_at` | instant | no | when it was recorded; the moment of the import if left out |
+| `allocations` | list | no | what it paid, below |
+
+### allocations
+
+What of a payment went to each invoice. Together they come to the
+payment's amount at most, and to an invoice's total at most. Each names
+an invoice of the payment's customer, which is neither a draft nor void.
+What is left of the payment is its customer's account credit, which
+pays their next invoices.
+
+<!-- importfile: Allocation -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `invoice` | ref(invoices) | yes | the invoice it paid |
+| `amount` | money | yes | above 0 |
+| `from_credit` | bool | no | it was the payment's account credit, applied to the invoice later |
+| `applied_on` | day | no | the day credit was applied, on or after `received_on`: given with `from_credit` alone |
+| `applied_by` | user | no | who applied it |
+
+An invoice is paid on the day the last of its money came in: the latest
+`received_on`, or `applied_on` for credit, among its allocations.
+
+## Numbers
+
+Numbers are kept as written. The counts of Settings › Invoices & quotes
+go on from them:
+
+- A number fits when it is written as the form set there writes one, for
+  some year where the form holds `{year}`.
+- The next number goes on from the highest that fits, this year's where
+  the counts start again each year. The numbers this year below it that
+  no document holds are counted as skipped.
+- A number that does not fit is kept as it is, and leaves the count
+  alone. The dry run names them.
+
+## Problems and warnings
+
+Everything that stops an import is a problem, and the import writes
+nothing until there are none. Each names the file, the line and the
+record's id: "invoices.jsonl, line 12, inv-0012: its lines come to 99.99,
+not its subtotal of 100.00." The first 200 are listed, with how many more
+there were. Problems are:
+
+- the file: not a ZIP; no manifest; another format, or a newer version; a
+  member it should not hold, or holds twice; too big;
+- counts or totals that differ from the manifest's;
+- a line: not JSON, a field not read, a value of the wrong type or too
+  long, a word not allowed, a required field left out, an id given
+  twice, a ref to no record;
+- money with more places than its currency has;
+- sums that do not add up, and a status that disagrees with them;
+- allocations that pass what they may;
+- a currency Settings › General does not allow, or a record in another
+  currency than its customer's;
+- two customers with one name or one contact's email, and numbers given
+  twice;
+- a BillCycle that is not empty.
+
+What is worth knowing does not stop the import, and the dry run lists it
+before you import: usernames not on Team, customers not in English, items
+whose amount is not their quantity times their price, numbers that do not
+fit, the payments the import numbers, and the like.
+
+## What does not come across
+
+The file holds the records alone. Staff are added on Team; settings and
+email templates are set under Settings and Email templates; files, as
+logos and certificates' copies, are not carried; and Stripe's and
+PayPal's keys are entered under Settings › Payments. Nothing the import
+writes sends an email or makes a charge.
+
+## Importing on the server
+
+A file larger than the page takes, or one to import while BillCycle is
+stopped, is imported on the server, recorded as the Admin `--as` names:
+
+```bash
+billcycle import --dry-run billcycle-import.zip
+billcycle import --as alex billcycle-import.zip
+```
+
+The import is its own dry run: it keeps nothing unless it finds no
+problem, and `--dry-run` writes nothing at all. It says what the file
+holds, what is worth knowing and what stops the import, as the page does,
+and exits 0 once the file is imported or its dry run is clean, 1 when
+something stops it, and 2 when it is asked wrongly. Settings › Import &
+export shows the import once it is kept, and can undo it. `--as` is needed
+when there is more than one Admin.
+
+On SQLite, stop BillCycle first: the import holds the database for as
+long as it writes.

@@ -9,7 +9,7 @@ import { namedZone } from "@/utils/zones";
 
 // Step is one step of setting BillCycle up, as the first day's list draws it.
 export interface Step {
-  key: "business" | "payments" | "mail" | "team";
+  key: "business" | "payments" | "mail" | "customers" | "team";
   title: string;
   done: boolean;
   // detail is what the step was set to once it is done, and what it asks for until then.
@@ -35,11 +35,14 @@ const PERMISSION: Record<Step["key"], Permission> = {
   business: "settings.billing",
   payments: "settings.providers",
   mail: "settings.providers",
+  customers: "settings.server",
   team: "settings.team",
 };
 
-// useSetup is the first day's list of what is left to set up, from what the home page read (null until it has). Only
-// the steps that can be taken today are on it; bringing in the customers joins it when BillCycle comes to do it.
+// useSetup is the first day's list of what is left to set up, from what the home page read (null until it has).
+//
+// Bringing the customers is done once there is one, imported or added by hand: its button opens the import, which only
+// an Admin may run (settings.server), as only an Admin may take the other steps.
 //
 // Taking payments online is done once either provider takes them: Stripe once its keys and signing secret are saved,
 // PayPal once its keys and webhook are, or at once on a development server, whose stand-ins take them. Done, it names
@@ -113,6 +116,14 @@ export function useSetup(home: Ref<Home | null>): SetupList {
           : t("home.setup.mailTodo"),
         go: t("home.setup.mailGo"),
         to: { name: "admin-settings-mail" },
+      },
+      {
+        key: "customers",
+        title: t("home.setup.customers"),
+        done: setup.customers > 0,
+        detail: setup.customers > 0 ? t("home.setup.customersDone", setup.customers) : t("home.setup.customersTodo"),
+        go: t("home.setup.customersGo"),
+        to: { name: "admin-settings-data-import" },
       },
       {
         key: "team",

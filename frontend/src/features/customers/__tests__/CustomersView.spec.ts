@@ -42,6 +42,7 @@ const makeRouter = (): Router =>
     routes: [
       { path: "/customers", name: "admin-customers", component: CustomersView },
       { path: "/customers/new", name: "admin-customer-new", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
     ],
   });
@@ -380,6 +381,23 @@ describe("Customers", () => {
     expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.findAll("a[href='/customers/new']")).toHaveLength(1);
+    expect(wrapper!.find("a[href='/settings/data/import']").exists()).toBe(false);
+  });
+
+  it("offers an Admin the import from another system beside New customer when there are no customers", async () => {
+    await open(
+      "/customers",
+      { ...editor, permissions: [...editor.permissions, "settings.server"] },
+      page({ items: [], total: 0, counts: { all: 0, owing: 0, overdue: 0, archived: 0, autopay: 0 } }),
+    );
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      "Add the first, or bring them across from another system with their invoices, payments and balances.",
+    );
+    expect(wrapper!.findAll(".bc-empty a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["New customer", "/customers/new"],
+      ["Import from another system", "/settings/data/import"],
+    ]);
+    expect(wrapper!.get("a[href='/settings/data/import']").classes()).toContain("btn-outline-secondary");
   });
 
   it("has nothing to add for a viewer when there are no customers", async () => {
@@ -389,6 +407,7 @@ describe("Customers", () => {
       page({ items: [], total: 0, counts: { all: 0, owing: 0, overdue: 0, archived: 0, autopay: 0 } }),
     );
     expect(wrapper!.find("a[href='/customers/new']").exists()).toBe(false);
+    expect(wrapper!.find(".bc-empty .d-flex").exists()).toBe(false);
   });
 
   it("says when the list could not be read", async () => {

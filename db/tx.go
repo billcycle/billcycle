@@ -90,6 +90,30 @@ func WithTx(ctx context.Context, gdb *gorm.DB, retries int, fn func(tx *gorm.DB)
 	return fmt.Errorf("transaction failed after %d attempts: %w", retries+1, err)
 }
 
+// ErrBusy is TryWrite's answer when it did not run its write, because the
+// database was busy writing.
+var ErrBusy = errors.New("db: the database is busy writing")
+
+// TryWrite runs fn, a write that can wait for a later request, unless the
+// database is busy writing: on SQLite, while a transaction of WithTx holds
+// the write, it returns ErrBusy at once rather than run fn. On the other
+// engines it always runs fn, which waits only for the rows it writes.
+//
+// It is for the writes a request makes on the way, as noting a session's
+// use, which would otherwise wait out SQLite's busy timeout behind a long
+// write, such as an import's, and then fail the request that made them. fn
+// writes through the handle it is given, and must not start a transaction
+// of WithTx, which would wait for the lock fn holds.
+func TryWrite(gdb *gorm.DB, fn func(gdb *gorm.DB) error) error {
+	if IsSQLite(gdb) {
+		if !sqliteWriteMu.TryLock() {
+			return ErrBusy
+		}
+		defer sqliteWriteMu.Unlock()
+	}
+	return fn(gdb)
+}
+
 // isRetryable reports whether an error is a transient conflict rather than a
 // problem with the statement.
 //

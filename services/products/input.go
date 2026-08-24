@@ -92,7 +92,7 @@ func fill(p *models.Product, in Input) error {
 	}
 
 	p.Name, p.NameKey = name, utils.FoldName(name)
-	p.SKU, p.SKUKey = sku, skuKey(sku)
+	p.SKU, p.SKUKey = sku, SKUKey(sku)
 	p.Kind, p.Unit, p.Price, p.Taxable, p.Description = kind, unit, in.Price, in.Taxable, description
 	return nil
 }
@@ -112,9 +112,9 @@ func text(field, typed string, limit int, needed string) (string, error) {
 	return t, nil
 }
 
-// skuKey is a SKU folded for comparing, as a name is, or nil for a product
+// SKUKey is a SKU folded for comparing, as a name is, or nil for a product
 // without one, which the unique index lets any number of products be.
-func skuKey(sku string) *string {
+func SKUKey(sku string) *string {
 	if sku == "" {
 		return nil
 	}

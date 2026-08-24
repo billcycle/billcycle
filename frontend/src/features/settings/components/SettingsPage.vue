@@ -6,13 +6,14 @@ import { RouterLink, useRoute } from "vue-router";
 
 import PageHead from "@/components/PageHead.vue";
 import { getSettings, type Health } from "@/features/settings/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
 
 // A settings section, beside the settings' own sections: the page's head says Settings, the sections are listed down the
 // side (across the top, below 992px), and the section's own head and body are beside them.
 //
 // A section is listed once its page is built: the rest of the drawing's Business, Billing and Customers groups, and the
 // rest of System, join as their pages do. Every section listed here needs only settings.read, which the page itself
-// needs.
+// needs, but Import & export, which only those who may change the server's settings see (settings.server): Admins.
 //
 // A section that reports on something has a dot beside it saying how it stands (health): Sending mail warns while
 // email has nowhere to go and fails while the mail server does, and Server takes the worse of mail and its workers. A
@@ -38,11 +39,13 @@ onMounted(async () => {
 const dots = computed(() => (props.health === undefined ? own.value : props.health) ?? {});
 
 // Email templates is the section somebody is in on its list and on the editor of any one of them, which has an address
-// of its own under it.
+// of its own under it; Import & export, on its overview and on the import's steps.
 const route = useRoute();
 const inTemplates = computed(
   () => route.name === "admin-settings-templates" || route.name === "admin-settings-template",
 );
+const inData = computed(() => route.name === "admin-settings-data" || route.name === "admin-settings-data-import");
+const session = useAdminSessionStore();
 </script>
 
 <template>
@@ -104,6 +107,16 @@ const inTemplates = computed(
         <span v-if="dots.server && dots.server !== 'ok'" class="visually-hidden">
           {{ t(`settings.health.${dots.server}`) }}
         </span>
+      </RouterLink>
+      <RouterLink
+        v-if="session.can('settings.server')"
+        v-slot="{ href, navigate }"
+        :to="{ name: 'admin-settings-data' }"
+        custom
+      >
+        <a :href="href" :aria-current="inData ? 'page' : undefined" @click="navigate">
+          <i class="bi bi-database" aria-hidden="true"></i><span>{{ t("settings.data") }}</span>
+        </a>
       </RouterLink>
     </nav>
     <div class="min-w-0">

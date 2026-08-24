@@ -56,6 +56,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
@@ -143,6 +144,13 @@ func handleArgs(args []string) (code int, handled bool) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		return runSetup(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
+
+	case "import":
+		// An import file imported at once, on the server (cli_import.go); a
+		// Ctrl-C rolls it back, as it ends its transaction.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runImport(ctx, args[1:], os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }
@@ -162,6 +170,9 @@ Usage:
                             and turning them on: for a lost Admin password
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
+  billcycle import [--dry-run] [--as USERNAME] FILE
+                            import FILE, a BillCycle import file, into an empty
+                            BillCycle, after a dry run of it that writes nothing
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
   billcycle --version       print the version
   billcycle --help          print this message
@@ -169,6 +180,38 @@ Usage:
 Configuration is read from the environment, or from a .env file in the working
 directory. See .env.example for every variable and its default.
 `)
+}
+
+// onlinePayments are who takes payments online, as the configuration and
+// the keys saved under Settings › Payments say (runContext), for the server
+// and for a command that freezes how an invoice can be paid as the server
+// would: the switches for cards and bank accounts, and for PayPal; the
+// stand-ins a development server takes them through, nil elsewhere; and
+// what puts each provider's keys in force.
+type onlinePayments struct {
+	online, payPal *provider.Switch
+	standIn        *devpay.Provider
+	palStandIn     *devpaypal.Provider
+	keys           *connect.Service
+}
+
+// newOnlinePayments sets up who takes payments online, with the keys v,
+// the settings, holds put in force.
+func newOnlinePayments(cfg config.Config, v settings.Values, log *slog.Logger) onlinePayments {
+	p := onlinePayments{
+		online: provider.NewSwitch(cfg.App.BillingProvider, nil),
+		payPal: provider.NewSwitch(paypal.Name, nil),
+	}
+	if cfg.App.BillingProvider == config.ProviderDev {
+		p.standIn = devpay.New(devpay.Options{}, log)
+		p.online.Set(p.standIn)
+		p.palStandIn = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
+		p.payPal = provider.NewSwitch(devpaypal.Name, p.palStandIn)
+	}
+	p.keys = connect.New(p.online, p.payPal, cfg.App.PublicURL, connect.Options{}, log)
+	p.keys.Apply(v)
+	p.keys.ApplyPayPal(v)
+	return p
 }
 
 // healthcheck probes the server's own /health endpoint.
@@ -383,15 +426,21 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// the support codes that no longer work and the files nothing came to
-	// name, so that Settings › Server shows one clean-up; one sweep that
-	// fails does not keep the others from their turn. The payments, which keep the codes, are made further down:
-	// the clean-up first runs once the workers start, after everything is.
-	var paymentService *payments.Service
+	// the support codes that no longer work, the files nothing came to name
+	// and the import files kept too long, so that Settings › Server shows one
+	// clean-up; one sweep that fails does not keep the others from their
+	// turn. The payments, which keep the codes, and the imports are made
+	// further down: the clean-up first runs once the workers start, after
+	// everything is.
+	var (
+		paymentService *payments.Service
+		importService  *imports.Service
+	)
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 		AlsoSweep: func(ctx context.Context) error {
-			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx))
+			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx),
+				importService.Sweep(ctx))
 		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
@@ -462,21 +511,9 @@ func runContext(ctx context.Context) error {
 	// stand-in for PayPal too, whose approval page is a page of the server's,
 	// and everywhere else PayPal, set into the switch once Settings ›
 	// Payments has its keys.
-	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
-	payPal := provider.NewSwitch(paypal.Name, nil)
-	var (
-		standIn    *devpay.Provider
-		palStandIn *devpaypal.Provider
-	)
-	if cfg.App.BillingProvider == config.ProviderDev {
-		standIn = devpay.New(devpay.Options{}, log)
-		online.Set(standIn)
-		palStandIn = devpaypal.New(devpaypal.Options{PublicURL: cfg.App.PublicURL}, log)
-		payPal = provider.NewSwitch(devpaypal.Name, palStandIn)
-	}
-	providerKeys := connect.New(online, payPal, cfg.App.PublicURL, connect.Options{}, log)
-	providerKeys.Apply(store.Current())
-	providerKeys.ApplyPayPal(store.Current())
+	taking := newOnlinePayments(cfg, store.Current(), log)
+	online, payPal, standIn, palStandIn := taking.online, taking.payPal, taking.standIn, taking.palStandIn
+	providerKeys := taking.keys
 	log.Info("payments online", "provider", online.Name(), "ready", online.Ready(),
 		"paypal", payPal.Name(), "paypal_ready", payPal.Ready())
 
@@ -593,10 +630,10 @@ func runContext(ctx context.Context) error {
 	searchService := search.New(customerService, invoiceService, paymentService, subscriptionService, quoteService)
 
 	// What admin's home page shows: the business, how far setting it up has
-	// come, and the day's figures, added up from the invoices, the payments
-	// and the subscriptions.
+	// come, with whether there are customers yet, and the day's figures,
+	// added up from the invoices, the payments and the subscriptions.
 	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online, payPal,
-		subscriptionService)
+		subscriptionService, customerService)
 
 	// The reports, added up from the invoices and the payments as home adds
 	// them up, from the tax lines by the rates Settings › Taxes keeps, from
@@ -604,6 +641,15 @@ func runContext(ctx context.Context) error {
 	// as their pages add them up.
 	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, projectService,
 		timeService, online, payPal, reports.Options{})
+
+	// The imports, which bring a business's records in from an import file
+	// into a BillCycle that holds none yet: each sent invoice frozen as the
+	// invoices freeze one they send, and the counts moved on from the
+	// numbers brought, and put back by an undo, which Activity's entries
+	// about what was brought end.
+	importService = imports.New(gdb, store, imports.Uses{
+		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords,
+	}, imports.Options{}, log)
 
 	deps := api.Deps{
 		Config:         cfg,
@@ -636,6 +682,7 @@ func runContext(ctx context.Context) error {
 		Quotes:         quoteService,
 		Projects:       projectService,
 		Time:           timeService,
+		Imports:        importService,
 		Reports:        reportService,
 	}
 
@@ -667,6 +714,10 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { subscriptionService.Run(workCtx) })
 	workers.Go(func() { projectService.RunMilestones(workCtx) })
 	workers.Go(func() { paymentService.RunAutopay(workCtx) })
+	// An import's reading, dry run and writing run here, on the instance
+	// asked for them, one at a time; a shutdown rolls back what one was
+	// writing.
+	workers.Go(func() { importService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

@@ -675,6 +675,49 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an import, by its file and the first two kinds it brought",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import-2026-12-04.zip",
+          brought: [
+            { kind: "customers", count: 8 },
+            { kind: "invoices", count: 18 },
+            { kind: "payments", count: 12 },
+            { kind: "products", count: 6 },
+          ],
+          took_ms: 72_000,
+        },
+      }),
+      "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest",
+      "",
+    ],
+    [
+      "an import of two kinds, each counted, and of a kind with no words yet",
+      entry(1, "data.imported", {
+        details: {
+          file: "customers.zip",
+          brought: [
+            { kind: "customers", count: 1 },
+            { kind: "widgets", count: 3 },
+          ],
+        },
+      }),
+      "imported customers.zip: 1 customer and 3 widgets",
+      "",
+    ],
+    [
+      "an import undone, by the day it came",
+      entry(1, "data.import_undone", { details: { file: "billcycle-import.zip", on: "2026-12-04", kept: [] } }),
+      "undid the import of Dec 4, 2026",
+      "",
+    ],
+    [
+      "an import undone, with the counts that moved since",
+      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "payment"] } }),
+      "undid the import of Dec 4, 2026",
+      "Invoice and payment numbers go on from where they are, as they moved since",
+    ],
+    [
       "a draft written, by what it is for and what it comes to",
       entry(1, "invoices.draft_made", {
         customer: harbor,

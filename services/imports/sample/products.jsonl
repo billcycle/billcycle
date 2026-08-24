@@ -1,0 +1,6 @@
+{"id": "prd-mit-seat", "name": "Managed IT, per seat", "sku": "MIT-SEAT", "kind": "recurring", "unit": "seat / month", "price": "65.00", "currency": "USD", "taxable": false, "created_at": "2022-08-15T09:00:00-04:00"}
+{"id": "prd-web-care", "name": "Website care", "sku": "WEB-CARE", "kind": "recurring", "unit": "month", "price": "79.00", "currency": "USD", "taxable": false, "created_at": "2022-08-15T09:00:00-04:00"}
+{"id": "prd-dev-hr", "name": "Web development", "sku": "DEV-HR", "kind": "time", "unit": "hour", "price": "135.00", "currency": "USD", "taxable": false, "created_at": "2022-08-15T09:00:00-04:00"}
+{"id": "prd-onsite", "name": "On-site visit", "sku": "ONSITE", "kind": "service", "unit": "visit", "price": "95.00", "currency": "USD", "taxable": false, "created_at": "2022-08-15T09:00:00-04:00"}
+{"id": "prd-workstation", "name": "Business workstation", "sku": "HW-WS", "kind": "product", "unit": "each", "price": "620.00", "currency": "USD", "taxable": true, "description": "Small-form-factor desktop, set up and delivered.", "created_at": "2023-05-02T10:00:00-04:00"}
+{"id": "prd-firewall", "name": "Firewall appliance", "sku": "FW-60", "kind": "product", "unit": "each", "price": "890.00", "currency": "USD", "taxable": true, "created_at": "2023-05-02T10:00:00-04:00"}

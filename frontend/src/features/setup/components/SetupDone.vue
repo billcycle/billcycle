@@ -12,9 +12,9 @@ import { useDatabase } from "@/features/setup/composables/useDatabase";
 import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 
 // Setup's last page: what was set, read back from the server as the home page reads it, so that it says what was
-// saved rather than what was typed, and what can wait until later. Of the drawing's later steps only adding the team
-// can be taken today; bringing in the customers and directory sign-in join it as BillCycle comes to do them. The
-// account is signed in by now, so Open BillCycle goes straight in.
+// saved rather than what was typed, and what can wait until later: the import from another system, first as the
+// drawing has it, and adding the team, each for the Admin setup made, who may take both; directory sign-in joins them as
+// BillCycle comes to do it. The account is signed in by now, so Open BillCycle goes straight in.
 //
 // Payments name each provider set up: Stripe as the home page says it, and PayPal from its settings, connected once
 // PayPal named the app's webhook for this server, or with its keys saved and its payment events left to add, as setup
@@ -54,6 +54,7 @@ function paymentsSaid(step: Step): string {
   return stripe.value || own || t("setup.paymentsSkipped");
 }
 const { from } = useDatabase(() => props.database);
+const importTitle = useId();
 const teamTitle = useId();
 
 // Line is one thing setup set: done, or left for later.
@@ -132,6 +133,19 @@ onMounted(async () => {
   </ul>
   <h2 class="h3 mb-2">{{ t("setup.whenReady") }}</h2>
   <ul class="list-group mb-4">
+    <li class="list-group-item d-flex align-items-center gap-3">
+      <div class="flex-grow-1 min-w-0">
+        <div :id="importTitle" class="fw-semibold">{{ t("setup.import") }}</div>
+        <div class="small text-body-secondary">{{ t("setup.importDetail") }}</div>
+      </div>
+      <RouterLink
+        :to="{ name: 'admin-settings-data-import' }"
+        class="btn btn-outline-secondary btn-sm"
+        :aria-describedby="importTitle"
+      >
+        {{ t("setup.open") }}
+      </RouterLink>
+    </li>
     <li class="list-group-item d-flex align-items-center gap-3">
       <div class="flex-grow-1 min-w-0">
         <div :id="teamTitle" class="fw-semibold">{{ t("setup.team") }}</div>

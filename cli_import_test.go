@@ -1,0 +1,403 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+)
+
+// importing runs `billcycle import` with args.
+func importing(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = runImport(t.Context(), args, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// sampleFile is the sample import file, written where the test keeps its
+// files, under name.
+func sampleFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// rowsIn is how many rows table holds in the command's database.
+func rowsIn(t *testing.T, table string) int64 {
+	t.Helper()
+	var n int64
+	prepared(t, func(gdb *gorm.DB) error { return gdb.Table(table).Count(&n).Error })
+	return n
+}
+
+// wantAll fails the test unless s holds each of says.
+func wantAll(t *testing.T, what, s string, says ...string) {
+	t.Helper()
+	for _, say := range says {
+		if !strings.Contains(s, say) {
+			t.Errorf("%s does not say %q:\n%s", what, say, s)
+		}
+	}
+}
+
+func TestTheImportCommand(t *testing.T) {
+	cliEnv(t)
+	file := sampleFile(t, "billcycle-import.zip", imports.Sample())
+
+	if code, _, errOut := importing(t, file); code != 1 || !strings.Contains(errOut, "There is no Admin yet") {
+		t.Fatalf("with nobody: %d %q", code, errOut)
+	}
+	if code, _, errOut := admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example"); code != 0 {
+		t.Fatalf("add: %d %q", code, errOut)
+	}
+
+	entries := rowsIn(t, "activity")
+	code, out, errOut := importing(t, "--dry-run", file)
+	if code != 0 {
+		t.Fatalf("the dry run: %d %q %q", code, out, errOut)
+	}
+	wantAll(t, "the dry run", out,
+		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
+		"\n  Customers   8  With their people, notes, terms and tax exemptions\n",
+		"\n  Invoices   18  Numbers kept, INV-2025-0418 to INV-2026-0015\n",
+		"\n  Tax rates   3  Kept on the invoices that used them\n",
+		"Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.\n",
+		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
+	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
+		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
+	for _, table := range []string{"imports", "customers", "invoices"} {
+		if n := rowsIn(t, table); n != 0 {
+			t.Fatalf("the dry run wrote %d rows to %s", n, table)
+		}
+	}
+	if n := rowsIn(t, "activity"); n != entries {
+		t.Fatalf("the dry run wrote %d entries to Activity", n-entries)
+	}
+
+	code, out, errOut = importing(t, "--as", "ALEX", file)
+	if code != 0 {
+		t.Fatalf("the import: %d %q %q", code, out, errOut)
+	}
+	wantAll(t, "the import", out, "Imported in ",
+		": 8 customers, 18 invoices, 12 payments, 6 products and 3 tax rates. The totals match the file's: ",
+		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
+	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
+	prepared(t, func(gdb *gorm.DB) error {
+		var imp models.Import
+		if err := gdb.Take(&imp).Error; err != nil {
+			return err
+		}
+		if imp.Status != models.ImportImported || imp.ImportedBy != "Alex Rivera" || imp.FileName != "billcycle-import.zip" {
+			t.Errorf("kept %+v", imp)
+		}
+		return nil
+	})
+	if n := rowsIn(t, "customers"); n != 8 {
+		t.Fatalf("%d customers imported", n)
+	}
+
+	// BillCycle holds records now, and takes no other import file.
+	code, out, _ = importing(t, file)
+	if code != 1 || !strings.Contains(out, "1 problem stops the import, and nothing was written:\n"+
+		"  - BillCycle already holds customers or documents") {
+		t.Fatalf("again: %d %q", code, out)
+	}
+
+	if code, _, errOut := admins(t, "add", "sam", "--name", "Sam Ortiz", "--email", "sam@northwind.example"); code != 0 {
+		t.Fatalf("add: %d %q", code, errOut)
+	}
+	refusals := []struct {
+		name string
+		args []string
+		code int
+		says string
+	}{
+		{"no file", nil, 2, "usage: billcycle import"},
+		{"two files", []string{file, file}, 2, "usage: billcycle import"},
+		{"the file first", []string{file, "--dry-run"}, 2, "usage: billcycle import"},
+		{"a flag nobody knows", []string{"--leave", "payments", file}, 2, "usage: billcycle import"},
+		{"no file there", []string{filepath.Join(t.TempDir(), "gone.zip")}, 1, "no such file"},
+		{"more than one Admin, and none named", []string{file}, 2, "There is more than one Admin"},
+		{"nobody by that username", []string{"--as", "pat", file}, 2, `No Admin has the username "pat".`},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			code, out, errOut := importing(t, tt.args...)
+			if code != tt.code || out != "" || !strings.Contains(errOut, tt.says) {
+				t.Fatalf("%v: %d %q %q, want %d saying %q", tt.args, code, out, errOut, tt.code, tt.says)
+			}
+		})
+	}
+}
+
+// A file that cannot be read, or that is larger than an import file can
+// be, is refused, saying why, before anything is written.
+func TestTheImportCommandRefusesAFile(t *testing.T) {
+	cliEnv(t)
+	if code, _, errOut := admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example"); code != 0 {
+		t.Fatalf("add: %d %q", code, errOut)
+	}
+	code, out, _ := importing(t, sampleFile(t, "notes.txt", []byte("not a zip")))
+	if code != 1 || !strings.HasPrefix(out, "1 problem stops the import, and nothing was written:\n  - ") ||
+		strings.Contains(out, "In the file") {
+		t.Fatalf("not a ZIP: %d %q", code, out)
+	}
+
+	big := filepath.Join(t.TempDir(), "huge.zip")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sparse: it takes no room, and is never read.
+	if err := f.Truncate(importfile.MaxUnpacked + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := importing(t, big)
+	if code != 1 || out != "" || !strings.Contains(errOut, "is larger than 512 MB, and an import file comes to 512 MB "+
+		"at most, unpacked") {
+		t.Fatalf("too big: %d %q %q", code, out, errOut)
+	}
+}
+
+// The command stops on what it cannot use, saying what that was: a
+// configuration that does not validate, Admins it cannot read, settings it
+// cannot read, and a database that refuses what the import writes.
+func TestTheImportCommandRefusesWhatItCannotUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T)
+		says    string
+	}{
+		{"a configuration that does not validate", func(t *testing.T) { t.Setenv("APP_ENV", "staging") }, "APP_ENV"},
+		{"Admins it cannot read", func(t *testing.T) {
+			prepared(t, migratedThen("INSERT INTO staff (username, name, email, role, password_hash, temporary_hash, "+
+				"temporary_set_by, created_at, updated_at) VALUES ('alex', 'Alex Rivera', 'alex@northwind.example', "+
+				"'admin', '', '', '', 'not a time', 'not a time')"))
+		}, "read the Admins"},
+		{"settings it cannot read", func(t *testing.T) {
+			admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example")
+			prepared(t, madeBy(unreadableSetting))
+		}, "read the settings"},
+		{"a database that refuses the import", func(t *testing.T) {
+			admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example")
+			prepared(t, madeBy("CREATE TRIGGER refuse_customers BEFORE INSERT ON customers "+
+				"BEGIN SELECT RAISE(ABORT, 'customers refused'); END"))
+		}, "customers refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cliEnv(t)
+			file := sampleFile(t, "billcycle-import.zip", imports.Sample())
+			tt.prepare(t)
+			if code, out, errOut := importing(t, file); code != 1 || out != "" || !strings.Contains(errOut, tt.says) {
+				t.Fatalf("import: %d %q %q, want 1 saying %q", code, out, errOut, tt.says)
+			}
+		})
+	}
+}
+
+func TestHandleArgsRunsTheImportCommand(t *testing.T) {
+	cliEnv(t)
+	if code, handled := handleArgs([]string{"import"}); !handled || code != 2 {
+		t.Fatalf("handleArgs = %d, %v", code, handled)
+	}
+}
+
+// Each warning is said as the page says it, in a line of its own, or a line
+// for each of its examples.
+func TestWhatIsWorthKnowing(t *testing.T) {
+	tests := []struct {
+		name string
+		x    imports.Warning
+		want []string
+	}{
+		{"opt-outs", imports.Warning{Code: imports.WarnOptOuts, Count: 3},
+			[]string{"Reminder opt-outs, per customer, per person and per invoice, come across as they are."}},
+		{"all in English", imports.Warning{Code: imports.WarnEnglish, Count: 1250},
+			[]string{"Each customer's language comes across: all 1,250 are in English."}},
+		{"the one in English", imports.Warning{Code: imports.WarnEnglish, Count: 1},
+			[]string{"Each customer's language comes across: the one there is is in English."}},
+		{"not English", imports.Warning{Code: imports.WarnNotEnglish, Count: 3},
+			[]string{"3 customers' language is not English, which BillCycle does not write yet: they come across in English."}},
+		{"one not English", imports.Warning{Code: imports.WarnNotEnglish, Count: 1},
+			[]string{"1 customer's language is not English, which BillCycle does not write yet: they come across in English."}},
+		{"people named otherwise", imports.Warning{Code: imports.WarnPersonNames, Count: 12, More: 11, Examples: []map[string]string{
+			{"email": "dana@harborpine.example", "name": "Dana Whitlock", "other": "Dana W."},
+		}}, []string{
+			"dana@harborpine.example is Dana Whitlock under one customer and Dana W. under another, and comes across as Dana Whitlock.",
+			"11 more people are named otherwise under another customer, and keep the name they have first.",
+		}},
+		{"one more person named otherwise", imports.Warning{Code: imports.WarnPersonNames, Count: 2, More: 1,
+			Examples: []map[string]string{{"email": "dana@harborpine.example", "name": "Dana Whitlock", "other": "Dana W."}}},
+			[]string{
+				"dana@harborpine.example is Dana Whitlock under one customer and Dana W. under another, and comes across as Dana Whitlock.",
+				"1 more person is named otherwise under another customer, and keeps the name they have first.",
+			}},
+		{"tax exempt", imports.Warning{Code: imports.WarnTaxExempt, Count: 5}, []string{
+			"5 customers are tax exempt: their certificate's number and expiry come across, and their copy does not."}},
+		{"one tax exempt", imports.Warning{Code: imports.WarnTaxExempt, Count: 1}, []string{
+			"1 customer is tax exempt: their certificate's number and expiry come across, and their copy does not."}},
+		{"paid by payments left out", imports.Warning{Code: imports.WarnUnlinked, Count: 4,
+			Values: map[string]string{"link": "invoice_payments"}},
+			[]string{"4 invoices were paid by payments, which are left out: they keep what was paid of them."}},
+		{"one paid by payments left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_payments"}},
+			[]string{"1 invoice was paid by payments, which are left out: it keeps what was paid of it."}},
+		{"naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "invoice_products"}},
+			[]string{"2 invoices name a product, which are left out: they come across without it."}},
+		{"naming a record left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_projects"}},
+			[]string{"1 record names a record left out, and comes across without it."}},
+		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
+			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
+		{"taxes by where", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "location"}},
+			[]string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Settings › Taxes sets."}},
+		{"taxes at one rate", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "one_rate"}},
+			[]string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate Settings › Taxes sets."}},
+		{"the business", imports.Warning{Code: imports.WarnBusiness, Count: 17,
+			Values: map[string]string{"business": "Northwind IT", "address": "12 Pier Road, Portland, ME 04101"}},
+			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},
+		{"the business, nowhere", imports.Warning{Code: imports.WarnBusiness, Count: 17,
+			Values: map[string]string{"business": "Northwind IT"}},
+			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT."}},
+		{"no business", imports.Warning{Code: imports.WarnBusiness, Count: 17, Values: map[string]string{"business": ""}},
+			[]string{"Sent invoices show the business as Settings › General has it now, which names none yet."}},
+		{"void", imports.Warning{Code: imports.WarnVoid, Count: 13, More: 11, Examples: []map[string]string{
+			{"number": "INV-2026-0003", "reason": "Billed twice"}, {"number": "INV-2026-0004"},
+		}}, []string{
+			"INV-2026-0003 comes across void: “Billed twice”.", "INV-2026-0004 comes across void.",
+			"11 more invoices come across void.",
+		}},
+		{"one more void", imports.Warning{Code: imports.WarnVoid, Count: 2, More: 1,
+			Examples: []map[string]string{{"number": "INV-2026-0003"}}},
+			[]string{"INV-2026-0003 comes across void.", "1 more invoice comes across void."}},
+		{"item amounts", imports.Warning{Code: imports.WarnItemAmounts, Count: 1, Examples: []map[string]string{
+			{"number": "INV-2026-0012", "line": "3", "amount": "9000", "quantity": "3", "unit_price": "2500", "currency": "USD"},
+		}}, []string{"Line 3 of INV-2026-0012 comes to $90.00, not 3 × $25.00: kept as written."}},
+		{"more item amounts", imports.Warning{Code: imports.WarnItemAmounts, Count: 11, More: 11}, []string{
+			"11 more lines come to other than their quantity times their price, and are kept as written."}},
+		{"one more item amount", imports.Warning{Code: imports.WarnItemAmounts, Count: 1, More: 1}, []string{
+			"1 more line comes to other than its quantity times its price, and is kept as written."}},
+		{"payments numbered", imports.Warning{Code: imports.WarnPaymentsNumbered, Count: 14,
+			Values: map[string]string{"first": "PAY-2025-0001", "last": "PAY-2026-0014"}},
+			[]string{"14 payments had no number, and are numbered PAY-2025-0001 to PAY-2026-0014, in the order they came in."}},
+		{"a payment numbered", imports.Warning{Code: imports.WarnPaymentsNumbered, Count: 1,
+			Values: map[string]string{"first": "PAY-2026-0001", "last": "PAY-2026-0001"}},
+			[]string{"1 payment had no number, and is numbered PAY-2026-0001."}},
+		{"through providers", imports.Warning{Code: imports.WarnProviderPayments, Count: 27,
+			Values: map[string]string{"card": "20", "paypal": "7"}},
+			[]string{"27 payments were made by card or PayPal. BillCycle has no record of them at the provider, so a refund of one is made by hand."}},
+		{"through every provider", imports.Warning{Code: imports.WarnProviderPayments, Count: 3,
+			Values: map[string]string{"card": "1", "bank_account": "1", "paypal": "1"}},
+			[]string{"3 payments were made by card, bank account or PayPal. BillCycle has no record of them at the provider, so a refund of one is made by hand."}},
+		{"by card alone", imports.Warning{Code: imports.WarnProviderPayments, Count: 1, Values: map[string]string{"card": "1"}},
+			[]string{"1 payment was made by card. BillCycle has no record of it at the provider, so a refund of it is made by hand."}},
+		{"the next number", imports.Warning{Code: imports.WarnNextNumber, Count: 18,
+			Values: map[string]string{"kind": "invoice", "last": "INV-2026-0015", "next": "INV-2026-0016"}},
+			[]string{"The next invoice number goes on from INV-2026-0015: INV-2026-0016."}},
+		{"numbers that do not fit", imports.Warning{Code: imports.WarnNextNumber, Count: 30, Values: map[string]string{
+			"kind": "invoice", "last": "INV-2026-0435", "next": "INV-2026-0436", "misfits": "12",
+			"first_misfit": "2024-001", "last_misfit": "2025-117",
+		}}, []string{"The next invoice number goes on from INV-2026-0435: INV-2026-0436. 12 numbers do not fit the form " +
+			"set under Settings › Invoices & quotes, from 2024-001 to 2025-117. They are kept as they are, and the count " +
+			"goes on from those that fit."}},
+		{"a number that does not fit", imports.Warning{Code: imports.WarnNextNumber, Count: 30, Values: map[string]string{
+			"kind": "payment", "last": "PAY-2026-0011", "next": "PAY-2026-0012", "misfits": "1",
+			"first_misfit": "P-9", "last_misfit": "P-9",
+		}}, []string{"The next payment number goes on from PAY-2026-0011: PAY-2026-0012. 1 number does not fit the form " +
+			"set under Settings › Invoices & quotes: P-9. It is kept as it is, and the count goes on from those that " +
+			"fit."}},
+		{"no number fits", imports.Warning{Code: imports.WarnNoNumberFits, Count: 4,
+			Values: map[string]string{"kind": "invoice", "next": "INV-2026-0001"}},
+			[]string{"No invoice number fits the form set under Settings › Invoices & quotes, so the next is INV-2026-0001, as set."}},
+		{"usernames", imports.Warning{Code: imports.WarnUsers, Count: 12, More: 10, Values: map[string]string{"name": "Alex Rivera"},
+			Examples: []map[string]string{{"username": "jsmith"}, {"username": "kpark"}}},
+			[]string{"jsmith, kpark and 10 more are not on Team: what they did comes across as Alex Rivera's."}},
+		{"a username", imports.Warning{Code: imports.WarnUsers, Count: 1, Values: map[string]string{"name": "Alex Rivera"},
+			Examples: []map[string]string{{"username": "jsmith"}}},
+			[]string{"jsmith is not on Team: what they did comes across as Alex Rivera's."}},
+		{"one to come", imports.Warning{Code: "fields", Count: 2}, []string{"fields (2)."}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := worthKnowing(&tt.x); !slices.Equal(got, tt.want) {
+				t.Errorf("worthKnowing = %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// What an import came to is said in a sentence: what it brought, and what
+// the open invoices come to in each currency.
+func TestWhatAnImportCameTo(t *testing.T) {
+	if got, want := brought([]imports.Brought{{Kind: "customers", Count: 1}, {Kind: "tax_rates", Count: 1250}}),
+		"1 customer and 1,250 tax rates"; got != want {
+		t.Errorf("brought = %q, want %q", got, want)
+	}
+	for _, tt := range []struct {
+		name string
+		open []imports.Open
+		want string
+	}{
+		{"nothing open", nil, "The totals match the file's, and nothing is outstanding."},
+		{"one open", []imports.Open{{Currency: "USD", Outstanding: 1586630, Count: 1}},
+			"The totals match the file's: $15,866.30 outstanding in 1 open invoice."},
+		{"in two currencies", []imports.Open{
+			{Currency: "USD", Outstanding: 1586630, Count: 22}, {Currency: "EUR", Outstanding: 120000, Count: 2},
+		}, "The totals match the file's: $15,866.30 outstanding in 22 open invoices and €1,200.00 in 2."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := totalsMatch(tt.open); got != tt.want {
+				t.Errorf("totalsMatch = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	if got := heading("fields"); got != "Fields" {
+		t.Errorf("a kind to come is headed %q", got)
+	}
+	if got := and(nil); got != "" {
+		t.Errorf("nothing joined is %q", got)
+	}
+}
+
+// The problems after the first 200 are counted, not listed.
+func TestSayingManyProblems(t *testing.T) {
+	var out bytes.Buffer
+	run := &imports.DirectRun{}
+	run.Result.Problems.List = []imports.Problem{{File: "invoices.jsonl", Line: 12, ID: "inv-0012", Text: "its total is wrong."}}
+	run.Result.Problems.More = 250
+	sayImport(&out, "billcycle-import.zip", false, run)
+	if want := "251 problems stop the import, and nothing was written:\n" +
+		"  - invoices.jsonl, line 12, inv-0012: its total is wrong.\n  - and 250 more\n"; out.String() != want {
+		t.Errorf("said %q, want %q", out.String(), want)
+	}
+}

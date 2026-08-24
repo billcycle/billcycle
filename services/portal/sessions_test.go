@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/testsupport"
@@ -353,5 +354,39 @@ func TestTheServicesClock(t *testing.T) {
 	s := New(openDB(t), Options{}, testsupport.Logger())
 	if now := s.now(); now.Location() != time.UTC || time.Since(now).Abs() > time.Minute {
 		t.Fatalf("now = %v", now)
+	}
+}
+
+// While SQLite is busy with a long write, such as an import's, a session is
+// found without its use being noted or the session renewed, which would wait
+// out the busy timeout and then fail: the next request renews it. Elsewhere
+// it is renewed then.
+func TestASessionIsRenewedLaterWhileSQLiteWrites(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	in := askAndKeep(t, s, box, "office@harborpine.example", laptop)
+	started := c.now()
+	c.advance(touchEvery)
+
+	release := testsupport.HoldWrite(t, gdb)
+	p, err := s.Authenticate(t.Context(), in.Token)
+	release()
+	if err != nil || p.Customer.ID != hp.ID {
+		t.Fatalf("Authenticate = %+v, %v", p, err)
+	}
+	busy := db.IsSQLite(gdb)
+	want := c.now()
+	if busy {
+		want = started
+	}
+	if p.Renewed == busy || !p.Session.LastSeenAt.Equal(want) || !sessionsOf(t, gdb, hp.ID)[0].LastSeenAt.Equal(want) {
+		t.Fatalf("renewed %v, last seen %s, want %s", p.Renewed, p.Session.LastSeenAt, want)
+	}
+	if p, err = s.Authenticate(t.Context(), in.Token); err != nil || p.Renewed == !busy {
+		t.Fatalf("Authenticate once the write ended = %+v, %v", p, err)
+	}
+	if got := sessionsOf(t, gdb, hp.ID)[0].LastSeenAt; !got.Equal(c.now()) {
+		t.Fatalf("last seen %s once the write ended, want %s", got, c.now())
 	}
 }

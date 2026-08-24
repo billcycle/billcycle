@@ -177,7 +177,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	}
 	renewed := now.Sub(sess.LastSeenAt) >= touchEvery
 	if renewed {
-		if err := s.touch(ctx, &sess, &m.Membership, now); err != nil {
+		// Noting the visit can wait for a later request while SQLite is
+		// busy with a long write, an import's, which would keep this
+		// request waiting and then fail it; the session is renewed then.
+		err := db.TryWrite(s.db, func(*gorm.DB) error { return s.touch(ctx, &sess, &m.Membership, now) })
+		switch {
+		case errors.Is(err, db.ErrBusy):
+			renewed = false
+		case err != nil:
 			return nil, err
 		}
 	}

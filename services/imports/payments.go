@@ -1,0 +1,193 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package imports
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports/importfile"
+)
+
+// payment is a payment of the file, checked, as it will be written: the
+// row, its customer, and what it paid of each invoice.
+type payment struct {
+	file     *importfile.Payment
+	customer *customer
+	row      models.Payment
+	shares   []share
+}
+
+// share is what of a payment went to one invoice.
+type share struct {
+	invoice *invoice
+	row     models.PaymentAllocation
+}
+
+// checkPayments numbers the payments the file leaves without a number,
+// works out each payment as it will be written, as recording it by hand
+// leaves one, and what it brought each invoice it paid; and notes what
+// stops the import: a number another payment has, an amount that is not
+// above 0, a currency other than its customer's, and allocations that pass
+// what they may. What is left of a payment is its customer's account
+// credit.
+func (w *work) checkPayments() {
+	if n := numberPayments(w.file.Payments, w.v.Invoicing); n.Count > 0 {
+		x := w.warn(WarnPaymentsNumbered)
+		x.Count, x.Values = n.Count, map[string]string{"first": n.First, "last": n.Last}
+	}
+	numbers := map[string]*importfile.Payment{}
+	byProvider := map[string]int{}
+	for i := range w.file.Payments {
+		f := &w.file.Payments[i]
+		bad := func(format string, args ...any) { w.problem("payments", f.At, f.ID, format, args...) }
+		c := w.customerByID[f.Customer]
+		p := &payment{file: f, customer: c, row: models.Payment{
+			Number: f.Number, Status: models.PaymentSucceeded, Method: f.Method, Reference: oneLine(f.Reference),
+			Currency: f.Currency, ReceivedOn: f.ReceivedOn, RecordedBy: w.user(f.RecordedBy).name,
+			CreatedAt: instant(f.CreatedAt, w.now), UpdatedAt: w.now,
+		}}
+		key := strings.ToLower(f.Number)
+		if first, ok := numbers[key]; ok {
+			bad("its number is that of %s, on line %d: each payment's number is its own.", first.ID, first.At)
+		} else {
+			numbers[key] = f
+		}
+		if f.Currency != c.row.Currency {
+			bad("currency is %s, and %s is billed in %s.", f.Currency, c.row.Name, c.row.Currency)
+		}
+		amount, read := w.amount(bad, "amount", f.Amount, f.Currency)
+		if read && amount <= 0 {
+			bad("amount is %s: a payment is above 0.", f.Amount)
+		}
+		switch f.Method {
+		case models.MethodCard, models.MethodBankAccount, models.MethodPayPal:
+			byProvider[f.Method]++
+		}
+		applied, direct := int64(0), int64(0)
+		for j, a := range f.Allocations {
+			n, ok := w.checkShare(p, j+1, a, bad)
+			read = read && ok
+			applied += n
+			if !a.FromCredit {
+				direct += n
+			}
+		}
+		if read && applied > amount {
+			bad("its allocations come to %s, more than its amount of %s.", importfile.MoneyOf(applied, f.Currency),
+				importfile.MoneyOf(amount, f.Currency))
+		}
+		// What went to no invoice as it came is the customer's account
+		// credit, and what of that no invoice has taken since, they still
+		// have.
+		p.row.Amount, p.row.Unapplied = amount, amount-applied
+		if amount > direct {
+			p.row.LeftOver = models.LeftCredit
+		}
+		w.payments = append(w.payments, p)
+	}
+	if len(byProvider) > 0 {
+		x := w.warn(WarnProviderPayments)
+		x.Values = map[string]string{}
+		for method, n := range byProvider {
+			x.Count += n
+			x.Values[method] = strconv.Itoa(n)
+		}
+	}
+}
+
+// checkShare reads the nth allocation of payment p, a, noting what stops
+// the import through bad: an amount that is not above 0, an invoice of
+// another customer, and a day applied that only credit has, which it
+// needs, on or after the payment came in. It reports the amount, and
+// whether it was read.
+func (w *work) checkShare(p *payment, n int, a importfile.Allocation, bad func(string, ...any)) (int64, bool) {
+	f := p.file
+	at := "allocations[" + strconv.Itoa(n) + "]"
+	inv := w.invoiceByID[a.Invoice]
+	amount, read := w.amount(bad, at+".amount", a.Amount, f.Currency)
+	if read && amount <= 0 {
+		bad("%s.amount is %s: an allocation is above 0.", at, a.Amount)
+	}
+	if inv.customer != p.customer {
+		bad("%s is to %s, an invoice of %s: a payment pays its own customer's invoices.", at, inv.name(),
+			inv.customer.row.Name)
+	}
+	row := models.PaymentAllocation{Amount: amount, FromCredit: a.FromCredit}
+	day := f.ReceivedOn
+	switch {
+	case a.FromCredit && a.AppliedOn == "":
+		bad("%s.applied_on is missing: credit applied says the day it was.", at)
+	case !a.FromCredit && a.AppliedOn != "":
+		bad("%s.applied_on is given, and only credit applied has one.", at)
+	case a.FromCredit && a.AppliedOn < f.ReceivedOn:
+		bad("%s.applied_on is before received_on: a payment's credit is applied once it came in.", at)
+	case a.FromCredit:
+		day = a.AppliedOn
+		applied := w.appliedAt(a.AppliedOn, p.row.CreatedAt)
+		row.AppliedOn, row.AppliedAt = a.AppliedOn, &applied
+		if a.AppliedBy != "" {
+			row.AppliedBy = w.user(a.AppliedBy).name
+		}
+	}
+	inv.paid += amount
+	if a.FromCredit {
+		inv.credit += amount
+	}
+	inv.lastIn = max(inv.lastIn, day)
+	p.shares = append(p.shares, share{invoice: inv, row: row})
+	return amount, read
+}
+
+// appliedAt is when credit applied on day, from a payment recorded at
+// recorded, is taken to have been applied, which orders it among what paid
+// an invoice: the day's start where the business is, and never before the
+// payment it came from was recorded.
+func (w *work) appliedAt(day string, recorded time.Time) time.Time {
+	// The reader has checked it is a day.
+	start, _ := time.ParseInLocation(time.DateOnly, day, zoneOf(w.v))
+	if start.Before(recorded) {
+		return recorded
+	}
+	return start.UTC()
+}
+
+// writePayments writes the payments through tx: each one at a time, so
+// that it is certain of its ID on every engine, then what they paid of the
+// invoices together, read back by their payments.
+func (w *work) writePayments(ctx context.Context, tx *gorm.DB) error {
+	var shares []models.PaymentAllocation
+	for _, p := range w.payments {
+		p.row.CustomerID = p.customer.row.ID
+		if err := tx.WithContext(ctx).Create(&p.row).Error; err != nil {
+			return fmt.Errorf("write payment %s: %w", p.file.ID, err)
+		}
+		w.setID("payments", p.file.ID, p.row.ID)
+		w.noteRow("payments", p.row.ID, p.file.ID)
+		for _, s := range p.shares {
+			s.row.PaymentID, s.row.InvoiceID = p.row.ID, s.invoice.row.ID
+			shares = append(shares, s.row)
+		}
+	}
+	if err := writeChildren(ctx, tx, "what the payments paid", shares); err != nil {
+		return err
+	}
+	return w.readBack(ctx, tx, "payment_allocations", "payment_id", w.idsOf("payments"))
+}

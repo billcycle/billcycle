@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/emailtemplates"
 	adminfiles "github.com/billcycle/billcycle/api/v1/admin/files"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
+	adminimports "github.com/billcycle/billcycle/api/v1/admin/imports"
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
 	"github.com/billcycle/billcycle/api/v1/admin/paymentevents"
 	adminpayments "github.com/billcycle/billcycle/api/v1/admin/payments"
@@ -81,6 +82,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
@@ -173,6 +175,9 @@ type Deps struct {
 	// Time is the time staff log, by the day or with a timer, on a project
 	// or on none.
 	Time *timekeeping.Service
+	// Imports bring a business's records in from an import file, and take
+	// them back out.
+	Imports *imports.Service
 	// Connect tries Stripe's keys and PayPal's before Settings › Payments
 	// saves them, and puts them in force once it has.
 	Connect *connect.Service
@@ -265,6 +270,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
+	adminimports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
+		adminimports.NewHandler(d.Imports))
 	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
 		emailtemplates.NewHandler(d.EmailTemplates))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),

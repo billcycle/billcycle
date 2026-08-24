@@ -156,6 +156,12 @@ func baselineTables() []any {
 		// running, one a person (services/timekeeping).
 		&models.TimeEntry{},
 		&models.Timer{},
+		// Records brought in from a file in one go: each import, the rows
+		// it wrote, which undo removes, and the file it reads, kept in
+		// parts until it is imported or given up (services/imports).
+		&models.Import{},
+		&models.ImportRow{},
+		&models.FilePart{},
 	}
 }
 

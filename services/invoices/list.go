@@ -385,9 +385,14 @@ func (s *Service) Overdue(ctx context.Context) (OverdueSum, error) {
 // whenever it is dated, in each currency it is owed in, the business's
 // first, which the list of invoices says under its title. Each is read and
 // added up here, as Overdue's are.
-func (s *Service) Outstanding(ctx context.Context) ([]Owed, error) {
+func (s *Service) Outstanding(ctx context.Context) ([]Owed, error) { return s.OutstandingIn(ctx, s.db) }
+
+// OutstandingIn is Outstanding read through q: an import's transaction,
+// which adds up what it wrote before it commits, as the list will once it
+// has.
+func (s *Service) OutstandingIn(ctx context.Context, q *gorm.DB) ([]Owed, error) {
 	var rows []Owed
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("status = ?", models.InvoiceDue).
+	if err := q.WithContext(ctx).Model(&models.Invoice{}).Where("status = ?", models.InvoiceDue).
 		Select("currency", leftToPay).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices owed: %w", err)
 	}

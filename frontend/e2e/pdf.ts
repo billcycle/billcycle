@@ -19,17 +19,20 @@ function objects(raw: string): Map<string, string> {
 }
 
 // streamOf is what an object holds after its dictionary, inflated when the dictionary says it was compressed; "" for an
-// object with no stream.
+// object with no stream. The dictionary's /Length says how many bytes that is, and is read rather than the stream taken
+// up to endstream: a compressed stream's last byte is as likely as any other to be a carriage return, which would be
+// taken for the start of the line break gopdf writes before endstream, and the stream would lose it.
 function streamOf(obj: string): string {
   const start = obj.search(/stream\r?\n/);
   const end = obj.lastIndexOf("endstream");
   if (start < 0 || end < 0) {
     return "";
   }
-  const body = obj.slice(obj.indexOf("\n", start) + 1, end).replace(/\r?\n$/, "");
-  return obj.slice(0, start).includes("/FlateDecode")
-    ? inflateSync(Buffer.from(body, "latin1")).toString("latin1")
-    : body;
+  const dictionary = obj.slice(0, start);
+  const from = obj.indexOf("\n", start) + 1;
+  const length = /\/Length (\d+)\b/.exec(dictionary);
+  const body = length ? obj.slice(from, from + Number(length[1])) : obj.slice(from, end).replace(/\r?\n$/, "");
+  return dictionary.includes("/FlateDecode") ? inflateSync(Buffer.from(body, "latin1")).toString("latin1") : body;
 }
 
 // glyphs is a ToUnicode map read: each glyph's number, as four hex digits, and the character it draws.

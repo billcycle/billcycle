@@ -75,7 +75,7 @@ func (s *Service) ChangeCompany(ctx context.Context, by audit.Actor, slug string
 		}
 		typed := in.Address
 		typed.Country = c.Country
-		where, err := place(typed)
+		where, err := Place(typed)
 		if err != nil {
 			return nil, err
 		}

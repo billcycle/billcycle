@@ -518,6 +518,9 @@ type sentResponse struct {
 	VoidReason string           `json:"void_reason"`
 	SentAs     sheet.SentAs     `json:"sent_as"`
 	StaffLink  string           `json:"staff_link"`
+	// Linked says whether a link to it was ever made: none was for one
+	// imported, which came with its sending done elsewhere.
+	Linked bool `json:"linked"`
 	// AmountPaid is what payments have paid of Total, of which AmountCredit
 	// is what the customer's account credit paid, and Balance what is left
 	// to pay, nothing on a paid or void invoice; Clearing is what bank
@@ -635,7 +638,7 @@ func newSentResponse(ctx context.Context, s *invsvc.Sent, today string, logos sh
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason,
-		SentAs: sheet.NewSentAs(ctx, inv.SentAs, logos), StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid,
+		SentAs: sheet.NewSentAs(ctx, inv.SentAs, logos), StaffLink: s.StaffLink, Linked: s.Linked, AmountPaid: inv.AmountPaid,
 		AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.ReceiptsTo, HandMethods: s.HandMethods,

@@ -80,6 +80,25 @@ USERNAME` gives one a temporary password in place of a lost one, lifting any
 lock. Everybody else is added, and given temporary passwords, under Settings ›
 Team.
 
+## Importing
+
+A business moving to BillCycle brings its records in one file, a BillCycle
+import file: [docs/import-file.md](docs/import-file.md) says what it holds.
+It is uploaded under Settings › Import & export, which reads it, does a dry run
+that writes nothing, imports it, and can undo it while nothing new has been
+added. A file larger than the page takes, 64 MB, or one to import while
+BillCycle is stopped, is imported on the server instead:
+
+```bash
+billcycle import --dry-run billcycle-import.zip   # writes nothing
+billcycle import --as USERNAME billcycle-import.zip
+```
+
+The import is its own dry run, and keeps nothing unless it finds no problem.
+`--as` names the Admin it is recorded as, and is needed when there is more than
+one. On SQLite, stop BillCycle first: the import holds the database while it
+writes.
+
 ## Endpoints
 
 | Path | Purpose |

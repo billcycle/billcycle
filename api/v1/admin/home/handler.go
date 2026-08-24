@@ -81,6 +81,8 @@ type setupResponse struct {
 	Tested bool   `json:"tested"`
 	// Team are the people who can sign in.
 	Team int `json:"team"`
+	// Customers are how many customers there are, archived ones too.
+	Customers int64 `json:"customers"`
 }
 
 // sumResponse is what some invoices or payments come to, in minor units, and
@@ -291,7 +293,7 @@ func toResponse(h home.Home) homeResponse {
 		Setup: setupResponse{
 			Business: s.Business, Payments: s.Payments, Cards: s.Cards, Provider: s.Provider, Live: s.Live,
 			Keys: s.Keys, PayPal: s.PayPal, PayPalLive: s.PayPalLive,
-			Mail: s.Mail, From: s.From, Tested: s.Tested, Team: s.Team,
+			Mail: s.Mail, From: s.From, Tested: s.Tested, Team: s.Team, Customers: s.Customers,
 		},
 		Today: h.Today, Billed: h.Billed,
 		Figures: figuresResponse{

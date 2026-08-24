@@ -1,0 +1,564 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// importBody is an import as the page follows it, as far as the tests read
+// it.
+type importBody struct {
+	ID       uint64 `json:"id"`
+	Status   string `json:"status"`
+	Progress struct {
+		Phase string `json:"phase"`
+		Done  int64  `json:"done"`
+		Total int64  `json:"total"`
+	} `json:"progress"`
+	FileName  string     `json:"file_name"`
+	WrittenBy string     `json:"written_by"`
+	WrittenAt *time.Time `json:"written_at"`
+	Found     []struct {
+		Kind  string   `json:"kind"`
+		Count int      `json:"count"`
+		Needs []string `json:"needs"`
+		First string   `json:"first"`
+		Last  string   `json:"last"`
+	} `json:"found"`
+	Leave  []string `json:"leave"`
+	Result *struct {
+		Problems []struct {
+			File string `json:"file"`
+			Line int    `json:"line"`
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		} `json:"problems"`
+		MoreProblems int `json:"more_problems"`
+		Warnings     []struct {
+			Code  string `json:"code"`
+			Count int    `json:"count"`
+		} `json:"warnings"`
+		Open []struct {
+			Currency    string `json:"currency"`
+			Outstanding int64  `json:"outstanding"`
+			Count       int    `json:"count"`
+		} `json:"open"`
+		Brought []struct {
+			Kind  string `json:"kind"`
+			Count int    `json:"count"`
+		} `json:"brought"`
+	} `json:"result"`
+	DryRunKey  string `json:"dry_run_key"`
+	DryRunBy   string `json:"dry_run_by"`
+	StartedBy  string `json:"started_by"`
+	ImportedBy string `json:"imported_by"`
+	TookMs     *int64 `json:"took_ms"`
+	UndoneBy   string `json:"undone_by"`
+	Problem    string `json:"problem"`
+	Refusal    string `json:"refusal"`
+	Bound      string `json:"bound"`
+}
+
+// importsBody is where importing stands, as the overview reads it.
+type importsBody struct {
+	Current *importBody `json:"current"`
+	DryRun  *importBody `json:"dry_run"`
+	Last    *importBody `json:"last"`
+}
+
+const importsPath = "/api/v1/admin/imports"
+
+// runImports makes the runs the imports are asked for, in the background,
+// as main does, until the test ends.
+func (a *api) runImports() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.imports.Run(ctx)
+	}()
+	a.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// importOf is the import with id, as cookie's page asks for it.
+func (a *api) importOf(cookie *http.Cookie, id uint64) importBody {
+	a.t.Helper()
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("%s/%d", importsPath, id), cookie: cookie})
+	expect(a.t, rec, http.StatusOK, "")
+	return decode[importBody](a.t, rec)
+}
+
+// importUntil asks for the import with id as the page does, until it is in
+// status, which it must come to within a minute.
+func (a *api) importUntil(cookie *http.Cookie, id uint64, status string) importBody {
+	a.t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; {
+		got := a.importOf(cookie, id)
+		if got.Status == status {
+			return got
+		}
+		if time.Now().After(deadline) {
+			a.t.Fatalf("the import is %s (%s), want %s", got.Status, got.Problem, status)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// importsStanding is where importing stands, as cookie's overview asks.
+func (a *api) importsStanding(cookie *http.Cookie) importsBody {
+	a.t.Helper()
+	rec := a.do(request{method: http.MethodGet, path: importsPath, cookie: cookie})
+	expect(a.t, rec, http.StatusOK, "")
+	return decode[importsBody](a.t, rec)
+}
+
+// An import file goes through Settings › Data's steps: uploaded and read,
+// its dry run, the import, and its undo, each in the background, which the
+// page follows; and the overview says where each leaves it.
+func TestImportingAFile(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+
+	if st := a.importsStanding(sam); st.Current != nil || st.DryRun != nil || st.Last != nil {
+		t.Fatalf("before any upload: %+v", st)
+	}
+
+	// The sample is there to download, under its name.
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/import-samples/billcycle-import.zip", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if rec.Header().Get("Content-Type") != "application/zip" || !bytes.Equal(rec.Body.Bytes(), imports.Sample()) ||
+		rec.Header().Get("Content-Disposition") !=
+			`attachment; filename="billcycle-import.zip"; filename*=UTF-8''billcycle-import.zip` {
+		t.Errorf("the sample came as %s, %q, %d bytes", rec.Header().Get("Content-Type"),
+			rec.Header().Get("Content-Disposition"), rec.Body.Len())
+	}
+
+	rec = a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"})
+	expect(t, rec, http.StatusCreated, "")
+	up := decode[importBody](t, rec)
+	if up.ID == 0 || up.FileName != "billcycle-import.zip" || up.StartedBy != "Sam Ortiz" || up.Result != nil ||
+		len(up.Found) != 0 || up.Leave == nil {
+		t.Fatalf("uploaded: %+v", up)
+	}
+	counted := a.importUntil(sam, up.ID, models.ImportCounted)
+	if len(counted.Found) != 5 || counted.Found[1].Kind != "invoices" || counted.Found[1].Count != 18 ||
+		counted.Found[1].First != "INV-2025-0418" || !slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
+		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
+		t.Fatalf("counted: %+v", counted)
+	}
+	if st := a.importsStanding(sam); st.Current == nil || st.Current.ID != up.ID || st.DryRun != nil || st.Last != nil {
+		t.Fatalf("counted, the overview says %+v", st)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/dry-runs", importsPath, up.ID), cookie: sam,
+		body: map[string]any{"leave": []string{}}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[importBody](t, rec).Status; got == models.ImportCounted {
+		t.Errorf("asked for, the dry run is %s", got)
+	}
+	ready := a.importUntil(sam, up.ID, models.ImportReady)
+	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
+		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != 5 || len(ready.Result.Warnings) == 0 ||
+		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 579165 || ready.Bound != "" {
+		t.Fatalf("ready: %+v", ready)
+	}
+	if n := a.rows(&models.Customer{}); n != 0 {
+		t.Fatalf("the dry run left %d customers", n)
+	}
+
+	runs := fmt.Sprintf("%s/%d/runs", importsPath, up.ID)
+	expect(t, a.do(request{method: http.MethodPost, path: runs, cookie: sam, body: map[string]string{"key": "earlier"}}),
+		http.StatusConflict, "conflict")
+	expect(t, a.do(request{method: http.MethodPost, path: runs, cookie: sam,
+		body: map[string]string{"key": ready.DryRunKey}}), http.StatusOK, "")
+	done := a.importUntil(sam, up.ID, models.ImportImported)
+	if done.ImportedBy != "Sam Ortiz" || done.TookMs == nil || done.Refusal != "" || done.Result == nil ||
+		len(done.Result.Brought) != 5 {
+		t.Fatalf("imported: %+v", done)
+	}
+	if n := a.rows(&models.Customer{}); n != 8 {
+		t.Fatalf("imported %d customers", n)
+	}
+	if st := a.importsStanding(sam); st.Current != nil || st.DryRun == nil || st.Last == nil || st.Last.ID != up.ID ||
+		st.Last.Status != models.ImportImported {
+		t.Fatalf("imported, the overview says %+v", st)
+	}
+
+	// An import file goes only into an empty BillCycle.
+	expect(t, a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"}),
+		http.StatusConflict, "conflict")
+
+	rec = a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/reversals", importsPath, up.ID), cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[importBody](t, rec).Status; got != models.ImportUndoing && got != models.ImportUndone {
+		t.Errorf("asked for, the undo is %s", got)
+	}
+	undone := a.importUntil(sam, up.ID, models.ImportUndone)
+	if undone.UndoneBy != "Sam Ortiz" {
+		t.Errorf("undone: %+v", undone)
+	}
+	if n := a.rows(&models.Customer{}); n != 0 {
+		t.Fatalf("the undo left %d customers", n)
+	}
+	if st := a.importsStanding(sam); st.Current != nil || st.Last == nil || st.Last.Status != models.ImportUndone {
+		t.Fatalf("undone, the overview says %+v", st)
+	}
+}
+
+// Who may not import is refused, as is what cannot be done to an import as
+// it stands, each with its code.
+func TestImportsRefuse(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lee", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	lee := a.signIn("lee", leePassword, computerUA)
+
+	// Importing is the Admins'.
+	expect(t, a.do(request{method: http.MethodGet, path: importsPath, cookie: lee}), http.StatusForbidden, "forbidden")
+	expect(t, a.upload(importsPath, lee, "billcycle-import.zip", imports.Sample(), nil), http.StatusForbidden,
+		"forbidden")
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/import-samples/billcycle-import.zip",
+		cookie: lee}), http.StatusForbidden, "forbidden")
+
+	// The runner is not started, so the upload stays counting.
+	rec := a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"})
+	expect(t, rec, http.StatusCreated, "")
+	id := decode[importBody](t, rec).ID
+	path := fmt.Sprintf("%s/%d", importsPath, id)
+
+	tests := []struct {
+		name         string
+		method, path string
+		body         any
+		status       int
+		code         string
+	}{
+		{"an import by no number", http.MethodGet, importsPath + "/first", nil, http.StatusBadRequest, "bad_request"},
+		{"an import there is not", http.MethodGet, importsPath + "/99", nil, http.StatusNotFound, "not_found"},
+		{"a sample there is not", http.MethodGet, "/api/v1/admin/import-samples/customers.csv", nil,
+			http.StatusNotFound, "not_found"},
+		{"a dry run as the file is read", http.MethodPost, path + "/dry-runs", map[string]any{}, http.StatusConflict,
+			"conflict"},
+		{"a dry run of no import", http.MethodPost, importsPath + "/first/dry-runs", map[string]any{},
+			http.StatusBadRequest, "bad_request"},
+		{"a dry run's choices not a list", http.MethodPost, path + "/dry-runs", map[string]any{"leave": "payments"},
+			http.StatusUnprocessableEntity, "validation_failed"},
+		{"an import before its dry run", http.MethodPost, path + "/runs", map[string]string{"key": ""},
+			http.StatusConflict, "conflict"},
+		{"an import of no import", http.MethodPost, importsPath + "/first/runs", map[string]string{},
+			http.StatusBadRequest, "bad_request"},
+		{"a key not text", http.MethodPost, path + "/runs", map[string]int{"key": 7}, http.StatusUnprocessableEntity,
+			"validation_failed"},
+		{"an undo of an import not imported", http.MethodPost, path + "/reversals", nil, http.StatusConflict,
+			"conflict"},
+		{"an undo of no import", http.MethodPost, importsPath + "/first/reversals", nil, http.StatusBadRequest,
+			"bad_request"},
+		{"cancelling no import", http.MethodDelete, importsPath + "/first", nil, http.StatusBadRequest,
+			"bad_request"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, a.do(request{method: tt.method, path: tt.path, body: tt.body, cookie: sam}), tt.status, tt.code)
+		})
+	}
+
+	t.Run("an upload of no file, or from nowhere BillCycle reads", func(t *testing.T) {
+		expect(t, a.do(request{method: http.MethodPost, path: importsPath, cookie: sam}), http.StatusBadRequest,
+			"bad_request")
+		expect(t, a.upload(importsPath, sam, "customers.csv", []byte("name"), map[string]string{"source": "spreadsheet"}),
+			http.StatusUnprocessableEntity, "validation_failed")
+	})
+
+	t.Run("leaving out a kind the file does not hold", func(t *testing.T) {
+		a.runImports()
+		a.importUntil(sam, id, models.ImportCounted)
+		expect(t, a.do(request{method: http.MethodPost, path: path + "/dry-runs", cookie: sam,
+			body: map[string]any{"leave": []string{"refunds"}}}), http.StatusUnprocessableEntity, "validation_failed")
+	})
+
+	t.Run("cancelling", func(t *testing.T) {
+		expect(t, a.do(request{method: http.MethodDelete, path: path, cookie: sam}), http.StatusNoContent, "")
+		if got := a.importOf(sam, id); got.Status != models.ImportCancelled {
+			t.Errorf("cancelled, the import is %s", got.Status)
+		}
+		expect(t, a.do(request{method: http.MethodDelete, path: path, cookie: sam}), http.StatusConflict, "conflict")
+	})
+
+	// Fifteen minutes on, the password is asked for again before a file is
+	// uploaded or an import undone, and not to read them.
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"}),
+		http.StatusForbidden, "recent_sign_in_required")
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/reversals", cookie: sam}), http.StatusForbidden,
+		"recent_sign_in_required")
+	expect(t, a.do(request{method: http.MethodGet, path: importsPath, cookie: sam}), http.StatusOK, "")
+}
+
+// What the database fails is a 500, whichever endpoint meets it.
+func TestImportsFail(t *testing.T) {
+	tests := []struct {
+		name string
+		// request is the request that meets the failure, to the import
+		// uploaded.
+		request func(path string) request
+		fault   testsupport.Fault
+	}{
+		{"reading the overview", func(string) request {
+			return request{method: http.MethodGet, path: importsPath}
+		}, testsupport.Fault{Op: testsupport.Query, Table: "imports"}},
+		{"reading an import", func(path string) request {
+			return request{method: http.MethodGet, path: path}
+		}, testsupport.Fault{Op: testsupport.Query, Table: "imports"}},
+		{"cancelling", func(path string) request {
+			return request{method: http.MethodDelete, path: path}
+		}, testsupport.Fault{Op: testsupport.Update, Table: "imports"}},
+		{"answering a dry run asked for", func(path string) request {
+			return request{method: http.MethodPost, path: path + "/dry-runs", body: map[string]any{}}
+		}, testsupport.Fault{Op: testsupport.Query, Table: "imports", After: 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newAPI(t, "http://localhost:8080")
+			a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+			sam := a.signIn("sam", samPassword, computerUA)
+			rec := a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"})
+			expect(t, rec, http.StatusCreated, "")
+			id := decode[importBody](t, rec).ID
+			// The file is read as the runner would, for a dry run to be asked.
+			if err := a.imports.Count(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			// Elsewhere than on SQLite, the overview, staging and the
+			// runs asked for first look for runs stopped with their
+			// server, by one read of the imports.
+			fault := tt.fault
+			if fault.After > 0 && !db.SingleWriter(a.db) {
+				fault.After++
+			}
+			testsupport.Fail(t, a.db, fault)
+			req := tt.request(fmt.Sprintf("%s/%d", importsPath, id))
+			req.cookie = sam
+			failed(t, a.do(req))
+		})
+	}
+	t.Run("staging the file", func(t *testing.T) {
+		a := newAPI(t, "http://localhost:8080")
+		a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+		sam := a.signIn("sam", samPassword, computerUA)
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Create, Table: "file_parts"})
+		failed(t, a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), nil))
+	})
+	t.Run("answering the file staged", func(t *testing.T) {
+		a := newAPI(t, "http://localhost:8080")
+		a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+		sam := a.signIn("sam", samPassword, computerUA)
+		// Staging reads the imports twice, for one running and for those
+		// it gives up, and the answer reads the import kept; elsewhere
+		// than on SQLite, it first looks for runs stopped with their
+		// server, by one read more.
+		after := 2
+		if !db.SingleWriter(a.db) {
+			after++
+		}
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "imports", After: after})
+		failed(t, a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), nil))
+	})
+}
+
+// slowly sends a form holding data as its file, named name, with fields
+// beside it, to srv's path as cookie's: half of it at once, and the rest a
+// second later, as a large file on a slow line arrives. It answers the
+// status the server answered with, or the error that ended the request.
+func slowly(t *testing.T, srv *httptest.Server, path string, cookie *http.Cookie, name string, data []byte,
+	fields map[string]string) (int, error) {
+	t.Helper()
+	var b bytes.Buffer
+	w := multipart.NewWriter(&b)
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fw, err := w.CreateFormFile("file", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	form := b.Bytes()
+	pr, pw := io.Pipe()
+	go func() {
+		// A write the server no longer reads fails, as the client closes
+		// the body it sends once the request has ended.
+		if _, err := pw.Write(form[:len(form)/2]); err != nil {
+			return
+		}
+		<-time.After(time.Second)
+		_, _ = pw.Write(form[len(form)/2:])
+		_ = pw.Close()
+	}()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.AddCookie(cookie)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	return res.StatusCode, nil
+}
+
+// The server gives every request a few seconds to arrive, which an import
+// file of 64 MB on a slow line outlasts, so its upload moves the deadline:
+// sent slowly, a logo is cut short, and an import file is not.
+func TestAnUploadHasTimeToArrive(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	srv := httptest.NewUnstartedServer(a.r)
+	srv.Config.ReadTimeout = 300 * time.Millisecond
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	if status, err := slowly(t, srv, "/api/v1/admin/settings/branding/files", sam, "logo.png", pngOf(t, 600, 120),
+		map[string]string{"purpose": "logo"}); err == nil && status == http.StatusCreated {
+		t.Fatal("a logo sent slowly was taken: the server's deadline did not hold")
+	}
+	status, err := slowly(t, srv, importsPath, sam, "billcycle-import.zip", imports.Sample(),
+		map[string]string{"source": "file"})
+	if err != nil || status != http.StatusCreated {
+		t.Fatalf("an import file sent slowly: %d (%v)", status, err)
+	}
+}
+
+// importSample imports the sample file through the API, as cookie's page
+// does, with the runner started: uploaded, read, its dry run, and Import
+// now.
+func (a *api) importSample(cookie *http.Cookie) importBody {
+	a.t.Helper()
+	rec := a.upload(importsPath, cookie, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"})
+	expect(a.t, rec, http.StatusCreated, "")
+	id := decode[importBody](a.t, rec).ID
+	a.importUntil(cookie, id, models.ImportCounted)
+	expect(a.t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/dry-runs", importsPath, id),
+		cookie: cookie, body: map[string]any{}}), http.StatusOK, "")
+	ready := a.importUntil(cookie, id, models.ImportReady)
+	expect(a.t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/runs", importsPath, id), cookie: cookie,
+		body: map[string]string{"key": ready.DryRunKey}}), http.StatusOK, "")
+	return a.importUntil(cookie, id, models.ImportImported)
+}
+
+// An imported invoice is the business's as one sent from BillCycle is: the
+// PDF of each sent one is drawn, and one still owed is paid online, once a
+// provider takes payments, by whoever has a link staff made for it, and in
+// the portal.
+func TestImportedInvoices(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	var sent []models.Invoice
+	if err := a.db.Where("status <> ?", models.InvoiceDraft).Order("id").Find(&sent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 17 {
+		t.Fatalf("%d invoices sent, want 17", len(sent))
+	}
+	for _, inv := range sent {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + *inv.Number + "/pdf", cookie: sam})
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("%s's PDF: %d %s", *inv.Number, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+
+	// It never had a link, which its page says rather than that its links
+	// ran out: staff make one, and whoever has it pays.
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/INV-2026-0010", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		StaffLink string `json:"staff_link"`
+		Linked    bool   `json:"linked"`
+	}](t, rec); got.StaffLink != "" || got.Linked {
+		t.Errorf("an imported invoice's link %q, linked %v, want none ever", got.StaffLink, got.Linked)
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/INV-2026-0010/link", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	token := tokenOf(t, decode[struct {
+		StaffLink string `json:"staff_link"`
+	}](t, rec).StaffLink)
+	opened := a.opened(token)
+	if p := opened.Pay; p == nil || p.Provider != "dev" || p.Owed != 114230 || !slices.Contains(p.Methods, models.MethodCard) {
+		t.Fatalf("its link offers %+v", opened.Pay)
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
+		body: payingByLink(114230, cardPays)})
+	expect(t, rec, http.StatusCreated, "")
+	if got := a.opened(token); got.Status != models.InvoicePaid {
+		t.Errorf("paid by its link, it is %s", got.Status)
+	}
+
+	// Its customer's people sign in to the portal, where the open invoices
+	// are there to pay.
+	var hp models.Customer
+	if err := a.db.Where("name = ?", "Harbor & Pine Dental").Take(&hp).Error; err != nil {
+		t.Fatal(err)
+	}
+	dana := a.portalSignIn(hp)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/pay", cookie: dana})
+	expect(t, rec, http.StatusOK, "")
+	pay := decode[payBody](t, rec)
+	if !pay.Ready || len(pay.Invoices) != 1 || pay.Invoices[0].Number != "INV-2026-0013" || pay.Owed != 160410 {
+		t.Fatalf("the portal offers %+v", pay)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: dana,
+		body: paying("INV-2026-0013", cardPays)}), http.StatusCreated, "")
+	var paid models.Invoice
+	if err := a.db.Where("number = ?", "INV-2026-0013").Take(&paid).Error; err != nil || paid.Status != models.InvoicePaid {
+		t.Errorf("paid in the portal, it is %s (%v)", paid.Status, err)
+	}
+}

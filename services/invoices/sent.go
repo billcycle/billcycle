@@ -49,11 +49,15 @@ const maxVoidReason = 1000
 // added first; and the number of the deposit invoice whose deposit it takes
 // off, as it bills the rest of a quote, "" when it takes none.
 type Sent struct {
-	Invoice       models.Invoice
-	Lines         []models.InvoiceLine
-	Taxes         []models.InvoiceTax
-	Customer      models.Customer
-	StaffLink     string
+	Invoice   models.Invoice
+	Lines     []models.InvoiceLine
+	Taxes     []models.InvoiceTax
+	Customer  models.Customer
+	StaffLink string
+	// Linked says whether a link to it was ever made. None was for an
+	// invoice imported, which was sent before BillCycle had it, so the
+	// page does not say its links ran out.
+	Linked        bool
 	Payments      []PaidBy
 	History       []models.Activity
 	HandMethods   []string
@@ -146,6 +150,7 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	if err != nil {
 		return nil, err
 	}
+	out.Linked = len(ls) > 0
 	for _, l := range slices.Backward(ls) {
 		if l.IsStaffs() && s.sending.Links.Opens(l) {
 			out.StaffLink = s.sending.Links.URL(l)

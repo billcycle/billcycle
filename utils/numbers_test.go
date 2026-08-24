@@ -48,3 +48,24 @@ func TestNumbersInThousandths(t *testing.T) {
 		})
 	}
 }
+
+// A count is written with its thousands marked.
+func TestWholeNumbers(t *testing.T) {
+	for _, tt := range []struct {
+		n    int
+		want string
+	}{
+		{0, "0"},
+		{8, "8"},
+		{999, "999"},
+		{1250, "1,250"},
+		{1234567, "1,234,567"},
+		{-1250, "-1,250"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := utils.Whole(tt.n); got != tt.want {
+				t.Errorf("Whole(%d) = %q, want %q", tt.n, got, tt.want)
+			}
+		})
+	}
+}

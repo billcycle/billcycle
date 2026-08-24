@@ -11,7 +11,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
-import { calendarDay, monthName, timeOfDay, wallTime } from "@/utils/dates";
+import { calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -340,8 +340,23 @@ export function useEntryWords() {
       template: known(`emailTemplates.kinds.${text(e.details.template)}.name`, text(e.details.template)),
       language: known(`languages.${text(e.details.language)}`, text(e.details.language)),
       hours: hours(e.details.minutes),
+      // An import's file, by the name it was uploaded with, what it brought, and the day an undone import came.
+      file: text(e.details.file),
+      brought: brought(e),
+      importedOn: isDay(text(e.details.on)) ? dayAndYear(text(e.details.on)) : "",
       action: e.action,
     });
+  }
+
+  // brought is what an import brought, as its Done says it: the first two kinds by their counts, then the rest in
+  // words, "8 customers, 18 invoices and the rest"; or every kind, when there are two at most.
+  function brought(e: Entry): string {
+    const counts = objects(e.details.brought).map((b) => {
+      const kind = text(b.kind);
+      const n = typeof b.count === "number" ? b.count : 0;
+      return te(`activity.brought.${kind}`) ? t(`activity.brought.${kind}`, n) : `${n} ${kind}`;
+    });
+    return counts.length > 2 ? t("activity.brought.rest", { counts: counts.slice(0, 2).join(", ") }) : and(counts);
   }
 
   // hours is how long time logged was, in hours to the minute: "3 hours", "1.5 hours", "1 hour".
@@ -400,6 +415,16 @@ export function useEntryWords() {
       case "portal.autopay_link_sent":
         if (text(d.to)) {
           parts.push(t("activity.detail.to", { to: text(d.to) }));
+        }
+        break;
+      case "data.import_undone":
+        // The counts that moved since the import stay where they are, so that no number given since is given again.
+        if (strings(d.kept).length > 0) {
+          parts.push(
+            t("activity.detail.countsKept", {
+              kinds: upperFirst(and(strings(d.kept).map((k) => known(`activity.numberKinds.${k}`, k)))),
+            }),
+          );
         }
         break;
       case "portal.viewed":

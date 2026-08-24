@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount, RouterLinkStub } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+
+import { sam } from "@/__tests__/staff";
+import type { Result, Warning } from "@/features/data/api";
+import DryRunResult from "@/features/data/components/DryRunResult.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
+
+import { ready } from "./imports";
+
+function show(result: Result) {
+  useAdminSessionStore().me = sam;
+  return mount(DryRunResult, { props: { result }, global: { stubs: { RouterLink: RouterLinkStub } } });
+}
+
+const warned = (w: Partial<Warning>): Warning => ({ code: "", count: 1, values: {}, examples: [], more: 0, ...w });
+const lines = (warnings: Warning[]): string[] =>
+  show({ ...ready, warnings })
+    .findAll("[data-test=worth] li")
+    .map((li) => li.text().replace(/\s+/g, " "));
+
+describe("a dry run's result", () => {
+  it("says it is ready, with the totals, what would come across and what is worth knowing", () => {
+    const w = show(ready);
+    expect(w.get(".alert-success").text()).toBe(
+      "Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.",
+    );
+    expect(w.findAll(".row .border").map((c) => c.text())).toEqual([
+      "Customers8",
+      "Invoices18",
+      "Payments12",
+      "Products6",
+      "Taxes3",
+    ]);
+    expect(w.get("h3").text()).toBe("Worth knowing before you import");
+    expect(w.findAll("[data-test=worth] li").map((li) => li.text().replace(/\s+/g, " "))).toEqual([
+      "Reminder opt-outs, per customer, per person and per invoice, come across as they are.",
+      "Each customer's language comes across: all 8 are in English.",
+      "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Taxes sets.",
+      "The next invoice number goes on from INV-2026-0015: INV-2026-0016.",
+    ]);
+    expect(w.findComponent(RouterLinkStub).props("to")).toEqual({ name: "admin-settings-taxes" });
+  });
+
+  it("says the totals in more currencies, and when nothing is outstanding", () => {
+    const more = show({
+      ...ready,
+      open: [
+        { currency: "USD", outstanding: 579_165, count: 4 },
+        { currency: "EUR", outstanding: 120_000, count: 2 },
+        { currency: "GBP", outstanding: 5_000, count: 1 },
+      ],
+    });
+    expect(more.get(".alert-success").text()).toBe(
+      "Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices, €1,200.00 in 2, and £50.00 in 1.",
+    );
+    const one = show({ ...ready, open: [{ currency: "USD", outstanding: 10_000, count: 1 }] });
+    expect(one.get(".alert-success").text()).toContain("$100.00 outstanding in 1 open invoice.");
+    const none = show({ ...ready, open: [], warnings: [] });
+    expect(none.get(".alert-success").text()).toBe(
+      "Ready, and nothing written yet. The totals match the file's, and nothing is outstanding.",
+    );
+    expect(none.find("h3").exists()).toBe(false);
+  });
+
+  // Each thing worth knowing, by its code, in the import command's words.
+  const cases: { name: string; warning: Partial<Warning>; want: string[] }[] = [
+    {
+      name: "one customer in English",
+      warning: { code: "english", count: 1 },
+      want: ["Each customer's language comes across: the one there is is in English."],
+    },
+    {
+      name: "a customer not in English",
+      warning: { code: "not_english", count: 1 },
+      want: ["1 customer's language is not English, which BillCycle does not write yet: they come across in English."],
+    },
+    {
+      name: "customers not in English",
+      warning: { code: "not_english", count: 3 },
+      want: ["3 customers' language is not English, which BillCycle does not write yet: they come across in English."],
+    },
+    {
+      name: "people named twice",
+      warning: {
+        code: "person_names",
+        count: 2,
+        examples: [{ email: "dana@harborpine.example", name: "Dana Hale", other: "D. Hale" }],
+        more: 1,
+      },
+      want: [
+        "dana@harborpine.example is Dana Hale under one customer and D. Hale under another, and comes across as Dana Hale.",
+        "1 more person is named otherwise under another customer, and keeps the name they have first.",
+      ],
+    },
+    {
+      name: "tax exempt customers",
+      warning: { code: "tax_exempt", count: 2 },
+      want: ["2 customers are tax exempt: their certificate's number and expiry come across, and their copy does not."],
+    },
+    {
+      name: "invoices paid by payments left out",
+      warning: { code: "unlinked", count: 2, values: { link: "invoice_payments" } },
+      want: ["2 invoices were paid by payments, which are left out: they keep what was paid of them."],
+    },
+    {
+      name: "an invoice naming a product left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_products" } },
+      want: ["1 invoice names a product, which are left out: it comes across without it."],
+    },
+    {
+      name: "records naming another left out",
+      warning: { code: "unlinked", count: 3, values: { link: "elsewhere" } },
+      want: ["3 records name a record left out, and come across without it."],
+    },
+    {
+      name: "autopay off",
+      warning: { code: "autopay_off", count: 8 },
+      want: ["Customers come across with autopay off: no card or account is saved yet."],
+    },
+    {
+      name: "one tax rate",
+      warning: { code: "taxes_kept", values: { by: "one_rate" } },
+      want: ["Invoices keep the tax they were issued with. New ones are taxed at the one rate Taxes sets."],
+    },
+    {
+      name: "the business",
+      warning: { code: "business", values: { business: "Harbor & Pine Studio", address: "Portland, OR" } },
+      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio, Portland, OR."],
+    },
+    {
+      name: "the business without an address",
+      warning: { code: "business", values: { business: "Harbor & Pine Studio" } },
+      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio."],
+    },
+    {
+      name: "no business",
+      warning: { code: "business", values: {} },
+      want: ["Sent invoices show the business as Settings › General has it now, which names none yet."],
+    },
+    {
+      name: "void invoices",
+      warning: {
+        code: "void",
+        count: 13,
+        examples: [{ number: "INV-2026-0015", reason: "Billed twice" }, { number: "INV-2026-0016" }],
+        more: 11,
+      },
+      want: [
+        "INV-2026-0015 comes across void: “Billed twice”.",
+        "INV-2026-0016 comes across void.",
+        "11 more invoices come across void.",
+      ],
+    },
+    {
+      name: "lines kept as written",
+      warning: {
+        code: "item_amounts",
+        count: 2,
+        examples: [
+          { line: "3", number: "INV-2026-0012", amount: "9000", quantity: "3", unit_price: "2500", currency: "USD" },
+        ],
+        more: 1,
+      },
+      want: [
+        "Line 3 of INV-2026-0012 comes to $90.00, not 3 × $25.00: kept as written.",
+        "1 more line comes to other than its quantity times its price, and is kept as written.",
+      ],
+    },
+    {
+      name: "a payment numbered",
+      warning: { code: "payments_numbered", count: 1, values: { first: "PAY-2026-0001", last: "PAY-2026-0001" } },
+      want: ["1 payment had no number, and is numbered PAY-2026-0001."],
+    },
+    {
+      name: "payments numbered",
+      warning: { code: "payments_numbered", count: 10, values: { first: "PAY-2026-0001", last: "PAY-2026-0010" } },
+      want: ["10 payments had no number, and are numbered PAY-2026-0001 to PAY-2026-0010, in the order they came in."],
+    },
+    {
+      name: "payments through a provider",
+      warning: { code: "provider_payments", count: 4, values: { card: "3", paypal: "1" } },
+      want: [
+        "4 payments were made by card or PayPal. BillCycle has no record of them at the provider, so a refund of one is made by hand.",
+      ],
+    },
+    {
+      name: "a payment through a provider",
+      warning: { code: "provider_payments", count: 1, values: { bank_account: "1" } },
+      want: [
+        "1 payment was made by bank account. BillCycle has no record of it at the provider, so a refund of it is made by hand.",
+      ],
+    },
+    {
+      name: "numbers that do not fit",
+      warning: {
+        code: "next_number",
+        values: {
+          kind: "invoice",
+          last: "INV-2026-0435",
+          next: "INV-2026-0436",
+          misfits: "12",
+          first_misfit: "2024-001",
+          last_misfit: "2025-117",
+        },
+      },
+      want: [
+        "The next invoice number goes on from INV-2026-0435: INV-2026-0436. 12 numbers do not fit the form set under Invoices & quotes, from 2024-001 to 2025-117. They are kept as they are, and the count goes on from those that fit.",
+      ],
+    },
+    {
+      name: "a number that does not fit",
+      warning: {
+        code: "next_number",
+        values: {
+          kind: "payment",
+          last: "PAY-2026-0010",
+          next: "PAY-2026-0011",
+          misfits: "1",
+          first_misfit: "P-7",
+          last_misfit: "P-7",
+        },
+      },
+      want: [
+        "The next payment number goes on from PAY-2026-0010: PAY-2026-0011. 1 number does not fit the form set under Invoices & quotes: P-7. It is kept as it is, and the count goes on from those that fit.",
+      ],
+    },
+    {
+      name: "no number that fits",
+      warning: { code: "no_number_fits", values: { kind: "invoice", next: "INV-2026-0001" } },
+      want: ["No invoice number fits the form set under Invoices & quotes, so the next is INV-2026-0001, as set."],
+    },
+    {
+      name: "one person not on Team",
+      warning: { code: "users", count: 1, examples: [{ username: "jsmith" }] },
+      want: ["jsmith is not on Team: what they did comes across as yours, Sam Ortiz."],
+    },
+    {
+      name: "people not on Team",
+      warning: { code: "users", count: 13, examples: [{ username: "jsmith" }, { username: "kpark" }], more: 11 },
+      want: ["jsmith, kpark, and 11 more are not on Team: what they did comes across as yours, Sam Ortiz."],
+    },
+    { name: "something said by its code", warning: { code: "later", count: 2 }, want: ["later (2)."] },
+  ];
+  for (const c of cases) {
+    it(`says what is worth knowing: ${c.name}`, () => {
+      expect(lines([warned(c.warning)])).toEqual(c.want);
+    });
+  }
+
+  it("lists the problems that stop the import, each where it is", () => {
+    const w = show({
+      ...ready,
+      problems: [
+        {
+          file: "invoices.jsonl",
+          line: 12,
+          id: "inv-0012",
+          text: "its lines and taxes come to 99.99, not its total of 100.00.",
+        },
+        { file: "manifest.json", line: 0, id: "", text: "the format is 2, which this BillCycle cannot read." },
+        { file: "", line: 0, id: "", text: "the file is not a ZIP." },
+      ],
+      more_problems: 4,
+    });
+    expect(w.get(".alert-danger").text()).toBe("7 problems stop the import, and nothing was written.");
+    expect(w.findAll("[data-test=problems] li").map((li) => li.text())).toEqual([
+      "invoices.jsonl, line 12, inv-0012: its lines and taxes come to 99.99, not its total of 100.00.",
+      "manifest.json: the format is 2, which this BillCycle cannot read.",
+      "The file is not a ZIP.",
+      "and 4 more",
+    ]);
+    expect(w.find(".alert-success").exists()).toBe(false);
+
+    const one = show({ ...ready, problems: [{ file: "", line: 0, id: "", text: "the file is empty." }] });
+    expect(one.get(".alert-danger").text()).toBe("1 problem stops the import, and nothing was written.");
+  });
+});

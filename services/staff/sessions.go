@@ -82,10 +82,21 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		return nil, signIn
 	}
 	if now.Sub(sess.LastSeenAt) >= touchEvery {
-		sess.LastSeenAt = now
-		if err := s.db.WithContext(ctx).Model(&models.StaffSession{}).Where("id = ?", sess.ID).
-			Update("last_seen_at", now).Error; err != nil {
+		// Noting the use can wait for a later request while SQLite is busy
+		// with a long write, an import's, which would keep this request
+		// waiting and then fail it, as a page that polls the import would.
+		// A minute is all an idle timeout of an hour needs noted.
+		err := db.TryWrite(s.db, func(gdb *gorm.DB) error {
+			return gdb.WithContext(ctx).Model(&models.StaffSession{}).Where("id = ?", sess.ID).
+				Update("last_seen_at", now).Error
+		})
+		switch {
+		case errors.Is(err, db.ErrBusy):
+			// The next request notes it.
+		case err != nil:
 			return nil, fmt.Errorf("note the session's use: %w", err)
+		default:
+			sess.LastSeenAt = now
 		}
 	}
 	return &Principal{Staff: a, Session: sess}, nil

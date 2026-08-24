@@ -43,6 +43,7 @@ type homeBody struct {
 		From       string `json:"from"`
 		Tested     bool   `json:"tested"`
 		Team       int    `json:"team"`
+		Customers  int    `json:"customers"`
 	} `json:"setup"`
 	Today   string `json:"today"`
 	Billed  bool   `json:"billed"`
@@ -176,7 +177,7 @@ func TestHome(t *testing.T) {
 	h := home()
 	if s := h.Setup; h.BusinessName != "" || h.Currency != "USD" || h.TimeZone != "UTC" ||
 		s.Business || s.Payments || s.Cards || s.Provider != "stripe" || s.Live || s.Keys || s.PayPal ||
-		s.PayPalLive || s.Mail || s.From != "" || s.Tested || s.Team != 1 {
+		s.PayPalLive || s.Mail || s.From != "" || s.Tested || s.Team != 1 || s.Customers != 0 {
 		t.Fatalf("at the first start: %+v", h)
 	}
 
@@ -206,6 +207,13 @@ func TestHome(t *testing.T) {
 	}
 	if s := home().Setup; s.Team != 2 {
 		t.Fatalf("with the team: %+v", s)
+	}
+
+	// The first customer, added by hand, which brings the customers in.
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	if s := home().Setup; s.Customers != 1 {
+		t.Fatalf("with a customer: %+v", s)
 	}
 
 	// On a development server the stand-ins take payments by card and from
@@ -490,7 +498,9 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		// The invoices autopay could not charge are found after whether an
 		// invoice was sent, and then whose they are.
 		{"the invoices autopay could not charge", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1}},
-		{"whose they are", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
+		// The customers are counted for setup first.
+		{"the customers counted", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
+		{"whose they are", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
 		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
 		// Monthly recurring is added up by the database, of the row kind;
 		// its figures then read the cancelled ones and the next run, of the
