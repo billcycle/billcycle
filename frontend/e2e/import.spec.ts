@@ -86,11 +86,12 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   expect(await rows(page)).toEqual([
     ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
     ["", "Invoices", "19", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0016"],
-    ["", "Payments", "12", "Payments", "With what each paid, and account credit"],
+    ["", "Payments", "13", "Payments", "With what each paid, and account credit"],
     ["", "Quotes", "5", "Quotes", "With their answers, and what an approval started"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
     ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
+    ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
   ]);
   // Leaving the customers out leaves out what needs them, whose boxes wait for them; brought back, all is as it was.
   await page.getByRole("checkbox", { name: "Bring customers" }).uncheck();
@@ -101,6 +102,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring payments" }).check();
   await page.getByRole("checkbox", { name: "Bring quotes" }).check();
   await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
+  await page.getByRole("checkbox", { name: "Bring refunds" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
 
   // The dry run: ready, nothing written, and the totals as the file has them.
@@ -120,7 +122,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   // Done: what came across, and what to do next.
   await expect(steps).toHaveAttribute("data-stage", "imported", { timeout: 30_000 });
   await expect(page.locator("[data-test=imported]")).toHaveText(
-    /^Imported in .+\. 8 customers, 19 invoices, 12 payments, 5 quotes and the rest\. The totals match\.$/,
+    /^Imported in .+\. 8 customers, 19 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
   );
   await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
     "Stop the earlier system",
@@ -132,7 +134,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 19 · Payments 12 · Quotes 5 · Products 6 · Tax rates 3 · Credit notes 3",
+    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Products 6 · Tax rates 3 · Credit notes 3 · Refunds 2",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(

@@ -2,11 +2,12 @@
 
 A BillCycle import file brings a business's records into BillCycle in one
 go: its customers with their people and notes, its products, its
-invoices, payments and credit notes with their numbers, and its quotes
-with their answers, as they stand. BillCycle reads the whole file and checks it before anything
-is written, does a dry run that works the whole import out and writes
-nothing, and then imports it, in one transaction. Until something new is
-added, the import can be undone.
+invoices, payments and credit notes with their numbers, the refunds it
+gave, and its quotes with their answers, as they stand. BillCycle reads
+the whole file and checks it before anything is written, does a dry run
+that works the whole import out and writes nothing, and then imports it,
+in one transaction. Until something new is added, the import can be
+undone.
 
 Export everything on another BillCycle holds one, named
 `billcycle-import.zip`. For any other system, a converter written for it
@@ -33,6 +34,7 @@ each kind of record:
 | `invoices.jsonl` | invoices, with their lines and taxes |
 | `payments.jsonl` | payments, with what each paid |
 | `credit_notes.jsonl` | credit notes, with their taxes and where they were applied |
+| `refunds.jsonl` | refunds of payments, with what each came off |
 | `quotes.jsonl` | quotes, with their lines, taxes and answers |
 
 A kind with no records may be left out. The file holds nothing else: a
@@ -107,8 +109,8 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
-| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes or quotes |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes`, `refunds` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes, refunds or quotes |
 
 ### totals
 
@@ -124,6 +126,7 @@ nothing at all in it.
 | `invoices` | object | no | the invoices' totals, by currency |
 | `payments` | object | no | the payments' totals, by currency |
 | `credit_notes` | object | no | the credit notes' totals, by currency |
+| `refunds` | object | no | the refunds' totals, by currency |
 | `quotes` | object | no | the quotes' totals, by currency |
 
 <!-- importfile: InvoiceTotals -->
@@ -144,6 +147,11 @@ nothing at all in it.
 |---|---|---|---|
 | `total` | money | yes | the totals of the credit notes not void |
 | `unused` | money | yes | what of them their customers still hold |
+
+<!-- importfile: RefundTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `amount` | money | yes | what the refunds gave back, of payments and of credit notes' credit |
 
 <!-- importfile: QuoteTotals -->
 | Field | Type | Required | What it holds |
@@ -284,7 +292,8 @@ An item whose amount is not its quantity times its price, rounded, is
 kept as written, and the dry run says so.
 
 What an invoice has been paid is what the allocations of payments and of
-credit notes brought it. Each status must agree with it:
+credit notes brought it, less what refunds took off it. Each status must
+agree with it:
 
 | Status | Must have |
 |---|---|
@@ -357,7 +366,9 @@ fee, and no reminder is sent for a reminder's day before the import.
 
 A payment by card, bank account or PayPal comes across as one made that
 way, with no record of it at the payment provider: a refund of it is made
-by hand, as the dry run says.
+by hand, as the dry run says. Its status says how much of it went back,
+as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
+`part_refunded` when some, and `refunded` when all of it.
 
 <!-- importfile: Payment -->
 | Field | Type | Required | What it holds |
@@ -370,7 +381,7 @@ by hand, as the dry run says.
 | `amount` | money | yes | above 0 |
 | `currency` | text 3 | yes | its customer's currency |
 | `received_on` | day | yes | the day it came in |
-| `status` | one of | yes | `succeeded` |
+| `status` | one of | yes | `succeeded`, `part_refunded` or `refunded`, as its refunds say |
 | `recorded_by` | user | no | who recorded it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
@@ -379,9 +390,9 @@ by hand, as the dry run says.
 
 What of a payment went to each invoice. Together they come to the
 payment's amount at most, and to an invoice's total at most. Each names
-an invoice of the payment's customer, which is neither a draft nor void.
-What is left of the payment is its customer's account credit, which
-pays their next invoices.
+an invoice of the payment's customer, which is not a draft, nor void
+unless refunds took all of it back. What is left of the payment is its
+customer's account credit, which pays their next invoices.
 
 <!-- importfile: Allocation -->
 | Field | Type | Required | What it holds |
@@ -404,14 +415,16 @@ up to `tax`, and `amount` and `tax` to `total`. The credit is its
 customer's until it is used: applied to their invoices, as its
 allocations say. What is left of it they still hold, and their next
 invoice takes it as BillCycle sends it, as it takes the credit of a
-credit note issued in BillCycle. Each status must agree with what is
-left:
+credit note issued in BillCycle. What is left of it can also go back to
+the customer as money: a refund in `refunds.jsonl` that names it. Each
+status must agree with what is left:
 
 | Status | Must have |
 |---|---|
 | `open` | some of its total left |
-| `applied` | none of it left: its allocations used it all |
-| `void` | `voided_on`, and some of it left when it was voided, which voiding took back; what its allocations used before stays used |
+| `applied` | none of it left, and allocations: the last of it was applied |
+| `refunded` | none of it left, and refunds: the last of it went back |
+| `void` | `voided_on`, and some of it left when it was voided, which voiding took back; what was used before stays used |
 
 A credit note keeps nothing frozen, and is drawn as it is, as one issued
 in BillCycle is. No email carried it from BillCycle: staff email it from
@@ -435,7 +448,7 @@ of a 450.00 invoice, which is then due with 350.00 owed:
 | `customer` | ref(customers) | yes | who it credits |
 | `invoice` | ref(invoices) | no | the invoice it was issued for: one of its customer's, and not a draft. It comes to that invoice's total at most |
 | `number` | text 64 | yes | its number, kept as written, and unique among the file's credit notes |
-| `status` | one of | yes | `open`, `applied` or `void`, as above |
+| `status` | one of | yes | `open`, `applied`, `refunded` or `void`, as above |
 | `reason` | text 1000 | yes | why the credit was given, as the customer reads it on the credit note |
 | `issued_on` | day | yes | the day it is dated |
 | `currency` | text 3 | yes | its customer's currency |
@@ -452,10 +465,10 @@ of a 450.00 invoice, which is then due with 350.00 owed:
 
 ### allocations
 
-What of a credit note's credit went to each invoice. Together they come
-to its total at most. Each names an invoice of its customer's, which is
-neither a draft nor void, and with what else paid that invoice comes to
-its total at most.
+What of a credit note's credit went to each invoice. Together, with
+what of it went back, they come to its total at most. Each names an
+invoice of its customer's, which is neither a draft nor void, and with
+what else paid that invoice comes to its total at most.
 
 <!-- importfile: CreditNoteAllocation -->
 | Field | Type | Required | What it holds |
@@ -464,6 +477,59 @@ its total at most.
 | `amount` | money | yes | above 0 |
 | `applied_on` | day | yes | the day it was applied, on or after `issued_on`, and on or before `voided_on` |
 | `applied_by` | user | no | who applied it |
+
+## refunds.jsonl
+
+A refund is money given back from a payment, as it was given. What it
+gave back of the payment's own money came off the invoices the payment
+paid, as its allocations say, each of which is owed that much again, and
+the rest off the account credit the payment left. A refund that names a
+credit note gave back that credit note's credit through the payment: it
+comes off no invoice, and the credit note holds that much less.
+
+Together, a payment's refunds come to its amount at most. What comes off
+an invoice comes to what the payment paid it at most, and what comes off
+its credit to what it left. What comes off invoices and what credit
+notes' credit took come, together, to what the payment paid invoices at
+most, as BillCycle gives a credit note's credit back only through money
+that paid an invoice.
+
+Money given back for a credit note names the credit note, and goes back
+through a payment of its customer's, as the payment that paid the
+credited invoice. Here the 120.00 of a credit note for an invoice that a
+payment of 1800.00 paid, which is then `part_refunded`, while the credit
+note is `refunded`:
+
+```json
+{"id": "ref-0001", "payment": "pay-0002", "amount": "120.00", "reason": "credit_note",
+ "credit_note": "cn-0001", "refunded_on": "2026-02-06"}
+```
+
+<!-- importfile: Refund -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `payment` | ref(payments) | yes | the payment it gave back from, or through |
+| `amount` | money | yes | above 0 |
+| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; and `credit_note` for a credit note's credit, and for that alone |
+| `note` | text 1000 | no | what was written with it: given with `other`. A credit note's refund takes the credit note's reason if left out |
+| `refunded_on` | day | yes | the day it was given back: on or after the payment's `received_on`, and for a credit note's refund on or after its `issued_on` and on or before its `voided_on` |
+| `refunded_by` | user | no | who gave it; the importing Admin if left out |
+| `created_at` | instant | no | when it was recorded; the moment of the import if left out |
+| `credit_note` | ref(credit_notes) | no | the credit note whose credit it gave back: one of the payment's customer's |
+| `allocations` | list | no | what came off each invoice the payment paid, below: none on a credit note's refund |
+
+### allocations
+
+What of a refund came off each invoice its payment paid, which is owed
+that much again: what the payment paid it at most, less what its earlier
+refunds took off it.
+
+<!-- importfile: RefundAllocation -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `invoice` | ref(invoices) | yes | an invoice the payment paid |
+| `amount` | money | yes | above 0 |
 
 ## quotes.jsonl
 
@@ -592,8 +658,8 @@ there were. Problems are:
   twice, a ref to no record;
 - money with more places than its currency has;
 - sums that do not add up, and a status that disagrees with them;
-- allocations that pass what they may, and a credit note's status that
-  disagrees with what is left of it;
+- allocations and refunds that pass what they may, and a payment's or a
+  credit note's status that disagrees with what is left of it;
 - a currency Settings › General does not allow, or a record in another
   currency than its customer's;
 - two customers with one name or one contact's email, and numbers given

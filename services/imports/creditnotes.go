@@ -35,6 +35,13 @@ type creditNote struct {
 	row      models.CreditNote
 	taxes    []models.CreditNoteTax
 	shares   []noteShare
+	// read says its amounts were read, which its status is held to once
+	// its refunds are checked: applied is what invoices took of it, and
+	// refunded what went back to its customer, by refunds many of.
+	read     bool
+	applied  int64
+	refunded int64
+	refunds  int
 }
 
 // noteShare is what of a credit note went to one invoice.
@@ -50,9 +57,10 @@ type noteShare struct {
 // add up, a currency other than its customer's, an invoice of another
 // customer, or one never sent, more credit than the invoice it was issued
 // for came to, more of it applied than it holds, and a status that
-// disagrees with what is left of it. What is left of an open one is its
-// customer's account credit, which their next invoice takes as it is
-// sent.
+// disagrees with what is left of it, once refunds took theirs
+// (checkNotesLeft). What is left of an open one is its customer's account
+// credit, which their next invoice takes as it is sent. What refunds left
+// out gave back of one is gone from it still (Batch.NotesBack).
 func (w *work) checkCreditNotes() {
 	numbers := map[string]*importfile.CreditNote{}
 	for i := range w.file.CreditNotes {
@@ -78,20 +86,21 @@ func (w *work) checkCreditNotes() {
 			n.invoice = w.invoiceByID[f.Invoice]
 			w.checkNotesInvoice(n, read, bad)
 		}
-		applied := int64(0)
 		for j, a := range f.Allocations {
 			amount, ok := w.checkNoteShare(n, j+1, a, bad)
 			read = read && ok
-			applied += amount
+			n.applied += amount
 		}
-		if read && applied > n.row.Total {
-			bad("its allocations come to %s, more than its total of %s.", importfile.MoneyOf(applied, f.Currency),
+		if read && n.applied > n.row.Total {
+			bad("its allocations come to %s, more than its total of %s.", importfile.MoneyOf(n.applied, f.Currency),
 				importfile.MoneyOf(n.row.Total, f.Currency))
 		}
-		if read {
-			w.checkNoteStatus(n, n.row.Total-applied, bad)
+		if back, ok := w.batch.NotesBack[f.ID]; ok {
+			n.refunded, n.refunds = back, 1
 		}
+		n.read = read && n.applied <= n.row.Total
 		w.creditNotes = append(w.creditNotes, n)
+		w.creditNoteByID[f.ID] = n
 	}
 }
 
@@ -189,31 +198,45 @@ func (w *work) checkNoteShare(n *creditNote, j int, a importfile.CreditNoteAlloc
 	return amount, read
 }
 
+// checkNotesLeft notes each credit note whose status disagrees with what is
+// left of it once its allocations and its refunds took theirs, as they are
+// checked (checkNoteStatus).
+func (w *work) checkNotesLeft() {
+	for _, n := range w.creditNotes {
+		if n.read {
+			f := n.file
+			w.checkNoteStatus(n, func(format string, args ...any) {
+				w.problem("credit_notes", f.At, f.ID, format, args...)
+			})
+		}
+	}
+}
+
 // checkNoteStatus notes through bad a status of credit note n that
-// disagrees with what is left of it, left, once its allocations took
-// theirs: an open one has some left, an applied one none, and a void one
-// had some left to take back as it was voided, on a day it says, which no
-// other does. It keeps what is left as n's, and for a void one what voiding
-// took back.
-func (w *work) checkNoteStatus(n *creditNote, left int64, bad func(string, ...any)) {
+// disagrees with what is left of it once its allocations and refunds took
+// theirs: an open one has some left; an applied one none, the last of it
+// applied, and a refunded one none, the last of it given back, as
+// BillCycle marks one by what used up the last of it, so either fits one
+// that was both; and a void one had some left to take back as it was
+// voided, on a day it says, which no other does. It keeps what is left as
+// n's, and for a void one what voiding took back.
+func (w *work) checkNoteStatus(n *creditNote, bad func(string, ...any)) {
 	f, r := n.file, &n.row
 	money := func(x int64) importfile.Money { return importfile.MoneyOf(x, f.Currency) }
+	left := r.Total - n.applied - n.refunded
 	switch f.Status {
 	case models.CreditNoteOpen:
-		if left == 0 {
-			bad("status is open, and its allocations use all of its %s: an open credit note has some left.",
+		if left <= 0 {
+			bad("status is open, and %s all of its %s: an open credit note has some left.", n.used(),
 				money(r.Total))
 		}
 		r.Unused = left
-	case models.CreditNoteApplied:
-		if left > 0 {
-			bad("status is applied, and %s of its %s is left: an applied credit note was used in full.", money(left),
-				money(r.Total))
-		}
+	case models.CreditNoteApplied, models.CreditNoteRefunded:
+		w.checkUsedUp(n, left, bad)
 	case models.CreditNoteVoid:
-		if left == 0 {
-			bad("status is void, and its allocations use all of its %s: a credit note is voided while some of it "+
-				"is left.", money(r.Total))
+		if left <= 0 {
+			bad("status is void, and %s all of its %s: a credit note is voided while some of it is left.", n.used(),
+				money(r.Total))
 		}
 		r.TakenBack = left
 	}
@@ -235,6 +258,38 @@ func (w *work) checkNoteStatus(n *creditNote, left int64, bad func(string, ...an
 		at := w.appliedAt(f.VoidedOn, r.IssuedAt)
 		r.VoidedOn, r.VoidedAt, r.VoidedBy = f.VoidedOn, &at, w.user(f.VoidedBy).name
 	}
+}
+
+// checkUsedUp notes through bad an applied or a refunded credit note n,
+// with left of it, that is not used up as its status says: one with some
+// left, an applied one none of which was applied, and a refunded one none
+// of which went back.
+func (w *work) checkUsedUp(n *creditNote, left int64, bad func(string, ...any)) {
+	f := n.file
+	money := func(x int64) importfile.Money { return importfile.MoneyOf(x, f.Currency) }
+	switch {
+	case left > 0 && f.Status == models.CreditNoteApplied:
+		bad("status is applied, and %s of its %s is left: an applied credit note was used in full.", money(left),
+			money(n.row.Total))
+	case left > 0:
+		bad("status is refunded, and %s of its %s is left: a refunded credit note was used in full.", money(left),
+			money(n.row.Total))
+	case f.Status == models.CreditNoteApplied && n.applied == 0:
+		bad("status is applied, and none of it was applied: a credit note all of which went back is refunded.")
+	case f.Status == models.CreditNoteRefunded && n.refunds == 0:
+		bad("status is refunded, and none of it went back: a credit note all of which was applied is applied.")
+	}
+}
+
+// used says what used credit note n: its allocations, its refunds, or both.
+func (n *creditNote) used() string {
+	switch {
+	case n.refunded == 0:
+		return "its allocations use"
+	case n.applied == 0:
+		return "its refunds use"
+	}
+	return "its allocations and refunds use"
 }
 
 // writeCreditNotes writes the credit notes through tx: each one at a time,

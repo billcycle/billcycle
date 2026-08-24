@@ -110,6 +110,20 @@ describe("a dry run's result", () => {
       want: ["1 invoice was paid by credit notes, which are left out: it keeps what was paid of it."],
     },
     {
+      name: "payments refunded, with the refunds left out",
+      warning: { code: "unlinked", count: 2, values: { link: "payment_refunds" } },
+      want: [
+        "2 payments were refunded, and refunds are left out: they are left out too, as what is left of a payment is known from its refunds.",
+      ],
+    },
+    {
+      name: "a payment that gave back credit notes left out",
+      warning: { code: "unlinked", count: 1, values: { link: "payment_credit_notes" } },
+      want: [
+        "1 payment gave back credit notes' credit, and credit notes are left out: it is left out too, with its refunds.",
+      ],
+    },
+    {
       name: "an invoice naming a product left out",
       warning: { code: "unlinked", count: 1, values: { link: "invoice_products" } },
       want: ["1 invoice names a product, which are left out: it comes across without it."],

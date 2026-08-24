@@ -38,26 +38,23 @@ type Open struct {
 // adds it up, and compares it with what the file's manifest says it comes
 // to, kind by kind and currency by currency: a total that differs is a
 // problem. A currency the manifest leaves out is nothing at all in it, and
-// a kind left out is not compared. It keeps what the open invoices come
-// to, for the dry run to say.
+// a kind left out, or some of whose records are (Batch.Partly), is not
+// compared. It keeps what the open invoices come to, for the dry run to
+// say.
 func (w *work) compareTotals(ctx context.Context, tx *gorm.DB) error {
-	if !slices.Contains(w.batch.Left, "invoices") {
-		if err := w.compareInvoices(ctx, tx); err != nil {
+	for _, k := range []struct {
+		kind    string
+		compare func(context.Context, *gorm.DB) error
+	}{
+		{"invoices", w.compareInvoices}, {"payments", w.comparePayments}, {"credit_notes", w.compareCreditNotes},
+		{"refunds", w.compareRefunds}, {"quotes", w.compareQuotes},
+	} {
+		if slices.Contains(w.batch.Left, k.kind) || slices.Contains(w.batch.Partly, k.kind) {
+			continue
+		}
+		if err := k.compare(ctx, tx); err != nil {
 			return err
 		}
-	}
-	if !slices.Contains(w.batch.Left, "payments") {
-		if err := w.comparePayments(ctx, tx); err != nil {
-			return err
-		}
-	}
-	if !slices.Contains(w.batch.Left, "credit_notes") {
-		if err := w.compareCreditNotes(ctx, tx); err != nil {
-			return err
-		}
-	}
-	if !slices.Contains(w.batch.Left, "quotes") {
-		return w.compareQuotes(ctx, tx)
 	}
 	return nil
 }
@@ -154,6 +151,29 @@ func (w *work) compareCreditNotes(ctx context.Context, tx *gorm.DB) error {
 		at := "totals.credit_notes." + cur
 		w.compare(at+".total", file[cur].Total, cur, total[cur], "the credit notes imported come to %s.")
 		w.compare(at+".unused", file[cur].Unused, cur, unused[cur], "the credit notes imported leave %s unused.")
+	}
+	return nil
+}
+
+// compareRefunds compares the refunds' totals: what they gave back, in the
+// currency of the payments they gave it back from.
+func (w *work) compareRefunds(ctx context.Context, tx *gorm.DB) error {
+	var rows []struct {
+		Currency string
+		Amount   int64
+	}
+	if err := tx.WithContext(ctx).Model(&models.Refund{}).Select("payments.currency", "refunds.amount").
+		Joins("JOIN payments ON payments.id = refunds.payment_id").Find(&rows).Error; err != nil {
+		return fmt.Errorf("add up the refunds imported: %w", err)
+	}
+	amount := map[string]int64{}
+	for _, r := range rows {
+		amount[r.Currency] += r.Amount
+	}
+	file := w.file.Manifest.Totals.Refunds
+	for _, cur := range currencies(file, amount) {
+		w.compare("totals.refunds."+cur+".amount", file[cur].Amount, cur, amount[cur],
+			"the refunds imported come to %s.")
 	}
 	return nil
 }

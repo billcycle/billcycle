@@ -83,9 +83,14 @@ function said(w: Warning): Part[][] {
     case "person_names":
       return each((e) => t("imports.worth.person_names", { ...e }), "person_namesMore");
     case "unlinked": {
-      const link = ["invoice_payments", "invoice_credit_notes", "invoice_products", "quote_products"].includes(
-        v.link ?? "",
-      )
+      const link = [
+        "invoice_payments",
+        "invoice_credit_notes",
+        "invoice_products",
+        "quote_products",
+        "payment_refunds",
+        "payment_credit_notes",
+      ].includes(v.link ?? "")
         ? v.link
         : "other";
       return [text(t(`imports.worth.unlinked.${link}`, { n: whole(n) }, n))];

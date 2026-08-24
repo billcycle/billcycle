@@ -734,6 +734,20 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an import of credit notes and refunds",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "credit_notes", count: 3 },
+            { kind: "refunds", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 3 credit notes and 1 refund",
+      "",
+    ],
+    [
       "an import undone, by the day it came",
       entry(1, "data.import_undone", { details: { file: "billcycle-import.zip", on: "2026-12-04", kept: [] } }),
       "undid the import of Dec 4, 2026",

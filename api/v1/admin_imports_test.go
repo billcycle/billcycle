@@ -648,3 +648,95 @@ func TestImportedCreditNotes(t *testing.T) {
 		t.Errorf("in the portal, CN-2026-0002's PDF: %d", rec.Code)
 	}
 }
+
+// The sample's refunds show where BillCycle's own do: on the payments they
+// gave back from, and on the credit note whose credit went back; and a
+// payment by card the import brought, which BillCycle has no record of at
+// the provider, is refunded by hand.
+func TestImportedRefunds(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	type refund struct {
+		Amount     int64  `json:"amount"`
+		Reason     string `json:"reason"`
+		Note       string `json:"note"`
+		RefundedOn string `json:"refunded_on"`
+		RefundedBy string `json:"refunded_by"`
+		Invoices   []struct {
+			Number string `json:"number"`
+			Amount int64  `json:"amount"`
+		} `json:"invoices"`
+	}
+	type payment struct {
+		Status     string   `json:"status"`
+		Method     string   `json:"method"`
+		Refunds    []refund `json:"refunds"`
+		Refundable int64    `json:"refundable"`
+	}
+	pay := func(number string) payment {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[payment](t, rec)
+	}
+
+	// A credit note's credit given back through the payment that paid the
+	// invoice it was for, which came off no invoice.
+	kestrel := pay("PAY-2026-0002")
+	if kestrel.Status != models.PaymentPartRefunded || kestrel.Refundable != 168000 || len(kestrel.Refunds) != 1 ||
+		kestrel.Refunds[0].Amount != 12000 || kestrel.Refunds[0].Reason != models.RefundCreditNote ||
+		kestrel.Refunds[0].RefundedOn != "2026-02-06" || len(kestrel.Refunds[0].Invoices) != 0 {
+		t.Errorf("PAY-2026-0002: %+v", kestrel)
+	}
+	// A payment of an invoice billed twice, given back in full off it.
+	if twice := pay("PAY-2026-0010"); twice.Status != models.PaymentRefunded || twice.Refundable != 0 ||
+		len(twice.Refunds) != 1 || twice.Refunds[0].Reason != models.RefundBilledByMistake ||
+		len(twice.Refunds[0].Invoices) != 1 || twice.Refunds[0].Invoices[0].Number != "INV-2026-0015" ||
+		twice.Refunds[0].Invoices[0].Amount != 65000 {
+		t.Errorf("PAY-2026-0010: %+v", twice)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/CN-2026-0001", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	closed := decode[struct {
+		Status  string `json:"status"`
+		Unused  int64  `json:"unused"`
+		Refunds []struct {
+			Amount  int64  `json:"amount"`
+			On      string `json:"on"`
+			Payment struct {
+				Number string `json:"number"`
+				Online bool   `json:"online"`
+			} `json:"payment"`
+		} `json:"refunds"`
+	}](t, rec)
+	if closed.Status != models.CreditNoteRefunded || closed.Unused != 0 || len(closed.Refunds) != 1 ||
+		closed.Refunds[0].Amount != 12000 || closed.Refunds[0].On != "2026-02-06" ||
+		closed.Refunds[0].Payment.Number != "PAY-2026-0002" || closed.Refunds[0].Payment.Online {
+		t.Errorf("CN-2026-0001: %+v", closed)
+	}
+
+	// Bluebird's November payment by card is given back in part by hand:
+	// nothing is asked of a payment provider, and the invoice it paid is
+	// owed that much again.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/PAY-2026-0009/refunds", cookie: sam,
+		body: map[string]any{"amount": 10000, "reason": models.RefundCustomerAsked}})
+	expect(t, rec, http.StatusCreated, "")
+	if card := decode[payment](t, rec); card.Method != models.MethodCard ||
+		card.Status != models.PaymentPartRefunded || len(card.Refunds) != 1 || card.Refunds[0].Amount != 10000 ||
+		card.Refunds[0].RefundedBy != "Sam Ortiz" {
+		t.Errorf("PAY-2026-0009 refunded: %+v", card)
+	}
+	var r models.Refund
+	if err := a.db.Where("amount = ?", 10000).Take(&r).Error; err != nil || r.ProviderRefund != "" {
+		t.Errorf("the refund: %+v, %v", r, err)
+	}
+	var inv models.Invoice
+	if err := a.db.Where("number = ?", "INV-2026-0014").Take(&inv).Error; err != nil ||
+		inv.Status != models.InvoiceDue || inv.AmountPaid != 55000 {
+		t.Errorf("INV-2026-0014: %+v, %v", inv, err)
+	}
+}

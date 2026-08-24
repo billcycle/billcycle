@@ -9,8 +9,9 @@
     "tax_rates": 3,
     "quotes": 5,
     "invoices": 19,
-    "payments": 12,
-    "credit_notes": 3
+    "payments": 13,
+    "credit_notes": 3,
+    "refunds": 2
   },
   "totals": {
     "invoices": {
@@ -22,14 +23,19 @@
     },
     "payments": {
       "USD": {
-        "amount": "12415.00",
+        "amount": "13065.00",
         "unapplied": "150.00"
       }
     },
     "credit_notes": {
       "USD": {
         "total": "325.50",
-        "unused": "225.50"
+        "unused": "105.50"
+      }
+    },
+    "refunds": {
+      "USD": {
+        "amount": "770.00"
       }
     },
     "quotes": {

@@ -43,6 +43,7 @@ type File struct {
 	Invoices    []Invoice    `kind:"invoices"`
 	Payments    []Payment    `kind:"payments"`
 	CreditNotes []CreditNote `kind:"credit_notes"`
+	Refunds     []Refund     `kind:"refunds"`
 }
 
 // Manifest is manifest.json: what the file is, who wrote it and when, and
@@ -62,6 +63,7 @@ type Totals struct {
 	Invoices    map[string]InvoiceTotals    `json:"invoices,omitempty" import:"object"`
 	Payments    map[string]PaymentTotals    `json:"payments,omitempty" import:"object"`
 	CreditNotes map[string]CreditNoteTotals `json:"credit_notes,omitempty" import:"object"`
+	Refunds     map[string]RefundTotals     `json:"refunds,omitempty" import:"object"`
 	Quotes      map[string]QuoteTotals      `json:"quotes,omitempty" import:"object"`
 }
 
@@ -86,6 +88,12 @@ type PaymentTotals struct {
 type CreditNoteTotals struct {
 	Total  Money `json:"total" import:"money,required"`
 	Unused Money `json:"unused" import:"money,required"`
+}
+
+// RefundTotals are what the refunds in one currency gave back, of the
+// payments' money and of credit notes' credit.
+type RefundTotals struct {
+	Amount Money `json:"amount" import:"money,required"`
 }
 
 // QuoteTotals are what the quotes in one currency that were sent come to:
@@ -247,7 +255,7 @@ type Payment struct {
 	Amount      Money        `json:"amount" import:"money,required"`
 	Currency    string       `json:"currency" import:"text 3,required"`
 	ReceivedOn  string       `json:"received_on" import:"day,required"`
-	Status      string       `json:"status" import:"one of,required" words:"succeeded"`
+	Status      string       `json:"status" import:"one of,required" words:"succeeded part_refunded refunded"`
 	RecordedBy  string       `json:"recorded_by,omitempty" import:"user"`
 	CreatedAt   string       `json:"created_at,omitempty" import:"instant"`
 	Allocations []Allocation `json:"allocations,omitempty" import:"list"`
@@ -271,7 +279,7 @@ type CreditNote struct {
 	Customer    string                 `json:"customer" import:"ref(customers),required"`
 	Invoice     string                 `json:"invoice,omitempty" import:"ref(invoices)"`
 	Number      string                 `json:"number" import:"text 64,required"`
-	Status      string                 `json:"status" import:"one of,required" words:"open applied void"`
+	Status      string                 `json:"status" import:"one of,required" words:"open applied refunded void"`
 	Reason      string                 `json:"reason" import:"text 1000,required"`
 	IssuedOn    string                 `json:"issued_on" import:"day,required"`
 	Currency    string                 `json:"currency" import:"text 3,required"`
@@ -348,4 +356,28 @@ type Decision struct {
 	Reason      string `json:"reason,omitempty" import:"text 1000"`
 	IPAddress   string `json:"ip_address,omitempty" import:"text 45"`
 	UserAgent   string `json:"user_agent,omitempty" import:"text 255"`
+}
+
+// Refund is a line of refunds.jsonl: money given back from a payment, off
+// the invoices it paid and the account credit it left, or a credit note's
+// credit given back through it.
+type Refund struct {
+	At          int                `json:"-"`
+	ID          string             `json:"id" import:"id,required"`
+	Payment     string             `json:"payment" import:"ref(payments),required"`
+	Amount      Money              `json:"amount" import:"money,required"`
+	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other credit_note"`
+	Note        string             `json:"note,omitempty" import:"text 1000"`
+	RefundedOn  string             `json:"refunded_on" import:"day,required"`
+	RefundedBy  string             `json:"refunded_by,omitempty" import:"user"`
+	CreatedAt   string             `json:"created_at,omitempty" import:"instant"`
+	CreditNote  string             `json:"credit_note,omitempty" import:"ref(credit_notes)"`
+	Allocations []RefundAllocation `json:"allocations,omitempty" import:"list"`
+}
+
+// RefundAllocation is what of a refund came off one invoice its payment
+// paid.
+type RefundAllocation struct {
+	Invoice string `json:"invoice" import:"ref(invoices),required"`
+	Amount  Money  `json:"amount" import:"money,required"`
 }

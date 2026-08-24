@@ -134,7 +134,7 @@ func TestWriteTheSample(t *testing.T) {
 
 		var pays []models.Payment
 		tx.Order("id").Find(&pays)
-		if len(pays) != 12 {
+		if len(pays) != 13 {
 			t.Fatalf("%d payments", len(pays))
 		}
 		byNumber := map[string]models.Payment{}
@@ -167,7 +167,7 @@ func TestWriteTheSample(t *testing.T) {
 		for _, c := range counts {
 			next[c.Kind] = c.Next
 		}
-		if next[models.CounterInvoice] != 17 || next[models.CounterCreditNote] != 4 || next[models.CounterPayment] != 11 {
+		if next[models.CounterInvoice] != 17 || next[models.CounterCreditNote] != 4 || next[models.CounterPayment] != 12 {
 			t.Errorf("the counts go on at %v", next)
 		}
 
@@ -285,7 +285,7 @@ func TestInvoicesThatStopTheImport(t *testing.T) {
 		}, "inv-summit-january: payments pay 120.00 of it, and a draft is paid nothing."},
 		{"a void invoice paid", func(f *importfile.File) {
 			paymentOf(t, f, "pay-bluebird-november").Allocations[0].Invoice = "inv-2026-0015"
-		}, "inv-2026-0015: payments pay 650.00 of it, and a void invoice is paid nothing."},
+		}, "inv-2026-0015: payments, less refunds, pay 650.00 of it, and a void invoice is paid nothing."},
 		{"paid more than its total", func(f *importfile.File) {
 			p := paymentOf(t, f, "pay-copperline-december")
 			p.Amount, p.Allocations[0].Amount = "1500.00", "1500.00"

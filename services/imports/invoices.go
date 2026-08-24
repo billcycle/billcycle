@@ -41,7 +41,7 @@ const (
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
 // id, and its taxes; and what the payments and the credit notes brought
-// it, as they are checked.
+// it, less what refunds took off it, as they are checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -52,11 +52,12 @@ type invoice struct {
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
 	summed bool
-	// paid is what the payments and the credit notes brought it, credit
-	// what of that was account credit, noted what of that the credit notes
-	// brought, and lastIn the day the last of it came in.
-	paid, credit, noted int64
-	lastIn              string
+	// paid is what the payments and the credit notes brought it, less
+	// what refunds took off it (refunded), credit what of that was account
+	// credit, noted what of that the credit notes brought, and lastIn the
+	// day the last of it came in.
+	paid, credit, noted, refunded int64
+	lastIn                        string
 }
 
 // name is how the dry run names the invoice: by its number, or by the
@@ -421,12 +422,12 @@ func times(quantity, price int64) int64 {
 }
 
 // checkPaid notes each invoice whose status disagrees with what the
-// payments and the credit notes brought it, once they are checked: a draft
-// and a void invoice are paid nothing, a due one less than its total, a
-// paid one all of it, and none more. Each keeps what it was paid, what of
-// it was account credit, and, once paid, the day the last of it came in,
-// as recording a payment and applying credit leave them (payments'
-// paidInFullOn).
+// payments and the credit notes brought it, less what refunds took off it,
+// once they are checked: a draft and a void invoice are paid nothing, a
+// due one less than its total, a paid one all of it, and none more. Each
+// keeps what it was paid, what of it was account credit, and, once paid,
+// the day the last of it came in, as recording a payment, applying credit
+// and giving a refund leave them (payments' paidInFullOn and takeOff).
 func (w *work) checkPaid() {
 	for _, inv := range w.invoices {
 		f, r := inv.file, &inv.row
@@ -456,15 +457,20 @@ func (w *work) checkPaid() {
 }
 
 // paidBy is what paid an invoice, as a problem with what it was paid names
-// it: its payments, its credit notes, or both.
+// it: its payments, its credit notes, or both, less what refunds took off
+// it.
 func (inv *invoice) paidBy() string {
-	switch inv.noted {
-	case 0:
-		return "payments pay"
-	case inv.paid:
-		return "credit notes pay"
+	by := "payments and credit notes"
+	switch {
+	case inv.noted == 0:
+		by = "payments"
+	case inv.noted == inv.paid && inv.refunded == 0:
+		by = "credit notes"
 	}
-	return "payments and credit notes pay"
+	if inv.refunded > 0 {
+		return by + ", less refunds, pay"
+	}
+	return by + " pay"
 }
 
 // writeInvoices writes the invoices through tx: each one at a time, so

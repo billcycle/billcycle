@@ -208,6 +208,7 @@ var foundHow = map[string]string{
 	"products":     "SKU, name, price, unit and tax",
 	"tax_rates":    "Kept on the invoices, quotes and credit notes that used them",
 	"credit_notes": "With their taxes, and where they were applied",
+	"refunds":      "Against the payments they gave back",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -271,6 +272,7 @@ var kindNames = map[string][2]string{
 	"products":     {"product", "products"},
 	"tax_rates":    {"tax rate", "tax rates"},
 	"credit_notes": {"credit note", "credit notes"},
+	"refunds":      {"refund", "refunds"},
 }
 
 // kindName is kind as n of its records are named: "1 customer", "8
@@ -459,6 +461,14 @@ func unlinked(link string, count int) string {
 		document := strings.TrimSuffix(link, "_products")
 		return fmt.Sprintf("%s a product, which are left out: %s without it.",
 			counted(count, document+" names", document+"s name"), pick(count, "it comes across", "they come across"))
+	case "payment_refunds":
+		return fmt.Sprintf("%s refunded, and refunds are left out: %s too, as what is left of a payment is "+
+			"known from its refunds.", counted(count, "payment was", "payments were"),
+			pick(count, "it is left out", "they are left out"))
+	case "payment_credit_notes":
+		return fmt.Sprintf("%s credit notes' credit, and credit notes are left out: %s too, with %s refunds.",
+			counted(count, "payment gave back", "payments gave back"), pick(count, "it is left out", "they are left out"),
+			pick(count, "its", "their"))
 	}
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))

@@ -41,11 +41,12 @@ var sampleFound = []FoundKind{
 	{Kind: "customers", Count: 8},
 	{Kind: "invoices", Count: 19, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
 		Last: "INV-2026-0016"},
-	{Kind: "payments", Count: 12, Needs: []string{"customers", "invoices"}},
+	{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},
 	{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}},
 	{Kind: "products", Count: 6},
 	{Kind: "tax_rates", Count: 3},
 	{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},
+	{Kind: "refunds", Count: 2, Needs: []string{"invoices", "payments"}},
 }
 
 func TestGet(t *testing.T) {

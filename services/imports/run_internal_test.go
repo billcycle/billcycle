@@ -131,9 +131,9 @@ func resultOf(t *testing.T, imp models.Import) Result {
 
 // The sample's records, kind by kind, as the page lists them.
 var sampleBrought = []Brought{
-	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 19}, {Kind: "payments", Count: 12},
+	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 19}, {Kind: "payments", Count: 13},
 	{Kind: "quotes", Count: 5}, {Kind: "products", Count: 6}, {Kind: "tax_rates", Count: 3},
-	{Kind: "credit_notes", Count: 3},
+	{Kind: "credit_notes", Count: 3}, {Kind: "refunds", Count: 2},
 }
 
 func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
@@ -835,8 +835,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 54 || told[0] != (Progress{Phase: PhaseWriting, Total: 53}) ||
-		told[53] != (Progress{Phase: PhaseWriting, Done: 53, Total: 53}) {
+	if len(told) != 57 || told[0] != (Progress{Phase: PhaseWriting, Total: 56}) ||
+		told[56] != (Progress{Phase: PhaseWriting, Done: 56, Total: 56}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

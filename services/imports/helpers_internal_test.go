@@ -172,3 +172,14 @@ func warning(w *work, code string) *Warning {
 	}
 	return nil
 }
+
+// unlinked is how many records w said named what link names, left out: 0
+// for none.
+func unlinked(w *work, link string) int {
+	for _, x := range w.warnings {
+		if x.Code == WarnUnlinked && x.Values["link"] == link {
+			return x.Count
+		}
+	}
+	return 0
+}

@@ -9262,6 +9262,7 @@ export const en = {
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
+      refunds: "{n} refunds | {n} refund | {n} refunds",
       rest: "{counts} and the rest",
     },
     // The kinds of document numbered, as a raise names them.
@@ -9750,6 +9751,7 @@ export const en = {
       products: "Products",
       tax_rates: "Tax rates",
       credit_notes: "Credit notes",
+      refunds: "Refunds",
     },
     becomes: {
       customers: "Customers",
@@ -9759,6 +9761,7 @@ export const en = {
       products: "Products",
       tax_rates: "Taxes",
       credit_notes: "Credit notes",
+      refunds: "Refunds",
     },
     // How each kind comes across. Invoices keep their numbers: the first and the last that fit the form set for them.
     how: {
@@ -9771,6 +9774,7 @@ export const en = {
       products: "SKU, name, price, unit and tax",
       tax_rates: "Kept on the invoices, quotes and credit notes that used them",
       credit_notes: "With their taxes, and where they were applied",
+      refunds: "Against the payments they gave back",
     },
     // So many of a kind, as the end of an import counts them.
     counted: {
@@ -9781,6 +9785,7 @@ export const en = {
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
+      refunds: "{n} refunds | {n} refund | {n} refunds",
     },
     // How long a run took, to the second, and roughly how long one takes.
     took: {
@@ -9861,6 +9866,7 @@ export const en = {
         products: "Bring products",
         tax_rates: "Bring tax rates",
         credit_notes: "Bring credit notes",
+        refunds: "Bring refunds",
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
@@ -9872,6 +9878,7 @@ export const en = {
         products: "products",
         tax_rates: "tax rates",
         credit_notes: "credit notes",
+        refunds: "refunds",
       },
       leftOut:
         "Not in an import file: staff (add them on {team}), settings and email templates (set them under {settings} and {templates}), files, and Stripe's and PayPal's keys (enter them under {payments}).",
@@ -9967,6 +9974,10 @@ export const en = {
           "{n} invoice was paid by payments, which are left out: it keeps what was paid of it. | {n} invoices were paid by payments, which are left out: they keep what was paid of them.",
         invoice_credit_notes:
           "{n} invoice was paid by credit notes, which are left out: it keeps what was paid of it. | {n} invoices were paid by credit notes, which are left out: they keep what was paid of them.",
+        payment_refunds:
+          "{n} payment was refunded, and refunds are left out: it is left out too, as what is left of a payment is known from its refunds. | {n} payments were refunded, and refunds are left out: they are left out too, as what is left of a payment is known from its refunds.",
+        payment_credit_notes:
+          "{n} payment gave back credit notes' credit, and credit notes are left out: it is left out too, with its refunds. | {n} payments gave back credit notes' credit, and credit notes are left out: they are left out too, with their refunds.",
         invoice_products:
           "{n} invoice names a product, which are left out: it comes across without it. | {n} invoices name a product, which are left out: they come across without it.",
         quote_products:

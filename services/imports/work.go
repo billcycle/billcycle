@@ -135,10 +135,14 @@ type work struct {
 	invoices    []*invoice
 	payments    []*payment
 	creditNotes []*creditNote
-	// customerByID and invoiceByID are the customers and the invoices by
-	// the file's ids, which other records name them by.
-	customerByID map[string]*customer
-	invoiceByID  map[string]*invoice
+	refunds     []*refund
+	// customerByID, invoiceByID, paymentByID and creditNoteByID are the
+	// records of those kinds by the file's ids, which other records name
+	// them by.
+	customerByID   map[string]*customer
+	invoiceByID    map[string]*invoice
+	paymentByID    map[string]*payment
+	creditNoteByID map[string]*creditNote
 
 	// ids are the IDs the records were written with, by kind and the
 	// file's id.
@@ -168,6 +172,7 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 	return &work{
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
 		customerByID: map[string]*customer{}, invoiceByID: map[string]*invoice{},
+		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
 		ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
 }
@@ -225,7 +230,10 @@ func (w *work) check(ctx context.Context) error {
 	w.checkInvoices()
 	w.checkPayments()
 	w.checkCreditNotes()
+	w.checkRefunds()
 	w.checkPaid()
+	w.checkNotesLeft()
+	w.checkRefunded()
 	for _, link := range slices.Sorted(maps.Keys(w.batch.Unlinked)) {
 		w.warnings = append(w.warnings, &Warning{
 			Code: WarnUnlinked, Count: w.batch.Unlinked[link], Values: map[string]string{"link": link},
@@ -239,7 +247,7 @@ func (w *work) check(ctx context.Context) error {
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.invoices) + len(w.payments) +
-		len(w.creditNotes))
+		len(w.creditNotes) + len(w.refunds))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -260,6 +268,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writeCreditNotes(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeRefunds(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.moveCounters(ctx, tx); err != nil {

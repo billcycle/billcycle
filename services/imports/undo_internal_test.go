@@ -271,6 +271,20 @@ func TestUndoRefuses(t *testing.T) {
 			l.change(t, "credit_notes", l.idOf(t, imp, "credit_notes", "cn-harbor-workstation"), "status",
 				models.CreditNoteVoid)
 		}, "a credit note has changed since"},
+		{"a refund given", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.Refund{
+				PaymentID: l.idOf(t, imp, "payments", "pay-copperline-december"), Amount: 100,
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-12-08", RefundedBy: "Alex Rivera", CreatedAt: later,
+			})
+		}, "a refund has been given since"},
+		{"a refund's allocation changed", func(t *testing.T, l *lab, imp models.Import) {
+			var x models.RefundAllocation
+			if err := l.db.Where("refund_id = ?", l.idOf(t, imp, "refunds", "ref-bluebird-twice")).Take(&x).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "refund_allocations", x.ID, "amount", 600)
+		}, "a refund has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)

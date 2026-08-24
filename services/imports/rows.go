@@ -61,6 +61,8 @@ var carried = []table{
 	{"credit_notes", models.CreditNote{}},
 	{"credit_note_taxes", models.CreditNoteTax{}},
 	{"credit_note_allocations", models.CreditNoteAllocation{}},
+	{"refunds", models.Refund{}},
+	{"refund_allocations", models.RefundAllocation{}},
 }
 
 // readBefore notes the highest ID each table the import writes holds before

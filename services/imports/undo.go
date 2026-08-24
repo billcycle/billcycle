@@ -48,6 +48,8 @@ const (
 // the import did not write means, and what one of its rows changed since
 // does: the reasons undo gives for being refused.
 var since = map[string]struct{ added, changed string }{
+	"refund_allocations":      {"a refund has been given since", "a refund has changed since"},
+	"refunds":                 {"a refund has been given since", "a refund has changed since"},
 	"credit_note_allocations": {"a credit note has been applied since", "a credit note has changed since"},
 	"credit_note_taxes":       {"a credit note has been issued since", "a credit note has changed since"},
 	"credit_notes":            {"a credit note has been issued since", "a credit note has changed since"},

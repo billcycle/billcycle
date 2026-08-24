@@ -82,11 +82,11 @@ func TestPaymentsWorthKnowing(t *testing.T) {
 	f := sample(t)
 	f.Payments[1].Method = models.MethodPayPal
 	w := l.workOut(t, fileOf(t, f), Choices{}, nil)
-	if x := warning(w, WarnPaymentsNumbered); x == nil || x.Count != 10 || x.Values["first"] != "PAY-2026-0001" ||
-		x.Values["last"] != "PAY-2026-0010" {
+	if x := warning(w, WarnPaymentsNumbered); x == nil || x.Count != 11 || x.Values["first"] != "PAY-2026-0001" ||
+		x.Values["last"] != "PAY-2026-0011" {
 		t.Errorf("numbered: %+v", x)
 	}
-	if x := warning(w, WarnProviderPayments); x == nil || x.Count != 5 || x.Values["card"] != "4" ||
+	if x := warning(w, WarnProviderPayments); x == nil || x.Count != 6 || x.Values["card"] != "5" ||
 		x.Values["paypal"] != "1" {
 		t.Errorf("by a provider: %+v", x)
 	}
@@ -99,7 +99,7 @@ func TestPaymentsWorthKnowing(t *testing.T) {
 	if len(next) != 3 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0016" ||
 		next[0].Values["next"] != "INV-2026-0017" || next[0].Count != 18 ||
 		next[1].Values["kind"] != models.CounterCreditNote || next[1].Values["last"] != "CN-2026-0003" ||
-		next[1].Values["next"] != "CN-2026-0004" || next[1].Count != 3 || next[2].Values["next"] != "PAY-2026-0011" {
+		next[1].Values["next"] != "CN-2026-0004" || next[1].Count != 3 || next[2].Values["next"] != "PAY-2026-0012" {
 		t.Errorf("next numbers: %+v", next)
 	}
 }
@@ -135,8 +135,9 @@ func TestOnlyDraftsMoveNoCount(t *testing.T) {
 			drafts = append(drafts, inv)
 		}
 	}
-	f.Invoices, f.Payments, f.CreditNotes = drafts, nil, nil
+	f.Invoices, f.Payments, f.CreditNotes, f.Refunds = drafts, nil, nil, nil
 	f.Manifest.Counts["invoices"], f.Manifest.Counts["payments"], f.Manifest.Counts["credit_notes"] = len(drafts), 0, 0
+	f.Manifest.Counts["refunds"] = 0
 	f.Manifest.Totals = importfile.Totals{}
 	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 		var n int64

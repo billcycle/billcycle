@@ -67,6 +67,15 @@ describe("what was found", () => {
       "With their taxes, and where they were applied",
     ]);
     expect(notes.get("input").attributes("aria-label")).toBe("Bring credit notes");
+    const refunds = table([{ kind: "refunds", count: 2, needs: ["invoices", "payments"], first: "", last: "" }]);
+    expect(refunds.findAll("tbody td").map((td) => td.text())).toEqual([
+      "",
+      "Refunds",
+      "2",
+      "Refunds",
+      "Against the payments they gave back",
+    ]);
+    expect(refunds.get("input").attributes("aria-label")).toBe("Bring refunds");
   });
 
   it("says the invoices' numbers as there are", () => {

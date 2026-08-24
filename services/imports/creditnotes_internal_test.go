@@ -54,7 +54,8 @@ func notesOf(t *testing.T, tx *gorm.DB) map[string]models.CreditNote {
 
 // The sample's credit notes come across as issuing them leaves them: one
 // for part of an invoice, applied to it, which is then owed the rest; one
-// with tax, held as credit; and one held as credit for an invoice paid.
+// with tax, held as credit; and one given back to its customer through the
+// payment that paid the invoice it was for.
 func TestWriteTheSamplesCreditNotes(t *testing.T) {
 	l := newLab(t)
 	l.workOut(t, Sample(), Choices{}, func(tx *gorm.DB, _ *work) {
@@ -68,7 +69,7 @@ func TestWriteTheSamplesCreditNotes(t *testing.T) {
 			unused                  int64
 			taxable                 bool
 		}{
-			{"CN-2026-0001", models.CreditNoteOpen, "INV-2026-0002", 12000, 0, 12000, 12000, false},
+			{"CN-2026-0001", models.CreditNoteRefunded, "INV-2026-0002", 12000, 0, 12000, 0, false},
 			{"CN-2026-0002", models.CreditNoteApplied, "INV-2026-0016", 10000, 0, 10000, 0, false},
 			{"CN-2026-0003", models.CreditNoteOpen, "INV-2026-0013", 10000, 550, 10550, 10550, true},
 		} {
@@ -127,7 +128,7 @@ func TestCreditNotesVoidedAndUsedInFull(t *testing.T) {
 		n := noteOf(t, f, "cn-juniper-cabling")
 		n.Status, n.VoidedOn, n.VoidedBy = models.CreditNoteVoid, "2026-12-05", "alex"
 		n.Allocations[0].Amount = "60.00"
-		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "225.50", Unused: "225.50"}
+		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "225.50", Unused: "105.50"}
 		usd := f.Manifest.Totals.Invoices["USD"]
 		usd.Outstanding = "6181.65"
 		f.Manifest.Totals.Invoices["USD"] = usd
@@ -152,7 +153,7 @@ func TestCreditNotesVoidedAndUsedInFull(t *testing.T) {
 		n := noteOf(t, f, "cn-juniper-cabling")
 		n.Amount, n.Total, n.Allocations[0].Amount = "450.00", "450.00", "450.00"
 		invoiceOf(t, f, "inv-2026-0016").Status = models.InvoicePaid
-		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "675.50", Unused: "225.50"}
+		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "675.50", Unused: "105.50"}
 		f.Manifest.Totals.Invoices["USD"] = importfile.InvoiceTotals{Total: "18506.65", Outstanding: "5791.65", Open: 4}
 		w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 			inv := invoicesOf(t, tx)["INV-2026-0016"]
@@ -168,23 +169,38 @@ func TestCreditNotesVoidedAndUsedInFull(t *testing.T) {
 }
 
 // Left out, the credit notes leave the invoices they paid as they were:
-// owed what is left, with no credit note to show for what was paid.
+// owed what is left, with no credit note to show for what was paid. The
+// payment a credit note's credit went back through is left out too, with
+// its refunds, and the invoice it paid keeps what was paid of it.
 func TestCreditNotesLeftOut(t *testing.T) {
 	l := newLab(t)
 	w := l.workOut(t, Sample(), Choices{Leave: []string{"credit_notes"}}, func(tx *gorm.DB, _ *work) {
 		if ns := notesOf(t, tx); len(ns) != 0 {
 			t.Errorf("%d credit notes", len(ns))
 		}
-		inv := invoicesOf(t, tx)["INV-2026-0016"]
-		if inv.Status != models.InvoiceDue || inv.AmountPaid != 10000 || inv.AmountCredit != 10000 {
+		invs := invoicesOf(t, tx)
+		if inv := invs["INV-2026-0016"]; inv.Status != models.InvoiceDue || inv.AmountPaid != 10000 ||
+			inv.AmountCredit != 10000 {
 			t.Errorf("INV-2026-0016: %+v", inv)
+		}
+		if inv := invs["INV-2026-0002"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 180000 ||
+			inv.AmountCredit != 0 || inv.PaidOn != "2026-01-14" {
+			t.Errorf("INV-2026-0002: %+v", inv)
+		}
+		var pays, refunds int64
+		tx.Model(&models.Payment{}).Count(&pays)
+		tx.Model(&models.Refund{}).Count(&refunds)
+		if pays != 12 || refunds != 1 {
+			t.Errorf("%d payments and %d refunds", pays, refunds)
 		}
 	})
 	if got := said(w); got != "" {
 		t.Fatalf("problems:\n%s", got)
 	}
-	if x := warning(w, WarnUnlinked); x == nil || x.Count != 1 || x.Values["link"] != "invoice_credit_notes" {
-		t.Errorf("unlinked: %+v", x)
+	for link, want := range map[string]int{"invoice_credit_notes": 1, "invoice_payments": 1, "payment_credit_notes": 1} {
+		if got := unlinked(w, link); got != want {
+			t.Errorf("unlinked %s: %d, want %d", link, got, want)
+		}
 	}
 }
 
@@ -252,22 +268,41 @@ func TestCreditNotesThatStopTheImport(t *testing.T) {
 		{"open, and used up", func(f *importfile.File) {
 			noteOf(t, f, "cn-juniper-cabling").Status = models.CreditNoteOpen
 		}, "status is open, and its allocations use all of its 100.00: an open credit note has some left."},
-		{"applied, and some left", func(f *importfile.File) { f.CreditNotes[0].Status = models.CreditNoteApplied },
-			"status is applied, and 120.00 of its 120.00 is left: an applied credit note was used in full."},
+		{"applied, and some left", func(f *importfile.File) {
+			noteOf(t, f, "cn-harbor-workstation").Status = models.CreditNoteApplied
+		}, "status is applied, and 105.50 of its 105.50 is left: an applied credit note was used in full."},
+		{"applied, and none of it applied", func(f *importfile.File) {
+			f.CreditNotes[0].Status = models.CreditNoteApplied
+		}, "status is applied, and none of it was applied: a credit note all of which went back is refunded."},
+		{"refunded, and some left", func(f *importfile.File) {
+			noteOf(t, f, "cn-harbor-workstation").Status = models.CreditNoteRefunded
+		}, "status is refunded, and 105.50 of its 105.50 is left: a refunded credit note was used in full."},
+		{"refunded, and none of it given back", func(f *importfile.File) {
+			noteOf(t, f, "cn-juniper-cabling").Status = models.CreditNoteRefunded
+		}, "status is refunded, and none of it went back: a credit note all of which was applied is applied."},
+		{"open, and given back in full", func(f *importfile.File) { f.CreditNotes[0].Status = models.CreditNoteOpen },
+			"status is open, and its refunds use all of its 120.00: an open credit note has some left."},
 		{"void, and used up", func(f *importfile.File) {
 			n := noteOf(t, f, "cn-juniper-cabling")
 			n.Status, n.VoidedOn = models.CreditNoteVoid, "2026-12-04"
 		}, "status is void, and its allocations use all of its 100.00: a credit note is voided while some of it is " +
 			"left."},
-		{"void, not saying when", func(f *importfile.File) { f.CreditNotes[0].Status = models.CreditNoteVoid },
-			"voided_on is missing: a void credit note says when it was voided."},
+		{"void, and given back in full", func(f *importfile.File) {
+			f.CreditNotes[0].Status, f.CreditNotes[0].VoidedOn = models.CreditNoteVoid, "2026-03-01"
+		}, "status is void, and its refunds use all of its 120.00: a credit note is voided while some of it is " +
+			"left."},
+		{"void, not saying when", func(f *importfile.File) {
+			noteOf(t, f, "cn-harbor-workstation").Status = models.CreditNoteVoid
+		}, "voided_on is missing: a void credit note says when it was voided."},
 		{"voided before it was issued", func(f *importfile.File) {
-			f.CreditNotes[0].Status, f.CreditNotes[0].VoidedOn = models.CreditNoteVoid, "2026-01-01"
+			n := noteOf(t, f, "cn-harbor-workstation")
+			n.Status, n.VoidedOn = models.CreditNoteVoid, "2026-01-01"
 		}, "voided_on is before issued_on: a credit note is voided once it is issued."},
-		{"open, and voided", func(f *importfile.File) { f.CreditNotes[0].VoidedOn = "2026-03-01" },
+		{"open, and voided", func(f *importfile.File) { noteOf(t, f, "cn-harbor-workstation").VoidedOn = "2026-12-05" },
 			"voided_on is given, and only a void credit note has one."},
-		{"open, and voided by someone", func(f *importfile.File) { f.CreditNotes[0].VoidedBy = "alex" },
-			"voided_by is given, and only a void credit note has one."},
+		{"open, and voided by someone", func(f *importfile.File) {
+			noteOf(t, f, "cn-harbor-workstation").VoidedBy = "alex"
+		}, "voided_by is given, and only a void credit note has one."},
 		{"a draft paid by a credit note", func(f *importfile.File) {
 			n := &f.CreditNotes[0]
 			n.Customer, n.Invoice = "cus-summit-peak", ""
