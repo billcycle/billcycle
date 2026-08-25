@@ -202,13 +202,14 @@ func progressTo(w io.Writer, name string, dry bool) func(imports.Progress) {
 // foundHow is what becomes of each kind of record, as the counts step says
 // it beside the kind; the invoices' numbers are said apart.
 var foundHow = map[string]string{
-	"customers":    "With their people, notes, terms and tax exemptions",
-	"payments":     "With what each paid, and account credit",
-	"quotes":       "With their answers, and what an approval started",
-	"products":     "SKU, name, price, unit and tax",
-	"tax_rates":    "Kept on the invoices, quotes and credit notes that used them",
-	"credit_notes": "With their taxes, and where they were applied",
-	"refunds":      "Against the payments they gave back",
+	"customers":     "With their people, notes, terms and tax exemptions",
+	"payments":      "With what each paid, and account credit",
+	"quotes":        "With their answers, and what an approval started",
+	"subscriptions": "Each on its own schedule, from its next run",
+	"products":      "SKU, name, price, unit and tax",
+	"tax_rates":     "Kept on the invoices, quotes and credit notes that used them",
+	"credit_notes":  "With their taxes, and where they were applied",
+	"refunds":       "Against the payments they gave back",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -265,14 +266,15 @@ func sayImport(w io.Writer, name string, dry bool, run *imports.DirectRun) {
 
 // kindNames are the kinds of record, one and more than one.
 var kindNames = map[string][2]string{
-	"customers":    {"customer", "customers"},
-	"invoices":     {"invoice", "invoices"},
-	"payments":     {"payment", "payments"},
-	"quotes":       {"quote", "quotes"},
-	"products":     {"product", "products"},
-	"tax_rates":    {"tax rate", "tax rates"},
-	"credit_notes": {"credit note", "credit notes"},
-	"refunds":      {"refund", "refunds"},
+	"customers":     {"customer", "customers"},
+	"invoices":      {"invoice", "invoices"},
+	"payments":      {"payment", "payments"},
+	"quotes":        {"quote", "quotes"},
+	"subscriptions": {"subscription", "subscriptions"},
+	"products":      {"product", "products"},
+	"tax_rates":     {"tax rate", "tax rates"},
+	"credit_notes":  {"credit note", "credit notes"},
+	"refunds":       {"refund", "refunds"},
 }
 
 // kindName is kind as n of its records are named: "1 customer", "8
@@ -378,7 +380,19 @@ func worthKnowing(x *imports.Warning) []string {
 	case imports.WarnUnlinked:
 		return []string{unlinked(v["link"], x.Count)}
 	case imports.WarnAutopayOff:
+		if v["subscriptions"] != "" {
+			return []string{"Subscriptions come across with charging off, and customers with autopay off: no card or " +
+				"account is saved yet."}
+		}
 		return []string{"Customers come across with autopay off: no card or account is saved yet."}
+	case imports.WarnSubscriptions:
+		return []string{subscriptionsSaid(x)}
+	case imports.WarnSubscriptionsEnded:
+		return each(func(e map[string]string) string {
+			return fmt.Sprintf("%s's “%s” has no run left before its end on %s, and comes across ended.", e["customer"],
+				e["name"], utils.ShortDay(e["last"]))
+		}, pick(x.More, "%s more subscription has no run left before its end, and comes across ended.",
+			"%s more subscriptions have no run left before their end, and come across ended."))
 	case imports.WarnTaxesKept:
 		if v["by"] == "one_rate" {
 			return []string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate " +
@@ -457,10 +471,14 @@ func unlinked(link string, count int) string {
 		return fmt.Sprintf("%s paid by %s, which are left out: %s what was paid of %s.",
 			counted(count, "invoice was", "invoices were"), kindName(strings.TrimPrefix(link, "invoice_"), 2),
 			pick(count, "it keeps", "they keep"), pick(count, "it", "them"))
-	case "invoice_products", "quote_products":
+	case "invoice_products", "quote_products", "subscription_products":
 		document := strings.TrimSuffix(link, "_products")
 		return fmt.Sprintf("%s a product, which are left out: %s without it.",
 			counted(count, document+" names", document+"s name"), pick(count, "it comes across", "they come across"))
+	case "subscription_quotes":
+		return fmt.Sprintf("%s the quotes that started or grew %s, which are left out: %s without them.",
+			counted(count, "subscription names", "subscriptions name"), pick(count, "it", "them"),
+			pick(count, "it comes across", "they come across"))
 	case "payment_refunds":
 		return fmt.Sprintf("%s refunded, and refunds are left out: %s too, as what is left of a payment is "+
 			"known from its refunds.", counted(count, "payment was", "payments were"),
@@ -472,6 +490,52 @@ func unlinked(link string, count int) string {
 	}
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))
+}
+
+// schedules are how often subscriptions run, in the order the dry run
+// says them, as one runs and as more do.
+var schedules = []struct{ key, one, more string }{
+	{"monthly", "monthly", "monthly"}, {"quarterly", "quarterly", "quarterly"}, {"yearly", "yearly", "yearly"},
+	{"weekly", "weekly", "weekly"}, {"other", "on a schedule of its own", "on schedules of their own"},
+}
+
+// subscriptionsSaid says how many subscriptions there are and how often
+// they run: "9 subscriptions: 8 run monthly and 1 yearly."; then the runs
+// that had passed, which run later instead, ten at most by name, or that
+// none had.
+func subscriptionsSaid(x *imports.Warning) string {
+	v := x.Values
+	var parts []string
+	for _, s := range schedules {
+		n, _ := strconv.Atoi(v[s.key])
+		switch {
+		case n == 0:
+		case x.Count == 1:
+			parts = append(parts, s.one)
+		case len(parts) == 0:
+			parts = append(parts, fmt.Sprintf("%s %s %s", utils.Whole(n), pick(n, "runs", "run"), pick(n, s.one, s.more)))
+		default:
+			parts = append(parts, utils.Whole(n)+" "+pick(n, s.one, s.more))
+		}
+	}
+	line := fmt.Sprintf("%s subscriptions: %s.", utils.Whole(x.Count), and(parts))
+	if x.Count == 1 {
+		line = fmt.Sprintf("1 subscription, which runs %s.", and(parts))
+	}
+	moved, _ := strconv.Atoi(v["moved"])
+	if moved == 0 {
+		return line + " " + pick(x.Count, "It runs from its next date.", "Each runs from its next date.")
+	}
+	var runs []string
+	for _, e := range x.Examples {
+		runs = append(runs, fmt.Sprintf("%s's runs %s instead of %s", e["customer"], utils.ShortDay(e["to"]),
+			utils.ShortDay(e["from"])))
+	}
+	if x.More > 0 {
+		runs = append(runs, utils.Whole(x.More)+" more")
+	}
+	return fmt.Sprintf("%s %s had passed and %s later instead: %s.", line, counted(moved, "run", "runs"),
+		pick(moved, "runs", "run"), and(runs))
 }
 
 // numbered is the kind of document a count numbers, as a sentence names

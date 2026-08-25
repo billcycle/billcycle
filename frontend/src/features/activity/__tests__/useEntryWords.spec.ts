@@ -748,6 +748,20 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an import of quotes and subscriptions",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "quotes", count: 5 },
+            { kind: "subscriptions", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 5 quotes and 1 subscription",
+      "",
+    ],
+    [
       "an import undone, by the day it came",
       entry(1, "data.import_undone", { details: { file: "billcycle-import.zip", on: "2026-12-04", kept: [] } }),
       "undid the import of Dec 4, 2026",

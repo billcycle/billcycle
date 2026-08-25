@@ -43,6 +43,7 @@ var sampleFound = []FoundKind{
 		Last: "INV-2026-0016"},
 	{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},
 	{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}},
+	{Kind: "subscriptions", Count: 9, Needs: []string{"customers"}},
 	{Kind: "products", Count: 6},
 	{Kind: "tax_rates", Count: 3},
 	{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},

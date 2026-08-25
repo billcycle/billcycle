@@ -90,11 +90,12 @@ type Source interface {
 // needs are the kinds each kind cannot come without, as its records name
 // theirs: leaving a kind out leaves out every kind that needs it.
 var needs = map[string][]string{
-	"quotes":       {"customers", "tax_rates"},
-	"invoices":     {"customers", "tax_rates"},
-	"payments":     {"customers", "invoices"},
-	"credit_notes": {"customers", "tax_rates", "invoices"},
-	"refunds":      {"invoices", "payments"},
+	"quotes":        {"customers", "tax_rates"},
+	"subscriptions": {"customers"},
+	"invoices":      {"customers", "tax_rates"},
+	"payments":      {"customers", "invoices"},
+	"credit_notes":  {"customers", "tax_rates", "invoices"},
+	"refunds":       {"invoices", "payments"},
 }
 
 // Needs are the kinds kind cannot come without, in the order the file
@@ -167,9 +168,14 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	for _, kind := range kinds {
 		f.Drop(kind)
-		if kind == "products" {
-			b.unlinkProducts()
-		}
+	}
+	// The links are dropped once every kind left out is, so that what is
+	// counted unlinked is only what comes.
+	if slices.Contains(kinds, "products") {
+		b.unlinkProducts()
+	}
+	if slices.Contains(kinds, "quotes") {
+		b.unlinkQuotes()
 	}
 	return b, Problems{}, nil
 }
@@ -359,6 +365,30 @@ func (b *Batch) unlinkProducts() {
 	for i := range b.File.Quotes {
 		if unlinkLines(b.File.Quotes[i].Lines, func(l *importfile.QuoteLine) *importfile.Line { return &l.Line }) {
 			b.Unlinked["quote_products"]++
+		}
+	}
+	for i := range b.File.Subscriptions {
+		if unlinkLines(b.File.Subscriptions[i].Lines,
+			func(l *importfile.SubscriptionLine) *importfile.Line { return &l.Line }) {
+			b.Unlinked["subscription_products"]++
+		}
+	}
+}
+
+// unlinkQuotes drops the quotes the subscriptions name, as the one whose
+// approval started each and those that added its lines, the quotes being
+// left out, counting the subscriptions that named one.
+func (b *Batch) unlinkQuotes() {
+	for i := range b.File.Subscriptions {
+		s := &b.File.Subscriptions[i]
+		named := s.Quote != ""
+		s.Quote = ""
+		for j := range s.Lines {
+			named = named || s.Lines[j].Quote != ""
+			s.Lines[j].Quote = ""
+		}
+		if named {
+			b.Unlinked["subscription_quotes"]++
 		}
 	}
 }

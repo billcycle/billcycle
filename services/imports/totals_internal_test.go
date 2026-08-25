@@ -90,6 +90,12 @@ func TestTotalsThatDiffer(t *testing.T) {
 		}, "manifest.json: totals.quotes.USD.total is 4313.21, and the quotes imported come to 4313.20."},
 		{"quotes in a currency left out", func(t *importfile.Totals) { t.Quotes = nil },
 			"totals.quotes.USD.total is 0.00, and the quotes imported come to 4313.20."},
+		{"what the subscriptions bill", func(t *importfile.Totals) {
+			t.Subscriptions["USD"] = importfile.SubscriptionTotals{Amount: "7070.00"}
+		}, "manifest.json: totals.subscriptions.USD.amount is 7070.00, and the subscriptions imported bill 7075.00 a " +
+			"run."},
+		{"subscriptions in a currency left out", func(t *importfile.Totals) { t.Subscriptions = nil },
+			"totals.subscriptions.USD.amount is 0.00, and the subscriptions imported bill 7075.00 a run."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -116,17 +122,21 @@ func TestTotalsOfKindsLeftOut(t *testing.T) {
 			t.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "1.00", Unused: "1.00"}
 		},
 		"refunds": func(t *importfile.Totals) { t.Refunds["USD"] = importfile.RefundTotals{Amount: "1.00"} },
+		"subscriptions": func(t *importfile.Totals) {
+			t.Subscriptions["USD"] = importfile.SubscriptionTotals{Amount: "1.00"}
+		},
 	}
 	// Each kind left out, with the totals of every kind it leaves out
 	// wrong, which are not compared: nor are those of the payments and the
 	// refunds some of which are left out with the credit notes or the
 	// refunds they cannot come without.
 	for leave, totals := range map[string][]string{
-		"payments":     {"payments", "refunds"},
-		"tax_rates":    {"invoices", "payments", "quotes", "credit_notes", "refunds"},
-		"quotes":       {"quotes"},
-		"credit_notes": {"credit_notes", "payments", "refunds"},
-		"refunds":      {"refunds", "payments"},
+		"payments":      {"payments", "refunds"},
+		"tax_rates":     {"invoices", "payments", "quotes", "credit_notes", "refunds"},
+		"quotes":        {"quotes"},
+		"credit_notes":  {"credit_notes", "payments", "refunds"},
+		"refunds":       {"refunds", "payments"},
+		"subscriptions": {"subscriptions"},
 	} {
 		t.Run(leave, func(t *testing.T) {
 			l := newLab(t)

@@ -76,6 +76,15 @@ describe("what was found", () => {
       "Against the payments they gave back",
     ]);
     expect(refunds.get("input").attributes("aria-label")).toBe("Bring refunds");
+    const subscriptions = table([{ kind: "subscriptions", count: 9, needs: ["customers"], first: "", last: "" }]);
+    expect(subscriptions.findAll("tbody td").map((td) => td.text())).toEqual([
+      "",
+      "Subscriptions",
+      "9",
+      "Subscriptions",
+      "Each on its own schedule, from its next run",
+    ]);
+    expect(subscriptions.get("input").attributes("aria-label")).toBe("Bring subscriptions");
   });
 
   it("says the invoices' numbers as there are", () => {

@@ -16,6 +16,7 @@ package imports
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -104,8 +105,15 @@ func (w *work) checkQuotes() {
 			r.RemindedAt = &w.now
 			w.warn(WarnQuoteReminders).Count++
 		}
+		w.quoteByID[f.ID] = q
 		w.quotes = append(w.quotes, q)
 	}
+}
+
+// monthly reports whether q bills something every month, which only a
+// quote's approval that starts or grows a subscription does.
+func (q *quote) monthly() bool {
+	return slices.ContainsFunc(q.lines, func(l models.QuoteLine) bool { return l.Monthly })
 }
 
 // checkQuoteStatus notes what a quote's status disagrees with, of what the

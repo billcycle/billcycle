@@ -59,8 +59,9 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
 	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
-	"quote_decisions", "invoices", "invoice_lines", "invoice_taxes", "payments", "payment_allocations", "credit_notes",
-	"credit_note_taxes", "credit_note_allocations", "import_rows",
+	"quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices", "invoice_lines",
+	"invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes", "credit_note_allocations",
+	"refunds", "refund_allocations", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -285,6 +286,39 @@ func TestUndoRefuses(t *testing.T) {
 			}
 			l.change(t, "refund_allocations", x.ID, "amount", 600)
 		}, "a refund has changed since"},
+		{"a subscription added", func(t *testing.T, l *lab, imp models.Import) {
+			next := "2027-01-01"
+			mustCreate(t, l.db, &models.Subscription{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Name: "Backups",
+				Status: models.SubscriptionScheduled, Currency: "USD", EveryCount: 1, EveryUnit: models.EveryMonths,
+				OnDay: 1, StartsOn: next, NextRunOn: &next, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a subscription has been added since"},
+		{"a subscription paused", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "subscriptions", l.idOf(t, imp, "subscriptions", "sub-harbor-it"), "status",
+				models.SubscriptionPaused)
+		}, "a subscription has changed since"},
+		{"a line added to a subscription", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.SubscriptionLine{
+				SubscriptionID: l.idOf(t, imp, "subscriptions", "sub-harbor-it"), LineNo: 2, Kind: models.LineItem,
+				Description: "Backups", Quantity: 1000, UnitPrice: 2500, Amount: 2500,
+			})
+		}, "a subscription has been added or changed since"},
+		{"a subscription's history", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.SubscriptionChange{
+				SubscriptionID: l.idOf(t, imp, "subscriptions", "sub-harbor-it"),
+				CustomerID:     l.idOf(t, imp, "customers", "cus-harbor-pine"), HappenedOn: "2026-12-08",
+				Kind: models.RecurringPaused, MonthlyBefore: 95000, Currency: "USD", CreatedAt: later,
+			})
+		}, "a subscription has changed since"},
+		{"a subscription's history changed", func(t *testing.T, l *lab, imp models.Import) {
+			var c models.SubscriptionChange
+			if err := l.db.Where("subscription_id = ?", l.idOf(t, imp, "subscriptions", "sub-harbor-it")).Take(&c).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "subscription_changes", c.ID, "happened_on", "2023-06-01")
+		}, "a subscription has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)

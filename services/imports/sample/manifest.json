@@ -8,6 +8,7 @@
     "products": 6,
     "tax_rates": 3,
     "quotes": 5,
+    "subscriptions": 9,
     "invoices": 19,
     "payments": 13,
     "credit_notes": 3,
@@ -41,6 +42,11 @@
     "quotes": {
       "USD": {
         "total": "4313.20"
+      }
+    },
+    "subscriptions": {
+      "USD": {
+        "amount": "7075.00"
       }
     }
   }

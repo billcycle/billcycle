@@ -94,6 +94,7 @@ export const KINDS = [
   "invoices",
   "payments",
   "quotes",
+  "subscriptions",
   "products",
   "tax_rates",
   "credit_notes",

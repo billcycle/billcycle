@@ -9259,6 +9259,7 @@ export const en = {
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
       quotes: "{n} quotes | {n} quote | {n} quotes",
+      subscriptions: "{n} subscriptions | {n} subscription | {n} subscriptions",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
@@ -9748,6 +9749,7 @@ export const en = {
       invoices: "Invoices",
       payments: "Payments",
       quotes: "Quotes",
+      subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Tax rates",
       credit_notes: "Credit notes",
@@ -9758,6 +9760,7 @@ export const en = {
       invoices: "Invoices",
       payments: "Payments",
       quotes: "Quotes",
+      subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Taxes",
       credit_notes: "Credit notes",
@@ -9771,6 +9774,7 @@ export const en = {
       invoicesNone: "Drafts, which have no number yet",
       payments: "With what each paid, and account credit",
       quotes: "With their answers, and what an approval started",
+      subscriptions: "Each on its own schedule, from its next run",
       products: "SKU, name, price, unit and tax",
       tax_rates: "Kept on the invoices, quotes and credit notes that used them",
       credit_notes: "With their taxes, and where they were applied",
@@ -9782,6 +9786,7 @@ export const en = {
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
       quotes: "{n} quotes | {n} quote | {n} quotes",
+      subscriptions: "{n} subscriptions | {n} subscription | {n} subscriptions",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
@@ -9863,6 +9868,7 @@ export const en = {
         invoices: "Bring invoices",
         payments: "Bring payments",
         quotes: "Bring quotes",
+        subscriptions: "Bring subscriptions",
         products: "Bring products",
         tax_rates: "Bring tax rates",
         credit_notes: "Bring credit notes",
@@ -9875,6 +9881,7 @@ export const en = {
         invoices: "invoices",
         payments: "payments",
         quotes: "quotes",
+        subscriptions: "subscriptions",
         products: "products",
         tax_rates: "tax rates",
         credit_notes: "credit notes",
@@ -9982,10 +9989,38 @@ export const en = {
           "{n} invoice names a product, which are left out: it comes across without it. | {n} invoices name a product, which are left out: they come across without it.",
         quote_products:
           "{n} quote names a product, which are left out: it comes across without it. | {n} quotes name a product, which are left out: they come across without it.",
+        subscription_products:
+          "{n} subscription names a product, which are left out: it comes across without it. | {n} subscriptions name a product, which are left out: they come across without it.",
+        subscription_quotes:
+          "{n} subscription names the quotes that started or grew it, which are left out: it comes across without them. | {n} subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
         other:
           "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
       },
       autopay_off: "Customers come across with autopay off: no card or account is saved yet.",
+      autopay_offCharging:
+        "Subscriptions come across with charging off, and customers with autopay off: no card or account is saved yet.",
+      // How many subscriptions there are, and how often they run: "9 subscriptions: 8 run monthly and 1 yearly.", or
+      // for one, "1 subscription, which runs monthly."; then the runs that had passed, which run later instead, a few
+      // by name, or that none had: "1 run had passed and runs later instead: Bluebird Bakery's runs Jan 1 instead of
+      // Dec 1."
+      subscriptions: "{n} subscription, which runs {how}. | {n} subscriptions: {list}.",
+      subscriptionsRun: "{n} runs {how} | {n} run {how}",
+      subscriptionsAlso: "{n} {how}",
+      schedules: {
+        monthly: "monthly",
+        quarterly: "quarterly",
+        yearly: "yearly",
+        weekly: "weekly",
+        other: "on a schedule of its own | on schedules of their own",
+      },
+      subscriptionsMoved:
+        "{n} run had passed and runs later instead: {list}. | {n} runs had passed and run later instead: {list}.",
+      subscriptionsMovedOne: "{customer}'s runs {to} instead of {from}",
+      subscriptionsMovedMore: "{n} more",
+      subscriptionsOnTime: "It runs from its next date. | Each runs from its next date.",
+      subscriptions_ended: "{customer}'s “{name}” has no run left before its end on {last}, and comes across ended.",
+      subscriptions_endedMore:
+        "{n} more subscription has no run left before its end, and comes across ended. | {n} more subscriptions have no run left before their end, and come across ended.",
       taxesKept:
         "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as {taxes} sets.",
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",

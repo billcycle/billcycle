@@ -83,12 +83,13 @@ func TestTheImportCommand(t *testing.T) {
 	}
 	wantAll(t, "the dry run", out,
 		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
-		"\n  Customers      8  With their people, notes, terms and tax exemptions\n",
-		"\n  Invoices      19  Numbers kept, INV-2025-0418 to INV-2026-0016\n",
-		"\n  Quotes         5  With their answers, and what an approval started\n",
-		"\n  Tax rates      3  Kept on the invoices, quotes and credit notes that used them\n",
-		"\n  Credit notes   3  With their taxes, and where they were applied\n",
-		"\n  Refunds        2  Against the payments they gave back\n",
+		"\n  Customers       8  With their people, notes, terms and tax exemptions\n",
+		"\n  Invoices       19  Numbers kept, INV-2025-0418 to INV-2026-0016\n",
+		"\n  Quotes          5  With their answers, and what an approval started\n",
+		"\n  Subscriptions   9  Each on its own schedule, from its next run\n",
+		"\n  Tax rates       3  Kept on the invoices, quotes and credit notes that used them\n",
+		"\n  Credit notes    3  With their taxes, and where they were applied\n",
+		"\n  Refunds         2  Against the payments they gave back\n",
 		"Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
@@ -107,7 +108,8 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 19 invoices, 13 payments, 5 quotes, 6 products, 3 tax rates, 3 credit notes and 2 refunds. "+
+		": 8 customers, 19 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 3 credit notes "+
+			"and 2 refunds. "+
 			"The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
@@ -306,8 +308,62 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		{"naming a record left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "invoice_projects"}},
 			[]string{"1 record names a record left out, and comes across without it."}},
+		{"a subscription naming a product left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "subscription_products"}},
+			[]string{"1 subscription names a product, which are left out: it comes across without it."}},
+		{"subscriptions naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "subscription_quotes"}},
+			[]string{"2 subscriptions name the quotes that started or grew them, which are left out: they come " +
+				"across without them."}},
+		{"a subscription naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "subscription_quotes"}},
+			[]string{"1 subscription names the quotes that started or grew it, which are left out: it comes across " +
+				"without them."}},
 		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
 			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
+		{"autopay and charging off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8,
+			Values: map[string]string{"subscriptions": "9"}},
+			[]string{"Subscriptions come across with charging off, and customers with autopay off: no card or account " +
+				"is saved yet."}},
+		{"subscriptions, one of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions, Count: 9,
+			Values:   map[string]string{"monthly": "8", "yearly": "1", "moved": "1"},
+			Examples: []map[string]string{{"customer": "Bluebird Bakery", "from": "2026-12-01", "to": "2027-01-01"}}},
+			[]string{"9 subscriptions: 8 run monthly and 1 yearly. 1 run had passed and runs later instead: Bluebird " +
+				"Bakery's runs Jan 1, 2027 instead of Dec 1, 2026."}},
+		{"subscriptions on every schedule, many of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions,
+			Count: 20, Values: map[string]string{
+				"monthly": "13", "quarterly": "1", "yearly": "2", "weekly": "1", "other": "3", "moved": "12",
+			}, Examples: []map[string]string{
+				{"customer": "Bluebird Bakery", "from": "2026-12-01", "to": "2027-01-01"},
+				{"customer": "Kestrel Law", "from": "2026-11-01", "to": "2027-01-01"},
+			}, More: 10},
+			[]string{"20 subscriptions: 13 run monthly, 1 quarterly, 2 yearly, 1 weekly and 3 on schedules of their " +
+				"own. 12 runs had passed and run later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1, " +
+				"2026, Kestrel Law's runs Jan 1, 2027 instead of Nov 1, 2026 and 10 more."}},
+		{"subscriptions none of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions, Count: 3,
+			Values: map[string]string{"weekly": "1", "other": "1", "quarterly": "1", "moved": "0"}},
+			[]string{"3 subscriptions: 1 runs quarterly, 1 weekly and 1 on a schedule of its own. Each runs from its " +
+				"next date."}},
+		{"a subscription", imports.Warning{Code: imports.WarnSubscriptions, Count: 1,
+			Values: map[string]string{"other": "1", "moved": "0"}},
+			[]string{"1 subscription, which runs on a schedule of its own. It runs from its next date."}},
+		{"subscriptions ended", imports.Warning{Code: imports.WarnSubscriptionsEnded, Count: 12,
+			Examples: []map[string]string{
+				{"customer": "Bluebird Bakery", "name": "Website & online ordering", "last": "2026-12-05"},
+			}, More: 11},
+			[]string{
+				"Bluebird Bakery's “Website & online ordering” has no run left before its end on Dec 5, 2026, and " +
+					"comes across ended.",
+				"11 more subscriptions have no run left before their end, and come across ended.",
+			}},
+		{"a subscription ended, and one more", imports.Warning{Code: imports.WarnSubscriptionsEnded, Count: 2,
+			Examples: []map[string]string{
+				{"customer": "Kestrel Law", "name": "Managed IT", "last": "2026-11-30"},
+			}, More: 1},
+			[]string{
+				"Kestrel Law's “Managed IT” has no run left before its end on Nov 30, 2026, and comes across ended.",
+				"1 more subscription has no run left before its end, and comes across ended.",
+			}},
 		{"taxes by where", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "location"}},
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Settings › Taxes sets."}},
 		{"taxes at one rate", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "one_rate"}},

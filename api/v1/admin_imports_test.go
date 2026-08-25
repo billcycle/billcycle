@@ -22,6 +22,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -738,5 +739,104 @@ func TestImportedRefunds(t *testing.T) {
 	if err := a.db.Where("number = ?", "INV-2026-0014").Take(&inv).Error; err != nil ||
 		inv.Status != models.InvoiceDue || inv.AmountPaid != 55000 {
 		t.Errorf("INV-2026-0014: %+v, %v", inv, err)
+	}
+}
+
+// An imported subscription is the business's as one made in BillCycle is:
+// its page shows what it bills and the approval of the quote that made it,
+// with no history, as nothing has happened to it in BillCycle; it charges
+// nothing itself, its customer's autopay being off; search finds it; the
+// quote that made it names it; and its customer sees it in the portal. Each
+// is checked for what does not hang on the day the test runs, which the
+// import moves the runs that passed by.
+func TestImportedSubscriptions(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	var it models.Subscription
+	if err := a.db.Where("name = ?", "Managed IT, per seat").Take(&it).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", it.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[struct {
+		Status       string            `json:"status"`
+		ChargeItself bool              `json:"charge_itself"`
+		Amount       int64             `json:"amount"`
+		History      []json.RawMessage `json:"history"`
+		Invoices     []json.RawMessage `json:"invoices"`
+		Next         []struct {
+			Amount int64 `json:"amount"`
+			Once   int64 `json:"once"`
+		} `json:"next"`
+		Made *struct {
+			Number string `json:"number"`
+			By     string `json:"by"`
+			On     string `json:"on"`
+		} `json:"made"`
+	}](t, rec)
+	// Its first run bills the onboarding the quote billed with it.
+	if page.Status != models.SubscriptionScheduled || page.ChargeItself || page.Amount != 117000 ||
+		page.History == nil || len(page.History) != 0 || len(page.Invoices) != 0 || len(page.Next) == 0 ||
+		page.Next[0].Once != 54000 || page.Next[0].Amount != 171000 || page.Made == nil ||
+		page.Made.Number != "QUO-2026-0004" || page.Made.By != "Marcus Bell" || page.Made.On != "2026-12-02" {
+		t.Errorf("its page: %+v", page)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/QUO-2026-0004", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscription *struct {
+			ID uint64 `json:"id"`
+		} `json:"subscription"`
+	}](t, rec); got.Subscription == nil || got.Subscription.ID != it.ID {
+		t.Errorf("QUO-2026-0004 names %+v", got.Subscription)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/search?q=" + url.QueryEscape("per seat"),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscriptions struct {
+			Total int `json:"total"`
+			Items []struct {
+				ID uint64 `json:"id"`
+			} `json:"items"`
+		} `json:"subscriptions"`
+	}](t, rec); got.Subscriptions.Total != 1 || len(got.Subscriptions.Items) != 1 ||
+		got.Subscriptions.Items[0].ID != it.ID {
+		t.Errorf("searched: %+v", got.Subscriptions)
+	}
+
+	var cl models.Customer
+	if err := a.db.Where("name = ?", "Copperline Logistics").Take(&cl).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/subscriptions", cookie: a.portalSignIn(cl)})
+	expect(t, rec, http.StatusOK, "")
+	var names []string
+	for _, s := range decode[struct {
+		Subscriptions []struct {
+			Name         string `json:"name"`
+			ChargeItself bool   `json:"charge_itself"`
+			Quote        *struct {
+				Number     string `json:"number"`
+				ApprovedBy string `json:"approved_by"`
+			} `json:"quote"`
+		} `json:"subscriptions"`
+	}](t, rec).Subscriptions {
+		names = append(names, s.Name)
+		if s.ChargeItself || (s.Name == it.Name) != (s.Quote != nil && s.Quote.Number == "QUO-2026-0004" &&
+			s.Quote.ApprovedBy == "Marcus Bell") {
+			t.Errorf("in the portal, %s charges itself %v, made by %+v", s.Name, s.ChargeItself, s.Quote)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Fleet dashboard hosting", "Managed IT, per seat"}) {
+		t.Errorf("the portal lists %q", names)
 	}
 }

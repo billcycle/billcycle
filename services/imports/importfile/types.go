@@ -35,15 +35,16 @@ package importfile
 // manifest's counts do and its member is named, in the order a file is read
 // and written in.
 type File struct {
-	Manifest    Manifest     `json:"-"`
-	Customers   []Customer   `kind:"customers"`
-	Products    []Product    `kind:"products"`
-	TaxRates    []TaxRate    `kind:"tax_rates"`
-	Quotes      []Quote      `kind:"quotes"`
-	Invoices    []Invoice    `kind:"invoices"`
-	Payments    []Payment    `kind:"payments"`
-	CreditNotes []CreditNote `kind:"credit_notes"`
-	Refunds     []Refund     `kind:"refunds"`
+	Manifest      Manifest       `json:"-"`
+	Customers     []Customer     `kind:"customers"`
+	Products      []Product      `kind:"products"`
+	TaxRates      []TaxRate      `kind:"tax_rates"`
+	Quotes        []Quote        `kind:"quotes"`
+	Subscriptions []Subscription `kind:"subscriptions"`
+	Invoices      []Invoice      `kind:"invoices"`
+	Payments      []Payment      `kind:"payments"`
+	CreditNotes   []CreditNote   `kind:"credit_notes"`
+	Refunds       []Refund       `kind:"refunds"`
 }
 
 // Manifest is manifest.json: what the file is, who wrote it and when, and
@@ -60,11 +61,12 @@ type Manifest struct {
 // Totals are what the file's records come to, by kind and then by
 // currency, which BillCycle's own sums must equal once they are written.
 type Totals struct {
-	Invoices    map[string]InvoiceTotals    `json:"invoices,omitempty" import:"object"`
-	Payments    map[string]PaymentTotals    `json:"payments,omitempty" import:"object"`
-	CreditNotes map[string]CreditNoteTotals `json:"credit_notes,omitempty" import:"object"`
-	Refunds     map[string]RefundTotals     `json:"refunds,omitempty" import:"object"`
-	Quotes      map[string]QuoteTotals      `json:"quotes,omitempty" import:"object"`
+	Invoices      map[string]InvoiceTotals      `json:"invoices,omitempty" import:"object"`
+	Payments      map[string]PaymentTotals      `json:"payments,omitempty" import:"object"`
+	CreditNotes   map[string]CreditNoteTotals   `json:"credit_notes,omitempty" import:"object"`
+	Refunds       map[string]RefundTotals       `json:"refunds,omitempty" import:"object"`
+	Quotes        map[string]QuoteTotals        `json:"quotes,omitempty" import:"object"`
+	Subscriptions map[string]SubscriptionTotals `json:"subscriptions,omitempty" import:"object"`
 }
 
 // InvoiceTotals are what the invoices in one currency come to: the total
@@ -101,6 +103,13 @@ type RefundTotals struct {
 // never offered.
 type QuoteTotals struct {
 	Total Money `json:"total" import:"money,required"`
+}
+
+// SubscriptionTotals are what the subscriptions in one currency bill: what
+// a run of each comes to before tax, added up, whatever its status, as the
+// import may end one whose end passed or resume one whose pause did.
+type SubscriptionTotals struct {
+	Amount Money `json:"amount" import:"money,required"`
 }
 
 // Customer is a line of customers.jsonl.
@@ -356,6 +365,52 @@ type Decision struct {
 	Reason      string `json:"reason,omitempty" import:"text 1000"`
 	IPAddress   string `json:"ip_address,omitempty" import:"text 45"`
 	UserAgent   string `json:"user_agent,omitempty" import:"text 255"`
+}
+
+// Subscription is a line of subscriptions.jsonl: an invoice made again
+// and again, on a schedule, from the same lines, for one customer, and
+// where it stands.
+type Subscription struct {
+	At           int                `json:"-"`
+	ID           string             `json:"id" import:"id,required"`
+	Customer     string             `json:"customer" import:"ref(customers),required"`
+	Name         string             `json:"name" import:"text 255,required"`
+	Status       string             `json:"status" import:"one of,required" words:"scheduled active paused ended"`
+	Currency     string             `json:"currency" import:"text 3,required"`
+	EveryCount   int                `json:"every_count" import:"int,required"`
+	EveryUnit    string             `json:"every_unit" import:"one of,required" words:"days weeks months years"`
+	OnDay        int                `json:"on_day,omitempty" import:"int"`
+	StartsOn     string             `json:"starts_on" import:"day,required"`
+	NextRunOn    string             `json:"next_run_on,omitempty" import:"day"`
+	EndsOn       string             `json:"ends_on,omitempty" import:"day"`
+	EndsAfter    int                `json:"ends_after,omitempty" import:"int"`
+	TermsDays    int                `json:"terms_days" import:"int,required"`
+	SendItself   bool               `json:"send_itself" import:"bool,required"`
+	Note         string             `json:"note,omitempty" import:"text 1000"`
+	Lines        []SubscriptionLine `json:"lines" import:"list,required"`
+	Amount       Money              `json:"amount" import:"money,required"`
+	Runs         int                `json:"runs,omitempty" import:"int"`
+	PausedOn     string             `json:"paused_on,omitempty" import:"day"`
+	PausedUntil  string             `json:"paused_until,omitempty" import:"day"`
+	PausedBy     string             `json:"paused_by,omitempty" import:"user"`
+	EndedOn      string             `json:"ended_on,omitempty" import:"day"`
+	CancelledAt  string             `json:"cancelled_at,omitempty" import:"instant"`
+	CancelledBy  string             `json:"cancelled_by,omitempty" import:"text 255"`
+	CancelReason string             `json:"cancel_reason,omitempty" import:"text 500"`
+	CancelEndsOn string             `json:"cancel_ends_on,omitempty" import:"day"`
+	Quote        string             `json:"quote,omitempty" import:"ref(quotes)"`
+	CreatedBy    string             `json:"created_by,omitempty" import:"user"`
+	CreatedAt    string             `json:"created_at,omitempty" import:"instant"`
+}
+
+// SubscriptionLine is one of a subscription's lines: as an invoice's,
+// billed at each run, or by one run alone, from a day on, and added by a
+// quote's approval.
+type SubscriptionLine struct {
+	Line
+	Once     bool   `json:"once,omitempty" import:"bool"`
+	StartsOn string `json:"starts_on,omitempty" import:"day"`
+	Quote    string `json:"quote,omitempty" import:"ref(quotes)"`
 }
 
 // Refund is a line of refunds.jsonl: money given back from a payment, off

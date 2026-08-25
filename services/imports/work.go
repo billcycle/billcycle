@@ -104,6 +104,16 @@ const (
 	// is as it was set (Values: kind, next, misfits, first_misfit,
 	// last_misfit).
 	WarnNoNumberFits = "no_number_fits"
+	// WarnSubscriptions says how often the subscriptions run, by how many
+	// run monthly, quarterly, yearly, weekly and on schedules of their own
+	// (Values: monthly, quarterly, yearly, weekly, other), and how many next
+	// runs had passed and run later instead (Values: moved). Each example is
+	// a move: the customer's name, and the day it was and the day it is.
+	WarnSubscriptions = "subscriptions"
+	// WarnSubscriptionsEnded are the subscriptions whose end passed before
+	// the import, which come across ended. Each example is a customer's
+	// name, what it bills for, and the last day it could run on.
+	WarnSubscriptionsEnded = "subscriptions_ended"
 )
 
 // work is one import worked out from a batch: what each record becomes,
@@ -128,21 +138,26 @@ type work struct {
 	team    map[string]member
 	unknown []string
 
-	customers   []*customer
-	products    []*product
-	rates       map[string]rate
-	quotes      []*quote
-	invoices    []*invoice
-	payments    []*payment
-	creditNotes []*creditNote
-	refunds     []*refund
-	// customerByID, invoiceByID, paymentByID and creditNoteByID are the
-	// records of those kinds by the file's ids, which other records name
-	// them by.
+	customers     []*customer
+	products      []*product
+	rates         map[string]rate
+	quotes        []*quote
+	subscriptions []*subscription
+	invoices      []*invoice
+	payments      []*payment
+	creditNotes   []*creditNote
+	refunds       []*refund
+	// customerByID, quoteByID, invoiceByID, paymentByID and creditNoteByID
+	// are the records of those kinds by the file's ids, which other records
+	// name them by.
 	customerByID   map[string]*customer
+	quoteByID      map[string]*quote
 	invoiceByID    map[string]*invoice
 	paymentByID    map[string]*payment
 	creditNoteByID map[string]*creditNote
+	// joined is the subscription each quote's approval started or grew,
+	// which the quote names once both are written.
+	joined map[*quote]*subscription
 
 	// ids are the IDs the records were written with, by kind and the
 	// file's id.
@@ -171,7 +186,7 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 	v := s.settings.Current()
 	return &work{
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
-		customerByID: map[string]*customer{}, invoiceByID: map[string]*invoice{},
+		customerByID: map[string]*customer{}, quoteByID: map[string]*quote{}, invoiceByID: map[string]*invoice{},
 		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
 		ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
@@ -227,6 +242,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkRates()
 	w.checkCustomers()
 	w.checkQuotes()
+	w.checkSubscriptions()
 	w.checkInvoices()
 	w.checkPayments()
 	w.checkCreditNotes()
@@ -246,8 +262,8 @@ func (w *work) check(ctx context.Context) error {
 // write writes what check worked out through tx, the import's transaction,
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
-	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.invoices) + len(w.payments) +
-		len(w.creditNotes) + len(w.refunds))
+	w.total = int64(len(w.products) + len(w.customers) + len(w.quotes) + len(w.subscriptions) + len(w.invoices) +
+		len(w.payments) + len(w.creditNotes) + len(w.refunds))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -259,6 +275,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writeQuotes(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeSubscriptions(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.writeInvoices(ctx, tx); err != nil {

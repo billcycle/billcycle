@@ -70,23 +70,31 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 		payments, refunds int
 		partly            []string
 		back              int64
+		// subscriptions are those that come without their products, and
+		// started those that come without the quotes that started or grew
+		// them.
+		subscriptions, started int
 	}{
-		{"nothing", nil, nil, 0, 0, 0, 13, 2, nil, 0},
+		{"nothing", nil, nil, 0, 0, 0, 13, 2, nil, 0, 0, 0},
 		{"customers, and what names them", []string{"customers"},
-			[]string{"customers", "quotes", "invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0},
+			[]string{"customers", "quotes", "subscriptions", "invoices", "payments", "credit_notes", "refunds"}, 0, 0,
+			0, 0, 0, nil, 0, 0, 0},
 		{"tax rates, and the documents that name them", []string{"tax_rates"},
-			[]string{"tax_rates", "quotes", "invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0},
+			[]string{"tax_rates", "quotes", "invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0,
+			0, 1},
 		{"invoices, and what paid them", []string{"invoices"},
-			[]string{"invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0},
+			[]string{"invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0},
 		{"products, from the documents' lines too", []string{"products"}, []string{"products"}, 6, 4, 0, 13, 2, nil,
-			0},
+			0, 1, 0},
 		{"payments, with their refunds", []string{"payments"}, []string{"payments", "refunds"}, 0, 0, 0, 0, 0, nil,
-			12000},
-		{"quotes alone", []string{"quotes"}, []string{"quotes"}, 0, 0, 0, 13, 2, nil, 0},
+			12000, 0, 0},
+		{"quotes, from the subscriptions they started", []string{"quotes"}, []string{"quotes"}, 0, 0, 0, 13, 2, nil,
+			0, 0, 1},
+		{"subscriptions alone", []string{"subscriptions"}, []string{"subscriptions"}, 0, 0, 0, 13, 2, nil, 0, 0, 0},
 		{"credit notes, with the payment one went back through", []string{"credit_notes"}, []string{"credit_notes"},
-			0, 0, 1, 12, 1, []string{"payments", "refunds"}, 0},
+			0, 0, 1, 12, 1, []string{"payments", "refunds"}, 0, 0, 0},
 		{"refunds, with the payments they gave back from", []string{"refunds"}, []string{"refunds"}, 0, 0, 0, 11, 0,
-			[]string{"payments"}, 12000},
+			[]string{"payments"}, 12000, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := read(t, imports.Sample(), imports.Choices{Leave: tc.leave})
@@ -111,6 +119,22 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 			}
 			if got := b.Unlinked["invoice_credit_notes"]; got != tc.credited {
 				t.Errorf("credited = %d, want %d", got, tc.credited)
+			}
+			if got := b.Unlinked["subscription_products"]; got != tc.subscriptions {
+				t.Errorf("subscriptions unlinked = %d, want %d", got, tc.subscriptions)
+			}
+			if got := b.Unlinked["subscription_quotes"]; got != tc.started {
+				t.Errorf("subscriptions started = %d, want %d", got, tc.started)
+			}
+			for _, s := range b.File.Subscriptions {
+				for _, l := range s.Lines {
+					if (l.Product != "" && tc.subscriptions > 0) || (l.Quote != "" && tc.started > 0) {
+						t.Errorf("%s still names %s or %s", s.ID, l.Product, l.Quote)
+					}
+				}
+				if s.Quote != "" && tc.started > 0 {
+					t.Errorf("%s still names %s", s.ID, s.Quote)
+				}
 			}
 			for _, inv := range b.File.Invoices {
 				for _, l := range inv.Lines {
@@ -142,6 +166,11 @@ func TestTheFileSourceRefuses(t *testing.T) {
 	for i := range f.Quotes {
 		for j := range f.Quotes[i].Lines {
 			f.Quotes[i].Lines[j].Product = ""
+		}
+	}
+	for i := range f.Subscriptions {
+		for j := range f.Subscriptions[i].Lines {
+			f.Subscriptions[i].Lines[j].Product = ""
 		}
 	}
 	withoutProducts := written(t, f)
@@ -214,6 +243,7 @@ func TestCountTheSample(t *testing.T) {
 			Last: "INV-2026-0016"},
 		{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},
 		{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}},
+		{Kind: "subscriptions", Count: 9, Needs: []string{"customers"}},
 		{Kind: "products", Count: 6},
 		{Kind: "tax_rates", Count: 3},
 		{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},
@@ -238,8 +268,8 @@ func TestCountAFileWithNoNumbersAndNoProducts(t *testing.T) {
 	for _, k := range found.Kinds {
 		kinds = append(kinds, k.Kind)
 	}
-	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "quotes", "tax_rates", "credit_notes",
-		"refunds"}) {
+	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "quotes", "subscriptions", "tax_rates",
+		"credit_notes", "refunds"}) {
 		t.Errorf("found %v", kinds)
 	}
 	if inv := found.Kinds[1]; inv.First != "" || inv.Last != "" {

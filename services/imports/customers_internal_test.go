@@ -29,8 +29,9 @@ import (
 )
 
 // leaveDocuments brings the sample's customers, products and tax rates,
-// and leaves its invoices out, and with them its payments.
-var leaveDocuments = Choices{Leave: []string{"invoices"}}
+// and leaves its quotes, subscriptions and invoices out, and with them its
+// payments.
+var leaveDocuments = Choices{Leave: []string{"quotes", "subscriptions", "invoices"}}
 
 func TestWriteCustomersAndProducts(t *testing.T) {
 	l := newLab(t)

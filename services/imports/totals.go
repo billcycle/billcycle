@@ -47,7 +47,7 @@ func (w *work) compareTotals(ctx context.Context, tx *gorm.DB) error {
 		compare func(context.Context, *gorm.DB) error
 	}{
 		{"invoices", w.compareInvoices}, {"payments", w.comparePayments}, {"credit_notes", w.compareCreditNotes},
-		{"refunds", w.compareRefunds}, {"quotes", w.compareQuotes},
+		{"refunds", w.compareRefunds}, {"quotes", w.compareQuotes}, {"subscriptions", w.compareSubscriptions},
 	} {
 		if slices.Contains(w.batch.Left, k.kind) || slices.Contains(w.batch.Partly, k.kind) {
 			continue
@@ -196,6 +196,30 @@ func (w *work) compareQuotes(ctx context.Context, tx *gorm.DB) error {
 	file := w.file.Manifest.Totals.Quotes
 	for _, cur := range currencies(file, total) {
 		w.compare("totals.quotes."+cur+".total", file[cur].Total, cur, total[cur], "the quotes imported come to %s.")
+	}
+	return nil
+}
+
+// compareSubscriptions compares the subscriptions' totals: what a run of
+// each bills before tax, whatever its status, as the import may end one
+// whose end passed, or resume one whose pause did.
+func (w *work) compareSubscriptions(ctx context.Context, tx *gorm.DB) error {
+	var rows []struct {
+		Currency string
+		Amount   int64
+	}
+	if err := tx.WithContext(ctx).Model(&models.Subscription{}).Select("currency", "amount").Find(&rows).
+		Error; err != nil {
+		return fmt.Errorf("add up the subscriptions imported: %w", err)
+	}
+	amount := map[string]int64{}
+	for _, r := range rows {
+		amount[r.Currency] += r.Amount
+	}
+	file := w.file.Manifest.Totals.Subscriptions
+	for _, cur := range currencies(file, amount) {
+		w.compare("totals.subscriptions."+cur+".amount", file[cur].Amount, cur, amount[cur],
+			"the subscriptions imported bill %s a run.")
 	}
 	return nil
 }

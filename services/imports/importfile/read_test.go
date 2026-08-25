@@ -136,7 +136,7 @@ func TestRead(t *testing.T) {
 			"outstanding": "0", "open": 0}, "JPY": {"total": "1.50", "outstanding": "1", "open": 1}},
 			"payments": {"USD": {"amount": "1.005", "unapplied": "0.00"}},
 			"credit_notes": {"JPY": {"total": "1", "unused": "0.5"}}, "refunds": {"USD": {"amount": "0.001"}},
-			"quotes": {"JPY": {"total": "0.5"}}`)),
+			"quotes": {"JPY": {"total": "0.5"}}, "subscriptions": {"JPY": {"amount": "0.5"}}`)),
 			[]string{
 				"manifest.json: totals.invoices.JPY.total has more places than JPY has.",
 				"manifest.json: totals.invoices.XYZ is not a currency BillCycle bills in.",
@@ -144,6 +144,7 @@ func TestRead(t *testing.T) {
 				"manifest.json: totals.credit_notes.JPY.unused has more places than JPY has.",
 				"manifest.json: totals.refunds.USD.amount has more places than USD has.",
 				"manifest.json: totals.quotes.JPY.total has more places than JPY has.",
+				"manifest.json: totals.subscriptions.JPY.amount has more places than JPY has.",
 			}},
 		{"totals with a field missing", zipOf(t, manifestOf("", `"payments": {"USD": {"amount": "1.00"}}`)),
 			[]string{"manifest.json: totals.payments.USD.unapplied is missing."}},

@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import type { Open, Problem, Result, Warning } from "@/features/data/api";
 import { inOrder } from "@/features/data/steps";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { calendarDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // What a dry run came to, as the drawing's step has it: ready, with the totals that match the file's, what would come
@@ -73,8 +74,16 @@ function said(w: Warning): Part[][] {
   ];
   switch (w.code) {
     case "opt_outs":
+      return [text(t("imports.worth.opt_outs"))];
     case "autopay_off":
-      return [text(t(`imports.worth.${w.code}`))];
+      return [text(t(v.subscriptions ? "imports.worth.autopay_offCharging" : "imports.worth.autopay_off"))];
+    case "subscriptions":
+      return [text(subscriptions(w))];
+    case "subscriptions_ended":
+      return each(
+        (e) => t("imports.worth.subscriptions_ended", { ...e, last: calendarDay(e.last ?? "") }),
+        "subscriptions_endedMore",
+      );
     case "english":
     case "not_english":
     case "tax_exempt":
@@ -88,6 +97,8 @@ function said(w: Warning): Part[][] {
         "invoice_credit_notes",
         "invoice_products",
         "quote_products",
+        "subscription_products",
+        "subscription_quotes",
         "payment_refunds",
         "payment_credit_notes",
       ].includes(v.link ?? "")
@@ -152,6 +163,39 @@ function said(w: Warning): Part[][] {
     default:
       return [text(t("imports.worth.other", { code: w.code, n: whole(n) }))];
   }
+}
+
+// How often subscriptions run, in the order the line on them says it.
+const SCHEDULES = ["monthly", "quarterly", "yearly", "weekly", "other"];
+
+// subscriptions is what w says of the subscriptions: how many there are and how often they run, then the runs that had
+// passed, which run later instead, ten at most by name, or that none had.
+function subscriptions(w: Warning): string {
+  const v = w.values;
+  const parts = SCHEDULES.filter((s) => Number(v[s] ?? 0) > 0).map((s, i) => {
+    const n = Number(v[s]);
+    const how = t(`imports.worth.schedules.${s}`, n);
+    if (w.count === 1) {
+      return how;
+    }
+    return t(i === 0 ? "imports.worth.subscriptionsRun" : "imports.worth.subscriptionsAlso", { n: whole(n), how }, n);
+  });
+  const line = t("imports.worth.subscriptions", { n: whole(w.count), how: parts[0] ?? "", list: and(parts) }, w.count);
+  const moved = Number(v.moved ?? 0);
+  if (moved === 0) {
+    return `${line} ${t("imports.worth.subscriptionsOnTime", w.count)}`;
+  }
+  const runs = w.examples.map((e) =>
+    t("imports.worth.subscriptionsMovedOne", {
+      customer: e.customer,
+      to: calendarDay(e.to ?? ""),
+      from: calendarDay(e.from ?? ""),
+    }),
+  );
+  if (w.more > 0) {
+    runs.push(t("imports.worth.subscriptionsMovedMore", { n: whole(w.more) }));
+  }
+  return `${line} ${t("imports.worth.subscriptionsMoved", { n: whole(moved), list: and(runs) }, moved)}`;
 }
 
 // The ways the payments made through a provider were made: "card or PayPal".

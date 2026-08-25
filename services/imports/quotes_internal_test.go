@@ -97,9 +97,17 @@ func TestWriteTheSamplesQuotes(t *testing.T) {
 				q.Subtotal != tc.subtotal || q.TaxTotal != tc.tax || q.Total != tc.total ||
 				q.MonthlyTotal != tc.monthly || q.OneTimeAs != tc.once || q.MonthlyAs != tc.monthly2 ||
 				q.PreparedByID != alex.ID || q.CreatedBy != "Alex Rivera" || q.Deposit != 0 ||
-				q.SubscriptionID != nil {
+				(q.SubscriptionID != nil) != (tc.number == "QUO-2026-0004") {
 				t.Errorf("%s: %+v", tc.number, q)
 			}
+		}
+		// The approved quote that started Copperline's managed IT names
+		// the subscription it started, as approving it does.
+		var started models.Subscription
+		tx.Where("name = ?", "Managed IT, per seat").Take(&started)
+		if id := qs["QUO-2026-0004"].SubscriptionID; id == nil || *id != started.ID || started.QuoteID == nil ||
+			*started.QuoteID != qs["QUO-2026-0004"].ID {
+			t.Errorf("QUO-2026-0004 started %v, which names %v", id, started.QuoteID)
 		}
 		draft := qs["QUO-2026-0008"]
 		if draft.SentAt != nil || draft.SentBy != "" || draft.ViewedAt != nil {

@@ -3,7 +3,8 @@
 A BillCycle import file brings a business's records into BillCycle in one
 go: its customers with their people and notes, its products, its
 invoices, payments and credit notes with their numbers, the refunds it
-gave, and its quotes with their answers, as they stand. BillCycle reads
+gave, its quotes with their answers, and its subscriptions, as they
+stand. BillCycle reads
 the whole file and checks it before anything is written, does a dry run
 that works the whole import out and writes nothing, and then imports it,
 in one transaction. Until something new is added, the import can be
@@ -36,6 +37,7 @@ each kind of record:
 | `credit_notes.jsonl` | credit notes, with their taxes and where they were applied |
 | `refunds.jsonl` | refunds of payments, with what each came off |
 | `quotes.jsonl` | quotes, with their lines, taxes and answers |
+| `subscriptions.jsonl` | subscriptions, with their lines |
 
 A kind with no records may be left out. The file holds nothing else: a
 member BillCycle does not read, a folder included, is a problem, as is a
@@ -109,8 +111,8 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes`, `refunds` and `quotes`. Each must equal the lines its member holds, and every kind the file holds must be counted |
-| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes, refunds or quotes |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes`, `refunds`, `quotes` and `subscriptions`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes, refunds, quotes or subscriptions |
 
 ### totals
 
@@ -128,6 +130,7 @@ nothing at all in it.
 | `credit_notes` | object | no | the credit notes' totals, by currency |
 | `refunds` | object | no | the refunds' totals, by currency |
 | `quotes` | object | no | the quotes' totals, by currency |
+| `subscriptions` | object | no | the subscriptions' totals, by currency |
 
 <!-- importfile: InvoiceTotals -->
 | Field | Type | Required | What it holds |
@@ -157,6 +160,11 @@ nothing at all in it.
 | Field | Type | Required | What it holds |
 |---|---|---|---|
 | `total` | money | yes | the totals of the quotes sent: pending, approved and declined |
+
+<!-- importfile: SubscriptionTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `amount` | money | yes | what a run of each subscription bills before tax, added up, whatever its status: the import may end one, or resume one, below |
 
 ## customers.jsonl
 
@@ -553,6 +561,15 @@ does. No link to it was ever made: staff remind the customer of a
 pending one, which sends one. A quote that asked for a deposit comes
 across without one.
 
+What an approved quote billed every month started a subscription of its
+own, or was added to one the customer had: the subscription names the
+quote, as the one whose approval started it or added its lines
+([subscriptions.jsonl](#subscriptionsjsonl)), and the quote's page links
+to it. A pending quote that adds what it bills every month to one of the
+customer's subscriptions comes without naming it: approving it starts
+one of its own, unless staff choose the subscription in its editor
+first.
+
 A pending quote is reminded of a week before `valid_until`. One whose
 reminder's day is the day of the import or before it is taken as
 reminded already, as the system it came from had that day to remind its
@@ -629,6 +646,112 @@ or a signed copy does not come across.
 | `ip_address` | text 45 | no | the address an answer given online came from |
 | `user_agent` | text 255 | no | the browser it came from |
 
+## subscriptions.jsonl
+
+A subscription makes an invoice on a schedule, from lines taken as
+written, as an invoice's are. Those billed at each run add up to
+`amount`, before tax: each invoice it makes is taxed as its customer is
+on the day it is made. A line billed `once` is billed by one run alone,
+and counts in no `amount`. Each status must agree with what the
+subscription says:
+
+| Status | Must have |
+|---|---|
+| `scheduled` | no run made yet: `next_run_on` is `starts_on`, and `runs` is 0 |
+| `active` | `next_run_on`, after `starts_on`; none once its customer cancelled it, below |
+| `paused` | `next_run_on`, after `starts_on`, with `paused_on` and `paused_until` |
+| `ended` | `ended_on`, and no `next_run_on` |
+
+A subscription its customer cancelled, active until its last day or
+ended since, says when (`cancelled_at`), who cancelled it
+(`cancelled_by`) and the last day it runs to (`cancel_ends_on`). It ends
+on `ends_on`, or once it has made `ends_after` invoices, or neither: it
+makes no run after `ends_on`, and one that made its last invoice has
+ended. What happened to a subscription happened by the day of the
+import: the day it started, was paused, was cancelled or ended has come.
+
+Each comes across as BillCycle would have it on the day of the import
+had it run the subscription all along, without the runs that passed:
+those were the system's it came from to make, and their invoices come
+as invoices. So that the morning after the import makes no run, ends no
+cancellation and resumes no pause that was due before it:
+
+- a next run on the day of the import or before it moves to the first
+  run after that day, along the schedule; one scheduled starts then;
+- a pause whose `paused_until` is the day of the import or before it is
+  over, and the subscription runs again from its first run on or after
+  that day;
+- a cancellation whose last day was before the day of the import has
+  ended, the day after it;
+- an end that comes before the next run has ended the subscription.
+
+The dry run lists each run that moves and each subscription the import
+ends. Every subscription comes across charging nothing itself, as
+autopay is off for every customer imported: no card or account is saved
+yet.
+
+Reports › Monthly recurring adds up what each subscription bills a
+month, from the day it started: a run every three months adds a third
+of what it bills, a run every year a twelfth. The import writes that
+history from the subscription's days, at what it bills now: started on
+`starts_on`, paused on `paused_on`, cancelled on the day of
+`cancelled_at`, and ended on `ended_on`, or as the import ends it. An
+ended subscription that never made an invoice has none.
+
+<!-- importfile: Subscription -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `customer` | ref(customers) | yes | who it bills |
+| `name` | text 255 | yes | what it is called, on its page and in lists |
+| `status` | one of | yes | `scheduled`, `active`, `paused` or `ended`, as above |
+| `currency` | text 3 | yes | its customer's currency |
+| `every_count` | int | yes | how many of `every_unit` its runs are apart, from 1 to 99 |
+| `every_unit` | one of | yes | `days`, `weeks`, `months` or `years` |
+| `on_day` | int | no | the day of the month a schedule in months or years runs on, from 1 to 31, or the month's last day when it has fewer: given on those alone |
+| `starts_on` | day | yes | the day of its first run |
+| `next_run_on` | day | no | the day of its next run: given unless it has ended or its customer cancelled it |
+| `ends_on` | day | no | the last day it may run on, not before `starts_on` |
+| `ends_after` | int | no | how many invoices it makes in all, from 1 to 999. It gives one of `ends_on` and `ends_after`, or neither |
+| `terms_days` | int | yes | the days each invoice it makes gives to pay, from 0 to 365 |
+| `send_itself` | bool | yes | it sends each invoice it makes; staff send them if false |
+| `note` | text 1000 | no | printed on each invoice it makes |
+| `lines` | list | yes | from 1 to 200, below |
+| `amount` | money | yes | what each run bills before tax: its lines billed at each run, from 0 |
+| `runs` | int | no | how many invoices it has made |
+| `paused_on` | day | no | the day it was paused: given on a paused one alone |
+| `paused_until` | day | no | the day it runs again from, after `paused_on`: given on a paused one alone |
+| `paused_by` | user | no | who paused it; the importing Admin if left out of a paused one |
+| `ended_on` | day | no | the day it ended: given on an ended one alone |
+| `cancelled_at` | instant | no | when its customer cancelled it |
+| `cancelled_by` | text 255 | no | who cancelled it, by name |
+| `cancel_reason` | text 500 | no | why, as they said |
+| `cancel_ends_on` | day | no | the last day it runs to, once cancelled |
+| `quote` | ref(quotes) | no | the quote whose approval started it: approved, to the same customer, billing something every month, and starting a subscription of its own (`monthly_as` `own`) |
+| `created_by` | user | no | who made it; the importing Admin if left out |
+| `created_at` | instant | no | when it was made; the moment of the import if left out |
+
+### lines
+
+As an invoice's lines, with three more fields.
+
+<!-- importfile: SubscriptionLine -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `kind` | one of | yes | `item`, or `discount`: an amount, or a share, off the lines above it |
+| `product` | ref(products) | no | the product an item bills |
+| `description` | text 255 | no | what the line is for: given on every item |
+| `details` | text 2000 | no | printed under it |
+| `quantity` | qty | no | an item's quantity, above 0 and a million at most: given on every item alone |
+| `unit_price` | money | no | an item's price, from 0: given on every item alone |
+| `taxable` | bool | yes | the line is taxed |
+| `discount_percent` | pct | no | a discount's share of the lines above it, above 0 |
+| `discount_amount` | money | no | a discount's amount, above 0. A discount gives one of `discount_percent` and `discount_amount` |
+| `amount` | money | yes | what the line comes to: from 0 on an item, and 0 or below on a discount |
+| `once` | bool | no | it is billed by one run alone, the first that bills it, and then taken off. Billed at each run if left out |
+| `starts_on` | day | no | the day of the first run that bills it, the runs before it leaving it out; from the next run if left out |
+| `quote` | ref(quotes) | no | the quote whose approval added it: the subscription's own `quote`, or another of its customer's, approved, billing something every month, and adding it to a subscription (`monthly_as` `add`). Each quote started or grew one subscription |
+
 ## Numbers
 
 Numbers are kept as written. The counts of Settings › Invoices & quotes
@@ -665,12 +788,16 @@ there were. Problems are:
 - two customers with one name or one contact's email, and numbers given
   twice;
 - a quote whose status disagrees with its sending or its answer;
+- a subscription whose schedule, end or status does not fit its days,
+  whose lines do not come to its amount, or that names a quote that
+  could not have started it or added its lines;
 - a BillCycle that is not empty.
 
 What is worth knowing does not stop the import, and the dry run lists it
 before you import: usernames not on Team, customers not in English, items
 whose amount is not their quantity times their price, numbers that do not
-fit, the payments the import numbers, and the like.
+fit, the payments the import numbers, the subscriptions' runs that move
+and those the import ends, and the like.
 
 ## What does not come across
 

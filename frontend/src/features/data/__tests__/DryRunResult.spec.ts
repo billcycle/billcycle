@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount, RouterLinkStub } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sam } from "@/__tests__/staff";
 import type { Result, Warning } from "@/features/data/api";
@@ -21,6 +21,14 @@ const lines = (warnings: Warning[]): string[] =>
     .map((li) => li.text().replace(/\s+/g, " "));
 
 describe("a dry run's result", () => {
+  // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("says it is ready, with the totals, what would come across and what is worth knowing", () => {
     const w = show(ready);
     expect(w.get(".alert-success").text()).toBe(
@@ -139,9 +147,94 @@ describe("a dry run's result", () => {
       want: ["3 records name a record left out, and come across without it."],
     },
     {
+      name: "a subscription naming a product left out",
+      warning: { code: "unlinked", count: 1, values: { link: "subscription_products" } },
+      want: ["1 subscription names a product, which are left out: it comes across without it."],
+    },
+    {
+      name: "subscriptions naming quotes left out",
+      warning: { code: "unlinked", count: 2, values: { link: "subscription_quotes" } },
+      want: [
+        "2 subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
+      ],
+    },
+    {
       name: "autopay off",
       warning: { code: "autopay_off", count: 8 },
       want: ["Customers come across with autopay off: no card or account is saved yet."],
+    },
+    {
+      name: "autopay and charging off",
+      warning: { code: "autopay_off", count: 8, values: { subscriptions: "9" } },
+      want: [
+        "Subscriptions come across with charging off, and customers with autopay off: no card or account is saved yet.",
+      ],
+    },
+    {
+      name: "subscriptions, one of whose runs moved",
+      warning: {
+        code: "subscriptions",
+        count: 9,
+        values: { monthly: "8", yearly: "1", moved: "1" },
+        examples: [{ customer: "Bluebird Bakery", from: "2026-12-01", to: "2027-01-01" }],
+      },
+      want: [
+        "9 subscriptions: 8 run monthly and 1 yearly. 1 run had passed and runs later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1.",
+      ],
+    },
+    {
+      name: "subscriptions on every schedule, many of whose runs moved",
+      warning: {
+        code: "subscriptions",
+        count: 20,
+        values: { monthly: "13", quarterly: "1", yearly: "2", weekly: "1", other: "3", moved: "12" },
+        examples: [
+          { customer: "Bluebird Bakery", from: "2026-12-01", to: "2027-01-01" },
+          { customer: "Kestrel Law", from: "2026-11-01", to: "2027-01-01" },
+        ],
+        more: 10,
+      },
+      want: [
+        "20 subscriptions: 13 run monthly, 1 quarterly, 2 yearly, 1 weekly, and 3 on schedules of their own. 12 runs had passed and run later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1, Kestrel Law's runs Jan 1, 2027 instead of Nov 1, and 10 more.",
+      ],
+    },
+    {
+      name: "subscriptions none of whose runs moved",
+      warning: { code: "subscriptions", count: 3, values: { weekly: "1", other: "1", quarterly: "1", moved: "0" } },
+      want: [
+        "3 subscriptions: 1 runs quarterly, 1 weekly, and 1 on a schedule of its own. Each runs from its next date.",
+      ],
+    },
+    {
+      name: "a subscription",
+      warning: { code: "subscriptions", count: 1, values: { other: "1" } },
+      want: ["1 subscription, which runs on a schedule of its own. It runs from its next date."],
+    },
+    {
+      name: "subscriptions ended",
+      warning: {
+        code: "subscriptions_ended",
+        count: 12,
+        examples: [{ customer: "Bluebird Bakery", name: "Website & online ordering", last: "2026-12-05" }],
+        more: 11,
+      },
+      want: [
+        "Bluebird Bakery's “Website & online ordering” has no run left before its end on Dec 5, and comes across ended.",
+        "11 more subscriptions have no run left before their end, and come across ended.",
+      ],
+    },
+    {
+      name: "a subscription ended, and one more",
+      warning: {
+        code: "subscriptions_ended",
+        count: 2,
+        examples: [{ customer: "Kestrel Law", name: "Managed IT", last: "2026-11-30" }],
+        more: 1,
+      },
+      want: [
+        "Kestrel Law's “Managed IT” has no run left before its end on Nov 30, and comes across ended.",
+        "1 more subscription has no run left before its end, and comes across ended.",
+      ],
     },
     {
       name: "one tax rate",

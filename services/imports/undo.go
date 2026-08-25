@@ -58,6 +58,9 @@ var since = map[string]struct{ added, changed string }{
 	"invoice_taxes":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoice_lines":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoices":                {"an invoice has been added since", "an invoice has changed since"},
+	"subscription_changes":    {"a subscription has changed since", "a subscription has changed since"},
+	"subscription_lines":      {"a subscription has been added or changed since", "a subscription has changed since"},
+	"subscriptions":           {"a subscription has been added since", "a subscription has changed since"},
 	"quote_decisions":         {"a quote has been answered since", "a quote's answer has changed since"},
 	"quote_taxes":             {"a quote has been added or changed since", "a quote has changed since"},
 	"quote_lines":             {"a quote has been added or changed since", "a quote has changed since"},
@@ -106,7 +109,6 @@ var namers = []namer{
 	{"autopay_agreements", "customer_id", "customers", "", "", "a customer has turned autopay on"},
 	{"support_codes", "customer_id", "customers", "", "", "a support code has been sent to a customer"},
 	{"late_fees", "invoice_id", "invoices", "", "", "a late fee has been added to an invoice"},
-	{"subscription_changes", "customer_id", "customers", "", "", "a customer's subscription has changed"},
 	{"projects", "quote_id", "quotes", "", "", "a project has been started from a quote"},
 }
 

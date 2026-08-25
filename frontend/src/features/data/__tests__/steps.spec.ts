@@ -95,12 +95,14 @@ describe("lengths of time", () => {
       { kind: "products", count: 6 },
       { kind: "quotes", count: 5 },
       { kind: "payments", count: 12 },
+      { kind: "subscriptions", count: 9 },
       { kind: "customers", count: 8 },
     ]);
     expect(brought.map((b) => b.kind)).toEqual([
       "customers",
       "payments",
       "quotes",
+      "subscriptions",
       "products",
       "tax_rates",
       "credit_notes",

@@ -36,7 +36,8 @@ var documented = map[string]any{
 	"Decision": importfile.Decision{}, "CreditNoteTotals": importfile.CreditNoteTotals{},
 	"CreditNote": importfile.CreditNote{}, "CreditNoteAllocation": importfile.CreditNoteAllocation{},
 	"RefundTotals": importfile.RefundTotals{}, "Refund": importfile.Refund{},
-	"RefundAllocation": importfile.RefundAllocation{},
+	"RefundAllocation": importfile.RefundAllocation{}, "SubscriptionTotals": importfile.SubscriptionTotals{},
+	"Subscription": importfile.Subscription{}, "SubscriptionLine": importfile.SubscriptionLine{},
 }
 
 // row is a row of a table of fields in the documentation.

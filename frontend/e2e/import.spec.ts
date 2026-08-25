@@ -88,6 +88,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     ["", "Invoices", "19", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0016"],
     ["", "Payments", "13", "Payments", "With what each paid, and account credit"],
     ["", "Quotes", "5", "Quotes", "With their answers, and what an approval started"],
+    ["", "Subscriptions", "9", "Subscriptions", "Each on its own schedule, from its next run"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
     ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
@@ -101,6 +102,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring invoices" }).check();
   await page.getByRole("checkbox", { name: "Bring payments" }).check();
   await page.getByRole("checkbox", { name: "Bring quotes" }).check();
+  await page.getByRole("checkbox", { name: "Bring subscriptions" }).check();
   await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
   await page.getByRole("checkbox", { name: "Bring refunds" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
@@ -134,7 +136,8 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Products 6 · Tax rates 3 · Credit notes 3 · Refunds 2",
+    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Credit notes 3 · " +
+      "Refunds 2",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(
