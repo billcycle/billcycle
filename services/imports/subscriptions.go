@@ -98,6 +98,7 @@ func (w *work) checkSubscriptions() {
 		if ok {
 			w.settle(s)
 		}
+		w.subscriptionByID[f.ID] = s
 		w.subscriptions = append(w.subscriptions, s)
 	}
 	w.joined = joined
@@ -338,6 +339,9 @@ func (w *work) checkStarted(s *subscription, joined map[*quote]*subscription, ba
 			q = w.quoteByID[l.Quote]
 		}
 		s.quotes = append(s.quotes, q)
+		if q != nil && l.Once {
+			w.billing[q] = s
+		}
 		if q == nil || q == s.quote {
 			continue
 		}

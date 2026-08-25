@@ -117,6 +117,9 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     "The next invoice number goes on from INV-2026-0016: INV-2026-0017.",
   );
   await expect(page.locator("[data-test=worth]")).toContainText(
+    "The next quote number goes on from QUO-2026-0008: QUO-2026-0009.",
+  );
+  await expect(page.locator("[data-test=worth]")).toContainText(
     "The next credit note number goes on from CN-2026-0003: CN-2026-0004.",
   );
   await page.getByRole("button", { name: "Import now" }).click();

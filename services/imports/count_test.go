@@ -74,27 +74,32 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 		// started those that come without the quotes that started or grew
 		// them.
 		subscriptions, started int
+		// ran are the invoices that come without the subscriptions whose
+		// runs made them, and quoted those without the quotes whose approval
+		// made them.
+		ran, quoted int
 	}{
-		{"nothing", nil, nil, 0, 0, 0, 13, 2, nil, 0, 0, 0},
+		{"nothing", nil, nil, 0, 0, 0, 13, 2, nil, 0, 0, 0, 0, 0},
 		{"customers, and what names them", []string{"customers"},
 			[]string{"customers", "quotes", "subscriptions", "invoices", "payments", "credit_notes", "refunds"}, 0, 0,
-			0, 0, 0, nil, 0, 0, 0},
+			0, 0, 0, nil, 0, 0, 0, 0, 0},
 		{"tax rates, and the documents that name them", []string{"tax_rates"},
 			[]string{"tax_rates", "quotes", "invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0,
-			0, 1},
+			0, 1, 0, 0},
 		{"invoices, and what paid them", []string{"invoices"},
-			[]string{"invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0},
+			[]string{"invoices", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0, 0, 0},
 		{"products, from the documents' lines too", []string{"products"}, []string{"products"}, 6, 4, 0, 13, 2, nil,
-			0, 1, 0},
+			0, 1, 0, 0, 0},
 		{"payments, with their refunds", []string{"payments"}, []string{"payments", "refunds"}, 0, 0, 0, 0, 0, nil,
-			12000, 0, 0},
-		{"quotes, from the subscriptions they started", []string{"quotes"}, []string{"quotes"}, 0, 0, 0, 13, 2, nil,
-			0, 0, 1},
-		{"subscriptions alone", []string{"subscriptions"}, []string{"subscriptions"}, 0, 0, 0, 13, 2, nil, 0, 0, 0},
+			12000, 0, 0, 0, 0},
+		{"quotes, from the subscriptions and the invoices they started", []string{"quotes"}, []string{"quotes"}, 0, 0,
+			0, 13, 2, nil, 0, 0, 1, 0, 1},
+		{"subscriptions, from the invoices of their runs", []string{"subscriptions"}, []string{"subscriptions"}, 0, 0,
+			0, 13, 2, nil, 0, 0, 0, 13, 0},
 		{"credit notes, with the payment one went back through", []string{"credit_notes"}, []string{"credit_notes"},
-			0, 0, 1, 12, 1, []string{"payments", "refunds"}, 0, 0, 0},
+			0, 0, 1, 12, 1, []string{"payments", "refunds"}, 0, 0, 0, 0, 0},
 		{"refunds, with the payments they gave back from", []string{"refunds"}, []string{"refunds"}, 0, 0, 0, 11, 0,
-			[]string{"payments"}, 12000, 0, 0},
+			[]string{"payments"}, 12000, 0, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := read(t, imports.Sample(), imports.Choices{Leave: tc.leave})
@@ -126,6 +131,12 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 			if got := b.Unlinked["subscription_quotes"]; got != tc.started {
 				t.Errorf("subscriptions started = %d, want %d", got, tc.started)
 			}
+			if got := b.Unlinked["invoice_subscriptions"]; got != tc.ran {
+				t.Errorf("invoices ran = %d, want %d", got, tc.ran)
+			}
+			if got := b.Unlinked["invoice_quotes"]; got != tc.quoted {
+				t.Errorf("invoices quoted = %d, want %d", got, tc.quoted)
+			}
 			for _, s := range b.File.Subscriptions {
 				for _, l := range s.Lines {
 					if (l.Product != "" && tc.subscriptions > 0) || (l.Quote != "" && tc.started > 0) {
@@ -141,6 +152,9 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 					if l.Product != "" && tc.unlinked > 0 {
 						t.Errorf("%s still names %s", inv.ID, l.Product)
 					}
+				}
+				if (inv.Subscription != "" || inv.RunOn != "") && tc.ran > 0 || inv.Quote != "" && tc.quoted > 0 {
+					t.Errorf("%s still names %s on %s, or %s", inv.ID, inv.Subscription, inv.RunOn, inv.Quote)
 				}
 			}
 			for _, q := range b.File.Quotes {

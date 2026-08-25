@@ -96,11 +96,17 @@ func TestPaymentsWorthKnowing(t *testing.T) {
 			next = append(next, x)
 		}
 	}
-	if len(next) != 3 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0016" ||
+	// Each kind is said in the order Settings › Invoices & quotes lists
+	// them, and every quote's number moves its count, a draft's too.
+	if len(next) != 4 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0016" ||
 		next[0].Values["next"] != "INV-2026-0017" || next[0].Count != 18 ||
-		next[1].Values["kind"] != models.CounterCreditNote || next[1].Values["last"] != "CN-2026-0003" ||
-		next[1].Values["next"] != "CN-2026-0004" || next[1].Count != 3 || next[2].Values["next"] != "PAY-2026-0012" {
-		t.Errorf("next numbers: %+v", next)
+		next[1].Values["kind"] != models.CounterQuote || next[1].Values["last"] != "QUO-2026-0008" ||
+		next[1].Values["next"] != "QUO-2026-0009" || next[1].Count != 5 ||
+		next[2].Values["kind"] != models.CounterCreditNote || next[2].Values["last"] != "CN-2026-0003" ||
+		next[2].Values["next"] != "CN-2026-0004" || next[2].Count != 3 || next[3].Values["next"] != "PAY-2026-0012" {
+		for _, x := range next {
+			t.Errorf("next number: %+v", x)
+		}
 	}
 }
 
@@ -136,8 +142,9 @@ func TestOnlyDraftsMoveNoCount(t *testing.T) {
 		}
 	}
 	f.Invoices, f.Payments, f.CreditNotes, f.Refunds = drafts, nil, nil, nil
-	f.Manifest.Counts["invoices"], f.Manifest.Counts["payments"], f.Manifest.Counts["credit_notes"] = len(drafts), 0, 0
-	f.Manifest.Counts["refunds"] = 0
+	// A quote has its number from the day it is drafted, so that quotes
+	// move their count whatever their status: none comes here.
+	f.Quotes, f.Subscriptions = nil, nil
 	f.Manifest.Totals = importfile.Totals{}
 	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 		var n int64

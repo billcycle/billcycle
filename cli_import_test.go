@@ -319,6 +319,22 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			Values: map[string]string{"link": "subscription_quotes"}},
 			[]string{"1 subscription names the quotes that started or grew it, which are left out: it comes across " +
 				"without them."}},
+		{"invoices naming subscriptions left out", imports.Warning{Code: imports.WarnUnlinked, Count: 13,
+			Values: map[string]string{"link": "invoice_subscriptions"}},
+			[]string{"13 invoices were made by subscriptions' runs, and subscriptions are left out: they come across " +
+				"as made by hand."}},
+		{"an invoice naming a subscription left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_subscriptions"}},
+			[]string{"1 invoice was made by a subscription's run, and subscriptions are left out: it comes across as " +
+				"made by hand."}},
+		{"invoices naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "invoice_quotes"}},
+			[]string{"2 invoices were made by quotes' approvals, and quotes are left out: they come across without " +
+				"them."}},
+		{"an invoice naming a quote left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_quotes"}},
+			[]string{"1 invoice was made by a quote's approval, and quotes are left out: it comes across without the " +
+				"quote."}},
 		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
 			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
 		{"autopay and charging off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8,
@@ -372,6 +388,14 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			[]string{"2 pending quotes run out within a week: their reminder is taken as sent."}},
 		{"a quote reminder", imports.Warning{Code: imports.WarnQuoteReminders, Count: 1},
 			[]string{"1 pending quote runs out within a week: its reminder is taken as sent."}},
+		{"approved quotes no invoice names", imports.Warning{Code: imports.WarnQuotesUninvoiced, Count: 13, More: 11,
+			Examples: []map[string]string{{"number": "QUO-2026-0005"}, {"number": "QUO-2026-0009"}}},
+			[]string{"QUO-2026-0005, QUO-2026-0009 and 11 more were approved, and no invoice names them as the one " +
+				"their approval made: their pages offer to invoice what each bills once."}},
+		{"an approved quote no invoice names", imports.Warning{Code: imports.WarnQuotesUninvoiced, Count: 1,
+			Examples: []map[string]string{{"number": "QUO-2026-0005"}}},
+			[]string{"QUO-2026-0005 was approved, and no invoice names it as the one its approval made: its page " +
+				"offers to invoice what it bills once."}},
 		{"the business", imports.Warning{Code: imports.WarnBusiness, Count: 17,
 			Values: map[string]string{"business": "Northwind IT", "address": "12 Pier Road, Portland, ME 04101"}},
 			[]string{"Sent invoices and quotes show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},

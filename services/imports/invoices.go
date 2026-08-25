@@ -40,8 +40,10 @@ const (
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
-// id, and its taxes; and what the payments and the credit notes brought
-// it, less what refunds took off it, as they are checked.
+// id, and its taxes; the subscription whose run made it and the quote
+// whose approval did, either nil when none did; and what the payments and
+// the credit notes brought it, less what refunds took off it, as they are
+// checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -49,6 +51,8 @@ type invoice struct {
 	lines    []models.InvoiceLine
 	products []string
 	taxes    []models.InvoiceTax
+	sub      *subscription
+	quote    *quote
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
 	summed bool
@@ -74,10 +78,12 @@ func (inv *invoice) name() string {
 // notes what stops the import: sums that do not add up, a number another
 // invoice has, a status its number, its dates or its void disagree with,
 // a currency other than its customer's, a part out of what the editor
-// allows. What payments and credit notes paid of each is checked once they
-// are (checkPaid).
+// allows, a run or a quote that could not have made it. What payments and
+// credit notes paid of each is checked once they are (checkPaid).
 func (w *work) checkInvoices() {
 	numbers := map[string]*importfile.Invoice{}
+	made := &makers{runs: map[[2]string]*importfile.Invoice{}, ran: map[*subscription]int{},
+		quoted: map[*quote]*importfile.Invoice{}}
 	// What the sent quotes show of the business is said with what the sent
 	// invoices do, as both are frozen alike.
 	sent := 0
@@ -137,6 +143,8 @@ func (w *work) checkInvoices() {
 		}
 		w.checkStatus(inv, bad)
 		inv.summed = w.checkLines(inv, bad)
+		w.checkRun(inv, made, bad)
+		w.checkQuoted(inv, made, bad)
 		if f.Status != models.InvoiceDraft {
 			sent++
 		}
@@ -148,6 +156,18 @@ func (w *work) checkInvoices() {
 		}
 		w.invoiceByID[f.ID] = inv
 		w.invoices = append(w.invoices, inv)
+	}
+	w.checkRuns(made)
+	// An approved quote that leaves what it bills once to an invoice of its
+	// own, none naming it, is one whose page offers staff to invoice that,
+	// as it does when an approval leaves it to them: the dry run names each,
+	// so that a quote the system it came from invoiced is not invoiced
+	// twice.
+	for _, q := range w.quotes {
+		if q.file.Status == models.QuoteApproved && q.row.Total > 0 &&
+			q.row.OneTimeAs != models.QuoteOnceSubscription && made.quoted[q] == nil {
+			w.warn(WarnQuotesUninvoiced).example(map[string]string{"number": q.row.Number})
+		}
 	}
 	if len(w.invoices) > 0 {
 		x := w.warn(WarnTaxesKept)
@@ -197,6 +217,109 @@ func (w *work) checkStatus(inv *invoice, bad func(string, ...any)) {
 	if f.VoidReason != "" {
 		bad("void_reason is given, and only a void invoice has one.")
 	}
+}
+
+// makers is what the invoices checked so far say made them: the invoice
+// of each run, by the subscription's id in the file and the run's day; how
+// many of each subscription's runs come; and the invoice of each quote's
+// one-time part.
+type makers struct {
+	runs   map[[2]string]*importfile.Invoice
+	ran    map[*subscription]int
+	quoted map[*quote]*importfile.Invoice
+}
+
+// checkRun notes what an invoice's run disagrees with, as BillCycle makes
+// one: a subscription's run bills its customer, on a day from the day the
+// subscription starts and before its next run, or else no later than the
+// day it ended or its cancellation ran to, and makes one invoice, which
+// its runs count. Which runs the file brings is its own to say: the
+// subscription's page lists those it does.
+func (w *work) checkRun(inv *invoice, made *makers, bad func(string, ...any)) {
+	f := inv.file
+	switch {
+	case f.Subscription == "" && f.RunOn == "":
+		return
+	case f.RunOn == "":
+		bad("run_on is missing: an invoice a subscription's run made says the day of the run.")
+		return
+	case f.Subscription == "":
+		bad("run_on is given, and only an invoice a subscription's run made has one.")
+		return
+	}
+	s := w.subscriptionByID[f.Subscription]
+	inv.sub = s
+	sf := s.file
+	if s.customer != inv.customer {
+		bad("subscription is %s's, and the invoice is %s's: a run bills its subscription's customer.",
+			s.customer.row.Name, inv.customer.row.Name)
+	}
+	switch {
+	case sf.Status == models.SubscriptionScheduled:
+		bad("subscription is %s, which is scheduled, and has made no run yet.", sf.ID)
+	case f.RunOn < sf.StartsOn:
+		bad("run_on is before %s starts, on %s.", sf.ID, sf.StartsOn)
+	case sf.NextRunOn != "" && f.RunOn >= sf.NextRunOn:
+		bad("run_on is not before %s's next run, on %s.", sf.ID, sf.NextRunOn)
+	case sf.NextRunOn == "" && sf.EndedOn != "" && f.RunOn > sf.EndedOn:
+		bad("run_on is after %s ended, on %s.", sf.ID, sf.EndedOn)
+	case sf.NextRunOn == "" && sf.EndedOn == "" && sf.CancelEndsOn != "" && f.RunOn > sf.CancelEndsOn:
+		bad("run_on is after %s's last day, %s, as it was cancelled.", sf.ID, sf.CancelEndsOn)
+	}
+	key := [2]string{sf.ID, f.RunOn}
+	if first, ok := made.runs[key]; ok {
+		bad("it is %s's run on %s, as %s on line %d is: a run makes one invoice.", sf.ID, f.RunOn, first.ID,
+			first.At)
+		return
+	}
+	made.runs[key] = f
+	made.ran[s]++
+}
+
+// checkRuns notes each subscription that the invoices say made more runs
+// than it counts, once the invoices are checked: runs counts every run it
+// made, those whose invoices come and those that do not.
+func (w *work) checkRuns(made *makers) {
+	for _, s := range w.subscriptions {
+		if n := made.ran[s]; n > s.file.Runs && s.file.Status != models.SubscriptionScheduled {
+			w.problem("subscriptions", s.file.At, s.file.ID, "runs is %d, and %d invoices are of its runs: runs "+
+				"counts every run it made.", s.file.Runs, n)
+		}
+	}
+}
+
+// checkQuoted notes what the quote an invoice names disagrees with, as
+// BillCycle invoices one: its approval made one invoice, of all the quote
+// bills once, for its customer, unless a subscription bills that with its
+// next run, as a line billed once, which makes its invoice then.
+func (w *work) checkQuoted(inv *invoice, made *makers, bad func(string, ...any)) {
+	f := inv.file
+	if f.Quote == "" {
+		return
+	}
+	q := w.quoteByID[f.Quote]
+	inv.quote = q
+	if q.customer != inv.customer {
+		bad("quote is %s's, and the invoice is %s's: a quote's invoice bills its customer.", q.customer.row.Name,
+			inv.customer.row.Name)
+	}
+	switch {
+	case q.file.Status != models.QuoteApproved:
+		bad("quote is %s, which is %s: only a quote that was approved makes an invoice.", q.file.Number,
+			q.file.Status)
+	case q.row.Total <= 0:
+		bad("quote is %s, which bills nothing once: the invoice a quote makes bills what it bills once.",
+			q.file.Number)
+	case w.billing[q] != nil:
+		bad("quote is %s, whose one-time part %s still bills with its next run: its invoice is made then.",
+			q.file.Number, w.billing[q].file.ID)
+	}
+	if first, ok := made.quoted[q]; ok {
+		bad("quote is %s, whose one-time part %s on line %d bills already: a quote makes one invoice of it.",
+			q.file.Number, first.ID, first.At)
+		return
+	}
+	made.quoted[q] = f
 }
 
 // checkLines reads an invoice's lines, taxes and sums, as written, noting
@@ -482,6 +605,14 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 	var taxed []models.InvoiceTax
 	for _, inv := range w.invoices {
 		inv.row.CustomerID = inv.customer.row.ID
+		if inv.sub != nil {
+			id, on := inv.sub.row.ID, inv.file.RunOn
+			inv.row.SubscriptionID, inv.row.RunOn = &id, &on
+		}
+		if inv.quote != nil {
+			id := inv.quote.row.ID
+			inv.row.QuoteID, inv.row.QuotePart = &id, models.QuotePartOneTime
+		}
 		if err := tx.WithContext(ctx).Create(&inv.row).Error; err != nil {
 			return fmt.Errorf("write invoice %s: %w", inv.file.ID, err)
 		}

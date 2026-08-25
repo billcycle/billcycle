@@ -769,9 +769,9 @@ describe("an entry in words", () => {
     ],
     [
       "an import undone, with the counts that moved since",
-      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "payment"] } }),
+      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "quote", "payment"] } }),
       "undid the import of Dec 4, 2026",
-      "Invoice and payment numbers go on from where they are, as they moved since",
+      "Invoice, quote, and payment numbers go on from where they are, as they moved since",
     ],
     [
       "a draft written, by what it is for and what it comes to",

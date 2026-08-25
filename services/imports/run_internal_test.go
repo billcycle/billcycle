@@ -169,9 +169,10 @@ func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
 			done.StagedUntil, done.RunningKey)
 	}
 	var moved []counters.Moved
-	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 3 ||
+	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 4 ||
 		moved[0].Kind != models.CounterInvoice || moved[0].After.Next != 17 ||
-		moved[1].Kind != models.CounterCreditNote || moved[1].After.Next != 4 {
+		moved[1].Kind != models.CounterQuote || moved[1].After.Next != 9 ||
+		moved[2].Kind != models.CounterCreditNote || moved[2].After.Next != 4 {
 		t.Errorf("counters before: %s (%v)", done.CountersBefore, err)
 	}
 	var before map[string]uint64

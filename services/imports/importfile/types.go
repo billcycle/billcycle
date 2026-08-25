@@ -200,7 +200,8 @@ type TaxRate struct {
 	Rate Pct    `json:"rate" import:"pct,required"`
 }
 
-// Invoice is a line of invoices.jsonl.
+// Invoice is a line of invoices.jsonl: one sent, made by hand, by a
+// subscription's run, or by a quote's approval.
 type Invoice struct {
 	At           int      `json:"-"`
 	ID           string   `json:"id" import:"id,required"`
@@ -229,6 +230,9 @@ type Invoice struct {
 	LateFeesOff  bool     `json:"late_fees_off,omitempty" import:"bool"`
 	CreatedBy    string   `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string   `json:"created_at,omitempty" import:"instant"`
+	Subscription string   `json:"subscription,omitempty" import:"ref(subscriptions)"`
+	RunOn        string   `json:"run_on,omitempty" import:"day"`
+	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
 }
 
 // Line is one of a document's lines: an item, or a discount on the lines

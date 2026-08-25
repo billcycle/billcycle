@@ -159,6 +159,30 @@ describe("a dry run's result", () => {
       ],
     },
     {
+      name: "invoices naming subscriptions left out",
+      warning: { code: "unlinked", count: 13, values: { link: "invoice_subscriptions" } },
+      want: [
+        "13 invoices were made by subscriptions' runs, and subscriptions are left out: they come across as made by hand.",
+      ],
+    },
+    {
+      name: "an invoice naming a subscription left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_subscriptions" } },
+      want: [
+        "1 invoice was made by a subscription's run, and subscriptions are left out: it comes across as made by hand.",
+      ],
+    },
+    {
+      name: "invoices naming quotes left out",
+      warning: { code: "unlinked", count: 2, values: { link: "invoice_quotes" } },
+      want: ["2 invoices were made by quotes' approvals, and quotes are left out: they come across without them."],
+    },
+    {
+      name: "an invoice naming a quote left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_quotes" } },
+      want: ["1 invoice was made by a quote's approval, and quotes are left out: it comes across without the quote."],
+    },
+    {
       name: "autopay off",
       warning: { code: "autopay_off", count: 8 },
       want: ["Customers come across with autopay off: no card or account is saved yet."],
@@ -250,6 +274,25 @@ describe("a dry run's result", () => {
       name: "a quote whose reminder is taken as sent",
       warning: { code: "quote_reminders", count: 1 },
       want: ["1 pending quote runs out within a week: its reminder is taken as sent."],
+    },
+    {
+      name: "an approved quote no invoice names",
+      warning: { code: "quotes_uninvoiced", count: 1, examples: [{ number: "QUO-2026-0005" }] },
+      want: [
+        "QUO-2026-0005 was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once.",
+      ],
+    },
+    {
+      name: "approved quotes no invoice names",
+      warning: {
+        code: "quotes_uninvoiced",
+        count: 13,
+        examples: [{ number: "QUO-2026-0005" }, { number: "QUO-2026-0009" }],
+        more: 11,
+      },
+      want: [
+        "QUO-2026-0005, QUO-2026-0009, and 11 more were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
+      ],
     },
     {
       name: "the business",
@@ -359,6 +402,11 @@ describe("a dry run's result", () => {
       name: "where the credit notes' count goes on from",
       warning: { code: "next_number", values: { kind: "credit_note", last: "CN-2026-0003", next: "CN-2026-0004" } },
       want: ["The next credit note number goes on from CN-2026-0003: CN-2026-0004."],
+    },
+    {
+      name: "where the quotes' count goes on from",
+      warning: { code: "next_number", values: { kind: "quote", last: "QUO-2026-0008", next: "QUO-2026-0009" } },
+      want: ["The next quote number goes on from QUO-2026-0008: QUO-2026-0009."],
     },
     {
       name: "no number that fits",

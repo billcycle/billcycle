@@ -4,11 +4,10 @@ A BillCycle import file brings a business's records into BillCycle in one
 go: its customers with their people and notes, its products, its
 invoices, payments and credit notes with their numbers, the refunds it
 gave, its quotes with their answers, and its subscriptions, as they
-stand. BillCycle reads
-the whole file and checks it before anything is written, does a dry run
-that works the whole import out and writes nothing, and then imports it,
-in one transaction. Until something new is added, the import can be
-undone.
+stand. BillCycle reads the whole file and checks it before anything is
+written, does a dry run that works the whole import out and writes
+nothing, and then imports it, in one transaction. Until something new is
+added, the import can be undone.
 
 Export everything on another BillCycle holds one, named
 `billcycle-import.zip`. For any other system, a converter written for it
@@ -315,6 +314,23 @@ sent keeps the business as Settings › General has it at the import, and
 the customer as imported, as one BillCycle sends does. It takes no late
 fee, and no reminder is sent for a reminder's day before the import.
 
+An invoice a subscription's run made names the subscription and the day
+of the run (`run_on`), and the subscription's page lists it among its
+runs. The run is its customer's, on a day from the subscription's
+`starts_on`, before its `next_run_on`, or, once it has none, no later
+than the day it ended or its cancellation ran to. A run makes one
+invoice, which the subscription's `runs` counts; a scheduled one has
+made none. Which runs the file brings is its own to say.
+
+An invoice a quote's approval made names the quote, and the quote's
+page lists it: one approved, for the same customer, that bills
+something once. The invoice bills all of that, and a quote makes one,
+whether on its approval, later, or with a subscription's run, which
+names both; none while a subscription still bills that part with its
+next run, as a line billed `once`. An approved quote that bills
+something once with an invoice, or later, and that no invoice names,
+offers staff to invoice it on its page: the dry run names each.
+
 <!-- importfile: Invoice -->
 | Field | Type | Required | What it holds |
 |---|---|---|---|
@@ -344,6 +360,9 @@ fee, and no reminder is sent for a reminder's day before the import.
 | `late_fees_off` | bool | no | it never takes a late fee |
 | `created_by` | user | no | who made it; the importing Admin if left out |
 | `created_at` | instant | no | when it was made; the moment of the import if left out |
+| `subscription` | ref(subscriptions) | no | the subscription whose run made it, as above; given with `run_on` |
+| `run_on` | day | no | the day of that run; given with `subscription` |
+| `quote` | ref(quotes) | no | the quote whose approval made it, as above |
 
 ### lines
 
@@ -565,7 +584,8 @@ What an approved quote billed every month started a subscription of its
 own, or was added to one the customer had: the subscription names the
 quote, as the one whose approval started it or added its lines
 ([subscriptions.jsonl](#subscriptionsjsonl)), and the quote's page links
-to it. A pending quote that adds what it bills every month to one of the
+to it. What it billed once was invoiced: the invoice names the quote
+([invoices.jsonl](#invoicesjsonl)), and the quote's page lists it. A pending quote that adds what it bills every month to one of the
 customer's subscriptions comes without naming it: approving it starts
 one of its own, unless staff choose the subscription in its editor
 first.
@@ -791,13 +811,15 @@ there were. Problems are:
 - a subscription whose schedule, end or status does not fit its days,
   whose lines do not come to its amount, or that names a quote that
   could not have started it or added its lines;
+- an invoice that names a run or a quote that could not have made it;
 - a BillCycle that is not empty.
 
 What is worth knowing does not stop the import, and the dry run lists it
 before you import: usernames not on Team, customers not in English, items
 whose amount is not their quantity times their price, numbers that do not
 fit, the payments the import numbers, the subscriptions' runs that move
-and those the import ends, and the like.
+and those the import ends, the approved quotes no invoice names, and the
+like.
 
 ## What does not come across
 

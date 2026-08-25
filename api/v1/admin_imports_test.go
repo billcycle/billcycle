@@ -840,3 +840,63 @@ func TestImportedSubscriptions(t *testing.T) {
 		t.Errorf("the portal lists %q", names)
 	}
 }
+
+// The invoices subscriptions' runs made are listed on the subscriptions'
+// pages, and named by their runs in the portal; the one a quote's approval
+// made is listed on the quote's page, as the invoice of what it bills once.
+func TestImportedRunsAndQuoteInvoices(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	var harbor models.Subscription
+	if err := a.db.Where("name = ?", "Managed IT & website care").Take(&harbor).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", harbor.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	var runs []string
+	for _, inv := range decode[struct {
+		Invoices []struct {
+			Number string `json:"number"`
+			RunOn  string `json:"run_on"`
+		} `json:"invoices"`
+	}](t, rec).Invoices {
+		runs = append(runs, inv.RunOn+" "+inv.Number)
+	}
+	if want := []string{"2026-12-01 INV-2026-0013", "2026-01-01 INV-2026-0001", "2025-12-01 INV-2025-0431"}; !slices.
+		Equal(runs, want) {
+		t.Errorf("its runs: %q, want %q", runs, want)
+	}
+
+	var c models.Customer
+	if err := a.db.Where("name = ?", "Harbor & Pine Dental").Take(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/INV-2026-0013",
+		cookie: a.portalSignIn(c)})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscription *uint64 `json:"subscription"`
+		RunOn        string  `json:"run_on"`
+	}](t, rec); got.Subscription == nil || *got.Subscription != harbor.ID || got.RunOn != "2026-12-01" {
+		t.Errorf("in the portal: %+v", got)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/QUO-2026-0005", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Started *struct {
+			Invoices []struct {
+				Number string `json:"number"`
+				Part   string `json:"part"`
+			} `json:"invoices"`
+		} `json:"started"`
+	}](t, rec).Started; got == nil || len(got.Invoices) != 1 || got.Invoices[0].Number != "INV-2026-0016" ||
+		got.Invoices[0].Part != models.QuotePartOneTime {
+		t.Errorf("QUO-2026-0005 started %+v", got)
+	}
+}

@@ -100,16 +100,21 @@ func fitting(numbers []string, form string, digits int) []string {
 	return out
 }
 
-// moveCounters moves the counts of the invoices', the credit notes' and
-// the payments' numbers on from those the import brought, through tx, and
+// moveCounters moves the counts of the invoices', the quotes', the credit
+// notes' and the payments' numbers on from those the import brought,
+// through tx, in the order Settings › Invoices & quotes lists them, and
 // says where each goes on from: a kind with no number among what came
-// leaves its count alone.
+// leaves its count alone. A quote has its number from the day it is
+// drafted, so every quote's moves the count.
 func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
-	var invoices, notes, payments []counters.Held
+	var invoices, quotes, notes, payments []counters.Held
 	for _, inv := range w.invoices {
 		if inv.row.Number != nil {
 			invoices = append(invoices, counters.Held{Number: *inv.row.Number, On: inv.row.IssuedOn})
 		}
+	}
+	for _, q := range w.quotes {
+		quotes = append(quotes, counters.Held{Number: q.row.Number, On: q.row.IssuedOn})
 	}
 	for _, n := range w.creditNotes {
 		notes = append(notes, counters.Held{Number: n.row.Number, On: n.row.IssuedOn})
@@ -120,7 +125,10 @@ func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
 	for _, kind := range []struct {
 		name string
 		held []counters.Held
-	}{{models.CounterInvoice, invoices}, {models.CounterCreditNote, notes}, {models.CounterPayment, payments}} {
+	}{
+		{models.CounterInvoice, invoices}, {models.CounterQuote, quotes}, {models.CounterCreditNote, notes},
+		{models.CounterPayment, payments},
+	} {
 		if len(kind.held) == 0 {
 			continue
 		}

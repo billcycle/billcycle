@@ -76,6 +76,11 @@ const (
 	// WarnQuoteReminders are the quotes waiting on their customers that run
 	// out within a week, whose reminder the import takes as sent.
 	WarnQuoteReminders = "quote_reminders"
+	// WarnQuotesUninvoiced are the approved quotes billing something once,
+	// with an invoice or later, that no invoice names as the one their
+	// approval made, whose pages offer to invoice it. Each example is a
+	// quote's number.
+	WarnQuotesUninvoiced = "quotes_uninvoiced"
 	// WarnBusiness says what sent invoices and quotes show of the
 	// business, as Settings › General has it now (Values: business,
 	// address).
@@ -147,17 +152,20 @@ type work struct {
 	payments      []*payment
 	creditNotes   []*creditNote
 	refunds       []*refund
-	// customerByID, quoteByID, invoiceByID, paymentByID and creditNoteByID
-	// are the records of those kinds by the file's ids, which other records
-	// name them by.
-	customerByID   map[string]*customer
-	quoteByID      map[string]*quote
-	invoiceByID    map[string]*invoice
-	paymentByID    map[string]*payment
-	creditNoteByID map[string]*creditNote
+	// customerByID, quoteByID, subscriptionByID, invoiceByID, paymentByID
+	// and creditNoteByID are the records of those kinds by the file's ids,
+	// which other records name them by.
+	customerByID     map[string]*customer
+	quoteByID        map[string]*quote
+	subscriptionByID map[string]*subscription
+	invoiceByID      map[string]*invoice
+	paymentByID      map[string]*payment
+	creditNoteByID   map[string]*creditNote
 	// joined is the subscription each quote's approval started or grew,
-	// which the quote names once both are written.
-	joined map[*quote]*subscription
+	// which the quote names once both are written, and billing the
+	// subscription that still bills a quote's one-time part with its next
+	// run, by a line billed once.
+	joined, billing map[*quote]*subscription
 
 	// ids are the IDs the records were written with, by kind and the
 	// file's id.
@@ -186,9 +194,10 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 	v := s.settings.Current()
 	return &work{
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
-		customerByID: map[string]*customer{}, quoteByID: map[string]*quote{}, invoiceByID: map[string]*invoice{},
+		customerByID: map[string]*customer{}, quoteByID: map[string]*quote{},
+		subscriptionByID: map[string]*subscription{}, invoiceByID: map[string]*invoice{},
 		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
-		ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
+		billing: map[*quote]*subscription{}, ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
 }
 

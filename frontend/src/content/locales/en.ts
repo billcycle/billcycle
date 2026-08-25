@@ -9269,6 +9269,7 @@ export const en = {
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
       invoice: "invoice",
+      quote: "quote",
       payment: "payment",
       credit_note: "credit note",
     },
@@ -9993,6 +9994,10 @@ export const en = {
           "{n} subscription names a product, which are left out: it comes across without it. | {n} subscriptions name a product, which are left out: they come across without it.",
         subscription_quotes:
           "{n} subscription names the quotes that started or grew it, which are left out: it comes across without them. | {n} subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
+        invoice_subscriptions:
+          "{n} invoice was made by a subscription's run, and subscriptions are left out: it comes across as made by hand. | {n} invoices were made by subscriptions' runs, and subscriptions are left out: they come across as made by hand.",
+        invoice_quotes:
+          "{n} invoice was made by a quote's approval, and quotes are left out: it comes across without the quote. | {n} invoices were made by quotes' approvals, and quotes are left out: they come across without them.",
         other:
           "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
       },
@@ -10026,6 +10031,10 @@ export const en = {
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
       quote_reminders:
         "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
+      // The approved quotes no invoice names, by number: "QUO-2026-0005 and 2 more were approved, …".
+      quotes_uninvoiced:
+        "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
+      quotes_uninvoicedMore: "{n} more",
       business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
       businessNone:
         "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",
@@ -10047,6 +10056,7 @@ export const en = {
       // The kinds of document numbered, as the lines on their numbers name them.
       numbered: {
         invoice: "invoice",
+        quote: "quote",
         payment: "payment",
         credit_note: "credit note",
       },

@@ -177,6 +177,9 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	if slices.Contains(kinds, "quotes") {
 		b.unlinkQuotes()
 	}
+	if slices.Contains(kinds, "subscriptions") {
+		b.unlinkSubscriptions()
+	}
 	return b, Problems{}, nil
 }
 
@@ -376,9 +379,16 @@ func (b *Batch) unlinkProducts() {
 }
 
 // unlinkQuotes drops the quotes the subscriptions name, as the one whose
-// approval started each and those that added its lines, the quotes being
-// left out, counting the subscriptions that named one.
+// approval started each and those that added its lines, and those the
+// invoices name, as the one whose approval made each, the quotes being
+// left out, counting the subscriptions and the invoices that named one.
 func (b *Batch) unlinkQuotes() {
+	for i := range b.File.Invoices {
+		if inv := &b.File.Invoices[i]; inv.Quote != "" {
+			inv.Quote = ""
+			b.Unlinked["invoice_quotes"]++
+		}
+	}
 	for i := range b.File.Subscriptions {
 		s := &b.File.Subscriptions[i]
 		named := s.Quote != ""
@@ -389,6 +399,19 @@ func (b *Batch) unlinkQuotes() {
 		}
 		if named {
 			b.Unlinked["subscription_quotes"]++
+		}
+	}
+}
+
+// unlinkSubscriptions drops the subscription the invoices name, as the one
+// whose run made each, with the run's day, the subscriptions being left
+// out, counting the invoices that named one: each comes as one made by
+// hand.
+func (b *Batch) unlinkSubscriptions() {
+	for i := range b.File.Invoices {
+		if inv := &b.File.Invoices[i]; inv.Subscription != "" {
+			inv.Subscription, inv.RunOn = "", ""
+			b.Unlinked["invoice_subscriptions"]++
 		}
 	}
 }

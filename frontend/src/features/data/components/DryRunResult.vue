@@ -99,6 +99,8 @@ function said(w: Warning): Part[][] {
         "quote_products",
         "subscription_products",
         "subscription_quotes",
+        "invoice_subscriptions",
+        "invoice_quotes",
         "payment_refunds",
         "payment_credit_notes",
       ].includes(v.link ?? "")
@@ -159,6 +161,13 @@ function said(w: Warning): Part[][] {
         names.push(t("imports.worth.usersMore", { n: whole(w.more) }));
       }
       return [text(t("imports.worth.users", { names: and(names), name: session.me?.name ?? "" }, n))];
+    }
+    case "quotes_uninvoiced": {
+      const numbers = w.examples.map((e) => e.number ?? "");
+      if (w.more > 0) {
+        numbers.push(t("imports.worth.quotes_uninvoicedMore", { n: whole(w.more) }));
+      }
+      return [text(t("imports.worth.quotes_uninvoiced", { numbers: and(numbers) }, n))];
     }
     default:
       return [text(t("imports.worth.other", { code: w.code, n: whole(n) }))];

@@ -46,6 +46,16 @@ func subOf(t *testing.T, f *importfile.File, id string) *importfile.Subscription
 	return nil
 }
 
+// unran makes the invoices of the runs of the subscription with id, or of
+// every subscription for "", invoices made by hand.
+func unran(f *importfile.File, id string) {
+	for i := range f.Invoices {
+		if inv := &f.Invoices[i]; id == "" || inv.Subscription == id {
+			inv.Subscription, inv.RunOn = "", ""
+		}
+	}
+}
+
 // subsOf are the subscriptions w wrote, read through tx, by their ids in
 // the file.
 func subsOf(t *testing.T, tx *gorm.DB, w *work) map[string]models.Subscription {
@@ -238,10 +248,15 @@ func TestAFileWithoutSubscriptions(t *testing.T) {
 	l := newLab(t)
 	f := sample(t)
 	f.Subscriptions, f.Manifest.Totals.Subscriptions = nil, nil
+	unran(f, "")
 	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
-		var n int64
+		var n, runs int64
 		if err := tx.Model(&models.Subscription{}).Count(&n).Error; err != nil || n != 0 {
 			t.Errorf("%d subscriptions (%v)", n, err)
+		}
+		if err := tx.Model(&models.Invoice{}).Where("subscription_id IS NOT NULL OR run_on IS NOT NULL").
+			Count(&runs).Error; err != nil || runs != 0 {
+			t.Errorf("%d runs (%v)", runs, err)
 		}
 	})
 	if x := warning(w, WarnSubscriptions); x != nil {
@@ -658,9 +673,12 @@ func TestTheRunsThatPassed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
 			f := sample(t)
-			// Bluebird Bakery's run, which moves in the sample, moves no more.
+			// Bluebird Bakery's run, which moves in the sample, moves no more;
+			// and the invoices of the subscription's runs come as made by hand,
+			// as what is looked at is the subscription's own days.
 			subOf(t, f, "sub-bluebird-web").NextRunOn = "2027-01-01"
 			tc.change(subOf(t, f, tc.id))
+			unran(f, tc.id)
 			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, w *work) {
 				s := subsOf(t, tx, w)[tc.id]
 				if s.Status != tc.status || s.StartsOn != tc.starts || orNil(s.NextRunOn) != tc.next ||

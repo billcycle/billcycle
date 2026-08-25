@@ -87,9 +87,13 @@ func TestUndo(t *testing.T) {
 			t.Errorf("%s keeps %d rows", table, n)
 		}
 	}
-	var c models.Counter
-	if err := l.db.Where("kind = ?", models.CounterInvoice).Take(&c).Error; err != nil || c.Next != 1 {
-		t.Errorf("the invoice count goes on from %d (%v)", c.Next, err)
+	// Every count the import moved is back where it was, the quotes' too.
+	for _, kind := range []string{models.CounterInvoice, models.CounterQuote, models.CounterCreditNote,
+		models.CounterPayment} {
+		var c models.Counter
+		if err := l.db.Where("kind = ?", kind).Take(&c).Error; err != nil || c.Next != 1 || c.Issued != 0 {
+			t.Errorf("the %s count goes on from %d, %d issued (%v)", kind, c.Next, c.Issued, err)
+		}
 	}
 	var entry models.Activity
 	if err := l.db.Where("action = ?", ActionUndone).Take(&entry).Error; err != nil {

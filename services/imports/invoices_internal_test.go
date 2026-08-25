@@ -15,6 +15,8 @@ package imports
 
 import (
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,7 +169,8 @@ func TestWriteTheSample(t *testing.T) {
 		for _, c := range counts {
 			next[c.Kind] = c.Next
 		}
-		if next[models.CounterInvoice] != 17 || next[models.CounterCreditNote] != 4 || next[models.CounterPayment] != 12 {
+		if next[models.CounterInvoice] != 17 || next[models.CounterQuote] != 9 || next[models.CounterCreditNote] != 4 ||
+			next[models.CounterPayment] != 12 {
 			t.Errorf("the counts go on at %v", next)
 		}
 
@@ -180,6 +183,169 @@ func TestWriteTheSample(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The invoices subscriptions' runs made come as theirs, each with the day
+// of its run, and the one a quote's approval made as the quote's, of what
+// it bills once: the subscription's page and the quote's list them.
+func TestInvoicesRunsAndQuotesMade(t *testing.T) {
+	l := newLab(t)
+	w := l.workOut(t, Sample(), Choices{}, func(tx *gorm.DB, w *work) {
+		subs := map[uint64]string{}
+		for id, s := range subsOf(t, tx, w) {
+			subs[s.ID] = id
+		}
+		quotes := map[uint64]string{}
+		for number, q := range quotesOf(t, tx) {
+			quotes[q.ID] = number
+		}
+		runs, quoted := map[string][]string{}, map[string]string{}
+		for number, inv := range invoicesOf(t, tx) {
+			if inv.SubscriptionID != nil {
+				id := subs[*inv.SubscriptionID]
+				runs[id] = append(runs[id], orNil(inv.RunOn)+" "+number)
+			}
+			if inv.SubscriptionID == nil && inv.RunOn != nil {
+				t.Errorf("%s runs on %s, of no subscription", number, *inv.RunOn)
+			}
+			if inv.QuoteID != nil {
+				quoted[quotes[*inv.QuoteID]] = number + " " + inv.QuotePart
+			}
+		}
+		for _, r := range runs {
+			slices.Sort(r)
+		}
+		if want := map[string][]string{
+			"sub-harbor-it":        {"2025-12-01 INV-2025-0431", "2026-01-01 INV-2026-0001", "2026-12-01 INV-2026-0013"},
+			"sub-kestrel-it":       {"2025-12-01 INV-2025-0418", "2026-01-01 INV-2026-0002", "2026-12-01 INV-2026-0012"},
+			"sub-copperline-fleet": {"2026-01-15 INV-2026-0003", "2026-11-15 INV-2026-0009"},
+			"sub-summit-site":      {"2026-09-01 INV-2026-0006", "2026-10-01 INV-2026-0011"},
+			"sub-mapleton-site":    {"2026-10-01 INV-2026-0007"},
+			"sub-highline-it":      {"2026-07-01 INV-2026-0008"},
+			"sub-bluebird-web":     {"2026-11-01 INV-2026-0014"},
+		}; !reflect.DeepEqual(runs, want) {
+			t.Errorf("runs: %v, want %v", runs, want)
+		}
+		if want := map[string]string{"QUO-2026-0005": "INV-2026-0016 " + models.QuotePartOneTime}; !reflect.DeepEqual(
+			quoted, want) {
+			t.Errorf("quoted: %v, want %v", quoted, want)
+		}
+	})
+	if x := warning(w, WarnQuotesUninvoiced); x != nil {
+		t.Errorf("uninvoiced: %+v", x)
+	}
+}
+
+func TestRunsAndQuotesThatCouldNotHaveMadeAnInvoice(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(f *importfile.File)
+		says   string
+	}{
+		{"a run without its day", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0013").RunOn = "" },
+			"invoices.jsonl, line 15, inv-2026-0013: run_on is missing: an invoice a subscription's run made says " +
+				"the day of the run."},
+		{"a day without its run", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0004").RunOn = "2026-03-18" },
+			"line 6, inv-2026-0004: run_on is given, and only an invoice a subscription's run made has one."},
+		{"another customer's subscription", func(f *importfile.File) {
+			inv := invoiceOf(t, f, "inv-2026-0004")
+			inv.Subscription, inv.RunOn = "sub-harbor-it", "2026-03-01"
+		}, "line 6, inv-2026-0004: subscription is Harbor & Pine Dental's, and the invoice is Juniper Ridge " +
+			"Veterinary's: a run bills its subscription's customer."},
+		{"a subscription that has not run", func(f *importfile.File) {
+			inv := invoiceOf(t, f, "inv-2026-0009")
+			inv.Subscription, inv.RunOn = "sub-copperline-it", "2026-11-15"
+		}, "line 11, inv-2026-0009: subscription is sub-copperline-it, which is scheduled, and has made no run yet."},
+		{"a run before the start", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0003").RunOn = "2024-01-15" },
+			"line 5, inv-2026-0003: run_on is before sub-copperline-fleet starts, on 2024-02-15."},
+		{"a run on the next run's day", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0009").RunOn = "2026-12-15"
+		}, "line 11, inv-2026-0009: run_on is not before sub-copperline-fleet's next run, on 2026-12-15."},
+		{"a run after the end", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0008").RunOn = "2026-08-02" },
+			"line 10, inv-2026-0008: run_on is after sub-highline-it ended, on 2026-08-01."},
+		{"a run after a cancellation's last day", func(f *importfile.File) {
+			s := subOf(t, f, "sub-harbor-it")
+			s.NextRunOn, s.CancelledAt, s.CancelledBy, s.CancelEndsOn =
+				"", "2026-11-10T09:00:00-05:00", "Lena Fields", "2026-11-30"
+		}, "line 15, inv-2026-0013: run_on is after sub-harbor-it's last day, 2026-11-30, as it was cancelled."},
+		{"two invoices of one run", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0001").RunOn = "2025-12-01" },
+			"line 3, inv-2026-0001: it is sub-harbor-it's run on 2025-12-01, as inv-2025-0431 on line 2 is: a run " +
+				"makes one invoice."},
+		{"more invoices than runs", func(f *importfile.File) { subOf(t, f, "sub-copperline-fleet").Runs = 1 },
+			"subscriptions.jsonl, line 2, sub-copperline-fleet: runs is 1, and 2 invoices are of its runs: runs " +
+				"counts every run it made."},
+		{"another customer's quote", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0013").Quote = "q-juniper-cabling"
+		}, "line 15, inv-2026-0013: quote is Juniper Ridge Veterinary's, and the invoice is Harbor & Pine Dental's: " +
+			"a quote's invoice bills its customer."},
+		{"a quote not approved", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0013").Quote = "q-harbor-refresh"
+		}, "line 15, inv-2026-0013: quote is QUO-2026-0007, which is pending: only a quote that was approved makes " +
+			"an invoice."},
+		{"a quote billing nothing once", func(f *importfile.File) {
+			q := quoteOf(t, f, "q-copperline-it")
+			q.Lines, q.Subtotal, q.Total = q.Lines[1:], "0.00", "0.00"
+			s := subOf(t, f, "sub-copperline-it")
+			s.Lines = s.Lines[:1]
+			retotal(t, f)
+			invoiceOf(t, f, "inv-2026-0009").Quote = "q-copperline-it"
+		}, "line 11, inv-2026-0009: quote is QUO-2026-0004, which bills nothing once: the invoice a quote makes " +
+			"bills what it bills once."},
+		{"a quote whose part a run still bills", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0009").Quote = "q-copperline-it"
+		}, "line 11, inv-2026-0009: quote is QUO-2026-0004, whose one-time part sub-copperline-it still bills with " +
+			"its next run: its invoice is made then."},
+		{"two invoices of one quote", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0010").Quote = "q-juniper-cabling"
+		}, "line 18, inv-2026-0016: quote is QUO-2026-0005, whose one-time part inv-2026-0010 on line 12 bills " +
+			"already: a quote makes one invoice of it."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			tc.change(f)
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(*gorm.DB, *work) { t.Error("written") })
+			if got := said(w); !strings.Contains(got, tc.says) {
+				t.Errorf("problems:\n%s\nwant %q", got, tc.says)
+			}
+		})
+	}
+}
+
+// An approved quote that bills something once with an invoice, or later,
+// and that no invoice names, offers staff to invoice it on its page: the
+// dry run names each. One that bills it with its subscription's run is
+// billed then.
+func TestApprovedQuotesNoInvoiceNames(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(f *importfile.File)
+		want   []map[string]string
+	}{
+		{"one invoiced", func(f *importfile.File) { invoiceOf(t, f, "inv-2026-0016").Quote = "" },
+			[]map[string]string{{"number": "QUO-2026-0005"}}},
+		{"one left to staff", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0016").Quote = ""
+			quoteOf(t, f, "q-juniper-cabling").OneTimeAs = models.QuoteOnceLater
+		}, []map[string]string{{"number": "QUO-2026-0005"}}},
+		{"one billed with its subscription", func(f *importfile.File) {
+			subOf(t, f, "sub-copperline-it").Lines[1].Quote = ""
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			tc.change(f)
+			w := l.workOut(t, fileOf(t, f), Choices{}, nil)
+			x := warning(w, WarnQuotesUninvoiced)
+			switch {
+			case tc.want == nil && x != nil:
+				t.Errorf("uninvoiced: %+v", x)
+			case tc.want != nil && (x == nil || x.Count != len(tc.want) || !reflect.DeepEqual(x.Examples, tc.want)):
+				t.Errorf("uninvoiced: %+v, want %v", x, tc.want)
+			}
+		})
+	}
 }
 
 func TestInvoicesThatStopTheImport(t *testing.T) {

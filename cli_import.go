@@ -403,6 +403,18 @@ func worthKnowing(x *imports.Warning) []string {
 	case imports.WarnQuoteReminders:
 		return []string{fmt.Sprintf("%s within a week: %s reminder is taken as sent.",
 			counted(x.Count, "pending quote runs out", "pending quotes run out"), pick(x.Count, "its", "their"))}
+	case imports.WarnQuotesUninvoiced:
+		var numbers []string
+		for _, e := range x.Examples {
+			numbers = append(numbers, e["number"])
+		}
+		if x.More > 0 {
+			numbers = append(numbers, utils.Whole(x.More)+" more")
+		}
+		return []string{fmt.Sprintf("%s %s approved, and no invoice names %s as the one %s approval made: %s "+
+			"to invoice what %s once.", and(numbers), pick(x.Count, "was", "were"), pick(x.Count, "it", "them"),
+			pick(x.Count, "its", "their"), pick(x.Count, "its page offers", "their pages offer"),
+			pick(x.Count, "it bills", "each bills"))}
 	case imports.WarnBusiness:
 		business := v["business"]
 		if business == "" {
@@ -479,6 +491,15 @@ func unlinked(link string, count int) string {
 		return fmt.Sprintf("%s the quotes that started or grew %s, which are left out: %s without them.",
 			counted(count, "subscription names", "subscriptions name"), pick(count, "it", "them"),
 			pick(count, "it comes across", "they come across"))
+	case "invoice_subscriptions":
+		return fmt.Sprintf("%s by %s, and subscriptions are left out: %s as made by hand.",
+			counted(count, "invoice was made", "invoices were made"), pick(count, "a subscription's run",
+				"subscriptions' runs"), pick(count, "it comes across", "they come across"))
+	case "invoice_quotes":
+		return fmt.Sprintf("%s by %s, and quotes are left out: %s without %s.",
+			counted(count, "invoice was made", "invoices were made"), pick(count, "a quote's approval",
+				"quotes' approvals"), pick(count, "it comes across", "they come across"),
+			pick(count, "the quote", "them"))
 	case "payment_refunds":
 		return fmt.Sprintf("%s refunded, and refunds are left out: %s too, as what is left of a payment is "+
 			"known from its refunds.", counted(count, "payment was", "payments were"),
