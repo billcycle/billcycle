@@ -9,9 +9,10 @@ import { startWithAdmin, type Started } from "./start";
 // Importing BillCycle's own file through the real server, as somebody moving in from another system does on their
 // first day. The empty Subscriptions page offers an Admin the import, and Home's setup list leads them to it; they
 // download the sample file there and upload it, see what it holds, do a dry run that writes nothing, import it, and read
-// Done. The overview then says what came across, with Undo, which takes everything back out while the sign-in is
-// recent, and the overview says that too. Billing, who may not import, is offered no import on the pages that start
-// empty, and has no Import & export under Settings.
+// Done. The overview then says what came across, and the sample's quote, credit notes and subscription open with what
+// the file said of them. Undo takes everything back out while the sign-in is recent, and the overview says that too.
+// Billing, who may not import, is offered no import on the pages that start empty, and has no Import & export under
+// Settings.
 //
 // An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
 // on a port no other test running at once has.
@@ -164,6 +165,38 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.goto(at("/admin/customers"));
   await expect(page).toHaveTitle("Customers · BillCycle");
   await expect(page.getByRole("link", { name: "Harbor & Pine Dental" })).toBeVisible();
+
+  // A quote, with the answer its customer gave through the link, and the invoice its approval made, which leaves
+  // nothing of it to invoice.
+  await page.goto(at("/admin/quotes/QUO-2026-0005"));
+  await expect(page).toHaveTitle("QUO-2026-0005 · BillCycle");
+  const approval = page.locator("[data-test=approval]");
+  await expect(approval).toContainText("Dr. Elena Park");
+  await expect(approval).toContainText("“Elena Park”");
+  await expect(page.locator("[data-test=started]")).toContainText("INV-2026-0016");
+  await expect(page.locator("[data-test=invoice-rest]")).toHaveCount(0);
+
+  // Its credit note, applied to that invoice; and one given back through a payment by check, which was by hand.
+  await page.goto(at("/admin/credit-notes/CN-2026-0002"));
+  await expect(page).toHaveTitle("CN-2026-0002 · BillCycle");
+  await expect(page.locator("[data-test=went]")).toHaveText("Applied in full to INV-2026-0016 on December 3, 2026.");
+  await page.goto(at("/admin/credit-notes/CN-2026-0001"));
+  await expect(page).toHaveTitle("CN-2026-0001 · BillCycle");
+  await expect(page.locator("[data-test=refunded]")).toHaveText(
+    "Refunded by hand on February 6, 2026. Nothing is left to use.",
+  );
+
+  // A subscription, with the invoices its runs made, which comes across charging nothing itself.
+  await page.goto(at("/admin/subscriptions"));
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await page
+    .locator("tbody tr", { hasText: "Managed IT & website care" })
+    .getByRole("link", { name: "Harbor & Pine Dental" })
+    .click();
+  await expect(page).toHaveTitle("Managed IT & website care · BillCycle");
+  await expect(page.locator("tbody tr")).toContainText(["INV-2026-0013", "INV-2026-0001", "INV-2025-0431"]);
+  const details = page.locator(".card", { has: page.getByRole("heading", { name: "Details" }) });
+  await expect(details).toContainText("No; autopay is off");
 
   // Undo, with the sign-in still recent, takes it all back out, and the overview says so.
   await page.goto(at("/admin/settings/data"));
