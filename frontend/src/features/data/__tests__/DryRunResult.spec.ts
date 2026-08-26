@@ -51,6 +51,27 @@ describe("a dry run's result", () => {
     expect(w.findComponent(RouterLinkStub).props("to")).toEqual({ name: "admin-settings-taxes" });
   });
 
+  it("shows six cards at most, the first in the page's order, as drawn", () => {
+    const w = show({
+      ...ready,
+      brought: [
+        { kind: "refunds", count: 2 },
+        { kind: "credit_notes", count: 3 },
+        { kind: "subscriptions", count: 9 },
+        { kind: "quotes", count: 5 },
+        ...ready.brought,
+      ],
+    });
+    expect(w.findAll(".row .border").map((c) => c.text())).toEqual([
+      "Customers8",
+      "Invoices18",
+      "Payments12",
+      "Quotes5",
+      "Subscriptions9",
+      "Products6",
+    ]);
+  });
+
   it("says the totals in more currencies, and when nothing is outstanding", () => {
     const more = show({
       ...ready,

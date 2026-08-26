@@ -7,10 +7,11 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Importing BillCycle's own file through the real server, as somebody moving in from another system does on their
-// first day. Home's setup list leads an Admin to the import; they download the sample file there and upload it, see what
-// it holds, do a dry run that writes nothing, import it, and read Done. The overview then says what came across, with
-// Undo, which takes everything back out while the sign-in is recent, and the overview says that too. Billing, who may
-// not import, is offered no import on the pages that start empty, and has no Import & export under Settings.
+// first day. The empty Subscriptions page offers an Admin the import, and Home's setup list leads them to it; they
+// download the sample file there and upload it, see what it holds, do a dry run that writes nothing, import it, and read
+// Done. The overview then says what came across, with Undo, which takes everything back out while the sign-in is
+// recent, and the overview says that too. Billing, who may not import, is offered no import on the pages that start
+// empty, and has no Import & export under Settings.
 //
 // An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
 // on a port no other test running at once has.
@@ -51,7 +52,16 @@ function row(page: Page, title: string) {
 }
 
 test("an Admin imports the sample file from Home's first day, and undoes it", async ({ page }) => {
-  await signIn(page, "/admin/", ADMIN.username, ADMIN.password);
+  await signIn(page, "/admin/subscriptions", ADMIN.username, ADMIN.password);
+
+  // The empty Subscriptions page offers the import beside New subscription.
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await expect(page.getByRole("heading", { name: "No subscriptions yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText([
+    "New subscription",
+    "Import from another system",
+  ]);
+  await page.goto(at("/admin/"));
   await expect(page).toHaveTitle("Home · BillCycle");
 
   // Home's setup list asks for the customers, until there is one, and leads to the import.
@@ -131,6 +141,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   );
   await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
     "Stop the earlier system",
+    "Check the subscriptions",
     "Invite customers to the portal",
     "Connect Stripe and PayPal",
   ]);
@@ -205,7 +216,7 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page.getByRole("link", { name: "Import from another system" })).toHaveCount(0);
   await expect(page.getByText("Bring your customers")).toHaveCount(0);
 
-  // Nor do the empty Customers and Invoices.
+  // Nor do the empty Customers, Invoices and Subscriptions.
   await page.goto(at("/admin/customers"));
   await expect(page).toHaveTitle("Customers · BillCycle");
   await expect(page.getByRole("heading", { name: "No customers yet" })).toBeVisible();
@@ -215,6 +226,10 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page).toHaveTitle("Invoices · BillCycle");
   await expect(page.getByRole("heading", { name: "No invoices yet" })).toBeVisible();
   await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New invoice", "New subscription"]);
+  await page.goto(at("/admin/subscriptions"));
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await expect(page.getByRole("heading", { name: "No subscriptions yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New subscription"]);
 
   // Settings lists no Import & export, and its address is not theirs to open.
   await page.goto(at("/admin/settings/general"));

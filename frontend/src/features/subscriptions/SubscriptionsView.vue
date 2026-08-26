@@ -43,7 +43,8 @@ import { money } from "@/utils/money";
 // active; what autopay collects of it, as a share of it, from how many of the active; and the next day any subscription
 // runs, with how many invoices it makes and what they bill before tax. The line under the title says the same of
 // monthly recurring, and how many autopay charges. With no subscription yet, the page says what one is rather than show
-// an empty list.
+// an empty list, and offers New subscription to the roles that send invoices, which a subscription does, and the import
+// from another system to those who may import (Admins).
 //
 // Cancelled lists those their customers cancelled in the portal that are yet to end, which Active counts too, and has
 // a notice in place of the figures, as drawn: of the one, with what it leaves owed and Open, or of how many there are
@@ -75,6 +76,7 @@ const autopaying = computed<Autopaying | "">(() =>
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const failing = computed(() => route.query.failing === "1");
 const canMake = computed(() => session.can("invoices.send"));
+const canImport = computed(() => session.can("settings.server"));
 const canSeeActivity = computed(() => session.can("records.read"));
 const tries = useTriesWords();
 
@@ -357,12 +359,16 @@ const matched = computed(() => {
     <div class="card-body">
       <EmptyState :title="t('subscriptions.none')">
         {{ t("subscriptions.noneMore") }}
-        <template v-if="canMake" #actions>
+        <template v-if="canMake || canImport" #actions>
           <RouterLink
+            v-if="canMake"
             :to="{ name: 'admin-subscription-new' }"
             class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("subscriptions.new") }}
+          </RouterLink>
+          <RouterLink v-if="canImport" :to="{ name: 'admin-settings-data-import' }" class="btn btn-outline-secondary">
+            {{ t("subscriptions.importElsewhere") }}
           </RouterLink>
         </template>
       </EmptyState>

@@ -2353,7 +2353,7 @@ export const en = {
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
     import: "Import from another system",
-    importDetail: "Customers, invoices and payments, with their numbers",
+    importDetail: "Customers, invoices, quotes and payments, with their numbers",
     team: "Add your team",
     teamDetail: "Each with a temporary password",
     open: "Open",
@@ -5233,7 +5233,9 @@ export const en = {
     // Run log opens Activity on the subscriptions' area.
     runLog: "Run log",
     none: "No subscriptions yet",
-    noneMore: "A subscription issues an invoice on a schedule.",
+    noneMore:
+      "A subscription issues an invoice on a schedule, and charges the customer's saved card, bank account or PayPal account when autopay is on for them.",
+    importElsewhere: "Import from another system",
     // How often one runs: "Every month, on the 1st", "Every quarter, on the 15th", "Every 2 weeks". The day of the
     // month is said for a schedule in months or years.
     every: {
@@ -9955,6 +9957,8 @@ export const en = {
       next: "Next",
       stop: "Stop the earlier system",
       stopAbout: "So it sends no more invoices or reminders of its own.",
+      subscriptions: "Check the subscriptions",
+      subscriptionsAbout: "Each runs from its next date, sent and charged as set.",
       invite: "Invite customers to the portal",
       inviteAbout: "From Customers, one at a time or all at once.",
       connect: "Connect Stripe and PayPal",

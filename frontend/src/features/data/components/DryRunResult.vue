@@ -44,13 +44,16 @@ function matched(open: Open[]): string {
 }
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 
-// The cards: what would come across, kind by kind, by what each becomes.
+// The cards: what would come across, kind by kind, by what each becomes: the first six, in the page's order, as drawn.
+// What comes of the rest is in the table before, and Done says it with "and the rest".
 const cards = computed(() =>
-  inOrder(props.result.brought).map((b) => ({
-    kind: b.kind,
-    label: te(`imports.becomes.${b.kind}`) ? t(`imports.becomes.${b.kind}`) : b.kind,
-    count: b.count.toLocaleString(locale.value),
-  })),
+  inOrder(props.result.brought)
+    .slice(0, 6)
+    .map((b) => ({
+      kind: b.kind,
+      label: te(`imports.becomes.${b.kind}`) ? t(`imports.becomes.${b.kind}`) : b.kind,
+      count: b.count.toLocaleString(locale.value),
+    })),
 );
 
 // A line worth knowing is said in parts: words, or words that name a settings page, which link to it (Settings › Taxes

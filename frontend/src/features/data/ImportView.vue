@@ -44,8 +44,9 @@ import { dayAndYear, localDay } from "@/utils/dates";
 //
 // What the drawing does not show is drawn in its shapes: a run as the export's bar; problems as a list under a danger
 // alert, with Upload another file; a run that failed, with Do a dry run again; and Import now refused on SQLite for the
-// time the write would hold every other change (bound). The drawing's Next item on subscriptions comes with them, and
-// the Export sentence of the details with Export; Connect Stripe and PayPal shows only while one of them is not.
+// time the write would hold every other change (bound). The Export sentence of the details comes with Export. Of the
+// drawing's Next items, Check the subscriptions shows only when the import brought some, and Connect Stripe and PayPal
+// only while one of them is not connected.
 const FILES = ".zip,application/zip";
 // The states before an import is imported in which it can be given up, which Cancel does.
 const OPEN = ["counting", "counted", "ready", "problems", "failed"];
@@ -259,10 +260,16 @@ const done = computed(() => {
 });
 const NEXT = [
   { key: "stop", icon: "power", to: "" },
+  { key: "subscriptions", icon: "arrow-repeat", to: "admin-subscriptions" },
   { key: "invite", icon: "people", to: "admin-customers" },
   { key: "connect", icon: "credit-card", to: "admin-settings-payments" },
 ];
-const next = computed(() => NEXT.filter((n) => n.key !== "connect" || !connected.value));
+const subscribed = computed(() =>
+  (imp.value?.result?.brought ?? []).some((b) => b.kind === "subscriptions" && b.count > 0),
+);
+const next = computed(() =>
+  NEXT.filter((n) => (n.key !== "connect" || !connected.value) && (n.key !== "subscriptions" || subscribed.value)),
+);
 async function undo(): Promise<void> {
   if (asksFirst() && !(await session.askForPassword())) {
     return;
