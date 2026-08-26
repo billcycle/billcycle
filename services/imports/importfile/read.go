@@ -357,6 +357,19 @@ func (r *reading) totals(f *File) {
 		t := f.Manifest.Totals.Payments[c]
 		amounts("payments", c, map[string]Money{"amount": t.Amount, "unapplied": t.Unapplied})
 	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.CreditNotes)) {
+		t := f.Manifest.Totals.CreditNotes[c]
+		amounts("credit_notes", c, map[string]Money{"total": t.Total, "unused": t.Unused})
+	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.Refunds)) {
+		amounts("refunds", c, map[string]Money{"amount": f.Manifest.Totals.Refunds[c].Amount})
+	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.Quotes)) {
+		amounts("quotes", c, map[string]Money{"total": f.Manifest.Totals.Quotes[c].Total})
+	}
+	for _, c := range slices.Sorted(maps.Keys(f.Manifest.Totals.Subscriptions)) {
+		amounts("subscriptions", c, map[string]Money{"amount": f.Manifest.Totals.Subscriptions[c].Amount})
+	}
 }
 
 // refs finds each ref's record: a ref to no record of its kind is a

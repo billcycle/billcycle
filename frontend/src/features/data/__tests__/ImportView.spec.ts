@@ -47,6 +47,7 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
       { path: "/settings/data", name: "admin-settings-data", component: Blank },
       { path: "/settings/data/import", name: "admin-settings-data-import", component: ImportView },
       { path: "/customers", name: "admin-customers", component: Blank },
+      { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
     ],
   });
   await router.push("/settings/data/import");
@@ -410,6 +411,29 @@ describe("the import's steps", () => {
     // The settings are read once, for the side nav's dots too.
     expect(asked(fetchMock).filter((a) => a === "GET /admin/settings")).toHaveLength(1);
     expect(w.find(".bc-sidenav .bc-dot").exists()).toBe(true);
+  });
+
+  it("offers to check the subscriptions, second, when the import brought some", async () => {
+    const brought = (count: number) => ({ ...ready, brought: [...ready.brought, { kind: "subscriptions", count }] });
+    const items = (w: VueWrapper) =>
+      w
+        .findAll(".list-group-item")
+        .map((li) => [
+          li.get(".fw-semibold").text(),
+          li.get(".small").text(),
+          li.find("a.btn").exists() ? li.get("a.btn").attributes("href") : "",
+        ]);
+    const w = await open({ "GET /admin/imports": standing({ last: imported({ result: brought(9) }) }) });
+    expect(items(w).slice(0, 3)).toEqual([
+      ["Stop the earlier system", "So it sends no more invoices or reminders of its own.", ""],
+      ["Check the subscriptions", "Each runs from its next date, sent and charged as set.", "/subscriptions"],
+      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers"],
+    ]);
+    expect(w.get(".list-group-item:nth-child(2) i").classes()).toContain("bi-arrow-repeat");
+    w.unmount();
+    wrapper = null;
+    const none = await open({ "GET /admin/imports": standing({ last: imported({ result: brought(0) }) }) });
+    expect(items(none).map(([what]) => what)).not.toContain("Check the subscriptions");
   });
 
   it("says what was brought when it is four kinds or fewer, and a dry run of no time", async () => {

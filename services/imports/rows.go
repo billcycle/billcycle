@@ -49,11 +49,23 @@ var carried = []table{
 	{"people", models.Person{}},
 	{"customer_people", models.Membership{}},
 	{"customer_notes", models.CustomerNote{}},
+	{"quotes", models.Quote{}},
+	{"quote_lines", models.QuoteLine{}},
+	{"quote_taxes", models.QuoteTax{}},
+	{"quote_decisions", models.QuoteDecision{}},
+	{"subscriptions", models.Subscription{}},
+	{"subscription_lines", models.SubscriptionLine{}},
+	{"subscription_changes", models.SubscriptionChange{}},
 	{"invoices", models.Invoice{}},
 	{"invoice_lines", models.InvoiceLine{}},
 	{"invoice_taxes", models.InvoiceTax{}},
 	{"payments", models.Payment{}},
 	{"payment_allocations", models.PaymentAllocation{}},
+	{"credit_notes", models.CreditNote{}},
+	{"credit_note_taxes", models.CreditNoteTax{}},
+	{"credit_note_allocations", models.CreditNoteAllocation{}},
+	{"refunds", models.Refund{}},
+	{"refund_allocations", models.RefundAllocation{}},
 }
 
 // readBefore notes the highest ID each table the import writes holds before

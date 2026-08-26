@@ -83,10 +83,14 @@ func TestTheImportCommand(t *testing.T) {
 	}
 	wantAll(t, "the dry run", out,
 		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
-		"\n  Customers   8  With their people, notes, terms and tax exemptions\n",
-		"\n  Invoices   18  Numbers kept, INV-2025-0418 to INV-2026-0015\n",
-		"\n  Tax rates   3  Kept on the invoices that used them\n",
-		"Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.\n",
+		"\n  Customers       8  With their people, notes, terms and tax exemptions\n",
+		"\n  Invoices       19  Numbers kept, INV-2025-0418 to INV-2026-0016\n",
+		"\n  Quotes          5  With their answers, and what an approval started\n",
+		"\n  Subscriptions   9  Each on its own schedule, from its next run\n",
+		"\n  Tax rates       3  Kept on the invoices, quotes and credit notes that used them\n",
+		"\n  Credit notes    3  With their taxes, and where they were applied\n",
+		"\n  Refunds         2  Against the payments they gave back\n",
+		"Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
 		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
@@ -104,7 +108,9 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 18 invoices, 12 payments, 6 products and 3 tax rates. The totals match the file's: ",
+		": 8 customers, 19 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 3 credit notes "+
+			"and 2 refunds. "+
+			"The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
 	prepared(t, func(gdb *gorm.DB) error {
@@ -271,26 +277,133 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		{"one paid by payments left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "invoice_payments"}},
 			[]string{"1 invoice was paid by payments, which are left out: it keeps what was paid of it."}},
+		{"paid by credit notes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "invoice_credit_notes"}},
+			[]string{"2 invoices were paid by credit notes, which are left out: they keep what was paid of them."}},
+		{"refunded, with the refunds left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "payment_refunds"}},
+			[]string{"2 payments were refunded, and refunds are left out: they are left out too, as what is left of a " +
+				"payment is known from its refunds."}},
+		{"one refunded, with the refunds left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "payment_refunds"}},
+			[]string{"1 payment was refunded, and refunds are left out: it is left out too, as what is left of a " +
+				"payment is known from its refunds."}},
+		{"giving back credit notes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "payment_credit_notes"}},
+			[]string{"2 payments gave back credit notes' credit, and credit notes are left out: they are left out " +
+				"too, with their refunds."}},
+		{"one giving back credit notes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "payment_credit_notes"}},
+			[]string{"1 payment gave back credit notes' credit, and credit notes are left out: it is left out too, " +
+				"with its refunds."}},
 		{"naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
 			Values: map[string]string{"link": "invoice_products"}},
 			[]string{"2 invoices name a product, which are left out: they come across without it."}},
+		{"quotes naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 4,
+			Values: map[string]string{"link": "quote_products"}},
+			[]string{"4 quotes name a product, which are left out: they come across without it."}},
+		{"a quote naming a product left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "quote_products"}},
+			[]string{"1 quote names a product, which are left out: it comes across without it."}},
 		{"naming a record left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "invoice_projects"}},
 			[]string{"1 record names a record left out, and comes across without it."}},
+		{"a subscription naming a product left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "subscription_products"}},
+			[]string{"1 subscription names a product, which are left out: it comes across without it."}},
+		{"subscriptions naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "subscription_quotes"}},
+			[]string{"2 subscriptions name the quotes that started or grew them, which are left out: they come " +
+				"across without them."}},
+		{"a subscription naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "subscription_quotes"}},
+			[]string{"1 subscription names the quotes that started or grew it, which are left out: it comes across " +
+				"without them."}},
+		{"invoices naming subscriptions left out", imports.Warning{Code: imports.WarnUnlinked, Count: 13,
+			Values: map[string]string{"link": "invoice_subscriptions"}},
+			[]string{"13 invoices were made by subscriptions' runs, and subscriptions are left out: they come across " +
+				"as made by hand."}},
+		{"an invoice naming a subscription left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_subscriptions"}},
+			[]string{"1 invoice was made by a subscription's run, and subscriptions are left out: it comes across as " +
+				"made by hand."}},
+		{"invoices naming quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "invoice_quotes"}},
+			[]string{"2 invoices were made by quotes' approvals, and quotes are left out: they come across without " +
+				"them."}},
+		{"an invoice naming a quote left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_quotes"}},
+			[]string{"1 invoice was made by a quote's approval, and quotes are left out: it comes across without the " +
+				"quote."}},
 		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
 			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
+		{"autopay and charging off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8,
+			Values: map[string]string{"subscriptions": "9"}},
+			[]string{"Subscriptions come across with charging off, and customers with autopay off: no card or account " +
+				"is saved yet."}},
+		{"subscriptions, one of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions, Count: 9,
+			Values:   map[string]string{"monthly": "8", "yearly": "1", "moved": "1"},
+			Examples: []map[string]string{{"customer": "Bluebird Bakery", "from": "2026-12-01", "to": "2027-01-01"}}},
+			[]string{"9 subscriptions: 8 run monthly and 1 yearly. 1 run had passed and runs later instead: Bluebird " +
+				"Bakery's runs Jan 1, 2027 instead of Dec 1, 2026."}},
+		{"subscriptions on every schedule, many of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions,
+			Count: 20, Values: map[string]string{
+				"monthly": "13", "quarterly": "1", "yearly": "2", "weekly": "1", "other": "3", "moved": "12",
+			}, Examples: []map[string]string{
+				{"customer": "Bluebird Bakery", "from": "2026-12-01", "to": "2027-01-01"},
+				{"customer": "Kestrel Law", "from": "2026-11-01", "to": "2027-01-01"},
+			}, More: 10},
+			[]string{"20 subscriptions: 13 run monthly, 1 quarterly, 2 yearly, 1 weekly and 3 on schedules of their " +
+				"own. 12 runs had passed and run later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1, " +
+				"2026, Kestrel Law's runs Jan 1, 2027 instead of Nov 1, 2026 and 10 more."}},
+		{"subscriptions none of whose runs moved", imports.Warning{Code: imports.WarnSubscriptions, Count: 3,
+			Values: map[string]string{"weekly": "1", "other": "1", "quarterly": "1", "moved": "0"}},
+			[]string{"3 subscriptions: 1 runs quarterly, 1 weekly and 1 on a schedule of its own. Each runs from its " +
+				"next date."}},
+		{"a subscription", imports.Warning{Code: imports.WarnSubscriptions, Count: 1,
+			Values: map[string]string{"other": "1", "moved": "0"}},
+			[]string{"1 subscription, which runs on a schedule of its own. It runs from its next date."}},
+		{"subscriptions ended", imports.Warning{Code: imports.WarnSubscriptionsEnded, Count: 12,
+			Examples: []map[string]string{
+				{"customer": "Bluebird Bakery", "name": "Website & online ordering", "last": "2026-12-05"},
+			}, More: 11},
+			[]string{
+				"Bluebird Bakery's “Website & online ordering” has no run left before its end on Dec 5, 2026, and " +
+					"comes across ended.",
+				"11 more subscriptions have no run left before their end, and come across ended.",
+			}},
+		{"a subscription ended, and one more", imports.Warning{Code: imports.WarnSubscriptionsEnded, Count: 2,
+			Examples: []map[string]string{
+				{"customer": "Kestrel Law", "name": "Managed IT", "last": "2026-11-30"},
+			}, More: 1},
+			[]string{
+				"Kestrel Law's “Managed IT” has no run left before its end on Nov 30, 2026, and comes across ended.",
+				"1 more subscription has no run left before its end, and comes across ended.",
+			}},
 		{"taxes by where", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "location"}},
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Settings › Taxes sets."}},
 		{"taxes at one rate", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "one_rate"}},
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate Settings › Taxes sets."}},
+		{"quote reminders", imports.Warning{Code: imports.WarnQuoteReminders, Count: 2},
+			[]string{"2 pending quotes run out within a week: their reminder is taken as sent."}},
+		{"a quote reminder", imports.Warning{Code: imports.WarnQuoteReminders, Count: 1},
+			[]string{"1 pending quote runs out within a week: its reminder is taken as sent."}},
+		{"approved quotes no invoice names", imports.Warning{Code: imports.WarnQuotesUninvoiced, Count: 13, More: 11,
+			Examples: []map[string]string{{"number": "QUO-2026-0005"}, {"number": "QUO-2026-0009"}}},
+			[]string{"QUO-2026-0005, QUO-2026-0009 and 11 more were approved, and no invoice names them as the one " +
+				"their approval made: their pages offer to invoice what each bills once."}},
+		{"an approved quote no invoice names", imports.Warning{Code: imports.WarnQuotesUninvoiced, Count: 1,
+			Examples: []map[string]string{{"number": "QUO-2026-0005"}}},
+			[]string{"QUO-2026-0005 was approved, and no invoice names it as the one its approval made: its page " +
+				"offers to invoice what it bills once."}},
 		{"the business", imports.Warning{Code: imports.WarnBusiness, Count: 17,
 			Values: map[string]string{"business": "Northwind IT", "address": "12 Pier Road, Portland, ME 04101"}},
-			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now: Northwind IT, 12 Pier Road, Portland, ME 04101."}},
 		{"the business, nowhere", imports.Warning{Code: imports.WarnBusiness, Count: 17,
 			Values: map[string]string{"business": "Northwind IT"}},
-			[]string{"Sent invoices show the business as Settings › General has it now: Northwind IT."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now: Northwind IT."}},
 		{"no business", imports.Warning{Code: imports.WarnBusiness, Count: 17, Values: map[string]string{"business": ""}},
-			[]string{"Sent invoices show the business as Settings › General has it now, which names none yet."}},
+			[]string{"Sent invoices and quotes show the business as Settings › General has it now, which names none yet."}},
 		{"void", imports.Warning{Code: imports.WarnVoid, Count: 13, More: 11, Examples: []map[string]string{
 			{"number": "INV-2026-0003", "reason": "Billed twice"}, {"number": "INV-2026-0004"},
 		}}, []string{
@@ -336,6 +449,13 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		}}, []string{"The next payment number goes on from PAY-2026-0011: PAY-2026-0012. 1 number does not fit the form " +
 			"set under Settings › Invoices & quotes: P-9. It is kept as it is, and the count goes on from those that " +
 			"fit."}},
+		{"the next credit note's number", imports.Warning{Code: imports.WarnNextNumber, Count: 3,
+			Values: map[string]string{"kind": "credit_note", "last": "CN-2026-0003", "next": "CN-2026-0004"}},
+			[]string{"The next credit note number goes on from CN-2026-0003: CN-2026-0004."}},
+		{"no credit note's number fits", imports.Warning{Code: imports.WarnNoNumberFits, Count: 3,
+			Values: map[string]string{"kind": "credit_note", "next": "CN-2026-0001"}},
+			[]string{"No credit note number fits the form set under Settings › Invoices & quotes, so the next is " +
+				"CN-2026-0001, as set."}},
 		{"no number fits", imports.Warning{Code: imports.WarnNoNumberFits, Count: 4,
 			Values: map[string]string{"kind": "invoice", "next": "INV-2026-0001"}},
 			[]string{"No invoice number fits the form set under Settings › Invoices & quotes, so the next is INV-2026-0001, as set."}},

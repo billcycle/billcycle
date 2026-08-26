@@ -105,6 +105,7 @@ async function open(at = "/subscriptions", me: Staff = sender, answers: Answers 
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
     ],
   });
   await router.push(at);
@@ -426,13 +427,31 @@ describe("Subscriptions", () => {
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions yet");
-    expect(wrapper!.get(".bc-empty p").text()).toBe("A subscription issues an invoice on a schedule.");
-    const make = wrapper!.get(".bc-empty a");
-    expect([make.text(), make.attributes("href")]).toEqual(["New subscription", "/subscriptions/new"]);
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      "A subscription issues an invoice on a schedule, and charges the customer's saved card, bank account or PayPal account when autopay is on for them.",
+    );
+    expect(wrapper!.findAll(".bc-empty a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["New subscription", "/subscriptions/new"],
+    ]);
     wrapper!.unmount();
     await open("/subscriptions", viewer, { "GET /admin/subscriptions": none });
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions yet");
     expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("offers an Admin the import from another system beside New subscription while there is none", async () => {
+    await open(
+      "/subscriptions",
+      { ...sender, role: "admin", permissions: [...sender.permissions, "settings.server"] },
+      {
+        "GET /admin/subscriptions": subscriptionList([]),
+      },
+    );
+    expect(wrapper!.findAll(".bc-empty a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["New subscription", "/subscriptions/new"],
+      ["Import from another system", "/settings/data/import"],
+    ]);
+    expect(wrapper!.get("a[href='/settings/data/import']").classes()).toContain("btn-outline-secondary");
   });
 
   it("says nothing matched a search, and that none is to come while nothing runs next", async () => {

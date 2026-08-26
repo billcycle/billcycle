@@ -131,8 +131,10 @@ func resultOf(t *testing.T, imp models.Import) Result {
 
 // The sample's records, kind by kind, as the page lists them.
 var sampleBrought = []Brought{
-	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 18}, {Kind: "payments", Count: 12},
-	{Kind: "products", Count: 6}, {Kind: "tax_rates", Count: 3},
+	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 19}, {Kind: "payments", Count: 13},
+	{Kind: "quotes", Count: 5}, {Kind: "subscriptions", Count: 9}, {Kind: "products", Count: 6},
+	{Kind: "tax_rates", Count: 3},
+	{Kind: "credit_notes", Count: 3}, {Kind: "refunds", Count: 2},
 }
 
 func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
@@ -145,7 +147,7 @@ func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
 	}
 	r := resultOf(t, ready)
 	if r.Problems.Count() > 0 || !reflect.DeepEqual(r.Brought, sampleBrought) ||
-		!reflect.DeepEqual(r.Open, []Open{{Currency: "USD", Outstanding: 579165, Count: 4}}) || len(r.Warnings) == 0 {
+		!reflect.DeepEqual(r.Open, []Open{{Currency: "USD", Outstanding: 614165, Count: 5}}) || len(r.Warnings) == 0 {
 		t.Errorf("the dry run came to %+v", r)
 	}
 	for _, table := range []string{"customers", "invoices", "payments", "import_rows", "activity"} {
@@ -167,8 +169,10 @@ func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
 			done.StagedUntil, done.RunningKey)
 	}
 	var moved []counters.Moved
-	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 2 ||
-		moved[0].Kind != models.CounterInvoice || moved[0].After.Next != 16 {
+	if err := json.Unmarshal([]byte(done.CountersBefore), &moved); err != nil || len(moved) != 4 ||
+		moved[0].Kind != models.CounterInvoice || moved[0].After.Next != 17 ||
+		moved[1].Kind != models.CounterQuote || moved[1].After.Next != 9 ||
+		moved[2].Kind != models.CounterCreditNote || moved[2].After.Next != 4 {
 		t.Errorf("counters before: %s (%v)", done.CountersBefore, err)
 	}
 	var before map[string]uint64
@@ -319,8 +323,8 @@ func TestDryRunRefuses(t *testing.T) {
 			apierr.CodeConflict, "This file cannot be read"},
 		{"a reading that failed", map[string]any{"status": models.ImportFailed, "found": ""}, Choices{},
 			apierr.CodeConflict, "This file cannot be read"},
-		{"a kind the file does not hold", map[string]any{}, Choices{Leave: []string{"quotes"}},
-			apierr.CodeValidation, "The file holds no quotes to leave out."},
+		{"a kind the file does not hold", map[string]any{}, Choices{Leave: []string{"projects"}},
+			apierr.CodeValidation, "The file holds no projects to leave out."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -833,8 +837,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 45 || told[0] != (Progress{Phase: PhaseWriting, Total: 44}) ||
-		told[44] != (Progress{Phase: PhaseWriting, Done: 44, Total: 44}) {
+	if len(told) != 66 || told[0] != (Progress{Phase: PhaseWriting, Total: 65}) ||
+		told[65] != (Progress{Phase: PhaseWriting, Done: 65, Total: 65}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

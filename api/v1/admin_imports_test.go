@@ -16,11 +16,13 @@ package v1_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -28,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -172,8 +175,9 @@ func TestImportingAFile(t *testing.T) {
 		t.Fatalf("uploaded: %+v", up)
 	}
 	counted := a.importUntil(sam, up.ID, models.ImportCounted)
-	if len(counted.Found) != 5 || counted.Found[1].Kind != "invoices" || counted.Found[1].Count != 18 ||
-		counted.Found[1].First != "INV-2025-0418" || !slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
+	if len(counted.Found) != len(importfile.Kinds()) || counted.Found[1].Kind != "invoices" ||
+		counted.Found[1].Count != 19 || counted.Found[1].First != "INV-2025-0418" ||
+		!slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
 		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
 		t.Fatalf("counted: %+v", counted)
 	}
@@ -189,8 +193,9 @@ func TestImportingAFile(t *testing.T) {
 	}
 	ready := a.importUntil(sam, up.ID, models.ImportReady)
 	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
-		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != 5 || len(ready.Result.Warnings) == 0 ||
-		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 579165 || ready.Bound != "" {
+		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != len(importfile.Kinds()) ||
+		len(ready.Result.Warnings) == 0 ||
+		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 614165 || ready.Bound != "" {
 		t.Fatalf("ready: %+v", ready)
 	}
 	if n := a.rows(&models.Customer{}); n != 0 {
@@ -204,7 +209,7 @@ func TestImportingAFile(t *testing.T) {
 		body: map[string]string{"key": ready.DryRunKey}}), http.StatusOK, "")
 	done := a.importUntil(sam, up.ID, models.ImportImported)
 	if done.ImportedBy != "Sam Ortiz" || done.TookMs == nil || done.Refusal != "" || done.Result == nil ||
-		len(done.Result.Brought) != 5 {
+		len(done.Result.Brought) != len(importfile.Kinds()) {
 		t.Fatalf("imported: %+v", done)
 	}
 	if n := a.rows(&models.Customer{}); n != 8 {
@@ -305,7 +310,7 @@ func TestImportsRefuse(t *testing.T) {
 		a.runImports()
 		a.importUntil(sam, id, models.ImportCounted)
 		expect(t, a.do(request{method: http.MethodPost, path: path + "/dry-runs", cookie: sam,
-			body: map[string]any{"leave": []string{"refunds"}}}), http.StatusUnprocessableEntity, "validation_failed")
+			body: map[string]any{"leave": []string{"projects"}}}), http.StatusUnprocessableEntity, "validation_failed")
 	})
 
 	t.Run("cancelling", func(t *testing.T) {
@@ -505,8 +510,8 @@ func TestImportedInvoices(t *testing.T) {
 	if err := a.db.Where("status <> ?", models.InvoiceDraft).Order("id").Find(&sent).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(sent) != 17 {
-		t.Fatalf("%d invoices sent, want 17", len(sent))
+	if len(sent) != 18 {
+		t.Fatalf("%d invoices sent, want 18", len(sent))
 	}
 	for _, inv := range sent {
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + *inv.Number + "/pdf", cookie: sam})
@@ -560,5 +565,338 @@ func TestImportedInvoices(t *testing.T) {
 	var paid models.Invoice
 	if err := a.db.Where("number = ?", "INV-2026-0013").Take(&paid).Error; err != nil || paid.Status != models.InvoicePaid {
 		t.Errorf("paid in the portal, it is %s (%v)", paid.Status, err)
+	}
+}
+
+// An imported credit note is the business's as one issued in BillCycle is:
+// its page says where its credit went, its PDF is drawn, its customer opens
+// it in the portal, and what is left of one is applied to its customer's
+// open invoice, or would go back through one of their payments, by hand, as
+// an imported payment has no record at a payment provider.
+func TestImportedCreditNotes(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	for _, number := range []string{"CN-2026-0001", "CN-2026-0002", "CN-2026-0003"} {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/" + number + "/pdf", cookie: sam})
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("%s's PDF: %d %s", number, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	type page struct {
+		Status  string `json:"status"`
+		Unused  int64  `json:"unused"`
+		Invoice string `json:"invoice"`
+		Applied []struct {
+			Invoice string `json:"invoice"`
+			On      string `json:"on"`
+			Amount  int64  `json:"amount"`
+			How     string `json:"how"`
+		} `json:"applied"`
+		History []json.RawMessage `json:"history"`
+		UseOn   *string           `json:"use_on"`
+		Back    *struct {
+			Payment struct {
+				Number string `json:"number"`
+				Online bool   `json:"online"`
+			} `json:"payment"`
+			Amount int64 `json:"amount"`
+		} `json:"back"`
+	}
+	note := func(number string) page {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[page](t, rec)
+	}
+
+	// 100.00 of a 450.00 invoice, applied to it: nothing happened to it in
+	// BillCycle, so its history is empty.
+	applied := note("CN-2026-0002")
+	if applied.Status != models.CreditNoteApplied || applied.Unused != 0 || applied.Invoice != "INV-2026-0016" ||
+		len(applied.Applied) != 1 || applied.Applied[0].Invoice != "INV-2026-0016" ||
+		applied.Applied[0].Amount != 10000 || applied.Applied[0].On != "2026-12-03" || applied.Applied[0].How != "" ||
+		applied.History == nil || len(applied.History) != 0 || applied.UseOn != nil || applied.Back != nil {
+		t.Errorf("CN-2026-0002: %+v", applied)
+	}
+	// Held as credit, it can be applied to the invoice it is for, or go back
+	// by hand through the payment that came in last.
+	open := note("CN-2026-0003")
+	if open.Status != models.CreditNoteOpen || open.Unused != 10550 || open.UseOn == nil ||
+		*open.UseOn != "INV-2026-0013" || open.Back == nil || open.Back.Payment.Online || open.Back.Amount != 95000 {
+		t.Errorf("CN-2026-0003: %+v", open)
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/credit", cookie: sam,
+		body: map[string]any{"invoice": "INV-2026-0013", "amount": 10550}})
+	expect(t, rec, http.StatusOK, "")
+	if used := note("CN-2026-0003"); used.Status != models.CreditNoteApplied || used.Unused != 0 ||
+		len(used.Applied) != 1 || len(used.History) != 1 {
+		t.Errorf("CN-2026-0003 once applied: %+v", used)
+	}
+
+	// Its customer opens it in the portal.
+	var jr models.Customer
+	if err := a.db.Where("name = ?", "Juniper Ridge Veterinary").Take(&jr).Error; err != nil {
+		t.Fatal(err)
+	}
+	elena := a.portalSignIn(jr)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/credit-notes/CN-2026-0002/pdf", cookie: elena})
+	if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+		t.Errorf("in the portal, CN-2026-0002's PDF: %d", rec.Code)
+	}
+}
+
+// The sample's refunds show where BillCycle's own do: on the payments they
+// gave back from, and on the credit note whose credit went back; and a
+// payment by card the import brought, which BillCycle has no record of at
+// the provider, is refunded by hand.
+func TestImportedRefunds(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	type refund struct {
+		Amount     int64  `json:"amount"`
+		Reason     string `json:"reason"`
+		Note       string `json:"note"`
+		RefundedOn string `json:"refunded_on"`
+		RefundedBy string `json:"refunded_by"`
+		Invoices   []struct {
+			Number string `json:"number"`
+			Amount int64  `json:"amount"`
+		} `json:"invoices"`
+	}
+	type payment struct {
+		Status     string   `json:"status"`
+		Method     string   `json:"method"`
+		Refunds    []refund `json:"refunds"`
+		Refundable int64    `json:"refundable"`
+	}
+	pay := func(number string) payment {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[payment](t, rec)
+	}
+
+	// A credit note's credit given back through the payment that paid the
+	// invoice it was for, which came off no invoice.
+	kestrel := pay("PAY-2026-0002")
+	if kestrel.Status != models.PaymentPartRefunded || kestrel.Refundable != 168000 || len(kestrel.Refunds) != 1 ||
+		kestrel.Refunds[0].Amount != 12000 || kestrel.Refunds[0].Reason != models.RefundCreditNote ||
+		kestrel.Refunds[0].RefundedOn != "2026-02-06" || len(kestrel.Refunds[0].Invoices) != 0 {
+		t.Errorf("PAY-2026-0002: %+v", kestrel)
+	}
+	// A payment of an invoice billed twice, given back in full off it.
+	if twice := pay("PAY-2026-0010"); twice.Status != models.PaymentRefunded || twice.Refundable != 0 ||
+		len(twice.Refunds) != 1 || twice.Refunds[0].Reason != models.RefundBilledByMistake ||
+		len(twice.Refunds[0].Invoices) != 1 || twice.Refunds[0].Invoices[0].Number != "INV-2026-0015" ||
+		twice.Refunds[0].Invoices[0].Amount != 65000 {
+		t.Errorf("PAY-2026-0010: %+v", twice)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/credit-notes/CN-2026-0001", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	closed := decode[struct {
+		Status  string `json:"status"`
+		Unused  int64  `json:"unused"`
+		Refunds []struct {
+			Amount  int64  `json:"amount"`
+			On      string `json:"on"`
+			Payment struct {
+				Number string `json:"number"`
+				Online bool   `json:"online"`
+			} `json:"payment"`
+		} `json:"refunds"`
+	}](t, rec)
+	if closed.Status != models.CreditNoteRefunded || closed.Unused != 0 || len(closed.Refunds) != 1 ||
+		closed.Refunds[0].Amount != 12000 || closed.Refunds[0].On != "2026-02-06" ||
+		closed.Refunds[0].Payment.Number != "PAY-2026-0002" || closed.Refunds[0].Payment.Online {
+		t.Errorf("CN-2026-0001: %+v", closed)
+	}
+
+	// Bluebird's November payment by card is given back in part by hand:
+	// nothing is asked of a payment provider, and the invoice it paid is
+	// owed that much again.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/PAY-2026-0009/refunds", cookie: sam,
+		body: map[string]any{"amount": 10000, "reason": models.RefundCustomerAsked}})
+	expect(t, rec, http.StatusCreated, "")
+	if card := decode[payment](t, rec); card.Method != models.MethodCard ||
+		card.Status != models.PaymentPartRefunded || len(card.Refunds) != 1 || card.Refunds[0].Amount != 10000 ||
+		card.Refunds[0].RefundedBy != "Sam Ortiz" {
+		t.Errorf("PAY-2026-0009 refunded: %+v", card)
+	}
+	var r models.Refund
+	if err := a.db.Where("amount = ?", 10000).Take(&r).Error; err != nil || r.ProviderRefund != "" {
+		t.Errorf("the refund: %+v, %v", r, err)
+	}
+	var inv models.Invoice
+	if err := a.db.Where("number = ?", "INV-2026-0014").Take(&inv).Error; err != nil ||
+		inv.Status != models.InvoiceDue || inv.AmountPaid != 55000 {
+		t.Errorf("INV-2026-0014: %+v, %v", inv, err)
+	}
+}
+
+// An imported subscription is the business's as one made in BillCycle is:
+// its page shows what it bills and the approval of the quote that made it,
+// with no history, as nothing has happened to it in BillCycle; it charges
+// nothing itself, its customer's autopay being off; search finds it; the
+// quote that made it names it; and its customer sees it in the portal. Each
+// is checked for what does not hang on the day the test runs, which the
+// import moves the runs that passed by.
+func TestImportedSubscriptions(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	var it models.Subscription
+	if err := a.db.Where("name = ?", "Managed IT, per seat").Take(&it).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", it.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[struct {
+		Status       string            `json:"status"`
+		ChargeItself bool              `json:"charge_itself"`
+		Amount       int64             `json:"amount"`
+		History      []json.RawMessage `json:"history"`
+		Invoices     []json.RawMessage `json:"invoices"`
+		Next         []struct {
+			Amount int64 `json:"amount"`
+			Once   int64 `json:"once"`
+		} `json:"next"`
+		Made *struct {
+			Number string `json:"number"`
+			By     string `json:"by"`
+			On     string `json:"on"`
+		} `json:"made"`
+	}](t, rec)
+	// Its first run bills the onboarding the quote billed with it.
+	if page.Status != models.SubscriptionScheduled || page.ChargeItself || page.Amount != 117000 ||
+		page.History == nil || len(page.History) != 0 || len(page.Invoices) != 0 || len(page.Next) == 0 ||
+		page.Next[0].Once != 54000 || page.Next[0].Amount != 171000 || page.Made == nil ||
+		page.Made.Number != "QUO-2026-0004" || page.Made.By != "Marcus Bell" || page.Made.On != "2026-12-02" {
+		t.Errorf("its page: %+v", page)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/QUO-2026-0004", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscription *struct {
+			ID uint64 `json:"id"`
+		} `json:"subscription"`
+	}](t, rec); got.Subscription == nil || got.Subscription.ID != it.ID {
+		t.Errorf("QUO-2026-0004 names %+v", got.Subscription)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/search?q=" + url.QueryEscape("per seat"),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscriptions struct {
+			Total int `json:"total"`
+			Items []struct {
+				ID uint64 `json:"id"`
+			} `json:"items"`
+		} `json:"subscriptions"`
+	}](t, rec); got.Subscriptions.Total != 1 || len(got.Subscriptions.Items) != 1 ||
+		got.Subscriptions.Items[0].ID != it.ID {
+		t.Errorf("searched: %+v", got.Subscriptions)
+	}
+
+	var cl models.Customer
+	if err := a.db.Where("name = ?", "Copperline Logistics").Take(&cl).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/subscriptions", cookie: a.portalSignIn(cl)})
+	expect(t, rec, http.StatusOK, "")
+	var names []string
+	for _, s := range decode[struct {
+		Subscriptions []struct {
+			Name         string `json:"name"`
+			ChargeItself bool   `json:"charge_itself"`
+			Quote        *struct {
+				Number     string `json:"number"`
+				ApprovedBy string `json:"approved_by"`
+			} `json:"quote"`
+		} `json:"subscriptions"`
+	}](t, rec).Subscriptions {
+		names = append(names, s.Name)
+		if s.ChargeItself || (s.Name == it.Name) != (s.Quote != nil && s.Quote.Number == "QUO-2026-0004" &&
+			s.Quote.ApprovedBy == "Marcus Bell") {
+			t.Errorf("in the portal, %s charges itself %v, made by %+v", s.Name, s.ChargeItself, s.Quote)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Fleet dashboard hosting", "Managed IT, per seat"}) {
+		t.Errorf("the portal lists %q", names)
+	}
+}
+
+// The invoices subscriptions' runs made are listed on the subscriptions'
+// pages, and named by their runs in the portal; the one a quote's approval
+// made is listed on the quote's page, as the invoice of what it bills once.
+func TestImportedRunsAndQuoteInvoices(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	a.importSample(sam)
+
+	var harbor models.Subscription
+	if err := a.db.Where("name = ?", "Managed IT & website care").Take(&harbor).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", harbor.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	var runs []string
+	for _, inv := range decode[struct {
+		Invoices []struct {
+			Number string `json:"number"`
+			RunOn  string `json:"run_on"`
+		} `json:"invoices"`
+	}](t, rec).Invoices {
+		runs = append(runs, inv.RunOn+" "+inv.Number)
+	}
+	if want := []string{"2026-12-01 INV-2026-0013", "2026-01-01 INV-2026-0001", "2025-12-01 INV-2025-0431"}; !slices.
+		Equal(runs, want) {
+		t.Errorf("its runs: %q, want %q", runs, want)
+	}
+
+	var c models.Customer
+	if err := a.db.Where("name = ?", "Harbor & Pine Dental").Take(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/INV-2026-0013",
+		cookie: a.portalSignIn(c)})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Subscription *uint64 `json:"subscription"`
+		RunOn        string  `json:"run_on"`
+	}](t, rec); got.Subscription == nil || *got.Subscription != harbor.ID || got.RunOn != "2026-12-01" {
+		t.Errorf("in the portal: %+v", got)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/QUO-2026-0005", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Started *struct {
+			Invoices []struct {
+				Number string `json:"number"`
+				Part   string `json:"part"`
+			} `json:"invoices"`
+		} `json:"started"`
+	}](t, rec).Started; got == nil || len(got.Invoices) != 1 || got.Invoices[0].Number != "INV-2026-0016" ||
+		got.Invoices[0].Part != models.QuotePartOneTime {
+		t.Errorf("QUO-2026-0005 started %+v", got)
 	}
 }

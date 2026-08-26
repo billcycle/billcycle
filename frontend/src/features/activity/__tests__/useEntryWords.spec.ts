@@ -706,6 +706,62 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an import of customers and their quotes",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "customers", count: 8 },
+            { kind: "quotes", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 8 customers and 1 quote",
+      "",
+    ],
+    [
+      "an import of invoices and their credit notes",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "invoices", count: 19 },
+            { kind: "credit_notes", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 19 invoices and 1 credit note",
+      "",
+    ],
+    [
+      "an import of credit notes and refunds",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "credit_notes", count: 3 },
+            { kind: "refunds", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 3 credit notes and 1 refund",
+      "",
+    ],
+    [
+      "an import of quotes and subscriptions",
+      entry(1, "data.imported", {
+        details: {
+          file: "billcycle-import.zip",
+          brought: [
+            { kind: "quotes", count: 5 },
+            { kind: "subscriptions", count: 1 },
+          ],
+        },
+      }),
+      "imported billcycle-import.zip: 5 quotes and 1 subscription",
+      "",
+    ],
+    [
       "an import undone, by the day it came",
       entry(1, "data.import_undone", { details: { file: "billcycle-import.zip", on: "2026-12-04", kept: [] } }),
       "undid the import of Dec 4, 2026",
@@ -713,9 +769,9 @@ describe("an entry in words", () => {
     ],
     [
       "an import undone, with the counts that moved since",
-      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "payment"] } }),
+      entry(1, "data.import_undone", { details: { on: "2026-12-04", kept: ["invoice", "quote", "payment"] } }),
       "undid the import of Dec 4, 2026",
-      "Invoice and payment numbers go on from where they are, as they moved since",
+      "Invoice, quote, and payment numbers go on from where they are, as they moved since",
     ],
     [
       "a draft written, by what it is for and what it comes to",

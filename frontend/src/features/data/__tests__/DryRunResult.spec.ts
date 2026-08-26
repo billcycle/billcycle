@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount, RouterLinkStub } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sam } from "@/__tests__/staff";
 import type { Result, Warning } from "@/features/data/api";
@@ -21,6 +21,14 @@ const lines = (warnings: Warning[]): string[] =>
     .map((li) => li.text().replace(/\s+/g, " "));
 
 describe("a dry run's result", () => {
+  // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("says it is ready, with the totals, what would come across and what is worth knowing", () => {
     const w = show(ready);
     expect(w.get(".alert-success").text()).toBe(
@@ -41,6 +49,27 @@ describe("a dry run's result", () => {
       "The next invoice number goes on from INV-2026-0015: INV-2026-0016.",
     ]);
     expect(w.findComponent(RouterLinkStub).props("to")).toEqual({ name: "admin-settings-taxes" });
+  });
+
+  it("shows six cards at most, the first in the page's order, as drawn", () => {
+    const w = show({
+      ...ready,
+      brought: [
+        { kind: "refunds", count: 2 },
+        { kind: "credit_notes", count: 3 },
+        { kind: "subscriptions", count: 9 },
+        { kind: "quotes", count: 5 },
+        ...ready.brought,
+      ],
+    });
+    expect(w.findAll(".row .border").map((c) => c.text())).toEqual([
+      "Customers8",
+      "Invoices18",
+      "Payments12",
+      "Quotes5",
+      "Subscriptions9",
+      "Products6",
+    ]);
   });
 
   it("says the totals in more currencies, and when nothing is outstanding", () => {
@@ -105,9 +134,33 @@ describe("a dry run's result", () => {
       want: ["2 invoices were paid by payments, which are left out: they keep what was paid of them."],
     },
     {
+      name: "an invoice paid by credit notes left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_credit_notes" } },
+      want: ["1 invoice was paid by credit notes, which are left out: it keeps what was paid of it."],
+    },
+    {
+      name: "payments refunded, with the refunds left out",
+      warning: { code: "unlinked", count: 2, values: { link: "payment_refunds" } },
+      want: [
+        "2 payments were refunded, and refunds are left out: they are left out too, as what is left of a payment is known from its refunds.",
+      ],
+    },
+    {
+      name: "a payment that gave back credit notes left out",
+      warning: { code: "unlinked", count: 1, values: { link: "payment_credit_notes" } },
+      want: [
+        "1 payment gave back credit notes' credit, and credit notes are left out: it is left out too, with its refunds.",
+      ],
+    },
+    {
       name: "an invoice naming a product left out",
       warning: { code: "unlinked", count: 1, values: { link: "invoice_products" } },
       want: ["1 invoice names a product, which are left out: it comes across without it."],
+    },
+    {
+      name: "quotes naming a product left out",
+      warning: { code: "unlinked", count: 4, values: { link: "quote_products" } },
+      want: ["4 quotes name a product, which are left out: they come across without it."],
     },
     {
       name: "records naming another left out",
@@ -115,9 +168,118 @@ describe("a dry run's result", () => {
       want: ["3 records name a record left out, and come across without it."],
     },
     {
+      name: "a subscription naming a product left out",
+      warning: { code: "unlinked", count: 1, values: { link: "subscription_products" } },
+      want: ["1 subscription names a product, which are left out: it comes across without it."],
+    },
+    {
+      name: "subscriptions naming quotes left out",
+      warning: { code: "unlinked", count: 2, values: { link: "subscription_quotes" } },
+      want: [
+        "2 subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
+      ],
+    },
+    {
+      name: "invoices naming subscriptions left out",
+      warning: { code: "unlinked", count: 13, values: { link: "invoice_subscriptions" } },
+      want: [
+        "13 invoices were made by subscriptions' runs, and subscriptions are left out: they come across as made by hand.",
+      ],
+    },
+    {
+      name: "an invoice naming a subscription left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_subscriptions" } },
+      want: [
+        "1 invoice was made by a subscription's run, and subscriptions are left out: it comes across as made by hand.",
+      ],
+    },
+    {
+      name: "invoices naming quotes left out",
+      warning: { code: "unlinked", count: 2, values: { link: "invoice_quotes" } },
+      want: ["2 invoices were made by quotes' approvals, and quotes are left out: they come across without them."],
+    },
+    {
+      name: "an invoice naming a quote left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_quotes" } },
+      want: ["1 invoice was made by a quote's approval, and quotes are left out: it comes across without the quote."],
+    },
+    {
       name: "autopay off",
       warning: { code: "autopay_off", count: 8 },
       want: ["Customers come across with autopay off: no card or account is saved yet."],
+    },
+    {
+      name: "autopay and charging off",
+      warning: { code: "autopay_off", count: 8, values: { subscriptions: "9" } },
+      want: [
+        "Subscriptions come across with charging off, and customers with autopay off: no card or account is saved yet.",
+      ],
+    },
+    {
+      name: "subscriptions, one of whose runs moved",
+      warning: {
+        code: "subscriptions",
+        count: 9,
+        values: { monthly: "8", yearly: "1", moved: "1" },
+        examples: [{ customer: "Bluebird Bakery", from: "2026-12-01", to: "2027-01-01" }],
+      },
+      want: [
+        "9 subscriptions: 8 run monthly and 1 yearly. 1 run had passed and runs later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1.",
+      ],
+    },
+    {
+      name: "subscriptions on every schedule, many of whose runs moved",
+      warning: {
+        code: "subscriptions",
+        count: 20,
+        values: { monthly: "13", quarterly: "1", yearly: "2", weekly: "1", other: "3", moved: "12" },
+        examples: [
+          { customer: "Bluebird Bakery", from: "2026-12-01", to: "2027-01-01" },
+          { customer: "Kestrel Law", from: "2026-11-01", to: "2027-01-01" },
+        ],
+        more: 10,
+      },
+      want: [
+        "20 subscriptions: 13 run monthly, 1 quarterly, 2 yearly, 1 weekly, and 3 on schedules of their own. 12 runs had passed and run later instead: Bluebird Bakery's runs Jan 1, 2027 instead of Dec 1, Kestrel Law's runs Jan 1, 2027 instead of Nov 1, and 10 more.",
+      ],
+    },
+    {
+      name: "subscriptions none of whose runs moved",
+      warning: { code: "subscriptions", count: 3, values: { weekly: "1", other: "1", quarterly: "1", moved: "0" } },
+      want: [
+        "3 subscriptions: 1 runs quarterly, 1 weekly, and 1 on a schedule of its own. Each runs from its next date.",
+      ],
+    },
+    {
+      name: "a subscription",
+      warning: { code: "subscriptions", count: 1, values: { other: "1" } },
+      want: ["1 subscription, which runs on a schedule of its own. It runs from its next date."],
+    },
+    {
+      name: "subscriptions ended",
+      warning: {
+        code: "subscriptions_ended",
+        count: 12,
+        examples: [{ customer: "Bluebird Bakery", name: "Website & online ordering", last: "2026-12-05" }],
+        more: 11,
+      },
+      want: [
+        "Bluebird Bakery's “Website & online ordering” has no run left before its end on Dec 5, and comes across ended.",
+        "11 more subscriptions have no run left before their end, and come across ended.",
+      ],
+    },
+    {
+      name: "a subscription ended, and one more",
+      warning: {
+        code: "subscriptions_ended",
+        count: 2,
+        examples: [{ customer: "Kestrel Law", name: "Managed IT", last: "2026-11-30" }],
+        more: 1,
+      },
+      want: [
+        "Kestrel Law's “Managed IT” has no run left before its end on Nov 30, and comes across ended.",
+        "1 more subscription has no run left before its end, and comes across ended.",
+      ],
     },
     {
       name: "one tax rate",
@@ -125,19 +287,50 @@ describe("a dry run's result", () => {
       want: ["Invoices keep the tax they were issued with. New ones are taxed at the one rate Taxes sets."],
     },
     {
+      name: "quotes whose reminder is taken as sent",
+      warning: { code: "quote_reminders", count: 2 },
+      want: ["2 pending quotes run out within a week: their reminder is taken as sent."],
+    },
+    {
+      name: "a quote whose reminder is taken as sent",
+      warning: { code: "quote_reminders", count: 1 },
+      want: ["1 pending quote runs out within a week: its reminder is taken as sent."],
+    },
+    {
+      name: "an approved quote no invoice names",
+      warning: { code: "quotes_uninvoiced", count: 1, examples: [{ number: "QUO-2026-0005" }] },
+      want: [
+        "QUO-2026-0005 was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once.",
+      ],
+    },
+    {
+      name: "approved quotes no invoice names",
+      warning: {
+        code: "quotes_uninvoiced",
+        count: 13,
+        examples: [{ number: "QUO-2026-0005" }, { number: "QUO-2026-0009" }],
+        more: 11,
+      },
+      want: [
+        "QUO-2026-0005, QUO-2026-0009, and 11 more were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
+      ],
+    },
+    {
       name: "the business",
       warning: { code: "business", values: { business: "Harbor & Pine Studio", address: "Portland, OR" } },
-      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio, Portland, OR."],
+      want: [
+        "Sent invoices and quotes show the business as Settings › General has it now: Harbor & Pine Studio, Portland, OR.",
+      ],
     },
     {
       name: "the business without an address",
       warning: { code: "business", values: { business: "Harbor & Pine Studio" } },
-      want: ["Sent invoices show the business as Settings › General has it now: Harbor & Pine Studio."],
+      want: ["Sent invoices and quotes show the business as Settings › General has it now: Harbor & Pine Studio."],
     },
     {
       name: "no business",
       warning: { code: "business", values: {} },
-      want: ["Sent invoices show the business as Settings › General has it now, which names none yet."],
+      want: ["Sent invoices and quotes show the business as Settings › General has it now, which names none yet."],
     },
     {
       name: "void invoices",
@@ -225,6 +418,16 @@ describe("a dry run's result", () => {
       want: [
         "The next payment number goes on from PAY-2026-0010: PAY-2026-0011. 1 number does not fit the form set under Invoices & quotes: P-7. It is kept as it is, and the count goes on from those that fit.",
       ],
+    },
+    {
+      name: "where the credit notes' count goes on from",
+      warning: { code: "next_number", values: { kind: "credit_note", last: "CN-2026-0003", next: "CN-2026-0004" } },
+      want: ["The next credit note number goes on from CN-2026-0003: CN-2026-0004."],
+    },
+    {
+      name: "where the quotes' count goes on from",
+      warning: { code: "next_number", values: { kind: "quote", last: "QUO-2026-0008", next: "QUO-2026-0009" } },
+      want: ["The next quote number goes on from QUO-2026-0008: QUO-2026-0009."],
     },
     {
       name: "no number that fits",

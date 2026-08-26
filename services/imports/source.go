@@ -53,18 +53,27 @@ type Batch struct {
 	// Unlinked counts the records that named one of a kind left out, by
 	// what they named: their link is dropped, and they come without it.
 	Unlinked map[string]int
-	// Paid is what the payments paid of each invoice, by its id in the
-	// file, when the payments are left out and the invoices are not: the
-	// invoices keep it, paid or owing as they were, with no payment to
-	// show for it.
+	// Paid is what the payments and the credit notes paid of each invoice,
+	// less what refunds took off it, by its id in the file, when they are
+	// left out and the invoices are not: the invoices keep it, paid or
+	// owing as they were, with no payment or credit note to show for it.
 	Paid map[string]Paid
+	// NotesBack is what refunds that are left out gave back of each credit
+	// note's credit, by its id in the file, when the credit notes are not:
+	// the credit notes hold that much less, with no refund to show for it.
+	NotesBack map[string]int64
+	// Partly are the kinds some of whose records are left out with a
+	// record they cannot come without, as a payment with its refunds:
+	// their totals are not compared, as the file's are of them all.
+	Partly []string
 }
 
-// Paid is what payments paid of an invoice: in all, what of it was their
-// account credit, and the day the last of it came in.
+// Paid is what payments and credit notes paid of an invoice: in all, what
+// of it was account credit, what of it the credit notes brought, and the
+// day the last of it came in.
 type Paid struct {
-	Amount, Credit int64
-	On             string
+	Amount, Credit, Noted int64
+	On                    string
 }
 
 // Source reads an upload into a batch: the file BillCycle documents, and
@@ -81,8 +90,12 @@ type Source interface {
 // needs are the kinds each kind cannot come without, as its records name
 // theirs: leaving a kind out leaves out every kind that needs it.
 var needs = map[string][]string{
-	"invoices": {"customers", "tax_rates"},
-	"payments": {"customers", "invoices"},
+	"quotes":        {"customers", "tax_rates"},
+	"subscriptions": {"customers"},
+	"invoices":      {"customers", "tax_rates"},
+	"payments":      {"customers", "invoices"},
+	"credit_notes":  {"customers", "tax_rates", "invoices"},
+	"refunds":       {"invoices", "payments"},
 }
 
 // Needs are the kinds kind cannot come without, in the order the file
@@ -127,7 +140,8 @@ func (file) Name() string { return models.ImportSourceFile }
 
 // Read reads staged as an import file, and takes out of it the kinds
 // choices leave out: their records, and the links other records have to
-// them, which are optional.
+// them, which are optional. What payments, credit notes and refunds left
+// out did to the records that come stays done (Paid, NotesBack).
 func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Problems, error) {
 	f, ps := importfile.Read(staged.Data)
 	if ps.Count() > 0 {
@@ -138,57 +152,278 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 		return nil, Problems{}, err
 	}
 	b := &Batch{File: f, Left: kinds, Unlinked: map[string]int{}}
+	currencies := map[string]string{}
+	for _, p := range f.Payments {
+		currencies[p.ID] = p.Currency
+	}
+	pays, refunds := b.payingLeft(kinds)
+	if !slices.Contains(kinds, "invoices") {
+		b.keepPaid("payments", paidByPayments(pays, refunds))
+		if slices.Contains(kinds, "credit_notes") {
+			b.keepPaid("credit_notes", paidByNotes(f.CreditNotes))
+		}
+	}
+	if !slices.Contains(kinds, "credit_notes") {
+		b.keepNotesBack(refunds, currencies)
+	}
 	for _, kind := range kinds {
-		if kind == "payments" && !slices.Contains(kinds, "invoices") {
-			b.keepPaid()
-		}
 		f.Drop(kind)
-		if kind == "products" {
-			b.unlinkProducts()
-		}
+	}
+	// The links are dropped once every kind left out is, so that what is
+	// counted unlinked is only what comes.
+	if slices.Contains(kinds, "products") {
+		b.unlinkProducts()
+	}
+	if slices.Contains(kinds, "quotes") {
+		b.unlinkQuotes()
+	}
+	if slices.Contains(kinds, "subscriptions") {
+		b.unlinkSubscriptions()
 	}
 	return b, Problems{}, nil
 }
 
-// keepPaid keeps what the payments paid of each invoice, the payments
-// being left out, counting the invoices they paid. An amount the payments'
-// own checks would refuse brings nothing, and the invoice's status then
-// says what it disagrees with.
-func (b *Batch) keepPaid() {
-	b.Paid = map[string]Paid{}
-	for _, p := range b.File.Payments {
+// payingLeft are the payments and the refunds that are left out: every
+// one of a kind left out, and the payments that cannot come without a
+// refund left out, with all their refunds, which it takes out of the file.
+// A payment comes with all its refunds or not at all: BillCycle knows
+// what can still go back of a payment from its refunds alone, and one
+// without them would give back what went back before. So leaving the
+// refunds out leaves out each payment refunded, and leaving the credit
+// notes out each that gave back a credit note's credit.
+func (b *Batch) payingLeft(kinds []string) ([]importfile.Payment, []importfile.Refund) {
+	f := b.File
+	drop, link := map[string]bool{}, ""
+	switch {
+	case slices.Contains(kinds, "payments"):
+		return f.Payments, f.Refunds
+	case slices.Contains(kinds, "refunds"):
+		for _, r := range f.Refunds {
+			drop[r.Payment] = true
+		}
+		link = "payment_refunds"
+	case slices.Contains(kinds, "credit_notes"):
+		for _, r := range f.Refunds {
+			if r.CreditNote != "" {
+				drop[r.Payment] = true
+			}
+		}
+		link = "payment_credit_notes"
+	}
+	if len(drop) == 0 {
+		return nil, nil
+	}
+	var pays []importfile.Payment
+	var refunds []importfile.Refund
+	f.Payments = slices.DeleteFunc(f.Payments, func(p importfile.Payment) bool {
+		if drop[p.ID] {
+			pays = append(pays, p)
+		}
+		return drop[p.ID]
+	})
+	f.Refunds = slices.DeleteFunc(f.Refunds, func(r importfile.Refund) bool {
+		if drop[r.Payment] {
+			refunds = append(refunds, r)
+		}
+		return drop[r.Payment]
+	})
+	b.Unlinked[link] = len(pays)
+	b.Partly = append(b.Partly, "payments")
+	if !slices.Contains(kinds, "refunds") {
+		b.Partly = append(b.Partly, "refunds")
+	}
+	return pays, refunds
+}
+
+// paidIn is what a record left out paid of an invoice, by the invoice's id
+// in the file: how much, in minor units of its currency, whether it was
+// account credit, and the day it came in.
+type paidIn struct {
+	invoice string
+	amount  int64
+	credit  bool
+	on      string
+}
+
+// minor is m in minor units of currency, and whether it is an amount above
+// 0 that its own record's checks would let through: one they would refuse
+// brings nothing, and the status of what it would have paid then says
+// what it disagrees with.
+func minor(m importfile.Money, currency string) (int64, bool) {
+	n, ok := m.Minor(currency)
+	return n, ok && n > 0 && n <= maxAmount
+}
+
+// paidByPayments is what the payments, pays, paid of each invoice, as they
+// came in or later from the account credit they left, less what their
+// refunds, among refunds, took off it: off what came in first, then off
+// the credit, as BillCycle's refunds take it.
+func paidByPayments(pays []importfile.Payment, refunds []importfile.Refund) []paidIn {
+	type part struct {
+		direct, credit, off int64
+		on, creditOn        string
+	}
+	var out []paidIn
+	for _, p := range pays {
+		parts := map[string]*part{}
+		var order []string
 		for _, a := range p.Allocations {
-			n, ok := a.Amount.Minor(p.Currency)
-			if !ok || n <= 0 || n > maxAmount {
+			n, ok := minor(a.Amount, p.Currency)
+			if !ok {
 				continue
 			}
-			paid, day := b.Paid[a.Invoice], p.ReceivedOn
-			paid.Amount += n
-			if a.FromCredit {
-				paid.Credit += n
-				day = max(day, a.AppliedOn)
+			pt := parts[a.Invoice]
+			if pt == nil {
+				pt = &part{}
+				parts[a.Invoice], order = pt, append(order, a.Invoice)
 			}
-			paid.On = max(paid.On, day)
-			b.Paid[a.Invoice] = paid
+			if a.FromCredit {
+				pt.credit, pt.creditOn = pt.credit+n, max(pt.creditOn, p.ReceivedOn, a.AppliedOn)
+			} else {
+				pt.direct, pt.on = pt.direct+n, p.ReceivedOn
+			}
+		}
+		for _, r := range refunds {
+			for _, a := range r.Allocations {
+				if n, ok := minor(a.Amount, p.Currency); ok && r.Payment == p.ID && parts[a.Invoice] != nil {
+					parts[a.Invoice].off += n
+				}
+			}
+		}
+		for _, inv := range order {
+			pt := parts[inv]
+			direct := min(pt.off, pt.direct)
+			if n := pt.direct - direct; n > 0 {
+				out = append(out, paidIn{inv, n, false, pt.on})
+			}
+			if n := pt.credit - min(pt.off-direct, pt.credit); n > 0 {
+				out = append(out, paidIn{inv, n, true, pt.creditOn})
+			}
 		}
 	}
-	if len(b.Paid) > 0 {
-		b.Unlinked["invoice_payments"] = len(b.Paid)
+	return out
+}
+
+// paidByNotes is what the credit notes, notes, paid of each invoice, all
+// of it account credit.
+func paidByNotes(notes []importfile.CreditNote) []paidIn {
+	var out []paidIn
+	for _, n := range notes {
+		for _, a := range n.Allocations {
+			if amount, ok := minor(a.Amount, n.Currency); ok {
+				out = append(out, paidIn{a.Invoice, amount, true, a.AppliedOn})
+			}
+		}
+	}
+	return out
+}
+
+// keepPaid keeps what the records of kind left out paid of each invoice,
+// paid, counting the invoices they paid.
+func (b *Batch) keepPaid(kind string, paid []paidIn) {
+	if len(paid) == 0 {
+		return
+	}
+	if b.Paid == nil {
+		b.Paid = map[string]Paid{}
+	}
+	invoices := map[string]bool{}
+	for _, x := range paid {
+		p := b.Paid[x.invoice]
+		p.Amount += x.amount
+		if x.credit {
+			p.Credit += x.amount
+		}
+		if kind == "credit_notes" {
+			p.Noted += x.amount
+		}
+		p.On = max(p.On, x.on)
+		b.Paid[x.invoice], invoices[x.invoice] = p, true
+	}
+	b.Unlinked["invoice_"+kind] = len(invoices)
+}
+
+// keepNotesBack keeps what the refunds left out, refunds, gave back of
+// each credit note's credit, each in the currency of its payment, by the
+// payments' currencies.
+func (b *Batch) keepNotesBack(refunds []importfile.Refund, currencies map[string]string) {
+	for _, r := range refunds {
+		if n, ok := minor(r.Amount, currencies[r.Payment]); ok && r.CreditNote != "" {
+			if b.NotesBack == nil {
+				b.NotesBack = map[string]int64{}
+			}
+			b.NotesBack[r.CreditNote] += n
+		}
 	}
 }
 
-// unlinkProducts drops the products invoices' lines name, the products
-// being left out, counting the invoices that named one.
+// unlinkProducts drops the products documents' lines name, the products
+// being left out, counting the documents of each kind that named one.
 func (b *Batch) unlinkProducts() {
 	for i := range b.File.Invoices {
-		named := false
-		for j := range b.File.Invoices[i].Lines {
-			if b.File.Invoices[i].Lines[j].Product != "" {
-				b.File.Invoices[i].Lines[j].Product, named = "", true
-			}
-		}
-		if named {
+		if unlinkLines(b.File.Invoices[i].Lines, func(l *importfile.Line) *importfile.Line { return l }) {
 			b.Unlinked["invoice_products"]++
 		}
 	}
+	for i := range b.File.Quotes {
+		if unlinkLines(b.File.Quotes[i].Lines, func(l *importfile.QuoteLine) *importfile.Line { return &l.Line }) {
+			b.Unlinked["quote_products"]++
+		}
+	}
+	for i := range b.File.Subscriptions {
+		if unlinkLines(b.File.Subscriptions[i].Lines,
+			func(l *importfile.SubscriptionLine) *importfile.Line { return &l.Line }) {
+			b.Unlinked["subscription_products"]++
+		}
+	}
+}
+
+// unlinkQuotes drops the quotes the subscriptions name, as the one whose
+// approval started each and those that added its lines, and those the
+// invoices name, as the one whose approval made each, the quotes being
+// left out, counting the subscriptions and the invoices that named one.
+func (b *Batch) unlinkQuotes() {
+	for i := range b.File.Invoices {
+		if inv := &b.File.Invoices[i]; inv.Quote != "" {
+			inv.Quote = ""
+			b.Unlinked["invoice_quotes"]++
+		}
+	}
+	for i := range b.File.Subscriptions {
+		s := &b.File.Subscriptions[i]
+		named := s.Quote != ""
+		s.Quote = ""
+		for j := range s.Lines {
+			named = named || s.Lines[j].Quote != ""
+			s.Lines[j].Quote = ""
+		}
+		if named {
+			b.Unlinked["subscription_quotes"]++
+		}
+	}
+}
+
+// unlinkSubscriptions drops the subscription the invoices name, as the one
+// whose run made each, with the run's day, the subscriptions being left
+// out, counting the invoices that named one: each comes as one made by
+// hand.
+func (b *Batch) unlinkSubscriptions() {
+	for i := range b.File.Invoices {
+		if inv := &b.File.Invoices[i]; inv.Subscription != "" {
+			inv.Subscription, inv.RunOn = "", ""
+			b.Unlinked["invoice_subscriptions"]++
+		}
+	}
+}
+
+// unlinkLines drops the product each of lines names, each a line as line
+// finds it, and reports whether any named one.
+func unlinkLines[T any](lines []T, line func(*T) *importfile.Line) bool {
+	named := false
+	for j := range lines {
+		if l := line(&lines[j]); l.Product != "" {
+			l.Product, named = "", true
+		}
+	}
+	return named
 }

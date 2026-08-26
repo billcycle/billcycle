@@ -32,7 +32,13 @@ import (
 // imported is the sample, imported.
 func (l *lab) imported(t *testing.T) models.Import {
 	t.Helper()
-	ready := l.ready(t, Sample())
+	return l.importedFrom(t, Sample())
+}
+
+// importedFrom is the import file data, imported.
+func (l *lab) importedFrom(t *testing.T, data []byte) models.Import {
+	t.Helper()
+	ready := l.ready(t, data)
 	if _, err := l.svc.Import(context.Background(), l.alex, ready.ID, ready.DryRunKey); err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +58,10 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
-	"products", "customers", "people", "customer_people", "customer_notes", "invoices", "invoice_lines",
-	"invoice_taxes", "payments", "payment_allocations", "import_rows",
+	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
+	"quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices", "invoice_lines",
+	"invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes", "credit_note_allocations",
+	"refunds", "refund_allocations", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -79,9 +87,13 @@ func TestUndo(t *testing.T) {
 			t.Errorf("%s keeps %d rows", table, n)
 		}
 	}
-	var c models.Counter
-	if err := l.db.Where("kind = ?", models.CounterInvoice).Take(&c).Error; err != nil || c.Next != 1 {
-		t.Errorf("the invoice count goes on from %d (%v)", c.Next, err)
+	// Every count the import moved is back where it was, the quotes' too.
+	for _, kind := range []string{models.CounterInvoice, models.CounterQuote, models.CounterCreditNote,
+		models.CounterPayment} {
+		var c models.Counter
+		if err := l.db.Where("kind = ?", kind).Take(&c).Error; err != nil || c.Next != 1 || c.Issued != 0 {
+			t.Errorf("the %s count goes on from %d, %d issued (%v)", kind, c.Next, c.Issued, err)
+		}
 	}
 	var entry models.Activity
 	if err := l.db.Where("action = ?", ActionUndone).Take(&entry).Error; err != nil {
@@ -194,6 +206,123 @@ func TestUndoRefuses(t *testing.T) {
 			}
 			l.change(t, "invoice_lines", line.ID, "description", "Something else")
 		}, "an invoice has changed since"},
+		{"a quote added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.Quote{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Status: models.QuoteDraft,
+				Number: "QUO-2026-0009", SendTo: []string{}, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a quote has been added since"},
+		{"a quote answered", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.QuoteDecision{
+				QuoteID: l.idOf(t, imp, "quotes", "q-harbor-refresh"), Answer: models.QuoteApproved, Version: 1,
+				Through: models.QuoteThroughLink, GivenOn: "2026-12-08", DecidedAt: later,
+			})
+		}, "a quote has been answered since"},
+		{"a link to a quote", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.DocumentLink{
+				Kind: models.LinkQuote, DocumentID: l.idOf(t, imp, "quotes", "q-harbor-refresh"), CreatedAt: later,
+				ExpiresAt: later,
+			})
+		}, "a link to a quote has been made"},
+		{"a project from a quote", func(t *testing.T, l *lab, imp models.Import) {
+			quote, customer := l.idOf(t, imp, "quotes", "q-juniper-cabling"), l.idOf(t, imp, "customers", "cus-juniper-ridge")
+			mustCreate(t, l.db, &models.Project{
+				CustomerID: &customer, Name: "Exam-room cabling",
+				Status: models.ProjectActive, QuoteID: &quote, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a project has been started from a quote"},
+		{"a quote's answer changed", func(t *testing.T, l *lab, imp models.Import) {
+			var d models.QuoteDecision
+			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-juniper-cabling")).Take(&d).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "quote_decisions", d.ID, "typed_name", "E. Park")
+		}, "a quote's answer has changed since"},
+		{"a quote's line changed", func(t *testing.T, l *lab, imp models.Import) {
+			var line models.QuoteLine
+			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-harbor-refresh")).Take(&line).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "quote_lines", line.ID, "description", "Something else")
+		}, "a quote has changed since"},
+		{"a quote changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "quotes", l.idOf(t, imp, "quotes", "q-harbor-refresh"), "title", "Something else")
+		}, "a quote has changed since"},
+		{"a credit note issued", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CreditNote{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Number: "CN-2026-0004",
+				Status: models.CreditNoteOpen, Reason: "Goodwill", IssuedOn: "2026-12-08", Currency: "USD", Amount: 100,
+				Total: 100, Unused: 100, IssuedAt: later, UpdatedAt: later,
+			})
+		}, "a credit note has been issued since"},
+		{"a credit note applied", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CreditNoteAllocation{
+				CreditNoteID: l.idOf(t, imp, "credit_notes", "cn-harbor-workstation"),
+				InvoiceID:    l.idOf(t, imp, "invoices", "inv-2026-0013"), Amount: 100, AppliedOn: "2026-12-08",
+				AppliedAt: later,
+			})
+		}, "a credit note has been applied since"},
+		{"a credit note's tax changed", func(t *testing.T, l *lab, imp models.Import) {
+			var x models.CreditNoteTax
+			if err := l.db.Where("credit_note_id = ?", l.idOf(t, imp, "credit_notes", "cn-harbor-workstation")).
+				Take(&x).Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "credit_note_taxes", x.ID, "amount", 600)
+		}, "a credit note has changed since"},
+		{"a credit note voided", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "credit_notes", l.idOf(t, imp, "credit_notes", "cn-harbor-workstation"), "status",
+				models.CreditNoteVoid)
+		}, "a credit note has changed since"},
+		{"a refund given", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.Refund{
+				PaymentID: l.idOf(t, imp, "payments", "pay-copperline-december"), Amount: 100,
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-12-08", RefundedBy: "Alex Rivera", CreatedAt: later,
+			})
+		}, "a refund has been given since"},
+		{"a refund's allocation changed", func(t *testing.T, l *lab, imp models.Import) {
+			var x models.RefundAllocation
+			if err := l.db.Where("refund_id = ?", l.idOf(t, imp, "refunds", "ref-bluebird-twice")).Take(&x).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "refund_allocations", x.ID, "amount", 600)
+		}, "a refund has changed since"},
+		{"a subscription added", func(t *testing.T, l *lab, imp models.Import) {
+			next := "2027-01-01"
+			mustCreate(t, l.db, &models.Subscription{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Name: "Backups",
+				Status: models.SubscriptionScheduled, Currency: "USD", EveryCount: 1, EveryUnit: models.EveryMonths,
+				OnDay: 1, StartsOn: next, NextRunOn: &next, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a subscription has been added since"},
+		{"a subscription paused", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "subscriptions", l.idOf(t, imp, "subscriptions", "sub-harbor-it"), "status",
+				models.SubscriptionPaused)
+		}, "a subscription has changed since"},
+		{"a line added to a subscription", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.SubscriptionLine{
+				SubscriptionID: l.idOf(t, imp, "subscriptions", "sub-harbor-it"), LineNo: 2, Kind: models.LineItem,
+				Description: "Backups", Quantity: 1000, UnitPrice: 2500, Amount: 2500,
+			})
+		}, "a subscription has been added or changed since"},
+		{"a subscription's history", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.SubscriptionChange{
+				SubscriptionID: l.idOf(t, imp, "subscriptions", "sub-harbor-it"),
+				CustomerID:     l.idOf(t, imp, "customers", "cus-harbor-pine"), HappenedOn: "2026-12-08",
+				Kind: models.RecurringPaused, MonthlyBefore: 95000, Currency: "USD", CreatedAt: later,
+			})
+		}, "a subscription has changed since"},
+		{"a subscription's history changed", func(t *testing.T, l *lab, imp models.Import) {
+			var c models.SubscriptionChange
+			if err := l.db.Where("subscription_id = ?", l.idOf(t, imp, "subscriptions", "sub-harbor-it")).Take(&c).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "subscription_changes", c.ID, "happened_on", "2023-06-01")
+		}, "a subscription has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)
@@ -313,7 +442,7 @@ func TestAnUndoRefusedAsItRuns(t *testing.T) {
 	if got.Problem != "Undo is no longer possible: a customer has been added since." || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 18 {
+	if n := l.rows(t, "invoices"); n != 19 {
 		t.Errorf("%d invoices kept", n)
 	}
 }
@@ -333,8 +462,9 @@ func TestAnUndoThatFails(t *testing.T) {
 		{"looking at the activity", testsupport.Fault{Op: testsupport.Query, Table: "activity"}, nil},
 		{"reading what it wrote", testsupport.Fault{Op: testsupport.Query, Table: "import_rows"}, nil},
 		{"summing a row", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations", After: 1}, nil},
-		{"reading what it wrote, to delete", testsupport.Fault{Op: testsupport.Query, Table: "import_rows", After: 10},
-			nil},
+		// After the reading of each table's rows, to sum them.
+		{"reading what it wrote, to delete", testsupport.Fault{Op: testsupport.Query, Table: "import_rows",
+			After: len(carried)}, nil},
 		{"deleting a row", testsupport.Fault{Op: testsupport.Delete, Table: "customers"}, nil},
 		{"putting a count back", testsupport.Fault{Op: testsupport.Update, Table: "counters"}, nil},
 		{"forgetting what it wrote", testsupport.Fault{Op: testsupport.Delete, Table: "import_rows"}, nil},
@@ -368,7 +498,7 @@ func TestAnUndoThatFails(t *testing.T) {
 			if got.Status != models.ImportImported || got.Problem != undoFailed || got.RunningKey != nil {
 				t.Errorf("the import is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 			}
-			if n := l.rows(t, "invoices"); n != 18 {
+			if n := l.rows(t, "invoices"); n != 19 {
 				t.Errorf("%d invoices kept", n)
 			}
 		})
@@ -395,7 +525,7 @@ func TestAnUndoTheServerStopped(t *testing.T) {
 	if got.Problem != undoStopped || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 18 {
+	if n := l.rows(t, "invoices"); n != 19 {
 		t.Errorf("%d invoices kept", n)
 	}
 }

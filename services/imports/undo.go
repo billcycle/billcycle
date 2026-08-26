@@ -48,16 +48,28 @@ const (
 // the import did not write means, and what one of its rows changed since
 // does: the reasons undo gives for being refused.
 var since = map[string]struct{ added, changed string }{
-	"payment_allocations": {"an invoice has been paid since", "a payment has changed since"},
-	"payments":            {"a payment has been recorded since", "a payment has changed since"},
-	"invoice_taxes":       {"an invoice has been added or changed since", "an invoice has changed since"},
-	"invoice_lines":       {"an invoice has been added or changed since", "an invoice has changed since"},
-	"invoices":            {"an invoice has been added since", "an invoice has changed since"},
-	"customer_notes":      {"a note has been added to a customer since", "a customer has changed since"},
-	"customer_people":     {"someone has been added to a customer since", "a customer has changed since"},
-	"people":              {"someone has been added to a customer since", "a customer has changed since"},
-	"customers":           {"a customer has been added since", "a customer has changed since"},
-	"products":            {"a product has been added since", "a product has changed since"},
+	"refund_allocations":      {"a refund has been given since", "a refund has changed since"},
+	"refunds":                 {"a refund has been given since", "a refund has changed since"},
+	"credit_note_allocations": {"a credit note has been applied since", "a credit note has changed since"},
+	"credit_note_taxes":       {"a credit note has been issued since", "a credit note has changed since"},
+	"credit_notes":            {"a credit note has been issued since", "a credit note has changed since"},
+	"payment_allocations":     {"an invoice has been paid since", "a payment has changed since"},
+	"payments":                {"a payment has been recorded since", "a payment has changed since"},
+	"invoice_taxes":           {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoice_lines":           {"an invoice has been added or changed since", "an invoice has changed since"},
+	"invoices":                {"an invoice has been added since", "an invoice has changed since"},
+	"subscription_changes":    {"a subscription has changed since", "a subscription has changed since"},
+	"subscription_lines":      {"a subscription has been added or changed since", "a subscription has changed since"},
+	"subscriptions":           {"a subscription has been added since", "a subscription has changed since"},
+	"quote_decisions":         {"a quote has been answered since", "a quote's answer has changed since"},
+	"quote_taxes":             {"a quote has been added or changed since", "a quote has changed since"},
+	"quote_lines":             {"a quote has been added or changed since", "a quote has changed since"},
+	"quotes":                  {"a quote has been added since", "a quote has changed since"},
+	"customer_notes":          {"a note has been added to a customer since", "a customer has changed since"},
+	"customer_people":         {"someone has been added to a customer since", "a customer has changed since"},
+	"people":                  {"someone has been added to a customer since", "a customer has changed since"},
+	"customers":               {"a customer has been added since", "a customer has changed since"},
+	"products":                {"a product has been added since", "a product has changed since"},
 }
 
 // namer is a column of a table BillCycle writes as it works that names a
@@ -88,6 +100,7 @@ var namers = []namer{
 	{"sign_in_links", "person_id", "people", "", "", "a customer has been sent a way into the portal"},
 	{"emails", "customer_id", "customers", "", "", "an email has been sent to a customer"},
 	{"document_links", "document_id", "invoices", models.LinkInvoice, "", "a link to an invoice has been made"},
+	{"document_links", "document_id", "quotes", models.LinkQuote, "", "a link to a quote has been made"},
 	{"scheduled_sends", "invoice_id", "invoices", "", "", "an invoice has been set to send"},
 	{"payment_tries", "customer_id", "customers", "", "", "a customer has tried to pay"},
 	{"payment_try_invoices", "invoice_id", "invoices", "", "", "a customer has tried to pay an invoice"},
@@ -96,7 +109,7 @@ var namers = []namer{
 	{"autopay_agreements", "customer_id", "customers", "", "", "a customer has turned autopay on"},
 	{"support_codes", "customer_id", "customers", "", "", "a support code has been sent to a customer"},
 	{"late_fees", "invoice_id", "invoices", "", "", "a late fee has been added to an invoice"},
-	{"subscription_changes", "customer_id", "customers", "", "", "a customer's subscription has changed"},
+	{"projects", "quote_id", "quotes", "", "", "a project has been started from a quote"},
 }
 
 // worked is why undo is refused when Activity holds an entry about an

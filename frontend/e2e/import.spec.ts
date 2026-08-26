@@ -7,10 +7,12 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Importing BillCycle's own file through the real server, as somebody moving in from another system does on their
-// first day. Home's setup list leads an Admin to the import; they download the sample file there and upload it, see what
-// it holds, do a dry run that writes nothing, import it, and read Done. The overview then says what came across, with
-// Undo, which takes everything back out while the sign-in is recent, and the overview says that too. Billing, who may
-// not import, is offered no import on the pages that start empty, and has no Import & export under Settings.
+// first day. The empty Subscriptions page offers an Admin the import, and Home's setup list leads them to it; they
+// download the sample file there and upload it, see what it holds, do a dry run that writes nothing, import it, and read
+// Done. The overview then says what came across, and the sample's quote, credit notes and subscription open with what
+// the file said of them. Undo takes everything back out while the sign-in is recent, and the overview says that too.
+// Billing, who may not import, is offered no import on the pages that start empty, and has no Import & export under
+// Settings.
 //
 // An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
 // on a port no other test running at once has.
@@ -51,7 +53,16 @@ function row(page: Page, title: string) {
 }
 
 test("an Admin imports the sample file from Home's first day, and undoes it", async ({ page }) => {
-  await signIn(page, "/admin/", ADMIN.username, ADMIN.password);
+  await signIn(page, "/admin/subscriptions", ADMIN.username, ADMIN.password);
+
+  // The empty Subscriptions page offers the import beside New subscription.
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await expect(page.getByRole("heading", { name: "No subscriptions yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText([
+    "New subscription",
+    "Import from another system",
+  ]);
+  await page.goto(at("/admin/"));
   await expect(page).toHaveTitle("Home · BillCycle");
 
   // Home's setup list asks for the customers, until there is one, and leads to the import.
@@ -85,10 +96,14 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   );
   expect(await rows(page)).toEqual([
     ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
-    ["", "Invoices", "18", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0015"],
-    ["", "Payments", "12", "Payments", "With what each paid, and account credit"],
+    ["", "Invoices", "19", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0016"],
+    ["", "Payments", "13", "Payments", "With what each paid, and account credit"],
+    ["", "Quotes", "5", "Quotes", "With their answers, and what an approval started"],
+    ["", "Subscriptions", "9", "Subscriptions", "Each on its own schedule, from its next run"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
-    ["", "Tax rates", "3", "Taxes", "Kept on the invoices that used them"],
+    ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
+    ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
+    ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
   ]);
   // Leaving the customers out leaves out what needs them, whose boxes wait for them; brought back, all is as it was.
   await page.getByRole("checkbox", { name: "Bring customers" }).uncheck();
@@ -97,26 +112,37 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring customers" }).check();
   await page.getByRole("checkbox", { name: "Bring invoices" }).check();
   await page.getByRole("checkbox", { name: "Bring payments" }).check();
+  await page.getByRole("checkbox", { name: "Bring quotes" }).check();
+  await page.getByRole("checkbox", { name: "Bring subscriptions" }).check();
+  await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
+  await page.getByRole("checkbox", { name: "Bring refunds" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
 
   // The dry run: ready, nothing written, and the totals as the file has them.
   await expect(steps).toHaveAttribute("data-stage", "ready", { timeout: 15_000 });
   await expect(page.getByRole("alert").first()).toHaveText(
-    "Ready, and nothing written yet. The totals match the file's: $5,791.65 outstanding in 4 open invoices.",
+    "Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.",
   );
   await expect(page.getByRole("heading", { name: "Worth knowing before you import" })).toBeVisible();
   await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next invoice number goes on from INV-2026-0015: INV-2026-0016.",
+    "The next invoice number goes on from INV-2026-0016: INV-2026-0017.",
+  );
+  await expect(page.locator("[data-test=worth]")).toContainText(
+    "The next quote number goes on from QUO-2026-0008: QUO-2026-0009.",
+  );
+  await expect(page.locator("[data-test=worth]")).toContainText(
+    "The next credit note number goes on from CN-2026-0003: CN-2026-0004.",
   );
   await page.getByRole("button", { name: "Import now" }).click();
 
   // Done: what came across, and what to do next.
   await expect(steps).toHaveAttribute("data-stage", "imported", { timeout: 30_000 });
   await expect(page.locator("[data-test=imported]")).toHaveText(
-    /^Imported in .+\. 8 customers, 18 invoices, 12 payments, 6 products and the rest\. The totals match\.$/,
+    /^Imported in .+\. 8 customers, 19 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
   );
   await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
     "Stop the earlier system",
+    "Check the subscriptions",
     "Invite customers to the portal",
     "Connect Stripe and PayPal",
   ]);
@@ -125,11 +151,12 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 18 · Payments 12 · Products 6 · Tax rates 3",
+    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Credit notes 3 · " +
+      "Refunds 2",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(
-    "The totals matched the file's: $5,791.65 outstanding in 4 open invoices.",
+    "The totals matched the file's: $6,141.65 outstanding in 5 open invoices.",
   );
   await expect(page.getByText("Another import file goes only into an empty BillCycle.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Start the import" })).toHaveCount(0);
@@ -138,6 +165,38 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.goto(at("/admin/customers"));
   await expect(page).toHaveTitle("Customers · BillCycle");
   await expect(page.getByRole("link", { name: "Harbor & Pine Dental" })).toBeVisible();
+
+  // A quote, with the answer its customer gave through the link, and the invoice its approval made, which leaves
+  // nothing of it to invoice.
+  await page.goto(at("/admin/quotes/QUO-2026-0005"));
+  await expect(page).toHaveTitle("QUO-2026-0005 · BillCycle");
+  const approval = page.locator("[data-test=approval]");
+  await expect(approval).toContainText("Dr. Elena Park");
+  await expect(approval).toContainText("“Elena Park”");
+  await expect(page.locator("[data-test=started]")).toContainText("INV-2026-0016");
+  await expect(page.locator("[data-test=invoice-rest]")).toHaveCount(0);
+
+  // Its credit note, applied to that invoice; and one given back through a payment by check, which was by hand.
+  await page.goto(at("/admin/credit-notes/CN-2026-0002"));
+  await expect(page).toHaveTitle("CN-2026-0002 · BillCycle");
+  await expect(page.locator("[data-test=went]")).toHaveText("Applied in full to INV-2026-0016 on December 3, 2026.");
+  await page.goto(at("/admin/credit-notes/CN-2026-0001"));
+  await expect(page).toHaveTitle("CN-2026-0001 · BillCycle");
+  await expect(page.locator("[data-test=refunded]")).toHaveText(
+    "Refunded by hand on February 6, 2026. Nothing is left to use.",
+  );
+
+  // A subscription, with the invoices its runs made, which comes across charging nothing itself.
+  await page.goto(at("/admin/subscriptions"));
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await page
+    .locator("tbody tr", { hasText: "Managed IT & website care" })
+    .getByRole("link", { name: "Harbor & Pine Dental" })
+    .click();
+  await expect(page).toHaveTitle("Managed IT & website care · BillCycle");
+  await expect(page.locator("tbody tr")).toContainText(["INV-2026-0013", "INV-2026-0001", "INV-2025-0431"]);
+  const details = page.locator(".card", { has: page.getByRole("heading", { name: "Details" }) });
+  await expect(details).toContainText("No; autopay is off");
 
   // Undo, with the sign-in still recent, takes it all back out, and the overview says so.
   await page.goto(at("/admin/settings/data"));
@@ -190,7 +249,7 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page.getByRole("link", { name: "Import from another system" })).toHaveCount(0);
   await expect(page.getByText("Bring your customers")).toHaveCount(0);
 
-  // Nor do the empty Customers and Invoices.
+  // Nor do the empty Customers, Invoices and Subscriptions.
   await page.goto(at("/admin/customers"));
   await expect(page).toHaveTitle("Customers · BillCycle");
   await expect(page.getByRole("heading", { name: "No customers yet" })).toBeVisible();
@@ -200,6 +259,10 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page).toHaveTitle("Invoices · BillCycle");
   await expect(page.getByRole("heading", { name: "No invoices yet" })).toBeVisible();
   await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New invoice", "New subscription"]);
+  await page.goto(at("/admin/subscriptions"));
+  await expect(page).toHaveTitle("Subscriptions · BillCycle");
+  await expect(page.getByRole("heading", { name: "No subscriptions yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New subscription"]);
 
   // Settings lists no Import & export, and its address is not theirs to open.
   await page.goto(at("/admin/settings/general"));

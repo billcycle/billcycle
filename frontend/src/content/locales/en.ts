@@ -2353,7 +2353,7 @@ export const en = {
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
     import: "Import from another system",
-    importDetail: "Customers, invoices and payments, with their numbers",
+    importDetail: "Customers, invoices, quotes and payments, with their numbers",
     team: "Add your team",
     teamDetail: "Each with a temporary password",
     open: "Open",
@@ -5233,7 +5233,9 @@ export const en = {
     // Run log opens Activity on the subscriptions' area.
     runLog: "Run log",
     none: "No subscriptions yet",
-    noneMore: "A subscription issues an invoice on a schedule.",
+    noneMore:
+      "A subscription issues an invoice on a schedule, and charges the customer's saved card, bank account or PayPal account when autopay is on for them.",
+    importElsewhere: "Import from another system",
     // How often one runs: "Every month, on the 1st", "Every quarter, on the 15th", "Every 2 weeks". The day of the
     // month is said for a schedule in months or years.
     every: {
@@ -9258,13 +9260,18 @@ export const en = {
       customers: "{n} customers | {n} customer | {n} customers",
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
+      quotes: "{n} quotes | {n} quote | {n} quotes",
+      subscriptions: "{n} subscriptions | {n} subscription | {n} subscriptions",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
+      credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
+      refunds: "{n} refunds | {n} refund | {n} refunds",
       rest: "{counts} and the rest",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
       invoice: "invoice",
+      quote: "quote",
       payment: "payment",
       credit_note: "credit note",
     },
@@ -9744,15 +9751,23 @@ export const en = {
       customers: "Customers",
       invoices: "Invoices",
       payments: "Payments",
+      quotes: "Quotes",
+      subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Tax rates",
+      credit_notes: "Credit notes",
+      refunds: "Refunds",
     },
     becomes: {
       customers: "Customers",
       invoices: "Invoices",
       payments: "Payments",
+      quotes: "Quotes",
+      subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Taxes",
+      credit_notes: "Credit notes",
+      refunds: "Refunds",
     },
     // How each kind comes across. Invoices keep their numbers: the first and the last that fit the form set for them.
     how: {
@@ -9761,16 +9776,24 @@ export const en = {
       invoicesOne: "Number kept, {first}",
       invoicesNone: "Drafts, which have no number yet",
       payments: "With what each paid, and account credit",
+      quotes: "With their answers, and what an approval started",
+      subscriptions: "Each on its own schedule, from its next run",
       products: "SKU, name, price, unit and tax",
-      tax_rates: "Kept on the invoices that used them",
+      tax_rates: "Kept on the invoices, quotes and credit notes that used them",
+      credit_notes: "With their taxes, and where they were applied",
+      refunds: "Against the payments they gave back",
     },
     // So many of a kind, as the end of an import counts them.
     counted: {
       customers: "{n} customers | {n} customer | {n} customers",
       invoices: "{n} invoices | {n} invoice | {n} invoices",
       payments: "{n} payments | {n} payment | {n} payments",
+      quotes: "{n} quotes | {n} quote | {n} quotes",
+      subscriptions: "{n} subscriptions | {n} subscription | {n} subscriptions",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
+      credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
+      refunds: "{n} refunds | {n} refund | {n} refunds",
     },
     // How long a run took, to the second, and roughly how long one takes.
     took: {
@@ -9847,8 +9870,12 @@ export const en = {
         customers: "Bring customers",
         invoices: "Bring invoices",
         payments: "Bring payments",
+        quotes: "Bring quotes",
+        subscriptions: "Bring subscriptions",
         products: "Bring products",
         tax_rates: "Bring tax rates",
+        credit_notes: "Bring credit notes",
+        refunds: "Bring refunds",
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
@@ -9856,8 +9883,12 @@ export const en = {
         customers: "customers",
         invoices: "invoices",
         payments: "payments",
+        quotes: "quotes",
+        subscriptions: "subscriptions",
         products: "products",
         tax_rates: "tax rates",
+        credit_notes: "credit notes",
+        refunds: "refunds",
       },
       leftOut:
         "Not in an import file: staff (add them on {team}), settings and email templates (set them under {settings} and {templates}), files, and Stripe's and PayPal's keys (enter them under {payments}).",
@@ -9926,6 +9957,8 @@ export const en = {
       next: "Next",
       stop: "Stop the earlier system",
       stopAbout: "So it sends no more invoices or reminders of its own.",
+      subscriptions: "Check the subscriptions",
+      subscriptionsAbout: "Each runs from its next date, sent and charged as set.",
       invite: "Invite customers to the portal",
       inviteAbout: "From Customers, one at a time or all at once.",
       connect: "Connect Stripe and PayPal",
@@ -9951,17 +9984,64 @@ export const en = {
       unlinked: {
         invoice_payments:
           "{n} invoice was paid by payments, which are left out: it keeps what was paid of it. | {n} invoices were paid by payments, which are left out: they keep what was paid of them.",
+        invoice_credit_notes:
+          "{n} invoice was paid by credit notes, which are left out: it keeps what was paid of it. | {n} invoices were paid by credit notes, which are left out: they keep what was paid of them.",
+        payment_refunds:
+          "{n} payment was refunded, and refunds are left out: it is left out too, as what is left of a payment is known from its refunds. | {n} payments were refunded, and refunds are left out: they are left out too, as what is left of a payment is known from its refunds.",
+        payment_credit_notes:
+          "{n} payment gave back credit notes' credit, and credit notes are left out: it is left out too, with its refunds. | {n} payments gave back credit notes' credit, and credit notes are left out: they are left out too, with their refunds.",
         invoice_products:
           "{n} invoice names a product, which are left out: it comes across without it. | {n} invoices name a product, which are left out: they come across without it.",
+        quote_products:
+          "{n} quote names a product, which are left out: it comes across without it. | {n} quotes name a product, which are left out: they come across without it.",
+        subscription_products:
+          "{n} subscription names a product, which are left out: it comes across without it. | {n} subscriptions name a product, which are left out: they come across without it.",
+        subscription_quotes:
+          "{n} subscription names the quotes that started or grew it, which are left out: it comes across without them. | {n} subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
+        invoice_subscriptions:
+          "{n} invoice was made by a subscription's run, and subscriptions are left out: it comes across as made by hand. | {n} invoices were made by subscriptions' runs, and subscriptions are left out: they come across as made by hand.",
+        invoice_quotes:
+          "{n} invoice was made by a quote's approval, and quotes are left out: it comes across without the quote. | {n} invoices were made by quotes' approvals, and quotes are left out: they come across without them.",
         other:
           "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
       },
       autopay_off: "Customers come across with autopay off: no card or account is saved yet.",
+      autopay_offCharging:
+        "Subscriptions come across with charging off, and customers with autopay off: no card or account is saved yet.",
+      // How many subscriptions there are, and how often they run: "9 subscriptions: 8 run monthly and 1 yearly.", or
+      // for one, "1 subscription, which runs monthly."; then the runs that had passed, which run later instead, a few
+      // by name, or that none had: "1 run had passed and runs later instead: Bluebird Bakery's runs Jan 1 instead of
+      // Dec 1."
+      subscriptions: "{n} subscription, which runs {how}. | {n} subscriptions: {list}.",
+      subscriptionsRun: "{n} runs {how} | {n} run {how}",
+      subscriptionsAlso: "{n} {how}",
+      schedules: {
+        monthly: "monthly",
+        quarterly: "quarterly",
+        yearly: "yearly",
+        weekly: "weekly",
+        other: "on a schedule of its own | on schedules of their own",
+      },
+      subscriptionsMoved:
+        "{n} run had passed and runs later instead: {list}. | {n} runs had passed and run later instead: {list}.",
+      subscriptionsMovedOne: "{customer}'s runs {to} instead of {from}",
+      subscriptionsMovedMore: "{n} more",
+      subscriptionsOnTime: "It runs from its next date. | Each runs from its next date.",
+      subscriptions_ended: "{customer}'s “{name}” has no run left before its end on {last}, and comes across ended.",
+      subscriptions_endedMore:
+        "{n} more subscription has no run left before its end, and comes across ended. | {n} more subscriptions have no run left before their end, and come across ended.",
       taxesKept:
         "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as {taxes} sets.",
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
-      business: "Sent invoices show the business as Settings › General has it now: {business}.",
-      businessNone: "Sent invoices show the business as Settings › General has it now, which names none yet.",
+      quote_reminders:
+        "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
+      // The approved quotes no invoice names, by number: "QUO-2026-0005 and 2 more were approved, …".
+      quotes_uninvoiced:
+        "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
+      quotes_uninvoicedMore: "{n} more",
+      business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
+      businessNone:
+        "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",
       void: "{number} comes across void: “{reason}”.",
       voidPlain: "{number} comes across void.",
       voidMore: "{n} more invoice comes across void. | {n} more invoices come across void.",
@@ -9980,7 +10060,9 @@ export const en = {
       // The kinds of document numbered, as the lines on their numbers name them.
       numbered: {
         invoice: "invoice",
+        quote: "quote",
         payment: "payment",
+        credit_note: "credit note",
       },
       next_number: "The next {kind} number goes on from {last}: {next}.",
       misfits:

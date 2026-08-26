@@ -481,7 +481,7 @@ describe("setting BillCycle up", () => {
     // The import comes first of what can wait, each Open described by what it opens.
     const later = w.findAll("h2 + .list-group .list-group-item");
     expect(later.map((li) => [li.get(".fw-semibold").text(), li.get(".small").text()])).toEqual([
-      ["Import from another system", "Customers, invoices and payments, with their numbers"],
+      ["Import from another system", "Customers, invoices, quotes and payments, with their numbers"],
       ["Add your team", "Each with a temporary password"],
     ]);
     for (const li of later) {

@@ -40,7 +40,10 @@ const (
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
-// id, and its taxes; and what the payments brought it, as they are checked.
+// id, and its taxes; the subscription whose run made it and the quote
+// whose approval did, either nil when none did; and what the payments and
+// the credit notes brought it, less what refunds took off it, as they are
+// checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -48,13 +51,17 @@ type invoice struct {
 	lines    []models.InvoiceLine
 	products []string
 	taxes    []models.InvoiceTax
+	sub      *subscription
+	quote    *quote
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
 	summed bool
-	// paid is what the payments brought it, credit what of that was their
-	// account credit, and lastIn the day the last of it came in.
-	paid, credit int64
-	lastIn       string
+	// paid is what the payments and the credit notes brought it, less
+	// what refunds took off it (refunded), credit what of that was account
+	// credit, noted what of that the credit notes brought, and lastIn the
+	// day the last of it came in.
+	paid, credit, noted, refunded int64
+	lastIn                        string
 }
 
 // name is how the dry run names the invoice: by its number, or by the
@@ -71,11 +78,20 @@ func (inv *invoice) name() string {
 // notes what stops the import: sums that do not add up, a number another
 // invoice has, a status its number, its dates or its void disagree with,
 // a currency other than its customer's, a part out of what the editor
-// allows. What payments paid of each is checked once they are
-// (checkPaid).
+// allows, a run or a quote that could not have made it. What payments and
+// credit notes paid of each is checked once they are (checkPaid).
 func (w *work) checkInvoices() {
 	numbers := map[string]*importfile.Invoice{}
+	made := &makers{runs: map[[2]string]*importfile.Invoice{}, ran: map[*subscription]int{},
+		quoted: map[*quote]*importfile.Invoice{}}
+	// What the sent quotes show of the business is said with what the sent
+	// invoices do, as both are frozen alike.
 	sent := 0
+	for _, q := range w.quotes {
+		if q.row.Status != models.QuoteDraft {
+			sent++
+		}
+	}
 	for i := range w.file.Invoices {
 		f := &w.file.Invoices[i]
 		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
@@ -90,7 +106,7 @@ func (w *work) checkInvoices() {
 		}}
 		r := &inv.row
 		if p, ok := w.batch.Paid[f.ID]; ok {
-			inv.paid, inv.credit, inv.lastIn = p.Amount, p.Credit, p.On
+			inv.paid, inv.credit, inv.noted, inv.lastIn = p.Amount, p.Credit, p.Noted, p.On
 		}
 		if f.Number != "" {
 			number := f.Number
@@ -127,6 +143,8 @@ func (w *work) checkInvoices() {
 		}
 		w.checkStatus(inv, bad)
 		inv.summed = w.checkLines(inv, bad)
+		w.checkRun(inv, made, bad)
+		w.checkQuoted(inv, made, bad)
 		if f.Status != models.InvoiceDraft {
 			sent++
 		}
@@ -138,6 +156,18 @@ func (w *work) checkInvoices() {
 		}
 		w.invoiceByID[f.ID] = inv
 		w.invoices = append(w.invoices, inv)
+	}
+	w.checkRuns(made)
+	// An approved quote that leaves what it bills once to an invoice of its
+	// own, none naming it, is one whose page offers staff to invoice that,
+	// as it does when an approval leaves it to them: the dry run names each,
+	// so that a quote the system it came from invoiced is not invoiced
+	// twice.
+	for _, q := range w.quotes {
+		if q.file.Status == models.QuoteApproved && q.row.Total > 0 &&
+			q.row.OneTimeAs != models.QuoteOnceSubscription && made.quoted[q] == nil {
+			w.warn(WarnQuotesUninvoiced).example(map[string]string{"number": q.row.Number})
+		}
 	}
 	if len(w.invoices) > 0 {
 		x := w.warn(WarnTaxesKept)
@@ -189,122 +219,272 @@ func (w *work) checkStatus(inv *invoice, bad func(string, ...any)) {
 	}
 }
 
+// makers is what the invoices checked so far say made them: the invoice
+// of each run, by the subscription's id in the file and the run's day; how
+// many of each subscription's runs come; and the invoice of each quote's
+// one-time part.
+type makers struct {
+	runs   map[[2]string]*importfile.Invoice
+	ran    map[*subscription]int
+	quoted map[*quote]*importfile.Invoice
+}
+
+// checkRun notes what an invoice's run disagrees with, as BillCycle makes
+// one: a subscription's run bills its customer, on a day from the day the
+// subscription starts and before its next run, or else no later than the
+// day it ended or its cancellation ran to, and makes one invoice, which
+// its runs count. Which runs the file brings is its own to say: the
+// subscription's page lists those it does.
+func (w *work) checkRun(inv *invoice, made *makers, bad func(string, ...any)) {
+	f := inv.file
+	switch {
+	case f.Subscription == "" && f.RunOn == "":
+		return
+	case f.RunOn == "":
+		bad("run_on is missing: an invoice a subscription's run made says the day of the run.")
+		return
+	case f.Subscription == "":
+		bad("run_on is given, and only an invoice a subscription's run made has one.")
+		return
+	}
+	s := w.subscriptionByID[f.Subscription]
+	inv.sub = s
+	sf := s.file
+	if s.customer != inv.customer {
+		bad("subscription is %s's, and the invoice is %s's: a run bills its subscription's customer.",
+			s.customer.row.Name, inv.customer.row.Name)
+	}
+	switch {
+	case sf.Status == models.SubscriptionScheduled:
+		bad("subscription is %s, which is scheduled, and has made no run yet.", sf.ID)
+	case f.RunOn < sf.StartsOn:
+		bad("run_on is before %s starts, on %s.", sf.ID, sf.StartsOn)
+	case sf.NextRunOn != "" && f.RunOn >= sf.NextRunOn:
+		bad("run_on is not before %s's next run, on %s.", sf.ID, sf.NextRunOn)
+	case sf.NextRunOn == "" && sf.EndedOn != "" && f.RunOn > sf.EndedOn:
+		bad("run_on is after %s ended, on %s.", sf.ID, sf.EndedOn)
+	case sf.NextRunOn == "" && sf.EndedOn == "" && sf.CancelEndsOn != "" && f.RunOn > sf.CancelEndsOn:
+		bad("run_on is after %s's last day, %s, as it was cancelled.", sf.ID, sf.CancelEndsOn)
+	}
+	key := [2]string{sf.ID, f.RunOn}
+	if first, ok := made.runs[key]; ok {
+		bad("it is %s's run on %s, as %s on line %d is: a run makes one invoice.", sf.ID, f.RunOn, first.ID,
+			first.At)
+		return
+	}
+	made.runs[key] = f
+	made.ran[s]++
+}
+
+// checkRuns notes each subscription that the invoices say made more runs
+// than it counts, once the invoices are checked: runs counts every run it
+// made, those whose invoices come and those that do not.
+func (w *work) checkRuns(made *makers) {
+	for _, s := range w.subscriptions {
+		if n := made.ran[s]; n > s.file.Runs && s.file.Status != models.SubscriptionScheduled {
+			w.problem("subscriptions", s.file.At, s.file.ID, "runs is %d, and %d invoices are of its runs: runs "+
+				"counts every run it made.", s.file.Runs, n)
+		}
+	}
+}
+
+// checkQuoted notes what the quote an invoice names disagrees with, as
+// BillCycle invoices one: its approval made one invoice, of all the quote
+// bills once, for its customer, unless a subscription bills that with its
+// next run, as a line billed once, which makes its invoice then.
+func (w *work) checkQuoted(inv *invoice, made *makers, bad func(string, ...any)) {
+	f := inv.file
+	if f.Quote == "" {
+		return
+	}
+	q := w.quoteByID[f.Quote]
+	inv.quote = q
+	if q.customer != inv.customer {
+		bad("quote is %s's, and the invoice is %s's: a quote's invoice bills its customer.", q.customer.row.Name,
+			inv.customer.row.Name)
+	}
+	switch {
+	case q.file.Status != models.QuoteApproved:
+		bad("quote is %s, which is %s: only a quote that was approved makes an invoice.", q.file.Number,
+			q.file.Status)
+	case q.row.Total <= 0:
+		bad("quote is %s, which bills nothing once: the invoice a quote makes bills what it bills once.",
+			q.file.Number)
+	case w.billing[q] != nil:
+		bad("quote is %s, whose one-time part %s still bills with its next run: its invoice is made then.",
+			q.file.Number, w.billing[q].file.ID)
+	}
+	if first, ok := made.quoted[q]; ok {
+		bad("quote is %s, whose one-time part %s on line %d bills already: a quote makes one invoice of it.",
+			q.file.Number, first.ID, first.At)
+		return
+	}
+	made.quoted[q] = f
+}
+
 // checkLines reads an invoice's lines, taxes and sums, as written, noting
 // what is out of what the editor allows and sums that do not add up: the
 // lines to the subtotal, or to the total where the prices included the
 // tax; the taxes to the tax; the subtotal and the tax to the total. It
 // reports whether every amount was read.
 func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
-	f, cur := inv.file, inv.file.Currency
-	read := true
-	amount := func(field string, m importfile.Money) (int64, bool) {
-		n, ok := w.amount(bad, field, m, cur)
-		read = read && ok
-		return n, ok
+	f := inv.file
+	m := &amounts{w: w, bad: bad, currency: f.Currency, read: true}
+	var summed int64
+	inv.lines, inv.products = w.linesOf(inv.name(), "an invoice", f.Lines, m)
+	for _, l := range inv.lines {
+		summed += l.Amount
 	}
-	sum := func(field string, m importfile.Money) int64 {
-		n, _ := amount(field, m)
-		return n
+	var taxed int64
+	inv.taxes, taxed = w.taxesOf(f.Taxes, m)
+	r := &inv.row
+	r.Subtotal, r.TaxTotal, r.Total = m.sum("subtotal", f.Subtotal), m.sum("tax", f.Tax), m.sum("total", f.Total)
+	if !m.read {
+		return false
 	}
-	if len(f.Lines) > maxLines {
-		bad("it has %d lines, and an invoice has %d at most.", len(f.Lines), maxLines)
+	w.checkSums(bad, f.Currency, summed, taxed, r.Subtotal, r.TaxTotal, r.Total)
+	return true
+}
+
+// checkSums notes a document's sums that do not add up, in currency: its
+// lines, summed, to its subtotal, or to its total where the prices
+// included the tax; its taxes, taxed, to its tax; its subtotal and tax to
+// its total, which is never below 0.
+func (w *work) checkSums(bad func(string, ...any), currency string, summed, taxed, subtotal, tax, total int64) {
+	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, currency) }
+	if summed != subtotal && summed != total {
+		bad("its lines come to %s, not its subtotal of %s.", money(summed), money(subtotal))
 	}
-	var lines, taxed int64
-	for j, l := range f.Lines {
+	if taxed != tax {
+		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(tax))
+	}
+	if subtotal+tax != total {
+		bad("its subtotal and tax come to %s, not its total of %s.", money(subtotal+tax), money(total))
+	}
+	if total < 0 {
+		bad("total is below 0.")
+	}
+}
+
+// amounts reads the amounts of one record, in its currency, noting each
+// that cannot be read through bad; read is whether every one so far could
+// be, without which its sums say nothing.
+type amounts struct {
+	w        *work
+	bad      func(string, ...any)
+	currency string
+	read     bool
+}
+
+// of is m, the field named, in minor units, and whether it could be read.
+func (a *amounts) of(field string, m importfile.Money) (int64, bool) {
+	n, ok := a.w.amount(a.bad, field, m, a.currency)
+	a.read = a.read && ok
+	return n, ok
+}
+
+// sum is m, the field named, in minor units, or 0 when it could not be
+// read.
+func (a *amounts) sum(field string, m importfile.Money) int64 {
+	n, _ := a.of(field, m)
+	return n
+}
+
+// linesOf reads a document's lines, as written, noting what is out of what
+// the editor allows: the lines, as an invoice keeps them, and the product
+// each names by the file's id. name is how the dry run names the document,
+// and what it is, as "an invoice", how a problem says what it allows.
+func (w *work) linesOf(name, what string, ls []importfile.Line, m *amounts) ([]models.InvoiceLine, []string) {
+	if len(ls) > maxLines {
+		m.bad("it has %d lines, and %s has %d at most.", len(ls), what, maxLines)
+	}
+	lines := make([]models.InvoiceLine, 0, len(ls))
+	products := make([]string, 0, len(ls))
+	for j, l := range ls {
 		at := "lines[" + strconv.Itoa(j+1) + "]"
 		line := models.InvoiceLine{
 			LineNo: j + 1, Kind: l.Kind, Description: oneLine(l.Description), Details: strings.TrimSpace(l.Details),
 			Taxable: l.Taxable,
 		}
 		var ok bool
-		line.Amount, ok = amount(at+".amount", l.Amount)
+		line.Amount, ok = m.of(at+".amount", l.Amount)
 		if l.Kind == models.LineItem {
-			w.checkItem(inv, &line, l, at, bad, amount, ok)
+			w.checkItem(name, m.currency, &line, l, at, m, ok)
 		} else {
-			w.checkDiscount(&line, l, at, bad, amount)
+			w.checkDiscount(&line, l, at, m)
 		}
-		lines += line.Amount
-		inv.lines = append(inv.lines, line)
-		inv.products = append(inv.products, l.Product)
+		lines = append(lines, line)
+		products = append(products, l.Product)
 	}
-	for j, t := range f.Taxes {
+	return lines, products
+}
+
+// taxesOf reads a document's taxes, as written, each with the name and rate
+// of the rate it names, and what they come to.
+func (w *work) taxesOf(ts []importfile.Tax, m *amounts) ([]models.InvoiceTax, int64) {
+	var taxed int64
+	out := make([]models.InvoiceTax, 0, len(ts))
+	for j, t := range ts {
 		at := "taxes[" + strconv.Itoa(j+1) + "]"
 		rate := w.rates[t.TaxRate]
 		tax := models.InvoiceTax{
 			LineNo: j + 1, Kind: taxes.KindRate, Name: rate.name, Rate: rate.thousandths,
-			Base: sum(at+".base", t.Base), Amount: sum(at+".amount", t.Amount),
+			Base: m.sum(at+".base", t.Base), Amount: m.sum(at+".amount", t.Amount),
 		}
 		if tax.Base < 0 {
-			bad("%s.base is below 0.", at)
+			m.bad("%s.base is below 0.", at)
 		}
 		if tax.Amount < 0 {
-			bad("%s.amount is below 0.", at)
+			m.bad("%s.amount is below 0.", at)
 		}
 		taxed += tax.Amount
-		inv.taxes = append(inv.taxes, tax)
+		out = append(out, tax)
 	}
-	r := &inv.row
-	r.Subtotal, r.TaxTotal, r.Total = sum("subtotal", f.Subtotal), sum("tax", f.Tax), sum("total", f.Total)
-	if !read {
-		return false
-	}
-	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, cur) }
-	if lines != r.Subtotal && lines != r.Total {
-		bad("its lines come to %s, not its subtotal of %s.", money(lines), money(r.Subtotal))
-	}
-	if taxed != r.TaxTotal {
-		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(r.TaxTotal))
-	}
-	if r.Subtotal+r.TaxTotal != r.Total {
-		bad("its subtotal and tax come to %s, not its total of %s.", money(r.Subtotal+r.TaxTotal), money(r.Total))
-	}
-	if r.Total < 0 {
-		bad("total is below 0.")
-	}
-	return true
+	return out, taxed
 }
 
-// checkItem reads the item l, at, into line: what it is for, its quantity
-// and its price, which every item gives, and nothing of a discount's. An
-// amount that is not its quantity times its price, rounded, is kept as
-// written, and the dry run says so; read is whether the amount was.
-func (w *work) checkItem(inv *invoice, line *models.InvoiceLine, l importfile.Line, at string,
-	bad func(string, ...any), amount func(string, importfile.Money) (int64, bool), read bool) {
+// checkItem reads the item l, at, of the document the dry run names name,
+// in currency, into line: what it is for, its quantity and its price,
+// which every item gives, and nothing of a discount's. An amount that is
+// not its quantity times its price, rounded, is kept as written, and the
+// dry run says so; read is whether the amount was.
+func (w *work) checkItem(name, currency string, line *models.InvoiceLine, l importfile.Line, at string, m *amounts,
+	read bool) {
 	if line.Description == "" {
-		bad("%s.description is missing: every item says what it is for.", at)
+		m.bad("%s.description is missing: every item says what it is for.", at)
 	}
 	quantity, priced := true, false
 	if l.Quantity == "" {
-		bad("%s.quantity is missing: every item has one.", at)
+		m.bad("%s.quantity is missing: every item has one.", at)
 		quantity = false
 	} else {
 		// The reader has checked it is a quantity.
 		line.Quantity, _ = l.Quantity.Thousandths()
 		if line.Quantity <= 0 || line.Quantity > maxQuantity {
-			bad("%s.quantity is %s: a quantity is above 0, and a million at most.", at, l.Quantity)
+			m.bad("%s.quantity is %s: a quantity is above 0, and a million at most.", at, l.Quantity)
 			quantity = false
 		}
 	}
 	if l.UnitPrice == "" {
-		bad("%s.unit_price is missing: every item has one.", at)
-	} else if line.UnitPrice, priced = amount(at+".unit_price", l.UnitPrice); line.UnitPrice < 0 {
-		bad("%s.unit_price is below 0: a price never is, and a discount takes money off.", at)
+		m.bad("%s.unit_price is missing: every item has one.", at)
+	} else if line.UnitPrice, priced = m.of(at+".unit_price", l.UnitPrice); line.UnitPrice < 0 {
+		m.bad("%s.unit_price is below 0: a price never is, and a discount takes money off.", at)
 		priced = false
 	}
 	if l.DiscountPercent != "" || l.DiscountAmount != "" {
-		bad("%s gives a discount, and only a discount's line does.", at)
+		m.bad("%s gives a discount, and only a discount's line does.", at)
 	}
 	if line.Amount < 0 {
-		bad("%s.amount is below 0, and only a discount's is.", at)
+		m.bad("%s.amount is below 0, and only a discount's is.", at)
 	}
 	if !quantity || !priced || !read {
 		return
 	}
 	if want := times(line.Quantity, line.UnitPrice); want != line.Amount {
 		w.warn(WarnItemAmounts).example(map[string]string{
-			"number": inv.name(), "line": strconv.Itoa(line.LineNo), "amount": strconv.FormatInt(line.Amount, 10),
+			"number": name, "line": strconv.Itoa(line.LineNo), "amount": strconv.FormatInt(line.Amount, 10),
 			"quantity": string(l.Quantity), "unit_price": strconv.FormatInt(line.UnitPrice, 10),
-			"currency": inv.file.Currency,
+			"currency": currency,
 		})
 	}
 }
@@ -312,30 +492,29 @@ func (w *work) checkItem(inv *invoice, line *models.InvoiceLine, l importfile.Li
 // checkDiscount reads the discount l, at, into line: a share of the lines
 // above it or an amount, one of the two, above 0, and nothing of an
 // item's; it comes to 0 or below.
-func (w *work) checkDiscount(line *models.InvoiceLine, l importfile.Line, at string, bad func(string, ...any),
-	amount func(string, importfile.Money) (int64, bool)) {
+func (w *work) checkDiscount(line *models.InvoiceLine, l importfile.Line, at string, m *amounts) {
 	if l.Quantity != "" || l.UnitPrice != "" {
-		bad("%s gives a quantity or a price, and only an item's line does.", at)
+		m.bad("%s gives a quantity or a price, and only an item's line does.", at)
 	}
 	switch {
 	case l.DiscountPercent != "" && l.DiscountAmount != "":
-		bad("%s gives discount_percent and discount_amount: a discount gives one of them.", at)
+		m.bad("%s gives discount_percent and discount_amount: a discount gives one of them.", at)
 	case l.DiscountPercent == "" && l.DiscountAmount == "":
-		bad("%s gives neither discount_percent nor discount_amount: a discount gives one of them.", at)
+		m.bad("%s gives neither discount_percent nor discount_amount: a discount gives one of them.", at)
 	case l.DiscountPercent != "":
 		// The reader has checked it is a percentage.
 		line.DiscountPercent, _ = l.DiscountPercent.Thousandths()
 		if line.DiscountPercent == 0 {
-			bad("%s.discount_percent is 0: a discount is above 0.", at)
+			m.bad("%s.discount_percent is 0: a discount is above 0.", at)
 		}
 	default:
 		var ok bool
-		if line.DiscountAmount, ok = amount(at+".discount_amount", l.DiscountAmount); ok && line.DiscountAmount <= 0 {
-			bad("%s.discount_amount is %s: a discount is above 0.", at, l.DiscountAmount)
+		if line.DiscountAmount, ok = m.of(at+".discount_amount", l.DiscountAmount); ok && line.DiscountAmount <= 0 {
+			m.bad("%s.discount_amount is %s: a discount is above 0.", at, l.DiscountAmount)
 		}
 	}
 	if line.Amount > 0 {
-		bad("%s.amount is above 0, and a discount's is 0 or below.", at)
+		m.bad("%s.amount is above 0, and a discount's is 0 or below.", at)
 	}
 }
 
@@ -366,11 +545,12 @@ func times(quantity, price int64) int64 {
 }
 
 // checkPaid notes each invoice whose status disagrees with what the
-// payments brought it, once they are checked: a draft and a void invoice
-// are paid nothing, a due one less than its total, a paid one all of it,
-// and none more. Each keeps what it was paid, what of it was account
-// credit, and, once paid, the day the last of it came in, as recording a
-// payment leaves them (payments' paidInFullOn).
+// payments and the credit notes brought it, less what refunds took off it,
+// once they are checked: a draft and a void invoice are paid nothing, a
+// due one less than its total, a paid one all of it, and none more. Each
+// keeps what it was paid, what of it was account credit, and, once paid,
+// the day the last of it came in, as recording a payment, applying credit
+// and giving a refund leave them (payments' paidInFullOn and takeOff).
 func (w *work) checkPaid() {
 	for _, inv := range w.invoices {
 		f, r := inv.file, &inv.row
@@ -379,23 +559,41 @@ func (w *work) checkPaid() {
 		}
 		money := func(n int64) importfile.Money { return importfile.MoneyOf(n, f.Currency) }
 		bad := func(format string, args ...any) { w.problem("invoices", f.At, f.ID, format, args...) }
+		pay := inv.paidBy()
 		switch {
 		case inv.paid > 0 && f.Status == models.InvoiceDraft:
-			bad("payments pay %s of it, and a draft is paid nothing.", money(inv.paid))
+			bad("%s %s of it, and a draft is paid nothing.", pay, money(inv.paid))
 		case inv.paid > 0 && f.Status == models.InvoiceVoid:
-			bad("payments pay %s of it, and a void invoice is paid nothing.", money(inv.paid))
+			bad("%s %s of it, and a void invoice is paid nothing.", pay, money(inv.paid))
 		case inv.paid > r.Total:
-			bad("payments pay %s of it, more than its total of %s.", money(inv.paid), money(r.Total))
+			bad("%s %s of it, more than its total of %s.", pay, money(inv.paid), money(r.Total))
 		case f.Status == models.InvoiceDue && inv.paid == r.Total:
-			bad("payments pay all of its %s, so it is paid, not due.", money(r.Total))
+			bad("%s all of its %s, so it is paid, not due.", pay, money(r.Total))
 		case f.Status == models.InvoicePaid && inv.paid < r.Total:
-			bad("payments pay %s of its %s, so it is due, not paid.", money(inv.paid), money(r.Total))
+			bad("%s %s of its %s, so it is due, not paid.", pay, money(inv.paid), money(r.Total))
 		}
 		r.AmountPaid, r.AmountCredit = inv.paid, inv.credit
 		if f.Status == models.InvoicePaid {
 			r.PaidOn = inv.lastIn
 		}
 	}
+}
+
+// paidBy is what paid an invoice, as a problem with what it was paid names
+// it: its payments, its credit notes, or both, less what refunds took off
+// it.
+func (inv *invoice) paidBy() string {
+	by := "payments and credit notes"
+	switch {
+	case inv.noted == 0:
+		by = "payments"
+	case inv.noted == inv.paid && inv.refunded == 0:
+		by = "credit notes"
+	}
+	if inv.refunded > 0 {
+		return by + ", less refunds, pay"
+	}
+	return by + " pay"
 }
 
 // writeInvoices writes the invoices through tx: each one at a time, so
@@ -407,6 +605,14 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 	var taxed []models.InvoiceTax
 	for _, inv := range w.invoices {
 		inv.row.CustomerID = inv.customer.row.ID
+		if inv.sub != nil {
+			id, on := inv.sub.row.ID, inv.file.RunOn
+			inv.row.SubscriptionID, inv.row.RunOn = &id, &on
+		}
+		if inv.quote != nil {
+			id := inv.quote.row.ID
+			inv.row.QuoteID, inv.row.QuotePart = &id, models.QuotePartOneTime
+		}
 		if err := tx.WithContext(ctx).Create(&inv.row).Error; err != nil {
 			return fmt.Errorf("write invoice %s: %w", inv.file.ID, err)
 		}

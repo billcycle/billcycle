@@ -33,7 +33,24 @@ type payment struct {
 	customer *customer
 	row      models.Payment
 	shares   []share
+	// read says its amounts were read, which what its refunds gave back is
+	// held to.
+	read bool
+	// rooms are what of what it paid each invoice can still go back, as
+	// its refunds are checked in turn; toInvoices is what it paid invoices
+	// that has not gone back, a credit note's credit given back through it
+	// counted, which is all such credit can go back through; and refunded
+	// is all its refunds gave back.
+	rooms      map[*invoice]*room
+	toInvoices int64
+	refunded   int64
 }
+
+// room is what of what a payment paid an invoice can still go back (left),
+// and of that, what it paid as it came in (direct), rather than from the
+// account credit it left: a refund comes off that first, as BillCycle's
+// own refunds do.
+type room struct{ left, direct int64 }
 
 // share is what of a payment went to one invoice.
 type share struct {
@@ -59,7 +76,7 @@ func (w *work) checkPayments() {
 		f := &w.file.Payments[i]
 		bad := func(format string, args ...any) { w.problem("payments", f.At, f.ID, format, args...) }
 		c := w.customerByID[f.Customer]
-		p := &payment{file: f, customer: c, row: models.Payment{
+		p := &payment{file: f, customer: c, rooms: map[*invoice]*room{}, row: models.Payment{
 			Number: f.Number, Status: models.PaymentSucceeded, Method: f.Method, Reference: oneLine(f.Reference),
 			Currency: f.Currency, ReceivedOn: f.ReceivedOn, RecordedBy: w.user(f.RecordedBy).name,
 			CreatedAt: instant(f.CreatedAt, w.now), UpdatedAt: w.now,
@@ -96,12 +113,13 @@ func (w *work) checkPayments() {
 		}
 		// What went to no invoice as it came is the customer's account
 		// credit, and what of that no invoice has taken since, they still
-		// have.
-		p.row.Amount, p.row.Unapplied = amount, amount-applied
+		// have, until a refund gives it back (checkRefunds).
+		p.row.Amount, p.row.Unapplied, p.toInvoices, p.read = amount, amount-applied, applied, read
 		if amount > direct {
 			p.row.LeftOver = models.LeftCredit
 		}
 		w.payments = append(w.payments, p)
+		w.paymentByID[f.ID] = p
 	}
 	if len(byProvider) > 0 {
 		x := w.warn(WarnProviderPayments)
@@ -153,13 +171,23 @@ func (w *work) checkShare(p *payment, n int, a importfile.Allocation, bad func(s
 	}
 	inv.lastIn = max(inv.lastIn, day)
 	p.shares = append(p.shares, share{invoice: inv, row: row})
+	r := p.rooms[inv]
+	if r == nil {
+		r = &room{}
+		p.rooms[inv] = r
+	}
+	r.left += amount
+	if !a.FromCredit {
+		r.direct += amount
+	}
 	return amount, read
 }
 
-// appliedAt is when credit applied on day, from a payment recorded at
-// recorded, is taken to have been applied, which orders it among what paid
-// an invoice: the day's start where the business is, and never before the
-// payment it came from was recorded.
+// appliedAt is when what was done on day to a record made at recorded is
+// taken to have been done, which orders it among what else was: the day's
+// start where the business is, and never before the record was made. So
+// credit a payment or a credit note gave an invoice is ordered among what
+// paid it, and a credit note voided after what used it.
 func (w *work) appliedAt(day string, recorded time.Time) time.Time {
 	// The reader has checked it is a day.
 	start, _ := time.ParseInLocation(time.DateOnly, day, zoneOf(w.v))
