@@ -133,8 +133,10 @@ func mismatch(f field, t reflect.Type) string {
 		return want(t.Kind() == reflect.Int)
 	case f.kind == "bool":
 		return want(t.Kind() == reflect.Bool)
-	case f.kind == "list of email":
+	case f.kind == "list of email", f.kind == "list of text":
 		return want(t == reflect.TypeFor[[]string]())
+	case f.kind == "fields":
+		return want(t == reflect.TypeFor[Fields]())
 	case f.kind == "list":
 		return want(t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct)
 	case f.kind == "object":
@@ -252,7 +254,7 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 			d.object(item, s.Index(i), fmt.Sprintf("%s[%d]", path, i+1))
 		}
 		v.Set(s)
-	case "list of email":
+	case "list of email", "list of text":
 		items, ok := list(raw)
 		if !ok {
 			d.note("%s should be a list", path)
@@ -260,17 +262,18 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 		}
 		out := make([]string, 0, len(items))
 		for i, item := range items {
-			var s string
-			if err := json.Unmarshal(item, &s); err != nil || item[0] != '"' {
-				d.note("%s[%d] should be text", path, i+1)
+			s, ok := d.texts(item, fmt.Sprintf("%s[%d]", path, i+1))
+			if !ok {
 				continue
 			}
-			if !isAddress(s) {
+			if f.kind == "list of email" && !isAddress(s) {
 				d.note("%s[%d] is not an email address", path, i+1)
 			}
 			out = append(out, s)
 		}
 		v.Set(reflect.ValueOf(out))
+	case "fields":
+		d.fields(raw, v, path)
 	case "int":
 		n, err := strconv.ParseInt(string(raw), 10, 32)
 		if err != nil {
@@ -331,6 +334,58 @@ func (d *decoder) objectOf(raw []byte, v reflect.Value, path string) {
 	default:
 		d.object(raw, v, path)
 	}
+}
+
+// texts is raw as text, noting at path when it is not text.
+func (d *decoder) texts(raw []byte, path string) (string, bool) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil || raw[0] != '"' {
+		d.note("%s should be text", path)
+		return "", false
+	}
+	return s, true
+}
+
+// fields reads raw, a JSON object, into v, a record's Fields: each member a
+// field's id, given once, with text, true or false, or a list of text. Which
+// of them a field takes is the import's to check, which knows the field;
+// null is the field left out, as it is anywhere.
+func (d *decoder) fields(raw []byte, v reflect.Value, path string) {
+	ms, ok := members(raw)
+	if !ok {
+		d.note("%s should be an object", path)
+		return
+	}
+	out := Fields{}
+	given := map[string]bool{}
+	for _, m := range ms {
+		name := at(path, m.name)
+		if given[m.name] {
+			d.note("%s is given twice", name)
+			continue
+		}
+		given[m.name] = true
+		switch m.raw[0] {
+		case 'n':
+			// null holds nothing, as a field left out does.
+		case '"':
+			out[m.name], _ = d.texts(m.raw, name)
+		case 't', 'f':
+			out[m.name] = m.raw[0] == 't'
+		case '[':
+			items, _ := list(m.raw)
+			texts := make([]string, 0, len(items))
+			for i, item := range items {
+				if s, ok := d.texts(item, fmt.Sprintf("%s[%d]", name, i+1)); ok {
+					texts = append(texts, s)
+				}
+			}
+			out[m.name] = texts
+		default:
+			d.note("%s should be text, true or false, or a list of text", name)
+		}
+	}
+	v.Set(reflect.ValueOf(out))
 }
 
 // list are the items of raw, a JSON array, or false when it is not one.

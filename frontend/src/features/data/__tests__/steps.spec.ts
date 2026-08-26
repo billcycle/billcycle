@@ -90,6 +90,7 @@ describe("lengths of time", () => {
     const brought = inOrder([
       { kind: "tax_rates", count: 3 },
       { kind: "later", count: 1 },
+      { kind: "custom_fields", count: 8 },
       { kind: "refunds", count: 2 },
       { kind: "credit_notes", count: 3 },
       { kind: "products", count: 6 },
@@ -105,6 +106,7 @@ describe("lengths of time", () => {
       "subscriptions",
       "products",
       "tax_rates",
+      "custom_fields",
       "credit_notes",
       "refunds",
       "later",

@@ -3,8 +3,8 @@
 A BillCycle import file brings a business's records into BillCycle in one
 go: its customers with their people and notes, its products, its
 invoices, payments and credit notes with their numbers, the refunds it
-gave, its quotes with their answers, and its subscriptions, as they
-stand. BillCycle reads the whole file and checks it before anything is
+gave, its quotes with their answers, its subscriptions, and the custom
+fields its records hold, as they stand. BillCycle reads the whole file and checks it before anything is
 written, does a dry run that works the whole import out and writes
 nothing, and then imports it, in one transaction. Until something new is
 added, the import can be undone.
@@ -18,7 +18,9 @@ Import & export as "Download a sample file", and its members are in
 
 An import file goes only into an empty BillCycle: one that holds no
 customers, products, documents or payments yet. Settings, staff, taxes and
-custom fields set by hand before it are fine.
+custom fields set by hand before it are fine, though no field the file
+brings may share a name with one of them
+([custom_fields.jsonl](#custom_fieldsjsonl)).
 
 ## The file
 
@@ -31,6 +33,7 @@ each kind of record:
 | `customers.jsonl` | customers, with their people and notes |
 | `products.jsonl` | products and services |
 | `tax_rates.jsonl` | the tax rates documents' taxes name |
+| `custom_fields.jsonl` | custom fields, which records hold values in |
 | `invoices.jsonl` | invoices, with their lines and taxes |
 | `payments.jsonl` | payments, with what each paid |
 | `credit_notes.jsonl` | credit notes, with their taxes and where they were applied |
@@ -58,6 +61,7 @@ Every field is one of these types. Each field's row below says which.
 | `text N` | text of at most N bytes in UTF-8, which is N characters of plain English |
 | `email` | an email address, of 254 characters at most |
 | `list of email` | a list of them: `["office@example.com"]` |
+| `list of text` | a list of text: `["Backups", "Phones"]` |
 | `int` | a whole number, without quotes: `30` |
 | `bool` | `true` or `false` |
 | `day` | a day as `2026-12-04`, in the business's time zone |
@@ -69,6 +73,7 @@ Every field is one of these types. Each field's row below says which.
 | `one of` | one of the words its row lists |
 | `object` | a JSON object, whose fields have a table of their own |
 | `list` | a list of JSON objects, whose fields have a table of their own |
+| `fields` | a JSON object of what a record holds in custom fields, by each field's id, as [custom_fields.jsonl](#custom_fieldsjsonl) says |
 
 Reading is strict:
 
@@ -110,7 +115,7 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `invoices`, `payments`, `credit_notes`, `refunds`, `quotes` and `subscriptions`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `custom_fields`, `invoices`, `payments`, `credit_notes`, `refunds`, `quotes` and `subscriptions`. Each must equal the lines its member holds, and every kind the file holds must be counted |
 | `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes, refunds, quotes or subscriptions |
 
 ### totals
@@ -192,6 +197,7 @@ nothing at all in it.
 | `created_at` | instant | no | when they were added; the moment of the import if left out |
 | `added_by` | user | no | who added them; the importing Admin if left out |
 | `notes` | list | no | what staff wrote down about them, below |
+| `fields` | fields | no | what they hold in custom fields on customers |
 
 No two customers share a name, or a contact's email; the problem names
 both records.
@@ -285,6 +291,56 @@ are taxed.
 | `name` | text 255 | yes | the tax as documents name it: "Vermont sales tax" |
 | `rate` | pct | yes | its rate |
 
+## custom_fields.jsonl
+
+A custom field is something records of one kind hold that BillCycle has
+no place for of its own, as a purchase order number on invoices.
+Settings › Custom fields lists it, the records' forms ask for it, and it
+shows on their documents, in the portal and in emails as its row says.
+Each is written by an email template as its variable, which its name
+makes: `PO number` on invoices is `{{invoice.po_number}}`.
+
+Fields set by hand before the import stay as they are, and those the
+file brings are listed after them. A field the file brings is a problem
+when another on the same records is called the same, as customers' names
+are compared, or makes the same variable: one set by hand, or another in
+the file.
+
+<!-- importfile: CustomField -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | what records' `fields` name it by |
+| `record` | one of | yes | the records it is on: `customer`, `invoice`, `quote` or `payment` |
+| `name` | text 100 | yes | what it is called, which makes its variable |
+| `kind` | one of | yes | what it holds, as below: `text`, `number`, `date`, `yes_no`, `one_of` or `several_of` |
+| `choices` | list of text | no | what `one_of` and `several_of` offer, in their order: 1 to 100, each of 100 characters at most, and none twice. Given on those alone |
+| `on_pdf` | bool | no | it is printed on the records' documents |
+| `in_portal` | bool | no | the portal shows it |
+| `in_emails` | bool | no | an email template may write it |
+| `customer_edits` | bool | no | the customer may change it in the portal: on a field on customers that the portal shows alone |
+| `required` | bool | no | staff fill it in whenever they save one of the records. What the file's records hold is taken as it is |
+| `added_by` | user | no | who added it; the importing Admin if left out |
+
+A record's `fields` hold what it holds in custom fields, each by the
+field's id, as the field's kind takes it. Each names a field on its own
+kind of record. A field left out, or `null`, holds nothing, and a
+`yes_no` left out is no.
+
+| Kind | Written as |
+|---|---|
+| `text` | text of 500 characters at most, kept on one line |
+| `number` | a number as a decimal string, with 8 places at most: `"12"`, `"-3.5"` |
+| `date` | a day: `"2026-12-04"` |
+| `yes_no` | `true` or `false` |
+| `one_of` | one of its choices, as text |
+| `several_of` | a list of its choices: `["Backups", "Phones"]` |
+
+A customer's, for example:
+
+```json
+"fields": {"cf-po-required": true, "cf-account-manager": "Sam Ortiz", "cf-services": ["Backups", "Phones"]}
+```
+
 ## invoices.jsonl
 
 Lines and taxes are taken as written, and never worked out again. They
@@ -363,6 +419,7 @@ offers staff to invoice it on its page: the dry run names each.
 | `subscription` | ref(subscriptions) | no | the subscription whose run made it, as above; given with `run_on` |
 | `run_on` | day | no | the day of that run; given with `subscription` |
 | `quote` | ref(quotes) | no | the quote whose approval made it, as above |
+| `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
 
@@ -412,6 +469,7 @@ as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
 | `recorded_by` | user | no | who recorded it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
+| `fields` | fields | no | what it holds in custom fields on payments |
 
 ### allocations
 
@@ -624,6 +682,7 @@ counts them. One whose day comes later is reminded on that day.
 | `decision` | object | no | its answer: given on an approved or declined quote alone, below |
 | `created_by` | user | no | who wrote it; the importing Admin if left out |
 | `created_at` | instant | no | when it was written; the moment of the import if left out |
+| `fields` | fields | no | what it holds in custom fields on quotes. A sent quote keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
 
@@ -812,6 +871,8 @@ there were. Problems are:
   whose lines do not come to its amount, or that names a quote that
   could not have started it or added its lines;
 - an invoice that names a run or a quote that could not have made it;
+- a custom field called as another on the same records is, or making the
+  same variable, and a value its field does not take;
 - a BillCycle that is not empty.
 
 What is worth knowing does not stop the import, and the dry run lists it

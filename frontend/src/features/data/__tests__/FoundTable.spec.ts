@@ -85,6 +85,15 @@ describe("what was found", () => {
       "Each on its own schedule, from its next run",
     ]);
     expect(subscriptions.get("input").attributes("aria-label")).toBe("Bring subscriptions");
+    const fields = table([{ kind: "custom_fields", count: 8, needs: [], first: "", last: "" }]);
+    expect(fields.findAll("tbody td").map((td) => td.text())).toEqual([
+      "",
+      "Custom fields",
+      "8",
+      "Custom fields",
+      "With their values",
+    ]);
+    expect(fields.get("input").attributes("aria-label")).toBe("Bring custom fields");
   });
 
   it("says the invoices' numbers as there are", () => {

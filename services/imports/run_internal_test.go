@@ -133,7 +133,7 @@ func resultOf(t *testing.T, imp models.Import) Result {
 var sampleBrought = []Brought{
 	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 19}, {Kind: "payments", Count: 13},
 	{Kind: "quotes", Count: 5}, {Kind: "subscriptions", Count: 9}, {Kind: "products", Count: 6},
-	{Kind: "tax_rates", Count: 3},
+	{Kind: "tax_rates", Count: 3}, {Kind: "custom_fields", Count: 8},
 	{Kind: "credit_notes", Count: 3}, {Kind: "refunds", Count: 2},
 }
 

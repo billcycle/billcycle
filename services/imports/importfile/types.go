@@ -39,6 +39,7 @@ type File struct {
 	Customers     []Customer     `kind:"customers"`
 	Products      []Product      `kind:"products"`
 	TaxRates      []TaxRate      `kind:"tax_rates"`
+	CustomFields  []CustomField  `kind:"custom_fields"`
 	Quotes        []Quote        `kind:"quotes"`
 	Subscriptions []Subscription `kind:"subscriptions"`
 	Invoices      []Invoice      `kind:"invoices"`
@@ -137,6 +138,7 @@ type Customer struct {
 	CreatedAt        string   `json:"created_at,omitempty" import:"instant"`
 	AddedBy          string   `json:"added_by,omitempty" import:"user"`
 	Notes            []Note   `json:"notes,omitempty" import:"list"`
+	Fields           Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // Contact is the person a customer's documents are addressed to, who
@@ -200,6 +202,30 @@ type TaxRate struct {
 	Rate Pct    `json:"rate" import:"pct,required"`
 }
 
+// Fields are what a record holds in custom fields, by each field's id in
+// custom_fields.jsonl, as the field's type takes it: text as a string, yes
+// or no as a bool, and several of a list as a list of strings. Whether each
+// is of its field's type is the import's to check, which knows the fields.
+type Fields map[string]any
+
+// CustomField is a line of custom_fields.jsonl: something records of one
+// kind hold that BillCycle has no place for of its own, and where it shows
+// beyond staff's pages.
+type CustomField struct {
+	At            int      `json:"-"`
+	ID            string   `json:"id" import:"id,required"`
+	Record        string   `json:"record" import:"one of,required" words:"customer invoice quote payment"`
+	Name          string   `json:"name" import:"text 100,required"`
+	Kind          string   `json:"kind" import:"one of,required" words:"text number date yes_no one_of several_of"`
+	Choices       []string `json:"choices,omitempty" import:"list of text"`
+	OnPDF         bool     `json:"on_pdf,omitempty" import:"bool"`
+	InPortal      bool     `json:"in_portal,omitempty" import:"bool"`
+	InEmails      bool     `json:"in_emails,omitempty" import:"bool"`
+	CustomerEdits bool     `json:"customer_edits,omitempty" import:"bool"`
+	Required      bool     `json:"required,omitempty" import:"bool"`
+	AddedBy       string   `json:"added_by,omitempty" import:"user"`
+}
+
 // Invoice is a line of invoices.jsonl: one sent, made by hand, by a
 // subscription's run, or by a quote's approval.
 type Invoice struct {
@@ -233,6 +259,7 @@ type Invoice struct {
 	Subscription string   `json:"subscription,omitempty" import:"ref(subscriptions)"`
 	RunOn        string   `json:"run_on,omitempty" import:"day"`
 	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
+	Fields       Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // Line is one of a document's lines: an item, or a discount on the lines
@@ -272,6 +299,7 @@ type Payment struct {
 	RecordedBy  string       `json:"recorded_by,omitempty" import:"user"`
 	CreatedAt   string       `json:"created_at,omitempty" import:"instant"`
 	Allocations []Allocation `json:"allocations,omitempty" import:"list"`
+	Fields      Fields       `json:"fields,omitempty" import:"fields"`
 }
 
 // Allocation is what of a payment went to one invoice: when it came, or,
@@ -346,6 +374,7 @@ type Quote struct {
 	Decision     *Decision   `json:"decision,omitempty" import:"object"`
 	CreatedBy    string      `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string      `json:"created_at,omitempty" import:"instant"`
+	Fields       Fields      `json:"fields,omitempty" import:"fields"`
 }
 
 // QuoteLine is one of a quote's lines: as an invoice's, billed once, or

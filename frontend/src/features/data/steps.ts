@@ -97,6 +97,7 @@ export const KINDS = [
   "subscriptions",
   "products",
   "tax_rates",
+  "custom_fields",
   "credit_notes",
   "refunds",
 ];

@@ -88,6 +88,7 @@ func TestTheImportCommand(t *testing.T) {
 		"\n  Quotes          5  With their answers, and what an approval started\n",
 		"\n  Subscriptions   9  Each on its own schedule, from its next run\n",
 		"\n  Tax rates       3  Kept on the invoices, quotes and credit notes that used them\n",
+		"\n  Custom fields   8  With their values\n",
 		"\n  Credit notes    3  With their taxes, and where they were applied\n",
 		"\n  Refunds         2  Against the payments they gave back\n",
 		"Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.\n",
@@ -108,8 +109,8 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 19 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 3 credit notes "+
-			"and 2 refunds. "+
+		": 8 customers, 19 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 8 custom "+
+			"fields, 3 credit notes and 2 refunds. "+
 			"The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")

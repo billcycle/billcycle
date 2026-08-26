@@ -38,6 +38,7 @@ var documented = map[string]any{
 	"RefundTotals": importfile.RefundTotals{}, "Refund": importfile.Refund{},
 	"RefundAllocation": importfile.RefundAllocation{}, "SubscriptionTotals": importfile.SubscriptionTotals{},
 	"Subscription": importfile.Subscription{}, "SubscriptionLine": importfile.SubscriptionLine{},
+	"CustomField": importfile.CustomField{},
 }
 
 // row is a row of a table of fields in the documentation.
@@ -119,7 +120,7 @@ func TestTheDocumentationAndTheTypesAgree(t *testing.T) {
 			t.Errorf("%s has no table in the documentation", name)
 			continue
 		}
-		fields := importfile.Fields(v)
+		fields := importfile.FieldList(v)
 		if len(rows) != len(fields) {
 			t.Errorf("%s: the documentation has %d fields, the type %d", name, len(rows), len(fields))
 		}
@@ -189,6 +190,12 @@ func TestEveryTagIsOneReadingKnows(t *testing.T) {
 		}{}},
 		{"an object in a string", struct {
 			X string `json:"x" import:"object"`
+		}{}},
+		{"a list of text in numbers", struct {
+			X []int `json:"x" import:"list of text"`
+		}{}},
+		{"fields in a map of numbers", struct {
+			X map[string]int `json:"x" import:"fields"`
 		}{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

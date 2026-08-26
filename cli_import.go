@@ -208,6 +208,7 @@ var foundHow = map[string]string{
 	"subscriptions": "Each on its own schedule, from its next run",
 	"products":      "SKU, name, price, unit and tax",
 	"tax_rates":     "Kept on the invoices, quotes and credit notes that used them",
+	"custom_fields": "With their values",
 	"credit_notes":  "With their taxes, and where they were applied",
 	"refunds":       "Against the payments they gave back",
 }
@@ -273,6 +274,7 @@ var kindNames = map[string][2]string{
 	"subscriptions": {"subscription", "subscriptions"},
 	"products":      {"product", "products"},
 	"tax_rates":     {"tax rate", "tax rates"},
+	"custom_fields": {"custom field", "custom fields"},
 	"credit_notes":  {"credit note", "credit notes"},
 	"refunds":       {"refund", "refunds"},
 }

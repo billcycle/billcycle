@@ -260,6 +260,7 @@ func TestCountTheSample(t *testing.T) {
 		{Kind: "subscriptions", Count: 9, Needs: []string{"customers"}},
 		{Kind: "products", Count: 6},
 		{Kind: "tax_rates", Count: 3},
+		{Kind: "custom_fields", Count: 8},
 		{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},
 		{Kind: "refunds", Count: 2, Needs: []string{"invoices", "payments"}},
 	}
@@ -283,7 +284,7 @@ func TestCountAFileWithNoNumbersAndNoProducts(t *testing.T) {
 		kinds = append(kinds, k.Kind)
 	}
 	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "quotes", "subscriptions", "tax_rates",
-		"credit_notes", "refunds"}) {
+		"custom_fields", "credit_notes", "refunds"}) {
 		t.Errorf("found %v", kinds)
 	}
 	if inv := found.Kinds[1]; inv.First != "" || inv.Last != "" {

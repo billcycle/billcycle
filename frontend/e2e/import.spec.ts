@@ -102,6 +102,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     ["", "Subscriptions", "9", "Subscriptions", "Each on its own schedule, from its next run"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
     ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
+    ["", "Custom fields", "8", "Custom fields", "With their values"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
     ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
   ]);
@@ -151,8 +152,8 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Credit notes 3 · " +
-      "Refunds 2",
+    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Custom fields 8 · " +
+      "Credit notes 3 · Refunds 2",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(
