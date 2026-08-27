@@ -9759,6 +9759,7 @@ export const en = {
       custom_fields: "Custom fields",
       credit_notes: "Credit notes",
       refunds: "Refunds",
+      time_entries: "Time entries",
     },
     becomes: {
       customers: "Customers",
@@ -9772,6 +9773,7 @@ export const en = {
       custom_fields: "Custom fields",
       credit_notes: "Credit notes",
       refunds: "Refunds",
+      time_entries: "Time",
     },
     // How each kind comes across. Invoices keep their numbers: the first and the last that fit the form set for them.
     how: {
@@ -9788,6 +9790,7 @@ export const en = {
       custom_fields: "With their values",
       credit_notes: "With their taxes, and where they were applied",
       refunds: "Against the payments they gave back",
+      time_entries: "With who logged it, and the invoice that billed it",
     },
     // So many of a kind, as the end of an import counts them.
     counted: {
@@ -9802,6 +9805,7 @@ export const en = {
       custom_fields: "{n} custom fields | {n} custom field | {n} custom fields",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
       refunds: "{n} refunds | {n} refund | {n} refunds",
+      time_entries: "{n} time entries | {n} time entry | {n} time entries",
     },
     // How long a run took, to the second, and roughly how long one takes.
     took: {
@@ -9886,6 +9890,7 @@ export const en = {
         custom_fields: "Bring custom fields",
         credit_notes: "Bring credit notes",
         refunds: "Bring refunds",
+        time_entries: "Bring time entries",
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
@@ -9901,6 +9906,7 @@ export const en = {
         custom_fields: "custom fields",
         credit_notes: "credit notes",
         refunds: "refunds",
+        time_entries: "time entries",
       },
       leftOut:
         "Not in an import file: staff (add them on {team}), settings and email templates (set them under {settings} and {templates}), files, and Stripe's and PayPal's keys (enter them under {payments}).",

@@ -4,11 +4,11 @@ A BillCycle import file brings a business's records into BillCycle in one
 go: its customers with their people and notes, its products, its
 invoices, payments and credit notes with their numbers, the refunds it
 gave, its quotes with their answers, its subscriptions, its projects with
-their tasks and milestones, and the custom fields its records hold, as
-they stand. BillCycle reads the whole file and checks it before anything
-is written, does a dry run that works the whole import out and writes
-nothing, and then imports it, in one transaction. Until something new is
-added, the import can be undone.
+their tasks and milestones, the time worked, and the custom fields its
+records hold, as they stand. BillCycle reads the whole file and checks it
+before anything is written, does a dry run that works the whole import
+out and writes nothing, and then imports it, in one transaction. Until
+something new is added, the import can be undone.
 
 Export everything on another BillCycle holds one, named
 `billcycle-import.zip`. For any other system, a converter written for it
@@ -42,6 +42,7 @@ each kind of record:
 | `quotes.jsonl` | quotes, with their lines, taxes and answers |
 | `subscriptions.jsonl` | subscriptions, with their lines |
 | `projects.jsonl` | projects, with their tasks and milestones |
+| `time_entries.jsonl` | time worked, with the lines of invoices that billed it |
 
 A kind with no records may be left out. The file holds nothing else: a
 member BillCycle does not read, a folder included, is a problem, as is a
@@ -117,7 +118,7 @@ The manifest is one JSON object, which may span several lines.
 | `version` | int | yes | the file's version. This BillCycle reads version 1; one newer is refused, until BillCycle is updated |
 | `written_by` | text 255 | yes | what wrote the file, as the import's first step shows it: "Written by {written_by} on {day}" |
 | `written_at` | instant | yes | when it was written |
-| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `custom_fields`, `invoices`, `payments`, `credit_notes`, `refunds`, `quotes`, `subscriptions` and `projects`. Each must equal the lines its member holds, and every kind the file holds must be counted |
+| `counts` | object | yes | how many records each kind's member holds, by the kind's name: `customers`, `products`, `tax_rates`, `custom_fields`, `invoices`, `payments`, `credit_notes`, `refunds`, `quotes`, `subscriptions`, `projects` and `time_entries`. Each must equal the lines its member holds, and every kind the file holds must be counted |
 | `totals` | object | yes | what the records come to, below. `{}` when the file holds no invoices, payments, credit notes, refunds, quotes or subscriptions |
 
 ### totals
@@ -126,7 +127,8 @@ Once the import has written the records, BillCycle adds them up its own
 way, in the import's transaction, and each total must equal the file's. A
 total that differs is a problem, and nothing is written. Each kind is
 given by currency, by its ISO code. A currency left out is taken as
-nothing at all in it.
+nothing at all in it. Time is in no currency: its total is its minutes,
+and left out, it is none.
 
 <!-- importfile: Totals -->
 | Field | Type | Required | What it holds |
@@ -137,6 +139,7 @@ nothing at all in it.
 | `refunds` | object | no | the refunds' totals, by currency |
 | `quotes` | object | no | the quotes' totals, by currency |
 | `subscriptions` | object | no | the subscriptions' totals, by currency |
+| `time_entries` | object | no | the time entries' total, below |
 
 <!-- importfile: InvoiceTotals -->
 | Field | Type | Required | What it holds |
@@ -171,6 +174,11 @@ nothing at all in it.
 | Field | Type | Required | What it holds |
 |---|---|---|---|
 | `amount` | money | yes | what a run of each subscription bills before tax, added up, whatever its status: the import may end one, or resume one, below |
+
+<!-- importfile: TimeTotals -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `minutes` | int | yes | the minutes of every entry, added up |
 
 ## customers.jsonl
 
@@ -911,6 +919,45 @@ for staff to invoice from their projects.
 | `invoice` | ref(invoices) | no | the invoice that billed it: one not void, that names the project; given with `invoice_line` |
 | `invoice_line` | int | no | the line of that invoice that billed it, from 1: an item billing this milestone alone; given with `invoice` |
 
+## time_entries.jsonl
+
+Time is what somebody worked on one day, in whole minutes: on a project,
+and there on one of its tasks or a fixed price's milestones, or on no
+project at all, as customers' calls are. Whether it is billable is as
+its project has it: time by the hour is as the file says, a fixed
+price's always is, in its price, and time internal or on no project
+never is.
+
+Time by the hour that an invoice billed names the invoice and the line
+of it that did. The entries one line billed share a reference with it,
+as the time BillCycle invoices does: the project's page counts them
+invoiced, they are never offered to invoice again, and voiding the
+invoice frees them. The line is kept as it is written, its hours not
+worked out again from the entries'.
+
+A project's lead is emailed once its time reaches 80% of its budget. A
+project whose time had reached that by the import is taken as told, so
+the time logged next sends nothing; its lead is told again once its
+budget is raised and reached. A timer still running is not carried:
+stop it before the file is written, and its time comes as an entry.
+
+<!-- importfile: TimeEntry -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `id` | id | yes | |
+| `staff` | user | yes | who worked |
+| `project` | ref(projects) | no | the project it was worked on; none for time on no project |
+| `task` | id | no | the `id` of the task of its project it was worked on |
+| `milestone` | id | no | the `id` of the milestone of its project it was worked on, on a project at a fixed price alone |
+| `worked_on` | day | yes | the day it was worked, by the day of the import |
+| `minutes` | int | yes | how long, from 1 to 1440, a day |
+| `note` | text 500 | no | what was done, in a few words |
+| `billable` | bool | yes | whether it is billable, as above: `true` on a fixed price's time, and `false` on time internal or on no project |
+| `invoice` | ref(invoices) | no | the invoice that billed it: one not void, that names its project, billed by the hour; given with `invoice_line` |
+| `invoice_line` | int | no | the line of that invoice that billed it, from 1: an item, billing no milestone; given with `invoice` |
+| `created_by` | user | no | who logged it; who worked it if left out |
+| `created_at` | instant | no | when it was logged; the moment of the import if left out |
+
 ## Numbers
 
 Numbers are kept as written. The counts of Settings › Invoices & quotes
@@ -955,6 +1002,8 @@ there were. Problems are:
 - a project whose customer, currency, rate, milestones or status do not
   fit how it is billed, that names a quote that could not have started
   it, or whose milestone names an invoice that did not bill it;
+- time on a task or a milestone not its project's, billable where its
+  project has it otherwise, or naming an invoice that did not bill it;
 - a custom field called as another on the same records is, or making the
   same variable, and a value its field does not take;
 - a BillCycle that is not empty.

@@ -85,13 +85,14 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 	}{
 		{"nothing", nil, nil, 0, 0, 0, 13, 2, nil, 0, 0, 0, 0, 0, 0, 0},
 		{"customers, and what names them", []string{"customers"}, []string{"customers", "quotes", "subscriptions",
-			"invoices", "projects", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0, 0, 0, 0, 0},
-		{"tax rates, and the documents that name them, and the projects they billed", []string{"tax_rates"},
-			[]string{"tax_rates", "quotes", "invoices", "projects", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0,
-			0, nil, 0, 0, 1, 0, 0, 0, 0},
-		{"invoices, and what paid them, and the projects they billed", []string{"invoices"},
-			[]string{"invoices", "projects", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0, 0, 0,
-			0, 0},
+			"invoices", "projects", "time_entries", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 0,
+			0, 0, 0, 0},
+		{"tax rates, and the documents that name them, and the projects and time they billed", []string{"tax_rates"},
+			[]string{"tax_rates", "quotes", "invoices", "projects", "time_entries", "payments", "credit_notes",
+				"refunds"}, 0, 0, 0, 0, 0, nil, 0, 0, 1, 0, 0, 0, 0},
+		{"invoices, and what paid them, and the projects and time they billed", []string{"invoices"},
+			[]string{"invoices", "projects", "time_entries", "payments", "credit_notes", "refunds"}, 0, 0, 0, 0, 0, nil,
+			0, 0, 0, 0, 0, 0, 0},
 		{"products, from the documents' lines and the projects too", []string{"products"}, []string{"products"}, 7, 4,
 			0, 13, 2, nil, 0, 1, 0, 0, 0, 2, 0},
 		{"payments, with their refunds", []string{"payments"}, []string{"payments", "refunds"}, 0, 0, 0, 0, 0, nil,
@@ -100,8 +101,10 @@ func TestTheFileSourceLeavesKindsOut(t *testing.T) {
 			0, 13, 2, nil, 0, 0, 1, 0, 1, 0, 0},
 		{"subscriptions, from the invoices of their runs", []string{"subscriptions"}, []string{"subscriptions"}, 0, 0,
 			0, 13, 2, nil, 0, 0, 0, 13, 0, 0, 0},
-		{"projects, from the invoices that billed their work", []string{"projects"}, []string{"projects"}, 0, 0, 0, 13,
-			2, nil, 0, 0, 0, 0, 0, 0, 2},
+		{"projects, from the invoices that billed their work, with their time", []string{"projects"},
+			[]string{"projects", "time_entries"}, 0, 0, 0, 13, 2, nil, 0, 0, 0, 0, 0, 0, 2},
+		{"time, which nothing names", []string{"time_entries"}, []string{"time_entries"}, 0, 0, 0, 13, 2, nil, 0, 0,
+			0, 0, 0, 0, 0},
 		{"credit notes, with the payment one went back through", []string{"credit_notes"}, []string{"credit_notes"},
 			0, 0, 1, 12, 1, []string{"payments", "refunds"}, 0, 0, 0, 0, 0, 0, 0},
 		{"refunds, with the payments they gave back from", []string{"refunds"}, []string{"refunds"}, 0, 0, 0, 11, 0,
@@ -295,6 +298,7 @@ func TestCountTheSample(t *testing.T) {
 		{Kind: "custom_fields", Count: 8},
 		{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},
 		{Kind: "refunds", Count: 2, Needs: []string{"invoices", "payments"}},
+		{Kind: "time_entries", Count: 35, Needs: []string{"projects", "invoices"}},
 	}
 	if !reflect.DeepEqual(found.Kinds, want) {
 		t.Errorf("found %+v,\nwant %+v", found.Kinds, want)
@@ -316,7 +320,7 @@ func TestCountAFileWithNoNumbersAndNoProducts(t *testing.T) {
 		kinds = append(kinds, k.Kind)
 	}
 	if !slices.Equal(kinds, []string{"customers", "invoices", "payments", "quotes", "subscriptions", "tax_rates",
-		"projects", "custom_fields", "credit_notes", "refunds"}) {
+		"projects", "custom_fields", "credit_notes", "refunds", "time_entries"}) {
 		t.Errorf("found %v", kinds)
 	}
 	if inv := found.Kinds[1]; inv.First != "" || inv.Last != "" {

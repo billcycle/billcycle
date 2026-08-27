@@ -112,7 +112,7 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 // does not draw. It holds every kind importfile reads, once.
 var shown = []string{
 	"customers", "invoices", "payments", "quotes", "subscriptions", "products", "tax_rates", "projects",
-	"custom_fields", "credit_notes", "refunds",
+	"custom_fields", "credit_notes", "refunds", "time_entries",
 }
 
 // found is what f holds, kind by kind, in the order the page lists them,

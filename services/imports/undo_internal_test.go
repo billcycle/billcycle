@@ -258,7 +258,16 @@ func TestUndoRefuses(t *testing.T) {
 				StaffID: *l.alex.ID, ProjectID: &project, WorkedOn: "2026-12-08", Minutes: 60, Billable: true,
 				CreatedByID: *l.alex.ID, CreatedAt: later, UpdatedAt: later,
 			})
-		}, "time has been logged on a project"},
+		}, "time has been logged since"},
+		{"time logged on no project", func(t *testing.T, l *lab, _ models.Import) {
+			mustCreate(t, l.db, &models.TimeEntry{
+				StaffID: *l.alex.ID, WorkedOn: "2026-12-08", Minutes: 15, CreatedByID: *l.alex.ID, CreatedAt: later,
+				UpdatedAt: later,
+			})
+		}, "time has been logged since"},
+		{"logged time changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "time_entries", l.idOf(t, imp, "time_entries", "te-0003"), "note", "Dispatch calls")
+		}, "logged time has changed since"},
 		{"a timer on a project", func(t *testing.T, l *lab, imp models.Import) {
 			project := l.idOf(t, imp, "projects", "prj-billing-move")
 			mustCreate(t, l.db, &models.Timer{StaffID: *l.alex.ID, ProjectID: &project, StartedAt: later})

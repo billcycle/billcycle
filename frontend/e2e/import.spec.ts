@@ -106,6 +106,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     ["", "Custom fields", "8", "Custom fields", "With their values"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
     ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
+    ["", "Time entries", "35", "Time", "With who logged it, and the invoice that billed it"],
   ]);
   // Leaving the customers out leaves out what needs them, whose boxes wait for them; brought back, all is as it was.
   await page.getByRole("checkbox", { name: "Bring customers" }).uncheck();
@@ -119,6 +120,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
   await page.getByRole("checkbox", { name: "Bring refunds" }).check();
   await page.getByRole("checkbox", { name: "Bring projects" }).check();
+  await page.getByRole("checkbox", { name: "Bring time entries" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
 
   // The dry run: ready, nothing written, and the totals as the file has them.
@@ -155,7 +157,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
     "Customers 8 · Invoices 20 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Projects 5 · " +
-      "Custom fields 8 · Credit notes 3 · Refunds 2",
+      "Custom fields 8 · Credit notes 3 · Refunds 2 · Time entries 35",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(

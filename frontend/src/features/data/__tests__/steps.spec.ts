@@ -92,6 +92,7 @@ describe("lengths of time", () => {
       { kind: "later", count: 1 },
       { kind: "custom_fields", count: 8 },
       { kind: "projects", count: 5 },
+      { kind: "time_entries", count: 35 },
       { kind: "refunds", count: 2 },
       { kind: "credit_notes", count: 3 },
       { kind: "products", count: 6 },
@@ -111,6 +112,7 @@ describe("lengths of time", () => {
       "custom_fields",
       "credit_notes",
       "refunds",
+      "time_entries",
       "later",
     ]);
   });

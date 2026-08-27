@@ -134,7 +134,7 @@ var sampleBrought = []Brought{
 	{Kind: "customers", Count: 8}, {Kind: "invoices", Count: 20}, {Kind: "payments", Count: 13},
 	{Kind: "quotes", Count: 5}, {Kind: "subscriptions", Count: 9}, {Kind: "products", Count: 6},
 	{Kind: "tax_rates", Count: 3}, {Kind: "projects", Count: 5}, {Kind: "custom_fields", Count: 8},
-	{Kind: "credit_notes", Count: 3}, {Kind: "refunds", Count: 2},
+	{Kind: "credit_notes", Count: 3}, {Kind: "refunds", Count: 2}, {Kind: "time_entries", Count: 35},
 }
 
 func TestADryRunWritesNothingAndTheImportKeepsIt(t *testing.T) {
@@ -837,8 +837,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 80 || told[0] != (Progress{Phase: PhaseWriting, Total: 79}) ||
-		told[79] != (Progress{Phase: PhaseWriting, Done: 79, Total: 79}) {
+	if len(told) != 115 || told[0] != (Progress{Phase: PhaseWriting, Total: 114}) ||
+		told[114] != (Progress{Phase: PhaseWriting, Done: 114, Total: 114}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

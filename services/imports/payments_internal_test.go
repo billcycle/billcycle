@@ -141,7 +141,7 @@ func TestOnlyDraftsMoveNoCount(t *testing.T) {
 			drafts = append(drafts, inv)
 		}
 	}
-	f.Invoices, f.Payments, f.CreditNotes, f.Refunds, f.Projects = drafts, nil, nil, nil, nil
+	f.Invoices, f.Payments, f.CreditNotes, f.Refunds, f.Projects, f.TimeEntries = drafts, nil, nil, nil, nil, nil
 	// A quote has its number from the day it is drafted, so that quotes
 	// move their count whatever their status: none comes here.
 	f.Quotes, f.Subscriptions = nil, nil

@@ -92,6 +92,7 @@ func TestTheImportCommand(t *testing.T) {
 		"\n  Custom fields   8  With their values\n",
 		"\n  Credit notes    3  With their taxes, and where they were applied\n",
 		"\n  Refunds         2  Against the payments they gave back\n",
+		"\n  Time entries   35  With who logged it, and the invoice that billed it\n",
 		"Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
@@ -111,7 +112,7 @@ func TestTheImportCommand(t *testing.T) {
 	}
 	wantAll(t, "the import", out, "Imported in ",
 		": 8 customers, 20 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 5 "+
-			"projects, 8 custom fields, 3 credit notes and 2 refunds. "+
+			"projects, 8 custom fields, 3 credit notes, 2 refunds and 35 time entries. "+
 			"The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")

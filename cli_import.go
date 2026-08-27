@@ -212,6 +212,7 @@ var foundHow = map[string]string{
 	"custom_fields": "With their values",
 	"credit_notes":  "With their taxes, and where they were applied",
 	"refunds":       "Against the payments they gave back",
+	"time_entries":  "With who logged it, and the invoice that billed it",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -279,6 +280,7 @@ var kindNames = map[string][2]string{
 	"custom_fields": {"custom field", "custom fields"},
 	"credit_notes":  {"credit note", "credit notes"},
 	"refunds":       {"refund", "refunds"},
+	"time_entries":  {"time entry", "time entries"},
 }
 
 // kindName is kind as n of its records are named: "1 customer", "8

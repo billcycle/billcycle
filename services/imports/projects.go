@@ -376,9 +376,10 @@ func ranThrough(t time.Time) string {
 
 // writeProjects writes the projects through tx: each one at a time, so that
 // it is certain of its ID on every engine, then their tasks and milestones
-// together, read back by their projects. The line of each invoice that
-// billed a milestone carries the milestone's reference, as a line drafting
-// it does, once the milestone's ID is known.
+// together, read back by their projects and places, as the time names
+// them. The line of each invoice that billed a milestone carries the
+// milestone's reference, as a line drafting it does, once the milestone's
+// ID is known.
 func (w *work) writeProjects(ctx context.Context, tx *gorm.DB) error {
 	var tasks []models.ProjectTask
 	var milestones []models.ProjectMilestone
@@ -398,9 +399,9 @@ func (w *work) writeProjects(ctx context.Context, tx *gorm.DB) error {
 		}
 		w.setID("projects", p.file.ID, p.row.ID)
 		w.noteRow("projects", p.row.ID, p.file.ID)
-		for _, t := range p.tasks {
-			t.ProjectID = p.row.ID
-			tasks = append(tasks, t)
+		for i := range p.tasks {
+			p.tasks[i].ProjectID = p.row.ID
+			tasks = append(tasks, p.tasks[i])
 		}
 		for _, m := range p.milestones {
 			m.row.ProjectID = p.row.ID
@@ -413,7 +414,8 @@ func (w *work) writeProjects(ctx context.Context, tx *gorm.DB) error {
 	if err := writeChildren(ctx, tx, "the projects' milestones", milestones); err != nil {
 		return err
 	}
-	if err := w.readBack(ctx, tx, "project_tasks", "project_id", w.idsOf("projects")); err != nil {
+	tasksPlaced, err := w.readPlaced(ctx, tx, "project_tasks")
+	if err != nil {
 		return err
 	}
 	placed, err := w.readPlaced(ctx, tx, "project_milestones")
@@ -421,6 +423,9 @@ func (w *work) writeProjects(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	for _, p := range w.projects {
+		for i := range p.tasks {
+			p.tasks[i].ID = tasksPlaced[projectPart{p.row.ID, p.tasks[i].SortNo}]
+		}
 		for _, m := range p.milestones {
 			m.row.ID = placed[projectPart{p.row.ID, m.row.SortNo}]
 			if m.invoice != nil {

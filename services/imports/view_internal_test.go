@@ -50,6 +50,7 @@ var sampleFound = []FoundKind{
 	{Kind: "custom_fields", Count: 8},
 	{Kind: "credit_notes", Count: 3, Needs: []string{"customers", "tax_rates", "invoices"}},
 	{Kind: "refunds", Count: 2, Needs: []string{"invoices", "payments"}},
+	{Kind: "time_entries", Count: 35, Needs: []string{"projects", "invoices"}},
 }
 
 func TestGet(t *testing.T) {

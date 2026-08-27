@@ -95,6 +95,7 @@ var needs = map[string][]string{
 	"subscriptions": {"customers"},
 	"invoices":      {"customers", "tax_rates"},
 	"projects":      {"customers", "invoices"},
+	"time_entries":  {"projects", "invoices"},
 	"payments":      {"customers", "invoices"},
 	"credit_notes":  {"customers", "tax_rates", "invoices"},
 	"refunds":       {"invoices", "payments"},
@@ -103,19 +104,28 @@ var needs = map[string][]string{
 // names reports whether the records of kind in f name one of need, which
 // they then cannot come without. A project names a customer unless it is
 // internal, the business's own, and an invoice once one billed one of its
-// milestones: a milestone billed coming without its invoice would be
-// offered to bill again. The records of every other kind need what needs
-// says of them.
+// milestones; time names a project unless it was worked on none, and an
+// invoice once one billed it. A milestone or time billed coming without
+// its invoice would be offered to bill again. The records of every other
+// kind need what needs says of them.
 func names(f *importfile.File, kind, need string) bool {
-	if kind != "projects" {
-		return true
+	switch kind {
+	case "projects":
+		return slices.ContainsFunc(f.Projects, func(p importfile.Project) bool {
+			if need == "customers" {
+				return p.Customer != ""
+			}
+			return slices.ContainsFunc(p.Milestones, func(m importfile.Milestone) bool { return m.Invoice != "" })
+		})
+	case "time_entries":
+		return slices.ContainsFunc(f.TimeEntries, func(e importfile.TimeEntry) bool {
+			if need == "projects" {
+				return e.Project != ""
+			}
+			return e.Invoice != ""
+		})
 	}
-	return slices.ContainsFunc(f.Projects, func(p importfile.Project) bool {
-		if need == "customers" {
-			return p.Customer != ""
-		}
-		return slices.ContainsFunc(p.Milestones, func(m importfile.Milestone) bool { return m.Invoice != "" })
-	})
+	return true
 }
 
 // Needs are the kinds the records of kind in f cannot come without, in the

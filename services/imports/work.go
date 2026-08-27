@@ -155,6 +155,7 @@ type work struct {
 	subscriptions []*subscription
 	projects      []*project
 	invoices      []*invoice
+	entries       []*entry
 	payments      []*payment
 	creditNotes   []*creditNote
 	refunds       []*refund
@@ -265,6 +266,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkProjects()
 	w.checkInvoices()
 	w.checkBilled()
+	w.checkTime()
 	w.checkPayments()
 	w.checkCreditNotes()
 	w.checkRefunds()
@@ -284,7 +286,7 @@ func (w *work) check(ctx context.Context) error {
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	w.total = int64(len(w.fields) + len(w.products) + len(w.customers) + len(w.quotes) + len(w.subscriptions) +
-		len(w.projects) + len(w.invoices) + len(w.payments) + len(w.creditNotes) + len(w.refunds))
+		len(w.projects) + len(w.invoices) + len(w.entries) + len(w.payments) + len(w.creditNotes) + len(w.refunds))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -311,6 +313,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.billMilestones(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeTime(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.writePayments(ctx, tx); err != nil {

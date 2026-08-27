@@ -142,6 +142,7 @@ func TestRefundsOfCreditAndOfCreditNotes(t *testing.T) {
 				Refunds:       map[string]importfile.RefundTotals{"USD": {Amount: "1025.50"}},
 				Quotes:        f.Manifest.Totals.Quotes,
 				Subscriptions: f.Manifest.Totals.Subscriptions,
+				TimeEntries:   f.Manifest.Totals.TimeEntries,
 			}
 			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 				pays, invs := paymentsOf(t, tx), invoicesOf(t, tx)

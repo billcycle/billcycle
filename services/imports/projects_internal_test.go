@@ -32,6 +32,17 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
+// timeOn is the file's time on the project with id.
+func timeOn(f *importfile.File, id string) []*importfile.TimeEntry {
+	var out []*importfile.TimeEntry
+	for i := range f.TimeEntries {
+		if f.TimeEntries[i].Project == id {
+			out = append(out, &f.TimeEntries[i])
+		}
+	}
+	return out
+}
+
 // projectOf is the file's project with id.
 func projectOf(t *testing.T, f *importfile.File, id string) *importfile.Project {
 	t.Helper()
@@ -140,6 +151,9 @@ func TestCheckTheProjects(t *testing.T) {
 		}, harbor + "milestones are for a project at a fixed price alone."},
 		{"a fixed price without milestones", func(t *testing.T, f *importfile.File) {
 			projectOf(t, f, "prj-copperline-fleet").Milestones = nil
+			for _, e := range timeOn(f, "prj-copperline-fleet") {
+				e.Milestone = ""
+			}
 		}, fleet + "milestones are missing: a fixed price is paid in them, from 1 to 50."},
 		{"too many milestones", func(t *testing.T, f *importfile.File) {
 			p := projectOf(t, f, "prj-copperline-fleet")
@@ -197,6 +211,9 @@ func TestCheckTheProjects(t *testing.T) {
 				ID: "ms-intake", Name: "Intake form", Amount: "472.50", DueOn: "2026-12-01", Invoice: "inv-2026-0012",
 				InvoiceLine: 3,
 			}}
+			for _, e := range timeOn(f, "prj-kestrel-intake") {
+				e.Invoice, e.InvoiceLine = "", 0
+			}
 		}, intake + "milestones[1].invoice_line is 3 of INV-2026-0012, a discount: an item bills a milestone."},
 		{"a line billing two milestones", func(t *testing.T, f *importfile.File) {
 			m := &projectOf(t, f, "prj-copperline-fleet").Milestones[1]
@@ -430,12 +447,16 @@ func TestLeavingWhatProjectsName(t *testing.T) {
 			}
 		})
 	}
-	// A file of internal projects alone brings them without the customers.
+	// A file of internal projects alone brings them without the customers,
+	// and their time with them, as it does the time on no project.
 	f = sample(t)
 	f.Projects = slices.DeleteFunc(f.Projects, func(p importfile.Project) bool {
 		return p.Billing != models.ProjectInternal
 	})
-	f.Manifest.Counts["projects"] = len(f.Projects)
+	f.TimeEntries = slices.DeleteFunc(f.TimeEntries, func(e importfile.TimeEntry) bool {
+		return e.Project != "" && e.Project != "prj-billing-move"
+	})
+	f.Manifest.Counts["projects"], f.Manifest.Counts["time_entries"] = len(f.Projects), len(f.TimeEntries)
 	for i := range f.Invoices {
 		f.Invoices[i].Project = ""
 	}
@@ -444,8 +465,9 @@ func TestLeavingWhatProjectsName(t *testing.T) {
 	if err != nil || ps.Count() != 0 {
 		t.Fatalf("%v, %v", ps.List, err)
 	}
-	if len(b.File.Projects) != 1 || slices.Contains(b.Left, "projects") {
-		t.Errorf("left %v, %d projects", b.Left, len(b.File.Projects))
+	if len(b.File.Projects) != 1 || len(b.File.TimeEntries) != 11 || slices.Contains(b.Left, "projects") ||
+		slices.Contains(b.Left, "time_entries") {
+		t.Errorf("left %v, %d projects, %d entries", b.Left, len(b.File.Projects), len(b.File.TimeEntries))
 	}
 }
 

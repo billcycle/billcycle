@@ -11,6 +11,7 @@
     "quotes": 5,
     "subscriptions": 9,
     "projects": 5,
+    "time_entries": 35,
     "invoices": 20,
     "payments": 13,
     "credit_notes": 3,
@@ -50,6 +51,9 @@
       "USD": {
         "amount": "7075.00"
       }
+    },
+    "time_entries": {
+      "minutes": 6405
     }
   }
 }
