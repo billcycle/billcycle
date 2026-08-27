@@ -306,7 +306,7 @@ func TestCustomersWorthKnowing(t *testing.T) {
 	if x := warning(w, WarnEnglish); x == nil || x.Count != 8 {
 		t.Errorf("English: %+v", x)
 	}
-	if x := warning(w, WarnUnlinked); x == nil || x.Count != 6 || x.Values["link"] != "invoice_products" {
+	if x := warning(w, WarnUnlinked); x == nil || x.Count != 7 || x.Values["link"] != "invoice_products" {
 		t.Errorf("unlinked: %+v", x)
 	}
 }

@@ -130,7 +130,7 @@ func TestCreditNotesVoidedAndUsedInFull(t *testing.T) {
 		n.Allocations[0].Amount = "60.00"
 		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "225.50", Unused: "105.50"}
 		usd := f.Manifest.Totals.Invoices["USD"]
-		usd.Outstanding = "6181.65"
+		usd.Outstanding = "9276.65"
 		f.Manifest.Totals.Invoices["USD"] = usd
 		w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 			void := notesOf(t, tx)["CN-2026-0002"]
@@ -154,7 +154,7 @@ func TestCreditNotesVoidedAndUsedInFull(t *testing.T) {
 		n.Amount, n.Total, n.Allocations[0].Amount = "450.00", "450.00", "450.00"
 		invoiceOf(t, f, "inv-2026-0016").Status = models.InvoicePaid
 		f.Manifest.Totals.CreditNotes["USD"] = importfile.CreditNoteTotals{Total: "675.50", Unused: "105.50"}
-		f.Manifest.Totals.Invoices["USD"] = importfile.InvoiceTotals{Total: "18506.65", Outstanding: "5791.65", Open: 4}
+		f.Manifest.Totals.Invoices["USD"] = importfile.InvoiceTotals{Total: "21601.65", Outstanding: "8886.65", Open: 5}
 		w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 			inv := invoicesOf(t, tx)["INV-2026-0016"]
 			if inv.Status != models.InvoicePaid || inv.AmountPaid != 45000 || inv.AmountCredit != 45000 ||

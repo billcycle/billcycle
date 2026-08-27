@@ -97,9 +97,9 @@ func TestRead(t *testing.T) {
 		{"no manifest", zipOf(t, entry{"customers.jsonl", customer("c1", "")}),
 			[]string{"The file holds no manifest.json, which says what it is."}},
 		{"a member it does not read", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
-			entry{"files/logo.png", "png"}, entry{"projects.jsonl", "{}"}), []string{
+			entry{"files/logo.png", "png"}, entry{"expenses.jsonl", "{}"}), []string{
 			"files/logo.png: this is not part of an import file this BillCycle reads.",
-			"projects.jsonl: this is not part of an import file this BillCycle reads.",
+			"expenses.jsonl: this is not part of an import file this BillCycle reads.",
 		}},
 		{"a member twice", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
 			entry{"customers.jsonl", customer("c2", "")}), []string{"customers.jsonl: the file holds it twice."}},
@@ -126,11 +126,11 @@ func TestRead(t *testing.T) {
 		{"manifest without a version", zipOf(t, entry{importfile.ManifestName, `{"format": "billcycle-import",
 			"written_by": "A test", "written_at": "2026-12-04T10:15:00-05:00", "counts": {}, "totals": {}}`}),
 			[]string{"manifest.json: version is missing."}},
-		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "projects": 0`, ""),
+		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "expenses": 0`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"products.jsonl", `{"id": "p1", "name": "Care",
 				"kind": "service", "price": "79.00", "currency": "USD", "taxable": false}`}), []string{
 			"manifest.json: counts gives 2 customers, and customers.jsonl holds 1.",
-			"manifest.json: counts names projects, which this BillCycle does not read.",
+			"manifest.json: counts names expenses, which this BillCycle does not read.",
 			"manifest.json: counts does not give the products, and products.jsonl holds 1.",
 		}},
 		{"totals that are not amounts", zipOf(t, manifestOf("", `"invoices": {"XYZ": {"total": "1.00",
@@ -315,7 +315,7 @@ func TestDrop(t *testing.T) {
 	f := &importfile.File{Customers: []importfile.Customer{{ID: "c1"}}, Products: []importfile.Product{{ID: "p1"}}}
 	f.Drop("customers")
 	// A kind this BillCycle does not read has nothing to drop.
-	f.Drop("projects")
+	f.Drop("expenses")
 	if f.Len("customers") != 0 || f.Customers != nil || f.Len("products") != 1 {
 		t.Errorf("customers %v, products %v", f.Customers, f.Products)
 	}

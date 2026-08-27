@@ -31,7 +31,7 @@ func TestTheSamplesTotalsMatch(t *testing.T) {
 	if got := said(w); got != "" {
 		t.Fatalf("problems:\n%s", got)
 	}
-	if want := []Open{{Currency: "USD", Outstanding: 614165, Count: 5}}; !reflect.DeepEqual(w.open, want) {
+	if want := []Open{{Currency: "USD", Outstanding: 923665, Count: 6}}; !reflect.DeepEqual(w.open, want) {
 		t.Errorf("open: %+v, want %+v", w.open, want)
 	}
 }
@@ -44,24 +44,24 @@ func TestTotalsThatDiffer(t *testing.T) {
 	}{
 		{"what was billed", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
-			usd.Total = "18506.66"
+			usd.Total = "21601.66"
 			t.Invoices["USD"] = usd
-		}, "manifest.json: totals.invoices.USD.total is 18506.66, and the invoices imported come to 18506.65."},
+		}, "manifest.json: totals.invoices.USD.total is 21601.66, and the invoices imported come to 21601.65."},
 		{"what is outstanding", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
-			usd.Outstanding = "6141.00"
+			usd.Outstanding = "9236.00"
 			t.Invoices["USD"] = usd
-		}, "totals.invoices.USD.outstanding is 6141.00, and the invoices imported leave 6141.65 outstanding."},
+		}, "totals.invoices.USD.outstanding is 9236.00, and the invoices imported leave 9236.65 outstanding."},
 		{"how many are open", func(t *importfile.Totals) {
 			usd := t.Invoices["USD"]
 			usd.Open = 4
 			t.Invoices["USD"] = usd
-		}, "totals.invoices.USD.open is 4, and 5 of the invoices imported are open."},
+		}, "totals.invoices.USD.open is 4, and 6 of the invoices imported are open."},
 		{"a currency nothing is in", func(t *importfile.Totals) {
 			t.Invoices["CAD"] = importfile.InvoiceTotals{Total: "1.00", Outstanding: "0.00"}
 		}, "totals.invoices.CAD.total is 1.00, and the invoices imported come to 0.00."},
 		{"a currency left out", func(t *importfile.Totals) { delete(t.Invoices, "USD") },
-			"totals.invoices.USD.total is 0.00, and the invoices imported come to 18506.65."},
+			"totals.invoices.USD.total is 0.00, and the invoices imported come to 21601.65."},
 		{"what was paid", func(t *importfile.Totals) {
 			usd := t.Payments["USD"]
 			usd.Amount = "13065.01"

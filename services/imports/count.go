@@ -111,8 +111,8 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 // documents are made of, as the page is drawn, and after them the kinds it
 // does not draw. It holds every kind importfile reads, once.
 var shown = []string{
-	"customers", "invoices", "payments", "quotes", "subscriptions", "products", "tax_rates", "custom_fields",
-	"credit_notes", "refunds",
+	"customers", "invoices", "payments", "quotes", "subscriptions", "products", "tax_rates", "projects",
+	"custom_fields", "credit_notes", "refunds",
 }
 
 // found is what f holds, kind by kind, in the order the page lists them,
@@ -123,7 +123,7 @@ func found(f *importfile.File, in settings.Invoicing) Found {
 		if f.Len(kind) == 0 {
 			continue
 		}
-		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(kind)}
+		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(f, kind)}
 		if kind == "invoices" {
 			k.First, k.Last = firstAndLast(f.Invoices, in.InvoiceFormat, in.InvoiceDigits)
 		}

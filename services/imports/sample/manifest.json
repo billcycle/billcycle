@@ -10,7 +10,8 @@
     "custom_fields": 8,
     "quotes": 5,
     "subscriptions": 9,
-    "invoices": 19,
+    "projects": 5,
+    "invoices": 20,
     "payments": 13,
     "credit_notes": 3,
     "refunds": 2
@@ -18,9 +19,9 @@
   "totals": {
     "invoices": {
       "USD": {
-        "total": "18506.65",
-        "outstanding": "6141.65",
-        "open": 5
+        "total": "21601.65",
+        "outstanding": "9236.65",
+        "open": 6
       }
     },
     "payments": {

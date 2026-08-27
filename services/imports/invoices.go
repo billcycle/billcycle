@@ -41,9 +41,9 @@ const (
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
 // id, and its taxes; the subscription whose run made it and the quote
-// whose approval did, either nil when none did; and what the payments and
-// the credit notes brought it, less what refunds took off it, as they are
-// checked.
+// whose approval did, either nil when none did; the project whose work it
+// bills, or nil; and what the payments and the credit notes brought it,
+// less what refunds took off it, as they are checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -53,6 +53,7 @@ type invoice struct {
 	taxes    []models.InvoiceTax
 	sub      *subscription
 	quote    *quote
+	project  *project
 	values   []value
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
@@ -146,6 +147,7 @@ func (w *work) checkInvoices() {
 		inv.summed = w.checkLines(inv, bad)
 		w.checkRun(inv, made, bad)
 		w.checkQuoted(inv, made, bad)
+		w.checkInvoiceProject(inv, bad)
 		if f.Status != models.InvoiceDraft {
 			sent++
 		}
@@ -614,6 +616,9 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 		if inv.quote != nil {
 			id := inv.quote.row.ID
 			inv.row.QuoteID, inv.row.QuotePart = &id, models.QuotePartOneTime
+		}
+		if inv.project != nil {
+			inv.row.ProjectID = &inv.project.row.ID
 		}
 		if err := tx.WithContext(ctx).Create(&inv.row).Error; err != nil {
 			return fmt.Errorf("write invoice %s: %w", inv.file.ID, err)

@@ -176,7 +176,7 @@ func TestImportingAFile(t *testing.T) {
 	}
 	counted := a.importUntil(sam, up.ID, models.ImportCounted)
 	if len(counted.Found) != len(importfile.Kinds()) || counted.Found[1].Kind != "invoices" ||
-		counted.Found[1].Count != 19 || counted.Found[1].First != "INV-2025-0418" ||
+		counted.Found[1].Count != 20 || counted.Found[1].First != "INV-2025-0418" ||
 		!slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
 		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
 		t.Fatalf("counted: %+v", counted)
@@ -195,7 +195,7 @@ func TestImportingAFile(t *testing.T) {
 	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
 		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != len(importfile.Kinds()) ||
 		len(ready.Result.Warnings) == 0 ||
-		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 614165 || ready.Bound != "" {
+		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 923665 || ready.Bound != "" {
 		t.Fatalf("ready: %+v", ready)
 	}
 	if n := a.rows(&models.Customer{}); n != 0 {
@@ -310,7 +310,7 @@ func TestImportsRefuse(t *testing.T) {
 		a.runImports()
 		a.importUntil(sam, id, models.ImportCounted)
 		expect(t, a.do(request{method: http.MethodPost, path: path + "/dry-runs", cookie: sam,
-			body: map[string]any{"leave": []string{"projects"}}}), http.StatusUnprocessableEntity, "validation_failed")
+			body: map[string]any{"leave": []string{"expenses"}}}), http.StatusUnprocessableEntity, "validation_failed")
 	})
 
 	t.Run("cancelling", func(t *testing.T) {
@@ -510,8 +510,8 @@ func TestImportedInvoices(t *testing.T) {
 	if err := a.db.Where("status <> ?", models.InvoiceDraft).Order("id").Find(&sent).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(sent) != 18 {
-		t.Fatalf("%d invoices sent, want 18", len(sent))
+	if len(sent) != 19 {
+		t.Fatalf("%d invoices sent, want 19", len(sent))
 	}
 	for _, inv := range sent {
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + *inv.Number + "/pdf", cookie: sam})

@@ -247,7 +247,7 @@ func TestWriteTheCustomFieldsAndWhatTheRecordsHold(t *testing.T) {
 		// Every value the import wrote is noted as its own, and no other.
 		var values int64
 		tx.Model(&models.CustomValue{}).Count(&values)
-		if values != 23 || len(w.wrote["custom_values"]) != 23 || len(w.wrote["custom_fields"]) != 8 {
+		if values != 24 || len(w.wrote["custom_values"]) != 24 || len(w.wrote["custom_fields"]) != 8 {
 			t.Errorf("%d values, %d noted, %d fields noted", values, len(w.wrote["custom_values"]),
 				len(w.wrote["custom_fields"]))
 		}
@@ -310,7 +310,7 @@ func TestLeavingTheCustomFieldsOut(t *testing.T) {
 			t.Errorf("%d values, %d fields", values, len(w.fields))
 		}
 	})
-	if said(w) != "" || unlinked(w, "custom_values") != 14 {
+	if said(w) != "" || unlinked(w, "custom_values") != 15 {
 		t.Errorf("said %q, %d records come without their values", said(w), unlinked(w, "custom_values"))
 	}
 }

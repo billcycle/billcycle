@@ -38,7 +38,8 @@ var documented = map[string]any{
 	"RefundTotals": importfile.RefundTotals{}, "Refund": importfile.Refund{},
 	"RefundAllocation": importfile.RefundAllocation{}, "SubscriptionTotals": importfile.SubscriptionTotals{},
 	"Subscription": importfile.Subscription{}, "SubscriptionLine": importfile.SubscriptionLine{},
-	"CustomField": importfile.CustomField{},
+	"CustomField": importfile.CustomField{}, "Project": importfile.Project{}, "Task": importfile.Task{},
+	"Milestone": importfile.Milestone{},
 }
 
 // row is a row of a table of fields in the documentation.
@@ -180,7 +181,7 @@ func TestEveryTagIsOneReadingKnows(t *testing.T) {
 			X string `json:"x" import:"one of"`
 		}{}},
 		{"a ref to a kind not read", struct {
-			X string `json:"x" import:"ref(projects)"`
+			X string `json:"x" import:"ref(expenses)"`
 		}{}},
 		{"money in a string", struct {
 			X string `json:"x" import:"money"`

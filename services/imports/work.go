@@ -119,6 +119,10 @@ const (
 	// the import, which come across ended. Each example is a customer's
 	// name, what it bills for, and the last day it could run on.
 	WarnSubscriptionsEnded = "subscriptions_ended"
+	// WarnMilestonesPassed are the milestones whose day the projects' run
+	// has passed by the import with no invoice billing them, which it does
+	// not draft: staff invoice them from their projects.
+	WarnMilestonesPassed = "milestones_passed"
 )
 
 // work is one import worked out from a batch: what each record becomes,
@@ -149,17 +153,19 @@ type work struct {
 	rates         map[string]rate
 	quotes        []*quote
 	subscriptions []*subscription
+	projects      []*project
 	invoices      []*invoice
 	payments      []*payment
 	creditNotes   []*creditNote
 	refunds       []*refund
-	// fieldByID, customerByID, quoteByID, subscriptionByID, invoiceByID,
-	// paymentByID and creditNoteByID are the records of those kinds by the
-	// file's ids, which other records name them by.
+	// fieldByID, customerByID, quoteByID, subscriptionByID, projectByID,
+	// invoiceByID, paymentByID and creditNoteByID are the records of those
+	// kinds by the file's ids, which other records name them by.
 	fieldByID        map[string]*field
 	customerByID     map[string]*customer
 	quoteByID        map[string]*quote
 	subscriptionByID map[string]*subscription
+	projectByID      map[string]*project
 	invoiceByID      map[string]*invoice
 	paymentByID      map[string]*payment
 	creditNoteByID   map[string]*creditNote
@@ -197,7 +203,8 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 	return &work{
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
 		fieldByID: map[string]*field{}, customerByID: map[string]*customer{}, quoteByID: map[string]*quote{},
-		subscriptionByID: map[string]*subscription{}, invoiceByID: map[string]*invoice{},
+		subscriptionByID: map[string]*subscription{}, projectByID: map[string]*project{},
+		invoiceByID: map[string]*invoice{},
 		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
 		billing: map[*quote]*subscription{}, ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
@@ -255,7 +262,9 @@ func (w *work) check(ctx context.Context) error {
 	w.checkCustomers()
 	w.checkQuotes()
 	w.checkSubscriptions()
+	w.checkProjects()
 	w.checkInvoices()
+	w.checkBilled()
 	w.checkPayments()
 	w.checkCreditNotes()
 	w.checkRefunds()
@@ -275,7 +284,7 @@ func (w *work) check(ctx context.Context) error {
 // in the order records name each other, and notes each row it wrote.
 func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	w.total = int64(len(w.fields) + len(w.products) + len(w.customers) + len(w.quotes) + len(w.subscriptions) +
-		len(w.invoices) + len(w.payments) + len(w.creditNotes) + len(w.refunds))
+		len(w.projects) + len(w.invoices) + len(w.payments) + len(w.creditNotes) + len(w.refunds))
 	w.report()
 	if err := w.readBefore(ctx, tx); err != nil {
 		return err
@@ -295,7 +304,13 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.writeSubscriptions(ctx, tx); err != nil {
 		return err
 	}
+	if err := w.writeProjects(ctx, tx); err != nil {
+		return err
+	}
 	if err := w.writeInvoices(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.billMilestones(ctx, tx); err != nil {
 		return err
 	}
 	if err := w.writePayments(ctx, tx); err != nil {

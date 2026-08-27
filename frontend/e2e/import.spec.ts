@@ -96,12 +96,13 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   );
   expect(await rows(page)).toEqual([
     ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
-    ["", "Invoices", "19", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0016"],
+    ["", "Invoices", "20", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0017"],
     ["", "Payments", "13", "Payments", "With what each paid, and account credit"],
     ["", "Quotes", "5", "Quotes", "With their answers, and what an approval started"],
     ["", "Subscriptions", "9", "Subscriptions", "Each on its own schedule, from its next run"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
     ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
+    ["", "Projects", "5", "Projects", "With their tasks and milestones"],
     ["", "Custom fields", "8", "Custom fields", "With their values"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
     ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
@@ -117,16 +118,17 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring subscriptions" }).check();
   await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
   await page.getByRole("checkbox", { name: "Bring refunds" }).check();
+  await page.getByRole("checkbox", { name: "Bring projects" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
 
   // The dry run: ready, nothing written, and the totals as the file has them.
   await expect(steps).toHaveAttribute("data-stage", "ready", { timeout: 15_000 });
   await expect(page.getByRole("alert").first()).toHaveText(
-    "Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.",
+    "Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.",
   );
   await expect(page.getByRole("heading", { name: "Worth knowing before you import" })).toBeVisible();
   await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next invoice number goes on from INV-2026-0016: INV-2026-0017.",
+    "The next invoice number goes on from INV-2026-0017: INV-2026-0018.",
   );
   await expect(page.locator("[data-test=worth]")).toContainText(
     "The next quote number goes on from QUO-2026-0008: QUO-2026-0009.",
@@ -139,7 +141,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   // Done: what came across, and what to do next.
   await expect(steps).toHaveAttribute("data-stage", "imported", { timeout: 30_000 });
   await expect(page.locator("[data-test=imported]")).toHaveText(
-    /^Imported in .+\. 8 customers, 19 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
+    /^Imported in .+\. 8 customers, 20 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
   );
   await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
     "Stop the earlier system",
@@ -152,12 +154,12 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Custom fields 8 · " +
-      "Credit notes 3 · Refunds 2",
+    "Customers 8 · Invoices 20 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Projects 5 · " +
+      "Custom fields 8 · Credit notes 3 · Refunds 2",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(
-    "The totals matched the file's: $6,141.65 outstanding in 5 open invoices.",
+    "The totals matched the file's: $9,236.65 outstanding in 6 open invoices.",
   );
   await expect(page.getByText("Another import file goes only into an empty BillCycle.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Start the import" })).toHaveCount(0);

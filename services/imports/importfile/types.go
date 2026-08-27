@@ -43,6 +43,7 @@ type File struct {
 	Quotes        []Quote        `kind:"quotes"`
 	Subscriptions []Subscription `kind:"subscriptions"`
 	Invoices      []Invoice      `kind:"invoices"`
+	Projects      []Project      `kind:"projects"`
 	Payments      []Payment      `kind:"payments"`
 	CreditNotes   []CreditNote   `kind:"credit_notes"`
 	Refunds       []Refund       `kind:"refunds"`
@@ -259,6 +260,7 @@ type Invoice struct {
 	Subscription string   `json:"subscription,omitempty" import:"ref(subscriptions)"`
 	RunOn        string   `json:"run_on,omitempty" import:"day"`
 	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
+	Project      string   `json:"project,omitempty" import:"ref(projects)"`
 	Fields       Fields   `json:"fields,omitempty" import:"fields"`
 }
 
@@ -468,4 +470,51 @@ type Refund struct {
 type RefundAllocation struct {
 	Invoice string `json:"invoice" import:"ref(invoices),required"`
 	Amount  Money  `json:"amount" import:"money,required"`
+}
+
+// Project is a line of projects.jsonl: work done for a customer, billed by
+// the hour or at a fixed price paid in milestones, or the business's own,
+// internal, which bills nobody; with what there is to do.
+type Project struct {
+	At            int         `json:"-"`
+	ID            string      `json:"id" import:"id,required"`
+	Customer      string      `json:"customer,omitempty" import:"ref(customers)"`
+	Name          string      `json:"name" import:"text 255,required"`
+	Billing       string      `json:"billing" import:"one of,required" words:"hourly fixed internal"`
+	Currency      string      `json:"currency,omitempty" import:"text 3"`
+	Rate          Money       `json:"rate,omitempty" import:"money"`
+	Product       string      `json:"product,omitempty" import:"ref(products)"`
+	BudgetMinutes int         `json:"budget_minutes,omitempty" import:"int"`
+	DueOn         string      `json:"due_on,omitempty" import:"day"`
+	StartedOn     string      `json:"started_on" import:"day,required"`
+	Lead          string      `json:"lead,omitempty" import:"user"`
+	Status        string      `json:"status" import:"one of,required" words:"active done"`
+	DoneAt        string      `json:"done_at,omitempty" import:"instant"`
+	Quote         string      `json:"quote,omitempty" import:"ref(quotes)"`
+	Tasks         []Task      `json:"tasks,omitempty" import:"list"`
+	Milestones    []Milestone `json:"milestones,omitempty" import:"list"`
+	CreatedBy     string      `json:"created_by,omitempty" import:"user"`
+	CreatedAt     string      `json:"created_at,omitempty" import:"instant"`
+}
+
+// Task is one of a project's tasks: a piece of its work, ticked off once
+// it is done.
+type Task struct {
+	ID     string `json:"id" import:"id,required"`
+	Name   string `json:"name" import:"text 255,required"`
+	Done   bool   `json:"done,omitempty" import:"bool"`
+	DoneAt string `json:"done_at,omitempty" import:"instant"`
+}
+
+// Milestone is one of a fixed price's milestones: a part of the price,
+// invoiced on its day or once what it waits for has happened, and the line
+// of the invoice that billed it, once one has.
+type Milestone struct {
+	ID          string `json:"id" import:"id,required"`
+	Name        string `json:"name" import:"text 255,required"`
+	Amount      Money  `json:"amount" import:"money,required"`
+	DueOn       string `json:"due_on,omitempty" import:"day"`
+	WaitsFor    string `json:"waits_for,omitempty" import:"text 255"`
+	Invoice     string `json:"invoice,omitempty" import:"ref(invoices)"`
+	InvoiceLine int    `json:"invoice_line,omitempty" import:"int"`
 }

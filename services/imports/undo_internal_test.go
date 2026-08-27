@@ -230,7 +230,46 @@ func TestUndoRefuses(t *testing.T) {
 				CustomerID: &customer, Name: "Exam-room cabling",
 				Status: models.ProjectActive, QuoteID: &quote, CreatedAt: later, UpdatedAt: later,
 			})
-		}, "a project has been started from a quote"},
+		}, "a project has been added since"},
+		{"a project renamed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "projects", l.idOf(t, imp, "projects", "prj-harbor-portal"), "name", "Portal")
+		}, "a project has changed since"},
+		{"a task added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.ProjectTask{
+				ProjectID: l.idOf(t, imp, "projects", "prj-harbor-portal"), Name: "Go live", SortNo: 5, CreatedAt: later,
+			})
+		}, "a task has been added to a project since"},
+		{"a task ticked off", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "project_tasks", l.partOf(t, imp, "project_tasks", "prj-harbor-portal", 3), "done", true)
+		}, "a task has changed since"},
+		{"a milestone added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.ProjectMilestone{
+				ProjectID: l.idOf(t, imp, "projects", "prj-copperline-fleet"), Name: "Support", Amount: 50000,
+				DueOn: "2027-03-01", SortNo: 4, CreatedAt: later,
+			})
+		}, "a milestone has been added to a project since"},
+		{"a milestone moved", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "project_milestones", l.partOf(t, imp, "project_milestones", "prj-copperline-fleet", 2),
+				"due_on", "2027-02-01")
+		}, "a milestone has changed since"},
+		{"time logged on a project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-harbor-portal")
+			mustCreate(t, l.db, &models.TimeEntry{
+				StaffID: *l.alex.ID, ProjectID: &project, WorkedOn: "2026-12-08", Minutes: 60, Billable: true,
+				CreatedByID: *l.alex.ID, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "time has been logged on a project"},
+		{"a timer on a project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-billing-move")
+			mustCreate(t, l.db, &models.Timer{StaffID: *l.alex.ID, ProjectID: &project, StartedAt: later})
+		}, "a timer has been started on a project"},
+		{"work on an internal project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-billing-move")
+			mustCreate(t, l.db, &models.Activity{
+				OccurredAt: later, ActorKind: models.ActorStaff, ActorName: "Alex Rivera", Action: "projects.changed",
+				SubjectKind: models.SubjectProject, SubjectID: &project, Details: "{}",
+			})
+		}, worked},
 		{"a quote's answer changed", func(t *testing.T, l *lab, imp models.Import) {
 			var d models.QuoteDecision
 			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-juniper-cabling")).Take(&d).
@@ -383,6 +422,18 @@ func mustCreate(t *testing.T, gdb *gorm.DB, row any) {
 	}
 }
 
+// partOf is the ID of the row of table, a part of the project the import
+// wrote with the file's id, at place among them.
+func (l *lab) partOf(t *testing.T, imp models.Import, table, project string, place int) uint64 {
+	t.Helper()
+	var ids []uint64
+	if err := l.db.Table(table).Where("project_id = ? AND sort_no = ?", l.idOf(t, imp, "projects", project), place).
+		Pluck("id", &ids).Error; err != nil || len(ids) != 1 {
+		t.Fatalf("%s of %s at %d: %v (%v)", table, project, place, ids, err)
+	}
+	return ids[0]
+}
+
 // change sets column of the row of table with id to value, past every
 // service.
 func (l *lab) change(t *testing.T, table string, id uint64, column string, value any) {
@@ -465,7 +516,7 @@ func TestAnUndoRefusedAsItRuns(t *testing.T) {
 	if got.Problem != "Undo is no longer possible: a customer has been added since." || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 19 {
+	if n := l.rows(t, "invoices"); n != 20 {
 		t.Errorf("%d invoices kept", n)
 	}
 }
@@ -521,7 +572,7 @@ func TestAnUndoThatFails(t *testing.T) {
 			if got.Status != models.ImportImported || got.Problem != undoFailed || got.RunningKey != nil {
 				t.Errorf("the import is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 			}
-			if n := l.rows(t, "invoices"); n != 19 {
+			if n := l.rows(t, "invoices"); n != 20 {
 				t.Errorf("%d invoices kept", n)
 			}
 		})
@@ -548,7 +599,7 @@ func TestAnUndoTheServerStopped(t *testing.T) {
 	if got.Problem != undoStopped || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 19 {
+	if n := l.rows(t, "invoices"); n != 20 {
 		t.Errorf("%d invoices kept", n)
 	}
 }

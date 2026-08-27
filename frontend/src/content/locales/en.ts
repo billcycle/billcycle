@@ -9755,6 +9755,7 @@ export const en = {
       subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Tax rates",
+      projects: "Projects",
       custom_fields: "Custom fields",
       credit_notes: "Credit notes",
       refunds: "Refunds",
@@ -9767,6 +9768,7 @@ export const en = {
       subscriptions: "Subscriptions",
       products: "Products",
       tax_rates: "Taxes",
+      projects: "Projects",
       custom_fields: "Custom fields",
       credit_notes: "Credit notes",
       refunds: "Refunds",
@@ -9782,6 +9784,7 @@ export const en = {
       subscriptions: "Each on its own schedule, from its next run",
       products: "SKU, name, price, unit and tax",
       tax_rates: "Kept on the invoices, quotes and credit notes that used them",
+      projects: "With their tasks and milestones",
       custom_fields: "With their values",
       credit_notes: "With their taxes, and where they were applied",
       refunds: "Against the payments they gave back",
@@ -9795,6 +9798,7 @@ export const en = {
       subscriptions: "{n} subscriptions | {n} subscription | {n} subscriptions",
       products: "{n} products | {n} product | {n} products",
       tax_rates: "{n} tax rates | {n} tax rate | {n} tax rates",
+      projects: "{n} projects | {n} project | {n} projects",
       custom_fields: "{n} custom fields | {n} custom field | {n} custom fields",
       credit_notes: "{n} credit notes | {n} credit note | {n} credit notes",
       refunds: "{n} refunds | {n} refund | {n} refunds",
@@ -9878,6 +9882,7 @@ export const en = {
         subscriptions: "Bring subscriptions",
         products: "Bring products",
         tax_rates: "Bring tax rates",
+        projects: "Bring projects",
         custom_fields: "Bring custom fields",
         credit_notes: "Bring credit notes",
         refunds: "Bring refunds",
@@ -9892,6 +9897,7 @@ export const en = {
         subscriptions: "subscriptions",
         products: "products",
         tax_rates: "tax rates",
+        projects: "projects",
         custom_fields: "custom fields",
         credit_notes: "credit notes",
         refunds: "refunds",
@@ -10002,6 +10008,12 @@ export const en = {
           "{n} quote names a product, which are left out: it comes across without it. | {n} quotes name a product, which are left out: they come across without it.",
         subscription_products:
           "{n} subscription names a product, which are left out: it comes across without it. | {n} subscriptions name a product, which are left out: they come across without it.",
+        project_products:
+          "{n} project names a product, which are left out: it comes across without it. | {n} projects name a product, which are left out: they come across without it.",
+        project_quotes:
+          "{n} project was started from a quote, and quotes are left out: it comes across without the quote. | {n} projects were started from quotes, and quotes are left out: they come across without them.",
+        invoice_projects:
+          "{n} invoice names a project, which is left out: it comes across without it. | {n} invoices name a project, which is left out: they come across without it.",
         subscription_quotes:
           "{n} subscription names the quotes that started or grew it, which are left out: it comes across without them. | {n} subscriptions name the quotes that started or grew them, which are left out: they come across without them.",
         invoice_subscriptions:
@@ -10043,6 +10055,8 @@ export const en = {
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
       quote_reminders:
         "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
+      milestones_passed:
+        "{n} milestone fell due by today and is not drafted: invoice it from its project. | {n} milestones fell due by today and are not drafted: invoice them from their projects.",
       // The approved quotes no invoice names, by number: "QUO-2026-0005 and 2 more were approved, …".
       quotes_uninvoiced:
         "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
