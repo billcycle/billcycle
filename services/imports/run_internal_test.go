@@ -837,8 +837,8 @@ func TestProgress(t *testing.T) {
 	if !errors.Is(err, errKept) {
 		t.Fatal(err)
 	}
-	if len(told) != 66 || told[0] != (Progress{Phase: PhaseWriting, Total: 65}) ||
-		told[65] != (Progress{Phase: PhaseWriting, Done: 65, Total: 65}) {
+	if len(told) != 74 || told[0] != (Progress{Phase: PhaseWriting, Total: 73}) ||
+		told[73] != (Progress{Phase: PhaseWriting, Done: 73, Total: 73}) {
 		t.Errorf("told %d times, first %+v, last %+v", len(told), told[0], told[len(told)-1])
 	}
 	l.svc.mark(7, Progress{Phase: PhaseChecking})

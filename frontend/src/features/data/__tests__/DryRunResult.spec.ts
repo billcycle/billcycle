@@ -204,6 +204,16 @@ describe("a dry run's result", () => {
       want: ["1 invoice was made by a quote's approval, and quotes are left out: it comes across without the quote."],
     },
     {
+      name: "records holding values in custom fields left out",
+      warning: { code: "unlinked", count: 14, values: { link: "custom_values" } },
+      want: ["14 records hold values in custom fields, which are left out: they come across without them."],
+    },
+    {
+      name: "a record holding values in custom fields left out",
+      warning: { code: "unlinked", count: 1, values: { link: "custom_values" } },
+      want: ["1 record holds values in custom fields, which are left out: it comes across without them."],
+    },
+    {
       name: "autopay off",
       warning: { code: "autopay_off", count: 8 },
       want: ["Customers come across with autopay off: no card or account is saved yet."],

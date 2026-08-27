@@ -58,10 +58,10 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
-	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
-	"quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices", "invoice_lines",
-	"invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes", "credit_note_allocations",
-	"refunds", "refund_allocations", "import_rows",
+	"custom_fields", "products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines",
+	"quote_taxes", "quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices",
+	"invoice_lines", "invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes",
+	"credit_note_allocations", "refunds", "refund_allocations", "custom_values", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -323,6 +323,29 @@ func TestUndoRefuses(t *testing.T) {
 			}
 			l.change(t, "subscription_changes", c.ID, "happened_on", "2023-06-01")
 		}, "a subscription has changed since"},
+		{"a custom field added", func(t *testing.T, l *lab, _ models.Import) {
+			mustCreate(t, l.db, &models.CustomField{
+				RecordKind: models.FieldOnCustomer, Name: "Region", NameKey: "region", VarName: "region",
+				Kind: models.FieldText, Choices: []string{}, SortNo: 5, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a custom field has been added since"},
+		{"a custom field changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "custom_fields", l.idOf(t, imp, "custom_fields", "cf-services"), "in_portal", false)
+		}, "a custom field has changed since"},
+		{"a customer's field filled in", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CustomValue{
+				FieldID:  l.idOf(t, imp, "custom_fields", "cf-po-required"),
+				RecordID: l.idOf(t, imp, "customers", "cus-juniper-ridge"), Value: models.FieldYes, UpdatedAt: later,
+			})
+		}, "a record's custom fields have been filled in since"},
+		{"what a customer holds in a field changed", func(t *testing.T, l *lab, imp models.Import) {
+			var v models.CustomValue
+			if err := l.db.Where("field_id = ? AND record_id = ?", l.idOf(t, imp, "custom_fields", "cf-services"),
+				l.idOf(t, imp, "customers", "cus-harbor-pine")).Take(&v).Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "custom_values", v.ID, "value", `["Managed IT"]`)
+		}, "what a record holds in a custom field has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)

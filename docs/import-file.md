@@ -304,7 +304,13 @@ Fields set by hand before the import stay as they are, and those the
 file brings are listed after them. A field the file brings is a problem
 when another on the same records is called the same, as customers' names
 are compared, or makes the same variable: one set by hand, or another in
-the file.
+the file. Undoing the import takes away the fields it brought, with what
+records hold in them, and leaves those set by hand; it is no longer
+possible once an email template writes one of the fields it brought.
+
+Sent invoices and quotes keep their own fields, and their customer's that
+a customer is shown, as they stood when the import wrote them, as a
+document BillCycle sends does.
 
 <!-- importfile: CustomField -->
 | Field | Type | Required | What it holds |

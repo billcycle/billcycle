@@ -295,7 +295,9 @@ func TestWritingQuotesFails(t *testing.T) {
 	}{
 		{"a quote", testsupport.Fault{Op: testsupport.Create, Table: "quotes"}},
 		{"where a quote went", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}},
-		{"what a sent quote says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}},
+		// After the read of the fields set by hand, which the file's are
+		// written after.
+		{"what a sent quote says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields", After: 1}},
 		{"freezing it", testsupport.Fault{Op: testsupport.Update, Table: "quotes"}},
 		{"the lines", testsupport.Fault{Op: testsupport.Create, Table: "quote_lines"}},
 		{"the taxes", testsupport.Fault{Op: testsupport.Create, Table: "quote_taxes"}},

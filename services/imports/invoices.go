@@ -53,6 +53,7 @@ type invoice struct {
 	taxes    []models.InvoiceTax
 	sub      *subscription
 	quote    *quote
+	values   []value
 	// summed is whether every amount on it was read, without which its
 	// sums and what was paid of it say nothing.
 	summed bool
@@ -154,6 +155,7 @@ func (w *work) checkInvoices() {
 		if f.RemindersOff {
 			w.warn(WarnOptOuts).Count++
 		}
+		inv.values = w.values("invoices", f.At, f.ID, models.FieldOnInvoice, f.Fields)
 		w.invoiceByID[f.ID] = inv
 		w.invoices = append(w.invoices, inv)
 	}
@@ -618,6 +620,10 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 		}
 		w.setID("invoices", inv.file.ID, inv.row.ID)
 		w.noteRow("invoices", inv.row.ID, inv.file.ID)
+		if err := w.writeValues(ctx, tx, "what invoice "+inv.file.ID+" holds in custom fields", inv.row.ID,
+			inv.values); err != nil {
+			return err
+		}
 		if inv.row.Status != models.InvoiceDraft {
 			// What it says is frozen once it is written, as its custom
 			// fields are read by its ID.

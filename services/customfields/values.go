@@ -448,6 +448,16 @@ func same(f *models.CustomField, value, was string) bool {
 	return value == was
 }
 
+// Value is what typed holds for f as a record keeps it, "" for nothing, as
+// Set takes it from a form: a JSON string for every type but several of a
+// list, whose value is a JSON list of its choices. A value f does not take
+// is refused as Set refuses it, naming f. An import checks what the records
+// of its file hold with it (services/imports), so that they are kept as
+// what a form saves is.
+func Value(f *models.CustomField, typed json.RawMessage) (string, error) {
+	return check(f, typed, "")
+}
+
 // check is what typed holds for f as it is kept: "" for nothing. was is what
 // the record holds already, which stays acceptable when f's choices no
 // longer offer it.

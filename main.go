@@ -648,7 +648,7 @@ func runContext(ctx context.Context) error {
 	// numbers brought, and put back by an undo, which Activity's entries
 	// about what was brought end.
 	importService = imports.New(gdb, store, imports.Uses{
-		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords,
+		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords, Templates: templates,
 	}, imports.Options{}, log)
 
 	deps := api.Deps{

@@ -120,25 +120,16 @@ func (s *Service) List(ctx context.Context) ([]Listed, error) {
 // Add adds a field, at the end of its record's, with the variable its name
 // makes.
 func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.CustomField, error) {
+	f, err := Make(in)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now()
-	f := &models.CustomField{AddedBy: by.Name, CreatedAt: now, UpdatedAt: now}
+	f.AddedBy, f.CreatedAt, f.UpdatedAt = by.Name, now, now
 	if by.ID != nil {
 		f.AddedByID = *by.ID
 	}
-	f.RecordKind, f.Kind = strings.TrimSpace(in.On), strings.TrimSpace(in.Kind)
-	if !slices.Contains(Records(), f.RecordKind) {
-		return nil, invalid("on", "There is no record %q for a field to be on.", in.On)
-	}
-	if !slices.Contains(Kinds(), f.Kind) {
-		return nil, invalid("kind", "There is no type of field %q.", in.Kind)
-	}
-	if err := fill(f, in); err != nil {
-		return nil, err
-	}
-	if f.VarName = VarName(f.Name); f.VarName == "" {
-		return nil, invalid("name", "A field's name needs a letter or a digit, to make its variable from.")
-	}
-	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		if err := when(ctx, tx, f, in); err != nil {
 			return err
 		}
@@ -169,6 +160,31 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		return nil, s.raced(ctx, err, f, true)
 	}
 	s.log.Info("custom field added", "on", f.RecordKind, "var", f.VarName, "by", by.Name)
+	return f, nil
+}
+
+// Make is the field in describes as Add keeps one, or what Add refuses it
+// for, under the window's field (details "field"): on its record, of its
+// type, named, with its choices, where it shows, whether it is required,
+// and the variable its name makes. Who added it and when, where it goes
+// in its record's list, the field its Required depends on, and whether
+// another is called the same are the caller's to see to. An import makes
+// the fields its file brings with it (services/imports), so that they are
+// kept as one added by hand is.
+func Make(in Input) (*models.CustomField, error) {
+	f := &models.CustomField{RecordKind: strings.TrimSpace(in.On), Kind: strings.TrimSpace(in.Kind)}
+	if !slices.Contains(Records(), f.RecordKind) {
+		return nil, invalid("on", "There is no record %q for a field to be on.", in.On)
+	}
+	if !slices.Contains(Kinds(), f.Kind) {
+		return nil, invalid("kind", "There is no type of field %q.", in.Kind)
+	}
+	if err := fill(f, in); err != nil {
+		return nil, err
+	}
+	if f.VarName = VarName(f.Name); f.VarName == "" {
+		return nil, invalid("name", "A field's name needs a letter or a digit, to make its variable from.")
+	}
 	return f, nil
 }
 

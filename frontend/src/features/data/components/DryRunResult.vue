@@ -106,6 +106,7 @@ function said(w: Warning): Part[][] {
         "invoice_quotes",
         "payment_refunds",
         "payment_credit_notes",
+        "custom_values",
       ].includes(v.link ?? "")
         ? v.link
         : "other";

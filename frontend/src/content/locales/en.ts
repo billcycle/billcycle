@@ -10008,6 +10008,8 @@ export const en = {
           "{n} invoice was made by a subscription's run, and subscriptions are left out: it comes across as made by hand. | {n} invoices were made by subscriptions' runs, and subscriptions are left out: they come across as made by hand.",
         invoice_quotes:
           "{n} invoice was made by a quote's approval, and quotes are left out: it comes across without the quote. | {n} invoices were made by quotes' approvals, and quotes are left out: they come across without them.",
+        custom_values:
+          "{n} record holds values in custom fields, which are left out: it comes across without them. | {n} records hold values in custom fields, which are left out: they come across without them.",
         other:
           "{n} record names a record left out, and comes across without it. | {n} records name a record left out, and come across without it.",
       },

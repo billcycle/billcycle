@@ -172,6 +172,37 @@ func TestSettingValuesRefused(t *testing.T) {
 	}
 }
 
+// Value keeps what a form sends of a field as Set keeps it, and refuses
+// what Set refuses, under the field's variable.
+func TestValue(t *testing.T) {
+	services := &models.CustomField{
+		Name: "Services", VarName: "services", Kind: models.FieldSeveralOf,
+		Choices: []string{"Managed IT", "Website care", "Backups"},
+	}
+	visits := &models.CustomField{Name: "Site visits", VarName: "site_visits", Kind: models.FieldNumber}
+	for _, tt := range []struct {
+		name  string
+		f     *models.CustomField
+		typed any
+		want  string
+	}{
+		{"several, in the list's order", services, []string{"backups", "Managed IT"}, `["Managed IT","Backups"]`},
+		{"none of several", services, []string{" "}, ""},
+		{"a number", visits, " 3.5 ", "3.5"},
+		{"no number", visits, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := customfields.Value(tt.f, typed(t, tt.typed)); err != nil || got != tt.want {
+				t.Errorf("Value = %q, %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+	_, err := customfields.Value(visits, typed(t, "two"))
+	if e, field := refusal(t, err); field != "fields.site_visits" || e.Message != "Site visits takes a number, such as 12 or 3.5." {
+		t.Errorf("refused %q under %q", e.Message, field)
+	}
+}
+
 // A choice taken off the list stays on the record that holds it, and the
 // form can send it back; it cannot be given to another record.
 func TestAChoiceTakenOffTheList(t *testing.T) {

@@ -38,6 +38,7 @@ type quote struct {
 	products []string
 	taxes    []models.QuoteTax
 	decision *models.QuoteDecision
+	values   []value
 }
 
 // checkQuotes works out each quote as it will be written, its lines and
@@ -105,6 +106,7 @@ func (w *work) checkQuotes() {
 			r.RemindedAt = &w.now
 			w.warn(WarnQuoteReminders).Count++
 		}
+		q.values = w.values("quotes", f.At, f.ID, models.FieldOnQuote, f.Fields)
 		w.quoteByID[f.ID] = q
 		w.quotes = append(w.quotes, q)
 	}
@@ -258,6 +260,10 @@ func (w *work) writeQuotes(ctx context.Context, tx *gorm.DB) error {
 		}
 		w.setID("quotes", q.file.ID, q.row.ID)
 		w.noteRow("quotes", q.row.ID, q.file.ID)
+		if err := w.writeValues(ctx, tx, "what quote "+q.file.ID+" holds in custom fields", q.row.ID,
+			q.values); err != nil {
+			return err
+		}
 		if sent {
 			// What it says is frozen once it is written, as its custom
 			// fields are read by its ID.

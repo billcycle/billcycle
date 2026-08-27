@@ -568,6 +568,56 @@ func TestImportedInvoices(t *testing.T) {
 	}
 }
 
+// An imported invoice or quote shows the fields it kept as one sent from
+// BillCycle does, each where its settings say: staff's page every one, the
+// portal's those in the portal, and the PDF those on the PDF, which the
+// documents' own tests read from what was kept. A field made by hand before
+// the import is kept with them as sending them would have: a yes-or-no one
+// on invoices, on the PDF alone, says no on each.
+func TestImportedFields(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.addFields(sam, map[string]any{"on": "invoice", "kind": "yes_no", "name": "Signed off", "on_pdf": true})
+	a.runImports()
+	a.importSample(sam)
+	var hp models.Customer
+	if err := a.db.Where("name = ?", "Harbor & Pine Dental").Take(&hp).Error; err != nil {
+		t.Fatal(err)
+	}
+	dana := a.portalSignIn(hp)
+
+	// Harbor & Pine's Services, several of a list, is on the PDF and in the
+	// portal; its Account manager, one of a list, and Contract renews, a
+	// date, are staff's alone, so neither is kept.
+	const services = " Services=[Managed IT Website care];"
+	for _, tc := range []struct {
+		name   string
+		path   string
+		cookie *http.Cookie
+		want   string
+	}{
+		{"an invoice, to staff", "/api/v1/admin/invoices/INV-2026-0013", sam,
+			"Signed off=no; PO number=HP-2026-12; Site visits=1; |" + services},
+		{"an invoice, in the portal", "/api/v1/portal/invoices/INV-2026-0013", dana,
+			"PO number=HP-2026-12; Site visits=1; |" + services},
+		{"a quote, to staff", "/api/v1/admin/quotes/QUO-2026-0007", sam, "Wanted by=2026-12-19; |" + services},
+		{"a quote, in the portal", "/api/v1/portal/quotes/QUO-2026-0007", dana, "Wanted by=2026-12-19; |" + services},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodGet, path: tc.path, cookie: tc.cookie})
+			expect(t, rec, http.StatusOK, "")
+			if got := decode[keptFieldsBody](t, rec).said(); got != tc.want {
+				t.Errorf("its page: %s, want %s", got, tc.want)
+			}
+			rec = a.do(request{method: http.MethodGet, path: tc.path + "/pdf", cookie: tc.cookie})
+			if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+				t.Errorf("its PDF: %d", rec.Code)
+			}
+		})
+	}
+}
+
 // An imported credit note is the business's as one issued in BillCycle is:
 // its page says where its credit went, its PDF is drawn, its customer opens
 // it in the portal, and what is left of one is applied to its customer's

@@ -336,6 +336,12 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			Values: map[string]string{"link": "invoice_quotes"}},
 			[]string{"1 invoice was made by a quote's approval, and quotes are left out: it comes across without the " +
 				"quote."}},
+		{"records holding values in custom fields left out", imports.Warning{Code: imports.WarnUnlinked, Count: 14,
+			Values: map[string]string{"link": "custom_values"}},
+			[]string{"14 records hold values in custom fields, which are left out: they come across without them."}},
+		{"a record holding values in custom fields left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "custom_values"}},
+			[]string{"1 record holds values in custom fields, which are left out: it comes across without them."}},
 		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
 			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
 		{"autopay and charging off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8,

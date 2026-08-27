@@ -180,6 +180,9 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	if slices.Contains(kinds, "subscriptions") {
 		b.unlinkSubscriptions()
 	}
+	if slices.Contains(kinds, "custom_fields") {
+		b.unlinkValues()
+	}
 	return b, Problems{}, nil
 }
 
@@ -413,6 +416,30 @@ func (b *Batch) unlinkSubscriptions() {
 			inv.Subscription, inv.RunOn = "", ""
 			b.Unlinked["invoice_subscriptions"]++
 		}
+	}
+}
+
+// unlinkValues drops what the records hold in custom fields, the custom
+// fields being left out, counting the records that held something there:
+// customers, quotes, invoices and payments.
+func (b *Batch) unlinkValues() {
+	drop := func(fields *importfile.Fields) {
+		if len(*fields) > 0 {
+			b.Unlinked["custom_values"]++
+		}
+		*fields = nil
+	}
+	for i := range b.File.Customers {
+		drop(&b.File.Customers[i].Fields)
+	}
+	for i := range b.File.Quotes {
+		drop(&b.File.Quotes[i].Fields)
+	}
+	for i := range b.File.Invoices {
+		drop(&b.File.Invoices[i].Fields)
+	}
+	for i := range b.File.Payments {
+		drop(&b.File.Payments[i].Fields)
 	}
 }
 

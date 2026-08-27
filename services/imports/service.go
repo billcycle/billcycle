@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -58,6 +59,9 @@ type Uses struct {
 	Invoices     Invoices
 	Counters     Counters
 	AboutRecords func(action string) bool
+	// Templates are the email templates staff wrote, which undo will not
+	// leave writing a custom field it takes away; nil is none.
+	Templates customfields.Templates
 }
 
 // Options configure the service.

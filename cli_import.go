@@ -510,6 +510,9 @@ func unlinked(link string, count int) string {
 		return fmt.Sprintf("%s credit notes' credit, and credit notes are left out: %s too, with %s refunds.",
 			counted(count, "payment gave back", "payments gave back"), pick(count, "it is left out", "they are left out"),
 			pick(count, "its", "their"))
+	case "custom_values":
+		return fmt.Sprintf("%s values in custom fields, which are left out: %s without them.",
+			counted(count, "record holds", "records hold"), pick(count, "it comes across", "they come across"))
 	}
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))

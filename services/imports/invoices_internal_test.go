@@ -543,7 +543,10 @@ func TestWritingInvoicesFails(t *testing.T) {
 		leave []string
 	}{
 		{"an invoice", testsupport.Fault{Op: testsupport.Create, Table: "invoices"}, nil},
-		{"what a sent invoice says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields"}, quotesLeft},
+		// After the read of the fields set by hand, which the file's are
+		// written after.
+		{"what a sent invoice says", testsupport.Fault{Op: testsupport.Query, Table: "custom_fields", After: 1},
+			quotesLeft},
 		{"freezing it", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, nil},
 		{"the lines", testsupport.Fault{Op: testsupport.Create, Table: "invoice_lines"}, nil},
 		{"the taxes", testsupport.Fault{Op: testsupport.Create, Table: "invoice_taxes"}, nil},
