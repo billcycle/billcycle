@@ -15,6 +15,7 @@ package projects_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +217,93 @@ func TestTheMilestonesRunInTrouble(t *testing.T) {
 			t.Fatal("a look stopped as it went was recorded")
 		}
 	})
+}
+
+// imported says the day of the last import, as imports.Service does, or
+// what went wrong reading it; stop, when set, stops the worker as it is
+// read.
+type imported struct {
+	on   string
+	err  error
+	stop context.CancelFunc
+}
+
+func (i imported) LastImportedOn(context.Context) (string, error) {
+	if i.stop != nil {
+		i.stop()
+	}
+	return i.on, i.err
+}
+
+// afterAnImport is the world's service, its run asking imports for the
+// day of the last import.
+func (w *world) afterAnImport(imports projects.Imports) *projects.Service {
+	return projects.New(w.db, w.rules, projects.Options{
+		Now: func() time.Time { return w.clock }, Invoices: w.invoices, Runs: w.jobs, Imports: imports,
+	}, testsupport.Logger())
+}
+
+// An import's milestones were billed where they came from until the day of
+// the import: once the run last went on December 14, with the server down
+// since, it drafts none dated before the last import's day, and drafts one
+// dated on or after that day on its day. A day before the run last went
+// changes nothing.
+func TestTheMilestonesRunAfterAnImport(t *testing.T) {
+	tests := []struct {
+		name string
+		on   string
+		at   time.Time
+		want []string
+	}{
+		{"before the import's day", "2026-12-20", newYork(t, "2026-12-21", 9, 0),
+			[]string{"scheduled", "scheduled", "pending"}},
+		{"on its day after it", "2026-12-20", newYork(t, "2027-01-15", 6, 0),
+			[]string{"scheduled", "drafted", "pending"}},
+		{"on the import's day", "2026-12-15", newYork(t, "2026-12-21", 9, 0),
+			[]string{"drafted", "scheduled", "pending"}},
+		{"an import before the run last went", "2026-11-02", newYork(t, "2026-12-21", 9, 0),
+			[]string{"drafted", "scheduled", "pending"}},
+		{"no import", "", newYork(t, "2026-12-21", 9, 0), []string{"drafted", "scheduled", "pending"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			p, _ := w.dashboard(t)
+			w.lookAt(t, newYork(t, "2026-12-14", 6, 0))
+			w.svc = w.afterAnImport(imported{on: tt.on})
+			w.lookAt(t, tt.at)
+			if got := w.statuses(t, p.ID); !slices.Equal(got, tt.want) {
+				t.Errorf("drafted %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	// Without the import's day nothing is drafted, and nothing recorded; nor
+	// by a worker stopped as it reads it.
+	for _, tt := range []struct {
+		name string
+		stop bool
+	}{{"not knowing the import's day", false}, {"stopped", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			p, _ := w.dashboard(t)
+			w.lookAt(t, newYork(t, "2026-12-14", 6, 0))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			reads := imported{err: errors.New("the database is not answering")}
+			if tt.stop {
+				reads = imported{err: context.Canceled, stop: cancel}
+			}
+			w.clock = newYork(t, "2026-12-21", 9, 0)
+			w.afterAnImport(reads).LookForMilestones(ctx)
+			if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"scheduled", "scheduled", "pending"}) {
+				t.Fatalf("drafted %q", got)
+			}
+			if r, _ := w.lastRun(t); !r.LastRunAt.Equal(newYork(t, "2026-12-14", 6, 0)) || r.FailingSince != nil {
+				t.Errorf("recorded %+v", r)
+			}
+		})
+	}
 }
 
 // stopping is a record of runs that stops the worker as it is read.

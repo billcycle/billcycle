@@ -16,6 +16,7 @@ package imports
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -236,6 +237,75 @@ func TestCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStanding(t, l.standing(t), 0, second.ID, 0)
+}
+
+// The last import's day is the day where the business is that the newest
+// import still standing was imported on: one undone took its records back
+// out, and one that was never imported brought none.
+func TestLastImportedOn(t *testing.T) {
+	at := func(s string) *time.Time {
+		tm, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &tm
+	}
+	type kept struct {
+		status string
+		at     *time.Time
+	}
+	tests := []struct {
+		name    string
+		imports []kept
+		want    string
+	}{
+		{"none", nil, ""},
+		{"one never imported", []kept{{models.ImportReady, nil}}, ""},
+		{"one imported, on its day in New York", []kept{{models.ImportImported, at("2026-12-08T03:00:00Z")}},
+			"2026-12-07"},
+		{"one being undone", []kept{{models.ImportUndoing, at("2026-12-08T15:00:00Z")}}, "2026-12-08"},
+		{"the later of two", []kept{
+			{models.ImportImported, at("2026-12-08T15:00:00Z")}, {models.ImportImported, at("2026-11-02T15:00:00Z")},
+		}, "2026-12-08"},
+		{"one undone since", []kept{
+			{models.ImportImported, at("2026-11-02T15:00:00Z")}, {models.ImportUndone, at("2026-12-08T15:00:00Z")},
+		}, "2026-11-02"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLab(t)
+			for i, k := range tt.imports {
+				imp := models.Import{
+					Source: models.ImportSourceFile, Status: k.status, FileName: "billcycle-import.zip",
+					FileSHA256: fmt.Sprintf("%064d", i), StartedByID: 1, StartedBy: "Alex Rivera", ImportedAt: k.at,
+					CreatedAt: testNow, UpdatedAt: testNow,
+				}
+				if err := l.db.Create(&imp).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := l.svc.LastImportedOn(context.Background())
+			if err != nil || got != tt.want {
+				t.Errorf("LastImportedOn = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+
+	t.Run("the sample, imported", func(t *testing.T) {
+		l := newLab(t)
+		l.imported(t)
+		if got, err := l.svc.LastImportedOn(context.Background()); err != nil || got != "2026-12-08" {
+			t.Errorf("LastImportedOn = %q, %v", got, err)
+		}
+	})
+
+	t.Run("failing", func(t *testing.T) {
+		l := newLab(t)
+		testsupport.Fail(t, l.db, testsupport.Fault{Op: testsupport.Query, Table: "imports"})
+		if _, err := l.svc.LastImportedOn(context.Background()); !errors.Is(err, testsupport.ErrInjected) {
+			t.Errorf("err = %v", err)
+		}
+	})
 }
 
 func TestCurrentFails(t *testing.T) {

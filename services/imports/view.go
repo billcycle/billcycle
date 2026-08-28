@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -154,6 +155,26 @@ func (s *Service) one(ctx context.Context, imp *models.Import) (*One, error) {
 		o.Bound = s.bound(imp)
 	}
 	return o, nil
+}
+
+// LastImportedOn is the day, where the business is now, that the last
+// import still standing was imported on: imported, or being undone, which
+// leaves its records in place until it is done; "" when there is none. An
+// import undone took its records back out, and one never imported brought
+// none. The projects' run drafts no milestone dated before this day
+// (projects.Imports): the system an import's projects came from had the
+// days before it to bill them, and an import sets nothing off.
+func (s *Service) LastImportedOn(ctx context.Context) (string, error) {
+	var imps []models.Import
+	if err := s.db.WithContext(ctx).
+		Where("status IN ? AND imported_at IS NOT NULL", []string{models.ImportImported, models.ImportUndoing}).
+		Order("imported_at DESC").Limit(1).Find(&imps).Error; err != nil {
+		return "", fmt.Errorf("read the last import: %w", err)
+	}
+	if len(imps) == 0 {
+		return "", nil
+	}
+	return imps[0].ImportedAt.In(zoneOf(s.settings.Current())).Format(time.DateOnly), nil
 }
 
 // readJSON reads col, a column of JSON, into v, unless it is empty, as it
