@@ -127,11 +127,13 @@ type job struct {
 
 // dryRunKey is what a dry run of the file with sum, as choices say, is
 // known by: the import that follows it must be of the same file and the
-// same choices, in whatever order they were made.
+// same choices, every one of them, the kinds in whatever order they were
+// left out.
 func dryRunKey(sum string, choices Choices) string {
 	leave := slices.Clone(choices.Leave)
 	slices.Sort(leave)
-	h := sha256.Sum256([]byte(sum + "\n" + jsonOf(Choices{Leave: slices.Compact(leave)})))
+	choices.Leave = slices.Compact(leave)
+	h := sha256.Sum256([]byte(sum + "\n" + jsonOf(choices)))
 	return hex.EncodeToString(h[:])
 }
 

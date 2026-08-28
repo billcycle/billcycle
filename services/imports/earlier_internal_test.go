@@ -264,3 +264,21 @@ func TestWritingEarlierLinksFails(t *testing.T) {
 		})
 	}
 }
+
+// Earlier links left out are none of the import's: the documents come
+// without them, so nothing about them stops the import or is worth
+// knowing, and no link is made for them.
+func TestLeavingTheEarlierLinksOut(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	invoiceOf(t, f, "inv-2026-0009").EarlierLinks = []string{"/invoices/0b1c2d3e"}
+	var made int64
+	w := l.workOut(t, fileOf(t, f), Choices{LeaveLinks: true}, func(tx *gorm.DB, _ *work) {
+		if err := tx.Model(&models.DocumentLink{}).Count(&made).Error; err != nil {
+			t.Error(err)
+		}
+	})
+	if said(w) != "" || warning(w, WarnEarlierLinks) != nil || made != 0 {
+		t.Errorf("said %q, warned %+v, made %d links", said(w), warning(w, WarnEarlierLinks), made)
+	}
+}

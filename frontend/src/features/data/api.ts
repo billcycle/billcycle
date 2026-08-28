@@ -31,14 +31,15 @@ export interface Progress {
   total: number;
 }
 
-// Found is one kind of record the file holds (foundResponse): how many, the kinds it cannot come without, and for the
-// invoices the first and last numbers.
+// Found is one kind of record the file holds (foundResponse): how many, the kinds it cannot come without, for the
+// invoices the first and last numbers, and for the invoices and quotes how many carry earlier links.
 export interface Found {
   kind: string;
   count: number;
   needs: string[];
   first: string;
   last: string;
+  linked: number;
 }
 
 // Problem is one thing that stops the import (problemResponse): where in the file, as far as it is known, and what.
@@ -91,8 +92,9 @@ export interface Import {
   written_by: string;
   written_at: string | null;
   found: Found[];
-  // The kinds the last dry run left out.
+  // The kinds the last dry run left out, and whether it left the earlier links out.
   leave: string[];
+  leave_links: boolean;
   result: Result | null;
   // What Import now must name: the last clean dry run's key, "" until there is one.
   dry_run_key: string;
@@ -140,9 +142,9 @@ export function uploadImport(file: Blob, name: string, source: string): Promise<
   return upload<Import>("/admin/imports", file, name, { source });
 }
 
-// dryRun asks for the dry run of an import, leaving out the kinds named.
-export function dryRun(id: number, leave: string[]): Promise<Import> {
-  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, { leave });
+// dryRun asks for the dry run of an import, leaving out the kinds named, and the earlier links when leaveLinks says so.
+export function dryRun(id: number, leave: string[], leaveLinks: boolean): Promise<Import> {
+  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, { leave, leave_links: leaveLinks });
 }
 
 // importNow asks for the import itself, after the clean dry run whose key it names.

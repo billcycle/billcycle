@@ -41,9 +41,9 @@ func (l *lab) get(t *testing.T, id uint64) *One {
 var sampleFound = []FoundKind{
 	{Kind: "customers", Count: 8},
 	{Kind: "invoices", Count: 20, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
-		Last: "INV-2026-0017"},
+		Last: "INV-2026-0017", Linked: 4},
 	{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},
-	{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}},
+	{Kind: "quotes", Count: 5, Needs: []string{"customers", "tax_rates"}, Linked: 3},
 	{Kind: "subscriptions", Count: 9, Needs: []string{"customers"}},
 	{Kind: "products", Count: 6},
 	{Kind: "tax_rates", Count: 3},

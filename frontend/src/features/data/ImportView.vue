@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePortalLengths } from "@/composables/usePortalLengths";
 import { useRecent } from "@/composables/useRecent";
 import {
   cancelImport,
@@ -39,8 +40,9 @@ import { dayAndYear, localDay } from "@/utils/dates";
 //
 // Read and count uploads the file chosen, after the password, when it was not typed lately, as the drawing says beside
 // it: the box says the file is chosen until then, and uploaded after. The server reads and counts it. What was found
-// can leave kinds out, with those that need them; the dry run works the whole import out, and Import now writes it,
-// after the clean dry run of the same choices. Done says what came across and what to do next, with Undo.
+// can leave kinds out, with those that need them, and the earlier links of the invoices and quotes, whose box shows only
+// when the file carries some; the dry run works the whole import out, and Import now writes it, after the clean dry run
+// of the same choices. Done says what came across and what to do next, with Undo.
 //
 // What the drawing does not show is drawn in its shapes: a run as the export's bar; problems as a list under a danger
 // alert, with Upload another file; a run that failed, with Do a dry run again; and Import now refused on SQLite for the
@@ -56,7 +58,8 @@ const router = useRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();
-const ids = { box: useId(), from: useId(), fromHelp: useId(), error: useId() };
+const ids = { box: useId(), from: useId(), fromHelp: useId(), error: useId(), links: useId(), linksHelp: useId() };
+const lengths = usePortalLengths();
 
 const imp = ref<Import | null>(null);
 const loaded = ref(false);
@@ -66,8 +69,9 @@ const looking = ref<"upload" | "counted" | null>(null);
 // The file chosen to upload, not yet uploaded.
 const file = ref<File | null>(null);
 const source = ref("file");
-// The kinds left out, as the boxes of What was found have them.
+// The kinds left out, as the boxes of What was found have them, and whether the earlier links are kept.
 const left = ref<string[]>([]);
+const keepLinks = ref(true);
 const busy = ref(false);
 const error = ref("");
 // Why the import could not be read again as its run goes on, until it can.
@@ -86,6 +90,7 @@ function keep(got: Import | null): void {
   imp.value = got;
   if (got && got.status !== before && (got.status === "counted" || got.status === "ready")) {
     left.value = [...got.leave];
+    keepLinks.value = !got.leave_links;
   }
 }
 async function read(): Promise<void> {
@@ -138,6 +143,7 @@ onMounted(async () => {
     const last = s.last && (s.last.status === "imported" || s.last.status === "undoing") ? s.last : null;
     keep(s.current ?? last);
     left.value = [...(imp.value?.leave ?? [])];
+    keepLinks.value = !imp.value?.leave_links;
   } catch (e) {
     loadError.value = errorMessage(e);
   }
@@ -187,6 +193,7 @@ async function readAndCount(): Promise<void> {
   if (!error.value) {
     file.value = null;
     left.value = [];
+    keepLinks.value = true;
   }
 }
 async function cancel(): Promise<void> {
@@ -216,7 +223,22 @@ const written = computed(() => {
   return i?.written_at ? dayAndYear(localDay(i.written_at)) : "";
 });
 const bringing = computed(() => (imp.value?.found ?? []).some((f) => !left.value.includes(f.kind)));
-const doDryRun = (): Promise<void> => run(() => dryRun(imp.value!.id, left.value));
+// The kinds that carry earlier links, and the line saying what the box waits for while every one of them is left out,
+// as a kind waits for what it needs: unticked, and ticked again as it was once one of them comes back.
+const linking = computed(() => (imp.value?.found ?? []).filter((f) => f.linked > 0));
+const linksWait = computed(() => {
+  const all = linking.value.map((f) => f.kind);
+  if (all.length === 0 || all.some((k) => !left.value.includes(k))) {
+    return "";
+  }
+  return t("imports.found.needs", {
+    kind: t("imports.found.earlierLinks"),
+    list: new Intl.ListFormat(locale.value, { type: "conjunction" }).format(
+      all.map((k) => t(`imports.found.their.${k}`)),
+    ),
+  });
+});
+const doDryRun = (): Promise<void> => run(() => dryRun(imp.value!.id, left.value, !keepLinks.value));
 const doImport = (): Promise<void> => run(() => importNow(imp.value!.id, imp.value!.dry_run_key));
 function back(): void {
   error.value = "";
@@ -432,7 +454,30 @@ async function undo(): Promise<void> {
           </div>
         </div>
         <FoundTable v-model:left="left" :found="imp.found" :disabled="busy" />
-        <div class="bc-set-pad py-3 border-top small text-body-secondary">
+        <div v-if="linking.length > 0" class="bc-set-pad py-3 border-top d-grid gap-2" data-test="choices">
+          <div class="form-check">
+            <input
+              :id="ids.links"
+              class="form-check-input"
+              type="checkbox"
+              :checked="keepLinks && !linksWait"
+              :disabled="busy || !!linksWait"
+              :aria-describedby="ids.linksHelp"
+              @change="keepLinks = ($event.target as HTMLInputElement).checked"
+            />
+            <label class="form-check-label" :for="ids.links">
+              {{ t("imports.found.keepLinks", { length: lengths.linksFor.value }) }}
+            </label>
+            <div :id="ids.linksHelp" class="form-text mt-0">
+              {{ linksWait || t("imports.found.keepLinksHelp") }}
+            </div>
+          </div>
+        </div>
+        <div
+          class="bc-set-pad small text-body-secondary"
+          :class="linking.length > 0 ? 'pb-3' : 'py-3 border-top'"
+          data-test="left-out"
+        >
           <I18nT keypath="imports.found.leftOut" scope="global">
             <template #team>
               <RouterLink :to="{ name: 'admin-settings-team' }">{{ t("imports.found.team") }}</RouterLink>

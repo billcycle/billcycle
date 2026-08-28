@@ -6,11 +6,18 @@ import type { Found, Import, Result, Standing } from "@/features/data/api";
 
 // found is what the sample holds, in the order the page lists it.
 export const found: Found[] = [
-  { kind: "customers", count: 8, needs: [], first: "", last: "" },
-  { kind: "invoices", count: 18, needs: ["customers", "tax_rates"], first: "INV-2025-0418", last: "INV-2026-0015" },
-  { kind: "payments", count: 12, needs: ["customers", "invoices"], first: "", last: "" },
-  { kind: "products", count: 6, needs: [], first: "", last: "" },
-  { kind: "tax_rates", count: 3, needs: [], first: "", last: "" },
+  { kind: "customers", count: 8, needs: [], first: "", last: "", linked: 0 },
+  {
+    kind: "invoices",
+    count: 18,
+    needs: ["customers", "tax_rates"],
+    first: "INV-2025-0418",
+    last: "INV-2026-0015",
+    linked: 0,
+  },
+  { kind: "payments", count: 12, needs: ["customers", "invoices"], first: "", last: "", linked: 0 },
+  { kind: "products", count: 6, needs: [], first: "", last: "", linked: 0 },
+  { kind: "tax_rates", count: 3, needs: [], first: "", last: "", linked: 0 },
 ];
 
 // ready is what the sample's dry run comes to: no problems, $5,791.65 open in four invoices, and what is worth knowing.
@@ -51,6 +58,7 @@ export function anImport(more: Partial<Import> = {}): Import {
     written_at: "2026-12-04T15:15:00Z",
     found,
     leave: [],
+    leave_links: false,
     result: null,
     dry_run_key: "",
     dry_run_at: null,

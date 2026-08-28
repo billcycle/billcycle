@@ -106,6 +106,11 @@ func TestTheImportCommand(t *testing.T) {
 	if n := rowsIn(t, "activity"); n != entries {
 		t.Fatalf("the dry run wrote %d entries to Activity", n-entries)
 	}
+	// Leaving the earlier links out, nothing is said of them.
+	code, out, errOut = importing(t, "--dry-run", "--no-earlier-links", file)
+	if code != 0 || strings.Contains(out, "earlier links") {
+		t.Fatalf("the dry run without the earlier links: %d %q %q", code, out, errOut)
+	}
 
 	code, out, errOut = importing(t, "--as", "ALEX", file)
 	if code != 0 {
@@ -129,6 +134,9 @@ func TestTheImportCommand(t *testing.T) {
 	})
 	if n := rowsIn(t, "customers"); n != 8 {
 		t.Fatalf("%d customers imported", n)
+	}
+	if n := rowsIn(t, "earlier_links"); n != 8 {
+		t.Fatalf("%d earlier links kept", n)
 	}
 
 	// BillCycle holds records now, and takes no other import file.

@@ -171,7 +171,7 @@ Usage:
                             and turning them on: for a lost Admin password
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
-  billcycle import [--dry-run] [--as USERNAME] FILE
+  billcycle import [--dry-run] [--no-earlier-links] [--as USERNAME] FILE
                             import FILE, a BillCycle import file, into an empty
                             BillCycle, after a dry run of it that writes nothing
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy

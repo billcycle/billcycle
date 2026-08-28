@@ -9902,6 +9902,12 @@ export const en = {
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
+      // The box under the table, as drawn, shown when the file carries earlier links: {length} is how long links in
+      // emails last, as Settings › Customer portal says. Its line, while every kind that carries them is left out,
+      // names them as needs does: "Earlier links need their invoices and quotes."
+      keepLinks: "Keep the earlier links to invoices and quotes working for {length}, then offer a fresh link",
+      keepLinksHelp: "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
+      earlierLinks: "Earlier links",
       their: {
         customers: "customers",
         invoices: "invoices",

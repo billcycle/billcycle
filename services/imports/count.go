@@ -36,13 +36,15 @@ type Found struct {
 }
 
 // FoundKind is one kind of record an upload holds: how many, the kinds it
-// cannot come without, and for invoices the first and last numbers kept.
+// cannot come without, for invoices the first and last numbers kept, and
+// for invoices and quotes how many carry earlier links.
 type FoundKind struct {
-	Kind  string   `json:"kind"`
-	Count int      `json:"count"`
-	Needs []string `json:"needs,omitempty"`
-	First string   `json:"first,omitempty"`
-	Last  string   `json:"last,omitempty"`
+	Kind   string   `json:"kind"`
+	Count  int      `json:"count"`
+	Needs  []string `json:"needs,omitempty"`
+	First  string   `json:"first,omitempty"`
+	Last   string   `json:"last,omitempty"`
+	Linked int      `json:"linked,omitempty"`
 }
 
 // Result is what stopped a step of an import, or what its dry run or its
@@ -119,11 +121,15 @@ var shown = []string{
 // its invoice numbers read as in says invoices are numbered.
 func found(f *importfile.File, in settings.Invoicing) Found {
 	out := Found{Kinds: []FoundKind{}}
+	linked := map[string]int{}
+	for _, d := range carryingLinks(f) {
+		linked[d.kind]++
+	}
 	for _, kind := range shown {
 		if f.Len(kind) == 0 {
 			continue
 		}
-		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(f, kind)}
+		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(f, kind), Linked: linked[kind]}
 		if kind == "invoices" {
 			k.First, k.Last = firstAndLast(f.Invoices, in.InvoiceFormat, in.InvoiceDigits)
 		}

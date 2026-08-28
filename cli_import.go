@@ -41,11 +41,13 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-const importUsage = `usage: billcycle import [--dry-run] [--as USERNAME] FILE
+const importUsage = `usage: billcycle import [--dry-run] [--no-earlier-links] [--as USERNAME] FILE
          import FILE, a BillCycle import file, into an empty BillCycle: the
          import is its own dry run, and keeps nothing unless it finds no
-         problem; with --dry-run it writes nothing at all. --as names the
-         Admin it is recorded as, and is needed when there is more than one
+         problem; with --dry-run it writes nothing at all. The earlier links
+         of the invoices and quotes go on opening them, unless
+         --no-earlier-links leaves them out. --as names the Admin it is
+         recorded as, and is needed when there is more than one
 `
 
 // runImport handles `billcycle import FILE`, which imports an import file
@@ -63,6 +65,7 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs := flag.NewFlagSet("billcycle import", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dry := fs.Bool("dry-run", false, "work the import out, and write nothing")
+	noLinks := fs.Bool("no-earlier-links", false, "leave out the earlier links of the invoices and quotes")
 	as := fs.String("as", "", "the `USERNAME` of the Admin the import is recorded as")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		printf(stderr, "%s", importUsage)
@@ -92,7 +95,8 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	name := filepath.Base(path)
 	run, err := svc.RunDirect(ctx, imports.Direct{
-		Name: name, Data: data, By: by, DryRun: *dry, Progress: progressTo(stderr, name, *dry),
+		Name: name, Data: data, By: by, DryRun: *dry, Choices: imports.Choices{LeaveLinks: *noLinks},
+		Progress: progressTo(stderr, name, *dry),
 	})
 	if err != nil {
 		printf(stderr, "billcycle: %s\n", failure(err))

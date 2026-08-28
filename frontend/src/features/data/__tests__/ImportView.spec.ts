@@ -8,9 +8,10 @@ import { json, sam } from "@/__tests__/staff";
 import type { Import, ImportStatus } from "@/features/data/api";
 import ImportView from "@/features/data/ImportView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
-import { anImport, dryRun, imported, ready, standing } from "./imports";
+import { anImport, dryRun, found, imported, ready, standing } from "./imports";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -249,6 +250,8 @@ describe("the import's steps", () => {
       "Read billcycle-import.zip. Written by BillCycle's sample on Dec 4, 2026.",
     );
     expect(w.findAll("tbody tr")).toHaveLength(5);
+    // A file without earlier links has no box for them.
+    expect(w.find("[data-test=choices]").exists()).toBe(false);
     expect(w.findAll(".bc-set-pad.border-top")[0]!.text().replace(/\s+/g, " ")).toBe(
       "Not in an import file: staff (add them on Team), settings and email templates (set them under Settings and Email templates), files, and Stripe's and PayPal's keys (enter them under Payments).",
     );
@@ -322,7 +325,10 @@ describe("the import's steps", () => {
     await w.get("tr[data-kind=tax_rates] input").setValue(true);
     await button(w, "Do a dry run").trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["invoices", "payments", "products"] });
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({
+      leave: ["invoices", "payments", "products"],
+      leave_links: false,
+    });
     expect(stage(w)).toBe("waitingDry");
     expect(w.get("[data-test=run-line]").text()).toBe("Waits for the import that is running.");
 
@@ -384,6 +390,88 @@ describe("the import's steps", () => {
     expect(buttons(w)).toEqual(["Undo the import"]);
     expect(foot(w).get("span").text()).toBe(
       "Removes everything it brought, while nothing new has been added. Asks you to sign in again.",
+    );
+  });
+
+  it("offers to keep the earlier links when the file carries some, and does the dry run of the choice", async () => {
+    const linked = found.map((f) => (f.kind === "invoices" ? { ...f, linked: 4 } : f));
+    now = anImport({ found: linked });
+    const w = await open({
+      "GET /admin/imports": standing({ current: now }),
+      "POST /admin/imports/7/dry-runs": () => {
+        now = anImport({ found: linked, status: "waiting", leave_links: true });
+        return json(now, 202);
+      },
+      ...following(),
+    });
+    const box = () => w.get("[data-test=choices] input");
+    const ticked = () => (box().element as HTMLInputElement).checked;
+    const help = () => w.get("[data-test=choices] .form-text").text();
+    expect(w.get("[data-test=choices]").classes()).toEqual(["bc-set-pad", "py-3", "border-top", "d-grid", "gap-2"]);
+    expect(w.get("[data-test=choices] label").text()).toBe(
+      "Keep the earlier links to invoices and quotes working for 90 days, then offer a fresh link",
+    );
+    expect(w.get("[data-test=choices] label").attributes("for")).toBe(box().attributes("id"));
+    expect(ticked()).toBe(true);
+    expect(help()).toBe(
+      "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
+    );
+    expect(box().attributes("aria-describedby")).toBe(w.get("[data-test=choices] .form-text").attributes("id"));
+    // The line of what an import file cannot hold follows the box, under the same rule.
+    expect(w.get("[data-test=left-out]").classes()).toContain("pb-3");
+    expect(w.get("[data-test=left-out]").classes()).not.toContain("border-top");
+
+    // Leaving out the invoices, which carry them, leaves the box waiting, unticked, until they come back.
+    await w.get("tr[data-kind=invoices] input").setValue(false);
+    expect(box().attributes("disabled")).toBeDefined();
+    expect(ticked()).toBe(false);
+    expect(help()).toBe("Earlier links need their invoices.");
+    await w.get("tr[data-kind=invoices] input").setValue(true);
+    expect(box().attributes("disabled")).toBeUndefined();
+    expect(ticked()).toBe(true);
+
+    await box().setValue(false);
+    await button(w, "Do a dry run").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["payments"], leave_links: true });
+
+    // Back from the dry run, the box is as it was sent.
+    now = dryRun({ found: linked, leave_links: true });
+    await tick();
+    expect(stage(w)).toBe("ready");
+    await button(w, "Back").trigger("click");
+    expect(stage(w)).toBe("counted");
+    expect(ticked()).toBe(false);
+  });
+
+  it.each([
+    ["the invoices and the quotes", { invoices: 4, quotes: 2 }, "Earlier links need their invoices and quotes."],
+    ["the quotes alone", { quotes: 2 }, "Earlier links need their quotes."],
+  ])("names %s, which the earlier links wait for", async (_, linked: Record<string, number>, line) => {
+    const quotes = { kind: "quotes", count: 3, needs: ["customers"], first: "", last: "", linked: 0 };
+    const listed = [...found, quotes].map((f) => ({ ...f, linked: linked[f.kind] ?? 0 }));
+    const w = await open({ "GET /admin/imports": standing({ current: anImport({ found: listed }) }) });
+    await w.get("tr[data-kind=customers] input").setValue(false);
+    expect(w.get("[data-test=choices] .form-text").text()).toBe(line);
+    expect(w.get("[data-test=choices] input").attributes("disabled")).toBeDefined();
+  });
+
+  it("opens with the earlier links left out, when the dry run left them out, and says how long links last", async () => {
+    useBusinessStore().init("/admin/business");
+    const linked = found.map((f) => (f.kind === "invoices" ? { ...f, linked: 4 } : f));
+    const w = await open({
+      "GET /admin/imports": standing({ current: anImport({ found: linked, leave_links: true }) }),
+      "GET /admin/business": {
+        name: "",
+        email: "",
+        phone: "",
+        version: "",
+        portal: { ...firstStart, links_for: "8760h" },
+      },
+    });
+    expect((w.get("[data-test=choices] input").element as HTMLInputElement).checked).toBe(false);
+    expect(w.get("[data-test=choices] label").text()).toBe(
+      "Keep the earlier links to invoices and quotes working for 1 year, then offer a fresh link",
     );
   });
 
@@ -525,7 +613,7 @@ describe("the import's steps", () => {
     );
     await button(w, "Do a dry run again").trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["products"] });
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["products"], leave_links: false });
     expect(stage(w)).toBe("waitingDry");
   });
 

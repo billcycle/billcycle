@@ -37,10 +37,14 @@ type Staged struct {
 }
 
 // Choices are what the counts step chose to bring: every kind the file
-// holds, but those left out.
+// holds, but those left out, and the earlier links of the invoices and
+// quotes that come, unless they are left out too.
 type Choices struct {
 	// Leave are the kinds left out, by the names the file counts them by.
 	Leave []string `json:"leave,omitempty"`
+	// LeaveLinks leaves the earlier links out: the documents come without
+	// them, and they open nothing in BillCycle.
+	LeaveLinks bool `json:"leave_links,omitempty"`
 }
 
 // Batch is what a source read, one batch of records per kind, in the
@@ -179,7 +183,8 @@ func (file) Name() string { return models.ImportSourceFile }
 // Read reads staged as an import file, and takes out of it the kinds
 // choices leave out: their records, and the links other records have to
 // them, which are optional. What payments, credit notes and refunds left
-// out did to the records that come stays done (Paid, NotesBack).
+// out did to the records that come stays done (Paid, NotesBack). Earlier
+// links left out are taken out of the documents that carry them.
 func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Problems, error) {
 	f, ps := importfile.Read(staged.Data)
 	if ps.Count() > 0 {
@@ -223,6 +228,14 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	if slices.Contains(kinds, "custom_fields") {
 		b.unlinkValues()
+	}
+	if choices.LeaveLinks {
+		for i := range f.Invoices {
+			f.Invoices[i].EarlierLinks = nil
+		}
+		for i := range f.Quotes {
+			f.Quotes[i].EarlierLinks = nil
+		}
 	}
 	return b, Problems{}, nil
 }

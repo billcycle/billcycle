@@ -22,10 +22,10 @@ import (
 )
 
 // postDryRun asks for the dry run of an import, leaving out the kinds sent,
-// which works the import out and writes it, then rolls it all back, in the
-// background. It answers the import, waiting its turn. One still being read,
-// running, or past its dry runs is refused, as is a kind the file does not
-// hold.
+// and the earlier links when it says so, which works the import out and
+// writes it, then rolls it all back, in the background. It answers the
+// import, waiting its turn. One still being read, running, or past its dry
+// runs is refused, as is a kind the file does not hold.
 func (h *Handler) postDryRun(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -36,7 +36,8 @@ func (h *Handler) postDryRun(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	if _, err := h.imports.DryRun(c.Request.Context(), p.Actor(), id, importsvc.Choices{Leave: req.Leave}); err != nil {
+	choices := importsvc.Choices{Leave: req.Leave, LeaveLinks: req.LeaveLinks}
+	if _, err := h.imports.DryRun(c.Request.Context(), p.Actor(), id, choices); err != nil {
 		response.Fail(c, err)
 		return
 	}

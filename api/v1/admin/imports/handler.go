@@ -36,9 +36,11 @@ func NewHandler(s *importsvc.Service) *Handler {
 }
 
 // dryRunRequest is a dry run's choices: the kinds of record the file holds
-// that are left out, each with the kinds that need it.
+// that are left out, each with the kinds that need it, and whether the
+// earlier links of the invoices and quotes are left out too.
 type dryRunRequest struct {
-	Leave []string `json:"leave"`
+	Leave      []string `json:"leave"`
+	LeaveLinks bool     `json:"leave_links"`
 }
 
 // runRequest is Import now: the key of the dry run it follows, which must
@@ -76,10 +78,12 @@ type importResponse struct {
 	ByteCount int64      `json:"byte_count"`
 	WrittenBy string     `json:"written_by"`
 	WrittenAt *time.Time `json:"written_at"`
-	// Found is what the file holds, kind by kind, once it is read, and
-	// Leave the kinds its last dry run left out.
-	Found []foundResponse `json:"found"`
-	Leave []string        `json:"leave"`
+	// Found is what the file holds, kind by kind, once it is read; Leave
+	// the kinds its last dry run left out, and LeaveLinks whether it left
+	// the earlier links out.
+	Found      []foundResponse `json:"found"`
+	Leave      []string        `json:"leave"`
+	LeaveLinks bool            `json:"leave_links"`
 	// Result is what its last dry run or its import came to, or the
 	// problems that stopped its file being read: null before any of them.
 	Result *resultResponse `json:"result"`
@@ -121,13 +125,15 @@ type progressResponse struct {
 }
 
 // foundResponse is one kind of record the file holds: how many, the kinds
-// it cannot come without, and for invoices the first and last numbers.
+// it cannot come without, for invoices the first and last numbers, and for
+// invoices and quotes how many carry earlier links.
 type foundResponse struct {
-	Kind  string   `json:"kind"`
-	Count int      `json:"count"`
-	Needs []string `json:"needs"`
-	First string   `json:"first"`
-	Last  string   `json:"last"`
+	Kind   string   `json:"kind"`
+	Count  int      `json:"count"`
+	Needs  []string `json:"needs"`
+	First  string   `json:"first"`
+	Last   string   `json:"last"`
+	Linked int      `json:"linked"`
 }
 
 // resultResponse is what a dry run or an import came to.
@@ -206,9 +212,9 @@ func newImportResponse(o *importsvc.One) *importResponse {
 			needs = []string{}
 		}
 		out.Found = append(out.Found, foundResponse{Kind: k.Kind, Count: k.Count, Needs: needs, First: k.First,
-			Last: k.Last})
+			Last: k.Last, Linked: k.Linked})
 	}
-	out.Leave = append(out.Leave, o.Choices.Leave...)
+	out.Leave, out.LeaveLinks = append(out.Leave, o.Choices.Leave...), o.Choices.LeaveLinks
 	return out
 }
 

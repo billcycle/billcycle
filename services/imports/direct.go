@@ -37,6 +37,10 @@ type Direct struct {
 	Data   []byte
 	By     audit.Actor
 	DryRun bool
+	// Choices are what it brings: every kind the file holds, as the
+	// command takes them all, and the earlier links unless they are left
+	// out.
+	Choices Choices
 	// Progress, when set, is told how far the run has come.
 	Progress func(Progress)
 }
@@ -55,7 +59,7 @@ type DirectRun struct {
 }
 
 // RunDirect imports d at once, as a run in the background does (execute),
-// with every kind the file holds: it reads the file, works the import out
+// as its choices say: it reads the file, works the import out
 // in memory, and writes it in one transaction, which it keeps only when it
 // is not a dry run and nothing stopped it. The run is its own dry run.
 //
@@ -71,7 +75,7 @@ func (s *Service) RunDirect(ctx context.Context, d Direct) (*DirectRun, error) {
 		}
 	}
 	tell(Progress{Phase: PhaseReading})
-	b, ps, err := sources[models.ImportSourceFile].Read(ctx, Staged{Name: d.Name, Data: d.Data}, Choices{})
+	b, ps, err := sources[models.ImportSourceFile].Read(ctx, Staged{Name: d.Name, Data: d.Data}, d.Choices)
 	if err != nil {
 		return nil, err
 	}
@@ -138,8 +142,8 @@ func (s *Service) direct(d Direct, b *Batch, found Found) *models.Import {
 	imp := &models.Import{
 		Source: models.ImportSourceFile, Status: models.ImportImporting, FileName: fileName(d.Name),
 		FileSHA256: hex.EncodeToString(sum[:]), ByteCount: int64(len(d.Data)), WrittenBy: b.File.Manifest.WrittenBy,
-		WrittenAt: &written, Found: jsonOf(found), StartedBy: d.By.Name, RunningKey: &run, HeartbeatAt: &now,
-		CreatedAt: now, UpdatedAt: now,
+		WrittenAt: &written, Found: jsonOf(found), Choices: jsonOf(d.Choices), StartedBy: d.By.Name, RunningKey: &run,
+		HeartbeatAt: &now, CreatedAt: now, UpdatedAt: now,
 	}
 	if d.By.ID != nil {
 		imp.StartedByID = *d.By.ID

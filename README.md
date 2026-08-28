@@ -95,9 +95,10 @@ billcycle import --as USERNAME billcycle-import.zip
 ```
 
 The import is its own dry run, and keeps nothing unless it finds no problem.
-`--as` names the Admin it is recorded as, and is needed when there is more than
-one. On SQLite, stop BillCycle first: the import holds the database while it
-writes.
+The earlier links of the invoices and quotes go on opening them, unless
+`--no-earlier-links` leaves them out. `--as` names the Admin it is recorded as,
+and is needed when there is more than one. On SQLite, stop BillCycle first: the
+import holds the database while it writes.
 
 ## Endpoints
 
