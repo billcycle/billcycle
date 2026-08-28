@@ -265,6 +265,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkSubscriptions()
 	w.checkProjects()
 	w.checkInvoices()
+	w.checkEarlierLinks()
 	w.checkBilled()
 	w.checkTime()
 	w.checkPayments()

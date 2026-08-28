@@ -348,6 +348,7 @@ func TestQuoteRemindersAfterAnImport(t *testing.T) {
 	} {
 		q := *harbor
 		q.ID, q.Number, q.ValidUntil = fmt.Sprintf("q-harbor-%d", i+1), fmt.Sprintf("QUO-2026-%04d", 101+i), tc.until
+		q.EarlierLinks = nil
 		if tc.sent != "" {
 			q.SentAt, q.ViewedAt = tc.sent, ""
 		}

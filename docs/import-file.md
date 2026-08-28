@@ -65,6 +65,7 @@ Every field is one of these types. Each field's row below says which.
 | `email` | an email address, of 254 characters at most |
 | `list of email` | a list of them: `["office@example.com"]` |
 | `list of text` | a list of text: `["Backups", "Phones"]` |
+| `list of path` | a list of paths, each as an address has it after its host, starting with `/`, with its query if it has one: `["/billing/invoices/view/7f3a9c2e41b8"]`. Each is 2,000 characters at most, every `%` in it starts an escape of two hexadecimal digits, and a list holds five at most |
 | `int` | a whole number, without quotes: `30` |
 | `bool` | `true` or `false` |
 | `day` | a day as `2026-12-04`, in the business's time zone |
@@ -441,6 +442,7 @@ draft BillCycle adds it to does.
 | `run_on` | day | no | the day of that run; given with `subscription` |
 | `quote` | ref(quotes) | no | the quote whose approval made it, as above |
 | `project` | ref(projects) | no | the project whose work it bills, as above |
+| `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -656,8 +658,9 @@ on its own day. Each status must agree with what the quote says:
 Whether a pending quote has run out BillCycle works out itself, from
 `valid_until`. A quote sent keeps the business as Settings › General has
 it at the import, and the customer as imported, as one BillCycle sends
-does. No link to it was ever made: staff remind the customer of a
-pending one, which sends one. A quote that asked for a deposit comes
+does. BillCycle has made no link to it but the one its earlier links
+lead to ([Earlier links](#earlier-links)): staff remind the customer of
+a pending one, which sends one. A quote that asked for a deposit comes
 across without one.
 
 What an approved quote billed every month started a subscription of its
@@ -704,6 +707,7 @@ counts them. One whose day comes later is reminded on that day.
 | `decision` | object | no | its answer: given on an approved or declined quote alone, below |
 | `created_by` | user | no | who wrote it; the importing Admin if left out |
 | `created_at` | instant | no | when it was written; the moment of the import if left out |
+| `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on quotes. A sent quote keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -971,6 +975,50 @@ go on from them:
 - A number that does not fit is kept as it is, and leaves the count
   alone. The dry run names them.
 
+## Earlier links
+
+The links the system the file comes from emailed customers to their
+invoices and quotes can go on working once the import is done. An
+invoice's or a quote's `earlier_links` are the paths it was sent at, each
+as the address had it after its host, with its query if it had one:
+`/billing/invoices/view/7f3a9c2e41b8` for
+`https://billing.example.com/billing/invoices/view/7f3a9c2e41b8`. Once the
+earlier host name points at BillCycle, a browser that asks for one of them
+on any host name BillCycle answers is sent on to the document's own link,
+which BillCycle makes for its customer's contact as the import writes it.
+The link opens the document as the link in one of BillCycle's emails
+does, as it now stands: paid, void, declined or run out.
+
+- They work for as long as Settings › Customer portal says links in
+  emails work, from the import: 90 days, unless it says otherwise. Once
+  they no longer do, or Revoke every link has revoked them, the page they
+  open says the link has expired, and offers to email a fresh one to the
+  customer's contact.
+- The dry run counts the invoices and quotes that keep them.
+- A path is compared as a browser sends it: an escape and the letter,
+  digit or `-._~` it stands for are one; a `#` and what follows it are
+  never sent; and `.` and `..` segments are resolved. Its case, and what
+  its query holds, count as they are.
+- No two paths in the file are one, as each leads to one document. A
+  document carries five at most, as the system the file comes from may
+  have sent it at more than one over the years.
+- A draft carries none: it was never sent, and BillCycle opens no draft by
+  a link.
+- None is a path BillCycle answers itself: `/`, and any path whose first
+  segment, in any case, is one of `api`, `admin`, `brand`, `health`,
+  `metrics`, `swagger`, `i`, `q`, `r`, `assets`, the interface's files
+  (`index.html`, `admin.html`, `favicon.ico`, `favicon.svg`,
+  `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`,
+  `icon-512-maskable.png`, `robots.txt` and `site.webmanifest`), or its
+  pages (`invoices`, `quotes`, `pay`, `subscriptions`, `payments`,
+  `payment-methods`, `account`, `accounts`, `people`, `signing-in`,
+  `emails`, `paid`, `sign-in` and `stand-in`).
+
+A path opens its document to whoever has it, without signing in, as a
+password would: BillCycle keeps its hash alone, and never says it back. A
+problem with one names the record, and the path by its place in the
+list: `earlier_links[2]`.
+
 ## Problems and warnings
 
 Everything that stops an import is a problem, and the import writes
@@ -1006,6 +1054,8 @@ there were. Problems are:
   project has it otherwise, or naming an invoice that did not bill it;
 - a custom field called as another on the same records is, or making the
   same variable, and a value its field does not take;
+- an earlier link that is another's, on a draft, or that BillCycle
+  answers itself;
 - a BillCycle that is not empty.
 
 What is worth knowing does not stop the import, and the dry run lists it

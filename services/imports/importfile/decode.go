@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -50,6 +51,11 @@ const (
 	// maxUser is the longest a username is (models.Staff.Username).
 	maxUser = 64
 )
+
+// MaxPaths is the most paths a list of them holds: the addresses an
+// invoice or a quote was sent at, as a system may have moved them over the
+// years.
+const MaxPaths = 5
 
 // fieldsCache keeps each type's fields once worked out, as reflection on
 // every line of a large file would cost.
@@ -133,7 +139,7 @@ func mismatch(f field, t reflect.Type) string {
 		return want(t.Kind() == reflect.Int)
 	case f.kind == "bool":
 		return want(t.Kind() == reflect.Bool)
-	case f.kind == "list of email", f.kind == "list of text":
+	case f.kind == "list of email", f.kind == "list of text", f.kind == "list of path":
 		return want(t == reflect.TypeFor[[]string]())
 	case f.kind == "fields":
 		return want(t == reflect.TypeFor[Fields]())
@@ -272,6 +278,8 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 			out = append(out, s)
 		}
 		v.Set(reflect.ValueOf(out))
+	case "list of path":
+		d.paths(raw, v, path)
 	case "fields":
 		d.fields(raw, v, path)
 	case "int":
@@ -299,6 +307,38 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 		}
 		v.SetString(s)
 	}
+}
+
+// paths reads raw, a list of paths, into v: each text that starts with
+// "/", whose every "%" starts an escape, and no longer than earlier.MaxPath;
+// MaxPaths of them at most. What is wrong is said by each path's place in
+// the list, never by the path, as an earlier link's path is a credential.
+func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
+	items, ok := list(raw)
+	if !ok {
+		d.note("%s should be a list", path)
+		return
+	}
+	if len(items) > MaxPaths {
+		d.note("%s holds %d paths, and %d at most are kept", path, len(items), MaxPaths)
+	}
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		at := fmt.Sprintf("%s[%d]", path, i+1)
+		s, ok := d.texts(item, at)
+		switch {
+		case !ok:
+			continue
+		case !strings.HasPrefix(s, "/"):
+			d.note("%s does not start with \"/\", as a path does", at)
+		case len(s) > earlier.MaxPath:
+			d.note("%s is longer than %d characters", at, earlier.MaxPath)
+		case !earlier.Escaped(s):
+			d.note("%s has a \"%%\" that is not followed by two hexadecimal digits", at)
+		}
+		out = append(out, s)
+	}
+	v.Set(reflect.ValueOf(out))
 }
 
 // objectOf reads raw into v, a struct, a pointer to one, or a map from
