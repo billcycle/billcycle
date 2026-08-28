@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
@@ -18,9 +19,9 @@ import { shortDay } from "@/utils/dates";
 // record to the next, each record's under a row of its own. A field's cell says its type, when it is required, and who
 // added it; its variable, which an email template puts it in by, has a column of its own on a wide screen and goes under
 // the rest on a narrower one. Admins and Billing add, change and remove fields (settings.billing); the other roles that
-// may see settings see the list without Add a field or Edit.
-//
-// The drawing's import button, with the empty state's sentence about it, waits for the import on Settings › Data.
+// may see settings see the list without Add a field or Edit. With no field yet, the page says what one is for rather
+// than show an empty table, and offers Add a field to those who may add one, and the import from another system to
+// those who may import (Admins), whose sentence alone says that an import brings fields.
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -28,6 +29,7 @@ const list = useLoad(() => getCustomFields());
 onMounted(() => void list.load());
 
 const canChange = computed(() => session.can("settings.billing"));
+const canImport = computed(() => session.can("settings.server"));
 const fields = computed(() => list.data.value ?? []);
 const none = computed(() => list.data.value !== null && fields.value.length === 0);
 const groups = computed(() =>
@@ -74,11 +76,19 @@ function saved(answer: CustomField[], said: string): void {
     </div>
     <div v-else-if="none" class="card">
       <EmptyState :title="t('customFields.none')" :level="3">
-        {{ t("customFields.noneAbout") }}
-        <template v-if="canChange" #actions>
-          <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-2" @click="openField(null)">
+        {{ canImport ? t("customFields.noneImport") : t("customFields.noneAbout") }}
+        <template v-if="canChange || canImport" #actions>
+          <button
+            v-if="canChange"
+            type="button"
+            class="btn btn-primary d-inline-flex align-items-center gap-2"
+            @click="openField(null)"
+          >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("customFields.add") }}
           </button>
+          <RouterLink v-if="canImport" :to="{ name: 'admin-settings-data-import' }" class="btn btn-outline-secondary">
+            {{ t("customFields.importElsewhere") }}
+          </RouterLink>
         </template>
       </EmptyState>
     </div>

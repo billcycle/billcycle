@@ -3511,6 +3511,10 @@ export const en = {
     budgetUsed: "Hours used of the budget",
     none: "No projects yet",
     noneMore: "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
+    // For those who may import, the import beside New project.
+    noneImport:
+      "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone. Projects and tasks from another system come across when you import.",
+    importElsewhere: "Import from another system",
     noMatch: "No project matches “{q}”.",
     noneHere: "No project here. Try other filters.",
     added: "Started {name}.",
@@ -7683,6 +7687,10 @@ export const en = {
     editField: "Edit {name}",
     none: "No custom fields yet",
     noneAbout: "Add a field for what BillCycle has no place for, such as a purchase order number on invoices.",
+    // For those who may import, the import beside Add a field.
+    noneImport:
+      "Add a field for what BillCycle has no place for, such as a purchase order number on invoices. Fields from another system come across when you import.",
+    importElsewhere: "Import from another system",
     // The Add a field window, which is Edit's too.
     onLabel: "On",
     type: "Type",

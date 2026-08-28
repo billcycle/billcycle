@@ -33,13 +33,11 @@ import { money } from "@/utils/money";
 // project, each in the business's currency with any other apart under it, never converted; the hours the team has
 // logged this week, and how many of them are billable, which opens Time for the roles that log time; and how many
 // projects are under way, and of those how many are the business's own. With no project yet, the page says what one
-// is rather than show an empty list.
+// is rather than show an empty list, and offers the import from another system to those who may import (Admins),
+// whose sentence alone says that an import brings projects.
 //
 // New project opens the window over the list, at an address of its own (/projects/new), for the roles that manage
 // projects; a project started opens its page. Time opens the team's week, for the roles that log time.
-//
-// The drawing's import button, with the empty state's sentence about it, waits for the import on Settings › Data; the
-// reports are where the time figure leads.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -49,6 +47,7 @@ const say = useProjectWords();
 
 const LIMIT = 50;
 const canManage = computed(() => session.can("projects.manage"));
+const canImport = computed(() => session.can("settings.server"));
 const canLog = computed(() => session.can("time.log"));
 const status = computed<Status | "">(() =>
   statuses.includes(route.query.status as Status) ? (route.query.status as Status) : "",
@@ -256,13 +255,17 @@ function added(p: Opened): void {
   <div v-if="none" class="card">
     <div class="card-body">
       <EmptyState :title="t('projects.none')">
-        {{ t("projects.noneMore") }}
-        <template v-if="canManage" #actions>
+        {{ canImport ? t("projects.noneImport") : t("projects.noneMore") }}
+        <template v-if="canManage || canImport" #actions>
           <RouterLink
+            v-if="canManage"
             :to="{ name: 'admin-project-new' }"
             class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("projects.new") }}
+          </RouterLink>
+          <RouterLink v-if="canImport" :to="{ name: 'admin-settings-data-import' }" class="btn btn-outline-secondary">
+            {{ t("projects.importElsewhere") }}
           </RouterLink>
         </template>
       </EmptyState>

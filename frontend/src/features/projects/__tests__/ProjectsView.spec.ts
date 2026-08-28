@@ -31,6 +31,8 @@ const manager: Staff = { ...sam, permissions: ["customers.read", "projects.manag
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 // One who logs time but does not manage projects.
 const logger: Staff = { ...sam, role: "staff", permissions: ["customers.read", "time.log"] };
+// owner is an Admin, who may import too.
+const owner: Staff = { ...manager, role: "admin", permissions: [...manager.permissions, "settings.server"] };
 
 const Blank = { template: "<p>page</p>" };
 const makeRouter = (): Router =>
@@ -43,6 +45,7 @@ const makeRouter = (): Router =>
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/time", name: "admin-time", component: Blank },
       { path: "/reports/:report", name: "admin-reports", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
     ],
   });
 
@@ -270,6 +273,23 @@ describe("Projects", () => {
     );
     expect(wrapper!.find(".bc-empty a").text()).toBe("New project");
     expect(wrapper!.find(".bc-empty a").attributes("href")).toBe("/projects/new");
+  });
+
+  it("offers an Admin the import from another system beside New project while there is none", async () => {
+    await open("/projects", { "GET /admin/projects": nothing() }, owner);
+    expect(wrapper!.find(".bc-empty p").text()).toBe(
+      "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone. " +
+        "Projects and tasks from another system come across when you import.",
+    );
+    expect(wrapper!.findAll(".bc-empty a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["New project", "/projects/new"],
+      ["Import from another system", "/settings/data/import"],
+    ]);
+    expect(wrapper!.get("a[href='/settings/data/import']").classes()).toContain("btn-outline-secondary");
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/projects", {}, owner);
+    expect(wrapper!.find("a[href='/settings/data/import']").exists()).toBe(false);
   });
 
   it("has no New project for a role that may not manage projects", async () => {
