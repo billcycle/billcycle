@@ -39,7 +39,7 @@ type Direct struct {
 	DryRun bool
 	// Choices are what it brings: every kind the file holds, as the
 	// command takes them all, and the earlier links unless they are left
-	// out.
+	// out; and whether it invites the people who had a login.
 	Choices Choices
 	// Progress, when set, is told how far the run has come.
 	Progress func(Progress)
@@ -88,7 +88,7 @@ func (s *Service) RunDirect(ctx context.Context, d Direct) (*DirectRun, error) {
 	out.WrittenBy, out.WrittenAt = b.File.Manifest.WrittenBy, writtenAt(b.File.Manifest)
 	tell(Progress{Phase: PhaseChecking})
 	w := s.newWork(b, d.By)
-	w.progress = d.Progress
+	w.progress, w.invite = d.Progress, d.Choices.Invite
 	if err := w.check(ctx); err != nil {
 		return nil, err
 	}

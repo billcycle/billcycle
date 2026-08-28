@@ -342,6 +342,16 @@ describe("a dry run's result", () => {
       want: ["1 milestone fell due by today and is not drafted: invoice it from its project."],
     },
     {
+      name: "the people who had a login, invited as the import ends",
+      warning: { code: "invitations", count: 5 },
+      want: ["5 people who had a login are invited to the portal as the import ends, and then it cannot be undone."],
+    },
+    {
+      name: "the person who had a login, invited as the import ends",
+      warning: { code: "invitations", count: 1 },
+      want: ["1 person who had a login is invited to the portal as the import ends, and then it cannot be undone."],
+    },
+    {
       name: "the invoices and the quotes that keep their earlier links",
       warning: { code: "earlier_links", count: 50, values: { invoices: "41", quotes: "9", length: "2160h" } },
       want: ["41 invoices and 9 quotes keep their earlier links, for 90 days."],

@@ -36,11 +36,13 @@ func NewHandler(s *importsvc.Service) *Handler {
 }
 
 // dryRunRequest is a dry run's choices: the kinds of record the file holds
-// that are left out, each with the kinds that need it, and whether the
-// earlier links of the invoices and quotes are left out too.
+// that are left out, each with the kinds that need it, whether the earlier
+// links of the invoices and quotes are left out too, and whether the
+// people who had a login are invited to the portal as the import ends.
 type dryRunRequest struct {
 	Leave      []string `json:"leave"`
 	LeaveLinks bool     `json:"leave_links"`
+	Invite     bool     `json:"invite"`
 }
 
 // runRequest is Import now: the key of the dry run it follows, which must
@@ -79,11 +81,13 @@ type importResponse struct {
 	WrittenBy string     `json:"written_by"`
 	WrittenAt *time.Time `json:"written_at"`
 	// Found is what the file holds, kind by kind, once it is read; Leave
-	// the kinds its last dry run left out, and LeaveLinks whether it left
-	// the earlier links out.
+	// the kinds its last dry run left out, LeaveLinks whether it left the
+	// earlier links out, and Invite whether it invites the people who had
+	// a login.
 	Found      []foundResponse `json:"found"`
 	Leave      []string        `json:"leave"`
 	LeaveLinks bool            `json:"leave_links"`
+	Invite     bool            `json:"invite"`
 	// Result is what its last dry run or its import came to, or the
 	// problems that stopped its file being read: null before any of them.
 	Result *resultResponse `json:"result"`
@@ -125,8 +129,9 @@ type progressResponse struct {
 }
 
 // foundResponse is one kind of record the file holds: how many, the kinds
-// it cannot come without, for invoices the first and last numbers, and for
-// invoices and quotes how many carry earlier links.
+// it cannot come without, for invoices the first and last numbers, for
+// invoices and quotes how many carry earlier links, and for customers how
+// many of their people had a login.
 type foundResponse struct {
 	Kind   string   `json:"kind"`
 	Count  int      `json:"count"`
@@ -134,6 +139,7 @@ type foundResponse struct {
 	First  string   `json:"first"`
 	Last   string   `json:"last"`
 	Linked int      `json:"linked"`
+	Logins int      `json:"logins"`
 }
 
 // resultResponse is what a dry run or an import came to.
@@ -148,6 +154,10 @@ type resultResponse struct {
 	Open []openResponse `json:"open"`
 	// Brought is what the import brings, kind by kind.
 	Brought []broughtResponse `json:"brought"`
+	// Invited are the people who had a login the import invited to the
+	// portal as it ended, and NotInvited those whose invitations failed.
+	Invited    int `json:"invited"`
+	NotInvited int `json:"not_invited"`
 }
 
 // problemResponse is one problem: the member of the file, the line and the
@@ -212,9 +222,10 @@ func newImportResponse(o *importsvc.One) *importResponse {
 			needs = []string{}
 		}
 		out.Found = append(out.Found, foundResponse{Kind: k.Kind, Count: k.Count, Needs: needs, First: k.First,
-			Last: k.Last, Linked: k.Linked})
+			Last: k.Last, Linked: k.Linked, Logins: k.Logins})
 	}
 	out.Leave, out.LeaveLinks = append(out.Leave, o.Choices.Leave...), o.Choices.LeaveLinks
+	out.Invite = o.Choices.Invite
 	return out
 }
 
@@ -225,7 +236,7 @@ func newResultResponse(r *importsvc.Result) *resultResponse {
 	}
 	out := &resultResponse{
 		Problems: []problemResponse{}, MoreProblems: r.Problems.More, Warnings: []warningResponse{},
-		Open: []openResponse{}, Brought: []broughtResponse{},
+		Open: []openResponse{}, Brought: []broughtResponse{}, Invited: r.Invited, NotInvited: r.NotInvited,
 	}
 	for _, p := range r.Problems.List {
 		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: p.Text})

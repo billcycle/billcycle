@@ -6,7 +6,7 @@ import type { Found, Import, Result, Standing } from "@/features/data/api";
 
 // found is what the sample holds, in the order the page lists it.
 export const found: Found[] = [
-  { kind: "customers", count: 8, needs: [], first: "", last: "", linked: 0 },
+  { kind: "customers", count: 8, needs: [], first: "", last: "", linked: 0, logins: 0 },
   {
     kind: "invoices",
     count: 18,
@@ -14,10 +14,11 @@ export const found: Found[] = [
     first: "INV-2025-0418",
     last: "INV-2026-0015",
     linked: 0,
+    logins: 0,
   },
-  { kind: "payments", count: 12, needs: ["customers", "invoices"], first: "", last: "", linked: 0 },
-  { kind: "products", count: 6, needs: [], first: "", last: "", linked: 0 },
-  { kind: "tax_rates", count: 3, needs: [], first: "", last: "", linked: 0 },
+  { kind: "payments", count: 12, needs: ["customers", "invoices"], first: "", last: "", linked: 0, logins: 0 },
+  { kind: "products", count: 6, needs: [], first: "", last: "", linked: 0, logins: 0 },
+  { kind: "tax_rates", count: 3, needs: [], first: "", last: "", linked: 0, logins: 0 },
 ];
 
 // ready is what the sample's dry run comes to: no problems, $5,791.65 open in four invoices, and what is worth knowing.
@@ -44,6 +45,8 @@ export const ready: Result = {
     { kind: "invoices", count: 18 },
     { kind: "payments", count: 12 },
   ],
+  invited: 0,
+  not_invited: 0,
 };
 
 // anImport is the sample uploaded by Sam Ortiz on Dec 8, read and counted, with more as given.
@@ -59,6 +62,7 @@ export function anImport(more: Partial<Import> = {}): Import {
     found,
     leave: [],
     leave_links: false,
+    invite: false,
     result: null,
     dry_run_key: "",
     dry_run_at: null,

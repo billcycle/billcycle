@@ -39,7 +39,7 @@ func (l *lab) get(t *testing.T, id uint64) *One {
 
 // The sample's kinds, as counting finds them.
 var sampleFound = []FoundKind{
-	{Kind: "customers", Count: 8},
+	{Kind: "customers", Count: 8, Logins: 5},
 	{Kind: "invoices", Count: 20, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
 		Last: "INV-2026-0017", Linked: 4},
 	{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},

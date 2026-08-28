@@ -46,10 +46,12 @@ type customer struct {
 }
 
 // person is one of a customer's people as the file has them: their name and
-// address, and their place at the customer.
+// address, and their place at the customer; and, once written, who they
+// are and their place as written, which an invitation goes to.
 type person struct {
 	name, email, key string
 	place            models.Membership
+	written          models.Member
 }
 
 // checkCustomers works out each customer as it will be written, as the
@@ -229,7 +231,7 @@ func (w *work) writeCustomers(ctx context.Context, tx *gorm.DB) error {
 		}
 		w.setID("customers", c.file.ID, c.row.ID)
 		w.noteRow("customers", c.row.ID, c.file.ID)
-		for _, p := range c.people {
+		for i, p := range c.people {
 			someone, ok := made[p.key]
 			if !ok {
 				found, err := people.Find(ctx, tx, p.key)
@@ -253,6 +255,7 @@ func (w *work) writeCustomers(ctx context.Context, tx *gorm.DB) error {
 				return fmt.Errorf("write a person of customer %s: %w", c.file.ID, err)
 			}
 			w.noteRow("customer_people", place.ID, "")
+			c.people[i].written = models.Member{Person: *someone, Membership: place}
 		}
 		for _, n := range c.notes {
 			n.CustomerID = c.row.ID

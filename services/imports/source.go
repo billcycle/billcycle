@@ -38,13 +38,17 @@ type Staged struct {
 
 // Choices are what the counts step chose to bring: every kind the file
 // holds, but those left out, and the earlier links of the invoices and
-// quotes that come, unless they are left out too.
+// quotes that come, unless they are left out too; and whether the people
+// who had a login are invited to the portal as the import ends.
 type Choices struct {
 	// Leave are the kinds left out, by the names the file counts them by.
 	Leave []string `json:"leave,omitempty"`
 	// LeaveLinks leaves the earlier links out: the documents come without
 	// them, and they open nothing in BillCycle.
 	LeaveLinks bool `json:"leave_links,omitempty"`
+	// Invite invites the people who had a login to the portal as the
+	// import ends (toInvite), after which it can no longer be undone.
+	Invite bool `json:"invite,omitempty"`
 }
 
 // Batch is what a source read, one batch of records per kind, in the

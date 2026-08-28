@@ -41,14 +41,17 @@ import { dayAndYear, localDay } from "@/utils/dates";
 // Read and count uploads the file chosen, after the password, when it was not typed lately, as the drawing says beside
 // it: the box says the file is chosen until then, and uploaded after. The server reads and counts it. What was found
 // can leave kinds out, with those that need them, and the earlier links of the invoices and quotes, whose box shows only
-// when the file carries some; the dry run works the whole import out, and Import now writes it, after the clean dry run
-// of the same choices. Done says what came across and what to do next, with Undo.
+// when the file carries some; and it can invite the people who had a login to the portal as the import ends, whose box
+// shows only when someone had one. The dry run works the whole import out, and Import now writes it, after the clean
+// dry run of the same choices. Done says what came across and what to do next, with Undo, which the invitations end.
 //
 // What the drawing does not show is drawn in its shapes: a run as the export's bar; problems as a list under a danger
 // alert, with Upload another file; a run that failed, with Do a dry run again; and Import now refused on SQLite for the
 // time the write would hold every other change (bound). The Export sentence of the details comes with Export. Of the
 // drawing's Next items, Check the subscriptions shows only when the import brought some, and Connect Stripe and PayPal
-// only while one of them is not connected.
+// only while one of them is not connected. Undo's line before the import, and Done's sentence after it, say when the
+// invitations go, as they end undo; and when they could not be sent, Done says so in a warning, with where to send them
+// from.
 const FILES = ".zip,application/zip";
 // The states before an import is imported in which it can be given up, which Cancel does.
 const OPEN = ["counting", "counted", "ready", "problems", "failed"];
@@ -58,7 +61,16 @@ const router = useRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();
-const ids = { box: useId(), from: useId(), fromHelp: useId(), error: useId(), links: useId(), linksHelp: useId() };
+const ids = {
+  box: useId(),
+  from: useId(),
+  fromHelp: useId(),
+  error: useId(),
+  links: useId(),
+  linksHelp: useId(),
+  invite: useId(),
+  inviteHelp: useId(),
+};
 const lengths = usePortalLengths();
 
 const imp = ref<Import | null>(null);
@@ -69,9 +81,11 @@ const looking = ref<"upload" | "counted" | null>(null);
 // The file chosen to upload, not yet uploaded.
 const file = ref<File | null>(null);
 const source = ref("file");
-// The kinds left out, as the boxes of What was found have them, and whether the earlier links are kept.
+// The kinds left out, as the boxes of What was found have them, whether the earlier links are kept, and whether the
+// people who had a login are invited.
 const left = ref<string[]>([]);
 const keepLinks = ref(true);
+const invite = ref(false);
 const busy = ref(false);
 const error = ref("");
 // Why the import could not be read again as its run goes on, until it can.
@@ -91,6 +105,7 @@ function keep(got: Import | null): void {
   if (got && got.status !== before && (got.status === "counted" || got.status === "ready")) {
     left.value = [...got.leave];
     keepLinks.value = !got.leave_links;
+    invite.value = got.invite;
   }
 }
 async function read(): Promise<void> {
@@ -144,6 +159,7 @@ onMounted(async () => {
     keep(s.current ?? last);
     left.value = [...(imp.value?.leave ?? [])];
     keepLinks.value = !imp.value?.leave_links;
+    invite.value = !!imp.value?.invite;
   } catch (e) {
     loadError.value = errorMessage(e);
   }
@@ -194,6 +210,7 @@ async function readAndCount(): Promise<void> {
     file.value = null;
     left.value = [];
     keepLinks.value = true;
+    invite.value = false;
   }
 }
 async function cancel(): Promise<void> {
@@ -238,24 +255,40 @@ const linksWait = computed(() => {
     ),
   });
 });
-const doDryRun = (): Promise<void> => run(() => dryRun(imp.value!.id, left.value, !keepLinks.value));
+// The people who had a login, whom the second box invites, and its line while the customers are left out, which it
+// waits for in the same way.
+const logins = computed(() => imp.value?.found.find((f) => f.kind === "customers")?.logins ?? 0);
+const inviteWait = computed(() =>
+  logins.value > 0 && left.value.includes("customers")
+    ? t("imports.found.needs", { kind: t("imports.found.invitations"), list: t("imports.found.their.customers") })
+    : "",
+);
+// The boxes under the table show when there is a choice to make: either box, or both.
+const choosing = computed(() => linking.value.length > 0 || logins.value > 0);
+const doDryRun = (): Promise<void> =>
+  run(() => dryRun(imp.value!.id, left.value, !keepLinks.value, invite.value && !inviteWait.value));
 const doImport = (): Promise<void> => run(() => importNow(imp.value!.id, imp.value!.dry_run_key));
 function back(): void {
   error.value = "";
   looking.value = step.value === 2 ? "counted" : "upload";
 }
+// The line beside Import now says how long it takes, and that undo stays possible, but for an import that invites,
+// whose invitations end it.
 const takes = computed(() => {
   const a = about(imp.value?.dry_run_ms ?? 0);
+  const inviting = (imp.value?.result?.warnings ?? []).some((w) => w.code === "invitations");
   return a
-    ? t("imports.dryRun.takes", { about: t(`imports.about.${a.unit}`, { n: a.n }, a.n) })
-    : t("imports.dryRun.quick");
+    ? t(inviting ? "imports.dryRun.takesInviting" : "imports.dryRun.takes", {
+        about: t(`imports.about.${a.unit}`, { n: a.n }, a.n),
+      })
+    : t(inviting ? "imports.dryRun.quickInviting" : "imports.dryRun.quick");
 });
 
 // ---- done
 const done = computed(() => {
   const i = imp.value;
   if (!i) {
-    return { took: "", counts: "" };
+    return { took: "", counts: "", match: "" };
   }
   const s = spoken(i.took_ms);
   const took =
@@ -278,7 +311,10 @@ const done = computed(() => {
             counts: new Intl.ListFormat(locale.value, { type: "conjunction" }).format(brought),
           })
         : "";
-  return { took, counts };
+  const n = i.result?.invited ?? 0;
+  // The totals matching, then, when the import invited the people who had a login, how many it did.
+  const invited = n > 0 ? t("imports.done.invited", { n: n.toLocaleString(locale.value) }, n) : "";
+  return { took, counts, match: [t("imports.done.match"), invited].filter(Boolean).join(" ") };
 });
 const NEXT = [
   { key: "stop", icon: "power", to: "" },
@@ -454,8 +490,8 @@ async function undo(): Promise<void> {
           </div>
         </div>
         <FoundTable v-model:left="left" :found="imp.found" :disabled="busy" />
-        <div v-if="linking.length > 0" class="bc-set-pad py-3 border-top d-grid gap-2" data-test="choices">
-          <div class="form-check">
+        <div v-if="choosing" class="bc-set-pad py-3 border-top d-grid gap-2" data-test="choices">
+          <div v-if="linking.length > 0" class="form-check" data-test="keep-links">
             <input
               :id="ids.links"
               class="form-check-input"
@@ -472,10 +508,27 @@ async function undo(): Promise<void> {
               {{ linksWait || t("imports.found.keepLinksHelp") }}
             </div>
           </div>
+          <div v-if="logins > 0" class="form-check" data-test="invite">
+            <input
+              :id="ids.invite"
+              class="form-check-input"
+              type="checkbox"
+              :checked="invite && !inviteWait"
+              :disabled="busy || !!inviteWait"
+              :aria-describedby="ids.inviteHelp"
+              @change="invite = ($event.target as HTMLInputElement).checked"
+            />
+            <label class="form-check-label" :for="ids.invite">
+              {{ t("imports.found.invite", { n: logins.toLocaleString(locale) }, logins) }}
+            </label>
+            <div :id="ids.inviteHelp" class="form-text mt-0">
+              {{ inviteWait || t("imports.found.inviteHelp") }}
+            </div>
+          </div>
         </div>
         <div
           class="bc-set-pad small text-body-secondary"
-          :class="linking.length > 0 ? 'pb-3' : 'py-3 border-top'"
+          :class="choosing ? 'pb-3' : 'py-3 border-top'"
           data-test="left-out"
         >
           <I18nT keypath="imports.found.leftOut" scope="global">
@@ -543,7 +596,24 @@ async function undo(): Promise<void> {
             <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
             <div class="flex-grow-1 min-w-0" data-test="imported">
               <b>{{ t("imports.done.imported", { took: done.took }) }}</b> {{ done.counts }}
-              {{ t("imports.done.match") }}
+              {{ done.match }}
+            </div>
+          </div>
+          <div
+            v-if="imp.result && imp.result.not_invited > 0"
+            class="alert alert-warning d-flex gap-2 align-items-start mb-3"
+            role="alert"
+          >
+            <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0" data-test="not-invited">
+              <I18nT keypath="imports.done.notInvited" :plural="imp.result.not_invited" scope="global">
+                <template #n>{{ imp.result.not_invited.toLocaleString(locale) }}</template>
+                <template #customers>
+                  <RouterLink :to="{ name: 'admin-customers', query: { portal: 'never' } }">
+                    {{ t("imports.done.customers") }}
+                  </RouterLink>
+                </template>
+              </I18nT>
             </div>
           </div>
         </div>

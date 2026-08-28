@@ -598,6 +598,7 @@ func TestAnUndoThatFails(t *testing.T) {
 	}{
 		{"reading the import", testsupport.Fault{Op: testsupport.Query, Table: "imports"}, nil},
 		{"the counts it moved", testsupport.Fault{}, map[string]any{"counters_before": "{"}},
+		{"what it came to", testsupport.Fault{}, map[string]any{"result": "{"}},
 		{"where the tables stood", testsupport.Fault{}, map[string]any{"ids_before": "{"}},
 		{"looking for rows added", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations"}, nil},
 		{"looking for rows naming it", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"}, nil},

@@ -21,11 +21,12 @@ import (
 	importsvc "github.com/billcycle/billcycle/services/imports"
 )
 
-// postDryRun asks for the dry run of an import, leaving out the kinds sent,
-// and the earlier links when it says so, which works the import out and
-// writes it, then rolls it all back, in the background. It answers the
-// import, waiting its turn. One still being read, running, or past its dry
-// runs is refused, as is a kind the file does not hold.
+// postDryRun asks for the dry run of an import of the choices sent: the
+// kinds left out, the earlier links left out or kept, and the people who
+// had a login invited or not. It works the import out and writes it, then
+// rolls it all back, in the background, and answers the import, waiting
+// its turn. One still being read, running, or past its dry runs is
+// refused, as is a kind the file does not hold.
 func (h *Handler) postDryRun(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -36,7 +37,7 @@ func (h *Handler) postDryRun(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	choices := importsvc.Choices{Leave: req.Leave, LeaveLinks: req.LeaveLinks}
+	choices := importsvc.Choices{Leave: req.Leave, LeaveLinks: req.LeaveLinks, Invite: req.Invite}
 	if _, err := h.imports.DryRun(c.Request.Context(), p.Actor(), id, choices); err != nil {
 		response.Fail(c, err)
 		return

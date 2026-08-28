@@ -221,7 +221,7 @@ both records.
 | `name` | text 255 | yes | their name |
 | `email` | email | yes | their address, which sign-in links and notices go to |
 | `title` | text 255 | no | what they do there: "Office manager" |
-| `had_login` | bool | no | they could sign in to the system the file comes from. Their password never comes across: they are invited to BillCycle's portal |
+| `had_login` | bool | no | they could sign in to the system the file comes from. Their password never comes across: the import can invite them to BillCycle's portal as it ends ([People who had a login](#people-who-had-a-login)) |
 | `receipts_off` | bool | no | they are sent no receipts |
 | `quotes_off` | bool | no | they are sent no quotes |
 | `reminders_off` | bool | no | they are sent no reminders |
@@ -1028,6 +1028,28 @@ list: `earlier_links[2]`. The server's log says "(withheld)" in place of
 any address the site is asked for that is not one of BillCycle's own, as
 it may be an earlier link.
 
+## People who had a login
+
+A contact or a person with `had_login` could sign in to the system the
+file comes from. Their password never comes across. The import can
+invite them to BillCycle's portal as it ends: What was found asks, with
+its box unticked to begin with, and the command invites them with
+`--invite`.
+
+- Each is invited once, however many customers name them, for the first
+  customer in the file that is not archived and where they can sign in:
+  as an owner, or one who pays or answers quotes. One who only gets
+  copies by email is not invited, nor are an archived customer's people.
+- The invitation is the one staff send from a customer's People tab: an
+  email with a link to sign in, which works for a week, and an entry on
+  the customer's Activity, as the importing Admin's.
+- The dry run counts them, and sends nothing.
+- The invitations go as the import ends, all of them or none. Once they
+  have gone, the import can no longer be undone. Should they fail, the
+  import stands without them, and says so where it ends: invite them from
+  Customers, where the list's Portal filter finds those who never signed
+  in.
+
 ## Problems and warnings
 
 Everything that stops an import is a problem, and the import writes
@@ -1081,7 +1103,8 @@ The file holds the records alone. Staff are added on Team; settings and
 email templates are set under Settings and Email templates; files, as
 logos and certificates' copies, are not carried; and Stripe's and
 PayPal's keys are entered under Settings › Payments. Nothing the import
-writes sends an email or makes a charge.
+writes sends an email or makes a charge, but for the invitations it can
+send as it ends ([People who had a login](#people-who-had-a-login)).
 
 ## Importing on the server
 
@@ -1092,6 +1115,10 @@ stopped, is imported on the server, recorded as the Admin `--as` names:
 billcycle import --dry-run billcycle-import.zip
 billcycle import --as alex billcycle-import.zip
 ```
+
+The command chooses as the page's boxes begin: the earlier links are
+kept unless `--no-earlier-links` leaves them out, and the people who had
+a login are invited only with `--invite`.
 
 The import is its own dry run: it keeps nothing unless it finds no
 problem, and `--dry-run` writes nothing at all. It says what the file

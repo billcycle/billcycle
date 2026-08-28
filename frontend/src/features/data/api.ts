@@ -32,7 +32,8 @@ export interface Progress {
 }
 
 // Found is one kind of record the file holds (foundResponse): how many, the kinds it cannot come without, for the
-// invoices the first and last numbers, and for the invoices and quotes how many carry earlier links.
+// invoices the first and last numbers, for the invoices and quotes how many carry earlier links, and for the customers
+// how many of their people had a login.
 export interface Found {
   kind: string;
   count: number;
@@ -40,6 +41,7 @@ export interface Found {
   first: string;
   last: string;
   linked: number;
+  logins: number;
 }
 
 // Problem is one thing that stops the import (problemResponse): where in the file, as far as it is known, and what.
@@ -79,6 +81,9 @@ export interface Result {
   warnings: Warning[];
   open: Open[];
   brought: Brought[];
+  // The people who had a login the import invited to the portal as it ended, and those whose invitations failed.
+  invited: number;
+  not_invited: number;
 }
 
 // Import is an import as the page shows it (importResponse).
@@ -92,9 +97,11 @@ export interface Import {
   written_by: string;
   written_at: string | null;
   found: Found[];
-  // The kinds the last dry run left out, and whether it left the earlier links out.
+  // The kinds the last dry run left out, whether it left the earlier links out, and whether it invites the people who
+  // had a login.
   leave: string[];
   leave_links: boolean;
+  invite: boolean;
   result: Result | null;
   // What Import now must name: the last clean dry run's key, "" until there is one.
   dry_run_key: string;
@@ -142,9 +149,10 @@ export function uploadImport(file: Blob, name: string, source: string): Promise<
   return upload<Import>("/admin/imports", file, name, { source });
 }
 
-// dryRun asks for the dry run of an import, leaving out the kinds named, and the earlier links when leaveLinks says so.
-export function dryRun(id: number, leave: string[], leaveLinks: boolean): Promise<Import> {
-  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, { leave, leave_links: leaveLinks });
+// dryRun asks for the dry run of an import, leaving out the kinds named, and the earlier links when leaveLinks says so,
+// inviting the people who had a login when invite does.
+export function dryRun(id: number, leave: string[], leaveLinks: boolean, invite: boolean): Promise<Import> {
+  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, { leave, leave_links: leaveLinks, invite });
 }
 
 // importNow asks for the import itself, after the clean dry run whose key it names.

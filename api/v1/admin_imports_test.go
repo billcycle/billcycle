@@ -54,9 +54,11 @@ type importBody struct {
 		First  string   `json:"first"`
 		Last   string   `json:"last"`
 		Linked int      `json:"linked"`
+		Logins int      `json:"logins"`
 	} `json:"found"`
 	Leave      []string `json:"leave"`
 	LeaveLinks bool     `json:"leave_links"`
+	Invite     bool     `json:"invite"`
 	Result     *struct {
 		Problems []struct {
 			File string `json:"file"`
@@ -78,6 +80,8 @@ type importBody struct {
 			Kind  string `json:"kind"`
 			Count int    `json:"count"`
 		} `json:"brought"`
+		Invited    int `json:"invited"`
+		NotInvited int `json:"not_invited"`
 	} `json:"result"`
 	DryRunKey  string `json:"dry_run_key"`
 	DryRunBy   string `json:"dry_run_by"`
@@ -271,6 +275,49 @@ func TestImportingWithoutTheEarlierLinks(t *testing.T) {
 	}
 	if n := a.rows(&models.EarlierLink{}); n != 0 {
 		t.Errorf("kept %d earlier links", n)
+	}
+}
+
+// The people who had a login are invited as the import ends when its dry
+// run was of inviting them, which counts them and sends nothing; and then
+// the import can no longer be undone.
+func TestImportingAndInviting(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	rec := a.upload(importsPath, sam, "billcycle-import.zip", imports.Sample(), map[string]string{"source": "file"})
+	expect(t, rec, http.StatusCreated, "")
+	id := decode[importBody](t, rec).ID
+	counted := a.importUntil(sam, id, models.ImportCounted)
+	if f := counted.Found[0]; f.Kind != "customers" || f.Logins != 5 || counted.Invite {
+		t.Fatalf("counted: %+v", counted)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/dry-runs", importsPath, id), cookie: sam,
+		body: map[string]any{"leave": []string{}, "invite": true}}), http.StatusOK, "")
+	ready := a.importUntil(sam, id, models.ImportReady)
+	counts := map[string]int{}
+	for _, w := range ready.Result.Warnings {
+		counts[w.Code] = w.Count
+	}
+	if !ready.Invite || counts["invitations"] != 5 || a.rows(&models.SignInLink{}) != 0 {
+		t.Fatalf("ready: %+v", ready)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/runs", importsPath, id), cookie: sam,
+		body: map[string]string{"key": ready.DryRunKey}}), http.StatusOK, "")
+	done := a.importUntil(sam, id, models.ImportImported)
+	if done.Result.Invited != 5 || done.Result.NotInvited != 0 ||
+		done.Refusal != "the people who had a login have been invited to the portal" {
+		t.Errorf("imported: %+v", done)
+	}
+	if n := a.rows(&models.SignInLink{}); n != 5 {
+		t.Errorf("%d invitations", n)
+	}
+	rec = a.do(request{method: http.MethodPost, path: fmt.Sprintf("%s/%d/reversals", importsPath, id), cookie: sam})
+	expect(t, rec, http.StatusConflict, "conflict")
+	if got := decode[errorBody](t, rec).Error; got !=
+		"Undo is no longer possible: the people who had a login have been invited to the portal." {
+		t.Errorf("undo: %q", got)
 	}
 }
 

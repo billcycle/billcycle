@@ -171,7 +171,7 @@ Usage:
                             and turning them on: for a lost Admin password
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
-  billcycle import [--dry-run] [--no-earlier-links] [--as USERNAME] FILE
+  billcycle import [--dry-run] [--no-earlier-links] [--invite] [--as USERNAME] FILE
                             import FILE, a BillCycle import file, into an empty
                             BillCycle, after a dry run of it that writes nothing
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
@@ -575,11 +575,12 @@ func runContext(ctx context.Context) error {
 	// into a BillCycle that holds none yet: each sent invoice frozen as the
 	// invoices freeze one they send, the counts moved on from the numbers
 	// brought, and put back by an undo, which Activity's entries about what
-	// was brought end, and the links that the earlier links of invoices and
-	// quotes lead to made as any document's are. They come before the
+	// was brought end, the links that the earlier links of invoices and
+	// quotes lead to made as any document's are, and the people who had a
+	// login invited as the portal invites anyone. They come before the
 	// projects, whose run asks them the day of the last import.
 	importService = imports.New(gdb, store, imports.Uses{
-		Invoices: invoiceService, Counters: counterService, Links: linkService,
+		Invoices: invoiceService, Counters: counterService, Links: linkService, Inviter: portalService,
 		AboutRecords: activity.AboutRecords, Templates: templates,
 	}, imports.Options{}, log)
 

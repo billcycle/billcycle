@@ -30,24 +30,32 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/utils"
 )
 
-const importUsage = `usage: billcycle import [--dry-run] [--no-earlier-links] [--as USERNAME] FILE
+const importUsage = `usage: billcycle import [--dry-run] [--no-earlier-links] [--invite]
+                        [--as USERNAME] FILE
          import FILE, a BillCycle import file, into an empty BillCycle: the
          import is its own dry run, and keeps nothing unless it finds no
          problem; with --dry-run it writes nothing at all. The earlier links
          of the invoices and quotes go on opening them, unless
-         --no-earlier-links leaves them out. --as names the Admin it is
-         recorded as, and is needed when there is more than one
+         --no-earlier-links leaves them out. --invite invites the people who
+         had a login to the portal as the import ends, and then it cannot be
+         undone. --as names the Admin it is recorded as, and is needed when
+         there is more than one
 `
 
 // runImport handles `billcycle import FILE`, which imports an import file
@@ -66,6 +74,7 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs.SetOutput(stderr)
 	dry := fs.Bool("dry-run", false, "work the import out, and write nothing")
 	noLinks := fs.Bool("no-earlier-links", false, "leave out the earlier links of the invoices and quotes")
+	invite := fs.Bool("invite", false, "invite the people who had a login to the portal as the import ends")
 	as := fs.String("as", "", "the `USERNAME` of the Admin the import is recorded as")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		printf(stderr, "%s", importUsage)
@@ -88,14 +97,14 @@ func runImport(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if code != 0 {
 		return code
 	}
-	svc, err := importService(ctx, cfg, gdb)
+	svc, err := importService(ctx, cfg, gdb, *invite)
 	if err != nil {
 		printf(stderr, "billcycle: %v\n", err)
 		return 1
 	}
 	name := filepath.Base(path)
 	run, err := svc.RunDirect(ctx, imports.Direct{
-		Name: name, Data: data, By: by, DryRun: *dry, Choices: imports.Choices{LeaveLinks: *noLinks},
+		Name: name, Data: data, By: by, DryRun: *dry, Choices: imports.Choices{LeaveLinks: *noLinks, Invite: *invite},
 		Progress: progressTo(stderr, name, *dry),
 	})
 	if err != nil {
@@ -159,9 +168,10 @@ func importingAdmin(ctx context.Context, gdb *gorm.DB, as string, stderr io.Writ
 // invoices, which freeze what a sent invoice says beside its lines, and
 // how it can be paid online as the payments say, through the providers
 // the configuration and the saved keys set up; the counts documents are
-// numbered by; and the links that earlier links lead to, which open on
-// the site as the server's do.
-func importService(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*imports.Service, error) {
+// numbered by; the links that earlier links lead to, which open on the
+// site as the server's do; and, when it invites the people who had a
+// login, the portal they are invited to (inviter).
+func importService(ctx context.Context, cfg config.Config, gdb *gorm.DB, invite bool) (*imports.Service, error) {
 	store, err := openSettings(ctx, cfg, gdb)
 	if err != nil {
 		return nil, err
@@ -176,10 +186,35 @@ func importService(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*impor
 		Cards: taking.online, PayPal: taking.payPal, Site: cfg.App.PublicSite(),
 	}, quiet())
 	bills := invoices.New(gdb, store, nil, invoices.Sending{}, invoices.Options{Paying: paying}, quiet())
-	return imports.New(gdb, store, imports.Uses{
+	uses := imports.Uses{
 		Invoices: bills, Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil, store),
 		AboutRecords: activity.AboutRecords,
-	}, imports.Options{}, quiet()), nil
+	}
+	if invite {
+		if uses.Inviter, err = inviter(ctx, cfg, gdb, store, keys); err != nil {
+			return nil, err
+		}
+	}
+	return imports.New(gdb, store, uses, imports.Options{}, quiet()), nil
+}
+
+// inviter is the portal as the server builds it (main.go), for the
+// invitations an import sends as it ends: each email written as the server
+// writes it, with the business's look and the templates staff saved, and
+// left in the outbox for the server's mail worker to send.
+func inviter(ctx context.Context, cfg config.Config, gdb *gorm.DB, store *settings.Service,
+	keys *secrets.Secrets) (*portal.Service, error) {
+	looks := brand.New(files.New(gdb, files.Options{}, quiet()), brand.Options{Chosen: store.Brand}, quiet())
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current, looks)
+	if err == nil {
+		err = mail.NewTemplates(gdb, renderer, nil, mail.TemplatesOptions{}, quiet()).Load(ctx)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return portal.New(gdb, portal.Options{
+		Mailer: mail.NewOutbox(keys, renderer, nil), LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
+	}, quiet()), nil
 }
 
 // progressTo says on w how far the import of the file called name has come:
@@ -275,6 +310,15 @@ func sayImport(w io.Writer, name string, dry bool, run *imports.DirectRun) {
 	if dry {
 		printf(w, "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 		return
+	}
+	if n := run.Result.Invited; n > 0 {
+		printf(w, "\n%s invited to the portal, so the import can no longer be undone.\n",
+			counted(n, "person who had a login was", "people who had a login were"))
+		return
+	}
+	if n := run.Result.NotInvited; n > 0 {
+		printf(w, "\nThe invitations to the portal could not be sent, and the import stands: invite the %s from "+
+			"Customers, in BillCycle.\n", counted(n, "person who had a login", "people who had a login"))
 	}
 	printf(w, "\nUndo stays possible under Settings › Import & export until something new is added.\n")
 }
@@ -420,6 +464,9 @@ func worthKnowing(x *imports.Warning) []string {
 			"as Settings › Taxes sets."}
 	case imports.WarnEarlierLinks:
 		return []string{earlierLinks(v, x.Count)}
+	case imports.WarnInvitations:
+		return []string{fmt.Sprintf("%s invited to the portal as the import ends, and then it cannot be undone.",
+			counted(x.Count, "person who had a login is", "people who had a login are"))}
 	case imports.WarnQuoteReminders:
 		return []string{fmt.Sprintf("%s within a week: %s reminder is taken as sent.",
 			counted(x.Count, "pending quote runs out", "pending quotes run out"), pick(x.Count, "its", "their"))}

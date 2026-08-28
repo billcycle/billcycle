@@ -198,14 +198,23 @@ func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, erro
 }
 
 // refusal is why imp can no longer be undone, read through q, or "" while
-// it can: a row added since to a table it wrote, which an ID above the
-// highest the table held before it tells; a row elsewhere that names a
-// record it wrote, as a customer's sign-in to the portal does, a link it
-// made for an earlier link that has opened its document, an email template
-// that writes a custom field it brought, or an entry in Activity about one
-// that is not a sign-in or a setting; or a row it wrote that has changed
-// since, or gone, which its sum tells.
+// it can: the people who had a login invited as it ended, said before all
+// else, as their invitations name what it brought in every way; a row
+// added since to a table it wrote, which an ID above the highest the table
+// held before it tells; a row elsewhere that names a record it wrote, as a
+// customer's sign-in to the portal does, a link it made for an earlier
+// link that has opened its document, an email template that writes a
+// custom field it brought, or an entry in Activity about one that is not a
+// sign-in or a setting; or a row it wrote that has changed since, or gone,
+// which its sum tells.
 func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
+	var res Result
+	if err := json.Unmarshal([]byte(imp.Result), &res); err != nil {
+		return "", fmt.Errorf("read what the import came to: %w", err)
+	}
+	if res.Invited > 0 {
+		return invitedReason, nil
+	}
 	var before map[string]uint64
 	if err := json.Unmarshal([]byte(imp.IDsBefore), &before); err != nil {
 		return "", fmt.Errorf("read where the tables stood before the import: %w", err)

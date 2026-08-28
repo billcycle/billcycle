@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -58,6 +59,14 @@ type Links interface {
 	Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64, email, name string) (models.DocumentLink, error)
 }
 
+// Inviter invites the people who had a login to the portal as an import
+// ends (portal.Service), each as staff invite one from a customer's
+// People tab, through the import's transaction.
+type Inviter interface {
+	InvitePerson(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
+		now time.Time) error
+}
+
 // Uses are the services an import works through, and AboutRecords says
 // whether Activity's entries of an action are about the business's records
 // (activity.AboutRecords), which ends an import's undo.
@@ -65,6 +74,7 @@ type Uses struct {
 	Invoices     Invoices
 	Counters     Counters
 	Links        Links
+	Inviter      Inviter
 	AboutRecords func(action string) bool
 	// Templates are the email templates staff wrote, which undo will not
 	// leave writing a custom field it takes away; nil is none.

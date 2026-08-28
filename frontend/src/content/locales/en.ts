@@ -9908,6 +9908,13 @@ export const en = {
       keepLinks: "Keep the earlier links to invoices and quotes working for {length}, then offer a fresh link",
       keepLinksHelp: "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
       earlierLinks: "Earlier links",
+      // The second box, as drawn, shown when someone had a login: unticked, and waiting while the customers are left
+      // out, with the line "Invitations need their customers."
+      invite:
+        "Invite the {n} person who had a login to the portal | Invite the {n} people who had a login to the portal",
+      inviteHelp:
+        "Their earlier passwords are not brought across. The invitations go as the import ends, and then the import cannot be undone. You can invite them later, from Customers.",
+      invitations: "Invitations",
       their: {
         customers: "customers",
         invoices: "invoices",
@@ -9946,6 +9953,9 @@ export const en = {
       importNow: "Import now",
       takes: "Takes {about}. Undo stays possible until something new is added.",
       quick: "Takes less than a second. Undo stays possible until something new is added.",
+      // The same, for an import that invites the people who had a login, which undo cannot follow.
+      takesInviting: "Takes {about}. The invitations go as it ends, and then it cannot be undone.",
+      quickInviting: "Takes less than a second. The invitations go as it ends, and then it cannot be undone.",
       another: "Upload another file",
       back: "Back",
       stopped: "The import stopped.",
@@ -9986,6 +9996,13 @@ export const en = {
       brought: "{counts}.",
       broughtRest: "{counts} and the rest.",
       match: "The totals match.",
+      // After the totals, when the import invited the people who had a login; and a warning when their invitations
+      // could not be sent, with a link to Customers, filtered to those who never signed in.
+      invited:
+        "{n} person who had a login was invited to the portal. | {n} people who had a login were invited to the portal.",
+      notInvited:
+        "The invitations to the portal could not be sent, and the import stands: invite the {n} person who had a login from {customers}. | The invitations to the portal could not be sent, and the import stands: invite the {n} people who had a login from {customers}.",
+      customers: "Customers",
       next: "Next",
       stop: "Stop the earlier system",
       stopAbout: "So it sends no more invoices or reminders of its own.",
@@ -10075,6 +10092,8 @@ export const en = {
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
       quote_reminders:
         "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
+      invitations:
+        "{n} person who had a login is invited to the portal as the import ends, and then it cannot be undone. | {n} people who had a login are invited to the portal as the import ends, and then it cannot be undone.",
       milestones_passed:
         "{n} milestone fell due by today and is not drafted: invoice it from its project. | {n} milestones fell due by today and are not drafted: invoice them from their projects.",
       // The approved quotes no invoice names, by number: "QUO-2026-0005 and 2 more were approved, …".

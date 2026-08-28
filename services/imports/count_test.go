@@ -286,7 +286,7 @@ func TestCountTheSample(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []imports.FoundKind{
-		{Kind: "customers", Count: 8},
+		{Kind: "customers", Count: 8, Logins: 5},
 		{Kind: "invoices", Count: 20, Needs: []string{"customers", "tax_rates"}, First: "INV-2025-0418",
 			Last: "INV-2026-0017", Linked: 4},
 		{Kind: "payments", Count: 13, Needs: []string{"customers", "invoices"}},
