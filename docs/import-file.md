@@ -1020,7 +1020,9 @@ does, as it now stands: paid, void, declined or run out.
 A path opens its document to whoever has it, without signing in, as a
 password would: BillCycle keeps its hash alone, and never says it back. A
 problem with one names the record, and the path by its place in the
-list: `earlier_links[2]`.
+list: `earlier_links[2]`. The server's log says "(withheld)" in place of
+any address the site is asked for that is not one of BillCycle's own, as
+it may be an earlier link.
 
 ## Problems and warnings
 

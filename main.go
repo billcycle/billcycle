@@ -54,6 +54,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -490,6 +491,10 @@ func runContext(ctx context.Context) error {
 	// as long as Settings › Customer portal says.
 	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
+	// The earlier links an import kept, which the site sends on to the
+	// links above they lead to.
+	earlierService := earlier.New(gdb, linkService)
+
 	// Documents drawn as PDFs, in the typefaces and words built into the
 	// binary, read once here.
 	documentService, err := documents.New()
@@ -690,6 +695,7 @@ func runContext(ctx context.Context) error {
 		Projects:       projectService,
 		Time:           timeService,
 		Imports:        importService,
+		Earlier:        earlierService,
 		Reports:        reportService,
 	}
 

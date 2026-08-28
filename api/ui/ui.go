@@ -38,8 +38,10 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/build"
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/earlier"
 )
 
 // The two pages, as Vite writes them.
@@ -57,6 +59,14 @@ type Looks interface {
 	Current(ctx context.Context) (brand.Brand, error)
 }
 
+// Earlier says where the earlier links an import kept lead
+// (services/earlier): the address of the document link that target, a
+// path with its query that the system a business moved from emailed a
+// document at, leads to, and whether it leads to one.
+type Earlier interface {
+	Lead(ctx context.Context, target string) (string, bool, error)
+}
+
 // Pages are what one listener serves of the interface.
 type Pages struct {
 	// Site serves the site's page, at the root.
@@ -68,6 +78,9 @@ type Pages struct {
 	// Looks is how the business looks, written into the site's page; nil
 	// sends the page as it was built, in BillCycle's colours.
 	Looks Looks
+	// Earlier answers the earlier links an import kept, at the site's
+	// addresses; nil answers none.
+	Earlier Earlier
 }
 
 // adminBaseTag is the tag in admin.html that says where admin's pages are.
@@ -228,8 +241,48 @@ func (s *spa) serve(c *gin.Context) {
 		// for, and the status says so to anything that is not a browser.
 		s.serveSite(c, http.StatusNotFound)
 	default:
+		if s.earlier(c) {
+			return
+		}
 		s.serveSite(c, http.StatusOK)
 	}
+}
+
+// earlier answers a GET or a HEAD of a site's address that an import kept
+// as an earlier link with a redirect to the document link it leads to,
+// which opens the document, or says the link has expired and offers a
+// fresh one, and reports whether it answered. Any other method is the
+// site's page, as at any address. Admin's addresses are never earlier
+// links, nor any BillCycle answers itself.
+//
+// An earlier link opens a document to whoever has it, as a password would,
+// so an address that is not one of BillCycle's own is withheld from the
+// request's log lines, whether or not it leads anywhere: it may be one the
+// import did not keep.
+func (s *spa) earlier(c *gin.Context) bool {
+	target := c.Request.RequestURI
+	if !strings.HasPrefix(target, "/") {
+		// The request named the server too, as one sent to a proxy does.
+		target = c.Request.URL.RequestURI()
+	}
+	if earlier.Answered(target) {
+		return false
+	}
+	middlewares.WithholdPath(c)
+	if s.pages.Earlier == nil || (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) {
+		return false
+	}
+	to, ok, err := s.pages.Earlier.Lead(c.Request.Context(), target)
+	if err != nil {
+		s.log.Warn("an earlier link could not be looked up; the site's page was sent", "error", err)
+		return false
+	}
+	if !ok {
+		return false
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(http.StatusFound, to)
+	return true
 }
 
 // serveSite sends the site's page with how the business looks written into
