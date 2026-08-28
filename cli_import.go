@@ -34,7 +34,9 @@ import (
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -152,10 +154,15 @@ func importingAdmin(ctx context.Context, gdb *gorm.DB, as string, stderr io.Writ
 // on gdb, for one import: with the settings as they are saved; the
 // invoices, which freeze what a sent invoice says beside its lines, and
 // how it can be paid online as the payments say, through the providers
-// the configuration and the saved keys set up; and the counts documents
-// are numbered by.
+// the configuration and the saved keys set up; the counts documents are
+// numbered by; and the links that earlier links lead to, which open on
+// the site as the server's do.
 func importService(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*imports.Service, error) {
 	store, err := openSettings(ctx, cfg, gdb)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := secrets.New(cfg.App.SealingKey())
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +173,8 @@ func importService(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*impor
 	}, quiet())
 	bills := invoices.New(gdb, store, nil, invoices.Sending{}, invoices.Options{Paying: paying}, quiet())
 	return imports.New(gdb, store, imports.Uses{
-		Invoices: bills, Counters: counts, AboutRecords: activity.AboutRecords,
+		Invoices: bills, Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil, store),
+		AboutRecords: activity.AboutRecords,
 	}, imports.Options{}, quiet()), nil
 }
 
@@ -406,6 +414,8 @@ func worthKnowing(x *imports.Warning) []string {
 		}
 		return []string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, " +
 			"as Settings › Taxes sets."}
+	case imports.WarnEarlierLinks:
+		return []string{earlierLinks(v, x.Count)}
 	case imports.WarnQuoteReminders:
 		return []string{fmt.Sprintf("%s within a week: %s reminder is taken as sent.",
 			counted(x.Count, "pending quote runs out", "pending quotes run out"), pick(x.Count, "its", "their"))}
@@ -483,6 +493,43 @@ func worthKnowing(x *imports.Warning) []string {
 			v["name"])}
 	}
 	return []string{fmt.Sprintf("%s (%s).", x.Code, utils.Whole(x.Count))}
+}
+
+// earlierLinks says how many invoices and quotes keep their earlier links,
+// count in all, as v counts them, and for how long: "41 invoices and 9
+// quotes keep their earlier links, for 90 days."
+func earlierLinks(v map[string]string, count int) string {
+	var kept []string
+	for _, k := range []struct{ kind, one, more string }{
+		{"invoices", "invoice", "invoices"}, {"quotes", "quote", "quotes"},
+	} {
+		if n, _ := strconv.Atoi(v[k.kind]); n > 0 {
+			kept = append(kept, counted(n, k.one, k.more))
+		}
+	}
+	return fmt.Sprintf("%s %s, for %s.", and(kept), pick(count, "keeps its earlier links", "keep their earlier links"),
+		lengthWords(v["length"]))
+}
+
+// lengthWords says a length of time as the settings write one ("2160h") in
+// the largest unit it is whole in, as the pages do: "90 days", "1 year".
+// Text that is not a length is said as it is.
+func lengthWords(length string) string {
+	d, err := time.ParseDuration(length)
+	if err != nil || d <= 0 {
+		return length
+	}
+	for _, u := range []struct {
+		size      time.Duration
+		one, more string
+	}{
+		{365 * 24 * time.Hour, "year", "years"}, {24 * time.Hour, "day", "days"}, {time.Hour, "hour", "hours"},
+	} {
+		if d%u.size == 0 {
+			return counted(int(d/u.size), u.one, u.more)
+		}
+	}
+	return counted(int(d/time.Minute), "minute", "minutes")
 }
 
 // unlinked says that count records named one of a kind left out, by the

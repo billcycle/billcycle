@@ -162,6 +162,10 @@ func baselineTables() []any {
 		&models.Import{},
 		&models.ImportRow{},
 		&models.FilePart{},
+		// The paths the system a business moved from emailed its invoices
+		// and quotes at, which an import keeps, as hashes, beside the
+		// document links they lead to (services/earlier).
+		&models.EarlierLink{},
 	}
 }
 

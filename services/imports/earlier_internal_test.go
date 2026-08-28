@@ -14,10 +14,21 @@
 package imports
 
 import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // The sample's earlier links lead to their documents, and what stops one
@@ -64,6 +75,191 @@ func TestCheckEarlierLinks(t *testing.T) {
 			}
 			if strings.Contains(got, "0b1c2d3e") {
 				t.Errorf("a problem says the path: %s", got)
+			}
+		})
+	}
+}
+
+// The import keeps each document's earlier links as their hashes alone,
+// beside a link it makes for the customer's contact, as a document sent to
+// them has one, which opens the document for as long as links in emails
+// last, from the import; and it notes both as its own, for undo.
+func TestWriteEarlierLinks(t *testing.T) {
+	ctx := context.Background()
+	l := newLab(t)
+	imp := l.imported(t)
+	docs := carryingLinks(sample(t))
+	if len(docs) != 7 {
+		t.Fatalf("the sample carries earlier links on %d documents", len(docs))
+	}
+	var made []models.DocumentLink
+	if err := l.db.Order("id").Find(&made).Error; err != nil || len(made) != len(docs) {
+		t.Fatalf("%d links made (%v), want %d", len(made), err, len(docs))
+	}
+	var rows []models.EarlierLink
+	if err := l.db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	hashes := map[uint64][]string{}
+	for _, r := range rows {
+		if r.ImportID != imp.ID || !r.CreatedAt.Equal(testNow) {
+			t.Errorf("earlier link %d is the import %d's, of %v", r.ID, r.ImportID, r.CreatedAt)
+		}
+		hashes[r.LinkID] = append(hashes[r.LinkID], r.PathHash)
+	}
+	paths := 0
+	for _, d := range docs {
+		t.Run(d.id, func(t *testing.T) {
+			paths += len(d.paths)
+			kind := models.LinkInvoice
+			if d.kind == "quotes" {
+				kind = models.LinkQuote
+			}
+			doc := l.idOf(t, imp, d.kind, d.id)
+			var link models.DocumentLink
+			if err := l.db.Take(&link, l.idOf(t, imp, "document_links", d.id)).Error; err != nil {
+				t.Fatal(err)
+			}
+			var customer []uint64
+			if err := l.db.Table(d.kind).Where("id = ?", doc).Pluck("customer_id", &customer).Error; err != nil {
+				t.Fatal(err)
+			}
+			var c models.Customer
+			if err := l.db.Take(&c, customer[0]).Error; err != nil {
+				t.Fatal(err)
+			}
+			if link.Kind != kind || link.DocumentID != doc || link.Email != c.Email || link.Name != c.Contact ||
+				!link.CreatedAt.Equal(testNow) || !link.ExpiresAt.Equal(testNow.Add(90*24*time.Hour)) ||
+				link.RevokedAt != nil || link.Views != 0 {
+				t.Errorf("the link is %+v, to %s %d for %s <%s>", link, kind, doc, c.Contact, c.Email)
+			}
+			var want []string
+			for _, p := range d.paths {
+				want = append(want, earlier.Hash(p))
+			}
+			if !slices.Equal(hashes[link.ID], want) {
+				t.Errorf("the link's earlier links are %v, want %v", hashes[link.ID], want)
+			}
+			// It opens its document as any link does.
+			found, err := l.links.Find(ctx, l.db, kind, l.links.Token(link))
+			if err != nil || found.ID != link.ID || !l.links.Opens(found) {
+				t.Errorf("the link is found as %+v (%v)", found, err)
+			}
+		})
+	}
+	if len(rows) != paths || paths != 8 {
+		t.Errorf("%d earlier links kept, of %d", len(rows), paths)
+	}
+	for table, want := range map[string]int{"document_links": len(docs), "earlier_links": paths} {
+		var n int64
+		if err := l.db.Model(&models.ImportRow{}).Where("import_id = ? AND table_name = ?", imp.ID, table).Count(&n).
+			Error; err != nil || n != int64(want) {
+			t.Errorf("the import notes %d of its %s (%v), want %d", n, table, err, want)
+		}
+	}
+}
+
+// The dry run counts the invoices and the quotes that keep their earlier
+// links, and says for how long, which is as long as links in emails last;
+// a file that carries none says nothing of them.
+func TestEarlierLinksCounted(t *testing.T) {
+	none := func(_ *lab, f *importfile.File) {
+		for i := range f.Invoices {
+			f.Invoices[i].EarlierLinks = nil
+		}
+		for i := range f.Quotes {
+			f.Quotes[i].EarlierLinks = nil
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(l *lab, f *importfile.File)
+		values map[string]string
+		lasts  time.Duration
+	}{
+		{"the sample's", func(*lab, *importfile.File) {}, map[string]string{
+			"invoices": "4", "quotes": "3", "length": "2160h",
+		}, 90 * 24 * time.Hour},
+		{"links that last 30 days", func(l *lab, _ *importfile.File) {
+			l.rules.v.Portal.LinksFor = 30 * 24 * time.Hour
+		}, map[string]string{"invoices": "4", "quotes": "3", "length": "720h"}, 30 * 24 * time.Hour},
+		{"the invoices' alone", func(l *lab, f *importfile.File) {
+			for i := range f.Quotes {
+				f.Quotes[i].EarlierLinks = nil
+			}
+		}, map[string]string{"invoices": "4", "quotes": "0", "length": "2160h"}, 90 * 24 * time.Hour},
+		{"none", none, nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			tc.change(l, f)
+			var made []models.DocumentLink
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+				if err := tx.Find(&made).Error; err != nil {
+					t.Error(err)
+				}
+			})
+			x := warning(w, WarnEarlierLinks)
+			if tc.values == nil {
+				if x != nil || len(made) != 0 {
+					t.Errorf("said %+v, and made %d links", x, len(made))
+				}
+				return
+			}
+			invoices, _ := strconv.Atoi(tc.values["invoices"])
+			quotes, _ := strconv.Atoi(tc.values["quotes"])
+			kept := invoices + quotes
+			if x == nil || x.Count != kept || !maps.Equal(x.Values, tc.values) {
+				t.Fatalf("said %+v, want %d and %v", x, kept, tc.values)
+			}
+			if len(made) != kept {
+				t.Fatalf("%d links made, want %d", len(made), kept)
+			}
+			for _, link := range made {
+				if !link.ExpiresAt.Equal(testNow.Add(tc.lasts)) {
+					t.Errorf("a link runs out at %v, want %v", link.ExpiresAt, testNow.Add(tc.lasts))
+				}
+			}
+		})
+	}
+}
+
+// An import given nothing to make links with keeps no earlier links: one
+// whose file carries some fails, and writes nothing, and one whose file
+// carries none goes ahead.
+func TestEarlierLinksNeedLinks(t *testing.T) {
+	l := newLab(t)
+	l.svc.uses.Links = nil
+	if _, err := l.tryWorkOut(Sample(), Choices{}, nil); err == nil ||
+		!strings.Contains(err.Error(), "keep the earlier links") {
+		t.Errorf("err = %v", err)
+	}
+	f := sample(t)
+	for i := range f.Invoices {
+		f.Invoices[i].EarlierLinks = nil
+	}
+	for i := range f.Quotes {
+		f.Quotes[i].EarlierLinks = nil
+	}
+	if _, err := l.tryWorkOut(fileOf(t, f), Choices{}, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWritingEarlierLinksFails(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fault testsupport.Fault
+	}{
+		{"a link", testsupport.Fault{Op: testsupport.Create, Table: "document_links"}},
+		{"the earlier links", testsupport.Fault{Op: testsupport.Create, Table: "earlier_links"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			testsupport.Fail(t, l.db, tc.fault)
+			if _, err := l.tryWorkOut(Sample(), Choices{}, nil); !errors.Is(err, testsupport.ErrInjected) {
+				t.Errorf("err = %v, want the injected failure", err)
 			}
 		})
 	}

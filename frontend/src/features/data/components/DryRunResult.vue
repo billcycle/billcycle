@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
+import { useLengthWords } from "@/composables/useLengthWords";
 import type { Open, Problem, Result, Warning } from "@/features/data/api";
 import { inOrder } from "@/features/data/steps";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -19,6 +20,7 @@ import { money } from "@/utils/money";
 const props = defineProps<{ result: Result }>();
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
+const lengthWords = useLengthWords();
 
 const problems = computed(() => props.result.problems.length + props.result.more_problems);
 
@@ -170,6 +172,8 @@ function said(w: Warning): Part[][] {
       }
       return [text(t("imports.worth.users", { names: and(names), name: session.me?.name ?? "" }, n))];
     }
+    case "earlier_links":
+      return [text(earlierLinks(w))];
     case "quotes_uninvoiced": {
       const numbers = w.examples.map((e) => e.number ?? "");
       if (w.more > 0) {
@@ -213,6 +217,16 @@ function subscriptions(w: Warning): string {
     runs.push(t("imports.worth.subscriptionsMovedMore", { n: whole(w.more) }));
   }
   return `${line} ${t("imports.worth.subscriptionsMoved", { n: whole(moved), list: and(runs) }, moved)}`;
+}
+
+// earlierLinks is what w says of the earlier links: how many invoices and quotes keep theirs, and for how long, which is
+// as long as links in emails last, from the import.
+function earlierLinks(w: Warning): string {
+  const parts = (["invoices", "quotes"] as const)
+    .map((kind) => ({ kind, n: Number(w.values[kind] ?? 0) }))
+    .filter(({ n }) => n > 0)
+    .map(({ kind, n }) => t(`imports.worth.earlier.${kind}`, { n: whole(n) }, n));
+  return t("imports.worth.earlier_links", { list: and(parts), length: lengthWords(w.values.length ?? "") }, w.count);
 }
 
 // The ways the payments made through a provider were made: "card or PayPal".

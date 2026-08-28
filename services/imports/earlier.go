@@ -14,6 +14,13 @@
 package imports
 
 import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/imports/importfile"
@@ -52,7 +59,8 @@ func carryingLinks(f *importfile.File) []carrying {
 // no link opens one; a path BillCycle answers itself, which a browser
 // would never be sent on from; and a path another document, or the same
 // one, carries too, as each leads to one. Each problem names the path by
-// its place in its record's list, never by what it is.
+// its place in its record's list, never by what it is. The dry run counts
+// the invoices and the quotes that keep theirs, and says for how long.
 func (w *work) checkEarlierLinks() {
 	type place struct {
 		doc *carrying
@@ -60,6 +68,18 @@ func (w *work) checkEarlierLinks() {
 	}
 	seen := map[string]place{}
 	docs := carryingLinks(w.file)
+	if len(docs) > 0 {
+		x := w.warn(WarnEarlierLinks)
+		kept := map[string]int{}
+		for _, d := range docs {
+			kept[d.kind]++
+		}
+		x.Count = len(docs)
+		x.Values = map[string]string{
+			"invoices": strconv.Itoa(kept["invoices"]), "quotes": strconv.Itoa(kept["quotes"]),
+			"length": strconv.FormatInt(int64(w.v.Portal.LinksFor/time.Hour), 10) + "h",
+		}
+	}
 	for i := range docs {
 		d := &docs[i]
 		bad := func(format string, args ...any) { w.problem(d.kind, d.at, d.id, format, args...) }
@@ -86,4 +106,44 @@ func (w *work) checkEarlierLinks() {
 			}
 		}
 	}
+}
+
+// writeEarlierLinks keeps the file's earlier links, through tx: a link to
+// each document that carries any, made for its customer's contact, as a
+// document sent to them has one, which opens it for as long as links in
+// emails last, from the import; and each of its paths, as the path's hash
+// alone, beside the link it leads to (services/earlier).
+func (w *work) writeEarlierLinks(ctx context.Context, tx *gorm.DB) error {
+	docs := carryingLinks(w.file)
+	if len(docs) == 0 {
+		return nil
+	}
+	if w.s.uses.Links == nil {
+		return errors.New("keep the earlier links: the import was given nothing to make their links with")
+	}
+	var rows []models.EarlierLink
+	for _, d := range docs {
+		kind, id, c := models.LinkQuote, uint64(0), (*customer)(nil)
+		if d.kind == "invoices" {
+			inv := w.invoiceByID[d.id]
+			kind, id, c = models.LinkInvoice, inv.row.ID, inv.customer
+		} else {
+			q := w.quoteByID[d.id]
+			id, c = q.row.ID, q.customer
+		}
+		l, err := w.s.uses.Links.Make(ctx, tx, kind, id, c.row.Email, c.row.Contact)
+		if err != nil {
+			return err
+		}
+		w.noteRow("document_links", l.ID, d.id)
+		for _, p := range d.paths {
+			rows = append(rows, models.EarlierLink{
+				ImportID: w.importID, PathHash: earlier.Hash(p), LinkID: l.ID, CreatedAt: w.now,
+			})
+		}
+	}
+	if err := writeChildren(ctx, tx, "the earlier links", rows); err != nil {
+		return err
+	}
+	return w.readBack(ctx, tx, "earlier_links", "link_id", w.idsOf("document_links"))
 }

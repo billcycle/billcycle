@@ -10075,6 +10075,13 @@ export const en = {
       quotes_uninvoiced:
         "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
       quotes_uninvoicedMore: "{n} more",
+      // The invoices and the quotes that keep their earlier links, and for how long: "41 invoices and 9 quotes keep
+      // their earlier links, for 90 days."
+      earlier_links: "{list} keeps its earlier links, for {length}. | {list} keep their earlier links, for {length}.",
+      earlier: {
+        invoices: "{n} invoice | {n} invoices",
+        quotes: "{n} quote | {n} quotes",
+      },
       business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
       businessNone:
         "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",

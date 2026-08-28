@@ -123,6 +123,11 @@ const (
 	// has passed by the import with no invoice billing them, which it does
 	// not draft: staff invoice them from their projects.
 	WarnMilestonesPassed = "milestones_passed"
+	// WarnEarlierLinks counts the invoices and the quotes that keep their
+	// earlier links (Values: invoices, quotes), and says how long links in
+	// emails last (Values: length, as Settings › Customer portal writes
+	// it: "2160h"), which the links do, from the import.
+	WarnEarlierLinks = "earlier_links"
 )
 
 // work is one import worked out from a batch: what each record becomes,
@@ -326,6 +331,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 		return err
 	}
 	if err := w.writeRefunds(ctx, tx); err != nil {
+		return err
+	}
+	if err := w.writeEarlierLinks(ctx, tx); err != nil {
 		return err
 	}
 	// What the records hold in the file's fields is read back by the

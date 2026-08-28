@@ -94,7 +94,8 @@ func TestTheImportCommand(t *testing.T) {
 		"\n  Refunds         2  Against the payments they gave back\n",
 		"\n  Time entries   35  With who logged it, and the invoice that billed it\n",
 		"Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.\n",
-		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
+		"\nWorth knowing:\n  - ", "\n  - 4 invoices and 3 quotes keep their earlier links, for 90 days.\n",
+		"\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
 		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
 	for _, table := range []string{"imports", "customers", "invoices"} {
@@ -413,6 +414,15 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Settings › Taxes sets."}},
 		{"taxes at one rate", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "one_rate"}},
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate Settings › Taxes sets."}},
+		{"earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 50,
+			Values: map[string]string{"invoices": "41", "quotes": "9", "length": "2160h"}},
+			[]string{"41 invoices and 9 quotes keep their earlier links, for 90 days."}},
+		{"an invoice's earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 1,
+			Values: map[string]string{"invoices": "1", "quotes": "0", "length": "8760h"}},
+			[]string{"1 invoice keeps its earlier links, for 1 year."}},
+		{"quotes' earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 1204,
+			Values: map[string]string{"invoices": "0", "quotes": "1204", "length": "720h"}},
+			[]string{"1,204 quotes keep their earlier links, for 30 days."}},
 		{"quote reminders", imports.Warning{Code: imports.WarnQuoteReminders, Count: 2},
 			[]string{"2 pending quotes run out within a week: their reminder is taken as sent."}},
 		{"a quote reminder", imports.Warning{Code: imports.WarnQuoteReminders, Count: 1},
@@ -500,6 +510,28 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := worthKnowing(&tt.x); !slices.Equal(got, tt.want) {
 				t.Errorf("worthKnowing = %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A length of time is said in the largest unit it is whole in, as the
+// pages say one.
+func TestLengthWords(t *testing.T) {
+	for _, tt := range []struct{ length, want string }{
+		{"2160h", "90 days"},
+		{"24h", "1 day"},
+		{"8760h", "1 year"},
+		{"17520h", "2 years"},
+		{"1h", "1 hour"},
+		{"36h", "36 hours"},
+		{"15m", "15 minutes"},
+		{"0h", "0h"},
+		{"a while", "a while"},
+	} {
+		t.Run(tt.length, func(t *testing.T) {
+			if got := lengthWords(tt.length); got != tt.want {
+				t.Errorf("lengthWords(%q) = %q, want %q", tt.length, got, tt.want)
 			}
 		})
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -61,7 +62,8 @@ var undone = []string{
 	"custom_fields", "products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines",
 	"quote_taxes", "quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices",
 	"invoice_lines", "invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes",
-	"credit_note_allocations", "refunds", "refund_allocations", "custom_values", "import_rows",
+	"credit_note_allocations", "refunds", "refund_allocations", "document_links", "earlier_links", "custom_values",
+	"import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -107,6 +109,27 @@ func TestUndo(t *testing.T) {
 	if err := json.Unmarshal([]byte(entry.Details), &details); err != nil || details.File != "billcycle-import.zip" ||
 		details.On != "2026-12-08" || details.Kept == nil || len(details.Kept) != 0 || entry.ActorName != "Alex Rivera" {
 		t.Errorf("details %s (%v), by %s", entry.Details, err, entry.ActorName)
+	}
+}
+
+// Revoking every link, and links made to last less, leave the import as
+// undoable as it was, and the undo takes its links away with the rest.
+func TestUndoAfterTheLinksStop(t *testing.T) {
+	l := newLab(t)
+	imp := l.imported(t)
+	if _, err := links.RevokeAll(context.Background(), l.db, testNow.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	l.rules.v.Portal.LinksFor = 30 * 24 * time.Hour
+	if _, err := l.svc.Undo(context.Background(), l.alex, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.drain(context.Background())
+	l.want(t, imp.ID, models.ImportUndone)
+	for _, table := range []string{"document_links", "earlier_links"} {
+		if n := l.rows(t, table); n != 0 {
+			t.Errorf("%s keeps %d rows", table, n)
+		}
 	}
 }
 
@@ -298,6 +321,42 @@ func TestUndoRefuses(t *testing.T) {
 		{"a quote changed", func(t *testing.T, l *lab, imp models.Import) {
 			l.change(t, "quotes", l.idOf(t, imp, "quotes", "q-harbor-refresh"), "title", "Something else")
 		}, "a quote has changed since"},
+		{"a link to a quote", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.DocumentLink{
+				Kind: models.LinkQuote, DocumentID: l.idOf(t, imp, "quotes", "q-harbor-refresh"), CreatedAt: later,
+				ExpiresAt: later,
+			})
+		}, "a link to a quote has been made"},
+		{"an earlier link opened", func(t *testing.T, l *lab, imp models.Import) {
+			var link models.DocumentLink
+			if err := l.db.Take(&link, l.idOf(t, imp, "document_links", "inv-2026-0009")).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := l.links.Seen(context.Background(), l.db, &link); err != nil {
+				t.Fatal(err)
+			}
+		}, "an invoice or a quote has been opened by its earlier link"},
+		{"every link revoked", func(t *testing.T, l *lab, _ models.Import) {
+			if n, err := links.RevokeAll(context.Background(), l.db, later); err != nil || n != 7 {
+				t.Fatalf("revoked %d (%v)", n, err)
+			}
+		}, ""},
+		{"links made to last less", func(t *testing.T, l *lab, _ models.Import) {
+			l.rules.v.Portal.LinksFor = 30 * 24 * time.Hour
+		}, ""},
+		{"an imported link changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "document_links", l.idOf(t, imp, "document_links", "q-harbor-refresh"), "expires_at", later)
+		}, "a link to an invoice or a quote has changed since"},
+		{"an earlier link added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.EarlierLink{
+				ImportID: imp.ID, PathHash: strings.Repeat("0", 64),
+				LinkID: l.idOf(t, imp, "document_links", "inv-2026-0009"), CreatedAt: later,
+			})
+		}, "an earlier link has been added since"},
+		{"an earlier link changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "earlier_links", l.idOf(t, imp, "earlier_links", ""), "link_id",
+				l.idOf(t, imp, "document_links", "inv-2026-0016"))
+		}, "an earlier link has changed since"},
 		{"a credit note issued", func(t *testing.T, l *lab, imp models.Import) {
 			mustCreate(t, l.db, &models.CreditNote{
 				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), Number: "CN-2026-0004",
@@ -542,6 +601,9 @@ func TestAnUndoThatFails(t *testing.T) {
 		{"where the tables stood", testsupport.Fault{}, map[string]any{"ids_before": "{"}},
 		{"looking for rows added", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations"}, nil},
 		{"looking for rows naming it", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"}, nil},
+		// After the two namers of document links, the links it made opened.
+		{"looking for an earlier link opened", testsupport.Fault{Op: testsupport.Query, Table: "document_links",
+			After: 2}, nil},
 		{"looking at the activity", testsupport.Fault{Op: testsupport.Query, Table: "activity"}, nil},
 		{"reading what it wrote", testsupport.Fault{Op: testsupport.Query, Table: "import_rows"}, nil},
 		{"summing a row", testsupport.Fault{Op: testsupport.Query, Table: "payment_allocations", After: 1}, nil},

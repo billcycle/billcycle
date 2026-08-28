@@ -14,6 +14,7 @@
 package imports_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -29,6 +30,8 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -71,13 +74,18 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-// uses are the invoices and the counts an import works through, over gdb,
-// as st has the settings, on clock.
+// uses are the invoices, the counts and the links an import works
+// through, over gdb, as st has the settings, on clock.
 func uses(gdb *gorm.DB, st imports.Settings, clock func() time.Time) imports.Uses {
 	log := testsupport.Logger()
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		panic(err)
+	}
 	return imports.Uses{
 		Invoices:     invoices.New(gdb, st, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
 		Counters:     counters.New(gdb, st, counters.Options{Now: clock}, log),
+		Links:        links.New(gdb, keys, "https://billing.northwind.example", clock, st),
 		AboutRecords: activity.AboutRecords,
 	}
 }

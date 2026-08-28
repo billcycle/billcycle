@@ -52,12 +52,19 @@ type Counters interface {
 	PutBack(ctx context.Context, tx *gorm.DB, m counters.Moved) (bool, error)
 }
 
+// Links makes the document links an import's earlier links lead to
+// (links.Service), each through the import's transaction.
+type Links interface {
+	Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64, email, name string) (models.DocumentLink, error)
+}
+
 // Uses are the services an import works through, and AboutRecords says
 // whether Activity's entries of an action are about the business's records
 // (activity.AboutRecords), which ends an import's undo.
 type Uses struct {
 	Invoices     Invoices
 	Counters     Counters
+	Links        Links
 	AboutRecords func(action string) bool
 	// Templates are the email templates staff wrote, which undo will not
 	// leave writing a custom field it takes away; nil is none.

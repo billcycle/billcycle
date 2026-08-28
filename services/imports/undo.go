@@ -50,6 +50,9 @@ const (
 var since = map[string]struct{ added, changed string }{
 	"custom_values": {"a record's custom fields have been filled in since",
 		"what a record holds in a custom field has changed since"},
+	"earlier_links": {"an earlier link has been added since", "an earlier link has changed since"},
+	"document_links": {"a link to an invoice or a quote has been made since",
+		"a link to an invoice or a quote has changed since"},
 	"refund_allocations":      {"a refund has been given since", "a refund has changed since"},
 	"refunds":                 {"a refund has been given since", "a refund has changed since"},
 	"credit_note_allocations": {"a credit note has been applied since", "a credit note has changed since"},
@@ -120,6 +123,10 @@ var namers = []namer{
 	{"custom_fields", "required_when_id", "custom_fields", "", "",
 		"a custom field has been made required by one the import brought"},
 }
+
+// openedEarlier is why undo is refused once a link an import made for its
+// earlier links has opened its document: a customer has used BillCycle.
+const openedEarlier = "an invoice or a quote has been opened by its earlier link"
 
 // templated is why undo is refused when an email template writes the
 // variable of a custom field the import brought: taking the field away
@@ -193,10 +200,11 @@ func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, erro
 // refusal is why imp can no longer be undone, read through q, or "" while
 // it can: a row added since to a table it wrote, which an ID above the
 // highest the table held before it tells; a row elsewhere that names a
-// record it wrote, as a customer's sign-in to the portal does, an email
-// template that writes a custom field it brought, or an entry in Activity
-// about one that is not a sign-in or a setting; or a row it wrote that has
-// changed since, or gone, which its sum tells.
+// record it wrote, as a customer's sign-in to the portal does, a link it
+// made for an earlier link that has opened its document, an email template
+// that writes a custom field it brought, or an entry in Activity about one
+// that is not a sign-in or a setting; or a row it wrote that has changed
+// since, or gone, which its sum tells.
 func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
 	var before map[string]uint64
 	if err := json.Unmarshal([]byte(imp.IDsBefore), &before); err != nil {
@@ -206,6 +214,9 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 		return q.Model(&models.ImportRow{}).Select("row_id").Where("import_id = ? AND table_name = ?", imp.ID, table)
 	}
 	for _, t := range slices.Backward(carried) {
+		if shared[t.name] {
+			continue
+		}
 		var ids []uint64
 		if err := q.WithContext(ctx).Table(t.name).Where("id > ? AND id NOT IN (?)", before[t.name], mine(t.name)).
 			Limit(1).Pluck("id", &ids).Error; err != nil {
@@ -223,6 +234,10 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 		if n.also != "" {
 			x = x.Where(n.also)
 		}
+		// A row the import wrote itself names nothing it did not bring.
+		if isCarried(n.table) {
+			x = x.Where("id NOT IN (?)", mine(n.table))
+		}
 		var ids []uint64
 		if err := x.Limit(1).Pluck("id", &ids).Error; err != nil {
 			return "", fmt.Errorf("look for %s naming what was imported: %w", n.table, err)
@@ -230,6 +245,14 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 		if len(ids) > 0 {
 			return n.says, nil
 		}
+	}
+	var opened []uint64
+	if err := q.WithContext(ctx).Model(&models.DocumentLink{}).Where("id IN (?) AND views > 0", mine("document_links")).
+		Limit(1).Pluck("id", &opened).Error; err != nil {
+		return "", fmt.Errorf("look for an earlier link opened: %w", err)
+	}
+	if len(opened) > 0 {
+		return openedEarlier, nil
 	}
 	if s.uses.Templates != nil {
 		var fields []models.CustomField

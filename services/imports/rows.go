@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -41,10 +42,18 @@ type table struct {
 	model any
 }
 
+// shared are the tables an import writes that BillCycle writes as it works
+// too, for records of its own, as it makes a link for every invoice it
+// sends: a row added there since the import says nothing by itself, and
+// the namers judge those that name what the import brought.
+var shared = map[string]bool{"document_links": true}
+
 // carried are the tables an import writes, in the order it writes them,
-// which undo deletes from in the other order. What records hold in custom
-// fields is written with each kind of record that holds it, and comes last,
-// as nothing names it: it is the first to go.
+// which undo deletes from in the other order. The links the earlier links
+// lead to are made once every document is written, and the earlier links
+// after them, as each names its link. What records hold in custom fields
+// is written with each kind of record that holds it, and comes last, as
+// nothing names it: it is the first to go.
 var carried = []table{
 	{"custom_fields", models.CustomField{}},
 	{"products", models.Product{}},
@@ -73,7 +82,35 @@ var carried = []table{
 	{"credit_note_allocations", models.CreditNoteAllocation{}},
 	{"refunds", models.Refund{}},
 	{"refund_allocations", models.RefundAllocation{}},
+	{"document_links", importedLink{}},
+	{"earlier_links", models.EarlierLink{}},
 	{"custom_values", models.CustomValue{}},
+}
+
+// importedLink is a document link an import made for its earlier links, as
+// undo reads it: every column but when it was revoked. Revoke every link
+// (Settings › Customer portal) revokes it with the rest, which is nothing a
+// customer did, and leaves the import as undoable as it was; a customer
+// opening it is, which its views say (openedEarlier).
+type importedLink struct {
+	ID            uint64     `gorm:"column:id;primaryKey"`
+	Kind          string     `gorm:"column:kind"`
+	DocumentID    uint64     `gorm:"column:document_id"`
+	Email         string     `gorm:"column:email"`
+	Name          string     `gorm:"column:name"`
+	CreatedAt     time.Time  `gorm:"column:created_at"`
+	ExpiresAt     time.Time  `gorm:"column:expires_at"`
+	FirstViewedAt *time.Time `gorm:"column:first_viewed_at"`
+	LastViewedAt  *time.Time `gorm:"column:last_viewed_at"`
+	Views         int64      `gorm:"column:views"`
+}
+
+// TableName is the document_links table.
+func (importedLink) TableName() string { return "document_links" }
+
+// isCarried reports whether an import writes the table called name.
+func isCarried(name string) bool {
+	return slices.ContainsFunc(carried, func(t table) bool { return t.name == name })
 }
 
 // readBefore notes the highest ID each table the import writes holds before

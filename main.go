@@ -568,12 +568,14 @@ func runContext(ctx context.Context) error {
 
 	// The imports, which bring a business's records in from an import file
 	// into a BillCycle that holds none yet: each sent invoice frozen as the
-	// invoices freeze one they send, and the counts moved on from the
-	// numbers brought, and put back by an undo, which Activity's entries
-	// about what was brought end. They come before the projects, whose run
-	// asks them the day of the last import.
+	// invoices freeze one they send, the counts moved on from the numbers
+	// brought, and put back by an undo, which Activity's entries about what
+	// was brought end, and the links that the earlier links of invoices and
+	// quotes lead to made as any document's are. They come before the
+	// projects, whose run asks them the day of the last import.
 	importService = imports.New(gdb, store, imports.Uses{
-		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords, Templates: templates,
+		Invoices: invoiceService, Counters: counterService, Links: linkService,
+		AboutRecords: activity.AboutRecords, Templates: templates,
 	}, imports.Options{}, log)
 
 	// The projects, started on the day it is where the business is, an

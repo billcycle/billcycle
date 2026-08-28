@@ -994,6 +994,9 @@ does, as it now stands: paid, void, declined or run out.
   they no longer do, or Revoke every link has revoked them, the page they
   open says the link has expired, and offers to email a fresh one to the
   customer's contact.
+- Once one has opened its document, the import can no longer be undone,
+  as a customer has used BillCycle. Revoking every link, or making links
+  last less, leaves it as undoable as it was.
 - The dry run counts the invoices and quotes that keep them.
 - A path is compared as a browser sends it: an escape and the letter,
   digit or `-._~` it stands for are one; a `#` and what follows it are

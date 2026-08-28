@@ -230,8 +230,9 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	logged := timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"}, log)
 	// The imports as main builds them, with Activity telling the undo
 	// which entries are about the business's records.
-	brought := imports.New(gdb, store, imports.Uses{Invoices: bills, Counters: counts, AboutRecords: activity.AboutRecords},
-		imports.Options{}, log)
+	brought := imports.New(gdb, store, imports.Uses{
+		Invoices: bills, Counters: counts, Links: linked, AboutRecords: activity.AboutRecords,
+	}, imports.Options{}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
