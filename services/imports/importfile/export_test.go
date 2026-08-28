@@ -38,8 +38,8 @@ type Field struct {
 	Words           []string
 }
 
-// Fields are the fields of v's type, as they are read.
-func Fields(v any) []Field {
+// FieldList are the fields of v's type, as they are read.
+func FieldList(v any) []Field {
 	var out []Field
 	for _, f := range fieldsOf(reflect.TypeOf(v)) {
 		out = append(out, Field{Name: f.name, Kind: f.kind, Required: f.required, Omits: f.omits, Words: f.words})

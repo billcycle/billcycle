@@ -176,7 +176,7 @@ func TestImportingAFile(t *testing.T) {
 	}
 	counted := a.importUntil(sam, up.ID, models.ImportCounted)
 	if len(counted.Found) != len(importfile.Kinds()) || counted.Found[1].Kind != "invoices" ||
-		counted.Found[1].Count != 19 || counted.Found[1].First != "INV-2025-0418" ||
+		counted.Found[1].Count != 20 || counted.Found[1].First != "INV-2025-0418" ||
 		!slices.Equal(counted.Found[2].Needs, []string{"customers", "invoices"}) ||
 		counted.Found[0].Needs == nil || counted.WrittenBy == "" || counted.WrittenAt == nil {
 		t.Fatalf("counted: %+v", counted)
@@ -195,7 +195,7 @@ func TestImportingAFile(t *testing.T) {
 	if ready.DryRunKey == "" || ready.DryRunBy != "Sam Ortiz" || ready.Result == nil ||
 		len(ready.Result.Problems) != 0 || len(ready.Result.Brought) != len(importfile.Kinds()) ||
 		len(ready.Result.Warnings) == 0 ||
-		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 614165 || ready.Bound != "" {
+		len(ready.Result.Open) != 1 || ready.Result.Open[0].Outstanding != 923665 || ready.Bound != "" {
 		t.Fatalf("ready: %+v", ready)
 	}
 	if n := a.rows(&models.Customer{}); n != 0 {
@@ -310,7 +310,7 @@ func TestImportsRefuse(t *testing.T) {
 		a.runImports()
 		a.importUntil(sam, id, models.ImportCounted)
 		expect(t, a.do(request{method: http.MethodPost, path: path + "/dry-runs", cookie: sam,
-			body: map[string]any{"leave": []string{"projects"}}}), http.StatusUnprocessableEntity, "validation_failed")
+			body: map[string]any{"leave": []string{"expenses"}}}), http.StatusUnprocessableEntity, "validation_failed")
 	})
 
 	t.Run("cancelling", func(t *testing.T) {
@@ -510,8 +510,8 @@ func TestImportedInvoices(t *testing.T) {
 	if err := a.db.Where("status <> ?", models.InvoiceDraft).Order("id").Find(&sent).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(sent) != 18 {
-		t.Fatalf("%d invoices sent, want 18", len(sent))
+	if len(sent) != 19 {
+		t.Fatalf("%d invoices sent, want 19", len(sent))
 	}
 	for _, inv := range sent {
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + *inv.Number + "/pdf", cookie: sam})
@@ -565,6 +565,56 @@ func TestImportedInvoices(t *testing.T) {
 	var paid models.Invoice
 	if err := a.db.Where("number = ?", "INV-2026-0013").Take(&paid).Error; err != nil || paid.Status != models.InvoicePaid {
 		t.Errorf("paid in the portal, it is %s (%v)", paid.Status, err)
+	}
+}
+
+// An imported invoice or quote shows the fields it kept as one sent from
+// BillCycle does, each where its settings say: staff's page every one, the
+// portal's those in the portal, and the PDF those on the PDF, which the
+// documents' own tests read from what was kept. A field made by hand before
+// the import is kept with them as sending them would have: a yes-or-no one
+// on invoices, on the PDF alone, says no on each.
+func TestImportedFields(t *testing.T) {
+	a := standIn(t)
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.addFields(sam, map[string]any{"on": "invoice", "kind": "yes_no", "name": "Signed off", "on_pdf": true})
+	a.runImports()
+	a.importSample(sam)
+	var hp models.Customer
+	if err := a.db.Where("name = ?", "Harbor & Pine Dental").Take(&hp).Error; err != nil {
+		t.Fatal(err)
+	}
+	dana := a.portalSignIn(hp)
+
+	// Harbor & Pine's Services, several of a list, is on the PDF and in the
+	// portal; its Account manager, one of a list, and Contract renews, a
+	// date, are staff's alone, so neither is kept.
+	const services = " Services=[Managed IT Website care];"
+	for _, tc := range []struct {
+		name   string
+		path   string
+		cookie *http.Cookie
+		want   string
+	}{
+		{"an invoice, to staff", "/api/v1/admin/invoices/INV-2026-0013", sam,
+			"Signed off=no; PO number=HP-2026-12; Site visits=1; |" + services},
+		{"an invoice, in the portal", "/api/v1/portal/invoices/INV-2026-0013", dana,
+			"PO number=HP-2026-12; Site visits=1; |" + services},
+		{"a quote, to staff", "/api/v1/admin/quotes/QUO-2026-0007", sam, "Wanted by=2026-12-19; |" + services},
+		{"a quote, in the portal", "/api/v1/portal/quotes/QUO-2026-0007", dana, "Wanted by=2026-12-19; |" + services},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodGet, path: tc.path, cookie: tc.cookie})
+			expect(t, rec, http.StatusOK, "")
+			if got := decode[keptFieldsBody](t, rec).said(); got != tc.want {
+				t.Errorf("its page: %s, want %s", got, tc.want)
+			}
+			rec = a.do(request{method: http.MethodGet, path: tc.path + "/pdf", cookie: tc.cookie})
+			if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+				t.Errorf("its PDF: %d", rec.Code)
+			}
+		})
 	}
 }
 

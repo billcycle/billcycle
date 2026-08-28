@@ -44,6 +44,7 @@ type payment struct {
 	rooms      map[*invoice]*room
 	toInvoices int64
 	refunded   int64
+	values     []value
 }
 
 // room is what of what a payment paid an invoice can still go back (left),
@@ -118,6 +119,7 @@ func (w *work) checkPayments() {
 		if amount > direct {
 			p.row.LeftOver = models.LeftCredit
 		}
+		p.values = w.values("payments", f.At, f.ID, models.FieldOnPayment, f.Fields)
 		w.payments = append(w.payments, p)
 		w.paymentByID[f.ID] = p
 	}
@@ -199,9 +201,11 @@ func (w *work) appliedAt(day string, recorded time.Time) time.Time {
 
 // writePayments writes the payments through tx: each one at a time, so
 // that it is certain of its ID on every engine, then what they paid of the
-// invoices together, read back by their payments.
+// invoices together, read back by their payments, and what they hold in
+// custom fields.
 func (w *work) writePayments(ctx context.Context, tx *gorm.DB) error {
 	var shares []models.PaymentAllocation
+	var values []models.CustomValue
 	for _, p := range w.payments {
 		p.row.CustomerID = p.customer.row.ID
 		if err := tx.WithContext(ctx).Create(&p.row).Error; err != nil {
@@ -213,8 +217,12 @@ func (w *work) writePayments(ctx context.Context, tx *gorm.DB) error {
 			s.row.PaymentID, s.row.InvoiceID = p.row.ID, s.invoice.row.ID
 			shares = append(shares, s.row)
 		}
+		values = append(values, w.valueRows(p.row.ID, p.values)...)
 	}
 	if err := writeChildren(ctx, tx, "what the payments paid", shares); err != nil {
+		return err
+	}
+	if err := writeChildren(ctx, tx, "what the payments hold in custom fields", values); err != nil {
 		return err
 	}
 	return w.readBack(ctx, tx, "payment_allocations", "payment_id", w.idsOf("payments"))

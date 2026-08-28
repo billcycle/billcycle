@@ -84,13 +84,16 @@ func TestTheImportCommand(t *testing.T) {
 	wantAll(t, "the dry run", out,
 		"Read billcycle-import.zip, written by ", "\n\nIn the file:\n",
 		"\n  Customers       8  With their people, notes, terms and tax exemptions\n",
-		"\n  Invoices       19  Numbers kept, INV-2025-0418 to INV-2026-0016\n",
+		"\n  Invoices       20  Numbers kept, INV-2025-0418 to INV-2026-0017\n",
 		"\n  Quotes          5  With their answers, and what an approval started\n",
 		"\n  Subscriptions   9  Each on its own schedule, from its next run\n",
 		"\n  Tax rates       3  Kept on the invoices, quotes and credit notes that used them\n",
+		"\n  Projects        5  With their tasks and milestones\n",
+		"\n  Custom fields   8  With their values\n",
 		"\n  Credit notes    3  With their taxes, and where they were applied\n",
 		"\n  Refunds         2  Against the payments they gave back\n",
-		"Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.\n",
+		"\n  Time entries   35  With who logged it, and the invoice that billed it\n",
+		"Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.\n",
 		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
 		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
@@ -108,8 +111,8 @@ func TestTheImportCommand(t *testing.T) {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
 	wantAll(t, "the import", out, "Imported in ",
-		": 8 customers, 19 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 3 credit notes "+
-			"and 2 refunds. "+
+		": 8 customers, 20 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 5 "+
+			"projects, 8 custom fields, 3 credit notes, 2 refunds and 35 time entries. "+
 			"The totals match the file's: ",
 		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
@@ -306,8 +309,28 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			Values: map[string]string{"link": "quote_products"}},
 			[]string{"1 quote names a product, which are left out: it comes across without it."}},
 		{"naming a record left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
-			Values: map[string]string{"link": "invoice_projects"}},
+			Values: map[string]string{"link": "invoice_expenses"}},
 			[]string{"1 record names a record left out, and comes across without it."}},
+		{"billing a project left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "invoice_projects"}},
+			[]string{"1 invoice names a project, which is left out: it comes across without it."}},
+		{"billing projects left out", imports.Warning{Code: imports.WarnUnlinked, Count: 12,
+			Values: map[string]string{"link": "invoice_projects"}},
+			[]string{"12 invoices name a project, which is left out: they come across without it."}},
+		{"a project started from a quote left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "project_quotes"}},
+			[]string{"1 project was started from a quote, and quotes are left out: it comes across without the " +
+				"quote."}},
+		{"projects started from quotes left out", imports.Warning{Code: imports.WarnUnlinked, Count: 3,
+			Values: map[string]string{"link": "project_quotes"}},
+			[]string{"3 projects were started from quotes, and quotes are left out: they come across without them."}},
+		{"projects naming products left out", imports.Warning{Code: imports.WarnUnlinked, Count: 2,
+			Values: map[string]string{"link": "project_products"}},
+			[]string{"2 projects name a product, which are left out: they come across without it."}},
+		{"a milestone passed", imports.Warning{Code: imports.WarnMilestonesPassed, Count: 1},
+			[]string{"1 milestone fell due by today and is not drafted: invoice it from its project."}},
+		{"milestones passed", imports.Warning{Code: imports.WarnMilestonesPassed, Count: 3},
+			[]string{"3 milestones fell due by today and are not drafted: invoice them from their projects."}},
 		{"a subscription naming a product left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
 			Values: map[string]string{"link": "subscription_products"}},
 			[]string{"1 subscription names a product, which are left out: it comes across without it."}},
@@ -335,6 +358,12 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			Values: map[string]string{"link": "invoice_quotes"}},
 			[]string{"1 invoice was made by a quote's approval, and quotes are left out: it comes across without the " +
 				"quote."}},
+		{"records holding values in custom fields left out", imports.Warning{Code: imports.WarnUnlinked, Count: 14,
+			Values: map[string]string{"link": "custom_values"}},
+			[]string{"14 records hold values in custom fields, which are left out: they come across without them."}},
+		{"a record holding values in custom fields left out", imports.Warning{Code: imports.WarnUnlinked, Count: 1,
+			Values: map[string]string{"link": "custom_values"}},
+			[]string{"1 record holds values in custom fields, which are left out: it comes across without them."}},
 		{"autopay off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8},
 			[]string{"Customers come across with autopay off: no card or account is saved yet."}},
 		{"autopay and charging off", imports.Warning{Code: imports.WarnAutopayOff, Count: 8,

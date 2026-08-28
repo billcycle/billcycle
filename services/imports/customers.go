@@ -42,6 +42,7 @@ type customer struct {
 	row    models.Customer
 	people []person
 	notes  []models.CustomerNote
+	values []value
 }
 
 // person is one of a customer's people as the file has them: their name and
@@ -135,6 +136,7 @@ func (w *work) checkCustomers() {
 				CreatedAt: instant(n.WrittenAt, w.now),
 			})
 		}
+		c.values = w.values("customers", f.At, f.ID, models.FieldOnCustomer, f.Fields)
 		w.customerByID[f.ID] = c
 		w.customers = append(w.customers, c)
 	}
@@ -207,13 +209,16 @@ func refusal(err error) string {
 	return string(unicode.ToLower(r)) + msg[size:]
 }
 
-// writeCustomers writes the customers through tx, each with its people and
-// notes: a customer one at a time, so that each is certain of its ID on
-// every engine, each addressed as its form addresses one, its people found
-// by their address or made there, and its notes together.
+// writeCustomers writes the customers through tx, each with its people,
+// notes and what it holds in custom fields: a customer one at a time, so
+// that each is certain of its ID on every engine, each addressed as its
+// form addresses one, its people found by their address or made there, and
+// its notes and its fields' values together, before any document is frozen
+// with what a customer is shown of them.
 func (w *work) writeCustomers(ctx context.Context, tx *gorm.DB) error {
 	made := map[string]*models.Person{}
 	var notes []models.CustomerNote
+	var values []models.CustomValue
 	for _, c := range w.customers {
 		var err error
 		if c.row.Slug, err = customers.FreeSlug(ctx, tx, utils.Slug(c.row.Name, "customer")); err != nil {
@@ -253,8 +258,12 @@ func (w *work) writeCustomers(ctx context.Context, tx *gorm.DB) error {
 			n.CustomerID = c.row.ID
 			notes = append(notes, n)
 		}
+		values = append(values, w.valueRows(c.row.ID, c.values)...)
 	}
 	if err := writeChildren(ctx, tx, "the customers' notes", notes); err != nil {
+		return err
+	}
+	if err := writeChildren(ctx, tx, "what the customers hold in custom fields", values); err != nil {
 		return err
 	}
 	return w.readBack(ctx, tx, "customer_notes", "customer_id", w.idsOf("customers"))

@@ -97,8 +97,11 @@ export const KINDS = [
   "subscriptions",
   "products",
   "tax_rates",
+  "projects",
+  "custom_fields",
   "credit_notes",
   "refunds",
+  "time_entries",
 ];
 
 // inOrder is what a run brings, in the order the page lists the kinds in.

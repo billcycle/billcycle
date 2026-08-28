@@ -28,6 +28,8 @@ afterEach(() => {
 
 const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
+// owner is an Admin, who may import too.
+const owner: Staff = { ...admin, role: "admin", permissions: [...admin.permissions, "settings.server"] };
 
 const Blank = { template: "<p>page</p>" };
 async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
@@ -50,6 +52,8 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: Blank },
+      { path: "/settings/data", name: "admin-settings-data", component: Blank },
+      { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
     ],
   });
   await router.push("/settings/custom-fields");
@@ -157,6 +161,24 @@ describe("Settings › Custom fields", () => {
       "Add a field for what BillCycle has no place for, such as a purchase order number on invoices.",
     );
     expect(w.findAll(".bc-empty .btn").map((b) => b.text())).toEqual(["Add a field"]);
+  });
+
+  it("offers an Admin the import from another system beside Add a field while there is none", async () => {
+    const w = await open({ "GET /admin/custom-fields": { items: [] } }, owner);
+    expect(w.get(".bc-empty p").text()).toBe(
+      "Add a field for what BillCycle has no place for, such as a purchase order number on invoices. Fields from " +
+        "another system come across when you import.",
+    );
+    expect(w.findAll(".bc-empty .btn").map((b) => [b.text(), b.attributes("href")])).toEqual([
+      ["Add a field", undefined],
+      ["Import from another system", "/settings/data/import"],
+    ]);
+    expect(w.get(".bc-empty a.btn").classes()).toContain("btn-outline-secondary");
+  });
+
+  it("offers the import to nobody once there is a field", async () => {
+    const w = await open({ "GET /admin/custom-fields": { items: drawn() } }, owner);
+    expect(w.find("a[href='/settings/data/import']").exists()).toBe(false);
   });
 
   it("shows whoever may only look the list without Add a field or Edit", async () => {

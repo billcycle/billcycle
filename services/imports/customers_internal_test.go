@@ -96,18 +96,19 @@ func TestWriteCustomersAndProducts(t *testing.T) {
 			}
 		}
 		var tables []int64
-		for _, m := range []any{&models.Product{}, &models.Customer{}, &models.Person{}, &models.Membership{},
-			&models.CustomerNote{}} {
+		for _, m := range []any{&models.CustomField{}, &models.Product{}, &models.Customer{}, &models.Person{},
+			&models.Membership{}, &models.CustomerNote{}, &models.CustomValue{}} {
 			var n int64
 			tx.Model(m).Count(&n)
 			tables = append(tables, n)
 		}
-		got := []int64{int64(counts["products"]), int64(counts["customers"]), int64(counts["people"]),
-			int64(counts["customer_people"]), int64(counts["customer_notes"])}
-		if !slices.Equal(got, tables) {
+		got := []int64{int64(counts["custom_fields"]), int64(counts["products"]), int64(counts["customers"]),
+			int64(counts["people"]), int64(counts["customer_people"]), int64(counts["customer_notes"]),
+			int64(counts["custom_values"])}
+		if !slices.Equal(got, tables) || tables[0] != 8 || tables[6] != 12 {
 			t.Errorf("noted %v, the tables hold %v", got, tables)
 		}
-		if rows[0].FileID != "prd-mit-seat" {
+		if rows[0].FileID != "cf-po-required" {
 			t.Errorf("the first row noted is %+v", rows[0])
 		}
 		// The sums are what reading the rows again gives.
@@ -182,6 +183,9 @@ func TestWhatAFileLeavesUnsaid(t *testing.T) {
 			for i := range f.Customers {
 				f.Customers[i].Since, f.Customers[i].AddedBy, f.Customers[i].Notes = "", "", nil
 			}
+			for i := range f.CustomFields {
+				f.CustomFields[i].AddedBy = ""
+			}
 			f.Customers[0].RemindersOff = true
 			f.Products[0].SKU = ""
 			w := l.workOut(t, fileOf(t, f), leaveDocuments, func(tx *gorm.DB, w *work) {
@@ -199,6 +203,11 @@ func TestWhatAFileLeavesUnsaid(t *testing.T) {
 				tx.Model(&models.CustomerNote{}).Count(&notes)
 				if notes != 0 || len(w.wrote["customer_notes"]) != 0 {
 					t.Errorf("%d notes", notes)
+				}
+				var f models.CustomField
+				tx.Order("id").Take(&f)
+				if f.AddedBy != "Alex Rivera" || f.AddedByID == 0 {
+					t.Errorf("the field was added by %s (%d)", f.AddedBy, f.AddedByID)
 				}
 			})
 			if warning(w, WarnUsers) != nil {
@@ -297,7 +306,7 @@ func TestCustomersWorthKnowing(t *testing.T) {
 	if x := warning(w, WarnEnglish); x == nil || x.Count != 8 {
 		t.Errorf("English: %+v", x)
 	}
-	if x := warning(w, WarnUnlinked); x == nil || x.Count != 6 || x.Values["link"] != "invoice_products" {
+	if x := warning(w, WarnUnlinked); x == nil || x.Count != 7 || x.Values["link"] != "invoice_products" {
 		t.Errorf("unlinked: %+v", x)
 	}
 }

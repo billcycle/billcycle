@@ -48,6 +48,8 @@ const (
 // the import did not write means, and what one of its rows changed since
 // does: the reasons undo gives for being refused.
 var since = map[string]struct{ added, changed string }{
+	"custom_values": {"a record's custom fields have been filled in since",
+		"what a record holds in a custom field has changed since"},
 	"refund_allocations":      {"a refund has been given since", "a refund has changed since"},
 	"refunds":                 {"a refund has been given since", "a refund has changed since"},
 	"credit_note_allocations": {"a credit note has been applied since", "a credit note has changed since"},
@@ -55,9 +57,13 @@ var since = map[string]struct{ added, changed string }{
 	"credit_notes":            {"a credit note has been issued since", "a credit note has changed since"},
 	"payment_allocations":     {"an invoice has been paid since", "a payment has changed since"},
 	"payments":                {"a payment has been recorded since", "a payment has changed since"},
+	"time_entries":            {"time has been logged since", "logged time has changed since"},
 	"invoice_taxes":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoice_lines":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoices":                {"an invoice has been added since", "an invoice has changed since"},
+	"project_milestones":      {"a milestone has been added to a project since", "a milestone has changed since"},
+	"project_tasks":           {"a task has been added to a project since", "a task has changed since"},
+	"projects":                {"a project has been added since", "a project has changed since"},
 	"subscription_changes":    {"a subscription has changed since", "a subscription has changed since"},
 	"subscription_lines":      {"a subscription has been added or changed since", "a subscription has changed since"},
 	"subscriptions":           {"a subscription has been added since", "a subscription has changed since"},
@@ -70,6 +76,7 @@ var since = map[string]struct{ added, changed string }{
 	"people":                  {"someone has been added to a customer since", "a customer has changed since"},
 	"customers":               {"a customer has been added since", "a customer has changed since"},
 	"products":                {"a product has been added since", "a product has changed since"},
+	"custom_fields":           {"a custom field has been added since", "a custom field has changed since"},
 }
 
 // namer is a column of a table BillCycle writes as it works that names a
@@ -109,8 +116,15 @@ var namers = []namer{
 	{"autopay_agreements", "customer_id", "customers", "", "", "a customer has turned autopay on"},
 	{"support_codes", "customer_id", "customers", "", "", "a support code has been sent to a customer"},
 	{"late_fees", "invoice_id", "invoices", "", "", "a late fee has been added to an invoice"},
-	{"projects", "quote_id", "quotes", "", "", "a project has been started from a quote"},
+	{"timers", "project_id", "projects", "", "", "a timer has been started on a project"},
+	{"custom_fields", "required_when_id", "custom_fields", "", "",
+		"a custom field has been made required by one the import brought"},
 }
+
+// templated is why undo is refused when an email template writes the
+// variable of a custom field the import brought: taking the field away
+// would leave the template one that no longer compiles.
+const templated = "an email template writes a custom field the import brought"
 
 // worked is why undo is refused when Activity holds an entry about an
 // imported record that is not a sign-in or a setting.
@@ -179,9 +193,10 @@ func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, erro
 // refusal is why imp can no longer be undone, read through q, or "" while
 // it can: a row added since to a table it wrote, which an ID above the
 // highest the table held before it tells; a row elsewhere that names a
-// record it wrote, as a customer's sign-in to the portal does, or an entry
-// in Activity about one that is not a sign-in or a setting; or a row it
-// wrote that has changed since, or gone, which its sum tells.
+// record it wrote, as a customer's sign-in to the portal does, an email
+// template that writes a custom field it brought, or an entry in Activity
+// about one that is not a sign-in or a setting; or a row it wrote that has
+// changed since, or gone, which its sum tells.
 func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
 	var before map[string]uint64
 	if err := json.Unmarshal([]byte(imp.IDsBefore), &before); err != nil {
@@ -216,10 +231,27 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 			return n.says, nil
 		}
 	}
+	if s.uses.Templates != nil {
+		var fields []models.CustomField
+		if err := q.WithContext(ctx).Where("id IN (?)", mine("custom_fields")).Order("id").Find(&fields).
+			Error; err != nil {
+			return "", fmt.Errorf("read the custom fields the import brought: %w", err)
+		}
+		for _, f := range fields {
+			kind, _, err := s.uses.Templates.Writing(ctx, q, f.RecordKind+"."+f.VarName)
+			if err != nil {
+				return "", err
+			}
+			if kind != "" {
+				return templated, nil
+			}
+		}
+	}
 	var actions []string
 	if err := q.WithContext(ctx).Model(&models.Activity{}).Distinct("action").
-		Where("customer_id IN (?) OR (subject_kind = ? AND subject_id IN (?))", mine("customers"),
-			models.SubjectProduct, mine("products")).Pluck("action", &actions).Error; err != nil {
+		Where("customer_id IN (?) OR (subject_kind = ? AND subject_id IN (?)) OR (subject_kind = ? AND "+
+			"subject_id IN (?))", mine("customers"), models.SubjectProduct, mine("products"), models.SubjectProject,
+			mine("projects")).Pluck("action", &actions).Error; err != nil {
 		return "", fmt.Errorf("look for activity about what was imported: %w", err)
 	}
 	if slices.ContainsFunc(actions, s.uses.AboutRecords) {

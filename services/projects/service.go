@@ -80,6 +80,9 @@ type Options struct {
 	// Runs keeps how the milestones' run went, which RunMilestones needs
 	// to know the days it has drafted.
 	Runs Runs
+	// Imports says the day of the last import, before which RunMilestones
+	// drafts no milestone; nil is a BillCycle that has imported nothing.
+	Imports Imports
 }
 
 // Service keeps the projects.
@@ -88,6 +91,7 @@ type Service struct {
 	settings Settings
 	invoices Invoices
 	runs     Runs
+	imports  Imports
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -99,7 +103,7 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, invoices: opts.Invoices, runs: opts.Runs, now: now,
+		db: gdb, settings: st, invoices: opts.Invoices, runs: opts.Runs, imports: opts.Imports, now: now,
 		log: log.With("component", "projects"),
 	}
 }

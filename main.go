@@ -566,11 +566,25 @@ func runContext(ctx context.Context) error {
 		Outbox: outbox, Words: renderer, Customers: customerService,
 	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
 
+	// The imports, which bring a business's records in from an import file
+	// into a BillCycle that holds none yet: each sent invoice frozen as the
+	// invoices freeze one they send, and the counts moved on from the
+	// numbers brought, and put back by an undo, which Activity's entries
+	// about what was brought end. They come before the projects, whose run
+	// asks them the day of the last import.
+	importService = imports.New(gdb, store, imports.Uses{
+		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords, Templates: templates,
+	}, imports.Options{}, log)
+
 	// The projects, started on the day it is where the business is, an
 	// internal one kept in the business's currency as the settings stand;
 	// their time and milestones are drafted as invoices by the invoices
-	// above, the dated milestones each morning, which the runs record.
-	projectService := projects.New(gdb, store, projects.Options{Invoices: invoiceService, Runs: runs}, log)
+	// above, the dated milestones each morning, which the runs record, and
+	// none dated before the last import's day, as the system the import
+	// came from had the days before it to bill them.
+	projectService := projects.New(gdb, store, projects.Options{
+		Invoices: invoiceService, Runs: runs, Imports: importService,
+	}, log)
 
 	// The credit notes, numbered from their own count, taxed as the tax engine
 	// says where the customer is, drawn by the documents under the brand's logo
@@ -641,15 +655,6 @@ func runContext(ctx context.Context) error {
 	// as their pages add them up.
 	reportService := reports.New(gdb, store, invoiceService, paymentService, taxService, projectService,
 		timeService, online, payPal, reports.Options{})
-
-	// The imports, which bring a business's records in from an import file
-	// into a BillCycle that holds none yet: each sent invoice frozen as the
-	// invoices freeze one they send, and the counts moved on from the
-	// numbers brought, and put back by an undo, which Activity's entries
-	// about what was brought end.
-	importService = imports.New(gdb, store, imports.Uses{
-		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords,
-	}, imports.Options{}, log)
 
 	deps := api.Deps{
 		Config:         cfg,

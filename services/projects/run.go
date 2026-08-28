@@ -51,15 +51,23 @@ type Runs interface {
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
 
+// Imports says the day the last import still standing was imported on,
+// where the business is, or "" when there is none (imports.Service): the
+// run drafts no milestone dated before it.
+type Imports interface {
+	LastImportedOn(ctx context.Context) (string, error)
+}
+
 // RunMilestones drafts the invoice of each fixed price's milestone as its
 // day comes, until ctx ends: from the run hour each day, every milestone
 // dated that day, and those dated on the days since the run last went, a
-// day the server was down. A milestone is drafted on its day once: one
-// whose draft is deleted, or whose day is moved to one the run has been
-// through, is staff's to invoice now, as is one that waits for something
-// to happen. Each pass that drafts one is recorded, and so is the first
-// at the run hour whatever it drafted, so that the next pass knows the
-// days it went through.
+// day the server was down, but none dated before the day of the last
+// import. A milestone is drafted on its day once: one whose draft is
+// deleted, or whose day is moved to one the run has been through, is
+// staff's to invoice now, as is one that waits for something to happen.
+// Each pass that drafts one is recorded, and so is the first at the run
+// hour whatever it drafted, so that the next pass knows the days it went
+// through.
 func (s *Service) RunMilestones(ctx context.Context) {
 	tick := time.NewTicker(RunEvery)
 	defer tick.Stop()
@@ -90,6 +98,24 @@ func (s *Service) lookForMilestones(ctx context.Context) {
 	after := dayBefore(through)
 	if ok {
 		after = ranThrough(last, s.zone())
+	}
+	// An import brings milestones whose days the system it came from had
+	// to bill them, so the run drafts none dated before the import's day,
+	// whatever days it missed before then, with the server down or the run
+	// failing.
+	if s.imports != nil {
+		on, err := s.imports.LastImportedOn(ctx)
+		if err != nil {
+			// Without that day, a milestone imported might be drafted:
+			// nothing is drafted for want of a read.
+			if ctx.Err() == nil {
+				s.log.Error("could not read the last import's day; trying again in a minute", "error", err)
+			}
+			return
+		}
+		if on != "" {
+			after = max(after, dayBefore(on))
+		}
 	}
 	made, err := s.DraftMilestonesDue(ctx, after, through)
 	if ctx.Err() != nil {

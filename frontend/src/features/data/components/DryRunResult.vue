@@ -91,6 +91,7 @@ function said(w: Warning): Part[][] {
     case "not_english":
     case "tax_exempt":
     case "quote_reminders":
+    case "milestones_passed":
       return [text(t(`imports.worth.${w.code}`, { n: whole(n) }, n))];
     case "person_names":
       return each((e) => t("imports.worth.person_names", { ...e }), "person_namesMore");
@@ -106,6 +107,10 @@ function said(w: Warning): Part[][] {
         "invoice_quotes",
         "payment_refunds",
         "payment_credit_notes",
+        "custom_values",
+        "project_products",
+        "project_quotes",
+        "invoice_projects",
       ].includes(v.link ?? "")
         ? v.link
         : "other";

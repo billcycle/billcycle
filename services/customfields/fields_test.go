@@ -128,6 +128,40 @@ func TestAddingAFieldOfEachKind(t *testing.T) {
 
 // What the window cannot keep is refused under the field it is about, and
 // nothing is written.
+// Make is the field as Add keeps one, without who added it, when, or where
+// in its list, and refuses what Add refuses before it reads a thing.
+func TestMakingAField(t *testing.T) {
+	in := accountManager()
+	in.Name, in.Choices = "  Account   manager ", []string{"Sam Ortiz", " ", "Priya  Nair"}
+	in.InPortal, in.CustomerEdits, in.Required = true, true, true
+	f, err := customfields.Make(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Name != "Account manager" || f.NameKey != "account manager" || f.VarName != "account_manager" ||
+		f.RecordKind != models.FieldOnCustomer || !slices.Equal(f.Choices, []string{"Sam Ortiz", "Priya Nair"}) ||
+		!f.InPortal || !f.CustomerEdits || !f.Required || f.ID != 0 || f.SortNo != 0 || f.AddedBy != "" {
+		t.Errorf("made %+v", f)
+	}
+	for _, tt := range []struct {
+		name  string
+		in    customfields.Input
+		field string
+	}{
+		{"no record", customfields.Input{On: "timesheet", Kind: models.FieldText, Name: "Region"}, "on"},
+		{"no type", customfields.Input{On: models.FieldOnQuote, Kind: "colour", Name: "Region"}, "kind"},
+		{"no choices", customfields.Input{On: models.FieldOnQuote, Kind: models.FieldOneOf, Name: "Region"}, "choices"},
+		{"no variable", customfields.Input{On: models.FieldOnQuote, Kind: models.FieldText, Name: "???"}, "name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := customfields.Make(tt.in)
+			if e, field := refusal(t, err); e.Status != 422 || field != tt.field {
+				t.Errorf("refused %d %q under %q, want under %q", e.Status, e.Message, field, tt.field)
+			}
+		})
+	}
+}
+
 func TestAddingAFieldRefused(t *testing.T) {
 	w := newWorld(t)
 	w.add(t, poRequired())

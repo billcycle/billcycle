@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -96,9 +97,9 @@ func TestRead(t *testing.T) {
 		{"no manifest", zipOf(t, entry{"customers.jsonl", customer("c1", "")}),
 			[]string{"The file holds no manifest.json, which says what it is."}},
 		{"a member it does not read", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
-			entry{"files/logo.png", "png"}, entry{"projects.jsonl", "{}"}), []string{
+			entry{"files/logo.png", "png"}, entry{"expenses.jsonl", "{}"}), []string{
 			"files/logo.png: this is not part of an import file this BillCycle reads.",
-			"projects.jsonl: this is not part of an import file this BillCycle reads.",
+			"expenses.jsonl: this is not part of an import file this BillCycle reads.",
 		}},
 		{"a member twice", zipOf(t, one, entry{"customers.jsonl", customer("c1", "")},
 			entry{"customers.jsonl", customer("c2", "")}), []string{"customers.jsonl: the file holds it twice."}},
@@ -125,11 +126,11 @@ func TestRead(t *testing.T) {
 		{"manifest without a version", zipOf(t, entry{importfile.ManifestName, `{"format": "billcycle-import",
 			"written_by": "A test", "written_at": "2026-12-04T10:15:00-05:00", "counts": {}, "totals": {}}`}),
 			[]string{"manifest.json: version is missing."}},
-		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "projects": 0`, ""),
+		{"counts that differ", zipOf(t, manifestOf(`"customers": 2, "expenses": 0`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"products.jsonl", `{"id": "p1", "name": "Care",
 				"kind": "service", "price": "79.00", "currency": "USD", "taxable": false}`}), []string{
 			"manifest.json: counts gives 2 customers, and customers.jsonl holds 1.",
-			"manifest.json: counts names projects, which this BillCycle does not read.",
+			"manifest.json: counts names expenses, which this BillCycle does not read.",
 			"manifest.json: counts does not give the products, and products.jsonl holds 1.",
 		}},
 		{"totals that are not amounts", zipOf(t, manifestOf("", `"invoices": {"XYZ": {"total": "1.00",
@@ -162,15 +163,15 @@ func TestRead(t *testing.T) {
 			"manifest.json: counts gives 1 customers, and customers.jsonl holds 2.",
 		}},
 		{"a field it does not read, and one given twice", zipOf(t, one, entry{"customers.jsonl",
-			customer("c1", `"fields": {"x": 1}, "phone": "1", "phone": "2", "address": {"line3": "Floor 2"}`)}),
+			customer("c1", `"website": "x", "phone": "1", "phone": "2", "address": {"line3": "Floor 2"}`)}),
 			[]string{
-				"customers.jsonl, line 1, c1: fields is not a field this BillCycle reads.",
+				"customers.jsonl, line 1, c1: website is not a field this BillCycle reads.",
 				"customers.jsonl, line 1, c1: phone is given twice.",
 				"customers.jsonl, line 1, c1: address.line3 is not a field this BillCycle reads.",
 			}},
 		{"wrong types", zipOf(t, one, entry{"customers.jsonl", `{"id": 7, "name": "Acme", "contact": [],
 			"terms_days": "30", "currency": "USD", "tax_exempt": "yes", "people": {}, "send_to": "a@example.com",
-			"notes": [1]}`}), []string{
+			"notes": [1], "fields": "x"}`}), []string{
 			"customers.jsonl, line 1: id should be text.",
 			"customers.jsonl, line 1: contact should be an object.",
 			"customers.jsonl, line 1: terms_days should be a whole number.",
@@ -178,6 +179,7 @@ func TestRead(t *testing.T) {
 			"customers.jsonl, line 1: people should be a list.",
 			"customers.jsonl, line 1: send_to should be a list.",
 			"customers.jsonl, line 1: notes[1] should be an object.",
+			"customers.jsonl, line 1: fields should be an object.",
 		}},
 		{"null is left out", zipOf(t, one, entry{"customers.jsonl", customer("c1", `"phone": null`)}), nil},
 		{"required left out, null or empty", zipOf(t, one, entry{"customers.jsonl", `{"id": "c1",
@@ -235,6 +237,22 @@ func TestRead(t *testing.T) {
 				"method": "check", "amount": "10.00", "currency": "USD", "received_on": "2026-12-01",
 				"status": "succeeded", "allocations": [{"invoice": "i1", "amount": "10.00"}]}`}),
 			[]string{"payments.jsonl, line 1, p1: allocations[1].invoice names i1, which invoices.jsonl does not hold."}},
+		{"custom fields, and what records hold in them", zipOf(t,
+			manifestOf(`"customers": 1, "custom_fields": 2`, ""),
+			entry{"customers.jsonl", customer("c1", `"fields": {"f1": "PO-1", "f2": [1, "a"], "f3": 7, "f1": "PO-2",
+				"f4": null, "f9": true}`)},
+			entry{"custom_fields.jsonl", `{"id": "f1", "record": "invoice", "name": "PO number", "kind": "text"}` + "\n" +
+				`{"id": "f2", "record": "project", "name": "Tags", "kind": "several_of", "choices": ["a", 2],
+				"on_pdf": "yes"}`}), []string{
+			"customers.jsonl, line 1, c1: fields.f2[1] should be text.",
+			"customers.jsonl, line 1, c1: fields.f3 should be text, true or false, or a list of text.",
+			"customers.jsonl, line 1, c1: fields.f1 is given twice.",
+			`custom_fields.jsonl, line 2, f2: record is "project", which is not one of customer, invoice, quote, ` +
+				"payment.",
+			"custom_fields.jsonl, line 2, f2: choices[2] should be text.",
+			"custom_fields.jsonl, line 2, f2: on_pdf should be true or false.",
+			"customers.jsonl, line 1, c1: fields names f9, which custom_fields.jsonl does not hold.",
+		}},
 		{"a ref too long", zipOf(t, manifestOf(`"customers": 1, "payments": 1`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"payments.jsonl", `{"id": "p1", "customer": "` +
 				strings.Repeat("c", 65) + `", "method": "check", "amount": "10.00", "currency": "USD", ` +
@@ -273,11 +291,31 @@ func TestReadKeepsWhatItReads(t *testing.T) {
 	}
 }
 
+func TestReadKeepsWhatRecordsHoldInCustomFields(t *testing.T) {
+	f, ps := importfile.Read(zipOf(t, manifestOf(`"customers": 1, "custom_fields": 3`, ""),
+		entry{"customers.jsonl", customer("c1", `"fields": {"f1": "PO-1", "f2": true, "f3": ["Backups", "Phones"],
+			"f4": null}`)},
+		entry{"custom_fields.jsonl", `{"id": "f1", "record": "customer", "name": "PO", "kind": "text"}
+{"id": "f2", "record": "customer", "name": "VIP", "kind": "yes_no", "in_portal": true}
+{"id": "f3", "record": "customer", "name": "Services", "kind": "several_of", "choices": ["Backups", "Phones"]}`}))
+	if ps.Count() > 0 {
+		t.Fatalf("problems: %v", listed(ps))
+	}
+	want := importfile.Fields{"f1": "PO-1", "f2": true, "f3": []string{"Backups", "Phones"}}
+	if got := f.Customers[0].Fields; !reflect.DeepEqual(got, want) {
+		t.Errorf("fields = %#v, want %#v", got, want)
+	}
+	if cf := f.CustomFields[2]; cf.At != 3 || cf.Kind != "several_of" ||
+		!slices.Equal(cf.Choices, []string{"Backups", "Phones"}) || !f.CustomFields[1].InPortal {
+		t.Errorf("custom fields: %+v", f.CustomFields)
+	}
+}
+
 func TestDrop(t *testing.T) {
 	f := &importfile.File{Customers: []importfile.Customer{{ID: "c1"}}, Products: []importfile.Product{{ID: "p1"}}}
 	f.Drop("customers")
 	// A kind this BillCycle does not read has nothing to drop.
-	f.Drop("projects")
+	f.Drop("expenses")
 	if f.Len("customers") != 0 || f.Customers != nil || f.Len("products") != 1 {
 		t.Errorf("customers %v, products %v", f.Customers, f.Products)
 	}

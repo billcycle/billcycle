@@ -48,6 +48,7 @@ func (w *work) compareTotals(ctx context.Context, tx *gorm.DB) error {
 	}{
 		{"invoices", w.compareInvoices}, {"payments", w.comparePayments}, {"credit_notes", w.compareCreditNotes},
 		{"refunds", w.compareRefunds}, {"quotes", w.compareQuotes}, {"subscriptions", w.compareSubscriptions},
+		{"time_entries", w.compareTime},
 	} {
 		if slices.Contains(w.batch.Left, k.kind) || slices.Contains(w.batch.Partly, k.kind) {
 			continue
@@ -220,6 +221,23 @@ func (w *work) compareSubscriptions(ctx context.Context, tx *gorm.DB) error {
 	for _, cur := range currencies(file, amount) {
 		w.compare("totals.subscriptions."+cur+".amount", file[cur].Amount, cur, amount[cur],
 			"the subscriptions imported bill %s a run.")
+	}
+	return nil
+}
+
+// compareTime compares the time's total: its minutes, whoever's they are
+// and whatever they were on, as a project adds its time up. Time on no
+// project may be logged by hand before the import, so only the time it
+// wrote is added up.
+func (w *work) compareTime(ctx context.Context, tx *gorm.DB) error {
+	var minutes int64
+	if err := tx.WithContext(ctx).Model(&models.TimeEntry{}).Select("COALESCE(SUM(minutes), 0)").
+		Where("id > ?", w.before["time_entries"]).Scan(&minutes).Error; err != nil {
+		return fmt.Errorf("add up the time imported: %w", err)
+	}
+	if want := int64(w.file.Manifest.Totals.TimeEntries.Minutes); want != minutes {
+		w.manifestProblem("totals.time_entries.minutes is %d, and the time imported comes to %d minutes.", want,
+			minutes)
 	}
 	return nil
 }

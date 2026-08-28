@@ -38,7 +38,14 @@ func TestWriteWritesWhatReadReads(t *testing.T) {
 				Contact: importfile.Contact{Name: "Jamie", Email: "jamie@example.com", ReceiptsOff: true}, Role: "pays",
 			}},
 			Address: &importfile.Address{City: "Portland", Country: "US"},
+			Fields:  importfile.Fields{"f1": true, "f2": []string{"Backups", "Phones"}},
 		}},
+		CustomFields: []importfile.CustomField{
+			{ID: "f1", Record: "customer", Name: "PO required", Kind: "yes_no"},
+			{ID: "f2", Record: "customer", Name: "Services", Kind: "several_of", Choices: []string{"Backups", "Phones"},
+				OnPDF: true, InPortal: true},
+			{ID: "f3", Record: "invoice", Name: "PO number", Kind: "text", InEmails: true},
+		},
 		Products: []importfile.Product{{ID: "p1", Name: "Care", Kind: "service", Price: "79.00", Currency: "USD"}},
 		TaxRates: []importfile.TaxRate{{ID: "t1", Name: "Sales tax", Rate: "6"}},
 		Invoices: []importfile.Invoice{{
@@ -47,7 +54,7 @@ func TestWriteWritesWhatReadReads(t *testing.T) {
 			Lines: []importfile.Line{{Kind: "item", Product: "p1", Description: "Care", Quantity: "1",
 				UnitPrice: "94.34", Taxable: true, Amount: "94.34"}},
 			Taxes:    []importfile.Tax{{TaxRate: "t1", Base: "94.34", Amount: "5.66"}},
-			Subtotal: "94.34", Tax: "5.66", Total: "100.00",
+			Subtotal: "94.34", Tax: "5.66", Total: "100.00", Fields: importfile.Fields{"f3": "PO-88213"},
 		}},
 		Payments: []importfile.Payment{{
 			ID: "pay1", Customer: "c1", Method: "check", Amount: "60.00", Currency: "USD", ReceivedOn: "2026-12-02",
@@ -62,7 +69,9 @@ func TestWriteWritesWhatReadReads(t *testing.T) {
 	if ps.Count() > 0 {
 		t.Fatalf("problems: %v", listed(ps))
 	}
-	want := map[string]int{"customers": 1, "products": 1, "tax_rates": 1, "invoices": 1, "payments": 1}
+	want := map[string]int{
+		"customers": 1, "products": 1, "tax_rates": 1, "custom_fields": 3, "invoices": 1, "payments": 1,
+	}
 	if out.Manifest.Format != importfile.Format || out.Manifest.Version != importfile.Version ||
 		!reflect.DeepEqual(out.Manifest.Counts, want) || !reflect.DeepEqual(out.Manifest.Totals, in.Manifest.Totals) {
 		t.Errorf("manifest %+v", out.Manifest)
@@ -72,10 +81,13 @@ func TestWriteWritesWhatReadReads(t *testing.T) {
 	for i := range out.Customers {
 		out.Customers[i].At = 0
 	}
+	for i := range out.CustomFields {
+		out.CustomFields[i].At = 0
+	}
 	out.Products[0].At, out.TaxRates[0].At, out.Invoices[0].At, out.Payments[0].At = 0, 0, 0, 0
 	if !reflect.DeepEqual(out.Customers, in.Customers) || !reflect.DeepEqual(out.Invoices, in.Invoices) ||
 		!reflect.DeepEqual(out.Payments, in.Payments) || !reflect.DeepEqual(out.Products, in.Products) ||
-		!reflect.DeepEqual(out.TaxRates, in.TaxRates) {
+		!reflect.DeepEqual(out.TaxRates, in.TaxRates) || !reflect.DeepEqual(out.CustomFields, in.CustomFields) {
 		t.Errorf("read back:\n%+v\nwritten:\n%+v", out, in)
 	}
 	var again bytes.Buffer

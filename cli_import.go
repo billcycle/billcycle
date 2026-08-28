@@ -208,8 +208,11 @@ var foundHow = map[string]string{
 	"subscriptions": "Each on its own schedule, from its next run",
 	"products":      "SKU, name, price, unit and tax",
 	"tax_rates":     "Kept on the invoices, quotes and credit notes that used them",
+	"projects":      "With their tasks and milestones",
+	"custom_fields": "With their values",
 	"credit_notes":  "With their taxes, and where they were applied",
 	"refunds":       "Against the payments they gave back",
+	"time_entries":  "With who logged it, and the invoice that billed it",
 }
 
 // sayImport says on w what the import of the file called name came to:
@@ -273,8 +276,11 @@ var kindNames = map[string][2]string{
 	"subscriptions": {"subscription", "subscriptions"},
 	"products":      {"product", "products"},
 	"tax_rates":     {"tax rate", "tax rates"},
+	"projects":      {"project", "projects"},
+	"custom_fields": {"custom field", "custom fields"},
 	"credit_notes":  {"credit note", "credit notes"},
 	"refunds":       {"refund", "refunds"},
+	"time_entries":  {"time entry", "time entries"},
 }
 
 // kindName is kind as n of its records are named: "1 customer", "8
@@ -403,6 +409,10 @@ func worthKnowing(x *imports.Warning) []string {
 	case imports.WarnQuoteReminders:
 		return []string{fmt.Sprintf("%s within a week: %s reminder is taken as sent.",
 			counted(x.Count, "pending quote runs out", "pending quotes run out"), pick(x.Count, "its", "their"))}
+	case imports.WarnMilestonesPassed:
+		return []string{fmt.Sprintf("%s by today and %s not drafted: invoice %s from %s.",
+			counted(x.Count, "milestone fell due", "milestones fell due"), pick(x.Count, "is", "are"),
+			pick(x.Count, "it", "them"), pick(x.Count, "its project", "their projects"))}
 	case imports.WarnQuotesUninvoiced:
 		var numbers []string
 		for _, e := range x.Examples {
@@ -483,7 +493,7 @@ func unlinked(link string, count int) string {
 		return fmt.Sprintf("%s paid by %s, which are left out: %s what was paid of %s.",
 			counted(count, "invoice was", "invoices were"), kindName(strings.TrimPrefix(link, "invoice_"), 2),
 			pick(count, "it keeps", "they keep"), pick(count, "it", "them"))
-	case "invoice_products", "quote_products", "subscription_products":
+	case "invoice_products", "quote_products", "subscription_products", "project_products":
 		document := strings.TrimSuffix(link, "_products")
 		return fmt.Sprintf("%s a product, which are left out: %s without it.",
 			counted(count, document+" names", document+"s name"), pick(count, "it comes across", "they come across"))
@@ -500,6 +510,13 @@ func unlinked(link string, count int) string {
 			counted(count, "invoice was made", "invoices were made"), pick(count, "a quote's approval",
 				"quotes' approvals"), pick(count, "it comes across", "they come across"),
 			pick(count, "the quote", "them"))
+	case "project_quotes":
+		return fmt.Sprintf("%s from %s, and quotes are left out: %s without %s.",
+			counted(count, "project was started", "projects were started"), pick(count, "a quote", "quotes"),
+			pick(count, "it comes across", "they come across"), pick(count, "the quote", "them"))
+	case "invoice_projects":
+		return fmt.Sprintf("%s a project, which is left out: %s without it.",
+			counted(count, "invoice names", "invoices name"), pick(count, "it comes across", "they come across"))
 	case "payment_refunds":
 		return fmt.Sprintf("%s refunded, and refunds are left out: %s too, as what is left of a payment is "+
 			"known from its refunds.", counted(count, "payment was", "payments were"),
@@ -508,6 +525,9 @@ func unlinked(link string, count int) string {
 		return fmt.Sprintf("%s credit notes' credit, and credit notes are left out: %s too, with %s refunds.",
 			counted(count, "payment gave back", "payments gave back"), pick(count, "it is left out", "they are left out"),
 			pick(count, "its", "their"))
+	case "custom_values":
+		return fmt.Sprintf("%s values in custom fields, which are left out: %s without them.",
+			counted(count, "record holds", "records hold"), pick(count, "it comes across", "they come across"))
 	}
 	return fmt.Sprintf("%s a record left out, and %s without it.", counted(count, "record names", "records name"),
 		pick(count, "comes across", "come across"))

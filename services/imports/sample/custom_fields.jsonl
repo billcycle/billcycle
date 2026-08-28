@@ -1,0 +1,8 @@
+{"id": "cf-po-required", "record": "customer", "name": "PO required", "kind": "yes_no", "added_by": "sortiz"}
+{"id": "cf-account-manager", "record": "customer", "name": "Account manager", "kind": "one_of", "choices": ["Alex Rivera", "Sam Ortiz", "Priya Nair"], "added_by": "alex"}
+{"id": "cf-contract-renews", "record": "customer", "name": "Contract renews", "kind": "date", "added_by": "alex"}
+{"id": "cf-services", "record": "customer", "name": "Services", "kind": "several_of", "choices": ["Managed IT", "Website care", "Backups", "Phones"], "on_pdf": true, "in_portal": true, "added_by": "alex"}
+{"id": "cf-po-number", "record": "invoice", "name": "PO number", "kind": "text", "on_pdf": true, "in_portal": true, "in_emails": true, "added_by": "sortiz"}
+{"id": "cf-site-visits", "record": "invoice", "name": "Site visits", "kind": "number", "in_portal": true, "added_by": "sortiz"}
+{"id": "cf-wanted-by", "record": "quote", "name": "Wanted by", "kind": "date", "on_pdf": true, "in_portal": true, "added_by": "alex"}
+{"id": "cf-deposit-slip", "record": "payment", "name": "Deposit slip", "kind": "text", "added_by": "sortiz"}

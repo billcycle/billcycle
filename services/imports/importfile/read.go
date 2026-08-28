@@ -391,7 +391,8 @@ func (r *reading) refs(f *File) {
 }
 
 // refsIn calls found with every ref v holds, by its path, the kind it
-// names and its value, in v's parts too.
+// names and its value, in v's parts too, the custom fields its fields name
+// among them.
 func (r *reading) refsIn(v reflect.Value, path string, found func(path, kind, ref string)) {
 	for _, f := range fieldsOf(v.Type()) {
 		fv := v.FieldByIndex(f.index)
@@ -399,6 +400,12 @@ func (r *reading) refsIn(v reflect.Value, path string, found func(path, kind, re
 		switch {
 		case f.ref != "" && fv.String() != "":
 			found(name, f.ref, fv.String())
+		case f.kind == "fields":
+			// What a record holds in custom fields names each field by its
+			// id.
+			for _, id := range slices.Sorted(maps.Keys(fv.Interface().(Fields))) {
+				found(name, "custom_fields", id)
+			}
 		case f.kind == "list":
 			for i := range fv.Len() {
 				r.refsIn(fv.Index(i), fmt.Sprintf("%s[%d]", name, i+1), found)

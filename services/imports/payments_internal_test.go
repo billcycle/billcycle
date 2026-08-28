@@ -98,8 +98,8 @@ func TestPaymentsWorthKnowing(t *testing.T) {
 	}
 	// Each kind is said in the order Settings › Invoices & quotes lists
 	// them, and every quote's number moves its count, a draft's too.
-	if len(next) != 4 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0016" ||
-		next[0].Values["next"] != "INV-2026-0017" || next[0].Count != 18 ||
+	if len(next) != 4 || next[0].Values["kind"] != models.CounterInvoice || next[0].Values["last"] != "INV-2026-0017" ||
+		next[0].Values["next"] != "INV-2026-0018" || next[0].Count != 19 ||
 		next[1].Values["kind"] != models.CounterQuote || next[1].Values["last"] != "QUO-2026-0008" ||
 		next[1].Values["next"] != "QUO-2026-0009" || next[1].Count != 5 ||
 		next[2].Values["kind"] != models.CounterCreditNote || next[2].Values["last"] != "CN-2026-0003" ||
@@ -127,7 +127,7 @@ func TestNumbersThatDoNotFit(t *testing.T) {
 	w = l.workOut(t, Sample(), Choices{}, nil)
 	x = warning(w, WarnNoNumberFits)
 	if x == nil || x.Values["kind"] != models.CounterInvoice || x.Values["next"] != "B2026-0001" ||
-		x.Values["misfits"] != "18" || x.Values["last"] != "" {
+		x.Values["misfits"] != "19" || x.Values["last"] != "" {
 		t.Errorf("no number fits: %+v", x)
 	}
 }
@@ -141,7 +141,7 @@ func TestOnlyDraftsMoveNoCount(t *testing.T) {
 			drafts = append(drafts, inv)
 		}
 	}
-	f.Invoices, f.Payments, f.CreditNotes, f.Refunds = drafts, nil, nil, nil
+	f.Invoices, f.Payments, f.CreditNotes, f.Refunds, f.Projects, f.TimeEntries = drafts, nil, nil, nil, nil, nil
 	// A quote has its number from the day it is drafted, so that quotes
 	// move their count whatever their status: none comes here.
 	f.Quotes, f.Subscriptions = nil, nil

@@ -88,19 +88,57 @@ type Source interface {
 }
 
 // needs are the kinds each kind cannot come without, as its records name
-// theirs: leaving a kind out leaves out every kind that needs it.
+// theirs: leaving a kind out leaves out every kind that needs it. Some need
+// a kind only when the file's records name one of it (names).
 var needs = map[string][]string{
 	"quotes":        {"customers", "tax_rates"},
 	"subscriptions": {"customers"},
 	"invoices":      {"customers", "tax_rates"},
+	"projects":      {"customers", "invoices"},
+	"time_entries":  {"projects", "invoices"},
 	"payments":      {"customers", "invoices"},
 	"credit_notes":  {"customers", "tax_rates", "invoices"},
 	"refunds":       {"invoices", "payments"},
 }
 
-// Needs are the kinds kind cannot come without, in the order the file
-// holds them.
-func Needs(kind string) []string { return slices.Clone(needs[kind]) }
+// names reports whether the records of kind in f name one of need, which
+// they then cannot come without. A project names a customer unless it is
+// internal, the business's own, and an invoice once one billed one of its
+// milestones; time names a project unless it was worked on none, and an
+// invoice once one billed it. A milestone or time billed coming without
+// its invoice would be offered to bill again. The records of every other
+// kind need what needs says of them.
+func names(f *importfile.File, kind, need string) bool {
+	switch kind {
+	case "projects":
+		return slices.ContainsFunc(f.Projects, func(p importfile.Project) bool {
+			if need == "customers" {
+				return p.Customer != ""
+			}
+			return slices.ContainsFunc(p.Milestones, func(m importfile.Milestone) bool { return m.Invoice != "" })
+		})
+	case "time_entries":
+		return slices.ContainsFunc(f.TimeEntries, func(e importfile.TimeEntry) bool {
+			if need == "projects" {
+				return e.Project != ""
+			}
+			return e.Invoice != ""
+		})
+	}
+	return true
+}
+
+// Needs are the kinds the records of kind in f cannot come without, in the
+// order the file holds them.
+func Needs(f *importfile.File, kind string) []string {
+	var out []string
+	for _, need := range needs[kind] {
+		if names(f, kind, need) {
+			out = append(out, need)
+		}
+	}
+	return out
+}
 
 // left are the kinds choices leave out of what f holds, with every kind
 // that needs one of them, in the order the file holds them; or a refusal of
@@ -118,7 +156,7 @@ func left(f *importfile.File, choices Choices) ([]string, error) {
 	// that order leaves out what needs a kind left out, however deep.
 	var kinds []string
 	for _, kind := range importfile.Kinds() {
-		for _, need := range needs[kind] {
+		for _, need := range Needs(f, kind) {
 			if out[need] {
 				out[kind] = true
 			}
@@ -179,6 +217,12 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	if slices.Contains(kinds, "subscriptions") {
 		b.unlinkSubscriptions()
+	}
+	if slices.Contains(kinds, "projects") {
+		b.unlinkProjects()
+	}
+	if slices.Contains(kinds, "custom_fields") {
+		b.unlinkValues()
 	}
 	return b, Problems{}, nil
 }
@@ -376,17 +420,30 @@ func (b *Batch) unlinkProducts() {
 			b.Unlinked["subscription_products"]++
 		}
 	}
+	for i := range b.File.Projects {
+		if p := &b.File.Projects[i]; p.Product != "" {
+			p.Product = ""
+			b.Unlinked["project_products"]++
+		}
+	}
 }
 
 // unlinkQuotes drops the quotes the subscriptions name, as the one whose
-// approval started each and those that added its lines, and those the
-// invoices name, as the one whose approval made each, the quotes being
-// left out, counting the subscriptions and the invoices that named one.
+// approval started each and those that added its lines, those the invoices
+// name, as the one whose approval made each, and those the projects name,
+// as the one each started from, the quotes being left out, counting the
+// subscriptions, the invoices and the projects that named one.
 func (b *Batch) unlinkQuotes() {
 	for i := range b.File.Invoices {
 		if inv := &b.File.Invoices[i]; inv.Quote != "" {
 			inv.Quote = ""
 			b.Unlinked["invoice_quotes"]++
+		}
+	}
+	for i := range b.File.Projects {
+		if p := &b.File.Projects[i]; p.Quote != "" {
+			p.Quote = ""
+			b.Unlinked["project_quotes"]++
 		}
 	}
 	for i := range b.File.Subscriptions {
@@ -413,6 +470,42 @@ func (b *Batch) unlinkSubscriptions() {
 			inv.Subscription, inv.RunOn = "", ""
 			b.Unlinked["invoice_subscriptions"]++
 		}
+	}
+}
+
+// unlinkProjects drops the project the invoices name, as the one whose
+// work each bills, the projects being left out, counting the invoices that
+// named one: each comes as one made by hand.
+func (b *Batch) unlinkProjects() {
+	for i := range b.File.Invoices {
+		if inv := &b.File.Invoices[i]; inv.Project != "" {
+			inv.Project = ""
+			b.Unlinked["invoice_projects"]++
+		}
+	}
+}
+
+// unlinkValues drops what the records hold in custom fields, the custom
+// fields being left out, counting the records that held something there:
+// customers, quotes, invoices and payments.
+func (b *Batch) unlinkValues() {
+	drop := func(fields *importfile.Fields) {
+		if len(*fields) > 0 {
+			b.Unlinked["custom_values"]++
+		}
+		*fields = nil
+	}
+	for i := range b.File.Customers {
+		drop(&b.File.Customers[i].Fields)
+	}
+	for i := range b.File.Quotes {
+		drop(&b.File.Quotes[i].Fields)
+	}
+	for i := range b.File.Invoices {
+		drop(&b.File.Invoices[i].Fields)
+	}
+	for i := range b.File.Payments {
+		drop(&b.File.Payments[i].Fields)
 	}
 }
 

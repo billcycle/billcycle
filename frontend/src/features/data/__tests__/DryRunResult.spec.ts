@@ -204,6 +204,41 @@ describe("a dry run's result", () => {
       want: ["1 invoice was made by a quote's approval, and quotes are left out: it comes across without the quote."],
     },
     {
+      name: "projects naming a product left out",
+      warning: { code: "unlinked", count: 2, values: { link: "project_products" } },
+      want: ["2 projects name a product, which are left out: they come across without it."],
+    },
+    {
+      name: "a project started from a quote left out",
+      warning: { code: "unlinked", count: 1, values: { link: "project_quotes" } },
+      want: ["1 project was started from a quote, and quotes are left out: it comes across without the quote."],
+    },
+    {
+      name: "projects started from quotes left out",
+      warning: { code: "unlinked", count: 3, values: { link: "project_quotes" } },
+      want: ["3 projects were started from quotes, and quotes are left out: they come across without them."],
+    },
+    {
+      name: "an invoice billing a project left out",
+      warning: { code: "unlinked", count: 1, values: { link: "invoice_projects" } },
+      want: ["1 invoice names a project, which is left out: it comes across without it."],
+    },
+    {
+      name: "invoices billing projects left out",
+      warning: { code: "unlinked", count: 12, values: { link: "invoice_projects" } },
+      want: ["12 invoices name a project, which is left out: they come across without it."],
+    },
+    {
+      name: "records holding values in custom fields left out",
+      warning: { code: "unlinked", count: 14, values: { link: "custom_values" } },
+      want: ["14 records hold values in custom fields, which are left out: they come across without them."],
+    },
+    {
+      name: "a record holding values in custom fields left out",
+      warning: { code: "unlinked", count: 1, values: { link: "custom_values" } },
+      want: ["1 record holds values in custom fields, which are left out: it comes across without them."],
+    },
+    {
       name: "autopay off",
       warning: { code: "autopay_off", count: 8 },
       want: ["Customers come across with autopay off: no card or account is saved yet."],
@@ -295,6 +330,16 @@ describe("a dry run's result", () => {
       name: "a quote whose reminder is taken as sent",
       warning: { code: "quote_reminders", count: 1 },
       want: ["1 pending quote runs out within a week: its reminder is taken as sent."],
+    },
+    {
+      name: "milestones that fell due",
+      warning: { code: "milestones_passed", count: 3 },
+      want: ["3 milestones fell due by today and are not drafted: invoice them from their projects."],
+    },
+    {
+      name: "a milestone that fell due",
+      warning: { code: "milestones_passed", count: 1 },
+      want: ["1 milestone fell due by today and is not drafted: invoice it from its project."],
     },
     {
       name: "an approved quote no invoice names",

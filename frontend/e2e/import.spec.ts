@@ -7,12 +7,12 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Importing BillCycle's own file through the real server, as somebody moving in from another system does on their
-// first day. The empty Subscriptions page offers an Admin the import, and Home's setup list leads them to it; they
-// download the sample file there and upload it, see what it holds, do a dry run that writes nothing, import it, and read
-// Done. The overview then says what came across, and the sample's quote, credit notes and subscription open with what
-// the file said of them. Undo takes everything back out while the sign-in is recent, and the overview says that too.
-// Billing, who may not import, is offered no import on the pages that start empty, and has no Import & export under
-// Settings.
+// first day. The empty Subscriptions and Projects pages and Settings › Custom fields offer an Admin the import, and
+// Home's setup list leads them to it; they download the sample file there and upload it, see what it holds, do a dry
+// run that writes nothing, import it, and read Done. The overview then says what came across, and the sample's quote,
+// credit notes, subscription and fixed price project open with what the file said of them. Undo takes everything back
+// out while the sign-in is recent, and the overview says that too. Billing, who may not import, is offered no import on
+// the pages that start empty, and has no Import & export under Settings.
 //
 // An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
 // on a port no other test running at once has.
@@ -62,6 +62,28 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     "New subscription",
     "Import from another system",
   ]);
+  // So do the empty Projects page, beside New project, and Settings › Custom fields, beside Add a field, each saying
+  // what an import brings of it.
+  await page.goto(at("/admin/projects"));
+  await expect(page).toHaveTitle("Projects · BillCycle");
+  await expect(page.getByRole("heading", { name: "No projects yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty p")).toHaveText(
+    "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone. Projects and " +
+      "tasks from another system come across when you import.",
+  );
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New project", "Import from another system"]);
+  await page.goto(at("/admin/settings/custom-fields"));
+  await expect(page).toHaveTitle("Custom fields · BillCycle");
+  await expect(page.getByRole("heading", { name: "No custom fields yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty p")).toHaveText(
+    "Add a field for what BillCycle has no place for, such as a purchase order number on invoices. Fields from " +
+      "another system come across when you import.",
+  );
+  await expect(page.locator(".bc-empty").getByRole("button")).toHaveText(["Add a field"]);
+  await expect(page.locator(".bc-empty").getByRole("link", { name: "Import from another system" })).toHaveAttribute(
+    "href",
+    "/admin/settings/data/import",
+  );
   await page.goto(at("/admin/"));
   await expect(page).toHaveTitle("Home · BillCycle");
 
@@ -96,14 +118,17 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   );
   expect(await rows(page)).toEqual([
     ["", "Customers", "8", "Customers", "With their people, notes, terms and tax exemptions"],
-    ["", "Invoices", "19", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0016"],
+    ["", "Invoices", "20", "Invoices", "Numbers kept, INV-2025-0418 to INV-2026-0017"],
     ["", "Payments", "13", "Payments", "With what each paid, and account credit"],
     ["", "Quotes", "5", "Quotes", "With their answers, and what an approval started"],
     ["", "Subscriptions", "9", "Subscriptions", "Each on its own schedule, from its next run"],
     ["", "Products", "6", "Products", "SKU, name, price, unit and tax"],
     ["", "Tax rates", "3", "Taxes", "Kept on the invoices, quotes and credit notes that used them"],
+    ["", "Projects", "5", "Projects", "With their tasks and milestones"],
+    ["", "Custom fields", "8", "Custom fields", "With their values"],
     ["", "Credit notes", "3", "Credit notes", "With their taxes, and where they were applied"],
     ["", "Refunds", "2", "Refunds", "Against the payments they gave back"],
+    ["", "Time entries", "35", "Time", "With who logged it, and the invoice that billed it"],
   ]);
   // Leaving the customers out leaves out what needs them, whose boxes wait for them; brought back, all is as it was.
   await page.getByRole("checkbox", { name: "Bring customers" }).uncheck();
@@ -116,16 +141,18 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.getByRole("checkbox", { name: "Bring subscriptions" }).check();
   await page.getByRole("checkbox", { name: "Bring credit notes" }).check();
   await page.getByRole("checkbox", { name: "Bring refunds" }).check();
+  await page.getByRole("checkbox", { name: "Bring projects" }).check();
+  await page.getByRole("checkbox", { name: "Bring time entries" }).check();
   await page.getByRole("button", { name: "Do a dry run" }).click();
 
   // The dry run: ready, nothing written, and the totals as the file has them.
   await expect(steps).toHaveAttribute("data-stage", "ready", { timeout: 15_000 });
   await expect(page.getByRole("alert").first()).toHaveText(
-    "Ready, and nothing written yet. The totals match the file's: $6,141.65 outstanding in 5 open invoices.",
+    "Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.",
   );
   await expect(page.getByRole("heading", { name: "Worth knowing before you import" })).toBeVisible();
   await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next invoice number goes on from INV-2026-0016: INV-2026-0017.",
+    "The next invoice number goes on from INV-2026-0017: INV-2026-0018.",
   );
   await expect(page.locator("[data-test=worth]")).toContainText(
     "The next quote number goes on from QUO-2026-0008: QUO-2026-0009.",
@@ -138,7 +165,7 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   // Done: what came across, and what to do next.
   await expect(steps).toHaveAttribute("data-stage", "imported", { timeout: 30_000 });
   await expect(page.locator("[data-test=imported]")).toHaveText(
-    /^Imported in .+\. 8 customers, 19 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
+    /^Imported in .+\. 8 customers, 20 invoices, 13 payments, 5 quotes and the rest\. The totals match\.$/,
   );
   await expect(page.locator(".list-group-item .fw-semibold")).toHaveText([
     "Stop the earlier system",
@@ -151,12 +178,12 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" }).click();
   await expect(page).toHaveURL(at("/admin/settings/data"));
   await expect(page.locator("[data-test=comes]")).toHaveText(
-    "Customers 8 · Invoices 19 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Credit notes 3 · " +
-      "Refunds 2",
+    "Customers 8 · Invoices 20 · Payments 13 · Quotes 5 · Subscriptions 9 · Products 6 · Tax rates 3 · Projects 5 · " +
+      "Custom fields 8 · Credit notes 3 · Refunds 2 · Time entries 35",
   );
   await expect(row(page, "What came across")).toContainText(/Imported [A-Z][a-z]{2} \d+, \d{4} by Robin Hale/);
   await expect(row(page, "Imported")).toContainText(
-    "The totals matched the file's: $6,141.65 outstanding in 5 open invoices.",
+    "The totals matched the file's: $9,236.65 outstanding in 6 open invoices.",
   );
   await expect(page.getByText("Another import file goes only into an empty BillCycle.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Start the import" })).toHaveCount(0);
@@ -197,6 +224,38 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
   await expect(page.locator("tbody tr")).toContainText(["INV-2026-0013", "INV-2026-0001", "INV-2025-0431"]);
   const details = page.locator(".card", { has: page.getByRole("heading", { name: "Details" }) });
   await expect(details).toContainText("No; autopay is off");
+
+  // A project at a fixed price, led by whoever imported it as the file's lead has no sign-in here, with its time and
+  // its tasks, one done. Its first milestone was billed by the second line of an imported invoice, so it is billed and
+  // not offered again; the next is drafted on its day, and the last waits for what it waits for.
+  await page.goto(at("/admin/projects"));
+  await expect(page).toHaveTitle("Projects · BillCycle");
+  await page.getByRole("link", { name: "Fleet dashboard, version 2" }).click();
+  await expect(page).toHaveTitle("Fleet dashboard, version 2 · BillCycle");
+  await expect(page.locator(".bc-head .bc-sub")).toHaveText(
+    "Copperline Logistics · Fixed price, $12,000.00 · led by Robin Hale",
+  );
+  const tile = (label: string) =>
+    page.locator(".bc-kpi").filter({ has: page.locator(".lbl").getByText(label, { exact: true }) });
+  await expect(tile("Price").locator(".val")).toHaveText("$12,000.00");
+  await expect(tile("Price").locator(".sub")).toHaveText("$3,000.00 invoiced (25%)");
+  await expect(tile("Hours").locator(".val")).toHaveText("71 of 90 h");
+  await expect(tile("Hours").locator(".sub")).toHaveText("79% of the budget");
+  await expect(tile("Still to invoice").locator(".val")).toHaveText("$9,000.00");
+  const milestones = page.locator("[data-test=milestones] tbody tr");
+  await expect(milestones.locator("td:first-child")).toHaveText(["Design", "Build", "Launch"]);
+  await expect(milestones.locator("td:nth-child(4)")).toHaveText(["Billed", "Scheduled", "Pending"]);
+  await expect(milestones.nth(0).getByRole("button", { name: "Invoice now" })).toHaveCount(0);
+  await expect(milestones.nth(1).getByRole("button", { name: "Invoice now" })).toBeVisible();
+  const tasks = page.locator("[data-test=tasks]");
+  await expect(tasks.locator(".bc-sub")).toHaveText("1 of 3 done");
+  await expect(tasks.getByRole("button", { name: "Design review with dispatch done" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(tasks.getByRole("button", { name: "Driver sign-off done" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("[data-test=budget]")).toContainText("71 h logged");
+  await expect(page.locator("[data-test=budget]")).toContainText("19 h left");
 
   // Undo, with the sign-in still recent, takes it all back out, and the overview says so.
   await page.goto(at("/admin/settings/data"));
@@ -263,6 +322,23 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page).toHaveTitle("Subscriptions · BillCycle");
   await expect(page.getByRole("heading", { name: "No subscriptions yet" })).toBeVisible();
   await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New subscription"]);
+
+  // Nor do the empty Projects and Custom fields, whose sentences leave the import out.
+  await page.goto(at("/admin/projects"));
+  await expect(page).toHaveTitle("Projects · BillCycle");
+  await expect(page.getByRole("heading", { name: "No projects yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty p")).toHaveText(
+    "A project gathers the time logged for a customer, so it can be invoiced by the hour or by milestone.",
+  );
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveText(["New project"]);
+  await page.goto(at("/admin/settings/custom-fields"));
+  await expect(page).toHaveTitle("Custom fields · BillCycle");
+  await expect(page.getByRole("heading", { name: "No custom fields yet" })).toBeVisible();
+  await expect(page.locator(".bc-empty p")).toHaveText(
+    "Add a field for what BillCycle has no place for, such as a purchase order number on invoices.",
+  );
+  await expect(page.locator(".bc-empty").getByRole("button")).toHaveText(["Add a field"]);
+  await expect(page.locator(".bc-empty").getByRole("link")).toHaveCount(0);
 
   // Settings lists no Import & export, and its address is not theirs to open.
   await page.goto(at("/admin/settings/general"));

@@ -58,10 +58,10 @@ func (l *lab) idOf(t *testing.T, imp models.Import, table, id string) uint64 {
 
 // The tables an import writes, all of which an undo empties.
 var undone = []string{
-	"products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines", "quote_taxes",
-	"quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices", "invoice_lines",
-	"invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes", "credit_note_allocations",
-	"refunds", "refund_allocations", "import_rows",
+	"custom_fields", "products", "customers", "people", "customer_people", "customer_notes", "quotes", "quote_lines",
+	"quote_taxes", "quote_decisions", "subscriptions", "subscription_lines", "subscription_changes", "invoices",
+	"invoice_lines", "invoice_taxes", "payments", "payment_allocations", "credit_notes", "credit_note_taxes",
+	"credit_note_allocations", "refunds", "refund_allocations", "custom_values", "import_rows",
 }
 
 func TestUndo(t *testing.T) {
@@ -230,7 +230,55 @@ func TestUndoRefuses(t *testing.T) {
 				CustomerID: &customer, Name: "Exam-room cabling",
 				Status: models.ProjectActive, QuoteID: &quote, CreatedAt: later, UpdatedAt: later,
 			})
-		}, "a project has been started from a quote"},
+		}, "a project has been added since"},
+		{"a project renamed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "projects", l.idOf(t, imp, "projects", "prj-harbor-portal"), "name", "Portal")
+		}, "a project has changed since"},
+		{"a task added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.ProjectTask{
+				ProjectID: l.idOf(t, imp, "projects", "prj-harbor-portal"), Name: "Go live", SortNo: 5, CreatedAt: later,
+			})
+		}, "a task has been added to a project since"},
+		{"a task ticked off", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "project_tasks", l.partOf(t, imp, "project_tasks", "prj-harbor-portal", 3), "done", true)
+		}, "a task has changed since"},
+		{"a milestone added", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.ProjectMilestone{
+				ProjectID: l.idOf(t, imp, "projects", "prj-copperline-fleet"), Name: "Support", Amount: 50000,
+				DueOn: "2027-03-01", SortNo: 4, CreatedAt: later,
+			})
+		}, "a milestone has been added to a project since"},
+		{"a milestone moved", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "project_milestones", l.partOf(t, imp, "project_milestones", "prj-copperline-fleet", 2),
+				"due_on", "2027-02-01")
+		}, "a milestone has changed since"},
+		{"time logged on a project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-harbor-portal")
+			mustCreate(t, l.db, &models.TimeEntry{
+				StaffID: *l.alex.ID, ProjectID: &project, WorkedOn: "2026-12-08", Minutes: 60, Billable: true,
+				CreatedByID: *l.alex.ID, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "time has been logged since"},
+		{"time logged on no project", func(t *testing.T, l *lab, _ models.Import) {
+			mustCreate(t, l.db, &models.TimeEntry{
+				StaffID: *l.alex.ID, WorkedOn: "2026-12-08", Minutes: 15, CreatedByID: *l.alex.ID, CreatedAt: later,
+				UpdatedAt: later,
+			})
+		}, "time has been logged since"},
+		{"logged time changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "time_entries", l.idOf(t, imp, "time_entries", "te-0003"), "note", "Dispatch calls")
+		}, "logged time has changed since"},
+		{"a timer on a project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-billing-move")
+			mustCreate(t, l.db, &models.Timer{StaffID: *l.alex.ID, ProjectID: &project, StartedAt: later})
+		}, "a timer has been started on a project"},
+		{"work on an internal project", func(t *testing.T, l *lab, imp models.Import) {
+			project := l.idOf(t, imp, "projects", "prj-billing-move")
+			mustCreate(t, l.db, &models.Activity{
+				OccurredAt: later, ActorKind: models.ActorStaff, ActorName: "Alex Rivera", Action: "projects.changed",
+				SubjectKind: models.SubjectProject, SubjectID: &project, Details: "{}",
+			})
+		}, worked},
 		{"a quote's answer changed", func(t *testing.T, l *lab, imp models.Import) {
 			var d models.QuoteDecision
 			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-juniper-cabling")).Take(&d).
@@ -323,6 +371,29 @@ func TestUndoRefuses(t *testing.T) {
 			}
 			l.change(t, "subscription_changes", c.ID, "happened_on", "2023-06-01")
 		}, "a subscription has changed since"},
+		{"a custom field added", func(t *testing.T, l *lab, _ models.Import) {
+			mustCreate(t, l.db, &models.CustomField{
+				RecordKind: models.FieldOnCustomer, Name: "Region", NameKey: "region", VarName: "region",
+				Kind: models.FieldText, Choices: []string{}, SortNo: 5, CreatedAt: later, UpdatedAt: later,
+			})
+		}, "a custom field has been added since"},
+		{"a custom field changed", func(t *testing.T, l *lab, imp models.Import) {
+			l.change(t, "custom_fields", l.idOf(t, imp, "custom_fields", "cf-services"), "in_portal", false)
+		}, "a custom field has changed since"},
+		{"a customer's field filled in", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.CustomValue{
+				FieldID:  l.idOf(t, imp, "custom_fields", "cf-po-required"),
+				RecordID: l.idOf(t, imp, "customers", "cus-juniper-ridge"), Value: models.FieldYes, UpdatedAt: later,
+			})
+		}, "a record's custom fields have been filled in since"},
+		{"what a customer holds in a field changed", func(t *testing.T, l *lab, imp models.Import) {
+			var v models.CustomValue
+			if err := l.db.Where("field_id = ? AND record_id = ?", l.idOf(t, imp, "custom_fields", "cf-services"),
+				l.idOf(t, imp, "customers", "cus-harbor-pine")).Take(&v).Error; err != nil {
+				t.Fatal(err)
+			}
+			l.change(t, "custom_values", v.ID, "value", `["Managed IT"]`)
+		}, "what a record holds in a custom field has changed since"},
 		{"a note gone", func(t *testing.T, l *lab, _ models.Import) {
 			if err := l.db.Where("id > 0").Delete(&models.CustomerNote{}).Error; err != nil {
 				t.Fatal(err)
@@ -358,6 +429,18 @@ func mustCreate(t *testing.T, gdb *gorm.DB, row any) {
 	if err := gdb.Create(row).Error; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// partOf is the ID of the row of table, a part of the project the import
+// wrote with the file's id, at place among them.
+func (l *lab) partOf(t *testing.T, imp models.Import, table, project string, place int) uint64 {
+	t.Helper()
+	var ids []uint64
+	if err := l.db.Table(table).Where("project_id = ? AND sort_no = ?", l.idOf(t, imp, "projects", project), place).
+		Pluck("id", &ids).Error; err != nil || len(ids) != 1 {
+		t.Fatalf("%s of %s at %d: %v (%v)", table, project, place, ids, err)
+	}
+	return ids[0]
 }
 
 // change sets column of the row of table with id to value, past every
@@ -442,7 +525,7 @@ func TestAnUndoRefusedAsItRuns(t *testing.T) {
 	if got.Problem != "Undo is no longer possible: a customer has been added since." || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 19 {
+	if n := l.rows(t, "invoices"); n != 20 {
 		t.Errorf("%d invoices kept", n)
 	}
 }
@@ -498,7 +581,7 @@ func TestAnUndoThatFails(t *testing.T) {
 			if got.Status != models.ImportImported || got.Problem != undoFailed || got.RunningKey != nil {
 				t.Errorf("the import is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 			}
-			if n := l.rows(t, "invoices"); n != 19 {
+			if n := l.rows(t, "invoices"); n != 20 {
 				t.Errorf("%d invoices kept", n)
 			}
 		})
@@ -525,7 +608,7 @@ func TestAnUndoTheServerStopped(t *testing.T) {
 	if got.Problem != undoStopped || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
-	if n := l.rows(t, "invoices"); n != 19 {
+	if n := l.rows(t, "invoices"); n != 20 {
 		t.Errorf("%d invoices kept", n)
 	}
 }

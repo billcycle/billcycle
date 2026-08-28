@@ -42,8 +42,11 @@ type table struct {
 }
 
 // carried are the tables an import writes, in the order it writes them,
-// which undo deletes from in the other order.
+// which undo deletes from in the other order. What records hold in custom
+// fields is written with each kind of record that holds it, and comes last,
+// as nothing names it: it is the first to go.
 var carried = []table{
+	{"custom_fields", models.CustomField{}},
 	{"products", models.Product{}},
 	{"customers", models.Customer{}},
 	{"people", models.Person{}},
@@ -56,9 +59,13 @@ var carried = []table{
 	{"subscriptions", models.Subscription{}},
 	{"subscription_lines", models.SubscriptionLine{}},
 	{"subscription_changes", models.SubscriptionChange{}},
+	{"projects", models.Project{}},
+	{"project_tasks", models.ProjectTask{}},
+	{"project_milestones", models.ProjectMilestone{}},
 	{"invoices", models.Invoice{}},
 	{"invoice_lines", models.InvoiceLine{}},
 	{"invoice_taxes", models.InvoiceTax{}},
+	{"time_entries", models.TimeEntry{}},
 	{"payments", models.Payment{}},
 	{"payment_allocations", models.PaymentAllocation{}},
 	{"credit_notes", models.CreditNote{}},
@@ -66,6 +73,7 @@ var carried = []table{
 	{"credit_note_allocations", models.CreditNoteAllocation{}},
 	{"refunds", models.Refund{}},
 	{"refund_allocations", models.RefundAllocation{}},
+	{"custom_values", models.CustomValue{}},
 }
 
 // readBefore notes the highest ID each table the import writes holds before
