@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
@@ -8,6 +8,7 @@ import { json, sam } from "@/__tests__/staff";
 import type { CustomerPage, Listed } from "@/features/customers/api";
 import CustomersView from "@/features/customers/CustomersView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 import { harborListed, juniperListed } from "./customers";
 
@@ -418,6 +419,119 @@ describe("Customers", () => {
     wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
     await flushPromises();
     expect(wrapper.find(".alert-danger").text()).toBe('There is no status "gone".');
+  });
+});
+
+describe("inviting the customers on the list to the portal", () => {
+  const acts = () => wrapper!.findAll(".bc-head .bc-acts > *").map((e) => e.text());
+  const never = (total: number) => page({ total, counts: { all: 40, owing: 0, overdue: 0, archived: 1, autopay: 0 } });
+  // The window, the last put on the page, and when it next says it has opened or closed: Bootstrap takes a moment over
+  // each.
+  const dialog = () => new DOMWrapper([...document.body.querySelectorAll<HTMLElement>(".modal")].at(-1)!);
+  async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+    await new Promise<void>((resolve) => dialog().element.addEventListener(event, () => resolve(), { once: true }));
+    await flushPromises();
+  }
+  async function opens(): Promise<void> {
+    const shown = once("shown.bs.modal");
+    await wrapper!
+      .findAll(".bc-head button")
+      .find((b) => b.text() === "Invite them to the portal")!
+      .trigger("click");
+    await shown;
+  }
+  const footer = () => dialog().findAll(".modal-footer button");
+  const send = () => footer().at(-1)!;
+  const sent = (n: number): unknown => JSON.parse(String(fetchMock.mock.calls[n]![1]!.body));
+  const toasts = () => useToastsStore().items.map((t) => t.message);
+
+  const offered = ["Invite them to the portal", "Export", "New customer"];
+  it.each([
+    ["the customers who never signed in", "/customers?portal=never", editor, 34, offered],
+    ["the customers who never signed in and owe", "/customers?status=owing&portal=never", editor, 3, offered],
+    ["any portal use", "/customers", editor, 34, ["Export", "New customer"]],
+    ["those invited", "/customers?portal=invited", editor, 34, ["Export", "New customer"]],
+    [
+      "the archived, who cannot sign in",
+      "/customers?status=archived&portal=never",
+      editor,
+      1,
+      ["Export", "New customer"],
+    ],
+    ["nobody", "/customers?portal=never", editor, 0, ["Export", "New customer"]],
+    ["a role that may not change customers", "/customers?portal=never", viewer, 34, ["Export"]],
+  ])("is offered, or not, for %s: %s", async (_, at, me, total, want) => {
+    await open(at, me, never(total));
+    expect(acts()).toEqual(want);
+  });
+
+  it("asks first with how many, invites them, says so, and reads the list again", async () => {
+    await open("/customers?portal=never&q=dental&autopay=off", editor, never(34));
+    expect(wrapper!.get(".bc-head button i").classes()).toContain("bi-send");
+    await opens();
+    expect(dialog().get(".modal-title").text()).toBe("Invite 34 customers to the portal?");
+    expect(dialog().get(".modal-body").text()).toBe(
+      "Each one's billing contact gets an email with a link to sign in: 34 emails go now.",
+    );
+    expect(footer().map((b) => b.text())).toEqual(["Cancel", "Send 34 invitations"]);
+    expect(send().classes()).toContain("btn-primary");
+
+    fetchMock.mockResolvedValueOnce(json({ invited: 34 }));
+    fetchMock.mockResolvedValueOnce(json(never(0)));
+    const hidden = once("hidden.bs.modal");
+    await send().trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(String(fetchMock.mock.calls[1]![0])).toBe("/api/v1/admin/customers/invitations");
+    expect(fetchMock.mock.calls[1]![1]!.method).toBe("POST");
+    expect(sent(1)).toEqual({ status: "", q: "dental", portal: "never", autopay: "off", count: 34 });
+    expect(toasts()).toEqual(["34 invitations to the portal are on their way."]);
+    expect(asked(2)).toBe("/api/v1/admin/customers?q=dental&portal=never&autopay=off&limit=50&offset=0");
+    expect(acts()).toEqual(["Export", "New customer"]);
+  });
+
+  it("says when the list has changed, invites nobody, and asks again from the list as it then stands", async () => {
+    await open("/customers?status=owing&portal=never", editor, never(34));
+    await opens();
+    fetchMock.mockResolvedValueOnce(
+      json({ error: "The list has changed: 36 customers now. Look again.", code: "conflict" }, 409),
+    );
+    fetchMock.mockResolvedValueOnce(json(never(36)));
+    await send().trigger("submit");
+    await flushPromises();
+    expect(sent(1)).toEqual({ status: "owing", q: "", portal: "never", autopay: "", count: 34 });
+    expect(dialog().get(".alert-danger").text()).toBe("The list has changed: 36 customers now. Look again.");
+    expect(asked(2)).toBe("/api/v1/admin/customers?status=owing&portal=never&limit=50&offset=0");
+    // The window still asks about the 34 it showed, and Send waits for it to be opened again.
+    expect(dialog().get(".modal-title").text()).toBe("Invite 34 customers to the portal?");
+    expect(send().attributes("disabled")).toBeDefined();
+    expect(toasts()).toEqual([]);
+
+    const hidden = once("hidden.bs.modal");
+    await footer()[0]!.trigger("click");
+    await hidden;
+    await opens();
+    expect(dialog().get(".modal-title").text()).toBe("Invite 36 customers to the portal?");
+    expect(dialog().find(".alert-danger").exists()).toBe(false);
+    expect(send().text()).toBe("Send 36 invitations");
+    expect(send().attributes("disabled")).toBeUndefined();
+  });
+
+  it("says one customer in the singular", async () => {
+    await open("/customers?portal=never", editor, never(1));
+    await opens();
+    expect(dialog().get(".modal-title").text()).toBe("Invite 1 customer to the portal?");
+    expect(dialog().get(".modal-body").text()).toBe(
+      "Their billing contact gets an email with a link to sign in: 1 email goes now.",
+    );
+    expect(send().text()).toBe("Send 1 invitation");
+    fetchMock.mockResolvedValueOnce(json({ invited: 1 }));
+    fetchMock.mockResolvedValueOnce(json(never(0)));
+    const hidden = once("hidden.bs.modal");
+    await send().trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["1 invitation to the portal is on its way."]);
   });
 });
 

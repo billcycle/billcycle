@@ -341,9 +341,10 @@ func languageOf(g settings.General, typed, current string, isNew bool) (string, 
 
 // reservedSlugs are addresses admin's pages and the API use beside a
 // customer's own: /customers/new is the form, /customers/checks the question
-// it asks, /customers/choices what it offers, and
-// /customers/exemption-copies where it uploads a copy of a certificate.
-var reservedSlugs = []string{"new", "checks", "choices", "exemption-copies"}
+// it asks, /customers/choices what it offers,
+// /customers/exemption-copies where it uploads a copy of a certificate, and
+// /customers/invitations where the list invites its customers at once.
+var reservedSlugs = []string{"new", "checks", "choices", "exemption-copies", "invitations"}
 
 // numbered is slug with n after it, for the nth customer whose name makes it.
 func numbered(slug string, n int) string {

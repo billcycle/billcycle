@@ -313,6 +313,27 @@ export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise
   return call<CustomerPage>("GET", `/admin/customers${qs ? `?${qs}` : ""}`, undefined, signal);
 }
 
+// Listing is what makes a list of customers, whatever its order and page: its tab, its search and its filters.
+export type Listing = Pick<Filter, "status" | "q" | "portal" | "autopay">;
+
+// Invitations is what inviting the customers on a list answers (invitationsResponse): how many were invited.
+export interface Invitations {
+  invited: number;
+}
+
+// inviteAll invites to the portal every customer on the list listing makes, as Invite them to the portal does with the
+// Portal filter at Never signed in: each one's contact is emailed a link to sign in. count is how many the list showed;
+// when it holds another number now, the server refuses (conflict), inviting nobody, and says how many it holds.
+export function inviteAll(listing: Listing, count: number): Promise<Invitations> {
+  return call<Invitations>("POST", "/admin/customers/invitations", {
+    status: listing.status ?? "",
+    q: listing.q ?? "",
+    portal: listing.portal ?? "",
+    autopay: listing.autopay ?? "",
+    count,
+  });
+}
+
 // OpenInvoice is an invoice open, as a customer's page lists it (openResponse): due, or overdue once its due day has
 // gone by; what it came to; what is still owed of it once payments have paid some; and what of that bank payments
 // still clearing bring.

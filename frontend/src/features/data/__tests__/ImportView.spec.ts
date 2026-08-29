@@ -381,7 +381,7 @@ describe("the import's steps", () => {
         ]),
     ).toEqual([
       ["Stop the earlier system", "So it sends no more invoices or reminders of its own.", ""],
-      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers"],
+      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers?portal=never"],
       [
         "Connect Stripe and PayPal",
         "Their keys are not in an import file. They take cards, bank accounts and PayPal, and autopay.",
@@ -676,7 +676,7 @@ describe("the import's steps", () => {
     expect(items(w).slice(0, 3)).toEqual([
       ["Stop the earlier system", "So it sends no more invoices or reminders of its own.", ""],
       ["Check the subscriptions", "Each runs from its next date, sent and charged as set.", "/subscriptions"],
-      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers"],
+      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers?portal=never"],
     ]);
     expect(w.get(".list-group-item:nth-child(2) i").classes()).toContain("bi-arrow-repeat");
     w.unmount();

@@ -2550,6 +2550,16 @@ export const en = {
     new: "New customer",
     // Export: the list as it stands, every page of it, as a CSV of the list's columns and each customer's main facts.
     export: "Export",
+    // With the Portal filter at Never signed in, for those who change customers: every customer on the list invited at
+    // once, asked first with how many ("Invite 34 customers to the portal?"), and said once they are.
+    inviteAll: {
+      button: "Invite them to the portal",
+      title: "Invite {n} customer to the portal? | Invite {n} customers to the portal?",
+      body: "Their billing contact gets an email with a link to sign in: {n} email goes now. | Each one's billing contact gets an email with a link to sign in: {n} emails go now.",
+      send: "Send {n} invitation | Send {n} invitations",
+      cancel: "Cancel",
+      sent: "{n} invitation to the portal is on its way. | {n} invitations to the portal are on their way.",
+    },
     csv: {
       file: "customers-{day}.csv",
       name: "Customer",

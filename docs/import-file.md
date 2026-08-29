@@ -1048,7 +1048,8 @@ its box unticked to begin with, and the command invites them with
   have gone, the import can no longer be undone. Should they fail, the
   import stands without them, and says so where it ends: invite them from
   Customers, where the list's Portal filter finds those who never signed
-  in.
+  in, and Invite them to the portal invites each one's billing contact
+  at once.
 
 ## Problems and warnings
 

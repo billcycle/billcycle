@@ -316,11 +316,13 @@ const done = computed(() => {
   const invited = n > 0 ? t("imports.done.invited", { n: n.toLocaleString(locale.value) }, n) : "";
   return { took, counts, match: [t("imports.done.match"), invited].filter(Boolean).join(" ") };
 });
+// Invite customers to the portal opens Customers at those who never signed in, where Invite them to the portal invites
+// them all at once.
 const NEXT = [
-  { key: "stop", icon: "power", to: "" },
-  { key: "subscriptions", icon: "arrow-repeat", to: "admin-subscriptions" },
-  { key: "invite", icon: "people", to: "admin-customers" },
-  { key: "connect", icon: "credit-card", to: "admin-settings-payments" },
+  { key: "stop", icon: "power", to: "", query: {} },
+  { key: "subscriptions", icon: "arrow-repeat", to: "admin-subscriptions", query: {} },
+  { key: "invite", icon: "people", to: "admin-customers", query: { portal: "never" } },
+  { key: "connect", icon: "credit-card", to: "admin-settings-payments", query: {} },
 ];
 const subscribed = computed(() =>
   (imp.value?.result?.brought ?? []).some((b) => b.kind === "subscriptions" && b.count > 0),
@@ -626,7 +628,7 @@ async function undo(): Promise<void> {
                 <div class="fw-semibold">{{ t(`imports.done.${n.key}`) }}</div>
                 <div class="small text-body-secondary">{{ t(`imports.done.${n.key}About`) }}</div>
               </div>
-              <RouterLink v-if="n.to" class="btn btn-outline-secondary btn-sm" :to="{ name: n.to }">
+              <RouterLink v-if="n.to" class="btn btn-outline-secondary btn-sm" :to="{ name: n.to, query: n.query }">
                 {{ t("imports.done.open") }}
               </RouterLink>
             </li>

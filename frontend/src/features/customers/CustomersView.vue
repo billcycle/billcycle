@@ -18,8 +18,10 @@ import {
   type Tab,
 } from "@/features/customers/api";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
+import InviteAllModal from "@/features/customers/components/InviteAllModal.vue";
 import { useCustomerCsv } from "@/features/customers/composables/useCustomerCsv";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
@@ -37,10 +39,16 @@ import { money } from "@/utils/money";
 //
 // Export gives the list as it stands, its tab, search, filters and order, every page of it, as a CSV of the list's
 // columns and each customer's main facts, read a few hundred at a time. Like New customer, it waits for the first.
+//
+// With the Portal filter at Never signed in, those who change customers can invite everyone on the list at once,
+// which the drawing does not show: Invite them to the portal, beside Export, asks first with how many, and emails each
+// one's billing contact a link to sign in. It is never offered on the Archived tab, whose customers cannot sign in,
+// nor for a list of nobody.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
+const toasts = useToastsStore();
 
 const LIMIT = 50;
 const TABS: Tab[] = ["owing", "overdue", "autopay", "archived"];
@@ -148,6 +156,27 @@ const exporting = useAction(async () => {
   download(files.file(), csv(files.rows(listed)));
 });
 
+// Invite them to the portal: the list's tab, search and filters, which the server reads the list by again, and the
+// window that asks first.
+const inviting = ref(false);
+const listing = computed(() => ({
+  status: status.value,
+  q: searched.value,
+  portal: portal.value,
+  autopay: autopay.value,
+}));
+const invitable = computed(
+  () =>
+    portal.value === "never" &&
+    status.value !== "archived" &&
+    session.can("customers.edit") &&
+    (page.value?.total ?? 0) > 0,
+);
+function invited(n: number): void {
+  toasts.success(t("customers.inviteAll.sent", { n: count(n) }, n));
+  void list.load();
+}
+
 // With nobody added yet, and no search, the page says how to begin rather than show an empty list: New customer, and
 // for those who may import (Admins) the import from another system beside it, which the sentence offers only to them.
 const importer = computed(() => session.can("settings.server"));
@@ -202,6 +231,14 @@ const foot = computed(() => {
   <PageHead :title="t('customers.title')" :sub="nobody ? '' : sub">
     <template v-if="!nobody" #actions>
       <button
+        v-if="invitable"
+        type="button"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        @click="inviting = true"
+      >
+        <i class="bi bi-send" aria-hidden="true"></i>{{ t("customers.inviteAll.button") }}
+      </button>
+      <button
         type="button"
         class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
         :disabled="exporting.busy.value"
@@ -220,6 +257,14 @@ const foot = computed(() => {
   </PageHead>
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
   <div v-if="exporting.error.value" class="alert alert-danger" role="alert">{{ exporting.error.value }}</div>
+  <InviteAllModal
+    v-if="session.can('customers.edit')"
+    v-model:open="inviting"
+    :listing="listing"
+    :count="page?.total ?? 0"
+    @done="invited"
+    @changed="list.load()"
+  />
 
   <div v-if="nobody" class="card">
     <div class="card-body">
