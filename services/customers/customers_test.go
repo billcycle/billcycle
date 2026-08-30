@@ -263,6 +263,7 @@ func TestEachCustomerHasAnAddressOfItsOwn(t *testing.T) {
 		{"New", "new-2"},
 		{"Checks", "checks-2"},
 		{"Choices", "choices-2"},
+		{"Invitations", "invitations-2"},
 		{"東京", "customer"},
 		{"大阪", "customer-2"},
 		{"3M Company", "3m-company"},

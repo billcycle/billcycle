@@ -269,6 +269,7 @@ type Invoice struct {
 	RunOn        string   `json:"run_on,omitempty" import:"day"`
 	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
 	Project      string   `json:"project,omitempty" import:"ref(projects)"`
+	EarlierLinks []string `json:"earlier_links,omitempty" import:"list of path"`
 	Fields       Fields   `json:"fields,omitempty" import:"fields"`
 }
 
@@ -384,6 +385,7 @@ type Quote struct {
 	Decision     *Decision   `json:"decision,omitempty" import:"object"`
 	CreatedBy    string      `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string      `json:"created_at,omitempty" import:"instant"`
+	EarlierLinks []string    `json:"earlier_links,omitempty" import:"list of path"`
 	Fields       Fields      `json:"fields,omitempty" import:"fields"`
 }
 

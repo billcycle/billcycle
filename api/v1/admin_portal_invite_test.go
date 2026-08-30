@@ -15,12 +15,18 @@ package v1_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
 )
+
+// invitationsBody is what inviting the customers on the list answers.
+type invitationsBody struct {
+	Invited int `json:"invited"`
+}
 
 // emailsTo are the templates of the emails queued to address, the first
 // first, and the parameters each kept.
@@ -189,4 +195,58 @@ func TestSendingASignInLinkWhenTheDatabaseFails(t *testing.T) {
 	sam := billing(t, a)
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"})
 	failed(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/sign-in-links", cookie: sam}))
+}
+
+// Invite them to the portal invites every customer on the list, when it
+// holds as many as it showed: each contact is emailed the invitation, which
+// each customer's Activity says Sam sent, and the list of those who never
+// signed in holds nobody after. The same count again is refused, as the
+// list has changed, and so is a Viewer, who changes no customer.
+func TestInvitingEveryCustomerWhoNeverSignedIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	invite := func(count int, cookie *http.Cookie) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/invitations", cookie: cookie,
+			body: map[string]any{"status": "", "q": "", "portal": "never", "autopay": "", "count": count}})
+	}
+
+	expect(t, invite(2, kim), http.StatusForbidden, "")
+	rec := invite(3, sam)
+	expect(t, rec, http.StatusConflict, "conflict")
+	if got := decode[errorBody](t, rec).Error; got != "The list has changed: 2 customers now. Look again." {
+		t.Errorf("a count that changed: %q", got)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/invitations", cookie: sam,
+		body: map[string]any{"portal": "invited", "count": 0}}), http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/invitations", cookie: sam,
+		body: "not an object"}), http.StatusUnprocessableEntity, "validation_failed")
+
+	rec = invite(2, sam)
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[invitationsBody](t, rec); got.Invited != 2 {
+		t.Errorf("invited %+v", got)
+	}
+	for address, customer := range map[string]string{
+		"billing@harborpine.example": "Harbor & Pine Dental", "billing@kestrel.example": "Kestrel Law",
+	} {
+		if templates, kept := a.emailsTo(address); len(templates) != 1 || templates[0] != "portal_invite" ||
+			kept[0]["by"] != "Sam Ortiz" || kept[0]["customer"] != customer {
+			t.Errorf("emailed %s %v %v", address, templates, kept)
+		}
+	}
+	if n := a.rows(&models.Activity{}, "action = ? AND actor_name = ?", "portal.invited", "Sam Ortiz"); n != 2 {
+		t.Errorf("%d invitations on the trail", n)
+	}
+	if list := a.customers(sam, "?portal=never"); len(list.Items) != 0 {
+		t.Errorf("never signed in after: %+v", list.Items)
+	}
+	rec = invite(2, sam)
+	expect(t, rec, http.StatusConflict, "conflict")
+	if got := decode[errorBody](t, rec).Error; got != "The list has changed: no customers now. Look again." {
+		t.Errorf("again: %q", got)
+	}
 }

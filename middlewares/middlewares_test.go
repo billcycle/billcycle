@@ -179,6 +179,42 @@ func TestSkipPaths(t *testing.T) {
 	}
 }
 
+// A path withheld is kept out of every line logged of its request from then
+// on, the request's own at the end included, and the rest of what they say
+// stays.
+func TestWithholdPath(t *testing.T) {
+	log, buf := capture()
+	r := gin.New()
+	r.Use(middlewares.RequestID(log), middlewares.RequestLogger())
+	r.GET("/kept/:key", func(c *gin.Context) {
+		middlewares.WithholdPath(c)
+		middlewares.Logger(c).Info("looked")
+		c.Status(http.StatusFound)
+	})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/kept/2f9c", nil))
+
+	got := lines(t, buf)
+	if len(got) != 2 || strings.Contains(buf.String(), "2f9c") {
+		t.Fatalf("logged:\n%s", buf)
+	}
+	for _, line := range got {
+		if line["path"] != middlewares.Withheld || line["method"] != http.MethodGet || line["request_id"] == "" {
+			t.Errorf("logged %v", line)
+		}
+	}
+	if got[1]["route"] != "/kept/:key" || got[1]["status"] != float64(http.StatusFound) {
+		t.Errorf("the request's own line is %v", got[1])
+	}
+
+	// A handler unit test has nothing to withhold from, and nothing breaks.
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	middlewares.WithholdPath(c)
+	if middlewares.Logger(c) != slog.Default() {
+		t.Error("a logger was made from nothing")
+	}
+}
+
 func TestLoggerFallsBackWithoutMiddleware(t *testing.T) {
 	// A handler unit test does not run the middleware chain, and this must not
 	// panic there.

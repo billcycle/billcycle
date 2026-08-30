@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/staff"
@@ -53,6 +54,8 @@ func newRouter(t *testing.T) *gin.Engine {
 	}
 	d.DB = gdb
 	d.Staff = staff.New(gdb, staff.Options{}, log)
+	// The earlier links an import kept, of which there are none here.
+	d.Earlier = earlier.New(gdb, nil)
 
 	r := gin.New()
 	api.RegisterAPI(r, d)
@@ -257,6 +260,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/customers/:slug/views",
 		"POST /api/v1/admin/customers/checks",
 		"POST /api/v1/admin/customers/exemption-copies",
+		"POST /api/v1/admin/customers/invitations",
 		"POST /api/v1/admin/email-templates/:kind/previews",
 		"POST /api/v1/admin/email-templates/:kind/tests",
 		"POST /api/v1/admin/emails/:id/resend",

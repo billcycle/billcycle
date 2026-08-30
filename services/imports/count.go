@@ -36,13 +36,17 @@ type Found struct {
 }
 
 // FoundKind is one kind of record an upload holds: how many, the kinds it
-// cannot come without, and for invoices the first and last numbers kept.
+// cannot come without, for invoices the first and last numbers kept, for
+// invoices and quotes how many carry earlier links, and for customers how
+// many of their people had a login, whom the import can invite.
 type FoundKind struct {
-	Kind  string   `json:"kind"`
-	Count int      `json:"count"`
-	Needs []string `json:"needs,omitempty"`
-	First string   `json:"first,omitempty"`
-	Last  string   `json:"last,omitempty"`
+	Kind   string   `json:"kind"`
+	Count  int      `json:"count"`
+	Needs  []string `json:"needs,omitempty"`
+	First  string   `json:"first,omitempty"`
+	Last   string   `json:"last,omitempty"`
+	Linked int      `json:"linked,omitempty"`
+	Logins int      `json:"logins,omitempty"`
 }
 
 // Result is what stopped a step of an import, or what its dry run or its
@@ -56,6 +60,11 @@ type Result struct {
 	Open     []Open     `json:"open,omitempty"`
 	// Brought is what the import brings, kind by kind.
 	Brought []Brought `json:"brought,omitempty"`
+	// Invited are the people who had a login that the import invited to
+	// the portal as it ended, and NotInvited those it could not, as their
+	// invitations failed: none went, and the import stands.
+	Invited    int `json:"invited,omitempty"`
+	NotInvited int `json:"not_invited,omitempty"`
 }
 
 // Brought is how many records of a kind an import brings.
@@ -119,13 +128,20 @@ var shown = []string{
 // its invoice numbers read as in says invoices are numbered.
 func found(f *importfile.File, in settings.Invoicing) Found {
 	out := Found{Kinds: []FoundKind{}}
+	linked := map[string]int{}
+	for _, d := range carryingLinks(f) {
+		linked[d.kind]++
+	}
 	for _, kind := range shown {
 		if f.Len(kind) == 0 {
 			continue
 		}
-		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(f, kind)}
-		if kind == "invoices" {
+		k := FoundKind{Kind: kind, Count: f.Len(kind), Needs: Needs(f, kind), Linked: linked[kind]}
+		switch kind {
+		case "invoices":
 			k.First, k.Last = firstAndLast(f.Invoices, in.InvoiceFormat, in.InvoiceDigits)
+		case "customers":
+			k.Logins = len(toInvite(f))
 		}
 		out.Kinds = append(out.Kinds, k)
 	}

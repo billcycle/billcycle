@@ -123,6 +123,14 @@ const (
 	// has passed by the import with no invoice billing them, which it does
 	// not draft: staff invoice them from their projects.
 	WarnMilestonesPassed = "milestones_passed"
+	// WarnEarlierLinks counts the invoices and the quotes that keep their
+	// earlier links (Values: invoices, quotes), and says how long links in
+	// emails last (Values: length, as Settings › Customer portal writes
+	// it: "2160h"), which the links do, from the import.
+	WarnEarlierLinks = "earlier_links"
+	// WarnInvitations counts the people who had a login, whom the import
+	// invites to the portal as it ends.
+	WarnInvitations = "invitations"
 )
 
 // work is one import worked out from a batch: what each record becomes,
@@ -194,6 +202,12 @@ type work struct {
 	// total records it writes, each with what is part of it.
 	progress    func(Progress)
 	done, total int64
+
+	// invite is whether the people who had a login are invited to the
+	// portal as the import ends, and invited and notInvited how many were,
+	// and how many could not be, once it has.
+	invite              bool
+	invited, notInvited int
 }
 
 // newWork starts working out the import of b, by the importing Admin, at
@@ -261,10 +275,12 @@ func (w *work) check(ctx context.Context) error {
 	w.checkProducts()
 	w.checkRates()
 	w.checkCustomers()
+	w.checkInvitations()
 	w.checkQuotes()
 	w.checkSubscriptions()
 	w.checkProjects()
 	w.checkInvoices()
+	w.checkEarlierLinks()
 	w.checkBilled()
 	w.checkTime()
 	w.checkPayments()
@@ -327,6 +343,9 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.writeRefunds(ctx, tx); err != nil {
 		return err
 	}
+	if err := w.writeEarlierLinks(ctx, tx); err != nil {
+		return err
+	}
 	// What the records hold in the file's fields is read back by the
 	// fields, once every record is written.
 	if err := w.readBack(ctx, tx, "custom_values", "field_id", w.idsOf("custom_fields")); err != nil {
@@ -375,7 +394,10 @@ func (w *work) report() {
 // before it is imported, what the open invoices come to, and what it
 // brings of each kind.
 func (w *work) result() Result {
-	return Result{Problems: w.problems, Warnings: w.warnings, Open: w.open, Brought: w.brought()}
+	return Result{
+		Problems: w.problems, Warnings: w.warnings, Open: w.open, Brought: w.brought(), Invited: w.invited,
+		NotInvited: w.notInvited,
+	}
 }
 
 // brought is how many records of each kind the import brings, those left

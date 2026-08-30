@@ -300,6 +300,22 @@ func (h *Handler) taxOf(ctx context.Context, c *models.Customer) (*taxResponse, 
 	return out, nil
 }
 
+// invitationsRequest is the list's Invite them to the portal: its tab, its
+// search and its filters, by the names the list's own address gives them,
+// and how many customers it showed, which must be how many it holds.
+type invitationsRequest struct {
+	Status  string `json:"status"`
+	Q       string `json:"q"`
+	Portal  string `json:"portal"`
+	Autopay string `json:"autopay"`
+	Count   int64  `json:"count"`
+}
+
+// invitationsResponse is how many customers were invited.
+type invitationsResponse struct {
+	Invited int `json:"invited"`
+}
+
 // customersResponse is a page of customers, how many each tab holds,
 // whatever the search, and what they owe (owedTotalsResponse).
 type customersResponse struct {

@@ -95,9 +95,10 @@ type ListOptions struct {
 }
 
 // listed is the customers a list with options o holds, whatever its page,
-// and the order they come in.
-func (s *Service) listed(ctx context.Context, o ListOptions) (*gorm.DB, string, error) {
-	q, err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Customer{}), o.Status)
+// read through from (the database, or a transaction), and the order they
+// come in.
+func (s *Service) listed(from *gorm.DB, o ListOptions) (*gorm.DB, string, error) {
+	q, err := s.ofStatus(from.Model(&models.Customer{}), o.Status)
 	if err != nil {
 		return nil, "", err
 	}
@@ -174,7 +175,7 @@ var charging = []string{models.AutopayOn, models.AutopayPaused}
 // List is a page of customers, and how many there are in all with the same
 // options.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, int64, error) {
-	q, sort, err := s.listed(ctx, o)
+	q, sort, err := s.listed(s.db.WithContext(ctx), o)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -257,7 +258,7 @@ func (s *Service) PortalUse(ctx context.Context) (PortalUse, error) {
 		{models.PortalInvited, "invited to the portal", &u.Invited},
 		{models.PortalNever, "never invited to the portal", &u.Never},
 	} {
-		q, _, _ := s.listed(ctx, ListOptions{Portal: by.standing})
+		q, _, _ := s.listed(s.db.WithContext(ctx), ListOptions{Portal: by.standing})
 		if err := q.Count(by.n).Error; err != nil {
 			return PortalUse{}, fmt.Errorf("count the customers %s: %w", by.who, err)
 		}
@@ -446,7 +447,7 @@ func inOrder(sums map[string]int64, first string) []Owed {
 // it, in each currency, the business's first: with no options, what the
 // customers on the lists owe.
 func (s *Service) Owed(ctx context.Context, o ListOptions) ([]Owed, error) {
-	q, _, err := s.listed(ctx, o)
+	q, _, err := s.listed(s.db.WithContext(ctx), o)
 	if err != nil {
 		return nil, err
 	}

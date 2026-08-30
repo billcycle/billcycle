@@ -120,6 +120,7 @@ func TestCheckTheTime(t *testing.T) {
 			void := *invoiceOf(t, f, "inv-2026-0015")
 			void.ID, void.Number, void.Customer, void.Project = "inv-harbor-void", "INV-2026-0018", "cus-harbor-pine",
 				"prj-harbor-portal"
+			void.EarlierLinks = nil
 			f.Invoices = append(f.Invoices, void)
 			f.Manifest.Counts["invoices"]++
 			e := entryOf(t, f, "te-0013")

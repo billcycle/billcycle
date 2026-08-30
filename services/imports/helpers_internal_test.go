@@ -31,6 +31,10 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -50,6 +54,11 @@ type lab struct {
 	svc   *Service
 	rules *testRules
 	alex  audit.Actor
+	// links are the links the import makes for earlier links, as the site
+	// reads them.
+	links *links.Service
+	// inviter is the portal, as it invites the people who had a login.
+	inviter *portal.Service
 }
 
 func newLab(t *testing.T) *lab {
@@ -63,9 +72,21 @@ func newLab(t *testing.T) *lab {
 	l := &lab{db: gdb, rules: &testRules{v: v}}
 	clock := func() time.Time { return testNow }
 	log := testsupport.Logger()
+	keys := testKeys(t)
+	l.links = links.New(gdb, keys, "https://billing.northwind.example", clock, l.rules)
+	renderer, err := mail.NewRenderer("https://billing.northwind.example", l.rules.Current, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.inviter = portal.New(gdb, portal.Options{
+		Mailer: mail.NewOutbox(keys, renderer, clock), LinkURL: "https://billing.northwind.example/sign-in/link",
+		Settings: l.rules, Now: clock,
+	}, log)
 	l.svc = New(gdb, l.rules, Uses{
 		Invoices:     invoices.New(gdb, l.rules, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
 		Counters:     counters.New(gdb, l.rules, counters.Options{Now: clock}, log),
+		Links:        l.links,
+		Inviter:      l.inviter,
 		AboutRecords: aboutRecords,
 	}, Options{Now: clock}, log)
 	alex := models.Staff{
@@ -77,6 +98,16 @@ func newLab(t *testing.T) *lab {
 	}
 	l.alex = audit.Staff(alex.ID, alex.Name)
 	return l
+}
+
+// testKeys are the keys the tests' links are signed with.
+func testKeys(t *testing.T) *secrets.Secrets {
+	t.Helper()
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
 }
 
 // aboutRecords is activity.AboutRecords, which these tests cannot import,

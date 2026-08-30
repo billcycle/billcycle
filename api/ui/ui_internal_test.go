@@ -30,7 +30,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/build"
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/earlier"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -612,5 +614,154 @@ func TestTheSitesPageCarriesTheBrand(t *testing.T) {
 	}
 	if got := withBrand([]byte(fakeSite), ours); string(got) != fakeSite {
 		t.Errorf("a page with no head = %q", got)
+	}
+}
+
+// leads stands in for services/earlier: the earlier links kept, by the
+// address each was asked for at, and what was asked.
+type leads struct {
+	to    map[string]string
+	err   error
+	asked []string
+}
+
+func (l *leads) Lead(_ context.Context, target string) (string, bool, error) {
+	l.asked = append(l.asked, target)
+	to, ok := l.to[target]
+	return to, ok, l.err
+}
+
+// answer is what a listener serving p of the stand-in build answers method
+// at target with, with the request's log lines written into a buffer, as the
+// server writes them.
+func answer(t *testing.T, p Pages, method, target string) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	r := gin.New()
+	r.Use(middlewares.RequestID(log), middlewares.RequestLogger())
+	mount(r, fakeSPA(), p, log)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), method, target, nil))
+	return w, buf.String()
+}
+
+// An earlier link a GET or a HEAD asks for at one of the site's addresses
+// is sent on to the link it leads to, as it was asked for, query and all;
+// any other method, an address that leads nowhere, and one BillCycle
+// answers itself have the page they always had, and admin's addresses,
+// beside the site or on an address of their own, are never earlier links.
+// Whatever address may be one is withheld from the request's log lines.
+func TestEarlierLinksAreSentOn(t *testing.T) {
+	const (
+		invoice = "/billing/invoices/view/2f9c4e7a1b6d8053"
+		query   = "/index.cgi?page=invoice&key=2f9c4e7a1b6d8053"
+		link    = "https://billing.northwind.example/i/1-abc"
+	)
+	kept := map[string]string{invoice: link, query: link}
+	tests := []struct {
+		name, method, target string
+		pages                Pages
+		// to is where it is sent, "" for nowhere; page is the page it is
+		// answered with otherwise, and status how.
+		to, page string
+		status   int
+		// asked is whether the earlier links are asked, withheld whether
+		// the address is kept out of the log.
+		asked, withheld bool
+	}{
+		{"an earlier link", http.MethodGet, invoice, beside, link, "", http.StatusFound, true, true},
+		{"by its query", http.MethodGet, query, beside, link, "", http.StatusFound, true, true},
+		{"asked about", http.MethodHead, invoice, beside, link, "", http.StatusFound, true, true},
+		{"sent to", http.MethodPost, invoice, beside, "", fakeSite, http.StatusOK, false, true},
+		{"an address that leads nowhere", http.MethodGet, "/billing/invoices/view/0", beside, "", fakeSite,
+			http.StatusOK, true, true},
+		{"a page of the site's", http.MethodGet, "/invoices/42", beside, "", fakeSite, http.StatusOK, false, false},
+		{"a page of the site's, in capitals", http.MethodGet, "/INVOICES/42", beside, "", fakeSite, http.StatusOK,
+			false, false},
+		{"the portal's home", http.MethodGet, "/", beside, "", fakeSite, http.StatusOK, false, false},
+		{"admin's, beside the site", http.MethodGet, "/admin/customers", beside, "", adminAt("/admin/"),
+			http.StatusOK, false, false},
+		{"admin's, where admin is elsewhere", http.MethodGet, "/admin/customers", Pages{Site: true}, "", fakeSite,
+			http.StatusNotFound, false, false},
+		{"admin's own address", http.MethodGet, invoice, Pages{AdminBase: "/"}, "", adminAt("/"), http.StatusOK,
+			false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &leads{to: kept}
+			p := tt.pages
+			p.Earlier = l
+			w, logged := answer(t, p, tt.method, tt.target)
+			if w.Code != tt.status || w.Header().Get("Location") != tt.to {
+				t.Fatalf("%s %s = %d to %q, want %d to %q", tt.method, tt.target, w.Code,
+					w.Header().Get("Location"), tt.status, tt.to)
+			}
+			if tt.to != "" && w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("Cache-Control = %q", w.Header().Get("Cache-Control"))
+			}
+			if tt.page != "" && tt.method != http.MethodHead && w.Body.String() != tt.page {
+				t.Errorf("the page = %q, want %q", w.Body, tt.page)
+			}
+			if asked := len(l.asked) > 0; asked != tt.asked || (asked && l.asked[0] != tt.target) {
+				t.Errorf("asked %q", l.asked)
+			}
+			first, _, _ := strings.Cut(strings.TrimPrefix(tt.target, "/"), "/")
+			if tt.withheld == strings.Contains(logged, first) || tt.withheld != strings.Contains(logged,
+				"path="+middlewares.Withheld) {
+				t.Errorf("logged:\n%s", logged)
+			}
+		})
+	}
+}
+
+// An earlier link asked for in a request that names the server too, as one
+// sent to a proxy does, is looked for by its path and query alone.
+func TestAnEarlierLinkAskedOfAProxy(t *testing.T) {
+	l := &leads{to: map[string]string{"/view?key=2f9c": "https://billing.northwind.example/q/1-abc"}}
+	r := gin.New()
+	mount(r, fakeSPA(), Pages{Site: true, Earlier: l}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	req.RequestURI = "http://billing.example.com/view?key=2f9c"
+	req.URL.Path, req.URL.RawQuery = "/view", "key=2f9c"
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "https://billing.northwind.example/q/1-abc" {
+		t.Errorf("sent to %d %q (asked %q)", w.Code, w.Header().Get("Location"), l.asked)
+	}
+}
+
+// When the earlier links cannot be read, the site's page is sent, as for an
+// address that leads nowhere, and the log says why without the address.
+func TestEarlierLinksThatCannotBeRead(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	r := gin.New()
+	mount(r, fakeSPA(), Pages{Site: true, Earlier: &leads{err: errors.New("the database is down")}}, log)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/billing/view/2f9c", nil))
+	if w.Code != http.StatusOK || w.Body.String() != fakeSite {
+		t.Fatalf("GET = %d %q", w.Code, w.Body)
+	}
+	if logged := buf.String(); !strings.Contains(logged, "the database is down") || strings.Contains(logged, "2f9c") {
+		t.Errorf("logged:\n%s", logged)
+	}
+}
+
+// The addresses the server answers before the interface does are among
+// those no earlier link can be: the API's, the brand's pictures, admin's,
+// and the two files with routes of their own.
+func TestTheServersAddressesAreNoEarlierLinks(t *testing.T) {
+	addresses := []string{AdminPath, "/favicon.ico", "/robots.txt"}
+	for _, p := range apiPrefixes {
+		addresses = append(addresses, strings.TrimSuffix(p, "/"))
+	}
+	addresses = append(addresses, apiRoots...)
+	for _, a := range addresses {
+		for _, target := range []string{a, a + "/", a + "/x?y=z"} {
+			if !earlier.Answered(target) {
+				t.Errorf("%s could be an earlier link", target)
+			}
+		}
 	}
 }

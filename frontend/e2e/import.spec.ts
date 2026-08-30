@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 
 import { expect, request, test, type Page } from "@playwright/test";
 
+import { importSample, staff } from "./importing";
+import { inbox } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
@@ -13,6 +15,10 @@ import { startWithAdmin, type Started } from "./start";
 // credit notes, subscription and fixed price project open with what the file said of them. Undo takes everything back
 // out while the sign-in is recent, and the overview says that too. Billing, who may not import, is offered no import on
 // the pages that start empty, and has no Import & export under Settings.
+//
+// After the import, the links the earlier system emailed, which the file carries, open the same invoices and quotes in
+// BillCycle, until Settings › Customer portal's Revoke every link stops them with every other link, when they offer a
+// fresh one; and Customers, filtered to those who never signed in, invites them all to the portal at once.
 //
 // An import goes only into an empty BillCycle, and fills it, so each test has a server to itself, with its first Admin,
 // on a port no other test running at once has.
@@ -346,4 +352,81 @@ test("Billing is offered no import, and has no Import & export under Settings", 
   await expect(page.locator(".bc-sidenav").getByRole("link", { name: "Import & export" })).toHaveCount(0);
   await page.goto(at("/admin/settings/data/import"));
   await expect(page.getByRole("heading", { level: 1, name: "You can't open this page" })).toBeVisible();
+});
+
+test("an earlier system's links open the same invoice and quote after the import, until every link is revoked", async ({
+  page,
+  browser,
+}) => {
+  const api = await staff(server!.address);
+  await importSample(api);
+  await api.dispose();
+
+  // Links still in the customers' inboxes, one by its path and one by its query, open the same invoices in BillCycle,
+  // at a link of its own; and so does one to a quote.
+  const customer = await browser.newContext({ locale: "en-US" });
+  const holder = await customer.newPage();
+  await holder.goto(at("/billing/invoices/view/5b7a2e9d4c18f603"));
+  await expect(holder).toHaveTitle(/^Invoice INV-2026-0016 · /);
+  await expect(holder).toHaveURL(/\/i\/[A-Za-z0-9_-]+$/);
+  await expect(holder.getByText("Opened from your email link")).toBeVisible();
+  await expect(holder.getByRole("article", { name: "Invoice INV-2026-0016" })).toContainText(
+    "Juniper Ridge Veterinary",
+  );
+  await holder.goto(at("/index.cgi?page=invoice&key=2f9c4e7a1b6d8053"));
+  await expect(holder).toHaveTitle(/^Invoice INV-2026-0009 · /);
+  await expect(holder.getByRole("article", { name: "Invoice INV-2026-0009" })).toContainText("Copperline Logistics");
+  await holder.goto(at("/billing/quotes/view/9e2b6d4a1f83c750"));
+  await expect(holder).toHaveTitle(/^Quote QUO-2026-0007 · /);
+  await expect(holder).toHaveURL(/\/q\/[A-Za-z0-9_-]+$/);
+
+  // Revoke every link stops them, with every other link.
+  await signIn(page, "/admin/settings/portal", ADMIN.username, ADMIN.password);
+  await expect(page).toHaveTitle("Customer portal · BillCycle");
+  const revoke = page
+    .locator(".bc-set")
+    .filter({ has: page.getByRole("heading", { level: 3, name: /^Revoke every link/ }) });
+  await revoke.getByRole("button", { name: "Revoke every link" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revoke every link?" });
+  await dialog.getByLabel("Why").fill("Moved from the earlier system");
+  await dialog.getByRole("button", { name: "Revoke every link" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(revoke).toContainText(`by ${ADMIN.name}`);
+
+  // The same earlier link now says it has expired, and offers a fresh one.
+  await holder.goto(at("/billing/invoices/view/5b7a2e9d4c18f603"));
+  await expect(holder).toHaveTitle(/^This link has expired · /);
+  await expect(holder.getByRole("heading", { name: "This link has expired" })).toBeVisible();
+  await expect(holder.getByRole("button", { name: "Email me a new link" })).toBeVisible();
+  await customer.close();
+});
+
+test("after the import, Customers invites everyone who never signed in to the portal at once", async ({ page }) => {
+  const api = await staff(server!.address);
+  await importSample(api);
+  await api.dispose();
+
+  // The seven customers on the lists came across never invited; the archived one is not among them.
+  await signIn(page, "/admin/customers?portal=never", ADMIN.username, ADMIN.password);
+  await expect(page).toHaveTitle("Customers · BillCycle");
+  await expect(page.locator("tbody tr")).toHaveCount(7);
+  await page.getByRole("button", { name: "Invite them to the portal" }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite 7 customers to the portal?" });
+  await expect(dialog).toContainText(
+    "Each one's billing contact gets an email with a link to sign in: 7 emails go now.",
+  );
+  await dialog.getByRole("button", { name: "Send 7 invitations" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".toast", { hasText: "7 invitations to the portal are on their way." })).toBeVisible();
+  await expect(page.getByText("Nothing here matches. Try other filters.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Invite them to the portal" })).toHaveCount(0);
+
+  // Each billing contact has the invitation, and the list finds them all invited.
+  const invited = () =>
+    inbox("frontdesk@juniperridge.example", server!.log).filter((m) => /^Welcome to .+ billing$/.test(m.subject));
+  await expect.poll(() => invited().length, { message: "Juniper Ridge's invitation", timeout: 15_000 }).toBe(1);
+  expect(invited()[0]!.text).toContain("has set up a billing account for Juniper Ridge Veterinary.");
+  await page.getByRole("combobox", { name: "Portal" }).selectOption("invited");
+  await expect(page).toHaveURL(/portal=invited/);
+  await expect(page.locator("tbody tr")).toHaveCount(7);
 });

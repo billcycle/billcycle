@@ -54,6 +54,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -170,7 +171,7 @@ Usage:
                             and turning them on: for a lost Admin password
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
-  billcycle import [--dry-run] [--as USERNAME] FILE
+  billcycle import [--dry-run] [--no-earlier-links] [--invite] [--as USERNAME] FILE
                             import FILE, a BillCycle import file, into an empty
                             BillCycle, after a dry run of it that writes nothing
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
@@ -490,6 +491,10 @@ func runContext(ctx context.Context) error {
 	// as long as Settings › Customer portal says.
 	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
+	// The earlier links an import kept, which the site sends on to the
+	// links above they lead to.
+	earlierService := earlier.New(gdb, linkService)
+
 	// Documents drawn as PDFs, in the typefaces and words built into the
 	// binary, read once here.
 	documentService, err := documents.New()
@@ -568,12 +573,15 @@ func runContext(ctx context.Context) error {
 
 	// The imports, which bring a business's records in from an import file
 	// into a BillCycle that holds none yet: each sent invoice frozen as the
-	// invoices freeze one they send, and the counts moved on from the
-	// numbers brought, and put back by an undo, which Activity's entries
-	// about what was brought end. They come before the projects, whose run
-	// asks them the day of the last import.
+	// invoices freeze one they send, the counts moved on from the numbers
+	// brought, and put back by an undo, which Activity's entries about what
+	// was brought end, the links that the earlier links of invoices and
+	// quotes lead to made as any document's are, and the people who had a
+	// login invited as the portal invites anyone. They come before the
+	// projects, whose run asks them the day of the last import.
 	importService = imports.New(gdb, store, imports.Uses{
-		Invoices: invoiceService, Counters: counterService, AboutRecords: activity.AboutRecords, Templates: templates,
+		Invoices: invoiceService, Counters: counterService, Links: linkService, Inviter: portalService,
+		AboutRecords: activity.AboutRecords, Templates: templates,
 	}, imports.Options{}, log)
 
 	// The projects, started on the day it is where the business is, an
@@ -688,6 +696,7 @@ func runContext(ctx context.Context) error {
 		Projects:       projectService,
 		Time:           timeService,
 		Imports:        importService,
+		Earlier:        earlierService,
 		Reports:        reportService,
 	}
 

@@ -15,6 +15,8 @@ package imports
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -292,6 +294,47 @@ func TestADryRunKnowsItsChoicesAnyWay(t *testing.T) {
 	}
 	if b := dryRunKey("sum", Choices{}); a == b {
 		t.Error("other choices have the same key")
+	}
+	if b := dryRunKey("sum", Choices{Leave: []string{"payments", "products"}, LeaveLinks: true}); a == b {
+		t.Error("leaving the earlier links out has the same key")
+	}
+	// Choices that keep the earlier links are known as they were before
+	// the links could be left out.
+	h := sha256.Sum256([]byte("sum\n" + `{"leave":["payments","products"]}`))
+	if a != hex.EncodeToString(h[:]) {
+		t.Errorf("the key is %s", a)
+	}
+}
+
+// The import is of its dry run's choices, the earlier links' too: it is
+// refused by the key of a dry run of others, and brings what its own left
+// out none of.
+func TestTheImportIsOfItsDryRunsChoices(t *testing.T) {
+	ctx := context.Background()
+	l := newLab(t)
+	ready := l.ready(t, Sample())
+	if _, err := l.svc.DryRun(ctx, l.alex, ready.ID, Choices{LeaveLinks: true}); err != nil {
+		t.Fatal(err)
+	}
+	l.drain(ctx)
+	again := l.want(t, ready.ID, models.ImportReady)
+	if again.DryRunKey == ready.DryRunKey || again.Choices != `{"leave_links":true}` ||
+		!l.get(t, ready.ID).Choices.LeaveLinks {
+		t.Fatalf("the dry run is %q of %s", again.DryRunKey, again.Choices)
+	}
+	_, err := l.svc.Import(ctx, l.alex, ready.ID, ready.DryRunKey)
+	if e, ok := apierr.As(err); !ok || e.Message != "Do a dry run of these choices first." {
+		t.Errorf("importing by the earlier key: %v", err)
+	}
+	if _, err := l.svc.Import(ctx, l.alex, ready.ID, again.DryRunKey); err != nil {
+		t.Fatal(err)
+	}
+	l.drain(ctx)
+	l.want(t, ready.ID, models.ImportImported)
+	for _, table := range []string{"document_links", "earlier_links"} {
+		if n := l.rows(t, table); n != 0 {
+			t.Errorf("%d rows in %s", n, table)
+		}
 	}
 }
 

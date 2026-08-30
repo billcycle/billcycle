@@ -14,7 +14,6 @@
 package imports
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -30,7 +29,6 @@ import (
 	"github.com/billcycle/billcycle/services/links"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/quotes"
-	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -348,6 +346,7 @@ func TestQuoteRemindersAfterAnImport(t *testing.T) {
 	} {
 		q := *harbor
 		q.ID, q.Number, q.ValidUntil = fmt.Sprintf("q-harbor-%d", i+1), fmt.Sprintf("QUO-2026-%04d", 101+i), tc.until
+		q.EarlierLinks = nil
 		if tc.sent != "" {
 			q.SentAt, q.ViewedAt = tc.sent, ""
 		}
@@ -374,10 +373,7 @@ func TestQuoteRemindersAfterAnImport(t *testing.T) {
 		t.Errorf("taken as reminded: %v", got)
 	}
 
-	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := testKeys(t)
 	for _, tc := range []struct {
 		name   string
 		at     time.Time

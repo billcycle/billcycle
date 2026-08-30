@@ -342,6 +342,31 @@ describe("a dry run's result", () => {
       want: ["1 milestone fell due by today and is not drafted: invoice it from its project."],
     },
     {
+      name: "the people who had a login, invited as the import ends",
+      warning: { code: "invitations", count: 5 },
+      want: ["5 people who had a login are invited to the portal as the import ends, and then it cannot be undone."],
+    },
+    {
+      name: "the person who had a login, invited as the import ends",
+      warning: { code: "invitations", count: 1 },
+      want: ["1 person who had a login is invited to the portal as the import ends, and then it cannot be undone."],
+    },
+    {
+      name: "the invoices and the quotes that keep their earlier links",
+      warning: { code: "earlier_links", count: 50, values: { invoices: "41", quotes: "9", length: "2160h" } },
+      want: ["41 invoices and 9 quotes keep their earlier links, for 90 days."],
+    },
+    {
+      name: "the one invoice that keeps its earlier links, for as long as links are set to last",
+      warning: { code: "earlier_links", count: 1, values: { invoices: "1", quotes: "0", length: "8760h" } },
+      want: ["1 invoice keeps its earlier links, for 1 year."],
+    },
+    {
+      name: "the quotes that keep their earlier links",
+      warning: { code: "earlier_links", count: 1_204, values: { invoices: "0", quotes: "1204", length: "720h" } },
+      want: ["1,204 quotes keep their earlier links, for 30 days."],
+    },
+    {
       name: "an approved quote no invoice names",
       warning: { code: "quotes_uninvoiced", count: 1, examples: [{ number: "QUO-2026-0005" }] },
       want: [

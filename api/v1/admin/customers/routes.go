@@ -19,9 +19,10 @@ import "github.com/gin-gonic/gin"
 // statements, where they stand and their people; edit may add and change
 // them, with a copy of the certificate of one who is exempt, archive them and
 // bring them back, write and pin notes, add, change and remove their people,
-// and send any of them who can sign in a way into the portal; records may
-// read what happened with them; and viewAs may open the portal as their
-// contact, or any other of their people who can sign in, sees it.
+// send any of them who can sign in a way into the portal, and invite to it
+// every customer on the list who never signed in, at once; records may read
+// what happened with them; and viewAs may open the portal as their contact,
+// or any other of their people who can sign in, sees it.
 func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers", h.getCustomers)
 	see.GET("/customers/:slug", h.getCustomer)
@@ -34,6 +35,7 @@ func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	edit.POST("/customers", h.postCustomer)
 	edit.POST("/customers/checks", h.postChecks)
 	edit.POST("/customers/exemption-copies", h.postExemptionCopy)
+	edit.POST("/customers/invitations", h.postInvitations)
 	edit.PUT("/customers/:slug", h.putCustomer)
 	edit.PUT("/customers/:slug/archive", h.putArchive)
 	edit.DELETE("/customers/:slug/archive", h.deleteArchive)

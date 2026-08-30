@@ -127,11 +127,13 @@ type job struct {
 
 // dryRunKey is what a dry run of the file with sum, as choices say, is
 // known by: the import that follows it must be of the same file and the
-// same choices, in whatever order they were made.
+// same choices, every one of them, the kinds in whatever order they were
+// left out.
 func dryRunKey(sum string, choices Choices) string {
 	leave := slices.Clone(choices.Leave)
 	slices.Sort(leave)
-	h := sha256.Sum256([]byte(sum + "\n" + jsonOf(Choices{Leave: slices.Compact(leave)})))
+	choices.Leave = slices.Compact(leave)
+	h := sha256.Sum256([]byte(sum + "\n" + jsonOf(choices)))
 	return hex.EncodeToString(h[:])
 }
 
@@ -482,7 +484,7 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	}
 	s.mark(j.id, Progress{Phase: PhaseChecking})
 	w := s.newWork(b, j.by)
-	w.importID, w.progress = j.id, func(p Progress) { s.mark(j.id, p) }
+	w.importID, w.progress, w.invite = j.id, func(p Progress) { s.mark(j.id, p) }, j.choices.Invite
 	if err := w.check(ctx); err != nil {
 		return out, err
 	}
@@ -517,9 +519,11 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 
 // imported keeps imp as imported, through tx, the import's own
 // transaction, once w is written, which took took: the trail's entry; its
-// file, deleted, as BillCycle holds its records now; and its own row, last
-// of all, so that the run's word that it is still running, which touches
-// that row from another connection, never waits long.
+// file, deleted, as BillCycle holds its records now; the invitations of
+// the people who had a login, when it was asked to send them
+// (invitePeople); and its own row, last of all, so that the run's word
+// that it is still running, which touches that row from another
+// connection, never waits long.
 func (s *Service) imported(ctx context.Context, tx *gorm.DB, imp *models.Import, w *work, took time.Duration) error {
 	now := s.now()
 	if err := unstage(ctx, tx, imp.ID); err != nil {
@@ -528,6 +532,9 @@ func (s *Service) imported(ctx context.Context, tx *gorm.DB, imp *models.Import,
 	if err := audit.Record(ctx, tx, now, audit.Event{Actor: w.by, Action: ActionImported, Details: map[string]any{
 		"file": imp.FileName, "brought": w.brought(), "took_ms": took.Milliseconds(),
 	}}); err != nil {
+		return err
+	}
+	if err := s.invitePeople(ctx, tx, w); err != nil {
 		return err
 	}
 	if err := tx.WithContext(ctx).Model(&models.Import{}).Where("id = ?", imp.ID).Updates(map[string]any{

@@ -47,7 +47,9 @@ describe("what was found", () => {
   });
 
   it("words every kind an import file holds", () => {
-    const w = table([{ kind: "quotes", count: 5, needs: ["customers", "tax_rates"], first: "", last: "" }]);
+    const w = table([
+      { kind: "quotes", count: 5, needs: ["customers", "tax_rates"], first: "", last: "", linked: 0, logins: 0 },
+    ]);
     expect(w.findAll("tbody td").map((td) => td.text())).toEqual([
       "",
       "Quotes",
@@ -57,7 +59,15 @@ describe("what was found", () => {
     ]);
     expect(w.get("input").attributes("aria-label")).toBe("Bring quotes");
     const notes = table([
-      { kind: "credit_notes", count: 3, needs: ["customers", "tax_rates", "invoices"], first: "", last: "" },
+      {
+        kind: "credit_notes",
+        count: 3,
+        needs: ["customers", "tax_rates", "invoices"],
+        first: "",
+        last: "",
+        linked: 0,
+        logins: 0,
+      },
     ]);
     expect(notes.findAll("tbody td").map((td) => td.text())).toEqual([
       "",
@@ -67,7 +77,9 @@ describe("what was found", () => {
       "With their taxes, and where they were applied",
     ]);
     expect(notes.get("input").attributes("aria-label")).toBe("Bring credit notes");
-    const refunds = table([{ kind: "refunds", count: 2, needs: ["invoices", "payments"], first: "", last: "" }]);
+    const refunds = table([
+      { kind: "refunds", count: 2, needs: ["invoices", "payments"], first: "", last: "", linked: 0, logins: 0 },
+    ]);
     expect(refunds.findAll("tbody td").map((td) => td.text())).toEqual([
       "",
       "Refunds",
@@ -76,7 +88,9 @@ describe("what was found", () => {
       "Against the payments they gave back",
     ]);
     expect(refunds.get("input").attributes("aria-label")).toBe("Bring refunds");
-    const subscriptions = table([{ kind: "subscriptions", count: 9, needs: ["customers"], first: "", last: "" }]);
+    const subscriptions = table([
+      { kind: "subscriptions", count: 9, needs: ["customers"], first: "", last: "", linked: 0, logins: 0 },
+    ]);
     expect(subscriptions.findAll("tbody td").map((td) => td.text())).toEqual([
       "",
       "Subscriptions",
@@ -85,7 +99,7 @@ describe("what was found", () => {
       "Each on its own schedule, from its next run",
     ]);
     expect(subscriptions.get("input").attributes("aria-label")).toBe("Bring subscriptions");
-    const fields = table([{ kind: "custom_fields", count: 8, needs: [], first: "", last: "" }]);
+    const fields = table([{ kind: "custom_fields", count: 8, needs: [], first: "", last: "", linked: 0, logins: 0 }]);
     expect(fields.findAll("tbody td").map((td) => td.text())).toEqual([
       "",
       "Custom fields",
@@ -97,11 +111,13 @@ describe("what was found", () => {
   });
 
   it("says the invoices' numbers as there are", () => {
-    const one = table([{ kind: "invoices", count: 1, needs: [], first: "INV-2026-0001", last: "INV-2026-0001" }]);
+    const one = table([
+      { kind: "invoices", count: 1, needs: [], first: "INV-2026-0001", last: "INV-2026-0001", linked: 0, logins: 0 },
+    ]);
     expect(one.get("tbody tr td:last-child").text()).toBe("Number kept, INV-2026-0001");
-    const drafts = table([{ kind: "invoices", count: 2, needs: [], first: "", last: "" }]);
+    const drafts = table([{ kind: "invoices", count: 2, needs: [], first: "", last: "", linked: 0, logins: 0 }]);
     expect(drafts.get("tbody tr td:last-child").text()).toBe("Drafts, which have no number yet");
-    const later = table([{ kind: "later", count: 1_234, needs: [], first: "", last: "" }]);
+    const later = table([{ kind: "later", count: 1_234, needs: [], first: "", last: "", linked: 0, logins: 0 }]);
     expect(later.findAll("tbody td").map((td) => td.text())).toEqual(["", "later", "1,234", "later", ""]);
     expect(later.get("input").attributes("aria-label")).toBe("Bring later");
   });

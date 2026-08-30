@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -109,6 +110,9 @@ type Deps struct {
 	// Imports bring a business's records in from an import file, and take
 	// them back out.
 	Imports *imports.Service
+	// Earlier finds where the earlier links an import kept lead, which the
+	// site answers.
+	Earlier *earlier.Service
 	// Reports adds up the figures behind the business.
 	Reports *reports.Service
 	// Connect tries Stripe's keys and PayPal's, and puts them in force.
@@ -166,7 +170,8 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 
 // RegisterFallback mounts the web interface, which answers every path the
 // router did not match: admin's pages under /admin, and the site's at every
-// other address.
+// other address, but for the earlier links an import kept, which the site
+// sends on to the links they lead to.
 //
 // It must be called last: it claims Gin's NoRoute handler, and anything
 // registered afterwards would be unreachable for paths the router does not
@@ -177,6 +182,10 @@ func RegisterFallback(r *gin.Engine, d Deps) {
 		// The site's page carries the business's look; a nil service would
 		// be an interface that is not nil, which the page would call.
 		pages.Looks = d.Brand
+	}
+	if d.Earlier != nil {
+		// Likewise.
+		pages.Earlier = d.Earlier
 	}
 	ui.RegisterRoutes(r, d.Log, pages)
 }

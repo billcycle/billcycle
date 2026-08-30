@@ -94,7 +94,8 @@ func TestTheImportCommand(t *testing.T) {
 		"\n  Refunds         2  Against the payments they gave back\n",
 		"\n  Time entries   35  With who logged it, and the invoice that billed it\n",
 		"Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.\n",
-		"\nWorth knowing:\n  - ", "\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
+		"\nWorth knowing:\n  - ", "\n  - 4 invoices and 3 quotes keep their earlier links, for 90 days.\n",
+		"\nNothing was written. Without --dry-run, the import keeps what it writes.\n")
 	wantAll(t, "the dry run's progress", errOut, "Reading billcycle-import.zip…\n", "Checking what it holds…\n",
 		"Doing the dry run: 0%\n", "Doing the dry run: 100%\n")
 	for _, table := range []string{"imports", "customers", "invoices"} {
@@ -105,8 +106,23 @@ func TestTheImportCommand(t *testing.T) {
 	if n := rowsIn(t, "activity"); n != entries {
 		t.Fatalf("the dry run wrote %d entries to Activity", n-entries)
 	}
+	// Leaving the earlier links out, nothing is said of them; and nobody is
+	// invited unless asked.
+	code, out, errOut = importing(t, "--dry-run", "--no-earlier-links", file)
+	if code != 0 || strings.Contains(out, "earlier links") || strings.Contains(out, "invited") {
+		t.Fatalf("the dry run without the earlier links: %d %q %q", code, out, errOut)
+	}
+	code, out, errOut = importing(t, "--dry-run", "--invite", file)
+	if code != 0 {
+		t.Fatalf("the dry run that invites: %d %q %q", code, out, errOut)
+	}
+	wantAll(t, "the dry run that invites", out, "\n  - 5 people who had a login are invited to the portal as the "+
+		"import ends, and then it cannot be undone.\n")
+	if n := rowsIn(t, "sign_in_links"); n != 0 {
+		t.Fatalf("the dry run invited %d", n)
+	}
 
-	code, out, errOut = importing(t, "--as", "ALEX", file)
+	code, out, errOut = importing(t, "--as", "ALEX", "--invite", file)
 	if code != 0 {
 		t.Fatalf("the import: %d %q %q", code, out, errOut)
 	}
@@ -114,7 +130,12 @@ func TestTheImportCommand(t *testing.T) {
 		": 8 customers, 20 invoices, 13 payments, 5 quotes, 9 subscriptions, 6 products, 3 tax rates, 5 "+
 			"projects, 8 custom fields, 3 credit notes, 2 refunds and 35 time entries. "+
 			"The totals match the file's: ",
-		"\nUndo stays possible under Settings › Import & export until something new is added.\n")
+		"\n5 people who had a login were invited to the portal, so the import can no longer be undone.\n")
+	for table, want := range map[string]int64{"sign_in_links": 5, "emails": 5} {
+		if n := rowsIn(t, table); n != want {
+			t.Errorf("%d %s, want %d", n, table, want)
+		}
+	}
 	wantAll(t, "the import's progress", errOut, "Importing: 100%\n")
 	prepared(t, func(gdb *gorm.DB) error {
 		var imp models.Import
@@ -128,6 +149,9 @@ func TestTheImportCommand(t *testing.T) {
 	})
 	if n := rowsIn(t, "customers"); n != 8 {
 		t.Fatalf("%d customers imported", n)
+	}
+	if n := rowsIn(t, "earlier_links"); n != 8 {
+		t.Fatalf("%d earlier links kept", n)
 	}
 
 	// BillCycle holds records now, and takes no other import file.
@@ -215,6 +239,12 @@ func TestTheImportCommandRefusesWhatItCannotUse(t *testing.T) {
 			admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example")
 			prepared(t, madeBy(unreadableSetting))
 		}, "read the settings"},
+		{"email templates it cannot read, to invite with", func(t *testing.T) {
+			admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example")
+			prepared(t, madeBy("INSERT INTO email_templates (kind, language, subject, html, updated_by_id, updated_by, "+
+				"created_at, updated_at) VALUES ('overdue', 'en', 'Overdue', '<p>Overdue</p>', 0, '', 'not a time', "+
+				"'not a time')"))
+		}, "read the email templates"},
 		{"a database that refuses the import", func(t *testing.T) {
 			admins(t, "add", "alex", "--name", "Alex Rivera", "--email", "alex@northwind.example")
 			prepared(t, madeBy("CREATE TRIGGER refuse_customers BEFORE INSERT ON customers "+
@@ -226,7 +256,8 @@ func TestTheImportCommandRefusesWhatItCannotUse(t *testing.T) {
 			cliEnv(t)
 			file := sampleFile(t, "billcycle-import.zip", imports.Sample())
 			tt.prepare(t)
-			if code, out, errOut := importing(t, file); code != 1 || out != "" || !strings.Contains(errOut, tt.says) {
+			if code, out, errOut := importing(t, "--invite", file); code != 1 || out != "" ||
+				!strings.Contains(errOut, tt.says) {
 				t.Fatalf("import: %d %q %q, want 1 saying %q", code, out, errOut, tt.says)
 			}
 		})
@@ -413,6 +444,21 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Settings › Taxes sets."}},
 		{"taxes at one rate", imports.Warning{Code: imports.WarnTaxesKept, Count: 18, Values: map[string]string{"by": "one_rate"}},
 			[]string{"Invoices keep the tax they were issued with. New ones are taxed at the one rate Settings › Taxes sets."}},
+		{"earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 50,
+			Values: map[string]string{"invoices": "41", "quotes": "9", "length": "2160h"}},
+			[]string{"41 invoices and 9 quotes keep their earlier links, for 90 days."}},
+		{"an invoice's earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 1,
+			Values: map[string]string{"invoices": "1", "quotes": "0", "length": "8760h"}},
+			[]string{"1 invoice keeps its earlier links, for 1 year."}},
+		{"quotes' earlier links", imports.Warning{Code: imports.WarnEarlierLinks, Count: 1204,
+			Values: map[string]string{"invoices": "0", "quotes": "1204", "length": "720h"}},
+			[]string{"1,204 quotes keep their earlier links, for 30 days."}},
+		{"invitations", imports.Warning{Code: imports.WarnInvitations, Count: 34},
+			[]string{"34 people who had a login are invited to the portal as the import ends, and then it cannot be " +
+				"undone."}},
+		{"an invitation", imports.Warning{Code: imports.WarnInvitations, Count: 1},
+			[]string{"1 person who had a login is invited to the portal as the import ends, and then it cannot be " +
+				"undone."}},
 		{"quote reminders", imports.Warning{Code: imports.WarnQuoteReminders, Count: 2},
 			[]string{"2 pending quotes run out within a week: their reminder is taken as sent."}},
 		{"a quote reminder", imports.Warning{Code: imports.WarnQuoteReminders, Count: 1},
@@ -505,6 +551,28 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 	}
 }
 
+// A length of time is said in the largest unit it is whole in, as the
+// pages say one.
+func TestLengthWords(t *testing.T) {
+	for _, tt := range []struct{ length, want string }{
+		{"2160h", "90 days"},
+		{"24h", "1 day"},
+		{"8760h", "1 year"},
+		{"17520h", "2 years"},
+		{"1h", "1 hour"},
+		{"36h", "36 hours"},
+		{"15m", "15 minutes"},
+		{"0h", "0h"},
+		{"a while", "a while"},
+	} {
+		t.Run(tt.length, func(t *testing.T) {
+			if got := lengthWords(tt.length); got != tt.want {
+				t.Errorf("lengthWords(%q) = %q, want %q", tt.length, got, tt.want)
+			}
+		})
+	}
+}
+
 // What an import came to is said in a sentence: what it brought, and what
 // the open invoices come to in each currency.
 func TestWhatAnImportCameTo(t *testing.T) {
@@ -535,6 +603,36 @@ func TestWhatAnImportCameTo(t *testing.T) {
 	}
 	if got := and(nil); got != "" {
 		t.Errorf("nothing joined is %q", got)
+	}
+}
+
+// How an import ended is said last: whether it can be undone, and why not
+// once the people who had a login were invited; and where to invite them
+// from when their invitations failed.
+func TestSayingHowAnImportEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		invited, notInvited int
+		want                string
+	}{
+		{"inviting nobody", 0, 0, "\nUndo stays possible under Settings › Import & export until something new is added.\n"},
+		{"inviting one", 1, 0, "\n1 person who had a login was invited to the portal, so the import can no longer be " +
+			"undone.\n"},
+		{"inviting 34", 34, 0, "\n34 people who had a login were invited to the portal, so the import can no longer be " +
+			"undone.\n"},
+		{"failing to invite them", 0, 34, "\nThe invitations to the portal could not be sent, and the import stands: " +
+			"invite the 34 people who had a login from Customers, in BillCycle.\n\nUndo stays possible under Settings › " +
+			"Import & export until something new is added.\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			run := &imports.DirectRun{}
+			run.Result.Invited, run.Result.NotInvited = tc.invited, tc.notInvited
+			sayImport(&out, "billcycle-import.zip", false, run)
+			if got := out.String(); !strings.HasSuffix(got, tc.want) {
+				t.Errorf("said %q, want it to end %q", got, tc.want)
+			}
+		})
 	}
 }
 

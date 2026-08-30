@@ -67,6 +67,28 @@ func TestADirectDryRun(t *testing.T) {
 	}
 }
 
+// An import made at once is as its choices say, which it is kept with.
+func TestADirectImportOfItsChoices(t *testing.T) {
+	l := newLab(t)
+	run, err := l.svc.RunDirect(context.Background(), Direct{
+		Name: "billcycle-import.zip", Data: Sample(), By: l.alex, Choices: Choices{LeaveLinks: true},
+	})
+	if err != nil || run.Import == 0 {
+		t.Fatalf("came to %+v (%v)", run, err)
+	}
+	if got := l.want(t, run.Import, models.ImportImported); got.Choices != `{"leave_links":true}` {
+		t.Errorf("kept with the choices %s", got.Choices)
+	}
+	for _, table := range []string{"document_links", "earlier_links"} {
+		if n := l.rows(t, table); n != 0 {
+			t.Errorf("%d rows in %s", n, table)
+		}
+	}
+	if n := l.rows(t, "invoices"); n != 20 {
+		t.Errorf("%d invoices", n)
+	}
+}
+
 // An import made at once is kept as the page keeps one, which Settings ›
 // Data shows and can undo, and gives up an upload not yet imported.
 func TestADirectImport(t *testing.T) {

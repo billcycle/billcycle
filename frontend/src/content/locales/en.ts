@@ -2550,6 +2550,16 @@ export const en = {
     new: "New customer",
     // Export: the list as it stands, every page of it, as a CSV of the list's columns and each customer's main facts.
     export: "Export",
+    // With the Portal filter at Never signed in, for those who change customers: every customer on the list invited at
+    // once, asked first with how many ("Invite 34 customers to the portal?"), and said once they are.
+    inviteAll: {
+      button: "Invite them to the portal",
+      title: "Invite {n} customer to the portal? | Invite {n} customers to the portal?",
+      body: "Their billing contact gets an email with a link to sign in: {n} email goes now. | Each one's billing contact gets an email with a link to sign in: {n} emails go now.",
+      send: "Send {n} invitation | Send {n} invitations",
+      cancel: "Cancel",
+      sent: "{n} invitation to the portal is on its way. | {n} invitations to the portal are on their way.",
+    },
     csv: {
       file: "customers-{day}.csv",
       name: "Customer",
@@ -9902,6 +9912,19 @@ export const en = {
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
+      // The box under the table, as drawn, shown when the file carries earlier links: {length} is how long links in
+      // emails last, as Settings › Customer portal says. Its line, while every kind that carries them is left out,
+      // names them as needs does: "Earlier links need their invoices and quotes."
+      keepLinks: "Keep the earlier links to invoices and quotes working for {length}, then offer a fresh link",
+      keepLinksHelp: "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
+      earlierLinks: "Earlier links",
+      // The second box, as drawn, shown when someone had a login: unticked, and waiting while the customers are left
+      // out, with the line "Invitations need their customers."
+      invite:
+        "Invite the {n} person who had a login to the portal | Invite the {n} people who had a login to the portal",
+      inviteHelp:
+        "Their earlier passwords are not brought across. The invitations go as the import ends, and then the import cannot be undone. You can invite them later, from Customers.",
+      invitations: "Invitations",
       their: {
         customers: "customers",
         invoices: "invoices",
@@ -9940,6 +9963,9 @@ export const en = {
       importNow: "Import now",
       takes: "Takes {about}. Undo stays possible until something new is added.",
       quick: "Takes less than a second. Undo stays possible until something new is added.",
+      // The same, for an import that invites the people who had a login, which undo cannot follow.
+      takesInviting: "Takes {about}. The invitations go as it ends, and then it cannot be undone.",
+      quickInviting: "Takes less than a second. The invitations go as it ends, and then it cannot be undone.",
       another: "Upload another file",
       back: "Back",
       stopped: "The import stopped.",
@@ -9980,6 +10006,13 @@ export const en = {
       brought: "{counts}.",
       broughtRest: "{counts} and the rest.",
       match: "The totals match.",
+      // After the totals, when the import invited the people who had a login; and a warning when their invitations
+      // could not be sent, with a link to Customers, filtered to those who never signed in.
+      invited:
+        "{n} person who had a login was invited to the portal. | {n} people who had a login were invited to the portal.",
+      notInvited:
+        "The invitations to the portal could not be sent, and the import stands: invite the {n} person who had a login from {customers}. | The invitations to the portal could not be sent, and the import stands: invite the {n} people who had a login from {customers}.",
+      customers: "Customers",
       next: "Next",
       stop: "Stop the earlier system",
       stopAbout: "So it sends no more invoices or reminders of its own.",
@@ -10069,12 +10102,21 @@ export const en = {
       taxesOneRate: "Invoices keep the tax they were issued with. New ones are taxed at the one rate {taxes} sets.",
       quote_reminders:
         "{n} pending quote runs out within a week: its reminder is taken as sent. | {n} pending quotes run out within a week: their reminder is taken as sent.",
+      invitations:
+        "{n} person who had a login is invited to the portal as the import ends, and then it cannot be undone. | {n} people who had a login are invited to the portal as the import ends, and then it cannot be undone.",
       milestones_passed:
         "{n} milestone fell due by today and is not drafted: invoice it from its project. | {n} milestones fell due by today and are not drafted: invoice them from their projects.",
       // The approved quotes no invoice names, by number: "QUO-2026-0005 and 2 more were approved, …".
       quotes_uninvoiced:
         "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
       quotes_uninvoicedMore: "{n} more",
+      // The invoices and the quotes that keep their earlier links, and for how long: "41 invoices and 9 quotes keep
+      // their earlier links, for 90 days."
+      earlier_links: "{list} keeps its earlier links, for {length}. | {list} keep their earlier links, for {length}.",
+      earlier: {
+        invoices: "{n} invoice | {n} invoices",
+        quotes: "{n} quote | {n} quotes",
+      },
       business: "Sent invoices and quotes show the business as Settings › General has it now: {business}.",
       businessNone:
         "Sent invoices and quotes show the business as Settings › General has it now, which names none yet.",

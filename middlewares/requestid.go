@@ -31,6 +31,14 @@ import (
 // HeaderRequestID is the header a request ID is read from and written back on.
 const HeaderRequestID = "X-Request-ID"
 
+// Withheld is what a request's log lines say in place of its path once it
+// is withheld (WithholdPath).
+const Withheld = "(withheld)"
+
+// unnamedKey holds the request's logger before its path is added to it,
+// which WithholdPath logs the request with from then on.
+const unnamedKey = "billcycle.logger_unnamed"
+
 // RequestID assigns an identifier to every request and installs a logger
 // carrying it.
 //
@@ -53,13 +61,22 @@ func RequestID(log *slog.Logger) gin.HandlerFunc {
 		// service needs neither passed to it.
 		c.Request = c.Request.WithContext(audit.WithRequest(c.Request.Context(), id, c.ClientIP()))
 
-		c.Set(response.LoggerKey, log.With(
-			"request_id", id,
-			"method", c.Request.Method,
-			"path", c.Request.URL.Path,
-		))
+		unnamed := log.With("request_id", id, "method", c.Request.Method)
+		c.Set(unnamedKey, unnamed)
+		c.Set(response.LoggerKey, unnamed.With("path", c.Request.URL.Path))
 
 		c.Next()
+	}
+}
+
+// WithholdPath keeps the request's path out of every line logged of it
+// from here on, its own at the end included (RequestLogger), which say
+// Withheld in its place: the site withholds a path that may be an earlier
+// link, which opens a document to whoever has it, as a password would
+// (services/earlier).
+func WithholdPath(c *gin.Context) {
+	if v, ok := c.Get(unnamedKey); ok {
+		c.Set(response.LoggerKey, v.(*slog.Logger).With("path", Withheld))
 	}
 }
 

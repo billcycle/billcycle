@@ -8,9 +8,10 @@ import { json, sam } from "@/__tests__/staff";
 import type { Import, ImportStatus } from "@/features/data/api";
 import ImportView from "@/features/data/ImportView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
-import { anImport, dryRun, imported, ready, standing } from "./imports";
+import { anImport, dryRun, found, imported, ready, standing } from "./imports";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -249,6 +250,8 @@ describe("the import's steps", () => {
       "Read billcycle-import.zip. Written by BillCycle's sample on Dec 4, 2026.",
     );
     expect(w.findAll("tbody tr")).toHaveLength(5);
+    // A file without earlier links has no box for them.
+    expect(w.find("[data-test=choices]").exists()).toBe(false);
     expect(w.findAll(".bc-set-pad.border-top")[0]!.text().replace(/\s+/g, " ")).toBe(
       "Not in an import file: staff (add them on Team), settings and email templates (set them under Settings and Email templates), files, and Stripe's and PayPal's keys (enter them under Payments).",
     );
@@ -322,7 +325,11 @@ describe("the import's steps", () => {
     await w.get("tr[data-kind=tax_rates] input").setValue(true);
     await button(w, "Do a dry run").trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["invoices", "payments", "products"] });
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({
+      leave: ["invoices", "payments", "products"],
+      leave_links: false,
+      invite: false,
+    });
     expect(stage(w)).toBe("waitingDry");
     expect(w.get("[data-test=run-line]").text()).toBe("Waits for the import that is running.");
 
@@ -374,7 +381,7 @@ describe("the import's steps", () => {
         ]),
     ).toEqual([
       ["Stop the earlier system", "So it sends no more invoices or reminders of its own.", ""],
-      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers"],
+      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers?portal=never"],
       [
         "Connect Stripe and PayPal",
         "Their keys are not in an import file. They take cards, bank accounts and PayPal, and autopay.",
@@ -384,6 +391,248 @@ describe("the import's steps", () => {
     expect(buttons(w)).toEqual(["Undo the import"]);
     expect(foot(w).get("span").text()).toBe(
       "Removes everything it brought, while nothing new has been added. Asks you to sign in again.",
+    );
+  });
+
+  it("offers to keep the earlier links when the file carries some, and does the dry run of the choice", async () => {
+    const linked = found.map((f) => (f.kind === "invoices" ? { ...f, linked: 4 } : f));
+    now = anImport({ found: linked });
+    const w = await open({
+      "GET /admin/imports": standing({ current: now }),
+      "POST /admin/imports/7/dry-runs": () => {
+        now = anImport({ found: linked, status: "waiting", leave_links: true });
+        return json(now, 202);
+      },
+      ...following(),
+    });
+    const box = () => w.get("[data-test=choices] input");
+    const ticked = () => (box().element as HTMLInputElement).checked;
+    const help = () => w.get("[data-test=choices] .form-text").text();
+    expect(w.get("[data-test=choices]").classes()).toEqual(["bc-set-pad", "py-3", "border-top", "d-grid", "gap-2"]);
+    expect(w.get("[data-test=choices] label").text()).toBe(
+      "Keep the earlier links to invoices and quotes working for 90 days, then offer a fresh link",
+    );
+    expect(w.get("[data-test=choices] label").attributes("for")).toBe(box().attributes("id"));
+    expect(ticked()).toBe(true);
+    expect(help()).toBe(
+      "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
+    );
+    expect(box().attributes("aria-describedby")).toBe(w.get("[data-test=choices] .form-text").attributes("id"));
+    // The line of what an import file cannot hold follows the box, under the same rule.
+    expect(w.get("[data-test=left-out]").classes()).toContain("pb-3");
+    expect(w.get("[data-test=left-out]").classes()).not.toContain("border-top");
+
+    // Leaving out the invoices, which carry them, leaves the box waiting, unticked, until they come back.
+    await w.get("tr[data-kind=invoices] input").setValue(false);
+    expect(box().attributes("disabled")).toBeDefined();
+    expect(ticked()).toBe(false);
+    expect(help()).toBe("Earlier links need their invoices.");
+    await w.get("tr[data-kind=invoices] input").setValue(true);
+    expect(box().attributes("disabled")).toBeUndefined();
+    expect(ticked()).toBe(true);
+
+    await box().setValue(false);
+    await button(w, "Do a dry run").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({
+      leave: ["payments"],
+      leave_links: true,
+      invite: false,
+    });
+
+    // Back from the dry run, the box is as it was sent.
+    now = dryRun({ found: linked, leave_links: true });
+    await tick();
+    expect(stage(w)).toBe("ready");
+    await button(w, "Back").trigger("click");
+    expect(stage(w)).toBe("counted");
+    expect(ticked()).toBe(false);
+  });
+
+  it.each([
+    ["the invoices and the quotes", { invoices: 4, quotes: 2 }, "Earlier links need their invoices and quotes."],
+    ["the quotes alone", { quotes: 2 }, "Earlier links need their quotes."],
+  ])("names %s, which the earlier links wait for", async (_, linked: Record<string, number>, line) => {
+    const quotes = { kind: "quotes", count: 3, needs: ["customers"], first: "", last: "", linked: 0, logins: 0 };
+    const listed = [...found, quotes].map((f) => ({ ...f, linked: linked[f.kind] ?? 0 }));
+    const w = await open({ "GET /admin/imports": standing({ current: anImport({ found: listed }) }) });
+    await w.get("tr[data-kind=customers] input").setValue(false);
+    expect(w.get("[data-test=choices] .form-text").text()).toBe(line);
+    expect(w.get("[data-test=choices] input").attributes("disabled")).toBeDefined();
+  });
+
+  it("opens with the earlier links left out, when the dry run left them out, and says how long links last", async () => {
+    useBusinessStore().init("/admin/business");
+    const linked = found.map((f) => (f.kind === "invoices" ? { ...f, linked: 4 } : f));
+    const w = await open({
+      "GET /admin/imports": standing({ current: anImport({ found: linked, leave_links: true }) }),
+      "GET /admin/business": {
+        name: "",
+        email: "",
+        phone: "",
+        version: "",
+        portal: { ...firstStart, links_for: "8760h" },
+      },
+    });
+    expect((w.get("[data-test=choices] input").element as HTMLInputElement).checked).toBe(false);
+    expect(w.get("[data-test=choices] label").text()).toBe(
+      "Keep the earlier links to invoices and quotes working for 1 year, then offer a fresh link",
+    );
+  });
+
+  it("offers to invite the people who had a login, unticked, and does the dry run of the choice", async () => {
+    const logins = found.map((f) => (f.kind === "customers" ? { ...f, logins: 5 } : f));
+    const inviting = {
+      ...ready,
+      warnings: [...ready.warnings, { code: "invitations", count: 5, values: {}, examples: [], more: 0 }],
+    };
+    now = anImport({ found: logins });
+    const w = await open({
+      "GET /admin/imports": standing({ current: now }),
+      "POST /admin/imports/7/dry-runs": () => {
+        now = anImport({ found: logins, status: "waiting", invite: true });
+        return json(now, 202);
+      },
+      ...following(),
+    });
+    const box = () => w.get("[data-test=invite] input");
+    const ticked = () => (box().element as HTMLInputElement).checked;
+    const help = () => w.get("[data-test=invite] .form-text").text();
+    // The box is the only one when the file carries no earlier links, under the table's rule, unticked.
+    expect(w.findAll("[data-test=choices] .form-check")).toHaveLength(1);
+    expect(w.get("[data-test=choices]").classes()).toEqual(["bc-set-pad", "py-3", "border-top", "d-grid", "gap-2"]);
+    expect(w.get("[data-test=invite] label").text()).toBe("Invite the 5 people who had a login to the portal");
+    expect(w.get("[data-test=invite] label").attributes("for")).toBe(box().attributes("id"));
+    expect(ticked()).toBe(false);
+    expect(help()).toBe(
+      "Their earlier passwords are not brought across. The invitations go as the import ends, and then the import cannot be undone. You can invite them later, from Customers.",
+    );
+    expect(box().attributes("aria-describedby")).toBe(w.get("[data-test=invite] .form-text").attributes("id"));
+    expect(w.get("[data-test=left-out]").classes()).toContain("pb-3");
+
+    // Ticked, it waits while the customers are left out, unticked, and comes back ticked with them.
+    await box().setValue(true);
+    await w.get("tr[data-kind=customers] input").setValue(false);
+    expect(box().attributes("disabled")).toBeDefined();
+    expect(ticked()).toBe(false);
+    expect(help()).toBe("Invitations need their customers.");
+    await w.get("tr[data-kind=customers] input").setValue(true);
+    await w.get("tr[data-kind=invoices] input").setValue(true);
+    await w.get("tr[data-kind=payments] input").setValue(true);
+    expect(box().attributes("disabled")).toBeUndefined();
+    expect(ticked()).toBe(true);
+
+    await button(w, "Do a dry run").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: [], leave_links: false, invite: true });
+
+    // The dry run says so, and so does the line beside Import now, as undo cannot follow the invitations.
+    now = dryRun({ found: logins, invite: true, result: inviting });
+    await tick();
+    expect(stage(w)).toBe("ready");
+    expect(w.findAll("[data-test=worth] li").at(-1)!.text()).toBe(
+      "5 people who had a login are invited to the portal as the import ends, and then it cannot be undone.",
+    );
+    expect(foot(w).get("span").text()).toBe(
+      "Takes about 4 seconds. The invitations go as it ends, and then it cannot be undone.",
+    );
+
+    // Back from the dry run, the box is as it was sent.
+    await button(w, "Back").trigger("click");
+    expect(stage(w)).toBe("counted");
+    expect(ticked()).toBe(true);
+  });
+
+  it("sends no invitation while the customers are left out, though the box was ticked", async () => {
+    const logins = found.map((f) => (f.kind === "customers" ? { ...f, logins: 1 } : f));
+    const w = await open({
+      "GET /admin/imports": standing({ current: anImport({ found: logins, invite: true }) }),
+      "POST /admin/imports/7/dry-runs": json(anImport({ found: logins, status: "waiting" }), 202),
+      ...following(),
+    });
+    expect(w.get("[data-test=invite] label").text()).toBe("Invite the 1 person who had a login to the portal");
+    expect((w.get("[data-test=invite] input").element as HTMLInputElement).checked).toBe(true);
+    await w.get("tr[data-kind=customers] input").setValue(false);
+    await w.get("tr[data-kind=products] input").setValue(true);
+    await button(w, "Do a dry run").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({
+      leave: ["customers", "invoices", "payments"],
+      leave_links: false,
+      invite: false,
+    });
+  });
+
+  it("shows both boxes as drawn, the earlier links first", async () => {
+    const both = found.map((f) =>
+      f.kind === "customers" ? { ...f, logins: 5 } : f.kind === "invoices" ? { ...f, linked: 4 } : f,
+    );
+    const w = await open({ "GET /admin/imports": standing({ current: anImport({ found: both }) }) });
+    expect(w.findAll("[data-test=choices] label").map((l) => l.text())).toEqual([
+      "Keep the earlier links to invoices and quotes working for 90 days, then offer a fresh link",
+      "Invite the 5 people who had a login to the portal",
+    ]);
+    expect(w.findAll("[data-test=choices] input").map((i) => (i.element as HTMLInputElement).checked)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("says when the people who had a login were invited, after which undo is no longer possible", async () => {
+    const result = { ...ready, invited: 5 };
+    const refusal = "the people who had a login have been invited to the portal";
+    const w = await open({ "GET /admin/imports": standing({ last: imported({ invite: true, result, refusal }) }) });
+    expect(w.get("[data-test=imported]").text().replace(/\s+/g, " ")).toBe(
+      "Imported in 1 minute 12 seconds. 8 customers, 18 invoices, 12 payments, 6 products and the rest. The totals match. 5 people who had a login were invited to the portal.",
+    );
+    expect(w.get("[data-test=imported]").element.textContent).toMatch(/invited to the portal\.$/);
+    expect(w.find("[data-test=not-invited]").exists()).toBe(false);
+    expect(w.get("[data-test=no-undo]").text()).toBe(
+      "Undo is no longer possible: the people who had a login have been invited to the portal.",
+    );
+    expect(buttons(w)).toEqual([]);
+    w.unmount();
+    wrapper = null;
+    const one = await open({
+      "GET /admin/imports": standing({ last: imported({ invite: true, result: { ...ready, invited: 1 }, refusal }) }),
+    });
+    expect(one.get("[data-test=imported]").text()).toContain("1 person who had a login was invited to the portal.");
+    one.unmount();
+    wrapper = null;
+    const quick = await open({
+      "GET /admin/imports": standing({
+        current: dryRun({
+          dry_run_ms: 300,
+          invite: true,
+          result: { ...ready, warnings: [{ code: "invitations", count: 1, values: {}, examples: [], more: 0 }] },
+        }),
+      }),
+    });
+    expect(foot(quick).get("span").text()).toBe(
+      "Takes less than a second. The invitations go as it ends, and then it cannot be undone.",
+    );
+  });
+
+  it("says when the invitations could not be sent, and where to send them from, as the import stands", async () => {
+    const w = await open({
+      "GET /admin/imports": standing({ last: imported({ invite: true, result: { ...ready, not_invited: 5 } }) }),
+    });
+    // Nothing follows the totals when nobody was invited.
+    expect(w.get("[data-test=imported]").element.textContent).toMatch(/The totals match\.$/);
+    expect(w.get("[data-test=not-invited]").text().replace(/\s+/g, " ")).toBe(
+      "The invitations to the portal could not be sent, and the import stands: invite the 5 people who had a login from Customers.",
+    );
+    expect(w.get("[data-test=not-invited] a").attributes("href")).toBe("/customers?portal=never");
+    expect(w.get("[data-test=not-invited]").element.closest(".alert")!.classList.contains("alert-warning")).toBe(true);
+    // Undo stays possible, as nothing was sent.
+    expect(buttons(w)).toEqual(["Undo the import"]);
+    w.unmount();
+    wrapper = null;
+    const one = await open({
+      "GET /admin/imports": standing({ last: imported({ invite: true, result: { ...ready, not_invited: 1 } }) }),
+    });
+    expect(one.get("[data-test=not-invited]").text().replace(/\s+/g, " ")).toBe(
+      "The invitations to the portal could not be sent, and the import stands: invite the 1 person who had a login from Customers.",
     );
   });
 
@@ -427,7 +676,7 @@ describe("the import's steps", () => {
     expect(items(w).slice(0, 3)).toEqual([
       ["Stop the earlier system", "So it sends no more invoices or reminders of its own.", ""],
       ["Check the subscriptions", "Each runs from its next date, sent and charged as set.", "/subscriptions"],
-      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers"],
+      ["Invite customers to the portal", "From Customers, one at a time or all at once.", "/customers?portal=never"],
     ]);
     expect(w.get(".list-group-item:nth-child(2) i").classes()).toContain("bi-arrow-repeat");
     w.unmount();
@@ -525,7 +774,11 @@ describe("the import's steps", () => {
     );
     await button(w, "Do a dry run again").trigger("click");
     await flushPromises();
-    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({ leave: ["products"] });
+    expect(sent(fetchMock, "POST /admin/imports/7/dry-runs")).toEqual({
+      leave: ["products"],
+      leave_links: false,
+      invite: false,
+    });
     expect(stage(w)).toBe("waitingDry");
   });
 
