@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { expect, request, test, type APIRequestContext } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
+import { importSample, staff } from "./importing";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
@@ -27,61 +28,11 @@ function at(path: string): string {
   return `${server!.address}${path}`;
 }
 
-// staff is the admin API of the test's own server, signed in as its first Admin.
-async function staff(): Promise<APIRequestContext> {
-  const api = await request.newContext({ baseURL: server!.address });
-  const signedIn = await api.post("/api/v1/admin/sessions", {
-    data: { username: ADMIN.username, password: ADMIN.password },
-  });
-  expect(signedIn.status()).toBe(201);
-  return api;
-}
-
-// Imported is an import as the API answers it, as much of it as the test reads.
-interface Imported {
-  id: number;
-  status: string;
-  dry_run_key: string;
-}
-
-// importSample imports the sample file as Settings › Import & export does, through the API: upload, a dry run, and
-// Import now with the dry run's key, each run followed until it ends.
-async function importSample(api: APIRequestContext): Promise<void> {
-  const sample = await api.get("/api/v1/admin/import-samples/billcycle-import.zip");
-  expect(sample.status()).toBe(200);
-  const uploaded = await api.post("/api/v1/admin/imports", {
-    multipart: {
-      source: "file",
-      file: { name: "billcycle-import.zip", mimeType: "application/zip", buffer: await sample.body() },
-    },
-  });
-  expect(uploaded.status()).toBe(201);
-  const { id } = (await uploaded.json()) as Imported;
-  const until = async (status: string): Promise<Imported> => {
-    let got: Imported | undefined;
-    await expect
-      .poll(
-        async () => {
-          got = (await (await api.get(`/api/v1/admin/imports/${id}`)).json()) as Imported;
-          return got.status;
-        },
-        { message: `import ${id} ${status}`, timeout: 30_000 },
-      )
-      .toBe(status);
-    return got!;
-  };
-  await until("counted");
-  expect((await api.post(`/api/v1/admin/imports/${id}/dry-runs`, { data: { leave: [] } })).status()).toBe(200);
-  const { dry_run_key: key } = await until("ready");
-  expect((await api.post(`/api/v1/admin/imports/${id}/runs`, { data: { key } })).status()).toBe(200);
-  await until("imported");
-}
-
 test("staff make a link to an imported invoice, which its customer pays by card without signing in", async ({
   page,
   browser,
 }) => {
-  const api = await staff();
+  const api = await staff(server!.address);
   await importSample(api);
   await api.dispose();
 

@@ -277,6 +277,8 @@ release notes from pull request labels, not here.
 * [CHANGE] Settings › Invoices & quotes counts numbers not used as skipped, whatever skipped them.
 * [ENHANCEMENT] The import brings quotes with their answers, credit notes, refunds and subscriptions.
 * [ENHANCEMENT] The import brings projects with their tasks, milestones and time, and custom fields with their values.
+* [FEATURE] Earlier links to invoices and quotes keep working after an import, for as long as links do.
+* [FEATURE] Invite every customer who never signed in to the portal at once, from Customers.
 
 ## 0.1.0 / 2026-12-07
 
