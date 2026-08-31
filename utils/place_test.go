@@ -88,3 +88,20 @@ func TestTheInterfaceKnowsEveryUSRegion(t *testing.T) {
 		t.Errorf("places.ts lists %q, want %q in that order", listed, want)
 	}
 }
+
+func TestCountryCode(t *testing.T) {
+	for _, tt := range []struct {
+		typed, want string
+	}{
+		{"US", "US"}, {" gb ", "GB"}, {"United States", "US"}, {"USA", "US"}, {"U.S.A.", "US"},
+		{"united states of america", "US"}, {"UK", "GB"}, {"Great Britain", "GB"}, {"United Kingdom", "GB"},
+		{"Côte d'Ivoire", "CI"}, {"Cote d'Ivoire", "CI"}, {"St. Kitts & Nevis", "KN"}, {"Saint Kitts and Nevis", "KN"},
+		{"The Bahamas", "BS"}, {"Türkiye", "TR"}, {"Turkey", "TR"}, {"DR Congo", "CD"}, {"Congo", "CG"},
+		{"Czech Republic", "CZ"}, {"canada", "CA"}, {"Narnia", ""}, {"", ""}, {"XX", ""},
+	} {
+		got, ok := utils.CountryCode(tt.typed)
+		if got != tt.want || ok != (tt.want != "") {
+			t.Errorf("CountryCode(%q) = %q, %v; want %q", tt.typed, got, ok, tt.want)
+		}
+	}
+}
