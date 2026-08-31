@@ -194,6 +194,12 @@ type resultResponse struct {
 	// portal as it ended, and NotInvited those whose invitations failed.
 	Invited    int `json:"invited"`
 	NotInvited int `json:"not_invited"`
+	// Updated, Unchanged and Skipped count the rows of a CSV file whose
+	// records BillCycle holds already: those the row changes, those that
+	// hold what the row says already, and those left as they are.
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Skipped   int `json:"skipped"`
 }
 
 // problemResponse is one problem: the member of the file, the line and the
@@ -281,6 +287,7 @@ func newResultResponse(r *importsvc.Result) *resultResponse {
 	out := &resultResponse{
 		Problems: []problemResponse{}, MoreProblems: r.Problems.More, Warnings: []warningResponse{},
 		Open: []openResponse{}, Brought: []broughtResponse{}, Invited: r.Invited, NotInvited: r.NotInvited,
+		Updated: r.Updated, Unchanged: r.Unchanged, Skipped: r.Skipped,
 	}
 	for _, p := range r.Problems.List {
 		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: p.Text})

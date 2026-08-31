@@ -69,6 +69,13 @@ type Result struct {
 	// invitations failed: none went, and the import stands.
 	Invited    int `json:"invited,omitempty"`
 	NotInvited int `json:"not_invited,omitempty"`
+	// Updated, Unchanged and Skipped count the rows of a CSV file whose
+	// records BillCycle holds already: those the row changes, those that
+	// hold what the row says already, and those left as they are, as
+	// chosen (Choices.Existing).
+	Updated   int `json:"updated,omitempty"`
+	Unchanged int `json:"unchanged,omitempty"`
+	Skipped   int `json:"skipped,omitempty"`
 }
 
 // Brought is how many records of a kind an import brings.

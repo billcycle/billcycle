@@ -208,6 +208,10 @@ type work struct {
 	// and how many could not be, once it has.
 	invite              bool
 	invited, notInvited int
+
+	// beside is what a CSV file's import does to the records BillCycle
+	// holds: nil for an import file's.
+	beside *beside
 }
 
 // newWork starts working out the import of b, by the importing Admin, at
@@ -276,6 +280,11 @@ func (x *Warning) example(values map[string]string) {
 func (w *work) check(ctx context.Context) error {
 	if err := w.readTeam(ctx); err != nil {
 		return err
+	}
+	if w.batch.CSV != nil {
+		if err := w.readCSV(ctx); err != nil {
+			return err
+		}
 	}
 	w.checkFields()
 	w.checkProducts()
@@ -357,6 +366,11 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.readBack(ctx, tx, "custom_values", "field_id", w.idsOf("custom_fields")); err != nil {
 		return err
 	}
+	if w.beside != nil {
+		if err := w.writeBeside(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := w.moveCounters(ctx, tx); err != nil {
 		return err
 	}
@@ -404,10 +418,14 @@ func (w *work) report() {
 // before it is imported, what the open invoices come to, and what it
 // brings of each kind.
 func (w *work) result() Result {
-	return Result{
+	r := Result{
 		Problems: w.problems, Warnings: w.warnings, Open: w.open, Brought: w.brought(), Invited: w.invited,
 		NotInvited: w.notInvited,
 	}
+	if b := w.beside; b != nil {
+		r.Updated, r.Unchanged, r.Skipped = b.updated, b.unchanged, b.skipped
+	}
+	return r
 }
 
 // brought is how many records of each kind the import brings, those left

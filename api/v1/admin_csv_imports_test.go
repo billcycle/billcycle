@@ -38,6 +38,11 @@ type csvBody struct {
 	} `json:"fields"`
 	Matched  []string `json:"matched"`
 	Existing string   `json:"existing"`
+	Result   *struct {
+		Updated   int `json:"updated"`
+		Unchanged int `json:"unchanged"`
+		Skipped   int `json:"skipped"`
+	} `json:"result"`
 }
 
 // csvOf is the import with id, as a CSV file's page reads it.
@@ -56,7 +61,8 @@ func TestUploadingACSVFile(t *testing.T) {
 	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sam", samPassword, computerUA)
 	a.runImports()
-	data := []byte("Company,Email,Fax\nHarbor & Pine Dental,office@harborpine.example,\n")
+	a.harborCustomer()
+	data := []byte("Company,Email,Fax\nHarbor & Pine Family Dental,billing@harborpine.example,\n")
 
 	expect(t, a.upload(importsPath, sam, "customers.csv", data, map[string]string{"source": "csv"}),
 		http.StatusUnprocessableEntity, "validation_failed")
@@ -66,7 +72,7 @@ func TestUploadingACSVFile(t *testing.T) {
 	a.importUntil(sam, up.ID, models.ImportCounted)
 	got := a.csvOf(sam, up.ID)
 	if got.Source != "csv" || got.Holds != "customers" || len(got.Columns) != 3 || got.Columns[0].To != "name" ||
-		got.Columns[0].First != "Harbor & Pine Dental" || got.Columns[2].To != "" || got.Fields == nil ||
+		got.Columns[0].First != "Harbor & Pine Family Dental" || got.Columns[2].To != "" || got.Fields == nil ||
 		got.Matched == nil || got.Existing != "" {
 		t.Fatalf("counted: %+v", got)
 	}
@@ -87,7 +93,7 @@ func TestUploadingACSVFile(t *testing.T) {
 		body: map[string]any{"columns": []string{"name", "email", ""}, "existing": "update"}}), http.StatusOK, "")
 	a.importUntil(sam, up.ID, models.ImportReady)
 	if got := a.csvOf(sam, up.ID); !slices.Equal(got.Matched, []string{"name", "email", ""}) ||
-		got.Existing != "update" {
+		got.Existing != "update" || got.Result.Updated != 1 || got.Result.Unchanged != 0 || got.Result.Skipped != 0 {
 		t.Fatalf("ready: %+v", got)
 	}
 }
