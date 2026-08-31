@@ -158,7 +158,7 @@ func TestGetFails(t *testing.T) {
 // standing is where importing stands, which must be found.
 func (l *lab) standing(t *testing.T) *Standing {
 	t.Helper()
-	st, err := l.svc.Current(context.Background())
+	st, err := l.svc.Current(context.Background(), models.ImportSourceFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestCurrentFails(t *testing.T) {
 				fault.After += staleReads(l.db)
 			}
 			testsupport.Fail(t, l.db, fault)
-			if _, err := l.svc.Current(context.Background()); !errors.Is(err, testsupport.ErrInjected) {
+			if _, err := l.svc.Current(context.Background(), models.ImportSourceFile); !errors.Is(err, testsupport.ErrInjected) {
 				t.Errorf("err = %v", err)
 			}
 		})
@@ -335,7 +335,7 @@ func TestCurrentFails(t *testing.T) {
 		l := newLab(t)
 		imp := l.staged(t, Sample())
 		l.set(t, imp.ID, map[string]any{"found": "{"})
-		if _, err := l.svc.Current(context.Background()); err == nil {
+		if _, err := l.svc.Current(context.Background(), models.ImportSourceFile); err == nil {
 			t.Error("Current read a spoilt import")
 		}
 	})
@@ -344,7 +344,7 @@ func TestCurrentFails(t *testing.T) {
 		imp := l.staged(t, Sample())
 		l.set(t, imp.ID, map[string]any{"status": models.ImportDryRunning, "heartbeat_at": testNow.Add(-time.Hour)})
 		testsupport.Fail(t, l.db, testsupport.Fault{Op: testsupport.Update, Table: "imports"})
-		_, err := l.svc.Current(context.Background())
+		_, err := l.svc.Current(context.Background(), models.ImportSourceFile)
 		// SQLite marks a stopped run failed as it starts, and never after.
 		if db.SingleWriter(l.db) != (err == nil) || (err != nil && !errors.Is(err, testsupport.ErrInjected)) {
 			t.Errorf("err = %v", err)

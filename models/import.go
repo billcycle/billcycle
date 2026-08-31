@@ -20,6 +20,11 @@ import "time"
 // (services/imports/importfile).
 const ImportSourceFile = "file"
 
+// ImportSourceCSV is what an import reads its records from when they come
+// in a CSV file: one kind of record to a file (Import.Holds), its columns
+// matched to BillCycle's fields, beside the records BillCycle holds.
+const ImportSourceCSV = "csv"
+
 // The states an import is in (Import.Status), in the order it goes
 // through them. Counting reads the file uploaded and counts what it holds;
 // a dry run works the whole import out and writes nothing, and ends ready,
@@ -60,9 +65,9 @@ const ImportRunning = "run"
 // ID each table it writes held then.
 type Import struct {
 	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
-	// Source is what the records are read from (ImportSourceFile), and Holds
-	// the kind of record a source of one kind holds; "" for an import file,
-	// which holds every kind.
+	// Source is what the records are read from (ImportSourceFile,
+	// ImportSourceCSV), and Holds the kind of record a source of one kind
+	// holds; "" for an import file, which holds every kind.
 	Source string `gorm:"column:source;size:16;not null"`
 	Holds  string `gorm:"column:holds;size:16;not null;default:''"`
 	// Status is where it stands (the Import states above), and Phase what

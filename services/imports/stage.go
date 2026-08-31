@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,11 +42,13 @@ const StagedFor = 30 * 24 * time.Hour
 const UploadLimit = 64 << 20
 
 // Upload is a file uploaded to import: the source it is read with, by its
-// name ("" for an import file), its name as it was uploaded, and its bytes.
+// name ("" for an import file), its name as it was uploaded, and its bytes;
+// and for a CSV file, the kind of record it holds (CSVKinds).
 type Upload struct {
 	Source string
 	Name   string
 	Data   []byte
+	Holds  string
 }
 
 // errNotEmpty refuses an import file to a BillCycle that holds records
@@ -62,14 +65,22 @@ func errNotEmpty() error {
 // so that whichever instance runs the import reads it, until the import is
 // done or given up, and for StagedFor at most.
 //
-// A source it has no reader for is refused. A BillCycle that holds records
-// already takes no import file, nor does one where an import is running.
+// A source it has no reader for is refused, as is a CSV file that does not
+// say which kind of record it holds. A BillCycle that holds records already
+// takes no import file, though it takes a CSV file beside them, but for one
+// it imported already and still holds (refuseTwice); and none is taken
+// where an import is running.
 func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models.Import, error) {
 	if up.Source == "" {
 		up.Source = models.ImportSourceFile
 	}
 	if _, ok := sources[up.Source]; !ok {
 		return nil, apierr.Validation("Choose where the file comes from.").WithDetails(map[string]any{"field": "source"})
+	}
+	if up.Source != models.ImportSourceCSV {
+		up.Holds = ""
+	} else if !slices.Contains(CSVKinds, up.Holds) {
+		return nil, apierr.Validation("Choose what the file holds.").WithDetails(map[string]any{"field": "holds"})
 	}
 	if err := s.failStale(ctx); err != nil {
 		return nil, err
@@ -78,7 +89,7 @@ func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models
 	sum := sha256.Sum256(up.Data)
 	until := now.Add(StagedFor)
 	imp := &models.Import{
-		Source: up.Source, Status: models.ImportCounting, FileName: fileName(up.Name),
+		Source: up.Source, Holds: up.Holds, Status: models.ImportCounting, FileName: fileName(up.Name),
 		FileSHA256: hex.EncodeToString(sum[:]), ByteCount: int64(len(up.Data)), StartedBy: by.Name,
 		StagedUntil: &until, CreatedAt: now, UpdatedAt: now,
 	}
@@ -86,7 +97,7 @@ func (s *Service) Stage(ctx context.Context, by audit.Actor, up Upload) (*models
 		imp.StartedByID = *by.ID
 	}
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if err := s.refuseUnlessEmpty(ctx, tx); err != nil {
+		if err := s.refuseWhere(ctx, tx, imp); err != nil {
 			return err
 		}
 		var busy int64
@@ -120,6 +131,39 @@ func fileName(name string) string {
 		return "import.zip"
 	}
 	return utils.Truncate(name, 255)
+}
+
+// refuseWhere refuses imp, read through q, where it may not go: an import
+// file anywhere but an empty BillCycle (refuseUnlessEmpty), and a CSV file
+// that BillCycle holds the records of already (refuseTwice).
+func (s *Service) refuseWhere(ctx context.Context, q *gorm.DB, imp *models.Import) error {
+	if imp.Source == models.ImportSourceCSV {
+		return s.refuseTwice(ctx, q, imp)
+	}
+	return s.refuseUnlessEmpty(ctx, q)
+}
+
+// refuseTwice refuses a CSV file, imp, read through q, that an import
+// standing brought already: the same file, whose import is imported and
+// not undone. A second import of it would add every payment it holds
+// again, for one.
+func (s *Service) refuseTwice(ctx context.Context, q *gorm.DB, imp *models.Import) error {
+	var before []models.Import
+	if err := q.WithContext(ctx).Where("source = ? AND file_sha256 = ? AND status IN ? AND id <> ?",
+		models.ImportSourceCSV, imp.FileSHA256, []string{models.ImportImported, models.ImportUndoing}, imp.ID).
+		Order("id").Limit(1).Find(&before).Error; err != nil {
+		return fmt.Errorf("look for this file imported already: %w", err)
+	}
+	if len(before) == 0 {
+		return nil
+	}
+	on := ""
+	if at := before[0].ImportedAt; at != nil {
+		v := s.settings.Current()
+		on = " on " + utils.WriteDay(v.General.DateFormat, at.In(zoneOf(v)).Format(time.DateOnly))
+	}
+	return apierr.Conflict("This file was imported%s, and BillCycle still holds what it brought. Undo that import "+
+		"to import the file again.", on)
 }
 
 // refuseUnlessEmpty refuses an import file to a BillCycle that holds any

@@ -30,10 +30,11 @@ import (
 const uploadTime = 10 * time.Minute
 
 // postImport keeps an uploaded import file, the form's file, read with its
-// source, as a new import, which the server reads and counts next, in the
-// background, and gives up the import before it. It answers the import,
-// counting. A BillCycle that holds records already is refused, as is one
-// where an import is running.
+// source, and for a CSV file the kind of record it holds, as a new import,
+// which the server reads and counts next, in the background, and gives up
+// the import before it. It answers the import, counting. A BillCycle that
+// holds records already takes no import file, though it takes a CSV file
+// beside them, and none is taken where an import is running.
 func (h *Handler) postImport(c *gin.Context) {
 	// The server stops reading a request 30 seconds after it began, which a
 	// large file on a slow line outlasts, so this one is given longer. Gin's
@@ -46,7 +47,7 @@ func (h *Handler) postImport(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	imp, err := h.imports.Stage(c.Request.Context(), p.Actor(),
-		importsvc.Upload{Source: up.Fields["source"], Name: up.Name, Data: up.Data})
+		importsvc.Upload{Source: up.Fields["source"], Name: up.Name, Data: up.Data, Holds: up.Fields["holds"]})
 	if err != nil {
 		response.Fail(c, err)
 		return

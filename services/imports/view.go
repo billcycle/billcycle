@@ -85,13 +85,16 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	return s.one(ctx, imp)
 }
 
-// Current is where importing stands, once any run another server stopped
-// with is marked failed.
-func (s *Service) Current(ctx context.Context) (*Standing, error) {
+// Current is where importing from source stands, once any run another
+// server stopped with is marked failed: an import file's, which Settings ›
+// Data's overview and its import show, or a CSV file's, which its own page
+// shows.
+func (s *Service) Current(ctx context.Context, source string) (*Standing, error) {
 	if err := s.failStale(ctx); err != nil {
 		return nil, err
 	}
-	q := s.db.WithContext(ctx)
+	// A session, so that each query below starts from the source alone.
+	q := s.db.WithContext(ctx).Where("source = ?", source).Session(&gorm.Session{})
 	var st Standing
 	var err error
 	if st.Current, err = s.first(ctx, q.Where("status IN ?", underWay).Order("id DESC")); err != nil {
@@ -158,15 +161,16 @@ func (s *Service) one(ctx context.Context, imp *models.Import) (*One, error) {
 }
 
 // LastImportedOn is the day, where the business is now, that the last
-// import still standing was imported on: imported, or being undone, which
-// leaves its records in place until it is done; "" when there is none. An
-// import undone took its records back out, and one never imported brought
-// none. The projects' run drafts no milestone dated before this day
+// import file still standing was imported on: imported, or being undone,
+// which leaves its records in place until it is done; "" when there is
+// none. An import undone took its records back out, and one never imported
+// brought none. The projects' run drafts no milestone dated before this day
 // (projects.Imports): the system an import's projects came from had the
-// days before it to bill them, and an import sets nothing off.
+// days before it to bill them, and an import sets nothing off. A CSV file
+// brings no projects, and leaves BillCycle's own to the run.
 func (s *Service) LastImportedOn(ctx context.Context) (string, error) {
 	var imps []models.Import
-	if err := s.db.WithContext(ctx).
+	if err := s.db.WithContext(ctx).Where("source = ?", models.ImportSourceFile).
 		Where("status IN ? AND imported_at IS NOT NULL", []string{models.ImportImported, models.ImportUndoing}).
 		Order("imported_at DESC").Limit(1).Find(&imps).Error; err != nil {
 		return "", fmt.Errorf("read the last import: %w", err)

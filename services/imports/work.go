@@ -235,9 +235,15 @@ func zoneOf(v settings.Values) *time.Location {
 	return loc
 }
 
-// problem notes what is wrong with the record of kind at line, with id.
+// problem notes what is wrong with the record of kind at line, with id: in
+// the import file's member that holds kind, or in the CSV file, whose
+// records their lines alone tell apart.
 func (w *work) problem(kind string, line int, id, format string, args ...any) {
-	w.problems.Add(Problem{File: importfile.Member(kind), Line: line, ID: id, Text: fmt.Sprintf(format, args...)})
+	file := importfile.Member(kind)
+	if c := w.batch.CSV; c != nil {
+		file, id = c.Name, ""
+	}
+	w.problems.Add(Problem{File: file, Line: line, ID: id, Text: fmt.Sprintf(format, args...)})
 }
 
 // warn is the warning with code, added the first time it is asked for, in
@@ -354,8 +360,12 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.moveCounters(ctx, tx); err != nil {
 		return err
 	}
-	if err := w.compareTotals(ctx, tx); err != nil {
-		return err
+	// A CSV file has no totals of its own to compare, and goes beside
+	// records the totals would count.
+	if w.batch.CSV == nil {
+		if err := w.compareTotals(ctx, tx); err != nil {
+			return err
+		}
 	}
 	return w.keepRows(ctx, tx)
 }
