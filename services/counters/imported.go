@@ -130,29 +130,9 @@ func (s *Service) Imported(ctx context.Context, tx *gorm.DB, name string, held [
 	}
 	form, digits := k.form(v.Invoicing)
 	moved := Moved{Kind: k.name, Before: countOf(c)}
-	var fits []place
-	for _, h := range held {
-		year, seq, ok := Fit(form, digits, h.Number)
-		if !ok {
-			if moved.Misfits == 0 {
-				moved.FirstMisfit = h.Number
-			}
-			moved.Misfits, moved.LastMisfit = moved.Misfits+1, h.Number
-			continue
-		}
-		fits = append(fits, place{year, seq, h.On})
-	}
+	fits := moved.read(form, digits, held)
 	if len(fits) > 0 {
-		top := fits[0]
-		for _, p := range fits {
-			if p.year > top.year || (p.year == top.year && p.seq > top.seq) {
-				top = p
-			}
-		}
-		moved.Last = Format(form, digits, top.year, top.seq)
-		if restart && top.year > c.Year {
-			c = rolled(c, top.year, restart)
-		}
+		c = moved.top(c, fits, form, digits, restart)
 		c = moveOn(c, fits, restart)
 		c.UpdatedAt = now
 		if err := save(ctx, tx, c, k); err != nil {
@@ -161,6 +141,115 @@ func (s *Service) Imported(ctx context.Context, tx *gorm.DB, name string, held [
 	}
 	moved.After, moved.Next = countOf(c), Format(form, digits, c.Year, c.Next)
 	return moved, nil
+}
+
+// read is the numbers among held that fit form at digits, each read; m
+// counts those that do not, with the first and the last.
+func (m *Moved) read(form string, digits int, held []Held) []place {
+	var fits []place
+	for _, h := range held {
+		year, seq, ok := Fit(form, digits, h.Number)
+		if !ok {
+			if m.Misfits == 0 {
+				m.FirstMisfit = h.Number
+			}
+			m.Misfits, m.LastMisfit = m.Misfits+1, h.Number
+			continue
+		}
+		fits = append(fits, place{year, seq, h.On})
+	}
+	return fits
+}
+
+// top notes in m the highest of fits, by year and place, and is c moved
+// into its year, where counts start again each year and it is later.
+func (m *Moved) top(c models.Counter, fits []place, form string, digits int, restart bool) models.Counter {
+	top := fits[0]
+	for _, p := range fits {
+		if p.year > top.year || (p.year == top.year && p.seq > top.seq) {
+			top = p
+		}
+	}
+	m.Last = Format(form, digits, top.year, top.seq)
+	if restart && top.year > c.Year {
+		return rolled(c, top.year, restart)
+	}
+	return c
+}
+
+// Beside moves the count of the kind named on past held, the numbers of
+// the documents an import of a CSV file brought beside those BillCycle
+// numbered itself, through tx, the import's transaction; then it gives
+// the next give numbers, in order, to the documents the import numbers
+// itself, as Issue gives one to a document recorded by hand. What the
+// count gave already stays counted as it was:
+//
+//   - A number that fits the form moves Next past it, where it is beyond
+//     Next, which is never lowered; one that does not fit leaves the count
+//     alone, as Imported has it.
+//   - Each number of this year's count, as Imported counts the year's, is
+//     counted given; one below where Next stood takes a place passed over
+//     before, which is no longer counted skipped. Each place the count
+//     passes over that no number holds is counted skipped.
+func (s *Service) Beside(ctx context.Context, tx *gorm.DB, name string, held []Held, give int) (Moved, []string,
+	error) {
+	k, err := kindNamed(name)
+	if err != nil {
+		return Moved{}, nil, err
+	}
+	v, now := s.settings.Current(), s.now()
+	restart := v.Invoicing.RestartEachYear
+	c, err := locked(ctx, tx, k, yearIn(now, v.General.TimeZone), restart, now)
+	if err != nil {
+		return Moved{}, nil, err
+	}
+	form, digits := k.form(v.Invoicing)
+	moved := Moved{Kind: k.name, Before: countOf(c)}
+	fits := moved.read(form, digits, held)
+	if len(fits) > 0 {
+		c = moveBeside(moved.top(c, fits, form, digits, restart), fits, restart)
+	}
+	given := make([]string, give)
+	for i := range given {
+		given[i] = Format(form, digits, c.Year, c.Next)
+		c.Next, c.Issued = c.Next+1, c.Issued+1
+	}
+	if len(fits) > 0 || give > 0 {
+		c.UpdatedAt = now
+		if err := save(ctx, tx, c, k); err != nil {
+			return Moved{}, nil, err
+		}
+	}
+	moved.After, moved.Next = countOf(c), Format(form, digits, c.Year, c.Next)
+	return moved, given, nil
+}
+
+// moveBeside is c moved on past fits, the numbers that fit, as Beside says.
+func moveBeside(c models.Counter, fits []place, restart bool) models.Counter {
+	this := strconv.Itoa(c.Year)
+	from := c.Next
+	var taken, filled int64
+	given := map[int64]bool{}
+	for _, p := range fits {
+		// An earlier year's number is no place in a count that starts
+		// again each year.
+		if (restart && p.year != c.Year) || given[p.seq] {
+			continue
+		}
+		given[p.seq] = true
+		c.Next = max(c.Next, p.seq+1)
+		if p.seq >= from {
+			taken++
+		}
+		if restart || strings.HasPrefix(p.on, this) {
+			c.Issued++
+			if p.seq < from {
+				filled++
+			}
+		}
+	}
+	c.Skipped = max(0, c.Skipped-filled) + (c.Next - from - taken)
+	return c
 }
 
 // moveOn is c moved on from fits, the numbers that fit, as Imported says.

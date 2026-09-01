@@ -223,7 +223,7 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
 		fieldByID: map[string]*field{}, customerByID: map[string]*customer{}, quoteByID: map[string]*quote{},
 		subscriptionByID: map[string]*subscription{}, projectByID: map[string]*project{},
-		invoiceByID: map[string]*invoice{},
+		invoiceByID: map[string]*invoice{}, rates: map[string]rate{},
 		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
 		billing: map[*quote]*subscription{}, ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
@@ -304,6 +304,9 @@ func (w *work) check(ctx context.Context) error {
 	w.checkPaid()
 	w.checkNotesLeft()
 	w.checkRefunded()
+	if w.batch.CSV != nil {
+		w.settleCSV()
+	}
 	for _, link := range slices.Sorted(maps.Keys(w.batch.Unlinked)) {
 		w.warnings = append(w.warnings, &Warning{
 			Code: WarnUnlinked, Count: w.batch.Unlinked[link], Values: map[string]string{"link": link},

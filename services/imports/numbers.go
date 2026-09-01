@@ -105,7 +105,9 @@ func fitting(numbers []string, form string, digits int) []string {
 // through tx, in the order Settings › Invoices & quotes lists them, and
 // says where each goes on from: a kind with no number among what came
 // leaves its count alone. A quote has its number from the day it is
-// drafted, so every quote's moves the count.
+// drafted, so every quote's moves the count. What a CSV file brings comes
+// beside what BillCycle numbered itself, which stays counted as it is
+// (counters' Beside).
 func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
 	var invoices, quotes, notes, payments []counters.Held
 	for _, inv := range w.invoices {
@@ -132,7 +134,7 @@ func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
 		if len(kind.held) == 0 {
 			continue
 		}
-		moved, err := w.s.uses.Counters.Imported(ctx, tx, kind.name, kind.held)
+		moved, err := w.moveCounter(ctx, tx, kind.name, kind.held)
 		if err != nil {
 			return err
 		}
@@ -158,4 +160,15 @@ func (w *work) warnNumbers(moved counters.Moved, held int) {
 		x.Values["first_misfit"], x.Values["last_misfit"] = moved.FirstMisfit, moved.LastMisfit
 	}
 	w.warnings = append(w.warnings, x)
+}
+
+// moveCounter moves the count of the kind named on from held, the numbers
+// of that kind the import brought, through tx.
+func (w *work) moveCounter(ctx context.Context, tx *gorm.DB, name string, held []counters.Held) (counters.Moved,
+	error) {
+	if w.batch.CSV == nil {
+		return w.s.uses.Counters.Imported(ctx, tx, name, held)
+	}
+	moved, _, err := w.s.uses.Counters.Beside(ctx, tx, name, held, 0)
+	return moved, err
 }

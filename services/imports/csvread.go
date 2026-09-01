@@ -47,6 +47,10 @@ type beside struct {
 	// values are what the records BillCycle holds are given in custom
 	// fields they held nothing in: rows the import adds.
 	values []models.CustomValue
+	// awaiting are the invoices the file says are paid, which nothing
+	// BillCycle holds pays yet, and settled those of nothing, which are
+	// paid as they are issued, each by its id (settleInvoices).
+	awaiting, settled map[string]bool
 }
 
 // change is a row BillCycle holds that a CSV file's import changes: of
@@ -282,14 +286,22 @@ func (w *work) warning(code string) *Warning {
 // holds them to the same; the changes to records BillCycle holds are kept
 // to be written after them (writeChanges).
 func (w *work) readCSV(ctx context.Context) error {
-	w.beside = &beside{}
+	w.beside = &beside{awaiting: map[string]bool{}, settled: map[string]bool{}}
 	switch w.batch.CSV.Holds {
 	case "customers":
 		return w.readCustomers(ctx)
 	case "products":
 		return w.readProducts(ctx)
+	case "invoices":
+		return w.readInvoices(ctx)
 	}
 	return nil
+}
+
+// settleCSV makes what a CSV file brings what BillCycle keeps, once every
+// check has read it as the file says it is.
+func (w *work) settleCSV() {
+	w.settleInvoices()
 }
 
 // inKeys reads the rows of the table model is of whose column holds one of

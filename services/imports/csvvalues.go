@@ -235,6 +235,31 @@ func splitNumber(digits string) (string, string, bool) {
 	return whole, fraction, true
 }
 
+// readQuantity is the quantity typed, in thousandths, as an invoice keeps
+// one: digits as a spreadsheet writes them (splitNumber), with three
+// decimal places at most, above 0 and a million at most.
+func readQuantity(typed string) (int64, error) {
+	digits := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, typed)
+	whole, fraction, ok := splitNumber(digits)
+	if !ok {
+		return 0, errors.New("which is not a quantity")
+	}
+	if fraction = strings.TrimRight(fraction, "0"); len(fraction) > 3 {
+		return 0, errors.New("which has more than three decimal places")
+	}
+	whole = strings.TrimLeft(whole, "0")
+	n, _ := strconv.ParseInt("0"+whole+fraction+strings.Repeat("0", 3-len(fraction)), 10, 64)
+	if len(whole) > 7 || n == 0 || n > maxQuantity {
+		return 0, errors.New("which is not above 0 and a million at most")
+	}
+	return n, nil
+}
+
 var (
 	// netTerms are terms in days, as Net 30, 30 days or 30.
 	netTerms = regexp.MustCompile(`^(?:net\s*)?(\d{1,3})(?:\s*days?)?$`)

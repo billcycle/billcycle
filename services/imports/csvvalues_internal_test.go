@@ -160,3 +160,33 @@ func TestReadCountry(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestReadQuantity(t *testing.T) {
+	for _, c := range []struct {
+		typed string
+		want  int64
+		err   string
+	}{
+		{"1", 1000, ""},
+		{" 2.5 ", 2500, ""},
+		{"2,5", 2500, ""},
+		{"0.125", 125, ""},
+		{"1,250", 1_250_000, ""},
+		{"1 000 000", 1_000_000_000, ""},
+		{"007", 7000, ""},
+		{"0", 0, "which is not above 0 and a million at most"},
+		{"1000001", 0, "which is not above 0 and a million at most"},
+		{"123456789012345678", 0, "which is not above 0 and a million at most"},
+		{"0.1255", 0, "which has more than three decimal places"},
+		{"-1", 0, "which is not a quantity"},
+		{"two", 0, "which is not a quantity"},
+		{"", 0, "which is not a quantity"},
+	} {
+		t.Run(c.typed, func(t *testing.T) {
+			got, err := readQuantity(c.typed)
+			if got != c.want || (err == nil) != (c.err == "") || (err != nil && err.Error() != c.err) {
+				t.Errorf("readQuantity(%q) = %d, %v, want %d, %q", c.typed, got, err, c.want, c.err)
+			}
+		})
+	}
+}
