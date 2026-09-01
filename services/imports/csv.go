@@ -316,7 +316,8 @@ var csvNeeds = map[string][]struct {
 		{[]string{"received_on"}, "Match a column to Received on."},
 		{[]string{"invoices", "customer"}, "Match a column to Invoices, or to Customer: each payment pays one."},
 	},
-	"products": {{[]string{"name"}, "Match a column to Name: each product is matched by its SKU, else by it."}},
+	"products": {{[]string{"name", "sku"},
+		"Match a column to Name, or to SKU: each product is matched by its SKU, else by its name."}},
 }
 
 // FoundColumn is a column of a CSV file, as the matching table shows it:

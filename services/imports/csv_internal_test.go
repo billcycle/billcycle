@@ -180,6 +180,10 @@ func TestCSVChoices(t *testing.T) {
 			refusal: "Match a column to Amount, or to Unit price: each row is a line of an invoice."},
 		{name: "a price will do", kind: "invoices", choices: Choices{Columns: []string{"number", "customer", "price"}},
 			want: Choices{Columns: []string{"number", "customer", "price"}}},
+		{name: "a SKU will do", kind: "products", choices: Choices{Columns: []string{"", "sku", ""}},
+			want: Choices{Columns: []string{"", "sku", ""}}},
+		{name: "no name or SKU", kind: "products", choices: Choices{Columns: []string{"", "", "price"}},
+			refusal: "Match a column to Name, or to SKU: each product is matched by its SKU, else by its name."},
 		{name: "what to do with what BillCycle holds", kind: "customers", choices: Choices{Existing: "merge"},
 			refusal: "Say whether a row whose record BillCycle holds already updates it, or is skipped."},
 	} {

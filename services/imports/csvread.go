@@ -175,6 +175,18 @@ func (r *row) text(key string, limit int) (string, bool) {
 	return t, true
 }
 
+// long is the row's text for the field key as it is kept where it may run
+// over lines, as a description: only the spaces round it gone; and whether
+// it is no longer than limit characters, which it says when it is not.
+func (r *row) long(key string, limit int) (string, bool) {
+	c := r.cells[key]
+	if n := utf8.RuneCountInString(c.value); n > limit {
+		r.bad("%s is %d characters long, and %d at most are kept.", c.column, n, limit)
+		return "", false
+	}
+	return c.value, true
+}
+
 // day is the row's day for the field key, kept as 2026-12-07, and whether
 // it was read; a day that could have been read the other way round is
 // said once, with the first of them (WarnDates).
@@ -197,6 +209,22 @@ func (r *row) day(key string) (string, bool) {
 		x.Count++
 	}
 	return day, true
+}
+
+// money is the row's amount for the field key in currency's minor units,
+// and whether it was read: one below zero only where below is allowed.
+func (r *row) money(key, currency string, below bool) (int64, bool) {
+	c := r.cells[key]
+	n, err := readMoney(c.value, currency)
+	switch {
+	case err != nil:
+		r.bad("%s is %q, %s.", c.column, c.value, err)
+		return 0, false
+	case n < 0 && !below:
+		r.bad("%s is %q, which is below zero.", c.column, c.value)
+		return 0, false
+	}
+	return n, true
 }
 
 // yes is the row's yes or no for the field key, and whether it was read.
@@ -258,6 +286,8 @@ func (w *work) readCSV(ctx context.Context) error {
 	switch w.batch.CSV.Holds {
 	case "customers":
 		return w.readCustomers(ctx)
+	case "products":
+		return w.readProducts(ctx)
 	}
 	return nil
 }
