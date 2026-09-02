@@ -125,7 +125,11 @@ func (w *work) readInvoices(ctx context.Context) error {
 	for i, inv := range invs {
 		heads[i] = headOf(inv)
 	}
-	billed, err := w.billed(ctx, heads)
+	typed := make([]string, len(heads))
+	for i, h := range heads {
+		typed[i] = h.of("customer").cells["customer"].value
+	}
+	billed, err := w.billed(ctx, typed)
 	if err != nil {
 		return err
 	}
@@ -183,17 +187,16 @@ func (w *work) numbersTaken(ctx context.Context, numbers []string) (map[string]b
 	return out, nil
 }
 
-// billed are the customers BillCycle holds that heads name, by how a cell
-// names one (customerKey), each as a customer the import bills without
-// writing it.
-func (w *work) billed(ctx context.Context, heads []head) (map[string]*customer, error) {
+// billed are the customers BillCycle holds that the cells typed name, by
+// how a cell names one (customerKey), each as a customer the import bills
+// without writing it.
+func (w *work) billed(ctx context.Context, typed []string) (map[string]*customer, error) {
 	var emails, names []string
-	for _, h := range heads {
-		typed := h.of("customer").cells["customer"].value
-		if key := customerKey(typed); strings.HasPrefix(key, "email:") {
-			emails = append(emails, utils.FoldEmail(typed))
-		} else if typed != "" {
-			names = append(names, utils.FoldName(oneLine(typed)))
+	for _, t := range typed {
+		if key := customerKey(t); strings.HasPrefix(key, "email:") {
+			emails = append(emails, utils.FoldEmail(t))
+		} else if t != "" {
+			names = append(names, utils.FoldName(oneLine(t)))
 		}
 	}
 	var had []models.Customer
@@ -205,15 +208,22 @@ func (w *work) billed(ctx context.Context, heads []head) (map[string]*customer, 
 	}
 	out := map[string]*customer{}
 	for _, c := range had {
-		id := "customer " + strconv.FormatUint(c.ID, 10)
-		held := w.customerByID[id]
-		if held == nil {
-			held = &customer{file: &importfile.Customer{ID: id}, row: c}
-			w.customerByID[id] = held
-		}
+		held := w.heldCustomer(c)
 		out["email:"+c.EmailKey], out["name:"+c.NameKey] = held, held
 	}
 	return out, nil
+}
+
+// heldCustomer is c, a customer BillCycle holds, as the import bills one
+// without writing it: once, however many records name them.
+func (w *work) heldCustomer(c models.Customer) *customer {
+	id := "customer " + strconv.FormatUint(c.ID, 10)
+	held := w.customerByID[id]
+	if held == nil {
+		held = &customer{file: &importfile.Customer{ID: id}, row: c}
+		w.customerByID[id] = held
+	}
+	return held
 }
 
 // customerKey is how a cell names a customer: by their email, when it is

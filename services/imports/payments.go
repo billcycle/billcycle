@@ -67,6 +67,11 @@ type share struct {
 // what they may. What is left of a payment is its customer's account
 // credit.
 func (w *work) checkPayments() {
+	if w.batch.CSV != nil {
+		// A CSV file's payments were read as they pay what BillCycle
+		// holds (readPayments).
+		return
+	}
 	if n := numberPayments(w.file.Payments, w.v.Invoicing); n.Count > 0 {
 		x := w.warn(WarnPaymentsNumbered)
 		x.Count, x.Values = n.Count, map[string]string{"first": n.First, "last": n.Last}
@@ -123,13 +128,21 @@ func (w *work) checkPayments() {
 		w.payments = append(w.payments, p)
 		w.paymentByID[f.ID] = p
 	}
-	if len(byProvider) > 0 {
-		x := w.warn(WarnProviderPayments)
-		x.Values = map[string]string{}
-		for method, n := range byProvider {
-			x.Count += n
-			x.Values[method] = strconv.Itoa(n)
-		}
+	w.warnProviders(byProvider)
+}
+
+// warnProviders says how many payments were made through a payment
+// provider, by card, bank account or PayPal, by each method's count in
+// byProvider: BillCycle has no record of them there.
+func (w *work) warnProviders(byProvider map[string]int) {
+	if len(byProvider) == 0 {
+		return
+	}
+	x := w.warn(WarnProviderPayments)
+	x.Values = map[string]string{}
+	for method, n := range byProvider {
+		x.Count += n
+		x.Values[method] = strconv.Itoa(n)
 	}
 }
 

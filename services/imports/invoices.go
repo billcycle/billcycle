@@ -554,7 +554,7 @@ func times(quantity, price int64) int64 {
 // due one less than its total, a paid one all of it, and none more. Each
 // keeps what it was paid, what of it was account credit, and, once paid,
 // the day the last of it came in, as recording a payment, applying credit
-// and giving a refund leave them (payments' paidInFullOn and takeOff).
+// and giving a refund leave them (payments' PaidInFullOn and takeOff).
 func (w *work) checkPaid() {
 	for _, inv := range w.invoices {
 		f, r := inv.file, &inv.row

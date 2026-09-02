@@ -374,7 +374,7 @@ func paidMore(ctx context.Context, tx *gorm.DB, inv models.Invoice, amount int64
 	changes["amount_paid"] = inv.AmountPaid + amount
 	full := inv.AmountPaid+amount == inv.Total
 	if full {
-		day, err := paidInFullOn(ctx, tx, inv)
+		day, err := PaidInFullOn(ctx, tx, inv)
 		if err != nil {
 			return false, err
 		}
@@ -386,14 +386,16 @@ func paidMore(ctx context.Context, tx *gorm.DB, inv models.Invoice, amount int64
 	return full, nil
 }
 
-// paidInFullOn is the day the last of inv's money came in, through tx: the
+// PaidInFullOn is the day the last of inv's money came in, through tx: the
 // latest day any payment towards it was received, or cleared for a bank
 // payment, or any account credit was applied to it, a payment's or a credit
 // note's, the one just recorded among them. That is not always the one just
 // recorded: a check that came before another already recorded, but was
 // entered after it, left the invoice owing nothing only once the other had
-// come in too. An invoice credit alone paid has no payment's day.
-func paidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
+// come in too. An invoice credit alone paid has no payment's day. An
+// import of payments marks the invoices they pay paid by it, as recording
+// them does.
+func PaidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
 	var paid, credited string
 	err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").

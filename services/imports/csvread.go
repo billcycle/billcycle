@@ -64,6 +64,10 @@ type change struct {
 	set     map[string]any
 	gone    bool
 	earlier string
+	// by, where set is not known until the row is read, locked, works it
+	// out from the row as it stands, through the import's transaction; it
+	// leaves the row as it is, where it gives nothing.
+	by func(ctx context.Context, tx *gorm.DB, held any) (map[string]any, error)
 }
 
 // cell is a value of a CSV file's row, as it goes to one of BillCycle's
@@ -295,7 +299,8 @@ func (w *work) readCSV(ctx context.Context) error {
 	case "invoices":
 		return w.readInvoices(ctx)
 	}
-	return nil
+	// Stage takes no other kind.
+	return w.readPayments(ctx)
 }
 
 // settleCSV makes what a CSV file brings what BillCycle keeps, once every
@@ -306,7 +311,7 @@ func (w *work) settleCSV() {
 
 // inKeys reads the rows of the table model is of whose column holds one of
 // keys into out, a slice of the model, a chunk of keys at a time.
-func inKeys[T any](ctx context.Context, q *gorm.DB, column string, keys []string, out *[]T) error {
+func inKeys[T, K any](ctx context.Context, q *gorm.DB, column string, keys []K, out *[]T) error {
 	for part := range slices.Chunk(keys, chunk) {
 		var got []T
 		if err := q.WithContext(ctx).Where(column+" IN ?", part).Order("id").Find(&got).Error; err != nil {
@@ -339,6 +344,16 @@ func (w *work) writeChanges(ctx context.Context, tx *gorm.DB) error {
 			}
 			ch.earlier = jsonOf(earlier)
 			continue
+		}
+		if ch.by != nil {
+			set, err := ch.by(ctx, tx, ptr.Interface())
+			if err != nil {
+				return err
+			}
+			if set == nil {
+				continue
+			}
+			ch.set = set
 		}
 		ch.set["updated_at"] = w.now
 		names := slices.Sorted(maps.Keys(ch.set))

@@ -121,8 +121,12 @@ func (w *work) moveCounters(ctx context.Context, tx *gorm.DB) error {
 	for _, n := range w.creditNotes {
 		notes = append(notes, counters.Held{Number: n.row.Number, On: n.row.IssuedOn})
 	}
-	for _, p := range w.payments {
-		payments = append(payments, counters.Held{Number: p.row.Number, On: p.row.ReceivedOn})
+	// A CSV file's payments were numbered by the count itself
+	// (numberBeside), which counted them.
+	if w.batch.CSV == nil {
+		for _, p := range w.payments {
+			payments = append(payments, counters.Held{Number: p.row.Number, On: p.row.ReceivedOn})
+		}
 	}
 	for _, kind := range []struct {
 		name string

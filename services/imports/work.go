@@ -352,6 +352,11 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.writeTime(ctx, tx); err != nil {
 		return err
 	}
+	if w.beside != nil {
+		if err := w.numberBeside(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := w.writePayments(ctx, tx); err != nil {
 		return err
 	}
