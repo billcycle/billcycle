@@ -135,7 +135,9 @@ func (Import) TableName() string { return "imports" }
 // ImportRow is one row an import wrote: which table it is in and its ID,
 // the id the file gave its record, "" for a part of one, as an invoice's
 // line is, and a checksum of the row as it was written. Undo removes
-// exactly these rows, and only while each is as it was written.
+// exactly these rows, and only while each is as it was written. An import
+// of a CSV file also changes rows BillCycle held, each kept here with what
+// it held before (EarlierValues), which undo puts back.
 type ImportRow struct {
 	ID       uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	ImportID uint64 `gorm:"column:import_id;not null;uniqueIndex:idx_import_rows_written,priority:1"`
@@ -145,8 +147,13 @@ type ImportRow struct {
 	// FileID is the record's id in the file.
 	FileID string `gorm:"column:file_id;size:64;not null;default:''"`
 	// RowSum is the SHA-256, in hex, of the row's columns as they were
-	// written, read back.
+	// written, read back; "" for a row the import deleted.
 	RowSum string `gorm:"column:row_sum;size:64;not null"`
+	// EarlierValues is, for a row BillCycle held that an import of a CSV
+	// file changed, what each column the import changed held before, by
+	// column, as JSON; for one it deleted, as a custom field set to
+	// nothing is, every column. It is null for a row the import added.
+	EarlierValues *string `gorm:"column:earlier_values;type:text"`
 }
 
 // TableName is the import_rows table.

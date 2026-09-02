@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -109,6 +110,10 @@ var namers = []namer{
 	{"sign_in_links", "customer_id", "customers", "", "", "a customer has been sent a way into the portal"},
 	{"sign_in_links", "person_id", "people", "", "", "a customer has been sent a way into the portal"},
 	{"emails", "customer_id", "customers", "", "", "an email has been sent to a customer"},
+	{"emails", "document_id", "invoices", "", "document_kind = '" + models.LinkInvoice + "'",
+		"an invoice has been emailed"},
+	{"emails", "document_id", "payments", "", "document_kind = '" + models.LinkReceipt + "'",
+		"a receipt has been emailed"},
 	{"document_links", "document_id", "invoices", models.LinkInvoice, "", "a link to an invoice has been made"},
 	{"document_links", "document_id", "quotes", models.LinkQuote, "", "a link to a quote has been made"},
 	{"scheduled_sends", "invoice_id", "invoices", "", "", "an invoice has been set to send"},
@@ -138,11 +143,12 @@ const templated = "an email template writes a custom field the import brought"
 const worked = "a customer's records have been worked on, as Activity shows"
 
 // Undo starts taking the import with id back out, by by, in the
-// background: every row it wrote, the last written first, in one
-// transaction, with the counts it moved put back, each that still stands
-// where it left it. It is refused, with the reason (Refusal), once
-// anything done since names what it brought, as BillCycle then holds more
-// than the import did and it would take that away too.
+// background: every row it added, the last written first, in one
+// transaction, with every row a CSV file's import changed put back as it
+// was, and the counts it moved put back, each that still stands where it
+// left it. It is refused, with the reason (Refusal), once anything done
+// since names what it brought, or changed what it changed, as BillCycle
+// then holds more than the import did and it would take that away too.
 func (s *Service) Undo(ctx context.Context, by audit.Actor, id uint64) (*models.Import, error) {
 	imp, err := s.current(ctx, id)
 	if err != nil {
@@ -201,12 +207,15 @@ func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, erro
 // it can: the people who had a login invited as it ended, said before all
 // else, as their invitations name what it brought in every way; a row
 // added since to a table it wrote, which an ID above the highest the table
-// held before it tells; a row elsewhere that names a record it wrote, as a
-// customer's sign-in to the portal does, a link it made for an earlier
-// link that has opened its document, an email template that writes a
-// custom field it brought, or an entry in Activity about one that is not a
-// sign-in or a setting; or a row it wrote that has changed since, or gone,
-// which its sum tells.
+// held before it tells, unless it was a CSV file's, which goes beside what
+// is added since as beside what was there before; a row elsewhere that
+// names a record it added, as a customer's sign-in to the portal does, a
+// link it made for an earlier link that has opened its document, an email
+// template that writes a custom field it brought, or an entry in Activity
+// about one that is not a sign-in or a setting; a row it wrote, or a CSV
+// file's import changed, that has changed since, or gone, which its sum
+// tells; or a custom field a CSV file's import emptied on a record that
+// holds something on it again.
 func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
 	var res Result
 	if err := json.Unmarshal([]byte(imp.Result), &res); err != nil {
@@ -219,11 +228,16 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 	if err := json.Unmarshal([]byte(imp.IDsBefore), &before); err != nil {
 		return "", fmt.Errorf("read where the tables stood before the import: %w", err)
 	}
+	// What the import added, apart from the rows of a CSV file's that it
+	// changed.
 	mine := func(table string) *gorm.DB {
-		return q.Model(&models.ImportRow{}).Select("row_id").Where("import_id = ? AND table_name = ?", imp.ID, table)
+		return q.Model(&models.ImportRow{}).Select("row_id").
+			Where("import_id = ? AND table_name = ? AND earlier_values IS NULL", imp.ID, table)
 	}
+	// A CSV file goes beside the records BillCycle holds, those added
+	// since as much as those before it.
 	for _, t := range slices.Backward(carried) {
-		if shared[t.name] {
+		if shared[t.name] || imp.Source == models.ImportSourceCSV {
 			continue
 		}
 		var ids []uint64
@@ -309,14 +323,48 @@ func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (
 			}
 		}
 	}
+	if imp.Source != models.ImportSourceCSV {
+		return "", nil
+	}
+	refilled, err := refilled(ctx, q, imp.ID)
+	if err != nil || refilled {
+		return since["custom_values"].changed, err
+	}
 	return "", nil
 }
 
+// refilled reports whether a custom field an import of a CSV file emptied,
+// imp, on a record, holds something on it again, read through q: what it
+// held before could not be put back beside it.
+func refilled(ctx context.Context, q *gorm.DB, imp uint64) (bool, error) {
+	var gone []models.ImportRow
+	if err := q.WithContext(ctx).Where("import_id = ? AND table_name = ? AND earlier_values IS NOT NULL AND row_sum = ?",
+		imp, "custom_values", "").Order("id").Find(&gone).Error; err != nil {
+		return false, fmt.Errorf("read the custom fields the import emptied: %w", err)
+	}
+	for _, r := range gone {
+		var v models.CustomValue
+		if _, err := heldBefore(reflect.ValueOf(&v).Elem(), r); err != nil {
+			return false, err
+		}
+		var n int64
+		if err := q.WithContext(ctx).Model(&models.CustomValue{}).Where("field_id = ? AND record_id = ?", v.FieldID,
+			v.RecordID).Count(&n).Error; err != nil {
+			return false, fmt.Errorf("look for a custom field filled in since: %w", err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // undo takes the import of the run j back out, in one transaction, unless
-// it can no longer be undone, which it says why: each row it wrote, the
-// last written first, as rows name those written before them; the counts
-// it moved, each put back while it stands where the import left it; and
-// what it noted of the rows. The trail says it was undone, and which
+// it can no longer be undone, which it says why: each row it added, the
+// last written first, as rows name those written before them; each row a
+// CSV file's import changed, put back as it was; the counts it moved, each
+// put back while it stands where the import left it; and what it noted of
+// the rows. The trail says it was undone, and which
 // counts stayed.
 func (s *Service) undo(ctx context.Context, j job) (string, error) {
 	var imp models.Import
@@ -337,11 +385,16 @@ func (s *Service) undo(ctx context.Context, j job) (string, error) {
 			return errRolledBack
 		}
 		var rows []models.ImportRow
-		if err := tx.WithContext(ctx).Where("import_id = ?", imp.ID).Find(&rows).Error; err != nil {
+		if err := tx.WithContext(ctx).Where("import_id = ?", imp.ID).Order("id").Find(&rows).Error; err != nil {
 			return fmt.Errorf("read what the import wrote: %w", err)
 		}
 		ids := map[string][]uint64{}
+		var changed []models.ImportRow
 		for _, r := range rows {
+			if r.EarlierValues != nil {
+				changed = append(changed, r)
+				continue
+			}
 			ids[r.Table] = append(ids[r.Table], r.RowID)
 		}
 		done := int64(0)
@@ -354,6 +407,9 @@ func (s *Service) undo(ctx context.Context, j job) (string, error) {
 				done += int64(len(part))
 				s.mark(j.id, Progress{Phase: PhaseUndoing, Done: done, Total: int64(len(rows))})
 			}
+		}
+		if err := putBack(ctx, tx, changed); err != nil {
+			return err
 		}
 		kept := []string{}
 		for _, m := range moved {
@@ -374,6 +430,63 @@ func (s *Service) undo(ctx context.Context, j job) (string, error) {
 		return reason, nil
 	}
 	return "", err
+}
+
+// putBack puts back each row of changed, through tx, as it was before an
+// import of a CSV file changed it: the columns it changed, as they were,
+// of a row it changed, and a row it deleted added again, every column as
+// it was.
+func putBack(ctx context.Context, tx *gorm.DB, changed []models.ImportRow) error {
+	for _, r := range changed {
+		row := reflect.New(reflect.TypeOf(tableNamed(r.Table).model))
+		if r.RowSum == "" {
+			if _, err := heldBefore(row.Elem(), r); err != nil {
+				return err
+			}
+			if err := tx.WithContext(ctx).Create(row.Interface()).Error; err != nil {
+				return fmt.Errorf("put back %s %d: %w", r.Table, r.RowID, err)
+			}
+			continue
+		}
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Where("id = ?", r.RowID).Take(row.Interface()).
+			Error; err != nil {
+			return fmt.Errorf("read %s %d to put it back: %w", r.Table, r.RowID, err)
+		}
+		cols, err := heldBefore(row.Elem(), r)
+		if err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Model(row.Interface()).Select(cols).Updates(row.Interface()).Error; err != nil {
+			return fmt.Errorf("put back %s %d: %w", r.Table, r.RowID, err)
+		}
+	}
+	return nil
+}
+
+// heldBefore sets the fields of v, a model's value, to what the row r an
+// import of a CSV file changed held before, column by column, and is the
+// columns it set: each field is found by the column its tag names, as
+// every model's is.
+func heldBefore(v reflect.Value, r models.ImportRow) ([]string, error) {
+	var cols map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(*r.EarlierValues), &cols); err != nil {
+		return nil, fmt.Errorf("read what %s %d held before the import: %w", r.Table, r.RowID, err)
+	}
+	var set []string
+	for i := range v.NumField() {
+		for part := range strings.SplitSeq(v.Type().Field(i).Tag.Get("gorm"), ";") {
+			name, ok := strings.CutPrefix(part, "column:")
+			raw, held := cols[name]
+			if !ok || !held {
+				continue
+			}
+			if err := json.Unmarshal(raw, v.Field(i).Addr().Interface()); err != nil {
+				return nil, fmt.Errorf("read what %s %d held in %s before the import: %w", r.Table, r.RowID, name, err)
+			}
+			set = append(set, name)
+		}
+	}
+	return set, nil
 }
 
 // undone keeps imp as undone, by by, through tx, the undo's transaction:

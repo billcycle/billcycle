@@ -172,17 +172,38 @@ func (w *work) idsOf(table string) []uint64 {
 // keepRows writes down every row the import wrote, as it was written, with
 // a sum of what it holds read back from the database, which undo compares
 // to tell a row changed since: by the columns as the database keeps them,
-// defaults and all, rather than as the import's own values had them.
+// defaults and all, rather than as the import's own values had them. Every
+// row a CSV file changed is written down too, as it is after it, with what
+// it held before, which undo puts back.
 func (w *work) keepRows(ctx context.Context, tx *gorm.DB) error {
 	var rows []models.ImportRow
+	changed := map[string][]*change{}
+	if w.beside != nil {
+		for _, ch := range w.beside.changes {
+			changed[ch.table] = append(changed[ch.table], ch)
+		}
+	}
 	for _, t := range carried {
-		sums, err := sumsOf(ctx, tx, t, w.idsOf(t.name))
+		ids := w.idsOf(t.name)
+		for _, ch := range changed[t.name] {
+			if !ch.gone {
+				ids = append(ids, ch.id)
+			}
+		}
+		sums, err := sumsOf(ctx, tx, t, ids)
 		if err != nil {
 			return err
 		}
 		for _, r := range w.wrote[t.name] {
 			rows = append(rows, models.ImportRow{
 				ImportID: w.importID, Table: t.name, RowID: r.id, FileID: r.fileID, RowSum: sums[r.id],
+			})
+		}
+		// A row a CSV file changed is kept with what it held before; one
+		// it deleted has no sum, as it is no longer there to have one.
+		for _, ch := range changed[t.name] {
+			rows = append(rows, models.ImportRow{
+				ImportID: w.importID, Table: t.name, RowID: ch.id, RowSum: sums[ch.id], EarlierValues: &ch.earlier,
 			})
 		}
 	}
