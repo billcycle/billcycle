@@ -207,36 +207,146 @@ func TestLockForUpdate(t *testing.T) {
 	}
 }
 
+// withTx is WithTx or WithTxReadCommitted, which keep and roll back alike.
+type withTx func(ctx context.Context, gdb *gorm.DB, retries int, fn func(tx *gorm.DB) error) error
+
 func TestWithTxCommitsAndRollsBack(t *testing.T) {
-	gdb := setup(t)
-	ctx := t.Context()
+	for _, tt := range []struct {
+		name string
+		run  withTx
+	}{
+		{"WithTx", db.WithTx},
+		{"WithTxReadCommitted", db.WithTxReadCommitted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := setup(t)
+			ctx := t.Context()
 
-	if err := db.WithTx(ctx, gdb, 0, func(tx *gorm.DB) error {
-		return tx.Create(&widget{Name: "committed"}).Error
-	}); err != nil {
-		t.Fatalf("WithTx: %v", err)
+			if err := tt.run(ctx, gdb, 0, func(tx *gorm.DB) error {
+				return tx.Create(&widget{Name: "committed"}).Error
+			}); err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+
+			sentinel := errors.New("roll this back")
+			err := tt.run(ctx, gdb, 0, func(tx *gorm.DB) error {
+				if err := tx.Create(&widget{Name: "rolled-back"}).Error; err != nil {
+					return err
+				}
+				return sentinel
+			})
+			if !errors.Is(err, sentinel) {
+				t.Fatalf("%s returned %v, want the sentinel unwrapped", tt.name, err)
+			}
+
+			var count int64
+			gdb.Model(&widget{}).Where("name = ?", "rolled-back").Count(&count)
+			if count != 0 {
+				t.Fatalf("the failed transaction left %d rows behind", count)
+			}
+
+			gdb.Model(&widget{}).Where("name = ?", "committed").Count(&count)
+			if count != 1 {
+				t.Fatalf("the successful transaction committed %d rows, want 1", count)
+			}
+		})
 	}
+}
 
-	sentinel := errors.New("roll this back")
-	err := db.WithTx(ctx, gdb, 0, func(tx *gorm.DB) error {
-		if err := tx.Create(&widget{Name: "rolled-back"}).Error; err != nil {
-			return err
-		}
-		return sentinel
-	})
-	if !errors.Is(err, sentinel) {
-		t.Fatalf("WithTx returned %v, want the sentinel unwrapped", err)
-	}
+// A transaction changes a row another connection changed after the
+// transaction first read it, as an import changes its own row as it ends,
+// which its run's heartbeat changes meanwhile. At READ COMMITTED the
+// transaction sees the other change, and makes its own on top. MySQL and
+// MariaDB read at REPEATABLE READ otherwise, where MariaDB with
+// innodb_snapshot_isolation on, as it is by default since 11.6.2, refuses
+// the change, and WithTx tries the transaction again as a conflict: it is
+// turned on here for the transaction's connection, as an older MariaDB has
+// it off. SQLite writes one transaction at a time, and the other change, a
+// write that can wait (TryWrite), is not made there.
+func TestARowChangedSinceTheTransactionRead(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		run           withTx
+		retries       int
+		readCommitted bool
+	}{
+		{"WithTx", db.WithTx, 0, false},
+		{"WithTx, tried again", db.WithTx, 1, false},
+		{"WithTxReadCommitted", db.WithTxReadCommitted, 0, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := setup(t)
+			ctx := t.Context()
+			zero := 0
+			if err := gdb.Create(&widget{Name: "row", Slot: &zero}).Error; err != nil {
+				t.Fatal(err)
+			}
+			engine, err := db.Describe(ctx, gdb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mariadb := engine.Name == db.MariaDB
 
-	var count int64
-	gdb.Model(&widget{}).Where("name = ?", "rolled-back").Count(&count)
-	if count != 0 {
-		t.Fatalf("the failed transaction left %d rows behind", count)
-	}
+			attempts, seen := 0, -1
+			err = gdb.Connection(func(conn *gorm.DB) error {
+				if mariadb {
+					if err := conn.Exec("SET SESSION innodb_snapshot_isolation = ON").Error; err != nil {
+						return err
+					}
+				}
+				return tt.run(ctx, conn, tt.retries, func(tx *gorm.DB) error {
+					attempts++
+					var w widget
+					if err := tx.Take(&w, "name = ?", "row").Error; err != nil {
+						return err
+					}
+					if attempts == 1 {
+						err := db.TryWrite(gdb, func(gdb *gorm.DB) error {
+							return gdb.Model(&widget{}).Where("name = ?", "row").Update("slot", 1).Error
+						})
+						if err != nil && !errors.Is(err, db.ErrBusy) {
+							return fmt.Errorf("the other change: %w", err)
+						}
+					}
+					if err := tx.Take(&w, "name = ?", "row").Error; err != nil {
+						return err
+					}
+					seen = *w.Slot
+					return tx.Model(&widget{}).Where("name = ?", "row").Update("slot", gorm.Expr("slot + 10")).Error
+				})
+			})
 
-	gdb.Model(&widget{}).Where("name = ?", "committed").Count(&count)
-	if count != 1 {
-		t.Fatalf("the successful transaction committed %d rows, want 1", count)
+			other := 1
+			if db.SingleWriter(gdb) {
+				other = 0
+			}
+			want := other + 10
+			switch refused := mariadb && !tt.readCommitted; {
+			case refused && tt.retries == 0:
+				if attempts != 1 || err == nil || !strings.Contains(err.Error(), "Record has changed since last read") {
+					t.Fatalf("%s = %v after %d attempts, want the change refused", tt.name, err, attempts)
+				}
+				want = other
+			case refused:
+				if err != nil || attempts != 2 {
+					t.Fatalf("%s = %v after %d attempts, want success on the second", tt.name, err, attempts)
+				}
+			default:
+				if err != nil || attempts != 1 {
+					t.Fatalf("%s = %v after %d attempts, want success on the first", tt.name, err, attempts)
+				}
+			}
+			if tt.readCommitted && seen != other {
+				t.Errorf("the transaction read %d, want what the other change left, %d", seen, other)
+			}
+			var w widget
+			if err := gdb.Take(&w, "name = ?", "row").Error; err != nil {
+				t.Fatal(err)
+			}
+			if *w.Slot != want {
+				t.Errorf("the row holds %d, want %d", *w.Slot, want)
+			}
+		})
 	}
 }
 

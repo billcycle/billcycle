@@ -365,7 +365,9 @@ func refilled(ctx context.Context, q *gorm.DB, imp uint64) (bool, error) {
 // CSV file's import changed, put back as it was; the counts it moved, each
 // put back while it stands where the import left it; and what it noted of
 // the rows. The trail says it was undone, and which
-// counts stayed.
+// counts stayed. The transaction reads at READ COMMITTED, as the import's
+// does (execute): the run's heartbeat changes the import's row while it
+// runs, and it changes that row as it ends (undone).
 func (s *Service) undo(ctx context.Context, j job) (string, error) {
 	var imp models.Import
 	if err := s.db.WithContext(ctx).Take(&imp, j.id).Error; err != nil {
@@ -376,7 +378,7 @@ func (s *Service) undo(ctx context.Context, j job) (string, error) {
 		return "", fmt.Errorf("read the counts the import moved: %w", err)
 	}
 	var reason string
-	err := db.WithTx(ctx, s.db, 0, func(tx *gorm.DB) error {
+	err := db.WithTxReadCommitted(ctx, s.db, 0, func(tx *gorm.DB) error {
 		var err error
 		if reason, err = s.refusal(ctx, tx, &imp); err != nil {
 			return err
