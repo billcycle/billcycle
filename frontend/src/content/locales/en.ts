@@ -3379,10 +3379,12 @@ export const en = {
   // Products: the price list, and the window a product is added and changed in over it.
   products: {
     title: "Products",
-    // Under the title: "12 products and services · their prices fill in invoice lines".
+    // Under the title: "12 products and services · their prices fill in invoice and quote lines".
     count:
-      "{n} products and services · their prices fill in invoice lines | {n} product or service · its price fills in invoice lines | {n} products and services · their prices fill in invoice lines",
+      "{n} products and services · their prices fill in invoice and quote lines | {n} product or service · its price fills in invoice and quote lines | {n} products and services · their prices fill in invoice and quote lines",
     new: "New product",
+    // Beside New product, for Admins: a CSV file of products, imported under Settings › Import & export.
+    importCsv: "Import CSV",
     find: "Find a product or SKU",
     kind: "Kind",
     allKinds: "All kinds",
