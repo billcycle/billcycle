@@ -527,7 +527,8 @@ func TestADryRunIntoABillCycleNoLongerEmpty(t *testing.T) {
 	}
 	l.drain(context.Background())
 	r := resultOf(t, l.want(t, imp.ID, models.ImportProblems))
-	want := "BillCycle already holds customers or documents, and an import file goes only into an empty BillCycle."
+	want := "BillCycle already holds customers or documents, and an import file goes only into an empty BillCycle. " +
+		"Add records beside them from a CSV file."
 	if r.Problems.Count() != 1 || r.Problems.List[0].String() != want {
 		t.Errorf("problems %+v", r.Problems)
 	}

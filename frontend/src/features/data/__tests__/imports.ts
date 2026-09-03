@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Imports for the tests of Settings › Import & export, as the API sends them: BillCycle's sample file, read, dry run,
-// imported and undone.
+// imported and undone, and a CSV file of customers in the drawing's columns.
 
-import type { Found, Import, Result, Standing } from "@/features/data/api";
+import type { Column, Field, Found, Import, Result, Standing } from "@/features/data/api";
 
 // found is what the sample holds, in the order the page lists it.
 export const found: Found[] = [
@@ -47,12 +47,17 @@ export const ready: Result = {
   ],
   invited: 0,
   not_invited: 0,
+  updated: 0,
+  unchanged: 0,
+  skipped: 0,
 };
 
 // anImport is the sample uploaded by Sam Ortiz on Dec 8, read and counted, with more as given.
 export function anImport(more: Partial<Import> = {}): Import {
   return {
     id: 7,
+    source: "file",
+    holds: "",
     status: "counted",
     progress: { phase: "", done: 0, total: 0 },
     file_name: "billcycle-import.zip",
@@ -63,6 +68,11 @@ export function anImport(more: Partial<Import> = {}): Import {
     leave: [],
     leave_links: false,
     invite: false,
+    columns: [],
+    fields: [],
+    targets: [],
+    matched: [],
+    existing: "",
     result: null,
     dry_run_key: "",
     dry_run_at: null,
@@ -111,3 +121,75 @@ export const standing = (more: Partial<Standing> = {}): Standing => ({
   last: null,
   ...more,
 });
+
+// customerColumns are the drawing's CSV file of customers: each column, its first row, and where its name matched it.
+export const customerColumns: Column[] = [
+  { name: "Company", first: "Harbor & Pine Dental", to: "name" },
+  { name: "Contact", first: "Dana Whitlock", to: "contact" },
+  { name: "Email", first: "office@harborpine.example", to: "email" },
+  { name: "City", first: "Portland", to: "city" },
+  { name: "State", first: "ME", to: "region" },
+  { name: "Terms", first: "Net 30", to: "terms" },
+  { name: "Currency", first: "USD", to: "currency" },
+  { name: "Language", first: "en", to: "language" },
+  { name: "Client since", first: "2023-04-11", to: "since" },
+  { name: "Account manager", first: "Alex Rivera", to: "field:2" },
+  { name: "Fax", first: "", to: "" },
+];
+
+// customerTargets are BillCycle's fields a column of customers can go to, in the order the server offers them.
+export const customerTargets = [
+  "name",
+  "contact",
+  "email",
+  "send_to",
+  "phone",
+  "street",
+  "street2",
+  "city",
+  "region",
+  "postcode",
+  "country",
+  "terms",
+  "currency",
+  "language",
+  "since",
+  "tax_exempt",
+  "tax_id",
+];
+
+// customerFields are the custom fields on customers.
+export const customerFields: Field[] = [
+  { key: "field:2", name: "Account manager" },
+  { key: "field:5", name: "Preferred contact" },
+];
+
+// csvImport is customers.csv uploaded by Sam Ortiz on Dec 8, read and matched, with more as given.
+export const csvImport = (more: Partial<Import> = {}): Import =>
+  anImport({
+    source: "csv",
+    holds: "customers",
+    file_name: "customers.csv",
+    byte_count: 3_410,
+    written_by: "",
+    written_at: null,
+    found: [{ kind: "customers", count: 40, needs: [], first: "", last: "", linked: 0, logins: 0 }],
+    columns: customerColumns,
+    fields: customerFields,
+    targets: customerTargets,
+    ...more,
+  });
+
+// csvReady is what customers.csv's dry run comes to beside the sample's customers, with each matched one updated.
+export const csvReady: Result = {
+  problems: [],
+  more_problems: 0,
+  warnings: [{ code: "english", count: 32, values: {}, examples: [], more: 0 }],
+  open: [],
+  brought: [{ kind: "customers", count: 32 }],
+  invited: 0,
+  not_invited: 0,
+  updated: 8,
+  unchanged: 0,
+  skipped: 0,
+};

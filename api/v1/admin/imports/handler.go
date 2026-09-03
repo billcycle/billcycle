@@ -108,6 +108,10 @@ type importResponse struct {
 	Fields   []fieldResponse  `json:"fields"`
 	Matched  []string         `json:"matched"`
 	Existing string           `json:"existing"`
+	// Targets are BillCycle's own fields a CSV file's column can go to, by
+	// their keys, in the order the matching table offers them: empty for
+	// an import file.
+	Targets []string `json:"targets"`
 	// Result is what its last dry run or its import came to, or the
 	// problems that stopped its file being read: null before any of them.
 	Result *resultResponse `json:"result"`
@@ -276,6 +280,7 @@ func newImportResponse(o *importsvc.One) *importResponse {
 		out.Fields = append(out.Fields, fieldResponse{Key: f.Key, Name: f.Name})
 	}
 	out.Matched, out.Existing = append([]string{}, o.Choices.Columns...), o.Choices.Existing
+	out.Targets = importsvc.CSVTargets(imp.Holds)
 	return out
 }
 

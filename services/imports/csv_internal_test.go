@@ -143,6 +143,29 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+func TestCSVTargets(t *testing.T) {
+	for _, c := range []struct {
+		kind string
+		want []string
+	}{
+		// The drawing's choices, in its order, with the street's second
+		// line after its first.
+		{"customers", []string{"name", "contact", "email", "send_to", "phone", "street", "street2", "city", "region",
+			"postcode", "country", "terms", "currency", "language", "since", "tax_exempt", "tax_id"}},
+		{"invoices", []string{"number", "customer", "status", "issued_on", "due_on", "terms", "title", "note",
+			"description", "details", "quantity", "price", "amount", "taxable", "tax", "tax_rate", "total"}},
+		{"payments", []string{"invoices", "customer", "amount", "received_on", "method", "reference"}},
+		{"products", []string{"name", "sku", "kind", "description", "unit", "price", "currency", "taxable"}},
+		{"quotes", []string{}},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			if got := CSVTargets(c.kind); got == nil || !slices.Equal(got, c.want) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestCSVChoices(t *testing.T) {
 	found := Found{
 		Columns: []FoundColumn{{Name: "Company", To: "name"}, {Name: "Email", To: "email"}, {Name: "Fax"}},

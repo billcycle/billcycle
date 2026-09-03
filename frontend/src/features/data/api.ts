@@ -84,11 +84,34 @@ export interface Result {
   // The people who had a login the import invited to the portal as it ended, and those whose invitations failed.
   invited: number;
   not_invited: number;
+  // The rows of a CSV file whose records BillCycle holds already: those the row changes, those that hold what the row
+  // says already, and those left as they are.
+  updated: number;
+  unchanged: number;
+  skipped: number;
+}
+
+// Column is a CSV file's column, as the matching table shows it (columnResponse): its name, what its first row holds,
+// "" when nothing, and the field its name matched, by its key, "" for none.
+export interface Column {
+  name: string;
+  first: string;
+  to: string;
+}
+
+// Field is a custom field a CSV file's column can go to besides BillCycle's own (fieldResponse): by its key, and its
+// name.
+export interface Field {
+  key: string;
+  name: string;
 }
 
 // Import is an import as the page shows it (importResponse).
 export interface Import {
   id: number;
+  // What it reads its records from, file or csv, and for a CSV file the kind of record it holds; "" for an import file.
+  source: string;
+  holds: string;
   status: ImportStatus;
   progress: Progress;
   file_name: string;
@@ -102,6 +125,14 @@ export interface Import {
   leave: string[];
   leave_links: boolean;
   invite: boolean;
+  // A CSV file's columns, once it is read, and the custom fields a column can go to besides BillCycle's own fields,
+  // which targets names by their keys in the order they are offered; where its last dry run sent each column, and
+  // whether a row whose record BillCycle holds updated it ("update") or was skipped (""). All empty for an import file.
+  columns: Column[];
+  fields: Field[];
+  targets: string[];
+  matched: string[];
+  existing: string;
   result: Result | null;
   // What Import now must name: the last clean dry run's key, "" until there is one.
   dry_run_key: string;
@@ -134,9 +165,19 @@ export interface Standing {
 // sampleName is the name of the sample import file the page offers.
 export const sampleName = "billcycle-import.zip";
 
-// getStanding reads where importing stands, for the overview and the steps.
-export function getStanding(): Promise<Standing> {
-  return call<Standing>("GET", "/admin/imports");
+// The kinds of record a CSV file may hold, one kind to a file, in the order the page offers them: customers first, as
+// invoices name a customer, and payments an invoice (CSVKinds). Each has a sample, named for it, as customers.csv.
+export const csvKinds = ["customers", "invoices", "payments", "products"] as const;
+export type CsvKind = (typeof csvKinds)[number];
+
+// ExistingUpdate is the choice that updates a record BillCycle holds already from the row that matches it; without it
+// the record is left as it is, and the row skipped.
+export const existingUpdate = "update";
+
+// getStanding reads where importing stands, for the overview and the steps: of import files, or of CSV files, which
+// their page follows apart.
+export function getStanding(source: "file" | "csv" = "file"): Promise<Standing> {
+  return call<Standing>("GET", source === "csv" ? "/admin/imports?source=csv" : "/admin/imports");
 }
 
 // getImport reads one import, as the steps follow it.
@@ -144,15 +185,22 @@ export function getImport(id: number): Promise<Import> {
   return call<Import>("GET", `/admin/imports/${id}`);
 }
 
-// uploadImport uploads an import file, read as source says: the server keeps it and reads it in the background.
-export function uploadImport(file: Blob, name: string, source: string): Promise<Import> {
-  return upload<Import>("/admin/imports", file, name, { source });
+// uploadImport uploads an import file, read as source says, and for a CSV file holding the kind of record holds names:
+// the server keeps it and reads it in the background.
+export function uploadImport(file: Blob, name: string, source: string, holds = ""): Promise<Import> {
+  return upload<Import>("/admin/imports", file, name, holds ? { source, holds } : { source });
 }
 
-// dryRun asks for the dry run of an import, leaving out the kinds named, and the earlier links when leaveLinks says so,
-// inviting the people who had a login when invite does.
-export function dryRun(id: number, leave: string[], leaveLinks: boolean, invite: boolean): Promise<Import> {
-  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, { leave, leave_links: leaveLinks, invite });
+// DryRunChoices are what a dry run is asked for with (dryRunRequest). For an import file: the kinds left out, whether
+// the earlier links are left out, and whether the people who had a login are invited. For a CSV file: where each of its
+// columns goes, by a field's key, "" for nowhere, and whether a row whose record BillCycle holds updates it ("update")
+// or is skipped ("").
+export type DryRunChoices =
+  { leave: string[]; leave_links: boolean; invite: boolean } | { columns: string[]; existing: string };
+
+// dryRun asks for the dry run of an import, of the choices given.
+export function dryRun(id: number, choices: DryRunChoices): Promise<Import> {
+  return call<Import>("POST", `/admin/imports/${id}/dry-runs`, choices);
 }
 
 // importNow asks for the import itself, after the clean dry run whose key it names.
@@ -170,7 +218,7 @@ export function cancelImport(id: number): Promise<void> {
   return call<void>("DELETE", `/admin/imports/${id}`);
 }
 
-// sampleURL is where the sample import file is downloaded from.
-export function sampleURL(): string {
-  return apiURL(`/admin/import-samples/${sampleName}`);
+// sampleURL is where a sample file is downloaded from: the sample import file, or a sample CSV file, as customers.csv.
+export function sampleURL(name: string = sampleName): string {
+  return apiURL(`/admin/import-samples/${name}`);
 }

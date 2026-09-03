@@ -9862,7 +9862,8 @@ export const en = {
       start: "Start the import",
       startAbout: "Upload the file, see what was found, do a dry run, then import.",
       sample: "Download a sample file",
-      onlyEmpty: "Another import file goes only into an empty BillCycle.",
+      onlyEmpty:
+        "Another import file goes only into an empty BillCycle. Add records beside these from a CSV file, below.",
     },
     steps: {
       upload: "Upload the file",
@@ -10027,6 +10028,178 @@ export const en = {
       undoAbout: "Removes everything it brought, while nothing new has been added. Asks you to sign in again.",
       undone: "The import was undone.",
     },
+    // A CSV file of one kind of record, imported beside those BillCycle holds: the overview's section, as drawn, then its
+    // page, whose matching is drawn for a file of customers and given the same shape for the other kinds, and the
+    // import's own dry run and Done.
+    csv: {
+      section: "Import from another system",
+      sectionAbout: "From a spreadsheet, or any system that saves CSV files.",
+      row: "From a CSV file",
+      rowAbout:
+        "Customers, invoices, payments or products, one kind to a file. You match the file's columns to BillCycle's. Bring customers first: invoices name a customer, and payments name an invoice.",
+      start: "Import a CSV file",
+      samples: "Sample files:",
+      // Each sample, by the kind it holds, as its link says it.
+      sample: {
+        customers: "customers",
+        invoices: "invoices",
+        payments: "payments",
+        products: "products",
+      },
+      firstDryRun: "A dry run first, as for an import file",
+      title: "Import from a CSV file",
+      steps: {
+        choose: "Choose the file",
+        match: "Match the columns",
+        dryRun: "Dry run",
+        done: "Done",
+      },
+      holds: "What the file holds",
+      kinds: {
+        customers: "Customers",
+        invoices: "Invoices",
+        payments: "Payments",
+        products: "Products",
+      },
+      // The file: chosen, with its rows, or not yet.
+      rows: "{n} rows, under a row of column names | {n} row, under a row of column names | {n} rows, under a row of column names",
+      another: "Choose another",
+      none: "No file chosen yet",
+      noneAbout: "A CSV file saved as UTF-8, with a first row of column names.",
+      choose: "Choose a file",
+      asks: "Asks you to sign in again first.",
+      // The matching table: each column, its first row, and where it goes, as the drawing has it.
+      match: "Match the columns",
+      matched:
+        "{matched} of {n} columns matched BillCycle's by their names. Check each one. A column set to Don't bring is left out. | {matched} of {n} column matched BillCycle's by its name. Check it. A column set to Don't bring is left out. | {matched} of {n} columns matched BillCycle's by their names. Check each one. A column set to Don't bring is left out.",
+      inFile: "In the file",
+      goesTo: "Goes to",
+      empty: "Empty in the first row",
+      where: "Where {column} goes",
+      dontBring: "Don't bring",
+      field: "Custom field: {name}",
+      // BillCycle's fields a column of each kind of file can go to, by their keys, in the order they are offered.
+      to: {
+        customers: {
+          name: "Name",
+          contact: "Contact name",
+          email: "Email",
+          send_to: "More emails for invoices",
+          phone: "Phone",
+          street: "Street",
+          street2: "Street, second line",
+          city: "Town or city",
+          region: "State or region",
+          postcode: "Postcode",
+          country: "Country",
+          terms: "Payment terms",
+          currency: "Currency",
+          language: "Language",
+          since: "Customer since",
+          tax_exempt: "Tax exempt",
+          tax_id: "VAT number",
+        },
+        invoices: {
+          number: "Number",
+          customer: "Customer",
+          status: "Status",
+          issued_on: "Issued on",
+          due_on: "Due on",
+          terms: "Payment terms",
+          title: "Title",
+          note: "Note",
+          description: "Item",
+          details: "Details",
+          quantity: "Quantity",
+          price: "Unit price",
+          amount: "Amount",
+          taxable: "Taxable",
+          tax: "Tax",
+          tax_rate: "Tax rate",
+          total: "Total",
+        },
+        payments: {
+          invoices: "Invoices",
+          customer: "Customer",
+          amount: "Amount",
+          received_on: "Received on",
+          method: "Method",
+          reference: "Reference",
+        },
+        products: {
+          name: "Name",
+          sku: "SKU",
+          kind: "Kind",
+          description: "Description",
+          unit: "Unit",
+          price: "Price",
+          currency: "Currency",
+          taxable: "Taxable",
+        },
+      },
+      // What a row whose record BillCycle holds already does, for the kinds that match one: customers by their email, as
+      // drawn, and products by their SKU, else their name.
+      existing: {
+        customers: "When a row's email is already a customer's",
+        products: "When a row's SKU or name is already a product's",
+      },
+      skip: {
+        customers: "Leave that customer as it is, and skip the row",
+        products: "Leave that product as it is, and skip the row",
+      },
+      update: {
+        customers: "Update that customer from the row",
+        products: "Update that product from the row",
+      },
+      updateHelp: "Empty cells change nothing.",
+      dryRun: "Do a dry run",
+      back: "Back",
+      dryRunAbout: "Works the whole file out, and writes nothing.",
+      // The dry run's cards: what the file adds, then the rows whose records BillCycle holds already.
+      cards: {
+        customers: "New customers",
+        invoices: "New invoices",
+        payments: "New payments",
+        products: "New products",
+        updated: "Updated",
+        unchanged: "Unchanged",
+        skipped: "Skipped",
+      },
+      // Beside Import now: undo, which a CSV file's import allows until what it wrote changes, or something new is
+      // added to it.
+      takes: "Takes {about}. Undo stays possible until what it writes changes, or something new is added to it.",
+      quick:
+        "Takes less than a second. Undo stays possible until what it writes changes, or something new is added to it.",
+      // Done: what the file added and changed, as the alert counts it: "32 customers added, 6 updated and 2 unchanged".
+      added: {
+        customers: "{n} customers added | {n} customer added | {n} customers added",
+        invoices: "{n} invoices added | {n} invoice added | {n} invoices added",
+        payments: "{n} payments added | {n} payment added | {n} payments added",
+        products: "{n} products added | {n} product added | {n} products added",
+      },
+      updated: "{n} updated",
+      unchanged: "{n} unchanged",
+      skipped: "{n} skipped",
+      // Done's Next: the list the records are on, and the kind that names them, which comes next.
+      next: {
+        customers: "Check the customers",
+        customersAbout: "Those added, and those updated, are on Customers.",
+        invoices: "Check the invoices",
+        invoicesAbout: "They are on Invoices, with their numbers kept.",
+        payments: "Check the payments",
+        paymentsAbout: "They are on Payments, with the invoices each paid.",
+        products: "Check the products",
+        productsAbout: "Those added, and those updated, are on Products.",
+        thenInvoices: "Import their invoices",
+        thenInvoicesAbout: "From a CSV file of invoices, each naming its customer by email or by name.",
+        thenPayments: "Import their payments",
+        thenPaymentsAbout: "From a CSV file of payments, each naming the invoices it paid by their numbers.",
+        another: "Import another CSV file",
+        anotherAbout: "Customers, invoices, payments or products, one kind to a file.",
+      },
+      undoAbout:
+        "Removes what it added, and puts back what it changed, while none of it has changed since. Asks you to sign in again.",
+    },
     // What is worth knowing before importing, each line only when it applies, in the import command's words. A line on
     // so many records has a word for one and a word for more, as there is always one at least.
     worth: {
@@ -10110,6 +10283,28 @@ export const en = {
       quotes_uninvoiced:
         "{numbers} was approved, and no invoice names it as the one its approval made: its page offers to invoice what it bills once. | {numbers} were approved, and no invoice names them as the one their approval made: their pages offer to invoice what each bills once.",
       quotes_uninvoicedMore: "{n} more",
+      // What a CSV file's dry run says besides: which way round the dates written in numbers alone were read, with one
+      // of the file's as the example ("12/07/2026 is read as Dec 7, 2026").
+      datesMonth:
+        "Dates written in numbers alone are read month first, as Settings › General writes them: {example} is read as {day}.",
+      datesDay:
+        "Dates written in numbers alone are read day first, as Settings › General writes them: {example} is read as {day}.",
+      // The invoices the file says are paid, by number: "INV-2026-0018 and INV-2026-0020 are paid…".
+      awaiting_payments:
+        "{numbers} is paid, or partly paid, in the file, and comes across due, owing its total, with its reminders off: import its payments next, from a CSV file of payments. | {numbers} are paid, or partly paid, in the file, and come across due, owing their totals, with their reminders off: import their payments next, from a CSV file of payments.",
+      draft_numbers:
+        "{numbers} is a draft, and comes across without its number, as a draft has none until it is sent. | {numbers} are drafts, and come across without their numbers, as a draft has none until it is sent.",
+      numbersMore: "{n} more",
+      lines_named:
+        "{n} line says nothing of what it is for, and is named for its invoice's title, or its number. | {n} lines say nothing of what they are for, and are named for their invoices' titles, or their numbers.",
+      credit_left: "Line {line} leaves {amount} over, which becomes {customer}'s account credit.",
+      credit_leftMore:
+        "{n} more payment leaves money over, which becomes its customer's account credit. | {n} more payments leave money over, which becomes their customers' account credit.",
+      other_methods: "Line {line} was paid by “{method}”, which BillCycle records as Other.",
+      other_methodsMore:
+        "{n} more payment was paid some other way, and is recorded as Other. | {n} more payments were paid some other way, and are recorded as Other.",
+      prices_kept:
+        "{n} subscription bills a product whose price the file changes: it goes on at the price it had, and nobody is emailed. | {n} subscriptions bill products whose prices the file changes: they go on at the prices they had, and nobody is emailed.",
       // The invoices and the quotes that keep their earlier links, and for how long: "41 invoices and 9 quotes keep
       // their earlier links, for 90 days."
       earlier_links: "{list} keeps its earlier links, for {length}. | {list} keep their earlier links, for {length}.",

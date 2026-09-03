@@ -299,6 +299,17 @@ var csvColumns = map[string][]column{
 	},
 }
 
+// CSVTargets are the fields of BillCycle's that a column of a CSV file of
+// kind can go to, by their keys, in the order the matching table offers
+// them; none for a kind no CSV file holds. The page words each.
+func CSVTargets(kind string) []string {
+	out := []string{}
+	for _, c := range csvColumns[kind] {
+		out = append(out, c.key)
+	}
+	return out
+}
+
 // csvNeeds are what a CSV file of each kind cannot be imported without a
 // column going to, each as a set of fields one of which will do, with why.
 var csvNeeds = map[string][]struct {

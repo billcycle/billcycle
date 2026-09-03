@@ -8,7 +8,7 @@ import { errorMessage } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useRecent } from "@/composables/useRecent";
-import { getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
+import { csvKinds, getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
 import RunProgress from "@/features/data/components/RunProgress.vue";
 import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { inOrder, spoken } from "@/features/data/steps";
@@ -27,9 +27,9 @@ import { money } from "@/utils/money";
 // Only Admins see the page (settings.server). Undo asks for the password first, as the drawing's chip says, when it was
 // not typed lately; the undo runs in the background, and the page follows it, asking each second.
 //
-// The drawing's sections for a CSV file and for exporting are not here: they come with what they do. The line that
-// gives way to Start the import once imported says the first half of the drawing's, as its second sends to the CSV
-// section.
+// Under it, the drawing's section for a CSV file of one kind of record, which goes beside what BillCycle holds: Import a
+// CSV file leads to its page, with a sample of each kind to download beside it. The drawing's section for exporting is
+// not here: it comes with what it does.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -238,6 +238,34 @@ watch(undone, (now) => {
           </span>
         </template>
       </div>
+    </SettingsSection>
+
+    <SettingsSection v-if="data" :title="t('imports.csv.section')" :sub="t('imports.csv.sectionAbout')">
+      <SettingRow :title="t('imports.csv.row')" :help="t('imports.csv.rowAbout')" data-test="csv">
+        <RouterLink
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :to="{ name: 'admin-settings-data-csv' }"
+        >
+          <i class="bi bi-filetype-csv" aria-hidden="true"></i>{{ t("imports.csv.start") }}
+        </RouterLink>
+        <div class="d-flex flex-wrap align-items-center column-gap-2 mt-2 small">
+          <span class="text-body-secondary">
+            <i class="bi bi-download" aria-hidden="true"></i> {{ t("imports.csv.samples") }}
+          </span>
+          <a
+            v-for="kind in csvKinds"
+            :key="kind"
+            class="btn btn-link btn-sm p-0"
+            :href="sampleURL(`${kind}.csv`)"
+            download
+          >
+            {{ t(`imports.csv.sample.${kind}`) }}
+          </a>
+        </div>
+        <template #source>
+          <span>{{ t("imports.csv.firstDryRun") }}</span>
+        </template>
+      </SettingRow>
     </SettingsSection>
   </SettingsPage>
 </template>

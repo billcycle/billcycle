@@ -41,6 +41,28 @@ describe("the step an import is at", () => {
     expect(stageOf(null)).toBe("upload");
     expect(stepOf("upload")).toBe(0);
   });
+
+  // A CSV file has no manifest: it was read once its columns were, and stops at the matching until then.
+  const csv: { status: ImportStatus; read: boolean; stage: Stage }[] = [
+    { status: "counting", read: false, stage: "reading" },
+    { status: "problems", read: false, stage: "readProblems" },
+    { status: "failed", read: false, stage: "readFailed" },
+    { status: "counted", read: true, stage: "counted" },
+    { status: "problems", read: true, stage: "problems" },
+    { status: "failed", read: true, stage: "failed" },
+  ];
+  for (const c of csv) {
+    it(`shows a CSV file ${c.status}${c.read ? "" : ", its columns never read,"} as ${c.stage}`, () => {
+      const imp = anImport({
+        source: "csv",
+        holds: "customers",
+        status: c.status,
+        written_at: null,
+        columns: c.read ? [{ name: "Email", first: "office@harborpine.example", to: "email" }] : [],
+      });
+      expect(stageOf(imp)).toBe(c.stage);
+    });
+  }
 });
 
 describe("leaving kinds out", () => {

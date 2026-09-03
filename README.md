@@ -101,6 +101,13 @@ login to the portal as the import ends, after which it cannot be undone. `--as`
 names the Admin it is recorded as, and is needed when there is more than one. On
 SQLite, stop BillCycle first: the import holds the database while it writes.
 
+Records from a spreadsheet, or from any system that saves CSV files, come in
+beside those BillCycle holds, one kind to a file: customers, invoices, payments
+or products. The same page matches the file's columns to BillCycle's by their
+names, does the same dry run, and can undo the import, putting back what it
+changed, while none of it has changed since. It offers a sample file of each
+kind. The command reads import files only.
+
 ## Endpoints
 
 | Path | Purpose |

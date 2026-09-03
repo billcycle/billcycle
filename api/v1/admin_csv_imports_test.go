@@ -14,12 +14,14 @@
 package v1_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/imports"
 )
 
 // csvBody is what a CSV file's import answers besides an import file's:
@@ -38,6 +40,7 @@ type csvBody struct {
 	} `json:"fields"`
 	Matched  []string `json:"matched"`
 	Existing string   `json:"existing"`
+	Targets  []string `json:"targets"`
 	Result   *struct {
 		Updated   int `json:"updated"`
 		Unchanged int `json:"unchanged"`
@@ -73,7 +76,7 @@ func TestUploadingACSVFile(t *testing.T) {
 	got := a.csvOf(sam, up.ID)
 	if got.Source != "csv" || got.Holds != "customers" || len(got.Columns) != 3 || got.Columns[0].To != "name" ||
 		got.Columns[0].First != "Harbor & Pine Family Dental" || got.Columns[2].To != "" || got.Fields == nil ||
-		got.Matched == nil || got.Existing != "" {
+		got.Matched == nil || got.Existing != "" || len(got.Targets) != 17 || got.Targets[0] != "name" {
 		t.Fatalf("counted: %+v", got)
 	}
 
@@ -95,5 +98,27 @@ func TestUploadingACSVFile(t *testing.T) {
 	if got := a.csvOf(sam, up.ID); !slices.Equal(got.Matched, []string{"name", "email", ""}) ||
 		got.Existing != "update" || got.Result.Updated != 1 || got.Result.Unchanged != 0 || got.Result.Skipped != 0 {
 		t.Fatalf("ready: %+v", got)
+	}
+}
+
+// Each kind a CSV file may hold has a sample to download, under its name,
+// for whoever may import.
+func TestDownloadingTheCSVSamples(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	for _, kind := range imports.CSVKinds {
+		t.Run(kind, func(t *testing.T) {
+			name := kind + ".csv"
+			want, ok := imports.CSVSample(name)
+			rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/import-samples/" + name, cookie: sam})
+			expect(t, rec, http.StatusOK, "")
+			if !ok || len(want) == 0 || !bytes.Equal(rec.Body.Bytes(), want) ||
+				rec.Header().Get("Content-Type") != "text/csv; charset=utf-8" ||
+				rec.Header().Get("Content-Disposition") != `attachment; filename="`+name+`"; filename*=UTF-8''`+name {
+				t.Errorf("%s came as %s, %q, %d bytes", name, rec.Header().Get("Content-Type"),
+					rec.Header().Get("Content-Disposition"), rec.Body.Len())
+			}
+		})
 	}
 }

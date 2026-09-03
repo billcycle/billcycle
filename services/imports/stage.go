@@ -52,10 +52,11 @@ type Upload struct {
 }
 
 // errNotEmpty refuses an import file to a BillCycle that holds records
-// already, which the file's records would be mixed with, beyond undoing.
+// already, which the file's records would be mixed with, beyond undoing,
+// and says what goes beside them.
 func errNotEmpty() error {
 	return apierr.Conflict("BillCycle already holds customers or documents, and an import file goes only into an " +
-		"empty BillCycle.")
+		"empty BillCycle. Add records beside them from a CSV file.")
 }
 
 // Stage keeps up, an uploaded import file, as a new import that this

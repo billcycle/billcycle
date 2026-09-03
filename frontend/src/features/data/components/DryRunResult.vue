@@ -15,9 +15,13 @@ import { money } from "@/utils/money";
 // across, kind by kind, and what is worth knowing before importing; or the problems that stop the import, each where it
 // is in the file. Reading the file can stop at problems too, which are listed the same way.
 //
+// A CSV file's dry run, whose kind holds names, is drawn in the same shapes. A CSV file says no totals, so the alert
+// says it is ready alone; the cards count what the file adds, then the rows whose records BillCycle holds already: those
+// it updates, those that hold what their row says already, and those it skips, each once there are some.
+//
 // Each thing worth knowing comes from the server as a code with its values, and is said here as the import command says
 // it, but for the importer's own work, said to them: what the people not on Team did comes across as theirs.
-const props = defineProps<{ result: Result }>();
+const props = withDefaults(defineProps<{ result: Result; holds?: string }>(), { holds: "" });
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
 const lengthWords = useLengthWords();
@@ -48,15 +52,25 @@ const and = (items: string[]): string => new Intl.ListFormat(locale.value, { typ
 
 // The cards: what would come across, kind by kind, by what each becomes: the first six, in the page's order, as drawn.
 // What comes of the rest is in the table before, and Done says it with "and the rest".
-const cards = computed(() =>
-  inOrder(props.result.brought)
-    .slice(0, 6)
-    .map((b) => ({
-      kind: b.kind,
-      label: te(`imports.becomes.${b.kind}`) ? t(`imports.becomes.${b.kind}`) : b.kind,
-      count: b.count.toLocaleString(locale.value),
-    })),
-);
+const becomes = (kind: string): string => (te(`imports.becomes.${kind}`) ? t(`imports.becomes.${kind}`) : kind);
+const cards = computed(() => {
+  const r = props.result;
+  if (!props.holds) {
+    return inOrder(r.brought)
+      .slice(0, 6)
+      .map((b) => ({ kind: b.kind, label: becomes(b.kind), count: whole(b.count) }));
+  }
+  const added = r.brought.find((b) => b.kind === props.holds)?.count ?? 0;
+  return [
+    { kind: props.holds, label: t(`imports.csv.cards.${props.holds}`), count: whole(added) },
+    ...inOrder(r.brought)
+      .filter((b) => b.kind !== props.holds)
+      .map((b) => ({ kind: b.kind, label: becomes(b.kind), count: whole(b.count) })),
+    ...(["updated", "unchanged", "skipped"] as const)
+      .filter((k) => r[k] > 0)
+      .map((k) => ({ kind: k, label: t(`imports.csv.cards.${k}`), count: whole(r[k]) })),
+  ];
+});
 
 // A line worth knowing is said in parts: words, or words that name a settings page, which link to it (Settings › Taxes
 // as "Taxes", and Settings › Invoices & quotes), and are put together around the link.
@@ -66,7 +80,9 @@ const LINKS: Record<Link, string> = { taxes: "admin-settings-taxes", invoicing: 
 
 const lines = computed<Part[][]>(() => props.result.warnings.flatMap((w) => said(w)));
 
-const whole = (x: number): string => x.toLocaleString(locale.value);
+function whole(x: number): string {
+  return x.toLocaleString(locale.value);
+}
 const text = (words: string): Part[] => [{ text: words }];
 
 // said is what w says: a line, or a line for each of its examples, with one for the rest of them.
@@ -182,6 +198,42 @@ function said(w: Warning): Part[][] {
       }
       return [text(t("imports.worth.quotes_uninvoiced", { numbers: and(numbers) }, n))];
     }
+    // What only a CSV file's dry run says: which way round its dates were read, with one of its own as the example; the
+    // invoices it says are paid, which wait for their payments, and the drafts it numbers; its lines that say nothing of
+    // what they are for; the payments that leave money over, as account credit, and those made some other way; and the
+    // subscriptions that keep their prices when the file changes a product's.
+    case "dates":
+      return [
+        text(
+          t(v.first === "day" ? "imports.worth.datesDay" : "imports.worth.datesMonth", {
+            example: v.example ?? "",
+            day: calendarDay(v.day ?? ""),
+          }),
+        ),
+      ];
+    case "awaiting_payments":
+    case "draft_numbers": {
+      const numbers = w.examples.map((e) => e.number ?? "");
+      if (w.more > 0) {
+        numbers.push(t("imports.worth.numbersMore", { n: whole(w.more) }));
+      }
+      return [text(t(`imports.worth.${w.code}`, { numbers: and(numbers) }, n))];
+    }
+    case "lines_named":
+    case "prices_kept":
+      return [text(t(`imports.worth.${w.code}`, { n: whole(n) }, n))];
+    case "credit_left":
+      return each(
+        (e) =>
+          t("imports.worth.credit_left", {
+            line: e.line,
+            customer: e.customer,
+            amount: money(Number(e.amount), e.currency ?? "", locale.value),
+          }),
+        "credit_leftMore",
+      );
+    case "other_methods":
+      return each((e) => t("imports.worth.other_methods", { ...e }), "other_methodsMore");
     default:
       return [text(t("imports.worth.other", { code: w.code, n: whole(n) }))];
   }
@@ -281,7 +333,7 @@ function nextNumber(v: Record<string, string>): Part[] {
       <div class="alert alert-success d-flex gap-2 align-items-start mb-3" role="alert">
         <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
         <div class="flex-grow-1 min-w-0">
-          <b>{{ t("imports.dryRun.ready") }}</b> {{ totals }}
+          <b>{{ t("imports.dryRun.ready") }}</b>{{ holds ? "" : ` ${totals}` }}
         </div>
       </div>
     </div>

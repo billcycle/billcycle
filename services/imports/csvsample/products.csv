@@ -1,0 +1,13 @@
+SKU,Product,Type,Description,Unit,Price,Taxable
+MIT-SEAT,"Managed IT, per seat",Recurring,"Monitoring, patching and help desk for one seat",seat / month,65.00,No
+WEB-CARE,Website care,Recurring,"Updates, backups and small changes",month,79.00,No
+HOST-CARE,Hosting & care,Recurring,"Hosting, with updates and backups",month,95.00,No
+DEV-HR,Web development,Time,,hour,135.00,No
+IT-HR,IT support,Time,,hour,125.00,No
+HW-WS,Business workstation,Product,"Small-form-factor desktop, set up and delivered",each,620.00,Yes
+OFFICE-USR,"Office apps, per user",Recurring,"Email, documents and calendars",user / month,12.50,No
+DOM-REN,Domain renewal,Recurring,,year,24.00,No
+FW-60,Firewall appliance,Product,,each,890.00,Yes
+ONSITE,On-site visit,Service,,visit,95.00,No
+BKP-TB,Cloud backup,Recurring,,TB / month,30.00,No
+SETUP,Website setup,Service,,each,600.00,No

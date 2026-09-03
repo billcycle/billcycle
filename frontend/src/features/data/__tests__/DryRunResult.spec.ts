@@ -9,9 +9,9 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 
 import { ready } from "./imports";
 
-function show(result: Result) {
+function show(result: Result, holds = "") {
   useAdminSessionStore().me = sam;
-  return mount(DryRunResult, { props: { result }, global: { stubs: { RouterLink: RouterLinkStub } } });
+  return mount(DryRunResult, { props: { result, holds }, global: { stubs: { RouterLink: RouterLinkStub } } });
 }
 
 const warned = (w: Partial<Warning>): Warning => ({ code: "", count: 1, values: {}, examples: [], more: 0, ...w });
@@ -515,12 +515,141 @@ describe("a dry run's result", () => {
       want: ["jsmith, kpark, and 11 more are not on Team: what they did comes across as yours, Sam Ortiz."],
     },
     { name: "something said by its code", warning: { code: "later", count: 2 }, want: ["later (2)."] },
+    {
+      name: "a CSV file's dates read month first",
+      warning: { code: "dates", count: 4, values: { example: "12/07/2026", day: "2026-12-07", first: "month" } },
+      want: [
+        "Dates written in numbers alone are read month first, as Settings › General writes them: 12/07/2026 is read as Dec 7.",
+      ],
+    },
+    {
+      name: "a CSV file's dates read day first",
+      warning: { code: "dates", count: 1, values: { example: "12/07/2026", day: "2026-07-12", first: "day" } },
+      want: [
+        "Dates written in numbers alone are read day first, as Settings › General writes them: 12/07/2026 is read as Jul 12.",
+      ],
+    },
+    {
+      name: "an invoice paid in a CSV file",
+      warning: { code: "awaiting_payments", count: 1, examples: [{ number: "INV-2026-0018" }] },
+      want: [
+        "INV-2026-0018 is paid, or partly paid, in the file, and comes across due, owing its total, with its reminders off: import its payments next, from a CSV file of payments.",
+      ],
+    },
+    {
+      name: "invoices paid in a CSV file",
+      warning: {
+        code: "awaiting_payments",
+        count: 12,
+        examples: [{ number: "INV-2026-0018" }, { number: "INV-2026-0020" }],
+        more: 10,
+      },
+      want: [
+        "INV-2026-0018, INV-2026-0020, and 10 more are paid, or partly paid, in the file, and come across due, owing their totals, with their reminders off: import their payments next, from a CSV file of payments.",
+      ],
+    },
+    {
+      name: "a draft a CSV file numbers",
+      warning: { code: "draft_numbers", count: 1, examples: [{ number: "D-104" }] },
+      want: ["D-104 is a draft, and comes across without its number, as a draft has none until it is sent."],
+    },
+    {
+      name: "drafts a CSV file numbers",
+      warning: { code: "draft_numbers", count: 2, examples: [{ number: "D-104" }, { number: "D-105" }] },
+      want: [
+        "D-104 and D-105 are drafts, and come across without their numbers, as a draft has none until it is sent.",
+      ],
+    },
+    {
+      name: "a line that says nothing of what it is for",
+      warning: { code: "lines_named", count: 1 },
+      want: ["1 line says nothing of what it is for, and is named for its invoice's title, or its number."],
+    },
+    {
+      name: "lines that say nothing of what they are for",
+      warning: { code: "lines_named", count: 3 },
+      want: ["3 lines say nothing of what they are for, and are named for their invoices' titles, or their numbers."],
+    },
+    {
+      name: "payments that leave money over",
+      warning: {
+        code: "credit_left",
+        count: 12,
+        examples: [
+          { line: "5", customer: "Summit Peak HOA", amount: "24000", currency: "USD" },
+          { line: "9", customer: "Kestrel Law", amount: "1050", currency: "USD" },
+        ],
+        more: 10,
+      },
+      want: [
+        "Line 5 leaves $240.00 over, which becomes Summit Peak HOA's account credit.",
+        "Line 9 leaves $10.50 over, which becomes Kestrel Law's account credit.",
+        "10 more payments leave money over, which becomes their customers' account credit.",
+      ],
+    },
+    {
+      name: "payments made some other way",
+      warning: { code: "other_methods", count: 2, examples: [{ line: "3", method: "Barter" }], more: 1 },
+      want: [
+        "Line 3 was paid by “Barter”, which BillCycle records as Other.",
+        "1 more payment was paid some other way, and is recorded as Other.",
+      ],
+    },
+    {
+      name: "a subscription that keeps its price",
+      warning: { code: "prices_kept", count: 1 },
+      want: [
+        "1 subscription bills a product whose price the file changes: it goes on at the price it had, and nobody is emailed.",
+      ],
+    },
+    {
+      name: "subscriptions that keep their prices",
+      warning: { code: "prices_kept", count: 4 },
+      want: [
+        "4 subscriptions bill products whose prices the file changes: they go on at the prices they had, and nobody is emailed.",
+      ],
+    },
   ];
   for (const c of cases) {
     it(`says what is worth knowing: ${c.name}`, () => {
       expect(lines([warned(c.warning)])).toEqual(c.want);
     });
   }
+
+  it("says a CSV file is ready without totals, and counts what it adds and what it does to what is there", () => {
+    const customers = show(
+      {
+        ...ready,
+        open: [],
+        warnings: [],
+        brought: [{ kind: "customers", count: 32 }],
+        updated: 6,
+        unchanged: 2,
+      },
+      "customers",
+    );
+    expect(customers.get(".alert-success").text()).toBe("Ready, and nothing written yet.");
+    expect(customers.findAll(".row .border").map((c) => c.text())).toEqual([
+      "New customers32",
+      "Updated6",
+      "Unchanged2",
+    ]);
+    // A file that adds none says so; rows skipped are counted too.
+    const products = show({ ...ready, open: [], brought: [], skipped: 12 }, "products");
+    expect(products.findAll(".row .border").map((c) => c.text())).toEqual(["New products0", "Skipped12"]);
+    // Another kind the file brings follows it.
+    const invoices = show(
+      {
+        ...ready,
+        brought: [
+          { kind: "tax_rates", count: 1 },
+          { kind: "invoices", count: 5 },
+        ],
+      },
+      "invoices",
+    );
+    expect(invoices.findAll(".row .border").map((c) => c.text())).toEqual(["New invoices5", "Taxes1"]);
+  });
 
   it("lists the problems that stop the import, each where it is", () => {
     const w = show({
