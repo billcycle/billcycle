@@ -280,6 +280,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Earlier links to invoices and quotes keep working after an import, for as long as links do.
 * [FEATURE] Invite every customer who never signed in to the portal at once, from Customers.
 * [FEATURE] Import customers, invoices, payments or products from a CSV file, with its columns matched, a dry run and undo.
+* [ENHANCEMENT] BillCycle runs on a MariaDB Galera cluster, whose IDs step by the number of its nodes, and on MariaDB with InnoDB's snapshot isolation on, as it is by default from 11.6.2.
 
 ## 0.1.0 / 2026-12-07
 
