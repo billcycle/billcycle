@@ -15,6 +15,7 @@ package subscriptions_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -527,8 +528,10 @@ func TestChangeRefuses(t *testing.T) {
 	if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != "This subscription has ended, and is kept as it ended." {
 		t.Errorf("refused %s %q", e.Code, e.Message)
 	}
+	// The one subscription made is the only ID there is.
 	_, err = w.svc.Change(t.Context(), sam, id+1, in)
-	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "There is no subscription 2." {
+	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound ||
+		e.Message != fmt.Sprintf("There is no subscription %d.", id+1) {
 		t.Errorf("refused %s %q", e.Code, e.Message)
 	}
 	_, err = w.svc.Change(t.Context(), sam, id, subscriptions.Input{})

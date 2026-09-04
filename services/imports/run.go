@@ -481,7 +481,10 @@ var errRolledBack = errors.New("rolled back")
 // otherwise rolls all of back. Only the write holds the transaction:
 // reading and checking come before it. A BillCycle that came to hold
 // records since the file was uploaded takes it no more, nor one that
-// imported the same CSV file meanwhile (refuseWhere).
+// imported the same CSV file meanwhile (refuseWhere). The transaction
+// reads at READ COMMITTED, as the run's heartbeat changes the import's
+// row while it writes, and the transaction changes that row as it ends
+// (imported).
 func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	var imp models.Import
 	if err := s.db.WithContext(ctx).Take(&imp, j.id).Error; err != nil {
@@ -508,7 +511,7 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	}
 	if w.problems.Count() == 0 {
 		start := time.Now()
-		err := db.WithTx(ctx, s.db, 0, func(tx *gorm.DB) error {
+		err := db.WithTxReadCommitted(ctx, s.db, 0, func(tx *gorm.DB) error {
 			if err := s.refuseWhere(ctx, tx, &imp); err != nil {
 				e, ok := apierr.As(err)
 				if !ok {
@@ -541,7 +544,10 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 // the people who had a login, when it was asked to send them
 // (invitePeople); and its own row, last of all, so that the run's word
 // that it is still running, which touches that row from another
-// connection, never waits long.
+// connection, never waits long. That word may have changed the row since
+// the transaction first read, which is why the transaction reads at READ
+// COMMITTED: MariaDB refuses the change at REPEATABLE READ, with snapshot
+// isolation on (db.WithTxReadCommitted).
 func (s *Service) imported(ctx context.Context, tx *gorm.DB, imp *models.Import, w *work, took time.Duration) error {
 	now := s.now()
 	if err := unstage(ctx, tx, imp.ID); err != nil {
@@ -609,7 +615,8 @@ func (s *Service) settle(ctx context.Context, j job, out outcome, failure error)
 // heartbeat says, every beat until the stop it returns is called, that the
 // run of the import with id is still running, and how far it has come:
 // from another connection than the run's, which never waits long, as the
-// run's transaction touches the import's row only in its last statement.
+// run's transaction touches the import's row only in its last statement,
+// and reads at READ COMMITTED, to change the row these words changed.
 // SQLite writes one transaction at a time, and the run holds it, so there
 // how far it has come is kept in memory only (Progress), and nothing else
 // could take the run for stopped.

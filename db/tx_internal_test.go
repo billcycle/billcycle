@@ -31,6 +31,8 @@ func TestIsRetryable(t *testing.T) {
 		{"postgres deadlock", errors.New("ERROR: deadlock detected (SQLSTATE 40P01)")},
 		{"mysql deadlock", errors.New("Error 1213: Deadlock found when trying to get lock")},
 		{"mysql lock wait", errors.New("Error 1205: Lock wait timeout exceeded; try restarting transaction")},
+		{"mariadb snapshot", errors.New("Error 1020 (HY000): Record has changed since last read in table 'widgets'; " +
+			"try restarting transaction")},
 		{"sqlite busy", errors.New("database is locked")},
 		{"sqlite table busy", errors.New("database table is locked: widgets")},
 	}

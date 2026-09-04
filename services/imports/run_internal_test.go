@@ -933,6 +933,65 @@ func TestHeartbeat(t *testing.T) {
 	}
 }
 
+// A run that writes for longer than a beat is kept all the same, and so is
+// its undo: a beat changes the import's own row from another connection
+// while the run's transaction is open, and the run changes that row as it
+// ends, which MariaDB with snapshot isolation on refuses a transaction at
+// REPEATABLE READ (db.WithTxReadCommitted). Each run waits here, as it puts
+// its entry on the trail, for a beat to say how far it has come. On SQLite
+// nothing says so while a run writes (TestHeartbeat), and nothing waits.
+func TestARunLongerThanABeat(t *testing.T) {
+	l := newLab(t)
+	l.svc.beat = 5 * time.Millisecond
+	imp := l.ready(t, Sample())
+	var (
+		waiting bool
+		beats   int
+	)
+	// The hook goes on before the runs start, as GORM's callbacks must not
+	// change while the heartbeat runs a statement through them.
+	name := "test:a beat as the run ends"
+	if err := l.db.Callback().Create().Before("gorm:create").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table != (models.Activity{}).TableName() || !waiting {
+			return
+		}
+		waiting = false
+		p, _ := l.svc.Progress(imp.ID)
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+			if got := l.row(t, imp.ID); got.Phase == p.Phase && got.Done == p.Done && got.Total == p.Total {
+				beats++
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no beat said %+v", p)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.db.Callback().Create().Remove(name) })
+
+	if _, err := l.svc.Import(context.Background(), l.alex, imp.ID, imp.DryRunKey); err != nil {
+		t.Fatal(err)
+	}
+	waiting = !db.SingleWriter(l.db)
+	l.drain(context.Background())
+	l.want(t, imp.ID, models.ImportImported)
+	if _, err := l.svc.Undo(context.Background(), l.alex, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	waiting = !db.SingleWriter(l.db)
+	l.drain(context.Background())
+	l.want(t, imp.ID, models.ImportUndone)
+	want := 2
+	if db.SingleWriter(l.db) {
+		want = 0
+	}
+	if beats != want {
+		t.Errorf("the runs waited for %d beats, want %d", beats, want)
+	}
+}
+
 func TestCancel(t *testing.T) {
 	t.Run("an import read", func(t *testing.T) {
 		l := newLab(t)

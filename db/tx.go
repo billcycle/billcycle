@@ -15,6 +15,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -41,15 +42,45 @@ import (
 var sqliteWriteMu sync.Mutex
 
 // DefaultRetries is how many times a transaction that met a transient conflict
-// (a deadlock, a lock wait timeout, SQLite busy) is retried beyond the first
-// attempt. Three is enough for a handful of requests contending for the same
-// rows, and few enough that a real fault surfaces within a second.
+// (a deadlock, a lock wait timeout, a row changed since the transaction read,
+// SQLite busy) is retried beyond the first attempt. Three is enough for a
+// handful of requests contending for the same rows, and few enough that a
+// real fault surfaces within a second.
 const DefaultRetries = 3
 
 // WithTx runs fn inside a transaction, retrying transient conflicts.
 //
 // retries is the number of attempts beyond the first. Zero means run once.
 func WithTx(ctx context.Context, gdb *gorm.DB, retries int, fn func(tx *gorm.DB) error) error {
+	return withTx(ctx, gdb, retries, nil, fn)
+}
+
+// WithTxReadCommitted runs fn as WithTx does, at READ COMMITTED: each
+// statement sees what other transactions had committed as it began, not
+// what they had committed as the transaction first read.
+//
+// It is for a long transaction that changes, as it ends, a row another
+// connection changes while it runs: an import's own row, whose run says
+// every few seconds, from another connection, how far it has come. MySQL
+// and MariaDB read at REPEATABLE READ unless told otherwise, and there
+// MariaDB with innodb_snapshot_isolation on, as it is by default since
+// 11.6.2, refuses to change a row another transaction changed since this
+// one first read ("Record has changed since last read"). Trying the
+// transaction again would only meet the next change, as it is long.
+// PostgreSQL reads at READ COMMITTED already, unless its server is set
+// otherwise, and is asked for it all the same. SQLite writes one
+// transaction at a time, and has no level to ask for.
+func WithTxReadCommitted(ctx context.Context, gdb *gorm.DB, retries int, fn func(tx *gorm.DB) error) error {
+	opts := &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	if IsSQLite(gdb) {
+		opts = nil
+	}
+	return withTx(ctx, gdb, retries, opts, fn)
+}
+
+// withTx is WithTx, beginning each attempt's transaction with opts: nil
+// for the database's own isolation level.
+func withTx(ctx context.Context, gdb *gorm.DB, retries int, opts *sql.TxOptions, fn func(tx *gorm.DB) error) error {
 	if IsSQLite(gdb) {
 		sqliteWriteMu.Lock()
 		defer sqliteWriteMu.Unlock()
@@ -75,7 +106,7 @@ func WithTx(ctx context.Context, gdb *gorm.DB, retries int, fn func(tx *gorm.DB)
 			}
 		}
 
-		err = gdb.WithContext(ctx).Transaction(fn)
+		err = gdb.WithContext(ctx).Transaction(fn, opts)
 		if err == nil {
 			return nil
 		}
@@ -135,9 +166,13 @@ func isRetryable(err error) bool {
 		strings.Contains(msg, "sqlstate 40001"),
 		strings.Contains(msg, "sqlstate 40p01"):
 		return true
-	// MySQL and MariaDB: 1213 deadlock, 1205 lock wait timeout.
+	// MySQL and MariaDB: 1213 deadlock, 1205 lock wait timeout; and
+	// MariaDB's 1020, a row another transaction changed since this one
+	// first read, which it refuses to change or lock at REPEATABLE READ
+	// with innodb_snapshot_isolation on. A new attempt reads it afresh.
 	case strings.Contains(msg, "deadlock found"),
-		strings.Contains(msg, "lock wait timeout exceeded"):
+		strings.Contains(msg, "lock wait timeout exceeded"),
+		strings.Contains(msg, "record has changed since last read"):
 		return true
 	// SQLite: contention that outlived busy_timeout.
 	case strings.Contains(msg, "database is locked"),

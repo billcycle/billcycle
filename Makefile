@@ -45,6 +45,7 @@ GO_TOOLCHAIN := go$(shell awk '/^go /{print $$2; exit}' go.mod)
 export TEST_POSTGRES_DSN ?= postgres://billcycle:billcycle@127.0.0.1:57432/billcycle?sslmode=disable&TimeZone=UTC
 export TEST_MYSQL_DSN    ?= billcycle:billcycle@tcp(127.0.0.1:57306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
 export TEST_MARIADB_DSN  ?= billcycle:billcycle@tcp(127.0.0.1:57307)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+export TEST_GALERA_DSN   ?= billcycle:billcycle@tcp(127.0.0.1:57308)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
 
 .DEFAULT_GOAL := help
 
@@ -102,6 +103,18 @@ up: ## Start PostgreSQL, MySQL and MariaDB for the test suite
 down: ## Stop and remove the development databases
 	docker compose --profile dev rm --stop --force --volumes $(DEV_DATABASES)
 
+# The MariaDB Galera node is not one of the development databases: make up
+# leaves it out, as make test-all does. It is for a change to how BillCycle
+# writes, as one to its transactions or to the IDs it takes, checked by
+# hand, as make cover-all is.
+.PHONY: up-galera
+up-galera: ## Start a MariaDB Galera node, whose IDs step by three
+	docker compose --profile galera up -d --wait dev-galera
+
+.PHONY: down-galera
+down-galera: ## Stop and remove the MariaDB Galera node
+	docker compose --profile galera rm --stop --force --volumes dev-galera
+
 .PHONY: test
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
 	go test -race -shuffle=on ./...
@@ -122,6 +135,10 @@ test-mysql: ## Run the suite against MySQL
 .PHONY: test-mariadb
 test-mariadb: ## Run the suite against MariaDB
 	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -race -shuffle=on -p 1 ./...
+
+.PHONY: test-galera
+test-galera: ## Run the suite against the MariaDB Galera node (needs make up-galera)
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -race -shuffle=on -p 1 ./...
 
 # -coverpkg=./... so a package covered only by another package's tests is
 # counted. Without it the api tests appear to cover nothing but api.

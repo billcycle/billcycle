@@ -14,6 +14,7 @@
 package projects_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -95,7 +96,7 @@ func TestTasksAreChecked(t *testing.T) {
 	_, err = w.svc.ChangeTask(t.Context(), p.ID, task.ID, projects.TaskInput{Name: ptr("")})
 	refused(t, err, apierr.CodeValidation, "name", "A task needs a name.")
 	_, err = w.svc.ChangeTask(t.Context(), other.ID, task.ID, projects.TaskInput{Done: ptr(true)})
-	refused(t, err, apierr.CodeNotFound, "", "There is no task 1 on project 2.")
+	refused(t, err, apierr.CodeNotFound, "", fmt.Sprintf("There is no task %d on project %d.", task.ID, other.ID))
 	err = w.svc.RemoveTask(t.Context(), other.ID, task.ID)
 	refused(t, err, apierr.CodeNotFound, "", "")
 

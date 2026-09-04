@@ -1,13 +1,14 @@
-# Two things live in this file, separated by profiles.
+# Three things live in this file, separated by profiles.
 #
-#   (no profile)     BillCycle, as you would actually run it.
-#   --profile dev    The three server engines the test suite runs against.
+#   (no profile)       BillCycle, as you would actually run it.
+#   --profile dev      The three server engines the test suite runs against.
+#   --profile galera   A MariaDB Galera node, for `make test-galera`.
 #
 # `docker compose up`, with SECRET_KEY set, gives you a working server.
 # `make up` starts only the development databases, by name, because a profile
 # adds its services to the ones with none rather than replacing them. They are
 # what `make test-all` needs and are not something a deployment should ever be
-# running.
+# running. `make up-galera` starts the Galera node the same way.
 
 name: billcycle
 
@@ -101,6 +102,41 @@ services:
       - /var/lib/mysql
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # A node of a MariaDB Galera cluster, alone. A node of a cluster steps
+  # the IDs it gives by the number of nodes, from its own place among them,
+  # so that no two nodes give the same one; this one steps them by three
+  # from 2, as the second node of three does, which no code or test may
+  # take for consecutive or for starting at 1. Its MariaDB is newer than
+  # dev-mariadb's, with InnoDB's snapshot isolation on by default.
+  dev-galera:
+    profiles: [galera]
+    image: mariadb:11.8
+    command:
+      - --wsrep_on=ON
+      - --wsrep_provider=/usr/lib/galera/libgalera_smm.so
+      - --wsrep_cluster_address=gcomm://
+      - --wsrep_cluster_name=billcycle-test
+      - --wsrep_node_address=127.0.0.1
+      - --binlog_format=ROW
+      - --innodb_autoinc_lock_mode=2
+      - --wsrep_auto_increment_control=OFF
+      - --auto_increment_increment=3
+      - --auto_increment_offset=2
+    environment:
+      MARIADB_DATABASE: billcycle
+      MARIADB_USER: billcycle
+      MARIADB_PASSWORD: billcycle
+      MARIADB_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57308:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--galera_online"]
       interval: 3s
       timeout: 3s
       retries: 30

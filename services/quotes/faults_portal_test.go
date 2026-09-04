@@ -26,21 +26,21 @@ import (
 // quotes or opens one fails it, and changes nothing.
 func TestWhenTheDatabaseFailsInThePortal(t *testing.T) {
 	q, on := queryFault, opFault
-	theirs := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.Theirs(ctx, 1)
+	theirs := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.Theirs(ctx, m.customer)
 		return err
 	}
-	waitingFor := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.WaitingFor(ctx, 1)
+	waitingFor := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.WaitingFor(ctx, m.customer)
 		return err
 	}
-	their := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.Their(ctx, 1, "QUO-2026-0002", audit.Actor{Kind: models.ActorCustomer, Name: "Gerald Park"},
+	their := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.Their(ctx, m.customer, "QUO-2026-0002", audit.Actor{Kind: models.ActorCustomer, Name: "Gerald Park"},
 			false)
 		return err
 	}
-	theirPDF := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.TheirPDF(ctx, 1, "QUO-2026-0002")
+	theirPDF := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.TheirPDF(ctx, m.customer, "QUO-2026-0002")
 		return err
 	}
 	failing(t, []sendingFault{
