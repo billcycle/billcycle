@@ -1086,8 +1086,9 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 	for _, tt := range []struct {
 		name, kind string
 		fault      testsupport.Fault
-		// says is what the event's failure says, or look what the look
-		// fails with.
+		// says is what the event's failure says, naming the payment, the
+		// try and the invoice by the IDs the database gave them, or look
+		// what the look fails with.
 		says, look string
 	}{
 		{"locking the payment", cleared, q("payments", 0), "", "find the payment event"},
@@ -1100,9 +1101,9 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 		{"paying the invoice", cleared, u("invoices"), "mark INV-2026-0406 paid", ""},
 		{"telling the trail", cleared, c("activity"), "record payments.cleared", ""},
 		{"naming the invoices", cleared, q("invoice_lines", 0), "find what the invoices were for", ""},
-		{"making the receipt's link", cleared, c("document_links"), "make a link to receipt 1", ""},
+		{"making the receipt's link", cleared, c("document_links"), "make a link to receipt {payment}", ""},
 		{"queueing the receipt", cleared, c("emails"), "queue the receipt email", ""},
-		{"keeping what came of the try", cleared, u("payment_tries"), "keep what came of try 1", ""},
+		{"keeping what came of the try", cleared, u("payment_tries"), "keep what came of try {try}", ""},
 		{"reading it back", cleared, q("payments", 1), "", "find the payment event"},
 		{"keeping what it paid", less, u("payment_allocations"), "keep what PAY-2026-0001 paid INV-2026-0435", ""},
 		{"letting go of what it paid nothing", less, testsupport.Fault{Op: testsupport.Delete, Table: "payment_allocations"},
@@ -1115,9 +1116,9 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 		{"telling the trail it came back", returned, c("activity"), "record payments.returned", ""},
 		{"naming the invoice", returned, q("invoice_lines", 0), "find what the invoices were for", ""},
 		{"naming the people", returned, q("customer_people", 0), "read the customers' people", ""},
-		{"making the invoice's link", returned, c("document_links"), "make a link to invoice 1", ""},
+		{"making the invoice's link", returned, c("document_links"), "make a link to invoice {invoice}", ""},
 		{"queueing the email", returned, c("emails"), "queue the bank_returned email", ""},
-		{"keeping why the try failed", returned, u("payment_tries"), "keep what came of try 1", ""},
+		{"keeping why the try failed", returned, u("payment_tries"), "keep what came of try {try}", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1134,7 +1135,13 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 			if tt.kind == less {
 				invs = append(invs, later)
 			}
-			_, res := w.started(t, prov, box, svc, harbor, 233730+195750*int64(len(invs)-1), invs...)
+			try, res := w.started(t, prov, box, svc, harbor, 233730+195750*int64(len(invs)-1), invs...)
+			var paid models.Payment
+			if err := w.db.Where("number = ?", "PAY-2026-0001").Take(&paid).Error; err != nil {
+				t.Fatal(err)
+			}
+			says := strings.NewReplacer("{payment}", fmt.Sprint(paid.ID), "{try}", fmt.Sprint(try.ID),
+				"{invoice}", fmt.Sprint(sooner.ID)).Replace(tt.says)
 			kind := tt.kind
 			if kind == less {
 				kind = devpay.SimulateClear
@@ -1174,9 +1181,9 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 				Scan(&e).Error; err != nil {
 				t.Fatal(err)
 			}
-			if !strings.HasPrefix(e.LastError, "BillCycle could not apply it: ") || !strings.Contains(e.LastError, tt.says) ||
+			if !strings.HasPrefix(e.LastError, "BillCycle could not apply it: ") || !strings.Contains(e.LastError, says) ||
 				!strings.Contains(e.LastError, testsupport.ErrInjected.Error()) {
-				t.Errorf("the event says %q, want %q", e.LastError, tt.says)
+				t.Errorf("the event says %q, want %q", e.LastError, says)
 			}
 		})
 	}

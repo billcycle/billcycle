@@ -70,8 +70,8 @@ func TestSettingValues(t *testing.T) {
 		t.Errorf("changed %q, want %q", names, want)
 	}
 	want := []string{
-		"1:41=North east", "2:41=-12.50", "3:41=2027-04-11", "4:41=yes", "5:41=Priya Nair",
-		`6:41=["Email","Text message"]`,
+		"cost_centre:41=North east", "seats:41=-12.50", "contract_renews:41=2027-04-11", "po_required:41=yes",
+		"account_manager:41=Priya Nair", `preferred_contact:41=["Email","Text message"]`,
 	}
 	if got := w.values(t); !slices.Equal(got, want) {
 		t.Errorf("kept %q, want %q", got, want)
@@ -105,7 +105,7 @@ func TestSettingValues(t *testing.T) {
 	if err != nil || !slices.Equal(names, []string{"Cost centre", "Seats", "PO required", "Account manager", "Preferred contact"}) {
 		t.Errorf("emptied %q, %v", names, err)
 	}
-	if got := w.values(t); !slices.Equal(got, []string{"3:41=2027-04-11", "5:41=Sam Ortiz"}) {
+	if got := w.values(t); !slices.Equal(got, []string{"contract_renews:41=2027-04-11", "account_manager:41=Sam Ortiz"}) {
 		t.Errorf("kept %q", got)
 	}
 	if held, err = customfields.Holding(t.Context(), w.db, models.FieldOnCustomer, 41); err != nil {
@@ -117,7 +117,8 @@ func TestSettingValues(t *testing.T) {
 		t.Errorf("the form after = %#v", form)
 	}
 	var row models.CustomValue
-	if err := w.db.Where("field_id = 5").Take(&row).Error; err != nil || !row.UpdatedAt.Equal(w.clock) {
+	if err := w.db.Where("field_id = ?", w.fieldID(t, "account_manager")).Take(&row).Error; err != nil ||
+		!row.UpdatedAt.Equal(w.clock) {
 		t.Errorf("the changed row = %+v, %v", row, err)
 	}
 	// No over nothing is no change.
@@ -233,7 +234,9 @@ func TestAChoiceTakenOffTheList(t *testing.T) {
 	if err != nil || !slices.Equal(names, []string{"Preferred contact"}) {
 		t.Fatalf("sent back %q, %v", names, err)
 	}
-	if got := w.values(t); !slices.Equal(got, []string{"5:41=Alex Rivera", `6:41=["Email","Text message","Phone"]`}) {
+	if got := w.values(t); !slices.Equal(got, []string{
+		"account_manager:41=Alex Rivera", `preferred_contact:41=["Email","Text message","Phone"]`,
+	}) {
 		t.Errorf("kept %q", got)
 	}
 	_, err = w.set(t, models.FieldOnCustomer, 42, customfields.Entered{"account_manager": typed(t, "Alex Rivera")})
@@ -257,7 +260,8 @@ func TestSettingValuesAsTheCustomer(t *testing.T) {
 		}, now)
 		return err
 	})
-	if err != nil || !slices.Equal(names, []string{"Cost centre"}) || !slices.Equal(w.values(t), []string{"1:41=North"}) {
+	if err != nil || !slices.Equal(names, []string{"Cost centre"}) ||
+		!slices.Equal(w.values(t), []string{"cost_centre:41=North"}) {
 		t.Errorf("changed %q, kept %q, %v", names, w.values(t), err)
 	}
 }
@@ -561,7 +565,10 @@ func TestForget(t *testing.T) {
 	if err := customfields.Forget(t.Context(), w.db, models.FieldOnInvoice, 7); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.values(t); !slices.Equal(got, []string{"2:7=Sam Ortiz", "2:8=Sam Ortiz", "4:8=PO-1", "5:7=2027-01-15", "5:8=2027-01-15"}) {
+	if got := w.values(t); !slices.Equal(got, []string{
+		"account_manager:7=Sam Ortiz", "account_manager:8=Sam Ortiz", "po_number:8=PO-1", "wanted_by:7=2027-01-15",
+		"wanted_by:8=2027-01-15",
+	}) {
 		t.Errorf("left %q", got)
 	}
 }

@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -536,41 +537,45 @@ func TestSupportCodesThatFail(t *testing.T) {
 		{"listing the methods", sending, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"},
 			"list the saved payment methods"},
 		{"locking the customer to send", sending,
-			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, "lock customer 1"},
+			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, "lock customer {customer}"},
 		{"ending the codes before", sending, testsupport.Fault{Op: testsupport.Update, Table: "support_codes"},
-			"end customer 1's earlier support codes"},
+			"end customer {customer}'s earlier support codes"},
 		{"keeping the code", sending, testsupport.Fault{Op: testsupport.Create, Table: "support_codes"},
-			"keep customer 1's support code"},
+			"keep customer {customer}'s support code"},
 		{"queueing its email", sending, testsupport.Fault{Op: testsupport.Create, Table: "emails"}, ""},
 		{"logging it", sending, testsupport.Fault{Op: testsupport.Create, Table: "activity"}, ""},
 		{"reading it back", sending, testsupport.Fault{Op: testsupport.Query, Table: "support_codes"},
-			"read customer 1's support code"},
+			"read customer {customer}'s support code"},
 		{"locking the customer to take it", entering,
-			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, "lock customer 1"},
+			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, "lock customer {customer}"},
 		{"finding the code", entering, testsupport.Fault{Op: testsupport.Query, Table: "support_codes"},
-			"read customer 1's support code"},
+			"read customer {customer}'s support code"},
 		{"reading its method", entering, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"},
-			"read saved payment method 1"},
+			"read saved payment method {method}"},
 		{"using it", entering, testsupport.Fault{Op: testsupport.Update, Table: "support_codes"},
-			"use support code 1"},
+			"use support code {code}"},
 		{"counting a wrong try", enteringWrong, testsupport.Fault{Op: testsupport.Update, Table: "support_codes"},
-			"count a wrong try at support code 1"},
+			"count a wrong try at support code {code}"},
 		{"ending it for a gone card", enteringForGone,
-			testsupport.Fault{Op: testsupport.Update, Table: "support_codes"}, "end support code 1"},
+			testsupport.Fault{Op: testsupport.Update, Table: "support_codes"}, "end support code {code}"},
 		{"clearing them away", clearing, testsupport.Fault{Op: testsupport.Delete, Table: "support_codes"},
 			"delete the support codes that no longer work"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			harbor, _, svc := harborCodes(t, w)
-			code := ""
+			harbor, visa, svc := harborCodes(t, w)
+			// What the failure says names the customer, the card and the
+			// code by the IDs the database gave them.
+			code, ids := "", []string{"{customer}", fmt.Sprint(harbor.ID), "{method}", fmt.Sprint(visa.ID)}
 			if tt.step != sending {
 				if _, err := svc.SendCode(t.Context(), sam, harbor.Slug); err != nil {
 					t.Fatal(err)
 				}
 				code = w.codeSent(t)
+				ids = append(ids, "{code}", fmt.Sprint(w.codesOf(t, harbor)[0].ID))
 			}
+			says := strings.NewReplacer(ids...).Replace(tt.says)
 			switch tt.step {
 			case enteringWrong:
 				code = otherThan(code)
@@ -589,8 +594,8 @@ func TestSupportCodesThatFail(t *testing.T) {
 			default:
 				_, err = svc.EnterCode(t.Context(), sam, harbor.Slug, code)
 			}
-			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
-				t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), says) {
+				t.Fatalf("got %v, want the failure, saying %q", err, says)
 			}
 			if _, ok := apierr.As(err); ok {
 				t.Errorf("the failure %v reads as the client's fault", err)
@@ -633,7 +638,8 @@ func TestTheLastSupportCodeUsed(t *testing.T) {
 	}{
 		{"the agreement", testsupport.Fault{Op: testsupport.Query, Table: "autopay_agreements"},
 			"read the last autopay turned on with a support code"},
-		{"its customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read customer 1"},
+		{"its customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			fmt.Sprintf("read customer %d", harbor.ID)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			testsupport.Fail(t, w.db, tt.fault)

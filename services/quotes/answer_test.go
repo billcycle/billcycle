@@ -343,28 +343,28 @@ func TestWhenTheDatabaseFailsOnAnAnswer(t *testing.T) {
 	q, on := queryFault, opFault
 	terms := ownTerms(t)
 	who := audit.Actor{Kind: models.ActorCustomer, Name: "Gerald Park"}
-	approve := func(ctx context.Context, w *world, token string) error {
-		_, err := w.svc.ApproveByLink(ctx, token, signed(terms))
+	approve := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.ApproveByLink(ctx, m.token, signed(terms))
 		return err
 	}
-	decline := func(ctx context.Context, w *world, token string) error {
-		_, err := w.svc.DeclineByLink(ctx, token, quotes.Answer{Version: 1, Reason: "No."})
+	decline := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.DeclineByLink(ctx, m.token, quotes.Answer{Version: 1, Reason: "No."})
 		return err
 	}
 	// The signed copy is emailed before staff are told.
-	approveSigned := func(ctx context.Context, w *world, token string) error {
+	approveSigned := func(ctx context.Context, w *world, m made) error {
 		if err := w.db.Model(&models.Quote{}).Where("number = ?", "QUO-2026-0002").
 			Update("signed_copy", true).Error; err != nil {
 			return err
 		}
-		return approve(ctx, w, token)
+		return approve(ctx, w, m)
 	}
-	approveTheirs := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.ApproveTheirs(ctx, 1, "QUO-2026-0002", who, signed(terms))
+	approveTheirs := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.ApproveTheirs(ctx, m.customer, "QUO-2026-0002", who, signed(terms))
 		return err
 	}
-	declineTheirs := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.DeclineTheirs(ctx, 1, "QUO-2026-0002", who, quotes.Answer{Version: 1})
+	declineTheirs := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.DeclineTheirs(ctx, m.customer, "QUO-2026-0002", who, quotes.Answer{Version: 1})
 		return err
 	}
 	failing(t, []sendingFault{

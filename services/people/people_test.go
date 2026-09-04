@@ -477,6 +477,13 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 	gdb := openDB(t)
 	c := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
 	setContact(t, gdb, c, now)
+	// The contact, by the ID the database gave them, read before any
+	// statement fails.
+	contact, err := people.ContactOf(t.Context(), gdb, c.ID)
+	if err != nil || contact == nil {
+		t.Fatalf("the contact = %+v, %v", contact, err)
+	}
+	dana := contact.Person.ID
 	tests := []struct {
 		name string
 		f    testsupport.Fault
@@ -491,13 +498,13 @@ func TestReadingPeopleWhenTheDatabaseFails(t *testing.T) {
 		{"the contact", testsupport.Fault{Op: testsupport.Query, Table: "people"},
 			func() error { _, err := people.ContactOf(t.Context(), gdb, c.ID); return err }},
 		{"a person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
-			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
+			func() error { _, err := people.At(t.Context(), gdb, c.ID, dana); return err }},
 		{"the person in it", testsupport.Fault{Op: testsupport.Query, Table: "people"},
-			func() error { _, err := people.At(t.Context(), gdb, c.ID, 1); return err }},
+			func() error { _, err := people.At(t.Context(), gdb, c.ID, dana); return err }},
 		{"a person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
-			func() error { _, err := people.CustomersOf(t.Context(), gdb, 1); return err }},
+			func() error { _, err := people.CustomersOf(t.Context(), gdb, dana); return err }},
 		{"a person's places", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
-			func() error { _, err := people.PlacesOf(t.Context(), gdb, 1); return err }},
+			func() error { _, err := people.PlacesOf(t.Context(), gdb, dana); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

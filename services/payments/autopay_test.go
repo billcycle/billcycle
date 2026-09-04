@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -576,6 +577,8 @@ func TestEveryAutopayStatementThatFails(t *testing.T) {
 	fail := func(op testsupport.Op, table string, after int) []testsupport.Fault {
 		return []testsupport.Fault{{Op: op, Table: table, After: after}}
 	}
+	// %d in what a failure says is the customer's ID, as the database gave
+	// it.
 	tests := []struct {
 		name   string
 		faults []testsupport.Fault
@@ -584,30 +587,30 @@ func TestEveryAutopayStatementThatFails(t *testing.T) {
 	}{
 		{"showing: the customer", fail(testsupport.Query, "customers", 0), "show", "read customer"},
 		{"showing: the agreement", fail(testsupport.Query, "autopay_agreements", 0), "show",
-			"read customer 1's autopay agreement"},
+			"read customer %d's autopay agreement"},
 		{"showing: the methods", fail(testsupport.Query, "payment_methods", 0), "show",
 			"list the saved payment methods"},
 		{"agreeing: the customer", fail(testsupport.Query, "customers", 0), "move", "lock customer"},
 		{"agreeing: the agreement in force", fail(testsupport.Query, "autopay_agreements", 0), "move",
-			"read customer 1's autopay agreement"},
+			"read customer %d's autopay agreement"},
 		{"agreeing: ending it", fail(testsupport.Update, "autopay_agreements", 0), "move", "end autopay agreement"},
 		{"agreeing: keeping the new", fail(testsupport.Create, "autopay_agreements", 0), "move",
-			"keep customer 1's autopay agreement"},
+			"keep customer %d's autopay agreement"},
 		{"agreeing: the customer's autopay", fail(testsupport.Update, "customers", 0), "change",
-			"turn autopay on for customer 1"},
+			"turn autopay on for customer %d"},
 		{"agreeing: the trail", fail(testsupport.Create, "activity", 0), "move", "record payments.autopay_moved"},
 		{"agreeing: the email", fail(testsupport.Create, "emails", 0), "move", "queue"},
 		{"turning off: the customer", fail(testsupport.Query, "customers", 0), "off", "lock customer"},
 		{"turning off: the customer's autopay", fail(testsupport.Update, "customers", 0), "off",
-			"stop autopay for customer 1"},
+			"stop autopay for customer %d"},
 		{"turning off: the agreement", fail(testsupport.Query, "autopay_agreements", 0), "off",
-			"read customer 1's autopay agreement"},
+			"read customer %d's autopay agreement"},
 		{"turning off: ending it", fail(testsupport.Update, "autopay_agreements", 0), "off", "end autopay agreement"},
 		{"turning off: the trail", fail(testsupport.Create, "activity", 0), "off", "record payments.autopay_off"},
 		{"removing: whether autopay charges it", fail(testsupport.Query, "customers", 0), "remove", "read customer"},
 		{"saving: the customer", fail(testsupport.Query, "customers", 0), "save", "read customer"},
 		{"saving: agreeing", fail(testsupport.Create, "autopay_agreements", 0), "save",
-			"keep customer 1's autopay agreement"},
+			"keep customer %d's autopay agreement"},
 		{"replacing: the customer", fail(testsupport.Query, "customers", 0), "replace", "lock customer"},
 	}
 	for _, tt := range tests {
@@ -631,8 +634,12 @@ func TestEveryAutopayStatementThatFails(t *testing.T) {
 					testsupport.Fail(t, w.db, f)
 				}
 				err := steps[tt.step](a{w, svc, harbor, visa, m})
-				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
-					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				says := tt.says
+				if strings.Contains(says, "%d") {
+					says = fmt.Sprintf(says, harbor.ID)
+				}
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, says)
 				}
 				if _, ok := apierr.As(err); ok {
 					t.Errorf("the failure %v reads as the client's fault", err)

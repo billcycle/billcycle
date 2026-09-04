@@ -38,7 +38,7 @@ type memberBody struct {
 
 func TestRunningTheTeam(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
-	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	admin := a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	lee := a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
 	path := fmt.Sprintf("/api/v1/admin/team/%d", lee.ID)
@@ -98,7 +98,7 @@ func TestRunningTheTeam(t *testing.T) {
 	a.signIn("lchen", set.TemporaryPassword, phoneUA)
 
 	// The last Admin stays one.
-	expect(t, a.do(request{method: http.MethodPatch, path: fmt.Sprintf("/api/v1/admin/team/%d", lee.ID-1), cookie: sam,
+	expect(t, a.do(request{method: http.MethodPatch, path: fmt.Sprintf("/api/v1/admin/team/%d", admin.ID), cookie: sam,
 		body: map[string]string{"role": models.RoleViewer}}), http.StatusForbidden, "forbidden")
 }
 

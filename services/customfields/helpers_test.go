@@ -42,6 +42,9 @@ type world struct {
 	svc *customfields.Service
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
+	// ids are the IDs the database gave the fields added, by their names in
+	// templates.
+	ids map[string]uint64
 }
 
 func newWorld(t *testing.T) *world {
@@ -50,7 +53,7 @@ func newWorld(t *testing.T) *world {
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
-	w := &world{db: gdb, clock: now}
+	w := &world{db: gdb, clock: now, ids: map[string]uint64{}}
 	w.svc = customfields.New(gdb, customfields.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
 	return w
 }
@@ -93,6 +96,7 @@ func (w *world) add(t *testing.T, in customfields.Input) *models.CustomField {
 	if err != nil {
 		t.Fatalf("add %q: %v", in.Name, err)
 	}
+	w.ids[f.VarName] = f.ID
 	return f
 }
 
@@ -124,18 +128,40 @@ func (w *world) stored(t *testing.T, id uint64) models.CustomField {
 	return f
 }
 
-// values are what the database keeps, as "field:record=value", by row.
+// values are what the database keeps, as "field:record=value", by row, each
+// field by its name in templates: the IDs are the database's to give, which
+// step by more than one on a cluster.
 func (w *world) values(t *testing.T) []string {
 	t.Helper()
+	var fields []models.CustomField
+	if err := w.db.Find(&fields).Error; err != nil {
+		t.Fatal(err)
+	}
+	names := make(map[uint64]string, len(fields))
+	for _, f := range fields {
+		names[f.ID] = f.VarName
+	}
 	var rows []models.CustomValue
 	if err := w.db.Order("field_id, record_id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	out := []string{}
 	for _, r := range rows {
-		out = append(out, fmt.Sprintf("%d:%d=%s", r.FieldID, r.RecordID, r.Value))
+		out = append(out, fmt.Sprintf("%s:%d=%s", names[r.FieldID], r.RecordID, r.Value))
 	}
 	return out
+}
+
+// fieldID is the ID the database gave the field added as varName in
+// templates, as add kept it: read from nothing, so that it can be asked
+// while a statement is made to fail.
+func (w *world) fieldID(t *testing.T, varName string) uint64 {
+	t.Helper()
+	id, ok := w.ids[varName]
+	if !ok {
+		t.Fatalf("no field %s was added", varName)
+	}
+	return id
 }
 
 // set keeps entered on the record, in a transaction of its own.

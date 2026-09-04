@@ -111,7 +111,7 @@ func TestForgettingAPassword(t *testing.T) {
 
 func TestSendingAResetLinkFromTeam(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
-	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	admin := a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	lee := a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
 	path := fmt.Sprintf("/api/v1/admin/team/%d/password-resets", lee.ID)
@@ -133,7 +133,7 @@ func TestSendingAResetLinkFromTeam(t *testing.T) {
 	}
 
 	// Only those who may reset passwords, and not their own.
-	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/team/%d/password-resets", 1),
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/team/%d/password-resets", admin.ID),
 		cookie: sam}), http.StatusForbidden, "forbidden")
 	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: a.signIn("lchen", leePassword, computerUA)}),
 		http.StatusForbidden, "forbidden")

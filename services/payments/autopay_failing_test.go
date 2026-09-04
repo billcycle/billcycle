@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -344,14 +345,16 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find autopay's try 1 at INV-2026-0434"},
 		{"where autopay is with its invoice", cardInsufficient, fault(testsupport.Query, "customers", 0), declined,
 			"find the customer of INV-2026-0434"},
+		// A try is named by its number at the invoice, and once found, by
+		// the ID the database gave it, which %d stands for.
 		{"the card it charged", cardInsufficient, fault(testsupport.Query, "payment_methods", 1), declined,
-			"find the card autopay's try 1 charged"},
+			"find the card autopay's try %d charged"},
 		{"the email it sent", cardInsufficient, fault(testsupport.Query, "emails", 0), declined,
-			"find the email that said autopay's try 1 failed"},
+			"find the email that said autopay's try %d failed"},
 		{"what the provider said of it", cardInsufficient, fault(testsupport.Query, "payment_events", 0), declined,
-			"read what the payment provider said of autopay's try 1"},
+			"read what the payment provider said of autopay's try %d"},
 		{"what the trail said of it", cardInsufficient, fault(testsupport.Query, "activity", 0), declined,
-			"read what the trail said of autopay's try 1"},
+			"read what the trail said of autopay's try %d"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -360,9 +363,13 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			if _, err := svc.ChargeAutopay(t.Context(), "2026-12-08", false); err != nil {
 				t.Fatal(err)
 			}
+			says := tt.says
+			if strings.Contains(says, "%d") {
+				says = fmt.Sprintf(says, w.autopayTries(t)[0].ID)
+			}
 			testsupport.Fail(t, w.db, tt.fault)
-			if err := tt.read(svc); err == nil || !strings.Contains(err.Error(), tt.says) {
-				t.Errorf("got %v, want it to say %q", err, tt.says)
+			if err := tt.read(svc); err == nil || !strings.Contains(err.Error(), says) {
+				t.Errorf("got %v, want it to say %q", err, says)
 			}
 		})
 	}

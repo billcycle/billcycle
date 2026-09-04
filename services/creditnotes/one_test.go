@@ -75,7 +75,8 @@ func TestOneAndSendAgain(t *testing.T) {
 	}
 	m := sent[2]
 	if m.ToAddress != "board@summit.example" || m.DedupeKey == nil ||
-		*m.DedupeKey != fmt.Sprintf("credit_note:1:sent:%d:c0", w.clock.UnixMicro()) || m.Params["kept"] != "$150.00" {
+		*m.DedupeKey != fmt.Sprintf("credit_note:%d:sent:%d:c0", o.Note.ID, w.clock.UnixMicro()) ||
+		m.Params["kept"] != "$150.00" {
 		t.Errorf("sent again %+v saying %v", m.Email, m.Params)
 	}
 	if got := w.trail(t, creditnotes.ActionSent); fmt.Sprint(got) !=

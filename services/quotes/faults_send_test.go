@@ -30,11 +30,11 @@ import (
 // link or on its page, fails the send or the open, and changes nothing.
 func TestWhenTheDatabaseFailsSending(t *testing.T) {
 	q, on := queryFault, opFault
-	send := func(ctx context.Context, w *world, _ string) error {
+	send := func(ctx context.Context, w *world, _ made) error {
 		_, err := w.svc.Send(ctx, w.as("sam"), "QUO-2026-0001", letter("owner@northwind-cycles.example"))
 		return err
 	}
-	resend := func(ctx context.Context, w *world, _ string) error {
+	resend := func(ctx context.Context, w *world, _ made) error {
 		in := store(models.Customer{Slug: "northwind-cycles"})
 		in.Lines = in.Lines[:1]
 		_, err := w.svc.Send(ctx, w.as("sam"), "QUO-2026-0002", quotes.SendInput{
@@ -42,29 +42,29 @@ func TestWhenTheDatabaseFailsSending(t *testing.T) {
 		})
 		return err
 	}
-	outgoing := func(ctx context.Context, w *world, _ string) error {
+	outgoing := func(ctx context.Context, w *world, _ made) error {
 		_, err := w.svc.Outgoing(ctx, "QUO-2026-0001", nil)
 		return err
 	}
-	open := func(ctx context.Context, w *world, token string) error {
-		_, err := w.svc.Open(ctx, token)
+	open := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.Open(ctx, m.token)
 		return err
 	}
-	linkPDF := func(ctx context.Context, w *world, token string) error {
-		_, err := w.svc.LinkPDF(ctx, token)
+	linkPDF := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.LinkPDF(ctx, m.token)
 		return err
 	}
-	renew := func(ctx context.Context, w *world, token string) error {
+	renew := func(ctx context.Context, w *world, m made) error {
 		w.clock = now.AddDate(0, 0, 91)
-		_, err := w.svc.Renew(ctx, token)
+		_, err := w.svc.Renew(ctx, m.token)
 		return err
 	}
-	page := func(ctx context.Context, w *world, _ string) error {
+	page := func(ctx context.Context, w *world, _ made) error {
 		_, err := w.svc.Page(ctx, "QUO-2026-0002")
 		return err
 	}
-	attachment := func(ctx context.Context, w *world, _ string) error {
-		_, err := w.svc.Attachment(ctx, models.LinkQuote, 2)
+	attachment := func(ctx context.Context, w *world, m made) error {
+		_, err := w.svc.Attachment(ctx, models.LinkQuote, m.quote)
 		return err
 	}
 	failing(t, []sendingFault{
@@ -105,16 +105,17 @@ func TestWhenTheDatabaseFailsSending(t *testing.T) {
 		{"the page's lines", q("quote_lines", 0), page, "read the quote's lines"},
 		{"the page's link", q("document_links", 0), page, "list the links to quote"},
 		{"where it stands", q("activity", 0), page, "read what happened to the quote"},
-		{"the attachment's quote", q("quotes", 0), attachment, "find quote 2 to draw"},
+		{"the attachment's quote", q("quotes", 0), attachment, "find quote %d to draw"},
 		{"the attachment's lines", q("quote_lines", 0), attachment, "read the quote's lines"},
 	})
 }
 
 // failing runs each test in a world with a draft, QUO-2026-0001, and a quote
-// sent to one address, QUO-2026-0002, whose link is the token the test is
-// given: the statement the test's fault names fails, which is the server's
-// failure, said as what was being done, and leaves the quotes, their emails,
-// links and trail as they were.
+// sent to one address, QUO-2026-0002, whose link, customer and ID the test
+// is given (made): the statement the test's fault names fails, which is the
+// server's failure, said as what was being done, and leaves the quotes,
+// their emails, links and trail as they were. What the failure says names
+// the sent quote's ID where it holds %d, as the database gave it.
 func failing(t *testing.T, tests []sendingFault) {
 	t.Helper()
 	for _, tt := range tests {
@@ -128,13 +129,17 @@ func failing(t *testing.T, tests []sendingFault) {
 			w.create(t, w.as("sam"), in)
 			w.create(t, w.as("sam"), in)
 			o := w.sent(t, "QUO-2026-0002", "owner@northwind-cycles.example")
-			token := w.links.Token(w.linksOf(t, o.Quote.ID)[0])
+			m := made{token: w.links.Token(w.linksOf(t, o.Quote.ID)[0]), customer: c.ID, quote: o.Quote.ID}
+			says := tt.says
+			if strings.Contains(says, "%d") {
+				says = fmt.Sprintf(says, m.quote)
+			}
 			before := w.sendRows(t)
 			t.Run("failing", func(t *testing.T) {
 				testsupport.Fail(t, w.db, tt.fault)
-				err := tt.do(t.Context(), w, token)
-				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
-					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				err := tt.do(t.Context(), w, m)
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, says)
 				}
 				if _, ok := apierr.As(err); ok {
 					t.Errorf("the failure %v reads as the client's fault", err)
@@ -148,12 +153,19 @@ func failing(t *testing.T, tests []sendingFault) {
 }
 
 // sendingFault is a statement that fails, what is done when it does, given
-// the link of the quote sent, and what the failure says.
+// what failing made, and what the failure says.
 type sendingFault struct {
 	name  string
 	fault testsupport.Fault
-	do    func(ctx context.Context, w *world, token string) error
+	do    func(ctx context.Context, w *world, m made) error
 	says  string
+}
+
+// made is what failing made for each test, as the database gave it: the
+// token of the sent quote's link, its customer's ID and its own.
+type made struct {
+	token           string
+	customer, quote uint64
 }
 
 // queryFault fails the query on table after as many succeed; opFault, the

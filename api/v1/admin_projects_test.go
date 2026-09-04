@@ -276,7 +276,8 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 		"name": "Moving billing to BillCycle", "billing": "internal",
 	}})
 	expect(t, rec, http.StatusCreated, "")
-	if own := decode[projectBody](t, rec); own.Customer != nil || own.Billing != "internal" || own.DueOn != "" {
+	own := decode[projectBody](t, rec)
+	if own.Customer != nil || own.Billing != "internal" || own.DueOn != "" {
 		t.Fatalf("the internal project %s", rec.Body)
 	}
 
@@ -394,7 +395,7 @@ func TestProjectsThroughTheAPI(t *testing.T) {
 	want := []string{
 		fmt.Sprintf("projects.done %d Office move true", move.ID),
 		fmt.Sprintf("projects.changed %d Office move true", move.ID),
-		fmt.Sprintf("projects.added %d Moving billing to BillCycle false", move.ID+2),
+		fmt.Sprintf("projects.added %d Moving billing to BillCycle false", own.ID),
 		fmt.Sprintf("projects.added %d Client portal true", portal.ID),
 		fmt.Sprintf("projects.added %d Office move true", move.ID),
 	}

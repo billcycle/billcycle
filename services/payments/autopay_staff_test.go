@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -323,7 +324,7 @@ func TestWhyAutopayWaits(t *testing.T) {
 		_, portal := svc.AutopayOf(t.Context(), c)
 		for _, err := range []error{staff, portal} {
 			if !errors.Is(err, testsupport.ErrInjected) ||
-				!strings.Contains(err.Error(), "why customer 1's autopay is paused") {
+				!strings.Contains(err.Error(), fmt.Sprintf("why customer %d's autopay is paused", harbor.ID)) {
 				t.Fatalf("got %v, want the failure", err)
 			}
 			if _, ok := apierr.As(err); ok {
@@ -418,7 +419,7 @@ func TestChargingSubscriptionsThatFails(t *testing.T) {
 				_, err = svc.TurnOffAutopay(t.Context(), sam, harbor)
 			}
 			if !errors.Is(err, testsupport.ErrInjected) ||
-				!strings.Contains(err.Error(), "charge customer 1's subscriptions by autopay") {
+				!strings.Contains(err.Error(), fmt.Sprintf("charge customer %d's subscriptions by autopay", harbor.ID)) {
 				t.Fatalf("got %v, want the failure", err)
 			}
 			if _, ok := apierr.As(err); ok {
@@ -442,9 +443,10 @@ func TestStaffAutopayThatFails(t *testing.T) {
 		off   bool
 		says  string
 	}{
-		{"seeing it", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, false, "read customer 1"},
+		// %d is the customer's ID, as the database gave it.
+		{"seeing it", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, false, "read customer %d"},
 		{"turning it off", testsupport.Fault{Op: testsupport.Update, Table: "subscriptions"}, true,
-			"charge customer 1's subscriptions by autopay"},
+			"charge customer %d's subscriptions by autopay"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -467,8 +469,9 @@ func TestStaffAutopayThatFails(t *testing.T) {
 				} else {
 					_, err = svc.AutopayFor(t.Context(), harbor.Slug)
 				}
-				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
-					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				if says := fmt.Sprintf(tt.says, harbor.ID); !errors.Is(err, testsupport.ErrInjected) ||
+					!strings.Contains(err.Error(), says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, says)
 				}
 				if _, ok := apierr.As(err); ok {
 					t.Errorf("the failure %v reads as the client's fault", err)

@@ -221,8 +221,14 @@ func TestWhoReachesActivity(t *testing.T) {
 		"an Admin": http.StatusOK, "Billing": http.StatusOK, "a Viewer": http.StatusOK,
 		"Staff": http.StatusForbidden, "nobody": http.StatusUnauthorized,
 	}
+	// An entry the sign-ins put on the trail, by the ID the database gave it.
+	var entry models.Activity
+	if err := a.db.Order("id").First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
 	for who, cookie := range cookies {
-		for _, path := range []string{"/api/v1/admin/activity", "/api/v1/admin/activity/choices", "/api/v1/admin/activity/1"} {
+		for _, path := range []string{"/api/v1/admin/activity", "/api/v1/admin/activity/choices",
+			fmt.Sprintf("/api/v1/admin/activity/%d", entry.ID)} {
 			t.Run(who+" "+path, func(t *testing.T) {
 				expect(t, a.do(request{method: http.MethodGet, path: path, cookie: cookie}), status[who], "")
 			})
@@ -236,6 +242,10 @@ func TestActivityWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
+	var entry models.Activity
+	if err := a.db.Order("id").First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name, path string
 		fault      testsupport.Fault
@@ -243,7 +253,8 @@ func TestActivityWhenTheDatabaseFails(t *testing.T) {
 		{"counting the entries", "/api/v1/admin/activity", testsupport.Fault{Op: testsupport.Query, Table: "activity"}},
 		{"reading the page", "/api/v1/admin/activity", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
 		{"reading the choices", "/api/v1/admin/activity/choices", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
-		{"reading an entry", "/api/v1/admin/activity/1", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
+		{"reading an entry", fmt.Sprintf("/api/v1/admin/activity/%d", entry.ID),
+			testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

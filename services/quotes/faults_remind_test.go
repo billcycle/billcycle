@@ -26,11 +26,11 @@ import (
 // or while Coming up looks ahead, fails it, and changes nothing.
 func TestWhenTheDatabaseFailsReminding(t *testing.T) {
 	q, on := queryFault, opFault
-	remind := func(ctx context.Context, w *world, _ string) error {
+	remind := func(ctx context.Context, w *world, _ made) error {
 		_, err := w.svc.Remind(ctx, w.as("sam"), "QUO-2026-0002")
 		return err
 	}
-	due := func(ctx context.Context, w *world, _ string) error {
+	due := func(ctx context.Context, w *world, _ made) error {
 		w.clock = morningOf("2026-12-31")
 		n, err := w.svc.RemindDue(ctx)
 		if n != 0 {
@@ -38,11 +38,11 @@ func TestWhenTheDatabaseFailsReminding(t *testing.T) {
 		}
 		return err
 	}
-	coming := func(ctx context.Context, w *world, _ string) error {
+	coming := func(ctx context.Context, w *world, _ made) error {
 		_, err := w.svc.RemindersComing(ctx, 30*24*time.Hour)
 		return err
 	}
-	comingOne := func(ctx context.Context, w *world, _ string) error {
+	comingOne := func(ctx context.Context, w *world, _ made) error {
 		_, _, err := w.svc.ComingReminder(ctx, "QUO-2026-0002", 30*24*time.Hour)
 		return err
 	}
@@ -55,7 +55,7 @@ func TestWhenTheDatabaseFailsReminding(t *testing.T) {
 			"keep that the customer was reminded of the quote"},
 		{"the trail of reminding", on(testsupport.Create, "activity", 0), remind, "record quotes.reminded"},
 		{"finding the due", q("quotes", 0), due, "find the quotes to remind of"},
-		{"locking one due", q("quotes", 1), due, "find quote 2 to remind of"},
+		{"locking one due", q("quotes", 1), due, "find quote %d to remind of"},
 		{"the due one's customer", q("customers", 0), due, "find the quote's customer"},
 		{"queuing the reminder", on(testsupport.Create, "emails", 0), due, "queue the quote_reminder email"},
 		{"finding those coming", q("quotes", 0), coming, "find the quotes to remind of"},

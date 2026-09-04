@@ -49,15 +49,17 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	buyer := customfields.Input{
 		On: models.FieldOnInvoice, Kind: models.FieldText, Name: "Buyer", Required: true, RequiredWhen: "po_required",
 	}
-	change := func(id uint64, in customfields.Input) call {
+	// A field is changed or removed by the name it has in templates, as the
+	// IDs are the database's to give.
+	change := func(varName string, in customfields.Input) call {
 		return func(w *world) error {
-			_, err := w.svc.Change(t.Context(), sam, id, in)
+			_, err := w.svc.Change(t.Context(), sam, w.fieldID(t, varName), in)
 			return err
 		}
 	}
 	renamed := accountManager()
 	renamed.Name = "Account lead"
-	remove := func(w *world) error { return w.svc.Remove(t.Context(), sam, 2) }
+	remove := func(w *world) error { return w.svc.Remove(t.Context(), sam, w.fieldID(t, "account_manager")) }
 	set := func(on string, id uint64, entered customfields.Entered) call {
 		return inTx(func(tx *gorm.DB) error {
 			_, err := customfields.Set(t.Context(), tx, on, id, entered, now)
@@ -86,11 +88,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"add: the field", fault(testsupport.Create, fields, 0), add(batch), "add the field"},
 		{"add: the trail", fault(testsupport.Create, trail, 0), add(batch), "record settings.field_added"},
 
-		{"change: reading the field", fault(testsupport.Query, fields, 0), change(2, renamed), "read the field"},
-		{"change: the field it is required by", fault(testsupport.Query, fields, 1), change(4, buyer), "read the field it is required by"},
-		{"change: looking for the name", fault(testsupport.Query, fields, 1), change(2, renamed), "look for a field with that name"},
-		{"change: the field", fault(testsupport.Update, fields, 0), change(2, renamed), "change the field"},
-		{"change: the trail", fault(testsupport.Create, trail, 0), change(2, renamed), "record settings.field_changed"},
+		{"change: reading the field", fault(testsupport.Query, fields, 0), change("account_manager", renamed), "read the field"},
+		{"change: the field it is required by", fault(testsupport.Query, fields, 1), change("po_number", buyer), "read the field it is required by"},
+		{"change: looking for the name", fault(testsupport.Query, fields, 1), change("account_manager", renamed), "look for a field with that name"},
+		{"change: the field", fault(testsupport.Update, fields, 0), change("account_manager", renamed), "change the field"},
+		{"change: the trail", fault(testsupport.Create, trail, 0), change("account_manager", renamed), "record settings.field_changed"},
 
 		{"remove: reading the field", fault(testsupport.Query, fields, 0), remove, "read the field"},
 		{"remove: a field required by it", fault(testsupport.Query, fields, 1), remove, "look for a field required by it"},
