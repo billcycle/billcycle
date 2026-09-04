@@ -64,6 +64,15 @@ make up             # start PostgreSQL, MySQL and MariaDB in containers
 make test-all       # run the suite against all four engines
 ```
 
+A change to how BillCycle writes, to its transactions or to the IDs it
+takes, can also pass there and fail on a MariaDB Galera cluster, whose
+nodes step the IDs they give by the number of nodes:
+
+```bash
+make up-galera      # start a MariaDB Galera node in a container
+make test-galera    # run the suite against it
+```
+
 ## Adding an API endpoint
 
 One file per endpoint, named for the method and the resource
