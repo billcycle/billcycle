@@ -38,11 +38,17 @@ func NewHandler(s *importsvc.Service) *Handler {
 // dryRunRequest is a dry run's choices: the kinds of record the file holds
 // that are left out, each with the kinds that need it, whether the earlier
 // links of the invoices and quotes are left out too, and whether the
-// people who had a login are invited to the portal as the import ends.
+// people who had a login are invited to the portal as the import ends. A
+// CSV file's are where each of its columns goes, by the key of a field or
+// "" for none, all of them or none to take what their names matched, and
+// whether a row whose record BillCycle holds updates it ("update") or is
+// skipped.
 type dryRunRequest struct {
 	Leave      []string `json:"leave"`
 	LeaveLinks bool     `json:"leave_links"`
 	Invite     bool     `json:"invite"`
+	Columns    []string `json:"columns"`
+	Existing   string   `json:"existing"`
 }
 
 // runRequest is Import now: the key of the dry run it follows, which must
@@ -67,6 +73,10 @@ type standingResponse struct {
 // importResponse is an import as the page follows it.
 type importResponse struct {
 	ID uint64 `json:"id"`
+	// Source is what it reads its records from, file or csv, and Holds the
+	// kind of record a CSV file holds: "" for an import file.
+	Source string `json:"source"`
+	Holds  string `json:"holds"`
 	// Status is where it stands: counting, counted, waiting, dry_running,
 	// ready, problems, importing, imported, failed, cancelled, undoing or
 	// undone.
@@ -88,6 +98,20 @@ type importResponse struct {
 	Leave      []string        `json:"leave"`
 	LeaveLinks bool            `json:"leave_links"`
 	Invite     bool            `json:"invite"`
+	// Columns are a CSV file's columns, once it is read, each with what its
+	// first row holds and where its name says it goes, and Fields the
+	// custom fields a column can go to besides BillCycle's own; Matched is
+	// where its last dry run sent each column, and Existing whether a row
+	// whose record BillCycle holds updated it ("update") or was skipped
+	// (""). All empty for an import file.
+	Columns  []columnResponse `json:"columns"`
+	Fields   []fieldResponse  `json:"fields"`
+	Matched  []string         `json:"matched"`
+	Existing string           `json:"existing"`
+	// Targets are BillCycle's own fields a CSV file's column can go to, by
+	// their keys, in the order the matching table offers them: empty for
+	// an import file.
+	Targets []string `json:"targets"`
 	// Result is what its last dry run or its import came to, or the
 	// problems that stopped its file being read: null before any of them.
 	Result *resultResponse `json:"result"`
@@ -117,6 +141,22 @@ type importResponse struct {
 	// Bound is why Import now is refused for the time the dry run's write
 	// took, on SQLite, in words: "" when it is not.
 	Bound string `json:"bound"`
+}
+
+// columnResponse is a CSV file's column, as the matching table shows it:
+// its name, what its first row holds ("" when nothing), and the field its
+// name matched, by its key ("" for none).
+type columnResponse struct {
+	Name  string `json:"name"`
+	First string `json:"first"`
+	To    string `json:"to"`
+}
+
+// fieldResponse is a custom field a CSV file's column can go to: its key,
+// "field:" and its ID, and its name.
+type fieldResponse struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
 }
 
 // progressResponse is how far a run has come: reading, checking, writing
@@ -158,6 +198,12 @@ type resultResponse struct {
 	// portal as it ended, and NotInvited those whose invitations failed.
 	Invited    int `json:"invited"`
 	NotInvited int `json:"not_invited"`
+	// Updated, Unchanged and Skipped count the rows of a CSV file whose
+	// records BillCycle holds already: those the row changes, those that
+	// hold what the row says already, and those left as they are.
+	Updated   int `json:"updated"`
+	Unchanged int `json:"unchanged"`
+	Skipped   int `json:"skipped"`
 }
 
 // problemResponse is one problem: the member of the file, the line and the
@@ -207,7 +253,7 @@ func newImportResponse(o *importsvc.One) *importResponse {
 	}
 	imp := o.Import
 	out := &importResponse{
-		ID: imp.ID, Status: imp.Status,
+		ID: imp.ID, Source: imp.Source, Holds: imp.Holds, Status: imp.Status,
 		Progress: progressResponse{Phase: o.Progress.Phase, Done: o.Progress.Done, Total: o.Progress.Total},
 		FileName: imp.FileName, ByteCount: imp.ByteCount, WrittenBy: imp.WrittenBy, WrittenAt: imp.WrittenAt,
 		Found: []foundResponse{}, Leave: []string{}, Result: newResultResponse(o.Result),
@@ -226,6 +272,15 @@ func newImportResponse(o *importsvc.One) *importResponse {
 	}
 	out.Leave, out.LeaveLinks = append(out.Leave, o.Choices.Leave...), o.Choices.LeaveLinks
 	out.Invite = o.Choices.Invite
+	out.Columns, out.Fields = []columnResponse{}, []fieldResponse{}
+	for _, c := range o.Found.Columns {
+		out.Columns = append(out.Columns, columnResponse{Name: c.Name, First: c.First, To: c.To})
+	}
+	for _, f := range o.Found.Fields {
+		out.Fields = append(out.Fields, fieldResponse{Key: f.Key, Name: f.Name})
+	}
+	out.Matched, out.Existing = append([]string{}, o.Choices.Columns...), o.Choices.Existing
+	out.Targets = importsvc.CSVTargets(imp.Holds)
 	return out
 }
 
@@ -237,6 +292,7 @@ func newResultResponse(r *importsvc.Result) *resultResponse {
 	out := &resultResponse{
 		Problems: []problemResponse{}, MoreProblems: r.Problems.More, Warnings: []warningResponse{},
 		Open: []openResponse{}, Brought: []broughtResponse{}, Invited: r.Invited, NotInvited: r.NotInvited,
+		Updated: r.Updated, Unchanged: r.Unchanged, Skipped: r.Skipped,
 	}
 	for _, p := range r.Problems.List {
 		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: p.Text})

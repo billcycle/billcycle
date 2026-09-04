@@ -140,7 +140,8 @@ func dryRunKey(sum string, choices Choices) string {
 // DryRun starts the dry run of the import with id, by by, as choices say:
 // the import worked out and written in full, then rolled back, in the
 // background. It waits its turn while another import's run holds the
-// right to run.
+// right to run. A CSV file's choices are where its columns go, as
+// csvChoices keeps them.
 func (s *Service) DryRun(ctx context.Context, by audit.Actor, id uint64, choices Choices) (*models.Import, error) {
 	imp, err := s.current(ctx, id)
 	if err != nil {
@@ -160,6 +161,15 @@ func (s *Service) DryRun(ctx context.Context, by audit.Actor, id uint64, choices
 	if err := json.Unmarshal([]byte(imp.Found), &found); err != nil {
 		return nil, fmt.Errorf("read what the file holds: %w", err)
 	}
+	if imp.Source == models.ImportSourceCSV {
+		if choices, err = csvChoices(imp.Holds, found, choices); err != nil {
+			return nil, err
+		}
+		return s.queue(ctx, imp, job{kind: runDry, id: id, by: by, choices: choices})
+	}
+	// Only a CSV file's columns are matched, and only its records may be
+	// BillCycle's already.
+	choices.Columns, choices.Existing = nil, ""
 	for _, kind := range choices.Leave {
 		if !slices.ContainsFunc(found.Kinds, func(k FoundKind) bool { return k.Kind == kind }) {
 			return nil, apierr.Validation("The file holds no %s to leave out.", kind).
@@ -202,6 +212,13 @@ func (s *Service) bound(imp *models.Import) string {
 	took := time.Duration(imp.DryRunMs) * time.Millisecond
 	if !db.SingleWriter(s.db) || took <= sqliteBound {
 		return ""
+	}
+	if imp.Source == models.ImportSourceCSV {
+		// The command reads import files only. A CSV file's rows stand
+		// apart, so one in parts is the same import, part by part.
+		return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change "+
+			"meanwhile. Split it into smaller files, each with the row of column names first, and import them one "+
+			"after another, or move to PostgreSQL first.", Spoken(took))
 	}
 	return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change meanwhile. "+
 		"Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", Spoken(took))
@@ -463,7 +480,8 @@ var errRolledBack = errors.New("rolled back")
 // it keeps as imported when j is the import and nothing stopped it, and
 // otherwise rolls all of back. Only the write holds the transaction:
 // reading and checking come before it. A BillCycle that came to hold
-// records since the file was uploaded takes it no more.
+// records since the file was uploaded takes it no more, nor one that
+// imported the same CSV file meanwhile (refuseWhere).
 func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	var imp models.Import
 	if err := s.db.WithContext(ctx).Take(&imp, j.id).Error; err != nil {
@@ -474,7 +492,7 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	if err != nil {
 		return out, err
 	}
-	b, ps, err := sources[imp.Source].Read(ctx, Staged{Name: imp.FileName, Data: data}, j.choices)
+	b, ps, err := sources[imp.Source].Read(ctx, Staged{Name: imp.FileName, Data: data, Holds: imp.Holds}, j.choices)
 	if err != nil {
 		return out, err
 	}
@@ -491,7 +509,7 @@ func (s *Service) execute(ctx context.Context, j job) (outcome, error) {
 	if w.problems.Count() == 0 {
 		start := time.Now()
 		err := db.WithTx(ctx, s.db, 0, func(tx *gorm.DB) error {
-			if err := s.refuseUnlessEmpty(ctx, tx); err != nil {
+			if err := s.refuseWhere(ctx, tx, &imp); err != nil {
 				e, ok := apierr.As(err)
 				if !ok {
 					return err

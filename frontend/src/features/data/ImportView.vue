@@ -266,7 +266,13 @@ const inviteWait = computed(() =>
 // The boxes under the table show when there is a choice to make: either box, or both.
 const choosing = computed(() => linking.value.length > 0 || logins.value > 0);
 const doDryRun = (): Promise<void> =>
-  run(() => dryRun(imp.value!.id, left.value, !keepLinks.value, invite.value && !inviteWait.value));
+  run(() =>
+    dryRun(imp.value!.id, {
+      leave: left.value,
+      leave_links: !keepLinks.value,
+      invite: invite.value && !inviteWait.value,
+    }),
+  );
 const doImport = (): Promise<void> => run(() => importNow(imp.value!.id, imp.value!.dry_run_key));
 function back(): void {
   error.value = "";

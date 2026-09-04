@@ -8,6 +8,23 @@
   padding-right: 20px;
 }
 
+// Import a CSV file: where each column goes, a steady width, so the column names keep the room that is left.
+.bc-set-csv-to {
+  width: 15rem;
+  max-width: 100%;
+}
+.bc-set-csv-first {
+  max-width: 22rem;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-csv-to {
+    width: 9.5rem;
+  }
+  .bc-set-csv-first {
+    max-width: 8rem;
+  }
+}
+
 // Custom fields: one table for every record, so the columns line up from one record to the next.
 .bc-set-fields td:nth-child(2) {
   width: 9rem;

@@ -12,7 +12,8 @@
 // limitations under the License.
 
 // Package imports brings a business's records into BillCycle from an import
-// file (importfile), checked whole before anything is written.
+// file (importfile), checked whole before anything is written, or from a
+// CSV file of one kind of record, beside those BillCycle holds.
 package imports
 
 import (
@@ -36,6 +37,29 @@ var sampleFiles embed.FS
 
 // SampleName is the sample import file's name, as it is downloaded.
 const SampleName = "billcycle-import.zip"
+
+// csvSamples are the sample CSV files, one for each kind of record a CSV
+// file may hold, as the repository keeps them. Their records are invented
+// as the import file's are. The customers come in the drawing's columns,
+// under other names than BillCycle's, as another system writes them;
+// imported in the order the page offers them, customers first, each goes
+// in clean, into an empty BillCycle or beside the import file's sample.
+//
+//go:embed csvsample/*.csv
+var csvSamples embed.FS
+
+// CSVSample is the sample CSV file called name, and whether there is one:
+// a kind of CSVKinds, as customers.csv.
+func CSVSample(name string) ([]byte, bool) {
+	for _, kind := range CSVKinds {
+		if name == kind+".csv" {
+			// Each kind has its sample, as its test says.
+			data, _ := csvSamples.ReadFile("csvsample/" + name)
+			return data, true
+		}
+	}
+	return nil, false
+}
 
 // sampleWritten is when the sample's members are dated, its manifest's
 // written_at, so that the sample is the same file each time it is zipped.

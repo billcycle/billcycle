@@ -23,10 +23,12 @@ import (
 
 // postDryRun asks for the dry run of an import of the choices sent: the
 // kinds left out, the earlier links left out or kept, and the people who
-// had a login invited or not. It works the import out and writes it, then
-// rolls it all back, in the background, and answers the import, waiting
-// its turn. One still being read, running, or past its dry runs is
-// refused, as is a kind the file does not hold.
+// had a login invited or not; or for a CSV file, where each of its columns
+// goes, and whether a row whose record BillCycle holds updates it. It
+// works the import out and writes it, then rolls it all back, in the
+// background, and answers the import, waiting its turn. One still being
+// read, running, or past its dry runs is refused, as is a kind the file
+// does not hold.
 func (h *Handler) postDryRun(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -37,7 +39,9 @@ func (h *Handler) postDryRun(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	choices := importsvc.Choices{Leave: req.Leave, LeaveLinks: req.LeaveLinks, Invite: req.Invite}
+	choices := importsvc.Choices{
+		Leave: req.Leave, LeaveLinks: req.LeaveLinks, Invite: req.Invite, Columns: req.Columns, Existing: req.Existing,
+	}
 	if _, err := h.imports.DryRun(c.Request.Context(), p.Actor(), id, choices); err != nil {
 		response.Fail(c, err)
 		return

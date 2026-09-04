@@ -103,9 +103,9 @@ func (w *work) allows(kind string, line int, id, currency string) bool {
 }
 
 // checkRates reads the tax rates, which write nothing of their own: each
-// tax that names one keeps its name and rate.
+// tax that names one keeps its name and rate. A CSV file's invoices name
+// rates of their own, read with them (csvRate).
 func (w *work) checkRates() {
-	w.rates = make(map[string]rate, len(w.file.TaxRates))
 	for _, r := range w.file.TaxRates {
 		// The reader has checked the rate is a percentage written as one.
 		n, _ := r.Rate.Thousandths()

@@ -30,16 +30,20 @@ type Problem = importfile.Problem
 // and how many more there were.
 type Problems = importfile.Problems
 
-// Staged is an upload as a source reads it: its name and its bytes.
+// Staged is an upload as a source reads it: its name and its bytes, and
+// for a source of one kind of record, the kind it holds.
 type Staged struct {
-	Name string
-	Data []byte
+	Name  string
+	Data  []byte
+	Holds string
 }
 
 // Choices are what the counts step chose to bring: every kind the file
 // holds, but those left out, and the earlier links of the invoices and
 // quotes that come, unless they are left out too; and whether the people
-// who had a login are invited to the portal as the import ends.
+// who had a login are invited to the portal as the import ends. For a CSV
+// file, they are where each of its columns goes, and what a row whose
+// record BillCycle holds already does.
 type Choices struct {
 	// Leave are the kinds left out, by the names the file counts them by.
 	Leave []string `json:"leave,omitempty"`
@@ -49,6 +53,14 @@ type Choices struct {
 	// Invite invites the people who had a login to the portal as the
 	// import ends (toInvite), after which it can no longer be undone.
 	Invite bool `json:"invite,omitempty"`
+	// Columns are where each of a CSV file's columns goes, in its order:
+	// the key of a field (csvColumns, FoundField), or "" for one left out.
+	Columns []string `json:"columns,omitempty"`
+	// Existing is ExistingUpdate when a CSV file's row whose record
+	// BillCycle holds already updates it, where the row's empty cells
+	// change nothing; else the record is left as it is, and the row
+	// skipped.
+	Existing string `json:"existing,omitempty"`
 }
 
 // Batch is what a source read, one batch of records per kind, in the
@@ -74,6 +86,9 @@ type Batch struct {
 	// record they cannot come without, as a payment with its refunds:
 	// their totals are not compared, as the file's are of them all.
 	Partly []string
+	// CSV is what a CSV file holds, whose rows become records as the
+	// import is worked out (readCSV): nil for an import file.
+	CSV *CSV
 }
 
 // Paid is what payments and credit notes paid of an invoice: in all, what
@@ -84,8 +99,9 @@ type Paid struct {
 	On                    string
 }
 
-// Source reads an upload into a batch: the file BillCycle documents, and
-// others in time, each of which gets the same checks, dry run and undo.
+// Source reads an upload into a batch: the file BillCycle documents, and a
+// CSV file of one kind of record, each of which gets the same checks, dry
+// run and undo.
 type Source interface {
 	// Name is the source as an import keeps it (models.Import.Source).
 	Name() string

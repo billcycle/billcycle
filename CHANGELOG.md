@@ -279,6 +279,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] The import brings projects with their tasks, milestones and time, and custom fields with their values.
 * [FEATURE] Earlier links to invoices and quotes keep working after an import, for as long as links do.
 * [FEATURE] Invite every customer who never signed in to the portal at once, from Customers.
+* [FEATURE] Import customers, invoices, payments or products from a CSV file, with its columns matched, a dry run and undo.
 
 ## 0.1.0 / 2026-12-07
 

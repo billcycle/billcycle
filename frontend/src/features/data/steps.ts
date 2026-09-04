@@ -8,6 +8,10 @@ import type { Brought, Import } from "@/features/data/api";
 // all four, which is the step after the last.
 export const STEPS = ["upload", "found", "dryRun", "done"] as const;
 
+// A CSV file's four steps, as its page draws them: choosing the file, matching its columns, then the import's own dry
+// run and Done. Each stage is shown at the same step as the import file's (stepOf).
+export const CSV_STEPS = ["choose", "match", "dryRun", "done"] as const;
+
 // Stage is what the steps show of an import: one of the server's statuses, told apart where the page shows it apart.
 // The file is read (reading) and read (counted), or stopped by problems in it (readProblems) or by the server
 // (readFailed) before anything was counted; the dry run waits its turn (waitingDry) and runs (dryRunning), and is ready
@@ -30,14 +34,15 @@ export type Stage =
   | "imported"
   | "undoing";
 
-// stageOf is what the steps show of imp. A file whose manifest was never read (written_at) stopped before it was
-// counted, so its problems and its failure are the reading's; once it was, they are the dry run's or the import's. A run
-// that waits is a dry run until the import has a clean dry run to name (dry_run_key), which only Import now asks with.
+// stageOf is what the steps show of imp. A file whose manifest was never read (written_at), or a CSV file whose columns
+// never were, stopped before it was counted, so its problems and its failure are the reading's; once it was, they are
+// the dry run's or the import's. A run that waits is a dry run until the import has a clean dry run to name
+// (dry_run_key), which only Import now asks with.
 export function stageOf(imp: Import | null): Stage {
   if (!imp) {
     return "upload";
   }
-  const read = imp.written_at !== null;
+  const read = imp.written_at !== null || imp.columns.length > 0;
   switch (imp.status) {
     case "counting":
       return "reading";

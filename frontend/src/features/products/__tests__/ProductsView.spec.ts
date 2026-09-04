@@ -25,6 +25,7 @@ afterEach(() => {
 
 const editor: Staff = { ...sam, permissions: ["customers.read", "products.edit"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+const admin: Staff = { ...sam, role: "admin", permissions: ["customers.read", "products.edit", "settings.server"] };
 
 const Blank = { template: "<p>page</p>" };
 const makeRouter = (): Router =>
@@ -35,6 +36,7 @@ const makeRouter = (): Router =>
       { path: "/products/new", name: "admin-product-new", component: ProductsView },
       { path: "/products/:slug", name: "admin-product", component: ProductsView },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/data/csv", name: "admin-settings-data-csv", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: Blank },
     ],
   });
@@ -75,7 +77,9 @@ describe("Products", () => {
     await open();
     expect(lists()).toEqual(["GET /admin/products?limit=50&offset=0"]);
     expect(wrapper!.find("h1").text()).toBe("Products");
-    expect(wrapper!.find(".bc-sub").text()).toBe("2 products and services · their prices fill in invoice lines");
+    expect(wrapper!.find(".bc-sub").text()).toBe(
+      "2 products and services · their prices fill in invoice and quote lines",
+    );
     expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual(["Product", "Kind", "Tax", "Price"]);
     expect(rows()).toEqual([
       "Desktop workstation 7020HW-7020 | Product | Taxable | $620.00per each",
@@ -86,6 +90,24 @@ describe("Products", () => {
     expect(wrapper!.find("tbody a").attributes("href")).toBe("/products/hw-7020");
   });
 
+  it("offers an Admin Import CSV beside New product, which imports a CSV file of products", async () => {
+    await open("/products", {}, admin);
+    const links = wrapper!.findAll(".bc-head a");
+    expect(links.map((a) => [a.text(), a.attributes("href"), a.classes().join(" ")])).toEqual([
+      [
+        "Import CSV",
+        "/settings/data/csv?holds=products",
+        "btn btn-outline-secondary d-inline-flex align-items-center gap-2",
+      ],
+      ["New product", "/products/new", "btn btn-primary d-inline-flex align-items-center gap-2"],
+    ]);
+    expect(links[0]!.find(".bi-upload").exists()).toBe(true);
+    // Nobody else may import.
+    wrapper!.unmount();
+    await open();
+    expect(wrapper!.find("[data-test=import-csv]").exists()).toBe(false);
+  });
+
   it("has no New product for a role that may not add one, and says one product in the singular", async () => {
     await open(
       "/products",
@@ -93,7 +115,7 @@ describe("Products", () => {
       viewer,
     );
     expect(wrapper!.find(".bc-head a").exists()).toBe(false);
-    expect(wrapper!.find(".bc-sub").text()).toBe("1 product or service · its price fills in invoice lines");
+    expect(wrapper!.find(".bc-sub").text()).toBe("1 product or service · its price fills in invoice and quote lines");
   });
 
   it("puts the words typed in the address a moment after typing stops, and says how many matched", async () => {
@@ -175,6 +197,25 @@ describe("Products", () => {
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
     expect(wrapper!.find(".bc-filters").exists()).toBe(false);
     expect(wrapper!.findAll("a[href='/products/new']")).toHaveLength(1);
+    expect(wrapper!.find("[data-test=import-csv]").exists()).toBe(false);
+  });
+
+  it("offers an Admin Import CSV beside New product when there are no products", async () => {
+    await open(
+      "/products",
+      { "GET /admin/products": page({ items: [], total: 0, counts: { all: 0, archived: 0 } }) },
+      admin,
+    );
+    expect(wrapper!.find(".bc-head a").exists()).toBe(false);
+    expect(
+      wrapper!
+        .find(".bc-empty")
+        .findAll("a")
+        .map((a) => [a.text(), a.attributes("href")]),
+    ).toEqual([
+      ["New product", "/products/new"],
+      ["Import CSV", "/settings/data/csv?holds=products"],
+    ]);
   });
 
   it("has nothing to add for a viewer when there are no products", async () => {

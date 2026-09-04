@@ -50,6 +50,8 @@ type Invoices interface {
 // import out (counters.Service).
 type Counters interface {
 	Imported(ctx context.Context, tx *gorm.DB, name string, held []counters.Held) (counters.Moved, error)
+	Beside(ctx context.Context, tx *gorm.DB, name string, held []counters.Held, give int) (counters.Moved, []string,
+		error)
 	PutBack(ctx context.Context, tx *gorm.DB, m counters.Moved) (bool, error)
 }
 

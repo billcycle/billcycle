@@ -17,13 +17,19 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 )
 
 // getImports answers where importing stands, as Settings › Data's overview
 // shows it: the import under way, the last dry run, and the import last
-// brought in, when nothing was uploaded since.
+// brought in, when nothing was uploaded since; of import files, or of CSV
+// files when the source asked for is csv, as their page shows them.
 func (h *Handler) getImports(c *gin.Context) {
-	st, err := h.imports.Current(c.Request.Context())
+	source := models.ImportSourceFile
+	if c.Query("source") == models.ImportSourceCSV {
+		source = models.ImportSourceCSV
+	}
+	st, err := h.imports.Current(c.Request.Context(), source)
 	if err != nil {
 		response.Fail(c, err)
 		return

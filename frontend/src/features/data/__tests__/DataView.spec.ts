@@ -61,6 +61,7 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
       { path: "/settings", name: "admin-settings", component: Blank },
       { path: "/settings/data", name: "admin-settings-data", component: DataView },
       { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
+      { path: "/settings/data/csv", name: "admin-settings-data-csv", component: Blank },
     ],
   });
   await router.push("/settings/data");
@@ -70,7 +71,12 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
 }
 
 const row = (w: VueWrapper, title: string) => w.findAll(".bc-set").find((r) => r.get("h3 span").text() === title)!;
-const titles = (w: VueWrapper) => w.findAll(".bc-set h3 > span:first-child").map((h) => h.text());
+// The titles of the rows of the first section, the import file's.
+const titles = (w: VueWrapper) =>
+  w
+    .findAll("section")[0]!
+    .findAll(".bc-set h3 > span:first-child")
+    .map((h) => h.text());
 const chipped = (w: VueWrapper, title: string) => row(w, title).find("h3 .bc-recent").exists();
 const control = (w: VueWrapper, title: string) =>
   row(w, title)
@@ -81,6 +87,36 @@ const tryRow = (w: VueWrapper) => w.get(".bc-set-pad.border-top");
 const toasts = () => useToastsStore().items.map((i) => i.message);
 
 describe("Settings › Import & export", () => {
+  it("offers a CSV file of one kind of record, with a sample of each kind, beside what BillCycle holds", async () => {
+    for (const st of [standing(), standing({ last: imported() })]) {
+      const w = await open({ "GET /admin/imports": st });
+      const csv = w.findAll("section")[1]!;
+      expect(csv.get("h2").text()).toBe("Import from another system");
+      expect(csv.get(".bc-sec-head p").text()).toBe("From a spreadsheet, or any system that saves CSV files.");
+      expect(csv.findAll(".bc-set h3 > span:first-child").map((h) => h.text())).toEqual(["From a CSV file"]);
+      expect(csv.get(".bc-set p").text()).toBe(
+        "Customers, invoices, payments or products, one kind to a file. You match the file's columns to BillCycle's. " +
+          "Bring customers first: invoices name a customer, and payments name an invoice.",
+      );
+      const start = csv.get("a.btn-outline-secondary");
+      expect(start.text()).toBe("Import a CSV file");
+      expect(start.find(".bi-filetype-csv").exists()).toBe(true);
+      expect(start.attributes("href")).toBe("/settings/data/csv");
+      expect(csv.get(".text-body-secondary .bi-download").element.parentElement!.textContent!.trim()).toBe(
+        "Sample files:",
+      );
+      expect(csv.findAll("a[download]").map((a) => [a.text(), a.attributes("href")])).toEqual([
+        ["customers", "/api/v1/admin/import-samples/customers.csv"],
+        ["invoices", "/api/v1/admin/import-samples/invoices.csv"],
+        ["payments", "/api/v1/admin/import-samples/payments.csv"],
+        ["products", "/api/v1/admin/import-samples/products.csv"],
+      ]);
+      expect(csv.get(".src").text()).toBe("A dry run first, as for an import file");
+      wrapper?.unmount();
+      wrapper = null;
+    }
+  });
+
   it("says nothing was read yet before any dry run, and leads to the import", async () => {
     const w = await open({ "GET /admin/imports": standing() });
     expect(w.get("h1").text()).toBe("Settings");
@@ -161,7 +197,9 @@ describe("Settings › Import & export", () => {
       "Undo the import",
     ]);
     expect(source(w, "Imported")).toBe("Removes everything it brought, while nothing new has been added.");
-    expect(tryRow(w).text()).toBe("Another import file goes only into an empty BillCycle.");
+    expect(tryRow(w).text()).toBe(
+      "Another import file goes only into an empty BillCycle. Add records beside these from a CSV file, below.",
+    );
     expect(tryRow(w).find("a.btn").exists()).toBe(false);
 
     await row(w, "Imported").get("button").trigger("click");

@@ -39,12 +39,17 @@ onMounted(async () => {
 const dots = computed(() => (props.health === undefined ? own.value : props.health) ?? {});
 
 // Email templates is the section somebody is in on its list and on the editor of any one of them, which has an address
-// of its own under it; Import & export, on its overview and on the import's steps.
+// of its own under it; Import & export, on its overview and on the steps of an import file and of a CSV file.
 const route = useRoute();
 const inTemplates = computed(
   () => route.name === "admin-settings-templates" || route.name === "admin-settings-template",
 );
-const inData = computed(() => route.name === "admin-settings-data" || route.name === "admin-settings-data-import");
+const inData = computed(
+  () =>
+    route.name === "admin-settings-data" ||
+    route.name === "admin-settings-data-import" ||
+    route.name === "admin-settings-data-csv",
+);
 const session = useAdminSessionStore();
 </script>
 

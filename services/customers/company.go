@@ -229,7 +229,7 @@ func (s *Service) ChooseCurrency(ctx context.Context, by audit.Actor, slug, curr
 		case !slices.Contains(g.Offered(), cur):
 			return invalid("currency", "%q is not one of the currencies offered.", strings.TrimSpace(currency))
 		}
-		by, err := fixed(ctx, tx, c.ID)
+		by, err := FixedIn(ctx, tx, c.ID)
 		if err != nil {
 			return err
 		}
@@ -257,10 +257,12 @@ const (
 // Fixed is what fixes the currency the customer with id is billed in:
 // FixedByInvoices, FixedByPayments, or "" while it can still be changed.
 func (s *Service) Fixed(ctx context.Context, id uint64) (string, error) {
-	return fixed(ctx, s.db, id)
+	return FixedIn(ctx, s.db, id)
 }
 
-func fixed(ctx context.Context, q *gorm.DB, id uint64) (string, error) {
+// FixedIn is Fixed, read through q: a transaction, or the database of an
+// import that changes customers' currencies, which cannot use the service.
+func FixedIn(ctx context.Context, q *gorm.DB, id uint64) (string, error) {
 	var n int64
 	if err := q.WithContext(ctx).Model(&models.Invoice{}).Where("customer_id = ? AND number IS NOT NULL", id).
 		Count(&n).Error; err != nil {

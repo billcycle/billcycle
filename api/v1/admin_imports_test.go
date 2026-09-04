@@ -352,7 +352,7 @@ func TestImportsRefuse(t *testing.T) {
 	}{
 		{"an import by no number", http.MethodGet, importsPath + "/first", nil, http.StatusBadRequest, "bad_request"},
 		{"an import there is not", http.MethodGet, importsPath + "/99", nil, http.StatusNotFound, "not_found"},
-		{"a sample there is not", http.MethodGet, "/api/v1/admin/import-samples/customers.csv", nil,
+		{"a sample there is not", http.MethodGet, "/api/v1/admin/import-samples/quotes.csv", nil,
 			http.StatusNotFound, "not_found"},
 		{"a dry run as the file is read", http.MethodPost, path + "/dry-runs", map[string]any{}, http.StatusConflict,
 			"conflict"},

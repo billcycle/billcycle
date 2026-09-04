@@ -208,6 +208,10 @@ type work struct {
 	// and how many could not be, once it has.
 	invite              bool
 	invited, notInvited int
+
+	// beside is what a CSV file's import does to the records BillCycle
+	// holds: nil for an import file's.
+	beside *beside
 }
 
 // newWork starts working out the import of b, by the importing Admin, at
@@ -219,7 +223,7 @@ func (s *Service) newWork(b *Batch, by audit.Actor) *work {
 		s: s, by: by, v: v, now: now, today: now.In(zoneOf(v)).Format(time.DateOnly), batch: b, file: b.File,
 		fieldByID: map[string]*field{}, customerByID: map[string]*customer{}, quoteByID: map[string]*quote{},
 		subscriptionByID: map[string]*subscription{}, projectByID: map[string]*project{},
-		invoiceByID: map[string]*invoice{},
+		invoiceByID: map[string]*invoice{}, rates: map[string]rate{},
 		paymentByID: map[string]*payment{}, creditNoteByID: map[string]*creditNote{},
 		billing: map[*quote]*subscription{}, ids: map[string]map[string]uint64{}, wrote: map[string][]written{},
 	}
@@ -235,9 +239,15 @@ func zoneOf(v settings.Values) *time.Location {
 	return loc
 }
 
-// problem notes what is wrong with the record of kind at line, with id.
+// problem notes what is wrong with the record of kind at line, with id: in
+// the import file's member that holds kind, or in the CSV file, whose
+// records their lines alone tell apart.
 func (w *work) problem(kind string, line int, id, format string, args ...any) {
-	w.problems.Add(Problem{File: importfile.Member(kind), Line: line, ID: id, Text: fmt.Sprintf(format, args...)})
+	file := importfile.Member(kind)
+	if c := w.batch.CSV; c != nil {
+		file, id = c.Name, ""
+	}
+	w.problems.Add(Problem{File: file, Line: line, ID: id, Text: fmt.Sprintf(format, args...)})
 }
 
 // warn is the warning with code, added the first time it is asked for, in
@@ -271,6 +281,11 @@ func (w *work) check(ctx context.Context) error {
 	if err := w.readTeam(ctx); err != nil {
 		return err
 	}
+	if w.batch.CSV != nil {
+		if err := w.readCSV(ctx); err != nil {
+			return err
+		}
+	}
 	w.checkFields()
 	w.checkProducts()
 	w.checkRates()
@@ -289,6 +304,9 @@ func (w *work) check(ctx context.Context) error {
 	w.checkPaid()
 	w.checkNotesLeft()
 	w.checkRefunded()
+	if w.batch.CSV != nil {
+		w.settleCSV()
+	}
 	for _, link := range slices.Sorted(maps.Keys(w.batch.Unlinked)) {
 		w.warnings = append(w.warnings, &Warning{
 			Code: WarnUnlinked, Count: w.batch.Unlinked[link], Values: map[string]string{"link": link},
@@ -334,6 +352,11 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.writeTime(ctx, tx); err != nil {
 		return err
 	}
+	if w.beside != nil {
+		if err := w.numberBeside(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := w.writePayments(ctx, tx); err != nil {
 		return err
 	}
@@ -351,11 +374,20 @@ func (w *work) write(ctx context.Context, tx *gorm.DB) error {
 	if err := w.readBack(ctx, tx, "custom_values", "field_id", w.idsOf("custom_fields")); err != nil {
 		return err
 	}
+	if w.beside != nil {
+		if err := w.writeBeside(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := w.moveCounters(ctx, tx); err != nil {
 		return err
 	}
-	if err := w.compareTotals(ctx, tx); err != nil {
-		return err
+	// A CSV file has no totals of its own to compare, and goes beside
+	// records the totals would count.
+	if w.batch.CSV == nil {
+		if err := w.compareTotals(ctx, tx); err != nil {
+			return err
+		}
 	}
 	return w.keepRows(ctx, tx)
 }
@@ -394,10 +426,14 @@ func (w *work) report() {
 // before it is imported, what the open invoices come to, and what it
 // brings of each kind.
 func (w *work) result() Result {
-	return Result{
+	r := Result{
 		Problems: w.problems, Warnings: w.warnings, Open: w.open, Brought: w.brought(), Invited: w.invited,
 		NotInvited: w.notInvited,
 	}
+	if b := w.beside; b != nil {
+		r.Updated, r.Unchanged, r.Skipped = b.updated, b.unchanged, b.skipped
+	}
+	return r
 }
 
 // brought is how many records of each kind the import brings, those left

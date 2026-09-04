@@ -21,13 +21,18 @@ import (
 	importsvc "github.com/billcycle/billcycle/services/imports"
 )
 
-// getSample downloads a sample file by its name: the sample import file,
-// billcycle-import.zip, of invented records.
+// getSample downloads a sample file by its name, of invented records: the
+// sample import file, billcycle-import.zip, or a sample CSV file of one
+// kind of record, as customers.csv.
 func (h *Handler) getSample(c *gin.Context) {
 	name := c.Param("name")
-	if name != importsvc.SampleName {
-		response.Fail(c, apierr.NotFound("There is no sample file %s.", name))
+	if name == importsvc.SampleName {
+		response.File(c, "application/zip", name, importsvc.Sample(), true)
 		return
 	}
-	response.File(c, "application/zip", name, importsvc.Sample(), true)
+	if data, ok := importsvc.CSVSample(name); ok {
+		response.File(c, "text/csv; charset=utf-8", name, data, true)
+		return
+	}
+	response.Fail(c, apierr.NotFound("There is no sample file %s.", name))
 }

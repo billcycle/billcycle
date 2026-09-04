@@ -26,7 +26,8 @@ import { useToastsStore } from "@/stores/toasts";
 // to, as Activity does; a new one at /products/new, which is why no product's slug is ever "new". Closing the window
 // goes back to the list's address. A product nobody has is the not-found page, at the address asked for.
 //
-// The drawing's Import CSV comes with the import.
+// Import CSV, beside New product as drawn, opens the import of a CSV file under Settings › Import & export with products
+// chosen, for those who may import (Admins), and goes beside New product where there are none yet.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -35,6 +36,8 @@ const toasts = useToastsStore();
 
 const LIMIT = 50;
 const canEdit = computed(() => session.can("products.edit"));
+const importer = computed(() => session.can("settings.server"));
+const importCsv = { name: "admin-settings-data-csv", query: { holds: "products" } };
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const kind = computed<Kind | "">(() => (kinds.includes(route.query.kind as Kind) ? (route.query.kind as Kind) : ""));
 const archived = computed(() => route.query.archived === "1");
@@ -200,8 +203,17 @@ function restored(p: Product): void {
 
 <template>
   <PageHead :title="t('products.title')" :sub="nothing ? '' : sub">
-    <template v-if="canEdit && !nothing" #actions>
+    <template v-if="(canEdit || importer) && !nothing" #actions>
       <RouterLink
+        v-if="importer"
+        :to="importCsv"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        data-test="import-csv"
+      >
+        <i class="bi bi-upload" aria-hidden="true"></i>{{ t("products.importCsv") }}
+      </RouterLink>
+      <RouterLink
+        v-if="canEdit"
         :to="{ name: 'admin-product-new', query: route.query }"
         class="btn btn-primary d-inline-flex align-items-center gap-2"
       >
@@ -217,12 +229,21 @@ function restored(p: Product): void {
     <div class="card-body">
       <EmptyState :title="t('products.none')">
         {{ t("products.noneMore") }}
-        <template v-if="canEdit" #actions>
+        <template v-if="canEdit || importer" #actions>
           <RouterLink
+            v-if="canEdit"
             :to="{ name: 'admin-product-new' }"
             class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("products.new") }}
+          </RouterLink>
+          <RouterLink
+            v-if="importer"
+            :to="importCsv"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            data-test="import-csv"
+          >
+            <i class="bi bi-upload" aria-hidden="true"></i>{{ t("products.importCsv") }}
           </RouterLink>
         </template>
       </EmptyState>

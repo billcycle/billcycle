@@ -169,7 +169,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 			return nil
 		}
 		if c.Currency != before.Currency {
-			by, err := fixed(ctx, tx, c.ID)
+			by, err := FixedIn(ctx, tx, c.ID)
 			if err != nil {
 				return err
 			}

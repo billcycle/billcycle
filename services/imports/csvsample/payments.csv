@@ -1,0 +1,5 @@
+Invoice,Customer,Amount,Payment date,Payment method,Reference
+INV-2026-0018,Atlas Fabrication,"1,235.00",2026-11-14,Check,4471
+INV-2026-0020,Ironbridge Coffee Roasters,500.00,2026-11-28,ACH,ACH 88213
+INV-2026-0019,Old Mill Brewing Co.,443.50,2026-12-03,Credit card,Card ending 4242
+,Summit Peak HOA,240.00,2026-12-01,Check,1182

@@ -30,9 +30,13 @@ import (
 )
 
 // Found is what counting an upload found, which the counts step shows:
-// each kind of record it holds.
+// each kind of record it holds. For a CSV file, it is its one kind, and
+// its columns, each with where its name says it goes, among BillCycle's
+// fields and the custom fields on its records (Fields).
 type Found struct {
-	Kinds []FoundKind `json:"kinds"`
+	Kinds   []FoundKind   `json:"kinds"`
+	Columns []FoundColumn `json:"columns,omitempty"`
+	Fields  []FoundField  `json:"fields,omitempty"`
 }
 
 // FoundKind is one kind of record an upload holds: how many, the kinds it
@@ -65,6 +69,13 @@ type Result struct {
 	// invitations failed: none went, and the import stands.
 	Invited    int `json:"invited,omitempty"`
 	NotInvited int `json:"not_invited,omitempty"`
+	// Updated, Unchanged and Skipped count the rows of a CSV file whose
+	// records BillCycle holds already: those the row changes, those that
+	// hold what the row says already, and those left as they are, as
+	// chosen (Choices.Existing).
+	Updated   int `json:"updated,omitempty"`
+	Unchanged int `json:"unchanged,omitempty"`
+	Skipped   int `json:"skipped,omitempty"`
 }
 
 // Brought is how many records of a kind an import brings.
@@ -74,7 +85,7 @@ type Brought struct {
 }
 
 // sources are the sources an import can read, by name.
-var sources = map[string]Source{models.ImportSourceFile: FileSource()}
+var sources = map[string]Source{models.ImportSourceFile: FileSource(), models.ImportSourceCSV: CSVSource()}
 
 // Count reads the upload of the import with id and counts what it holds,
 // which the counts step shows, or keeps the problems that stop its import
@@ -95,14 +106,22 @@ func (s *Service) Count(ctx context.Context, id uint64) error {
 	if err != nil {
 		return err
 	}
-	batch, ps, err := sources[imp.Source].Read(ctx, Staged{Name: imp.FileName, Data: data}, Choices{})
+	batch, ps, err := sources[imp.Source].Read(ctx, Staged{Name: imp.FileName, Data: data, Holds: imp.Holds},
+		Choices{})
 	if err != nil {
 		return err
 	}
 	cols := map[string]any{"updated_at": s.now()}
-	if ps.Count() > 0 {
+	switch {
+	case ps.Count() > 0:
 		cols["status"], cols["result"] = models.ImportProblems, jsonOf(Result{Problems: ps})
-	} else {
+	case batch.CSV != nil:
+		f, err := s.csvFound(ctx, batch.CSV)
+		if err != nil {
+			return err
+		}
+		cols["status"], cols["found"] = models.ImportCounted, jsonOf(f)
+	default:
 		m := batch.File.Manifest
 		cols["status"], cols["found"] = models.ImportCounted, jsonOf(found(batch.File, s.settings.Current().Invoicing))
 		cols["written_by"], cols["written_at"] = m.WrittenBy, writtenAt(m)

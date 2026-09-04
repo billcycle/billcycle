@@ -156,7 +156,8 @@ func (w *work) checkCustomers() {
 // first given, in named; another name is worth knowing.
 func (w *work) person(c importfile.Contact, role string, contact bool, added member,
 	created time.Time, named map[string]string) person {
-	p := person{name: oneLine(c.Name), email: strings.TrimSpace(c.Email), place: models.Membership{
+	email := strings.TrimSpace(c.Email)
+	p := person{name: nameOr(oneLine(c.Name), email), email: email, place: models.Membership{
 		Role: role, Contact: contact, Title: oneLine(c.Title), ReceiptsOff: c.ReceiptsOff, QuotesOff: c.QuotesOff,
 		RemindersOff: c.RemindersOff, AddedBy: added.name, CreatedAt: created, UpdatedAt: w.now,
 	}}
