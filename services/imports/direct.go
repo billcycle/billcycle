@@ -68,6 +68,16 @@ type DirectRun struct {
 // on beside it, and Settings › Data shows the import once it is kept and
 // can undo it. An upload not yet imported is given up, as another upload
 // would give it up. A dry run writes nothing at all, its row included.
+//
+// The transaction reads at READ COMMITTED, as a run's does. Nothing else
+// changes the import's own row while it writes: nobody sees the row until
+// it is kept, and no heartbeat speaks for it. But a server running beside
+// the command goes on changing rows that the transaction changes after it
+// first read: a count's, which numbering a document or raising a next
+// number by hand moves, and which the import moves on as its write ends
+// (moveCounters); and an upload's, which it gives up. MariaDB with
+// snapshot isolation on refuses those at REPEATABLE READ
+// (db.WithTxReadCommitted).
 func (s *Service) RunDirect(ctx context.Context, d Direct) (*DirectRun, error) {
 	tell := func(p Progress) {
 		if d.Progress != nil {
@@ -98,7 +108,7 @@ func (s *Service) RunDirect(ctx context.Context, d Direct) (*DirectRun, error) {
 	}
 	imp := s.direct(d, b, out.Found)
 	start := time.Now()
-	err = db.WithTx(ctx, s.db, 0, func(tx *gorm.DB) error {
+	err = db.WithTxReadCommitted(ctx, s.db, 0, func(tx *gorm.DB) error {
 		if err := s.refuseUnlessEmpty(ctx, tx); err != nil {
 			e, ok := apierr.As(err)
 			if !ok {

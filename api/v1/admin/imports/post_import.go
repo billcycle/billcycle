@@ -37,10 +37,21 @@ const uploadTime = 10 * time.Minute
 // beside them, and none is taken where an import is running.
 func (h *Handler) postImport(c *gin.Context) {
 	// The server stops reading a request 30 seconds after it began, which a
-	// large file on a slow line outlasts, so this one is given longer. Gin's
-	// writer unwraps to the server's own, so the controller reaches the
-	// connection; a test's recorder has none, and there is nothing to move.
-	_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Now().Add(uploadTime))
+	// large file on a slow line outlasts, so this one is given longer. Its
+	// answer is moved on as far: the server writes an answer only within
+	// SERVER_WRITE_TIMEOUT of the request's headers, which the file alone
+	// can take, so the answer has that time again once the file's time is
+	// up. A server that gives answers no time of their own has no deadline
+	// to move, and is given none, which would outlast this request and fall
+	// on the connection's next. Gin's writer unwraps to the server's own, so
+	// the controller reaches the connection; a test's recorder has none, and
+	// there is nothing to move.
+	rc := http.NewResponseController(c.Writer)
+	arrived := time.Now().Add(uploadTime)
+	_ = rc.SetReadDeadline(arrived)
+	if srv, ok := c.Request.Context().Value(http.ServerContextKey).(*http.Server); ok && srv.WriteTimeout > 0 {
+		_ = rc.SetWriteDeadline(arrived.Add(srv.WriteTimeout))
+	}
 	up, ok := response.Upload(c, importsvc.UploadLimit)
 	if !ok {
 		return

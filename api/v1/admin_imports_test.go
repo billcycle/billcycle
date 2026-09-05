@@ -535,15 +535,17 @@ func slowly(t *testing.T, srv *httptest.Server, path string, cookie *http.Cookie
 	return res.StatusCode, nil
 }
 
-// The server gives every request a few seconds to arrive, which an import
-// file of 64 MB on a slow line outlasts, so its upload moves the deadline:
-// sent slowly, a logo is cut short, and an import file is not.
+// The server gives every request a few seconds to arrive, and its answer a
+// few seconds from then, which an import file of 64 MB on a slow line
+// outlasts, so its upload moves both deadlines: sent slowly, a logo is cut
+// short, and an import file is taken and answered.
 func TestAnUploadHasTimeToArrive(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sam", samPassword, computerUA)
 	srv := httptest.NewUnstartedServer(a.r)
 	srv.Config.ReadTimeout = 300 * time.Millisecond
+	srv.Config.WriteTimeout = 300 * time.Millisecond
 	srv.Start()
 	t.Cleanup(srv.Close)
 

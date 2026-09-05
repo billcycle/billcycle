@@ -19,10 +19,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -191,6 +193,45 @@ func TestADirectImportBesideARun(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+}
+
+// An import made at once is kept though the server beside it changes, while
+// it writes, a row that its transaction changes as the write ends: here the
+// invoices' count, as numbering an invoice or raising the next number by
+// hand does, which the import moves on from the numbers it brings. MariaDB
+// with snapshot isolation on, as it is by default from 11.6.2, refuses that
+// at REPEATABLE READ (db.WithTxReadCommitted). SQLite writes one
+// transaction at a time, so there nothing else writes meanwhile.
+func TestADirectImportBesideTheServer(t *testing.T) {
+	l := newLab(t)
+	mustCreate(t, l.db, &models.Counter{Kind: models.CounterInvoice, Year: testNow.Year(), Next: 1, UpdatedAt: testNow})
+	moved := false
+	// The hook goes on before the import starts, as GORM's callbacks must
+	// not change while a statement runs through them.
+	name := "test:the server moves a count"
+	if err := l.db.Callback().Create().Before("gorm:create").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table != (models.Customer{}).TableName() || moved || db.SingleWriter(l.db) {
+			return
+		}
+		moved = true
+		// Through another connection than the import's, and kept at once.
+		if err := l.db.Model(&models.Counter{}).Where("kind = ?", models.CounterInvoice).
+			Update("updated_at", testNow.Add(time.Minute)).Error; err != nil {
+			t.Errorf("move the count: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.db.Callback().Create().Remove(name) })
+
+	run, err := l.direct(t, false, nil)
+	if err != nil || run.Import == 0 {
+		t.Fatalf("came to %+v (%v)", run, err)
+	}
+	l.want(t, run.Import, models.ImportImported)
+	if want := !db.SingleWriter(l.db); moved != want {
+		t.Errorf("the count moved meanwhile: %v, want %v", moved, want)
+	}
 }
 
 func TestADirectImportThatFails(t *testing.T) {
