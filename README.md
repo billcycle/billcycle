@@ -17,6 +17,15 @@ It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
 
 ## Install
 
+[docs/deploying.md](docs/deploying.md) is the guide to running BillCycle
+in production: building it, running it under systemd or in Docker, the
+database, a proxy in front, the first start, moving in from another
+system, backups, upgrades and monitoring.
+
+No release has been published yet, so for now BillCycle is built from its
+source, as the guide says. Once releases start, each is published as
+below.
+
 ### Docker
 
 ```bash
