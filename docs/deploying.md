@@ -110,8 +110,8 @@ Once releases start, the release workflow
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
   (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  systemd unit and an annotated `.env.example`, with `sha256sums.txt` to
-  check them against;
+  systemd unit, an annotated `.env.example` and the guides in `docs/`,
+  with `sha256sums.txt` to check them against;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.

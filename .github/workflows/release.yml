@@ -103,6 +103,7 @@ jobs:
               -o "${stage}/billcycle${ext}" .
 
             cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "$stage/"
+            cp -R docs "$stage/"
 
             if [ "$GOOS" = windows ]; then
               (cd stage && zip -qr "../dist/${name}.zip" "$name")
