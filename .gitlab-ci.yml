@@ -252,6 +252,7 @@ binaries:
         mkdir -p "stage/$name"
         CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags "-s -w -X main.Version=${CI_COMMIT_TAG}" -o "stage/$name/billcycle$ext" .
         cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "stage/$name/"
+        cp -R docs "stage/$name/"
         if [ "$GOOS" = windows ]; then (cd stage && zip -qr "../dist/$name.zip" "$name"); else tar -czf "dist/$name.tar.gz" -C stage "$name"; fi
       done
       (cd dist && sha256sum ./* > sha256sums.txt)

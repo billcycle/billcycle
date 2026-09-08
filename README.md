@@ -17,6 +17,15 @@ It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
 
 ## Install
 
+[docs/deploying.md](docs/deploying.md) is the guide to running BillCycle
+in production: building it, running it under systemd or in Docker, the
+database, a proxy in front, the first start, moving in from another
+system, backups, upgrades and monitoring.
+
+No release has been published yet, so for now BillCycle is built from its
+source, as the guide says. Once releases start, each is published as
+below.
+
 ### Docker
 
 ```bash
@@ -30,8 +39,8 @@ docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
 
 Download an archive for your platform from the
 [releases page](https://github.com/billcycle/billcycle/releases), verify it against `sha256sums.txt`,
-and run `./billcycle`. Each archive includes a hardened systemd unit and an
-annotated `.env.example`.
+and run `./billcycle`. Each archive includes a hardened systemd unit, an
+annotated `.env.example`, and the guides in `docs/`.
 
 Then open <http://localhost:8080/health>.
 
@@ -44,11 +53,31 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
 | `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production |
+| `TRUSTED_PROXIES` | *(empty)* | Comma-separated addresses or CIDR ranges of the proxies in front, whose `X-Forwarded-For` is believed; empty trusts nobody |
+| `HSTS_ENABLED` | `false` | Send `Strict-Transport-Security` for a year; browsers keep it, so turn it on once https is there to stay |
 | `APP_ENV` | `development` | `development` or `production` |
+| `APP_VERSION` | *(empty)* | Not used: the version is the one built into the binary, which takes its place |
 | `LOG_LEVEL` | *(empty)* | `debug`, `info`, `warn`, `error`; when set, decides the level instead of Settings › Server |
 | `LOG_FORMAT` | `text` | `text` or `json` |
+| `SERVER_READ_HEADER_TIMEOUT` | `10s` | How long a request's headers may take to arrive |
+| `SERVER_READ_TIMEOUT` | `30s` | How long a whole request may take to arrive; a file to import, under Settings › Import & export, is given 10 minutes |
+| `SERVER_WRITE_TIMEOUT` | `60s` | How long an answer may take, from the end of the request's headers, or for a file to import, from the end of its 10 minutes |
+| `SERVER_IDLE_TIMEOUT` | `120s` | How long a connection waits open for its next request |
+| `SERVER_SHUTDOWN_TIMEOUT` | `20s` | How long a server that is stopping goes on answering what it has begun; more than zero |
 | `DB_DRIVER` | `sqlite` | `sqlite`, `mysql`, `mariadb`, `postgres` |
 | `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |
+| `DB_HOST` | `127.0.0.1` | The database server, on PostgreSQL, MySQL and MariaDB |
+| `DB_PORT` | *(empty)* | Its port: 5432 on PostgreSQL, 3306 on MySQL and MariaDB, when empty |
+| `DB_USER` | *(empty)* | The database's user; required on PostgreSQL, MySQL and MariaDB |
+| `DB_PASSWORD` | *(empty)* | That user's password |
+| `DB_SSLMODE` | `disable` | PostgreSQL's `sslmode`, such as `require` or `verify-full`; MySQL and MariaDB are connected to without encryption |
+| `DB_MAX_OPEN_CONNS` | `25` | The most connections open at once: at least 2 on PostgreSQL, MySQL and MariaDB, and no more than 8 are used on SQLite |
+| `DB_MAX_IDLE_CONNS` | `5` | The most kept open unused; no more than `DB_MAX_OPEN_CONNS` |
+| `DB_CONN_MAX_LIFETIME` | `1h` | How long a connection is used before it is replaced |
+| `DB_CONN_MAX_IDLE_TIME` | `10m` | How long a connection is kept unused before it is closed |
+| `DB_CONNECT_RETRIES` | `5` | How many more times a database that is not up yet is tried as the server starts; SQLite is tried once |
+| `DB_CONNECT_BACKOFF` | `2s` | The wait between those tries |
+| `DB_SLOW_QUERY_THRESHOLD` | `200ms` | A query that takes longer is logged as a warning; `0` logs none |
 | `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and backed up with the database |
 | `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead (refusing an address at `.invalid`, as a mail server would), and production refuses it |
 | `BILLING_PROVIDER` | `dev` in development, `stripe` in production | `stripe` takes payments online through Stripe, once Settings › Payments has its keys, and through PayPal beside it, once PayPal is connected there; `dev` stands in for both and moves no money, and production refuses it |
@@ -115,8 +144,15 @@ kind. The command reads import files only.
 | `/` | Web interface: the customer's portal and the pages a document's link opens |
 | `/admin/` | Web interface: admin, for the people who run the business |
 | `/api/v1/…` | JSON API |
+| `/api/v1/webhooks/{provider}` | Payment events from `stripe` and `paypal`, set up under Settings › Payments |
 | `/health` | Health check (no credential, never cached) |
 | `/metrics` | Prometheus metrics |
+
+## Backups
+
+Back up the database, and keep `SECRET_KEY` safe: a restore needs the two,
+and nothing else. [docs/deploying.md](docs/deploying.md#backups) says how
+often, and gives each engine's commands.
 
 ## Development
 
