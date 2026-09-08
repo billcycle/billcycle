@@ -14,8 +14,10 @@
 package exports_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,14 +38,31 @@ var csvFiles = map[string]string{
 	"products.csv": "products", "projects.csv": "projects", "time.csv": "time_entries",
 }
 
-// An export of everything holds a CSV file of each kind of record, with a
-// row for every record of the kind, under the heads of its columns.
-func TestEverythingHoldsACSVFileOfEachKind(t *testing.T) {
-	w := newWorld(t, 0)
+// An export of everything is made of the sample's records, as it stands on
+// Dec 8, 2026, in parts of 64 KiB.
+func TestEverything(t *testing.T) {
+	w := newWorld(t, 64<<10)
 	w.imported(t)
 	files := w.everything(t)
+
+	t.Run("is kept in many parts, and reads back whole", func(t *testing.T) {
+		var e []models.Export
+		if err := w.db.Find(&e).Error; err != nil || len(e) != 1 {
+			t.Fatalf("exports = %v, %v", e, err)
+		}
+		if n := len(w.parts(t, e[0].ID)); n < 3 {
+			t.Errorf("the export is in %d parts", n)
+		}
+		// Reading each file to its end has checked it against its CRC.
+		if len(files) < len(csvFiles) {
+			t.Errorf("the export holds %d files", len(files))
+		}
+	})
+
+	// It holds a CSV file of each kind of record, with a row for every
+	// record of the kind, under the heads of its columns.
 	for name, kept := range csvFiles {
-		t.Run(name, func(t *testing.T) {
+		t.Run("holds "+name, func(t *testing.T) {
 			data, ok := files[name]
 			if !ok {
 				t.Fatalf("the export holds no %s", name)
@@ -57,14 +76,8 @@ func TestEverythingHoldsACSVFileOfEachKind(t *testing.T) {
 			}
 		})
 	}
-}
 
-// Each record is written as its list shows it: the sample's, as the export
-// writes them on Dec 8, 2026, a row of each kind.
-func TestEverythingWritesRecordsAsTheListsShowThem(t *testing.T) {
-	w := newWorld(t, 0)
-	w.imported(t)
-	files := w.everything(t)
+	// Each record is written as its list shows it, a row of each kind.
 	for _, tt := range []struct {
 		file string
 		want []string
@@ -128,27 +141,39 @@ func TestEverythingWritesRecordsAsTheListsShowThem(t *testing.T) {
 			}
 		})
 	}
-}
 
-// An export several parts long is read back whole: its ZIP opens, and the
-// CSV files in it are as an export in one part writes them.
-func TestAnExportOfManyPartsReadsBackWhole(t *testing.T) {
-	small := newWorld(t, 2048)
-	small.imported(t)
-	whole := newWorld(t, 0)
-	whole.imported(t)
-	files, one := small.everything(t), whole.everything(t)
-	var e []models.Export
-	if err := small.db.Find(&e).Error; err != nil || len(e) != 1 {
-		t.Fatalf("exports = %v, %v", e, err)
+	// It holds the PDF of every document sent, each in its kind's folder:
+	// every invoice with its number, every quote sent, the receipt of every
+	// payment whose money came in, and every credit note.
+	for folder, count := range map[string]func(*gorm.DB) *gorm.DB{
+		"invoices": func(q *gorm.DB) *gorm.DB { return q.Model(&models.Invoice{}).Where("number IS NOT NULL") },
+		"quotes":   func(q *gorm.DB) *gorm.DB { return q.Model(&models.Quote{}).Where("status <> ?", models.QuoteDraft) },
+		"receipts": func(q *gorm.DB) *gorm.DB {
+			return q.Model(&models.Payment{}).Where("status NOT IN ?", []string{models.PaymentPending, models.PaymentFailed})
+		},
+		"credit-notes": func(q *gorm.DB) *gorm.DB { return q.Model(&models.CreditNote{}) },
+	} {
+		t.Run("holds the PDFs of "+folder, func(t *testing.T) {
+			var want int64
+			if err := count(w.db).Count(&want).Error; err != nil {
+				t.Fatal(err)
+			}
+			got := 0
+			for name, data := range files {
+				if strings.HasPrefix(name, folder+"/") {
+					got++
+					if !bytes.HasPrefix(data, []byte("%PDF-")) || !strings.HasSuffix(name, ".pdf") {
+						t.Errorf("%s is no PDF", name)
+					}
+				}
+			}
+			if int64(got) != want || want == 0 {
+				t.Errorf("%d PDFs of %d %s", got, want, folder)
+			}
+		})
 	}
-	if n := len(small.parts(t, e[0].ID)); n < 3 {
-		t.Fatalf("the export is in %d parts", n)
-	}
-	for name := range csvFiles {
-		if string(files[name]) != string(one[name]) {
-			t.Errorf("%s read back from many parts is not as one part has it", name)
-		}
+	if name := "invoices/INV-2026-0013 Harbor & Pine Dental.pdf"; files[name] == nil {
+		t.Errorf("the export holds no %s, named as Settings names a document's file", name)
 	}
 }
 

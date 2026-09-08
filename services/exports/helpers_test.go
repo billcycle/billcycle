@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/exports"
@@ -39,7 +40,9 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -97,7 +100,18 @@ func sources(t *testing.T, gdb *gorm.DB, st *rules) exports.Sources {
 		t.Fatal(err)
 	}
 	log := testsupport.Logger()
+	invoiceService := invoices.New(gdb, st, nil, invoices.Sending{Documents: docs}, invoices.Options{Now: clock}, log)
+	counterService := counters.New(gdb, st, counters.Options{Now: clock}, log)
 	return exports.Sources{
+		Documents: mail.Drawers{
+			models.LinkInvoice: invoiceService,
+			models.LinkReceipt: payments.New(gdb, st, counterService, payments.Receipts{Documents: docs},
+				payments.Options{Now: clock}, log),
+			models.DocumentCreditNote: creditnotes.New(gdb, st, creditnotes.Needs{Documents: docs},
+				creditnotes.Options{Now: clock}, log),
+			models.LinkQuote: quotes.New(gdb, st, quotes.Needs{Documents: docs, Lines: invoiceService},
+				quotes.Options{Now: clock}, log),
+		},
 		Words:         docs,
 		Customers:     customers.New(gdb, st, customers.Options{Now: clock}, log),
 		Subscriptions: subscriptions.New(gdb, st, nil, subscriptions.Options{Now: clock}, log),
