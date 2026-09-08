@@ -48,6 +48,7 @@ func TestAboutRecords(t *testing.T) {
 		{"staff.signed_in", false},
 		{"settings.changed", false},
 		{"data.imported", false},
+		{"data.exported", false},
 		{"invoices.sent", true},
 		{"payments.recorded", true},
 		{"nobody.knows", true},

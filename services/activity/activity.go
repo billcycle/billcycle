@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
+	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -146,6 +147,8 @@ var actions = map[string]string{
 	// taking it back out.
 	imports.ActionImported: AreaSettings,
 	imports.ActionUndone:   AreaSettings,
+	// An export is made there too, and takes nothing out but a copy.
+	exports.ActionExported: AreaSettings,
 
 	// Fields of the business's own are kept in Settings › Custom fields.
 	customfields.ActionAdded:   AreaSettings,

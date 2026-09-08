@@ -9156,10 +9156,12 @@ export const en = {
         raised: "raised the next {kind} number to {number}",
       },
       // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest"; and
-      // taken back out: "undid the import of Dec 4, 2026".
+      // taken back out: "undid the import of Dec 4, 2026". An export made: "exported everything:
+      // billcycle-export-2026-12-07.zip".
       data: {
         imported: "imported {file}: {brought}",
         import_undone: "undid the import of {importedOn}",
+        exported: "exported everything: {file}",
       },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
