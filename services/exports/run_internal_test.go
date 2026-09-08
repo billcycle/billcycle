@@ -52,7 +52,7 @@ func service(t *testing.T, size int) *Service {
 	}
 	v := settings.FromConfig(config.Config{})
 	v.General.TimeZone = "America/New_York"
-	return New(gdb, values{v}, nil, Options{
+	return New(gdb, values{v}, Sources{}, Options{
 		Now: func() time.Time { return clock }, Beat: 5 * time.Millisecond, PartSize: size,
 	}, testsupport.Logger())
 }
@@ -675,7 +675,7 @@ func TestSweepThatFails(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	v := settings.FromConfig(config.Config{})
 	v.General.TimeZone = "Nowhere/Atlantis"
-	s := New(testsupport.OpenDB(t), values{v}, nil, Options{}, testsupport.Logger())
+	s := New(testsupport.OpenDB(t), values{v}, Sources{}, Options{}, testsupport.Logger())
 	if s.partSize != models.FilePartSize || s.beat != beat || s.zone() != time.UTC {
 		t.Errorf("parts of %d, beat %v, zone %v", s.partSize, s.beat, s.zone())
 	}

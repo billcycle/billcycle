@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -59,6 +60,62 @@ func WordKeys(src []byte) map[string]bool {
 		}
 	}
 	return keys
+}
+
+// Words is every key in src, as WordKeys reads them, with its words: the
+// words of a key written as one string in double quotes, on the key's line
+// or the next, as the formatter lays them out, and "" for any other, as
+// words joined from parts. It lets a test of the server check that words the
+// server writes itself, such as the heads of the columns of a CSV file it
+// makes, are those the interface writes for the same columns.
+func Words(src []byte) map[string]string {
+	out := map[string]string{}
+	var path []string
+	// next is a key whose words are on the line after it.
+	next := ""
+	sc := bufio.NewScanner(bytes.NewReader(src))
+	for sc.Scan() {
+		line := sc.Text()
+		if next != "" {
+			out[next], next = literal(line), ""
+			continue
+		}
+		switch {
+		case strings.HasPrefix(strings.TrimSpace(line), "//"):
+		case wordGroup.MatchString(line):
+			path = append(path, unquote(wordGroup.FindStringSubmatch(line)[1]))
+		case strings.HasSuffix(strings.TrimSpace(line), "{"):
+			path = append(path, "")
+		case wordsEnd.MatchString(line):
+			if len(path) > 0 {
+				path = path[:len(path)-1]
+			}
+		case wordKey.MatchString(line):
+			m := wordKey.FindStringSubmatch(line)
+			key := join(path, unquote(m[1]))
+			rest := strings.TrimSpace(line[len(m[0]):])
+			if rest == "" {
+				next = key
+			}
+			out[key] = literal(rest)
+		}
+	}
+	return out
+}
+
+// literal is the words of a line that is one string in double quotes,
+// with the comma after it, as a words file writes a key's words; "" for
+// any other.
+func literal(line string) string {
+	line = strings.TrimSuffix(strings.TrimSpace(line), ",")
+	if len(line) < 2 || line[0] != '"' || line[len(line)-1] != '"' {
+		return ""
+	}
+	words, err := strconv.Unquote(line)
+	if err != nil {
+		return ""
+	}
+	return words
 }
 
 func unquote(key string) string { return strings.Trim(key, `"`) }

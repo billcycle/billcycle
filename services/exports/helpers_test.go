@@ -17,7 +17,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/csv"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,9 +29,20 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/exports"
+	"github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -66,10 +79,129 @@ func newWorld(t *testing.T, partSize int) *world {
 		t.Fatal(err)
 	}
 	w := &world{db: gdb, rules: business()}
-	w.svc = exports.New(gdb, w.rules, nil, exports.Options{
+	w.svc = exports.New(gdb, w.rules, sources(t, gdb, w.rules), exports.Options{
 		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond, PartSize: partSize,
 	}, testsupport.Logger())
 	return w
+}
+
+// clock is the tests' clock, as the services an export reads take one.
+func clock() time.Time { return now }
+
+// sources are what an export reads beside the records, over gdb, as st has
+// the settings.
+func sources(t *testing.T, gdb *gorm.DB, st *rules) exports.Sources {
+	t.Helper()
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := testsupport.Logger()
+	return exports.Sources{
+		Words:         docs,
+		Customers:     customers.New(gdb, st, customers.Options{Now: clock}, log),
+		Subscriptions: subscriptions.New(gdb, st, nil, subscriptions.Options{Now: clock}, log),
+	}
+}
+
+// imported imports the sample import file into w's database, as Alex
+// Rivera, the business being in Vermont: eight customers and what each of
+// them has, of every kind, made by Alex and Sam Ortiz, who are on the team.
+func (w *world) imported(t *testing.T) {
+	t.Helper()
+	log := testsupport.Logger()
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer, err := mail.NewRenderer("https://billing.northwind.example", w.rules.Current, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := imports.Uses{
+		Invoices: invoices.New(w.db, w.rules, nil, invoices.Sending{}, invoices.Options{Now: clock}, log),
+		Counters: counters.New(w.db, w.rules, counters.Options{Now: clock}, log),
+		Links:    links.New(w.db, keys, "https://billing.northwind.example", clock, w.rules),
+		Inviter: portal.New(w.db, portal.Options{
+			Mailer: mail.NewOutbox(keys, renderer, clock), LinkURL: "https://billing.northwind.example/sign-in/link",
+			Settings: w.rules, Now: clock,
+		}, log),
+		AboutRecords: activity.AboutRecords,
+	}
+	// The sample's records name two members of staff, who are on the team.
+	var by audit.Actor
+	for _, st := range []models.Staff{
+		{Username: "alex", Name: "Alex Rivera", Email: "alex@northwind.example", Role: models.RoleAdmin},
+		{Username: "sortiz", Name: "Sam Ortiz", Email: "sam@northwind.example", Role: models.RoleBilling},
+	} {
+		st.CreatedAt, st.UpdatedAt = now, now
+		if err := w.db.Create(&st).Error; err != nil {
+			t.Fatal(err)
+		}
+		if st.Username == "alex" {
+			by = audit.Staff(st.ID, st.Name)
+		}
+	}
+	svc := imports.New(w.db, w.rules, uses, imports.Options{Now: clock}, log)
+	run, err := svc.RunDirect(ctx, imports.Direct{Name: imports.SampleName, Data: imports.Sample(), By: by})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Import == 0 || run.Result.Problems.Count() != 0 {
+		t.Fatalf("the sample was not imported: %+v", run.Result.Problems)
+	}
+}
+
+// everything makes an export of everything, and is what its file holds, by
+// the name of each file in it.
+func (w *world) everything(t *testing.T) map[string][]byte {
+	t.Helper()
+	w.running(t)
+	e, err := w.svc.Everything(ctx, alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.waitFor(t, e.ID); got.Status != models.ExportMade {
+		t.Fatalf("the export is %s: %s", got.Status, got.Problem)
+	}
+	return unzip(t, w.download(t, e.ID))
+}
+
+// unzip is what the ZIP data holds, by the name of each file in it.
+func unzip(t *testing.T, data []byte) map[string][]byte {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(map[string][]byte, len(z.File))
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f.Name] = b
+	}
+	return out
+}
+
+// rows are the rows of the CSV file data, its head first, read as a
+// spreadsheet reads it once it has taken the byte order mark as UTF-8's.
+func rows(t *testing.T, data []byte) [][]string {
+	t.Helper()
+	text, ok := strings.CutPrefix(string(data), "\uFEFF")
+	if !ok {
+		t.Fatalf("the file does not start with the byte order mark: %q", data[:min(len(data), 16)])
+	}
+	out, err := csv.NewReader(strings.NewReader(text)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // alex is the Admin the tests export as.

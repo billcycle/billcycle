@@ -112,6 +112,28 @@ func TestMethod(t *testing.T) {
 	}
 }
 
+// A country is named as a document writes the address it is in, in
+// English for a language with no catalog, and a code the catalog does not
+// know, or none, is left as it is.
+func TestCountry(t *testing.T) {
+	s := service(t)
+	tests := []struct{ code, want string }{
+		{"US", "United States"},
+		{"AG", "Antigua & Barbuda"},
+		{"QQ", "QQ"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		for _, lang := range []string{"en", "xx"} {
+			t.Run(tt.code+" in "+lang, func(t *testing.T) {
+				if got := s.Country(lang, tt.code); got != tt.want {
+					t.Errorf("got %q, want %q", got, tt.want)
+				}
+			})
+		}
+	}
+}
+
 func TestNumbersWritten(t *testing.T) {
 	for n, want := range map[int64]string{
 		0: "0", 5: "0.005", 1000: "1", 2500: "2.5", 1250000: "1,250", 1234567890: "1,234,567.89",

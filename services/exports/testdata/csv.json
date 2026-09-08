@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "name": "quotes every field, doubles a quote, and ends each row with CR LF after the byte order mark",
+      "rows": [
+        ["Who", "What"],
+        ["Sam Ortiz", "wrote \"call first\""],
+        ["", "two\nlines, and a comma"]
+      ],
+      "text": "\ufeff\"Who\",\"What\"\r\n\"Sam Ortiz\",\"wrote \"\"call first\"\"\"\r\n\"\",\"two\nlines, and a comma\"\r\n"
+    },
+    {
+      "name": "is the byte order mark and a line end for no rows",
+      "rows": [],
+      "text": "\ufeff\r\n"
+    },
+    {
+      "name": "writes a row of one empty field",
+      "rows": [[""]],
+      "text": "\ufeff\"\"\r\n"
+    },
+    {
+      "name": "starts a field a spreadsheet would work out with an apostrophe",
+      "rows": [
+        ["=HYPERLINK(1)", "+1 802 555 0188", "-2+3", "-40.63+A1", "-1.", "-.5", "-"],
+        ["@SUM(A1)", "\t=1", "\r=1", "=\"quoted\"", "-40.63\n", "-1e3", "+7"]
+      ],
+      "text": "\ufeff\"'=HYPERLINK(1)\",\"'+1 802 555 0188\",\"'-2+3\",\"'-40.63+A1\",\"'-1.\",\"'-.5\",\"'-\"\r\n\"'@SUM(A1)\",\"'\t=1\",\"'\r=1\",\"'=\"\"quoted\"\"\",\"'-40.63\n\",\"'-1e3\",\"'+7\"\r\n"
+    },
+    {
+      "name": "leaves words and numbers taken away as they are",
+      "rows": [["a=b", "Net 30", "2026-12-07", "Harbor & Pine Dental", "’quoted’", "-40.63", "-7", "1,250.00", "Sam’s café ••4242"]],
+      "text": "\ufeff\"a=b\",\"Net 30\",\"2026-12-07\",\"Harbor & Pine Dental\",\"’quoted’\",\"-40.63\",\"-7\",\"1,250.00\",\"Sam’s café ••4242\"\r\n"
+    }
+  ]
+}

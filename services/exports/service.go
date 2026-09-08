@@ -29,8 +29,10 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // KeptFor is how long an export's file is kept once it is made, for
@@ -50,6 +52,38 @@ type Settings interface {
 // note, as the email that carries one attaches it.
 type Documents interface {
 	Attachment(ctx context.Context, kind string, id uint64) (*mail.Attachment, error)
+}
+
+// Words names a country by its code, in a language, as a document names it
+// (services/documents): "United States".
+type Words interface {
+	Country(lang, code string) string
+}
+
+// Customers says what the list of customers shows beside each one
+// (services/customers): what they owe, what of it is overdue and their
+// credit; and the saved card or bank account their autopay charges. Each
+// is read through q, the transaction an export of everything reads every
+// record in.
+type Customers interface {
+	BalancesIn(ctx context.Context, q *gorm.DB, cs []models.Customer) (map[uint64]customers.Balance, error)
+	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs []models.Customer) (map[uint64]models.PaymentMethod, error)
+}
+
+// Subscriptions says which of each customer's subscriptions the list of
+// customers shows (services/subscriptions), read through q as Customers is.
+type Subscriptions interface {
+	OfCustomersIn(ctx context.Context, q *gorm.DB, ids []uint64) (map[uint64]subscriptions.Shown, error)
+}
+
+// Sources are the services an export reads beside the records themselves:
+// what draws the documents, and what says what the lists say beside the
+// records, so that the files say it as the pages do.
+type Sources struct {
+	Documents     Documents
+	Words         Words
+	Customers     Customers
+	Subscriptions Subscriptions
 }
 
 // Options configure the service.
@@ -73,13 +107,13 @@ type Options struct {
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
 type Service struct {
-	db        *gorm.DB
-	settings  Settings
-	documents Documents
-	now       func() time.Time
-	beat      time.Duration
-	partSize  int
-	log       *slog.Logger
+	db       *gorm.DB
+	settings Settings
+	sources  Sources
+	now      func() time.Time
+	beat     time.Duration
+	partSize int
+	log      *slog.Logger
 	// since is when the service was made, as the server started: on
 	// SQLite, an export asked for before it and still being made was left
 	// by the server that ran before (startUp).
@@ -94,7 +128,7 @@ type Service struct {
 }
 
 // New returns the service.
-func New(gdb *gorm.DB, st Settings, docs Documents, opts Options, log *slog.Logger) *Service {
+func New(gdb *gorm.DB, st Settings, src Sources, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
@@ -108,7 +142,7 @@ func New(gdb *gorm.DB, st Settings, docs Documents, opts Options, log *slog.Logg
 		size = models.FilePartSize
 	}
 	return &Service{
-		db: gdb, settings: st, documents: docs, now: now, beat: every, partSize: size, since: now(),
+		db: gdb, settings: st, sources: src, now: now, beat: every, partSize: size, since: now(),
 		log: log.With("component", "exports"), progress: map[uint64]Progress{}, wake: make(chan struct{}, 1),
 	}
 }

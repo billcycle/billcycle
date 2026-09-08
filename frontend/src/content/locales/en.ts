@@ -6260,12 +6260,16 @@ export const en = {
         dev_paypal: "The PayPal stand-in keeps its own fee on a refund either way.",
       },
       why: "Why",
-      // Why money goes back, by the reason the API gives.
+      // Why money goes back, by the reason the API gives: the four the refund window offers, then two it never does,
+      // which the Refunds tab still says: money given back at the payment provider, in its own dashboard, and a credit
+      // note's credit given back, for one whose credit note gave no reason.
       reasons: {
         billed_by_mistake: "Billed by mistake",
         not_delivered: "Service not delivered",
         customer_asked: "Customer asked",
         other: "Other",
+        at_provider: "Given back at the payment provider",
+        credit_note: "A credit note's credit given back",
       },
       note: "Note",
       optional: "(optional)",

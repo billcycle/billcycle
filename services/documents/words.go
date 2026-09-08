@@ -196,6 +196,18 @@ func (s *Service) Method(lang string, p models.Payment) string {
 	return w.paidWith(p)
 }
 
+// Country is the country with code by its name, in lang (English when there
+// is no catalog for it), as a document writes the address it is in: "United
+// States"; the code itself when the catalog has no name for it, and "" for
+// none.
+func (s *Service) Country(lang, code string) string {
+	w, ok := s.words[lang]
+	if !ok {
+		w = s.words[fallback]
+	}
+	return w.country(code)
+}
+
 // tax is a tax by its name and rate, as the sheet prints it under the
 // subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
 // the business gave a rate of its own.

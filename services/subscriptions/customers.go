@@ -20,6 +20,8 @@ import (
 	"slices"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -42,12 +44,18 @@ type Shown struct {
 // still to start; and one that ended only when nothing else is left. Of two
 // alike it is the larger share of monthly recurring, then the first made.
 func (s *Service) OfCustomers(ctx context.Context, ids []uint64) (map[uint64]Shown, error) {
+	return s.OfCustomersIn(ctx, s.db, ids)
+}
+
+// OfCustomersIn is OfCustomers read through q: an export of everything's
+// transaction, which reads every record as one moment had them.
+func (s *Service) OfCustomersIn(ctx context.Context, q *gorm.DB, ids []uint64) (map[uint64]Shown, error) {
 	out := map[uint64]Shown{}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var subs []models.Subscription
-	if err := s.db.WithContext(ctx).Where("customer_id IN ?", ids).Order("id").Find(&subs).Error; err != nil {
+	if err := q.WithContext(ctx).Where("customer_id IN ?", ids).Order("id").Find(&subs).Error; err != nil {
 		return nil, fmt.Errorf("find the customers' subscriptions: %w", err)
 	}
 	theirs := map[uint64][]models.Subscription{}
@@ -74,7 +82,7 @@ func (s *Service) OfCustomers(ctx context.Context, ids []uint64) (map[uint64]Sho
 	if len(ended) == 0 {
 		return out, nil
 	}
-	days, err := s.endedOn(ctx, ended)
+	days, err := s.endedOn(ctx, q, ended)
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +114,9 @@ func rank(status string) int {
 // is, by their IDs: the day of the latest end their trails record, whether
 // a run, staff or the end of a cancellation ended them. The subscription
 // keeps no day of its own for it.
-func (s *Service) endedOn(ctx context.Context, ids []uint64) (map[uint64]string, error) {
+func (s *Service) endedOn(ctx context.Context, q *gorm.DB, ids []uint64) (map[uint64]string, error) {
 	var entries []models.Activity
-	if err := s.db.WithContext(ctx).Select("subject_id", "occurred_at").
+	if err := q.WithContext(ctx).Select("subject_id", "occurred_at").
 		Where("subject_kind = ? AND action = ? AND subject_id IN ?", models.SubjectSubscription, ActionEnded, ids).
 		Order("occurred_at").Order("id").Find(&entries).Error; err != nil {
 		return nil, fmt.Errorf("find when the subscriptions ended: %w", err)

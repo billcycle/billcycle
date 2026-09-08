@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import { refundReasons, type Listed, type ListedRefund, type PaymentStatus } from "@/features/payments/api";
+import { saidReasons, type Listed, type ListedRefund, type PaymentStatus } from "@/features/payments/api";
 import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
@@ -113,10 +113,10 @@ export function usePaymentWords() {
     return p.recorded_by ? t("payments.chargedBy", { who: p.recorded_by }) : t("payments.paidOnline");
   };
 
-  // why is why a refund was given, as the list says it: the note staff wrote, or else the reason it was given for.
-  const reasons: readonly string[] = refundReasons;
+  // why is why a refund was given, as the list says it: the note staff wrote, or else the reason it was given for, one
+  // the refund window never offers among them, as an export's refunds.csv says it too.
   const why = (r: Pick<ListedRefund, "note" | "reason">): string =>
-    r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+    r.note || (saidReasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 
   // icon is the icon beside a way a payment came.
   const icon = (m: string): string => ICONS[m] ?? "cash-coin";

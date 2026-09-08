@@ -123,7 +123,7 @@ export interface ListedRefund {
   last4: string;
   currency: string;
   amount: number;
-  reason: RefundReason | "credit_note";
+  reason: RefundReason | UnofferedReason;
   note: string;
   refunded_on: string;
   refunded_by: string;
@@ -240,6 +240,14 @@ export interface ProviderEvent {
 // the work was not done, the customer asked, or something else, which the note then says.
 export const refundReasons = ["billed_by_mistake", "not_delivered", "customer_asked", "other"] as const;
 export type RefundReason = (typeof refundReasons)[number];
+
+// Why money went back that nobody gave back in the refund window, which the words still name: it was given back at the
+// payment provider, in its own dashboard (models.RefundAtProvider), or it was a credit note's credit
+// (models.RefundCreditNote). Neither is ever offered.
+export const unofferedReasons = ["at_provider", "credit_note"] as const;
+export type UnofferedReason = (typeof unofferedReasons)[number];
+// The reasons a refund is said with, offered or not.
+export const saidReasons: readonly string[] = [...refundReasons, ...unofferedReasons];
 
 // Refund is money given back from a payment (refundResponse): how much, in minor units of the payment's currency, and
 // how much of that was the card fee, why, with what staff wrote, the day it went back (the business's, as 2026-12-31)

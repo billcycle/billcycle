@@ -17,10 +17,31 @@ import (
 	"archive/zip"
 	"context"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 )
 
-// everything writes an export of everything into z.
-func (s *Service) everything(ctx context.Context, e *models.Export, z *zip.Writer, m *meter) error {
-	return ctx.Err()
+// everything writes an export of everything into z: a CSV file of each
+// kind of record (tables), every record read at one moment (load), with
+// what the list of customers shows beside each (besides).
+func (s *Service) everything(ctx context.Context, _ *models.Export, z *zip.Writer, m *meter) error {
+	var b *beside
+	r, err := s.load(ctx, func(tx *gorm.DB, r *records) (err error) {
+		b, err = s.besides(ctx, tx, r)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	tables := s.tables(r, b)
+	for _, t := range tables {
+		m.plan(int64(t.n))
+	}
+	for _, t := range tables {
+		if err := s.writeTable(ctx, z, t, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -641,8 +641,11 @@ func runContext(ctx context.Context) error {
 
 	// The exports, which take everything back out, or a period of it for
 	// the accountant: made in the background, the PDF of each document sent
-	// drawn as its email attaches it, and kept a day.
-	exportService = exports.New(gdb, store, drawers, exports.Options{}, log)
+	// drawn as its email attaches it, what the lists show beside a record
+	// worked out as they work it out, and kept a day.
+	exportService = exports.New(gdb, store, exports.Sources{
+		Documents: drawers, Words: documentService, Customers: customerService, Subscriptions: subscriptionService,
+	}, exports.Options{}, log)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
