@@ -139,7 +139,7 @@ func mismatch(f field, t reflect.Type) string {
 		return want(t.Kind() == reflect.Int)
 	case f.kind == "bool":
 		return want(t.Kind() == reflect.Bool)
-	case f.kind == "list of email", f.kind == "list of text", f.kind == "list of path":
+	case f.kind == "list of email", f.kind == "list of text", f.kind == "list of path", f.kind == "list of hash":
 		return want(t == reflect.TypeFor[[]string]())
 	case f.kind == "fields":
 		return want(t == reflect.TypeFor[Fields]())
@@ -280,6 +280,8 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 		v.Set(reflect.ValueOf(out))
 	case "list of path":
 		d.paths(raw, v, path)
+	case "list of hash":
+		d.hashes(raw, v, path)
 	case "fields":
 		d.fields(raw, v, path)
 	case "int":
@@ -335,6 +337,34 @@ func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
 			d.note("%s is longer than %d characters", at, earlier.MaxPath)
 		case !earlier.Escaped(s):
 			d.note("%s has a \"%%\" that is not followed by two hexadecimal digits", at)
+		}
+		out = append(out, s)
+	}
+	v.Set(reflect.ValueOf(out))
+}
+
+// hashes reads raw, a list of earlier links' hashes, into v: each the
+// SHA-256 of a path, as BillCycle keeps it (earlier.Hash), in lowercase
+// hexadecimal; MaxPaths of them at most. A hash opens nothing without its
+// path, but each is still said by its place in the list, as a path is.
+func (d *decoder) hashes(raw []byte, v reflect.Value, path string) {
+	items, ok := list(raw)
+	if !ok {
+		d.note("%s should be a list", path)
+		return
+	}
+	if len(items) > MaxPaths {
+		d.note("%s holds %d hashes, and %d at most are kept", path, len(items), MaxPaths)
+	}
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		at := fmt.Sprintf("%s[%d]", path, i+1)
+		s, ok := d.texts(item, at)
+		if !ok {
+			continue
+		}
+		if !earlier.IsHash(s) {
+			d.note("%s is not a SHA-256 hash written as 64 lowercase hexadecimal digits", at)
 		}
 		out = append(out, s)
 	}

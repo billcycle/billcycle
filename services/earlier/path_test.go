@@ -88,6 +88,29 @@ func TestHashIsOfThePathAsABrowserSendsIt(t *testing.T) {
 	}
 }
 
+// A hash is one as Hash writes it, so that a hash an import file gives is
+// one BillCycle would have kept.
+func TestIsHash(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		s    string
+		want bool
+	}{
+		{"Hash's", earlier.Hash("/billing/invoices/view/7f3a"), true},
+		{"in capitals", strings.ToUpper(earlier.Hash("/billing/invoices/view/7f3a")), false},
+		{"too short", strings.Repeat("a", 63), false},
+		{"too long", strings.Repeat("a", 65), false},
+		{"not hexadecimal", strings.Repeat("g", 64), false},
+		{"empty", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := earlier.IsHash(tc.s); got != tc.want {
+				t.Errorf("IsHash(%q) = %v, want %v", tc.s, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEscaped(t *testing.T) {
 	for _, tc := range []struct {
 		target string

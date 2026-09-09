@@ -251,10 +251,10 @@ func (file) Read(_ context.Context, staged Staged, choices Choices) (*Batch, Pro
 	}
 	if choices.LeaveLinks {
 		for i := range f.Invoices {
-			f.Invoices[i].EarlierLinks = nil
+			f.Invoices[i].EarlierLinks, f.Invoices[i].EarlierLinkHashes = nil, nil
 		}
 		for i := range f.Quotes {
-			f.Quotes[i].EarlierLinks = nil
+			f.Quotes[i].EarlierLinks, f.Quotes[i].EarlierLinkHashes = nil, nil
 		}
 	}
 	return b, Problems{}, nil

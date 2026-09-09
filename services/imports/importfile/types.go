@@ -270,7 +270,10 @@ type Invoice struct {
 	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
 	Project      string   `json:"project,omitempty" import:"ref(projects)"`
 	EarlierLinks []string `json:"earlier_links,omitempty" import:"list of path"`
-	Fields       Fields   `json:"fields,omitempty" import:"fields"`
+	// EarlierLinkHashes are earlier links by their hashes alone, as
+	// BillCycle keeps them, and so as its export of everything gives them.
+	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
+	Fields            Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // Line is one of a document's lines: an item, or a discount on the lines
@@ -386,7 +389,9 @@ type Quote struct {
 	CreatedBy    string      `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string      `json:"created_at,omitempty" import:"instant"`
 	EarlierLinks []string    `json:"earlier_links,omitempty" import:"list of path"`
-	Fields       Fields      `json:"fields,omitempty" import:"fields"`
+	// EarlierLinkHashes are as an invoice's are.
+	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
+	Fields            Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // QuoteLine is one of a quote's lines: as an invoice's, billed once, or

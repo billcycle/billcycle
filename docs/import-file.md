@@ -66,6 +66,7 @@ Every field is one of these types. Each field's row below says which.
 | `list of email` | a list of them: `["office@example.com"]` |
 | `list of text` | a list of text: `["Backups", "Phones"]` |
 | `list of path` | a list of paths, each as an address has it after its host, starting with `/`, with its query if it has one: `["/billing/invoices/view/7f3a9c2e41b8"]`. Each is 2,000 characters at most, every `%` in it starts an escape of two hexadecimal digits, and a list holds five at most |
+| `list of hash` | a list of earlier links' hashes, as BillCycle keeps them: each the SHA-256 of a path as [Earlier links](#earlier-links) compares it, written as 64 lowercase hexadecimal digits. A list holds five at most |
 | `int` | a whole number, without quotes: `30` |
 | `bool` | `true` or `false` |
 | `day` | a day as `2026-12-04`, in the business's time zone |
@@ -443,6 +444,7 @@ draft BillCycle adds it to does.
 | `quote` | ref(quotes) | no | the quote whose approval made it, as above |
 | `project` | ref(projects) | no | the project whose work it bills, as above |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
+| `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -708,6 +710,7 @@ counts them. One whose day comes later is reminded on that day.
 | `created_by` | user | no | who wrote it; the importing Admin if left out |
 | `created_at` | instant | no | when it was written; the moment of the import if left out |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
+| `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on quotes. A sent quote keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -1027,6 +1030,14 @@ problem with one names the record, and the path by its place in the
 list: `earlier_links[2]`. The server's log says "(withheld)" in place of
 any address the site is asked for that is not one of BillCycle's own, as
 it may be an earlier link.
+
+As BillCycle keeps an earlier link's hash alone, its export of everything
+gives the earlier links it keeps as `earlier_link_hashes`: the SHA-256 of
+each path, as it is compared above. An import keeps a hash as it keeps
+the hash of a path, and a browser that asks for the path is sent on to
+the document's link. What is said above of paths holds for hashes, but
+that a hash cannot be checked for a path BillCycle answers itself: no
+hash is that of a path in the file, or another hash it gives.
 
 ## People who had a login
 

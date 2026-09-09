@@ -276,6 +276,43 @@ func TestRead(t *testing.T) {
 				"subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
 				"earlier_links": ["/a", "/b", "/c", "/d", "/e", "/f"]}`}),
 			[]string{"quotes.jsonl, line 1, q1: earlier_links holds 6 paths, and 5 at most are kept."}},
+		{"earlier links' hashes that are not hashes", zipOf(t, manifestOf(`"customers": 1, "quotes": 3`, ""),
+			entry{"customers.jsonl", customer("c1", "")}, entry{"quotes.jsonl", `{"id": "q1", "customer": "c1",
+				"number": "QUO-1", "status": "pending", "issued_on": "2026-12-01", "valid_until": "2026-12-31",
+				"currency": "USD", "lines": [{"kind": "item", "taxable": false, "amount": "0.00"}],
+				"subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": ["` + strings.Repeat("0a", 32) + `", "` + strings.Repeat("0A", 32) + `", 7,
+				"` + strings.Repeat("0a", 31) + `", "` + strings.Repeat("0g", 32) + `"]}` + "\n" + `{"id": "q2",
+				"customer": "c1", "number": "QUO-2", "status": "pending", "issued_on": "2026-12-01",
+				"valid_until": "2026-12-31", "currency": "USD", "lines": [{"kind": "item", "taxable": false,
+				"amount": "0.00"}], "subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": ["a", "b", "c", "d", "e", "f"]}` + "\n" + `{"id": "q3",
+				"customer": "c1", "number": "QUO-3", "status": "pending", "issued_on": "2026-12-01",
+				"valid_until": "2026-12-31", "currency": "USD", "lines": [{"kind": "item", "taxable": false,
+				"amount": "0.00"}], "subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": "a"}`}), []string{
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[2] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[3] should be text.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[4] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[5] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes holds 6 hashes, and 5 at most are kept.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[1] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[2] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[3] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[4] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[5] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[6] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 3, q3: earlier_link_hashes should be a list.",
+		}},
 		{"a ref too long", zipOf(t, manifestOf(`"customers": 1, "payments": 1`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"payments.jsonl", `{"id": "p1", "customer": "` +
 				strings.Repeat("c", 65) + `", "method": "check", "amount": "10.00", "currency": "USD", ` +

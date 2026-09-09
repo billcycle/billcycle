@@ -28,13 +28,14 @@ import (
 
 // carrying is a document of the file that carries earlier links: its kind
 // as the file names it, the line it is on, its id, whether it is a draft,
-// and the paths.
+// and the paths, and the hashes of paths, it carries.
 type carrying struct {
-	kind  string
-	at    int
-	id    string
-	draft bool
-	paths []string
+	kind   string
+	at     int
+	id     string
+	draft  bool
+	paths  []string
+	hashes []string
 }
 
 // carryingLinks are the file's documents that carry earlier links, the
@@ -42,14 +43,38 @@ type carrying struct {
 func carryingLinks(f *importfile.File) []carrying {
 	var out []carrying
 	for _, q := range f.Quotes {
-		if len(q.EarlierLinks) > 0 {
-			out = append(out, carrying{"quotes", q.At, q.ID, q.Status == models.QuoteDraft, q.EarlierLinks})
+		if len(q.EarlierLinks) > 0 || len(q.EarlierLinkHashes) > 0 {
+			out = append(out, carrying{"quotes", q.At, q.ID, q.Status == models.QuoteDraft, q.EarlierLinks,
+				q.EarlierLinkHashes})
 		}
 	}
 	for _, inv := range f.Invoices {
-		if len(inv.EarlierLinks) > 0 {
-			out = append(out, carrying{"invoices", inv.At, inv.ID, inv.Status == models.InvoiceDraft, inv.EarlierLinks})
+		if len(inv.EarlierLinks) > 0 || len(inv.EarlierLinkHashes) > 0 {
+			out = append(out, carrying{"invoices", inv.At, inv.ID, inv.Status == models.InvoiceDraft,
+				inv.EarlierLinks, inv.EarlierLinkHashes})
 		}
+	}
+	return out
+}
+
+// kept is an earlier link a document carries as it is kept: the field of
+// the record that gives it and its place there, which a problem names it
+// by, and its hash.
+type kept struct {
+	field string
+	n     int
+	hash  string
+}
+
+// kept are the earlier links d carries, as they are kept: its paths by
+// their hashes, then the hashes it gives.
+func (d *carrying) kept() []kept {
+	out := make([]kept, 0, len(d.paths)+len(d.hashes))
+	for j, p := range d.paths {
+		out = append(out, kept{"earlier_links", j + 1, earlier.Hash(p)})
+	}
+	for j, h := range d.hashes {
+		out = append(out, kept{"earlier_link_hashes", j + 1, h})
 	}
 	return out
 }
@@ -58,13 +83,14 @@ func carryingLinks(f *importfile.File) []carrying {
 // to their documents: a draft that carries any, as it was never sent and
 // no link opens one; a path BillCycle answers itself, which a browser
 // would never be sent on from; and a path another document, or the same
-// one, carries too, as each leads to one. Each problem names the path by
-// its place in its record's list, never by what it is. The dry run counts
-// the invoices and the quotes that keep theirs, and says for how long.
+// one, carries too, as each leads to one, given as a path or by its hash.
+// Each problem names the path by its place in its record's list, never by
+// what it is. The dry run counts the invoices and the quotes that keep
+// theirs, and says for how long.
 func (w *work) checkEarlierLinks() {
 	type place struct {
 		doc *carrying
-		n   int
+		kept
 	}
 	seen := map[string]place{}
 	docs := carryingLinks(w.file)
@@ -84,25 +110,23 @@ func (w *work) checkEarlierLinks() {
 		d := &docs[i]
 		bad := func(format string, args ...any) { w.problem(d.kind, d.at, d.id, format, args...) }
 		if d.draft {
-			bad("it is a draft, which was never sent, and carries no earlier_links.")
+			bad("it is a draft, which was never sent, and carries no earlier links.")
 			continue
 		}
-		for j, p := range d.paths {
-			n := j + 1
-			if earlier.Answered(p) {
-				bad("earlier_links[%d] is a path BillCycle answers itself, and can lead nowhere else.", n)
+		for _, k := range d.kept() {
+			if k.field == "earlier_links" && earlier.Answered(d.paths[k.n-1]) {
+				bad("earlier_links[%d] is a path BillCycle answers itself, and can lead nowhere else.", k.n)
 				continue
 			}
-			h := earlier.Hash(p)
-			first, twice := seen[h]
+			first, twice := seen[k.hash]
 			switch {
 			case !twice:
-				seen[h] = place{d, n}
+				seen[k.hash] = place{d, k}
 			case first.doc == d:
-				bad("earlier_links[%d] is earlier_links[%d] again.", n, first.n)
+				bad("%s[%d] is %s[%d] again.", k.field, k.n, first.field, first.n)
 			default:
-				bad("earlier_links[%d] is earlier_links[%d] of %s, on line %d of %s: a path leads to one document.",
-					n, first.n, first.doc.id, first.doc.at, importfile.Member(first.doc.kind))
+				bad("%s[%d] is %s[%d] of %s, on line %d of %s: a path leads to one document.", k.field, k.n,
+					first.field, first.n, first.doc.id, first.doc.at, importfile.Member(first.doc.kind))
 			}
 		}
 	}
@@ -112,7 +136,8 @@ func (w *work) checkEarlierLinks() {
 // each document that carries any, made for its customer's contact, as a
 // document sent to them has one, which opens it for as long as links in
 // emails last, from the import; and each of its paths, as the path's hash
-// alone, beside the link it leads to (services/earlier).
+// alone, and each hash it gives, beside the link it leads to
+// (services/earlier).
 func (w *work) writeEarlierLinks(ctx context.Context, tx *gorm.DB) error {
 	docs := carryingLinks(w.file)
 	if len(docs) == 0 {
@@ -136,9 +161,9 @@ func (w *work) writeEarlierLinks(ctx context.Context, tx *gorm.DB) error {
 			return err
 		}
 		w.noteRow("document_links", l.ID, d.id)
-		for _, p := range d.paths {
+		for _, k := range d.kept() {
 			rows = append(rows, models.EarlierLink{
-				ImportID: w.importID, PathHash: earlier.Hash(p), LinkID: l.ID, CreatedAt: w.now,
+				ImportID: w.importID, PathHash: k.hash, LinkID: l.ID, CreatedAt: w.now,
 			})
 		}
 	}

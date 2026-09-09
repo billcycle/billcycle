@@ -46,8 +46,12 @@ func TestCheckEarlierLinks(t *testing.T) {
 			invoiceOf(t, f, "inv-summit-january").EarlierLinks = []string{secret}
 			quoteOf(t, f, "q-bluebird-second").EarlierLinks = []string{secret + "0"}
 		}, "quotes.jsonl, line 5, q-bluebird-second: it is a draft, which was never sent, and carries no " +
-			"earlier_links.\ninvoices.jsonl, line 19, inv-summit-january: it is a draft, which was never sent, and " +
-			"carries no earlier_links."},
+			"earlier links.\ninvoices.jsonl, line 19, inv-summit-january: it is a draft, which was never sent, and " +
+			"carries no earlier links."},
+		{"a draft that carries hashes", func(t *testing.T, f *importfile.File) {
+			invoiceOf(t, f, "inv-summit-january").EarlierLinkHashes = []string{earlier.Hash(secret)}
+		}, "invoices.jsonl, line 19, inv-summit-january: it is a draft, which was never sent, and carries no " +
+			"earlier links."},
 		{"paths BillCycle answers", func(t *testing.T, f *importfile.File) {
 			invoiceOf(t, f, "inv-2026-0009").EarlierLinks = []string{secret, "/invoices/0b1c2d3e?key=1"}
 			quoteOf(t, f, "q-mapleton-wifi").EarlierLinks = []string{"/?quote=0b1c2d3e", "/Q/0b1c2d3e"}
@@ -63,6 +67,19 @@ func TestCheckEarlierLinks(t *testing.T) {
 			invoiceOf(t, f, "inv-2026-0013").EarlierLinks = []string{"/x", secret}
 		}, "invoices.jsonl, line 15, inv-2026-0013: earlier_links[2] is earlier_links[1] of q-harbor-refresh, on " +
 			"line 4 of quotes.jsonl: a path leads to one document."},
+		{"the hash of a path twice in a document", func(t *testing.T, f *importfile.File) {
+			inv := invoiceOf(t, f, "inv-2026-0009")
+			inv.EarlierLinks = []string{secret}
+			inv.EarlierLinkHashes = []string{earlier.Hash("/x"), earlier.Hash(secret + "#top")}
+		}, "invoices.jsonl, line 11, inv-2026-0009: earlier_link_hashes[2] is earlier_links[1] again."},
+		{"a hash of two documents", func(t *testing.T, f *importfile.File) {
+			quoteOf(t, f, "q-harbor-refresh").EarlierLinkHashes = []string{earlier.Hash(secret)}
+			invoiceOf(t, f, "inv-2026-0013").EarlierLinkHashes = []string{earlier.Hash(secret)}
+		}, "invoices.jsonl, line 15, inv-2026-0013: earlier_link_hashes[1] is earlier_link_hashes[1] of " +
+			"q-harbor-refresh, on line 4 of quotes.jsonl: a path leads to one document."},
+		{"hashes alone", func(t *testing.T, f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0009").EarlierLinkHashes = []string{earlier.Hash(secret)}
+		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -156,6 +173,38 @@ func TestWriteEarlierLinks(t *testing.T) {
 			Error; err != nil || n != int64(want) {
 			t.Errorf("the import notes %d of its %s (%v), want %d", n, table, err, want)
 		}
+	}
+}
+
+// A hash an export of everything gives is kept as it is, after the hashes
+// of the paths its document carries, and leads to the document's link as
+// the path it is the hash of would.
+func TestWriteEarlierLinkHashes(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	const path = "/billing/quotes/view/5e6f7a8b9c0d"
+	d := invoiceOf(t, f, "inv-2026-0009")
+	d.EarlierLinkHashes = []string{earlier.Hash(path)}
+	paths := len(d.EarlierLinks)
+	q := quoteOf(t, f, "q-harbor-refresh")
+	q.EarlierLinks, q.EarlierLinkHashes = nil, []string{earlier.Hash(path + "/again")}
+	var invoice []models.EarlierLink
+	var quote int64
+	l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, w *work) {
+		inv, qq := w.invoiceByID["inv-2026-0009"].row.ID, w.quoteByID["q-harbor-refresh"].row.ID
+		link := func(kind string, id uint64) *gorm.DB {
+			return tx.Model(&models.EarlierLink{}).Joins("JOIN document_links ON document_links.id = "+
+				"earlier_links.link_id").Where("document_links.kind = ? AND document_links.document_id = ?", kind, id)
+		}
+		if err := link(models.LinkInvoice, inv).Order("earlier_links.id").Find(&invoice).Error; err != nil {
+			t.Error(err)
+		}
+		if err := link(models.LinkQuote, qq).Count(&quote).Error; err != nil {
+			t.Error(err)
+		}
+	})
+	if len(invoice) != paths+1 || invoice[paths].PathHash != earlier.Hash(path) || quote != 1 {
+		t.Errorf("the invoice keeps %+v, of %d paths and a hash; the quote %d", invoice, paths, quote)
 	}
 }
 
@@ -272,6 +321,8 @@ func TestLeavingTheEarlierLinksOut(t *testing.T) {
 	l := newLab(t)
 	f := sample(t)
 	invoiceOf(t, f, "inv-2026-0009").EarlierLinks = []string{"/invoices/0b1c2d3e"}
+	invoiceOf(t, f, "inv-2026-0010").EarlierLinkHashes = []string{earlier.Hash("/invoices/0b1c2d3e")}
+	quoteOf(t, f, "q-harbor-refresh").EarlierLinkHashes = []string{earlier.Hash("/x")}
 	var made int64
 	w := l.workOut(t, fileOf(t, f), Choices{LeaveLinks: true}, func(tx *gorm.DB, _ *work) {
 		if err := tx.Model(&models.DocumentLink{}).Count(&made).Error; err != nil {
