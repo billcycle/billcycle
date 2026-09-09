@@ -25,6 +25,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -386,10 +387,12 @@ func TestInvoicesThatStopTheImport(t *testing.T) {
 		{"a reason on another", func(f *importfile.File) { f.Invoices[0].VoidReason = "Why" },
 			"void_reason is given, and only a void invoice has one."},
 		{"too many lines", func(f *importfile.File) {
-			for range 200 {
+			// An invoice has room for a line of each of its late fees, and of
+			// the deposit it takes off, beside its editor's 200.
+			for range 200 + settings.MaxLateFees + 1 {
 				f.Invoices[0].Lines = append(f.Invoices[0].Lines, f.Invoices[0].Lines[0])
 			}
-		}, "it has 201 lines, and an invoice has 200 at most."},
+		}, "it has 214 lines, and an invoice has 213 at most."},
 		{"an item for nothing", func(f *importfile.File) { f.Invoices[0].Lines[0].Description = "" },
 			"lines[1].description is missing: every item says what it is for."},
 		{"an item without a quantity", func(f *importfile.File) { f.Invoices[0].Lines[0].Quantity = "" },

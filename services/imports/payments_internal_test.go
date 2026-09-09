@@ -64,6 +64,26 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 		{"more paid than came", func(f *importfile.File) {
 			paymentOf(t, f, "pay-summit-september").Amount = "200.00"
 		}, "its allocations come to 240.00, more than its amount of 200.00."},
+		{"less than nothing to give back", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").GiveBack = "-1.00"
+		}, "give_back is -1.00: what is to go back is 0 or more."},
+		{"money to give back with too many places", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").GiveBack = "1.001"
+		}, "pay-summit-september: give_back has more places than USD has."},
+		{"more to give back than went to no invoice", func(f *importfile.File) {
+			paymentOf(t, f, "pay-summit-september").GiveBack = "150.01"
+		}, "give_back is 150.01, and 150.00 of it went to no invoice and is left once its refunds are taken off."},
+		{"more to give back than its refunds left", func(f *importfile.File) {
+			f.Payments = append(f.Payments, importfile.Payment{
+				ID: "pay-mapleton-back", Customer: "cus-mapleton", Method: models.MethodCheck, Amount: "80.00",
+				Currency: "USD", ReceivedOn: "2026-12-07", Status: models.PaymentPartRefunded, GiveBack: "80.00",
+			})
+			f.Refunds = append(f.Refunds, importfile.Refund{
+				ID: "ref-mapleton-back", Payment: "pay-mapleton-back", Amount: "30.00",
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-12-08",
+			})
+		}, "pay-mapleton-back: give_back is 80.00, and 50.00 of it went to no invoice and is left once its refunds " +
+			"are taken off."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -187,5 +207,67 @@ func TestPaymentsLeftOut(t *testing.T) {
 	b, _, err := FileSource().Read(context.Background(), Staged{Data: Sample()}, Choices{Leave: []string{"tax_rates"}})
 	if err != nil || b.Paid != nil || b.Unlinked["invoice_payments"] != 0 {
 		t.Errorf("%+v, %v", b, err)
+	}
+}
+
+// Money that went to no invoice that staff marked to give back as they
+// recorded the payment comes across as BillCycle keeps it: the payment says
+// it is to go back, none of it is its customer's account credit, and what
+// is left of it once the payment's refunds took theirs, which take it
+// first, waits for a refund to take it. Marked and all gone back, it still
+// says it was marked; and a payment that gives none keeps what it left as
+// account credit.
+func TestMoneyToGiveBack(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	// Summit Peak's check for 100.00 paid nothing, and all of it is to go
+	// back; Mapleton's 80.00 paid nothing either, and 30.00 of it has gone
+	// back; and all of Juniper Ridge's 20.00 has.
+	for _, p := range []struct{ id, check, customer, amount, status, back string }{
+		{"pay-summit-back", "Check 4410", "cus-summit-peak", "100.00", models.PaymentSucceeded, "100.00"},
+		{"pay-mapleton-back", "Check 2231", "cus-mapleton", "80.00", models.PaymentPartRefunded, "50.00"},
+		{"pay-juniper-back", "Check 518", "cus-juniper-ridge", "20.00", models.PaymentRefunded, "0.00"},
+	} {
+		f.Payments = append(f.Payments, importfile.Payment{
+			ID: p.id, Customer: p.customer, Method: models.MethodCheck, Reference: p.check,
+			Amount: importfile.Money(p.amount), Currency: "USD", ReceivedOn: "2026-12-07", Status: p.status,
+			GiveBack: importfile.Money(p.back),
+		})
+	}
+	for _, r := range []struct{ id, payment, amount string }{
+		{"ref-mapleton-back", "pay-mapleton-back", "30.00"}, {"ref-juniper-back", "pay-juniper-back", "20.00"},
+	} {
+		f.Refunds = append(f.Refunds, importfile.Refund{
+			ID: r.id, Payment: r.payment, Amount: importfile.Money(r.amount), Reason: models.RefundCustomerAsked,
+			RefundedOn: "2026-12-08",
+		})
+	}
+	f.Manifest.Totals.Payments = map[string]importfile.PaymentTotals{"USD": {Amount: "13265.00", Unapplied: "300.00"}}
+	f.Manifest.Totals.Refunds = map[string]importfile.RefundTotals{"USD": {Amount: "820.00"}}
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+		byCheck := map[string]models.Payment{}
+		for _, p := range paymentsOf(t, tx) {
+			byCheck[p.Reference] = p
+		}
+		for check, want := range map[string]struct {
+			status, leftOver    string
+			unapplied, giveBack int64
+		}{
+			"Check 4410": {models.PaymentSucceeded, models.LeftGiveBack, 10000, 10000},
+			"Check 2231": {models.PaymentPartRefunded, models.LeftGiveBack, 5000, 5000},
+			"Check 518":  {models.PaymentRefunded, models.LeftGiveBack, 0, 0},
+			// Summit Peak's check of September, whose 150.00 left is its
+			// account credit.
+			"Check 1187": {models.PaymentSucceeded, models.LeftCredit, 15000, 0},
+		} {
+			p := byCheck[check]
+			if p.Status != want.status || p.LeftOver != want.leftOver || p.Unapplied != want.unapplied ||
+				p.GiveBack != want.giveBack || p.Credit() != want.unapplied-want.giveBack {
+				t.Errorf("%s: %+v", check, p)
+			}
+		}
+	})
+	if got := said(w); got != "" {
+		t.Errorf("problems:\n%s", got)
 	}
 }

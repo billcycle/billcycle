@@ -62,6 +62,7 @@ Every field is one of these types. Each field's row below says which.
 | `id` | text of 1 to 64 characters, unique among the records of its kind |
 | `ref(kind)` | the id of a record of that kind in the same file |
 | `text N` | text of at most N bytes in UTF-8, which is N characters of plain English |
+| `chars N` | text of at most N characters, however many bytes each takes in UTF-8, as BillCycle counts what it keeps there |
 | `email` | an email address, of 254 characters at most |
 | `list of email` | a list of them: `["office@example.com"]` |
 | `list of text` | a list of text: `["Backups", "Phones"]` |
@@ -154,7 +155,7 @@ and left out, it is none.
 | Field | Type | Required | What it holds |
 |---|---|---|---|
 | `amount` | money | yes | the payments' amounts |
-| `unapplied` | money | yes | what of them went to no invoice: the customers' account credit |
+| `unapplied` | money | yes | what of them went to no invoice: the customers' account credit, and the money to give back to them |
 
 <!-- importfile: CreditNoteTotals -->
 | Field | Type | Required | What it holds |
@@ -329,7 +330,7 @@ document BillCycle sends does.
 |---|---|---|---|
 | `id` | id | yes | what records' `fields` name it by |
 | `record` | one of | yes | the records it is on: `customer`, `invoice`, `quote` or `payment` |
-| `name` | text 100 | yes | what it is called, which makes its variable |
+| `name` | chars 100 | yes | what it is called, which makes its variable |
 | `kind` | one of | yes | what it holds, as below: `text`, `number`, `date`, `yes_no`, `one_of` or `several_of` |
 | `choices` | list of text | no | what `one_of` and `several_of` offer, in their order: 1 to 100, each of 100 characters at most, and none twice. Given on those alone |
 | `on_pdf` | bool | no | it is printed on the records' documents |
@@ -337,6 +338,7 @@ document BillCycle sends does.
 | `in_emails` | bool | no | an email template may write it |
 | `customer_edits` | bool | no | the customer may change it in the portal: on a field on customers that the portal shows alone |
 | `required` | bool | no | staff fill it in whenever they save one of the records. What the file's records hold is taken as it is |
+| `required_when` | ref(custom_fields) | no | the `yes_no` field on customers, other than itself, whose yes alone makes it required: on a record whose customer holds yes there. Given with `required` alone |
 | `added_by` | user | no | who added it; the importing Admin if left out |
 
 A record's `fields` hold what it holds in custom fields, each by the
@@ -425,7 +427,7 @@ draft BillCycle adds it to does.
 | `send_to` | list of email | no | where it goes, 20 at most; where its customer's invoices go if left out |
 | `note` | text 1000 | no | printed on it |
 | `terms_text` | text 1000 | no | its terms, printed on it |
-| `lines` | list | yes | from 1 to 200, below |
+| `lines` | list | yes | from 1 to 213, below: 200 of its own, as its editor allows, and room for a line for each of its late fees, 12 at most, and one for the deposit it takes off, as BillCycle's export of everything writes them |
 | `taxes` | list | no | below, in the order they apply |
 | `subtotal` | money | yes | |
 | `tax` | money | yes | |
@@ -495,6 +497,7 @@ as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
 | `recorded_by` | user | no | who recorded it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
+| `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
 | `fields` | fields | no | what it holds in custom fields on payments |
 
 ### allocations
@@ -503,7 +506,8 @@ What of a payment went to each invoice. Together they come to the
 payment's amount at most, and to an invoice's total at most. Each names
 an invoice of the payment's customer, which is not a draft, nor void
 unless refunds took all of it back. What is left of the payment is its
-customer's account credit, which pays their next invoices.
+customer's account credit, which pays their next invoices, but for what
+`give_back` says is to go back to them.
 
 <!-- importfile: Allocation -->
 | Field | Type | Required | What it holds |
@@ -560,7 +564,7 @@ of a 450.00 invoice, which is then due with 350.00 owed:
 | `invoice` | ref(invoices) | no | the invoice it was issued for: one of its customer's, and not a draft. It comes to that invoice's total at most |
 | `number` | text 64 | yes | its number, kept as written, and unique among the file's credit notes |
 | `status` | one of | yes | `open`, `applied`, `refunded` or `void`, as above |
-| `reason` | text 1000 | yes | why the credit was given, as the customer reads it on the credit note |
+| `reason` | chars 1000 | yes | why the credit was given, as the customer reads it on the credit note |
 | `issued_on` | day | yes | the day it is dated |
 | `currency` | text 3 | yes | its customer's currency |
 | `amount` | money | yes | the credit before tax, above 0 |
@@ -622,7 +626,7 @@ note is `refunded`:
 | `id` | id | yes | |
 | `payment` | ref(payments) | yes | the payment it gave back from, or through |
 | `amount` | money | yes | above 0 |
-| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; and `credit_note` for a credit note's credit, and for that alone |
+| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; `credit_note` for a credit note's credit, and for that alone; and `at_provider` for one made in the payment provider's own dashboard, as BillCycle records those |
 | `note` | text 1000 | no | what was written with it: given with `other`. A credit note's refund takes the credit note's reason if left out |
 | `refunded_on` | day | yes | the day it was given back: on or after the payment's `received_on`, and for a credit note's refund on or after its `issued_on` and on or before its `voided_on` |
 | `refunded_by` | user | no | who gave it; the importing Admin if left out |
@@ -750,7 +754,7 @@ or a signed copy does not come across.
 | `recorded_by` | user | no | who recorded it: given when it came through staff alone; the importing Admin if left out then |
 | `typed_name` | text 255 | no | the name typed to sign a yes given online |
 | `terms` | text 16000 | no | the terms a yes given online agreed to |
-| `reason` | text 1000 | no | why it was declined: given on a declined quote alone |
+| `reason` | chars 1000 | no | why it was declined: given on a declined quote alone |
 | `ip_address` | text 45 | no | the address an answer given online came from |
 | `user_agent` | text 255 | no | the browser it came from |
 
@@ -958,7 +962,7 @@ stop it before the file is written, and its time comes as an entry.
 | `milestone` | id | no | the `id` of the milestone of its project it was worked on, on a project at a fixed price alone |
 | `worked_on` | day | yes | the day it was worked, by the day of the import |
 | `minutes` | int | yes | how long, from 1 to 1440, a day |
-| `note` | text 500 | no | what was done, in a few words |
+| `note` | chars 500 | no | what was done, in a few words |
 | `billable` | bool | yes | whether it is billable, as above: `true` on a fixed price's time, and `false` on time internal or on no project |
 | `invoice` | ref(invoices) | no | the invoice that billed it: one not void, that names its project, billed by the hour; given with `invoice_line` |
 | `invoice_line` | int | no | the line of that invoice that billed it, from 1: an item, billing no milestone; given with `invoice` |

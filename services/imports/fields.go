@@ -49,10 +49,12 @@ type value struct {
 // Settings › Custom fields would add it, and notes what stops the import:
 // a field called as another of the file's on the same records is, or
 // making the same variable; choices on a type that offers none, or none on
-// one that does; and a customer let change a field the portal does not
-// show them. One set by hand that a field clashes with is the write's to
-// find (writeFields), as it may be added until then.
+// one that does; a customer let change a field the portal does not show
+// them; and a field required by another that is not a yes-or-no field on
+// customers (checkWhen). One set by hand that a field clashes with is the
+// write's to find (writeFields), as it may be added until then.
 func (w *work) checkFields() {
+	defer w.checkWhen()
 	names, vars := map[string]*importfile.CustomField{}, map[string]*importfile.CustomField{}
 	for i := range w.file.CustomFields {
 		f := &w.file.CustomFields[i]
@@ -100,6 +102,32 @@ func (w *work) checkFields() {
 		names[name], vars[variable] = f, f
 		w.fields = append(w.fields, cf)
 		w.fieldByID[f.ID] = cf
+	}
+}
+
+// checkWhen notes each field required only while a customer's yes-or-no
+// field says yes whose condition Settings › Custom fields would refuse:
+// one not required at all, and one that names a field that is not a
+// yes-or-no field on customers, or itself.
+func (w *work) checkWhen() {
+	for _, cf := range w.fields {
+		f := cf.file
+		if f.RequiredWhen == "" {
+			continue
+		}
+		bad := func(format string, args ...any) {
+			cf.bad = true
+			w.problem("custom_fields", f.At, f.ID, format, args...)
+		}
+		// The reader has found the field it names in the file.
+		by := w.fieldByID[f.RequiredWhen].file
+		switch {
+		case !f.Required:
+			bad("required_when is given, and required is not: it says when a required field is required.")
+		case by == f || by.Record != models.FieldOnCustomer || by.Kind != models.FieldYesNo:
+			bad("required_when is %s, and a field is required only by a yes_no field on customers other than "+
+				"itself.", f.RequiredWhen)
+		}
 	}
 }
 
@@ -232,6 +260,19 @@ func (w *work) writeFields(ctx context.Context, tx *gorm.DB) error {
 		}
 		w.setID("custom_fields", f.file.ID, f.row.ID)
 		w.noteRow("custom_fields", f.row.ID, f.file.ID)
+	}
+	// A field required by another names it once both are written, as the
+	// one it names may come after it.
+	for _, f := range w.fields {
+		if f.file.RequiredWhen == "" {
+			continue
+		}
+		by := w.fieldByID[f.file.RequiredWhen].row.ID
+		f.row.RequiredWhenID = &by
+		if err := tx.WithContext(ctx).Model(&models.CustomField{}).Where("id = ?", f.row.ID).
+			Update("required_when_id", by).Error; err != nil {
+			return fmt.Errorf("write when custom field %s is required: %w", f.file.ID, err)
+		}
 	}
 	return nil
 }

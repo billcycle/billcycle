@@ -163,6 +163,36 @@ func TestCheckTheCustomFieldsAndWhatTheRecordsHold(t *testing.T) {
 		{"too long", func(t *testing.T, f *importfile.File) {
 			paymentOf(t, f, "pay-2025-0397").Fields["cf-deposit-slip"] = strings.Repeat("x", 501)
 		}, "payments.jsonl, line 2, pay-2025-0397: fields.cf-deposit-slip: Deposit slip is 500 characters at most."},
+		{"required while a customer's field says yes", func(t *testing.T, f *importfile.File) {
+			po := fieldOf(t, f, "cf-po-number")
+			po.Required, po.RequiredWhen = true, "cf-po-required"
+		}, ""},
+		{"a condition on a field not required", func(t *testing.T, f *importfile.File) {
+			fieldOf(t, f, "cf-po-number").RequiredWhen = "cf-po-required"
+		}, "custom_fields.jsonl, line 5, cf-po-number: required_when is given, and required is not: it says when a " +
+			"required field is required."},
+		{"required by a field that is not yes or no", func(t *testing.T, f *importfile.File) {
+			po := fieldOf(t, f, "cf-po-number")
+			po.Required, po.RequiredWhen = true, "cf-account-manager"
+		}, "custom_fields.jsonl, line 5, cf-po-number: required_when is cf-account-manager, and a field is required " +
+			"only by a yes_no field on customers other than itself."},
+		{"required by a field on invoices", func(t *testing.T, f *importfile.File) {
+			po := fieldOf(t, f, "cf-po-number")
+			po.Required, po.RequiredWhen = true, "cf-site-visits"
+			visits := fieldOf(t, f, "cf-site-visits")
+			visits.Kind, visits.Name = models.FieldYesNo, "Visited"
+			for i := range f.Invoices {
+				if _, ok := f.Invoices[i].Fields["cf-site-visits"]; ok {
+					f.Invoices[i].Fields["cf-site-visits"] = true
+				}
+			}
+		}, "custom_fields.jsonl, line 5, cf-po-number: required_when is cf-site-visits, and a field is required " +
+			"only by a yes_no field on customers other than itself."},
+		{"required by itself", func(t *testing.T, f *importfile.File) {
+			po := fieldOf(t, f, "cf-po-required")
+			po.Required, po.RequiredWhen = true, "cf-po-required"
+		}, "custom_fields.jsonl, line 1, cf-po-required: required_when is cf-po-required, and a field is required " +
+			"only by a yes_no field on customers other than itself."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -260,6 +290,34 @@ func TestWriteTheCustomFieldsAndWhatTheRecordsHold(t *testing.T) {
 		return e["username"] == "sortiz"
 	}) {
 		t.Errorf("users: %+v", x)
+	}
+}
+
+// A field required only while a customer's yes-or-no field says yes is
+// written so, naming the field it is required by, which may come after
+// it in the file.
+func TestWriteAFieldRequiredByAnother(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	po := fieldOf(t, f, "cf-po-number")
+	po.Required, po.RequiredWhen = true, "cf-po-required"
+	// The field it is required by comes after it.
+	slices.Reverse(f.CustomFields)
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, w *work) {
+		var number, required models.CustomField
+		if err := tx.Where("name = ?", "PO number").Take(&number).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Where("name = ?", "PO required").Take(&required).Error; err != nil {
+			t.Fatal(err)
+		}
+		if !number.Required || number.RequiredWhenID == nil || *number.RequiredWhenID != required.ID ||
+			required.RequiredWhenID != nil {
+			t.Errorf("PO number is %+v, PO required %+v", number, required)
+		}
+	})
+	if said(w) != "" {
+		t.Fatal(said(w))
 	}
 }
 

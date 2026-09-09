@@ -167,7 +167,7 @@ func (w *work) checkSubscriptionLines(s *subscription, bad func(string, ...any))
 	for j, l := range f.Lines {
 		ls[j] = l.Line
 	}
-	lines, products := w.linesOf(f.ID, "a subscription", ls, m)
+	lines, products := w.linesOf(f.ID, "a subscription", maxLines, ls, m)
 	var each int64
 	for j, l := range lines {
 		s.lines = append(s.lines, models.SubscriptionLine{

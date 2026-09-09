@@ -25,6 +25,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -37,6 +38,12 @@ const (
 	maxQuantity int64 = 1_000_000_000
 	maxAmount   int64 = 1_000_000_000_000
 )
+
+// feeLines are the lines an invoice of a file may have beyond its editor's
+// own, as BillCycle's export of everything writes what the file has no
+// place for: a line for each of its late fees, as many as may stand on one
+// (settings.MaxLateFees), and one for the deposit it takes off.
+const feeLines = settings.MaxLateFees + 1
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
@@ -335,7 +342,7 @@ func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
 	f := inv.file
 	m := &amounts{w: w, bad: bad, currency: f.Currency, read: true}
 	var summed int64
-	inv.lines, inv.products = w.linesOf(inv.name(), "an invoice", f.Lines, m)
+	inv.lines, inv.products = w.linesOf(inv.name(), "an invoice", maxLines+feeLines, f.Lines, m)
 	for _, l := range inv.lines {
 		summed += l.Amount
 	}
@@ -395,12 +402,14 @@ func (a *amounts) sum(field string, m importfile.Money) int64 {
 }
 
 // linesOf reads a document's lines, as written, noting what is out of what
-// the editor allows: the lines, as an invoice keeps them, and the product
-// each names by the file's id. name is how the dry run names the document,
-// and what it is, as "an invoice", how a problem says what it allows.
-func (w *work) linesOf(name, what string, ls []importfile.Line, m *amounts) ([]models.InvoiceLine, []string) {
-	if len(ls) > maxLines {
-		m.bad("it has %d lines, and %s has %d at most.", len(ls), what, maxLines)
+// the editor allows: the lines, as an invoice keeps them, most of them at
+// most, and the product each names by the file's id. name is how the dry
+// run names the document, and what it is, as "an invoice", how a problem
+// says what it allows.
+func (w *work) linesOf(name, what string, most int, ls []importfile.Line, m *amounts,
+) ([]models.InvoiceLine, []string) {
+	if len(ls) > most {
+		m.bad("it has %d lines, and %s has %d at most.", len(ls), what, most)
 	}
 	lines := make([]models.InvoiceLine, 0, len(ls))
 	products := make([]string, 0, len(ls))

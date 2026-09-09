@@ -331,6 +331,39 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// A text BillCycle counts in characters, as a custom field's name, is
+// counted so as it is read, however many bytes its letters take, so that
+// what BillCycle kept is read back; and a refund made at the provider, as
+// BillCycle records one, is read with its reason.
+func TestReadTakesWhatBillCycleKeeps(t *testing.T) {
+	field := func(name string) []byte {
+		return zipOf(t, manifestOf(`"custom_fields": 1`, ""), entry{"custom_fields.jsonl",
+			`{"id": "f1", "record": "customer", "name": "` + name + `", "kind": "text"}`})
+	}
+	refund := zipOf(t, manifestOf(`"customers": 1, "payments": 1, "refunds": 1`, ""),
+		entry{"customers.jsonl", customer("c1", "")}, entry{"payments.jsonl", `{"id": "p1", "customer": "c1",
+			"method": "card", "amount": "10.00", "currency": "USD", "received_on": "2026-12-01",
+			"status": "refunded"}`}, entry{"refunds.jsonl", `{"id": "r1", "payment": "p1", "amount": "10.00",
+			"reason": "at_provider", "refunded_on": "2026-12-02"}`})
+	for _, tc := range []struct {
+		name string
+		file []byte
+		want []string
+	}{
+		{"a hundred letters of two bytes", field(strings.Repeat("é", 100)), nil},
+		{"one letter more", field(strings.Repeat("é", 101)),
+			[]string{"custom_fields.jsonl, line 1, f1: name is longer than 100 characters."}},
+		{"a refund made at the provider", refund, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ps := importfile.Read(tc.file)
+			if got := listed(ps); !slices.Equal(got, tc.want) {
+				t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
 func TestReadKeepsWhatItReads(t *testing.T) {
 	f, ps := importfile.Read(zipOf(t, manifestOf(`"customers": 2`, ""), entry{"customers.jsonl",
 		customer("c1", `"address": {"city": "Portland"}, "people": [{"name": "Jamie", "email": "j@example.com",
