@@ -1115,17 +1115,23 @@ like.
 
 ## An export of everything
 
-Settings › Import & export's Export everything makes a ZIP of what
-BillCycle holds: a CSV file of each kind of record, in the lists'
-columns; the PDF of every invoice, quote, receipt and credit note sent,
-in a folder for each kind, each named as the PDF's file name under
-Settings › Invoices & quotes says; and `billcycle-import.zip`, the
-import file of them all, which imports into a fresh BillCycle whole. The
-records are read as they stood at one moment, what the lists show beside
-them too; each PDF is drawn after, as its document stands then. The
-import file holds every record as this document says one does, and the
-manifest's totals are what they come to. What the file has no place for
-of its own comes as BillCycle would have it:
+Settings › Import & export's Export everything makes a ZIP of the
+records BillCycle holds and their files: a CSV file of each kind of
+record, in the lists' columns; the PDF of every invoice, quote, receipt
+and credit note sent, in a folder for each kind, each named as the PDF's
+file name under Settings › Invoices & quotes says; the files uploaded,
+under `files/`: the brand's pictures in `files/brand`, the copy of each
+customer's tax exemption certificate in `files/tax-certificates`, named
+after the customer, and the proof of each approval given to staff in
+`files/quote-proofs`, named after its quote; and `billcycle-import.zip`,
+the import file of them all, which imports into a fresh BillCycle whole.
+Settings, email templates, the activity trail and the emails sent stay
+out of it. The records are read as they stood at one moment, what the
+lists show beside them too; each PDF is drawn after, as its document
+stands then, and each file is read after. The import file holds every
+record as this document says one does, and the manifest's totals are
+what they come to. What the file has no place for of its own comes as
+BillCycle would have it:
 
 - a late fee standing on an invoice is a line of it, "Late fee, added
   Dec 3, 2026", taxed as it was, after the invoice's own lines; the
@@ -1173,8 +1179,9 @@ across](#what-does-not-come-across) names.
 
 The file holds the records alone. Staff are added on Team; settings and
 email templates are set under Settings and Email templates; files, as
-logos and certificates' copies, are not carried; and Stripe's and
-PayPal's keys are entered under Settings › Payments. Nothing the import
+logos and certificates' copies, are not carried, though an export of
+everything holds them beside the file; and Stripe's and PayPal's keys
+are entered under Settings › Payments. Nothing the import
 writes sends an email or makes a charge, but for the invitations it can
 send as it ends ([People who had a login](#people-who-had-a-login)).
 

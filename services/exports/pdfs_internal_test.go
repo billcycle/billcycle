@@ -58,19 +58,19 @@ func TestEntryName(t *testing.T) {
 		{"CONSOLE.pdf", "CONSOLE.pdf"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := entryName(tt.name, "invoices"); got != tt.want {
+			if got := entryName(tt.name, "invoices", ".pdf"); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
 	t.Run("a long name", func(t *testing.T) {
-		got := entryName(long, "invoices")
+		got := entryName(long, "invoices", ".pdf")
 		if len(got)+len(" (99999)") > maxName || !strings.HasSuffix(got, "Dental.pdf") {
 			t.Errorf("got %q, %d bytes", got, len(got))
 		}
 	})
 	t.Run("a long name cut within a letter", func(t *testing.T) {
-		got := entryName(strings.Repeat("é", 150)+".pdf", "invoices")
+		got := entryName(strings.Repeat("é", 150)+".pdf", "invoices", ".pdf")
 		if !strings.HasSuffix(got, "é.pdf") || len(got)+len(" (99999)") > maxName {
 			t.Errorf("got %q", got)
 		}

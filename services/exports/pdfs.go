@@ -88,7 +88,7 @@ func (s *Service) writePDFs(ctx context.Context, z *zip.Writer, docs []document,
 			return fmt.Errorf("draw the %s with id %d: %w", d.kind, d.id, err)
 		}
 		folder := folders[d.kind]
-		name := folder + "/" + taken.unique(folder, entryName(pdf.Name, folder))
+		name := folder + "/" + taken.unique(folder, entryName(pdf.Name, folder, ".pdf"))
 		w, err := s.create(z, name, zip.Deflate)
 		if err != nil {
 			return err
@@ -119,26 +119,23 @@ func device(name string) bool {
 // within the 255 each system's folders take.
 const maxName = 200
 
-// entryName is name, a document's file name, made one that every system
-// opening the ZIP keeps as a file of its folder: no slash or backslash,
-// which would make it a path, and none of the marks a Windows folder
-// refuses, each put as a space, spaces run together; no dot or space to
-// start it, which would hide it or make it the folder above, nor to end it
-// before its extension, which Windows drops; not a name Windows keeps for a
-// device; not too long; and a PDF's. A name left with nothing is called
-// after its folder.
-func entryName(name, folder string) string {
+// entryName is name, a file's name, made one that every system opening
+// the ZIP keeps as a file of its folder: no slash or backslash, which would
+// make it a path, and none of the marks a Windows folder refuses, each put
+// as a space, spaces run together; no dot or space to start it, which
+// would hide it or make it the folder above, nor to end it before its
+// extension, which Windows drops; not a name Windows keeps for a device;
+// not too long; and ending in ext, ".pdf" for a document's, in whichever
+// case name has it. A name left with nothing is called after its folder.
+func entryName(name, folder, ext string) string {
 	name = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) || unicode.IsControl(r) {
 			return ' '
 		}
 		return r
 	}, name)
-	ext := path.Ext(name)
-	if strings.EqualFold(ext, ".pdf") {
-		name = strings.TrimSuffix(name, ext)
-	} else {
-		ext = ".pdf"
+	if own := path.Ext(name); strings.EqualFold(own, ext) {
+		name, ext = strings.TrimSuffix(name, own), own
 	}
 	base := strings.Trim(strings.Join(strings.Fields(name), " "), ". ")
 	for len(base)+len(ext) > maxName-len(" (99999)") {

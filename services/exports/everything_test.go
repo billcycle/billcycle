@@ -177,6 +177,53 @@ func TestEverything(t *testing.T) {
 	}
 }
 
+// An export of everything holds the files staff uploaded, under files/,
+// each as it was kept: the brand's pictures Settings names, the copy of
+// each customer's certificate, named after the customer, and the proof of
+// each approval given to staff, named after its quote.
+func TestAnExportHoldsTheFilesUploaded(t *testing.T) {
+	w := newWorld(t, 0)
+	w.imported(t)
+	odd := w.odd(t)
+	keep := func(purpose, contentType string, content []byte) uint64 {
+		t.Helper()
+		f := models.StoredFile{
+			Purpose: purpose, Name: "upload", ContentType: contentType, ByteCount: int64(len(content)),
+			SHA256: "0", Content: content, Kept: true, CreatedBy: "Alex Rivera", CreatedAt: now,
+		}
+		if err := w.db.Create(&f).Error; err != nil {
+			t.Fatal(err)
+		}
+		return f.ID
+	}
+	logo := []byte("\x89PNG\r\n\x1a\n the logo")
+	certificate := []byte("%PDF-1.7 Kestrel Law's certificate")
+	w.rules.v.Branding.Logo = int(keep(models.FileLogo, "image/png", logo))
+	if err := w.db.Model(&models.Customer{}).Where("name = ?", "Kestrel Law").
+		Update("exemption_copy_id", keep(models.FileTaxCertificate, "application/pdf", certificate)).Error; err != nil {
+		t.Fatal(err)
+	}
+	files := w.everything(t)
+	var uploaded []string
+	for name := range files {
+		if strings.HasPrefix(name, "files/") {
+			uploaded = append(uploaded, name)
+		}
+	}
+	slices.Sort(uploaded)
+	proof := "files/quote-proofs/" + odd.kitchen.Number + ".eml"
+	if want := []string{"files/brand/logo.png", proof, "files/tax-certificates/Kestrel Law.pdf"}; !slices.Equal(
+		uploaded, want) {
+		t.Fatalf("files uploaded: %q, want %q", uploaded, want)
+	}
+	if !bytes.Equal(files["files/brand/logo.png"], logo) ||
+		!bytes.Equal(files["files/tax-certificates/Kestrel Law.pdf"], certificate) ||
+		!strings.HasPrefix(string(files[proof]), "From: Rosa Bell <rosa@bluebird.example>") {
+		t.Errorf("held %q, %q and %q", files["files/brand/logo.png"], files["files/tax-certificates/Kestrel Law.pdf"],
+			files[proof])
+	}
+}
+
 // An export whose records cannot be read fails, and keeps nothing of its
 // file.
 func TestAnExportWhoseRecordsCannotBeRead(t *testing.T) {

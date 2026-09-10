@@ -12,9 +12,9 @@
 // limitations under the License.
 
 // Package exports takes everything out of BillCycle: an export of
-// everything, as CSV files, the PDF of every document sent and an import
-// file that another BillCycle reads; and a period's figures for the
-// business's accountant, as CSV files. Each is made in the background, as
+// everything, as CSV files, the PDF of every document sent, the files
+// staff uploaded and an import file that another BillCycle reads; and a
+// period's figures for the business's accountant, as CSV files. Each is made in the background, as
 // a ZIP written part by part into the database, kept a day for whoever
 // asked for it to download, and listed after that as expired.
 package exports
