@@ -16,6 +16,7 @@ package exports
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -69,8 +70,11 @@ type records struct {
 	lines     map[uint64][]models.InvoiceLine
 	taxes     map[uint64][]models.InvoiceTax
 	// fees are the late fees standing on each invoice, the first added
-	// first.
-	fees map[uint64][]models.LateFee
+	// first; feesAdded are all that were ever added to it, those staff
+	// removed since among them, as the accountant's late-fees.csv counts
+	// each in the period it was added whatever became of it.
+	fees      map[uint64][]models.LateFee
+	feesAdded map[uint64][]models.LateFee
 
 	payments []models.Payment
 	payment  map[uint64]*models.Payment
@@ -223,7 +227,7 @@ func (s *Service) load(ctx context.Context, also func(tx *gorm.DB, r *records) e
 			{"invoices", q, &r.invoices, "issued_on DESC, id DESC"},
 			{"invoices' lines", q, &rd.lines, "invoice_id, line_no, id"},
 			{"invoices' taxes", q, &rd.taxes, "invoice_id, line_no, id"},
-			{"late fees", q.Where("removed_at IS NULL"), &rd.fees, "invoice_id, fee_no, id"},
+			{"late fees", q, &rd.fees, "invoice_id, fee_no, id"},
 			{"scheduled sends", q.Select("id", "invoice_id", "failed_at"), &rd.sends, "id"},
 			{"payments", q, &r.payments, "received_on DESC, id DESC"},
 			{"failed payments' tries", q.Select("id", "payment_id", "failure_message").
@@ -302,7 +306,9 @@ func (r *records) index(rd *read) {
 	}
 	r.lines = byParent(rd.lines, func(l *models.InvoiceLine) uint64 { return l.InvoiceID })
 	r.taxes = byParent(rd.taxes, func(x *models.InvoiceTax) uint64 { return x.InvoiceID })
-	r.fees = byParent(rd.fees, func(f *models.LateFee) uint64 { return f.InvoiceID })
+	r.feesAdded = byParent(rd.fees, func(f *models.LateFee) uint64 { return f.InvoiceID })
+	standing := slices.DeleteFunc(slices.Clone(rd.fees), func(f models.LateFee) bool { return !f.Standing() })
+	r.fees = byParent(standing, func(f *models.LateFee) uint64 { return f.InvoiceID })
 	r.payment = byID(r.payments, func(p *models.Payment) uint64 { return p.ID })
 	r.failures = map[uint64]string{}
 	for _, t := range rd.tries {

@@ -144,7 +144,7 @@ func (s *Service) besides(ctx context.Context, q *gorm.DB, r *records) (*beside,
 // ("2026-12-07").
 func (s *Service) tables(r *records, b *beside) []table {
 	return []table{
-		s.customersTable(r, b), invoicesTable(r), paymentsTable(r), refundsTable(r), quotesTable(r),
+		s.customersTable(r, b), invoicesTable(r), paymentsTable(r, r.payments), refundsTable(r, r.refunds), quotesTable(r),
 		creditNotesTable("credit-notes.csv", r, r.creditNotes), subscriptionsTable(r), productsTable(r),
 		projectsTable(r), timeTable(r),
 	}
@@ -330,19 +330,19 @@ func (r *records) standing(inv *models.Invoice) string {
 	return status("invoices.statuses", now)
 }
 
-// paymentsTable is payments.csv, as the list of payments exports them: each
-// one's number and, once its money came in, its receipt's; whose it is, the
-// day it came in, how it came and by what, what it paid towards invoices and
-// the fee on top, and where it stands, with the day a bank payment should
-// clear about or why its bank returned it.
-func paymentsTable(r *records) table {
+// paymentsTable is payments.csv of payments, as the list of payments
+// exports them: each one's number and, once its money came in, its
+// receipt's; whose it is, the day it came in, how it came and by what, what
+// it paid towards invoices and the fee on top, and where it stands, with
+// the day a bank payment should clear about or why its bank returned it.
+func paymentsTable(r *records, payments []models.Payment) table {
 	return table{
 		name: "payments.csv",
 		head: heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency", "amount",
 			"fee", "status", "clears", "failure"),
-		n: len(r.payments),
+		n: len(payments),
 		row: func(i int) []string {
-			p := &r.payments[i]
+			p := &payments[i]
 			receipt := ""
 			if p.Status != models.PaymentPending && p.Status != models.PaymentFailed {
 				receipt = p.Receipt()
@@ -371,17 +371,17 @@ func came(p *models.Payment) string {
 	return say("payments.paidOnline")
 }
 
-// refundsTable is refunds.csv, as the Refunds tab exports them: the payment
-// each was of, or the credit note whose credit it was, whose it was, the day
-// it went back and where to, how much, in the payment's currency, why, and
-// who gave it back.
-func refundsTable(r *records) table {
+// refundsTable is refunds.csv of refunds, as the Refunds tab exports them:
+// the payment each was of, or the credit note whose credit it was, whose it
+// was, the day it went back and where to, how much, in the payment's
+// currency, why, and who gave it back.
+func refundsTable(r *records, refunds []models.Refund) table {
 	return table{
 		name: "refunds.csv",
 		head: heads("payments.csv", "refundOf", "customer", "date", "to", "currency", "amount", "why", "by"),
-		n:    len(r.refunds),
+		n:    len(refunds),
 		row: func(i int) []string {
-			ref := &r.refunds[i]
+			ref := &refunds[i]
 			p, ok := r.payment[ref.PaymentID]
 			if !ok {
 				p = &models.Payment{}

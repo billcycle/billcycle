@@ -89,7 +89,7 @@ type maker func(ctx context.Context, e *models.Export, z *zip.Writer, m *meter) 
 
 // makers are what writes each kind of export, by its kind.
 func (s *Service) makers() map[string]maker {
-	return map[string]maker{models.ExportEverything: s.everything}
+	return map[string]maker{models.ExportEverything: s.everything, models.ExportAccountant: s.accountant}
 }
 
 // Everything starts an export of everything, by by, made in the background

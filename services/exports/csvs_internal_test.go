@@ -236,7 +236,7 @@ func TestPaymentsTable(t *testing.T) {
 		},
 		failures: map[uint64]string{3: "The account is closed."},
 	}
-	wantRows(t, paymentsTable(r), [][]string{
+	wantRows(t, paymentsTable(r, r.payments), [][]string{
 		{"Payment", "Receipt", "Customer", "Date", "How it came", "Method", "Currency", "Amount", "Fee", "Status",
 			"Clears about", "Why it failed"},
 		{"PAY-1", "RCT-1", "Harbor & Pine Dental", "2026-12-01", "Recorded by Sam Ortiz", "Check 3134", "USD", "950.00",
@@ -280,7 +280,7 @@ func TestRefundsTable(t *testing.T) {
 			{PaymentID: 1, Amount: 100, Reason: "lost", RefundedOn: "2026-12-04"},
 		},
 	}
-	wantRows(t, refundsTable(r), [][]string{
+	wantRows(t, refundsTable(r, r.refunds), [][]string{
 		{"Refund of", "Customer", "Date", "To", "Currency", "Amount", "Why", "By"},
 		{"PAY-1", "Bluebird Bakery", "2026-11-03", "Visa ••4242", "USD", "650.00", "Billed by mistake", "Sam Ortiz"},
 		{"PAY-2", "Bluebird Bakery", "2026-11-04", "Bank account ••3307", "USD", "10.00", "Goodwill", ""},
@@ -549,7 +549,8 @@ func TestWriteTableThatCannotWrite(t *testing.T) {
 }
 
 // The records are looked up by their IDs: a send counts only for a draft
-// still waiting to go, and why a payment failed only for one that failed.
+// still waiting to go, why a payment failed only for one that failed, and
+// a late fee removed as one added, never as one standing.
 func TestIndex(t *testing.T) {
 	failedAt := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
 	r := &records{
@@ -568,12 +569,18 @@ func TestIndex(t *testing.T) {
 			{PaymentID: of(uint64(9)), FailureMessage: "Gone"},
 		},
 		tasks: []models.ProjectTask{{ID: 5, Name: "Wiring"}},
+		fees: []models.LateFee{
+			{ID: 1, InvoiceID: 3, FeeNo: 1, RemovedAt: &failedAt}, {ID: 2, InvoiceID: 3, FeeNo: 2},
+		},
 	})
 	if !maps.Equal(r.scheduled, map[uint64]bool{1: true}) {
 		t.Errorf("scheduled = %v", r.scheduled)
 	}
 	if !maps.Equal(r.failures, map[uint64]string{7: "Declined"}) {
 		t.Errorf("failures = %v", r.failures)
+	}
+	if standing, added := r.fees[3], r.feesAdded[3]; len(standing) != 1 || standing[0].ID != 2 || len(added) != 2 {
+		t.Errorf("late fees standing: %v, added: %v", standing, added)
 	}
 	if r.staff[3] != "Alex Rivera" || r.tasks[5] != "Wiring" || r.invoiceNumber(of(uint64(4))) != "" ||
 		r.customerName(nil) != "" || r.customerName(of(uint64(1))) != "" || r.day(nil) != "" {
