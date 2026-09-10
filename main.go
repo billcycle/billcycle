@@ -645,7 +645,7 @@ func runContext(ctx context.Context) error {
 	// worked out as they work it out, and kept a day.
 	exportService = exports.New(gdb, store, exports.Sources{
 		Documents: drawers, Words: documentService, Customers: customerService, Subscriptions: subscriptionService,
-	}, exports.Options{}, log)
+	}, exports.Options{Version: cfg.App.Version}, log)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.

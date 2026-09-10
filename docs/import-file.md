@@ -1113,6 +1113,62 @@ and those the import ends, the approved quotes no invoice names, the
 milestones no invoice billed whose day's drafting had come, and the
 like.
 
+## An export of everything
+
+Settings › Import & export's Export everything makes a ZIP of what
+BillCycle holds: a CSV file of each kind of record, in the lists'
+columns; the PDF of every invoice, quote, receipt and credit note sent,
+in a folder for each kind, each named as the PDF's file name under
+Settings › Invoices & quotes says; and `billcycle-import.zip`, the
+import file of them all, which imports into a fresh BillCycle whole. The
+records are read as they stood at one moment, what the lists show beside
+them too; each PDF is drawn after, as its document stands then. The
+import file holds every record as this document says one does, and the
+manifest's totals are what they come to. What the file has no place for
+of its own comes as BillCycle would have it:
+
+- a late fee standing on an invoice is a line of it, "Late fee, added
+  Dec 3, 2026", taxed as it was, after the invoice's own lines; the
+  invoice's total is what it was;
+- the deposit an invoice took off is a discount line of it, "Deposit,
+  INV-2026-0101"; a deposit still a draft, waiting on its quote's
+  answer, is left out, as the quote comes without its deposit: its
+  `one_time_as` is `invoice`, and its one-time lines are billed whole,
+  on an invoice of their own, once it is approved;
+- a payment still clearing, or one that failed, brought no money and is
+  left out; a bank payment is received on the day it cleared; a payment
+  under dispute is written as it stood before the dispute, as the file
+  has no place for one, so what of it went to no invoice comes back as
+  account credit, or to give back as staff marked it: it is best to
+  settle disputes before moving;
+- the card fee a payment carried on top is not the file's: a refund
+  gives back what it gave of the payment's own money, its amount less
+  the share of the fee that went back with it, and the payment's status
+  and the credit are as those leave them; a refund of the fee alone is
+  left out; one made in Stripe's or PayPal's dashboard is `at_provider`;
+- a custom field on projects is left out, with what projects hold in
+  it, as the file has no place for projects: `projects.csv` holds those
+  values, a column for each field;
+- a field required only while a customer's yes-or-no field says yes
+  names that field in `required_when`; one whose condition names no
+  such field comes as not required;
+- a choice a record holds that its custom field no longer offers is
+  listed again, after the field's own choices;
+- an earlier link is carried by its hash, `earlier_link_hashes`, as
+  BillCycle keeps no earlier link's path ([Earlier links](#earlier-links));
+- who did something is named by their username on Team, and a name
+  nobody on Team has now is left out, as the import then reads it.
+
+It leaves out what anyone signs in with: password hashes, sessions and
+the links documents were sent with. It leaves out Stripe's and PayPal's
+keys and their IDs for customers, payments and refunds, the cards and
+bank accounts saved, and processing fees and what a payment was made
+with beyond its method. It leaves out mail, sent and waiting; the time a
+draft was to be sent at, as it comes as a draft; and each subscription's
+history, which the import works out again from the days it was paused,
+ended and cancelled. Nor does it carry what [What does not come
+across](#what-does-not-come-across) names.
+
 ## What does not come across
 
 The file holds the records alone. Staff are added on Team; settings and

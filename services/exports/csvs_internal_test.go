@@ -47,6 +47,9 @@ func (c countries) Country(_, code string) string {
 	return code
 }
 
+// TaxName is a tax's own name, which is all these tests need of it.
+func (countries) TaxName(_ string, x models.InvoiceTax) string { return x.Name }
+
 // newYork is the business's time zone in these tests.
 func newYork(t *testing.T) *time.Location {
 	t.Helper()
@@ -415,6 +418,41 @@ func TestTheOtherTables(t *testing.T) {
 	})
 }
 
+// What a project holds in the custom fields on projects, which the import
+// file has no place for, is kept in projects.csv instead: a column for each
+// field, in the order Settings lists them, headed by its name, yes or no as
+// the lists say them and the choices of a list one after another. A field
+// on another kind of record has no column there.
+func TestProjectsHoldTheirFields(t *testing.T) {
+	r := &records{
+		projects: []models.Project{
+			{ID: 1, Name: "Portal", Billing: "fixed", Currency: "USD", StartedOn: "2026-10-05", Status: "active"},
+			{ID: 2, Name: "Billing move", Billing: "internal", Currency: "USD", StartedOn: "2026-11-23", Status: "done"},
+		},
+		fields: []models.CustomField{
+			{ID: 1, RecordKind: models.FieldOnProject, Name: "Site", Kind: models.FieldText},
+			{ID: 2, RecordKind: models.FieldOnCustomer, Name: "PO number", Kind: models.FieldText},
+			{ID: 3, RecordKind: models.FieldOnProject, Name: "Signed off", Kind: models.FieldYesNo},
+			{ID: 4, RecordKind: models.FieldOnProject, Name: "Teams", Kind: models.FieldSeveralOf},
+			{ID: 5, RecordKind: models.FieldOnProject, Name: "Approved", Kind: models.FieldYesNo},
+		},
+		values: map[held][]models.CustomValue{
+			{models.FieldOnProject, 1}: {
+				{FieldID: 1, Value: "Main office, 2nd floor"}, {FieldID: 3, Value: models.FieldYes},
+				{FieldID: 4, Value: `["Design","Build"]`}, {FieldID: 5, Value: models.FieldNo},
+			},
+			{models.FieldOnCustomer, 1}: {{FieldID: 2, Value: "PO-7"}},
+		},
+	}
+	wantRows(t, projectsTable(r), [][]string{
+		{"Project", "Customer", "Billing", "Currency", "Rate", "Budget (hours)", "Started", "Due", "Lead", "Status",
+			"Hours logged", "Site", "Signed off", "Teams", "Approved"},
+		{"Portal", "", "Fixed price, in milestones", "USD", "", "", "2026-10-05", "", "", "Active", "0",
+			"Main office, 2nd floor", "Yes", "Design, Build", "No"},
+		{"Billing move", "", "Internal, not billed", "USD", "", "", "2026-11-23", "", "", "Done", "0", "", "", "", ""},
+	})
+}
+
 // failing are a customers and a subscriptions service that fail at the
 // question named, and may do something first.
 type failing struct {
@@ -520,12 +558,17 @@ func TestIndex(t *testing.T) {
 		},
 		payments: []models.Payment{{ID: 7, Status: models.PaymentFailed}, {ID: 8, Status: models.PaymentSucceeded}},
 	}
-	r.index([]models.Staff{{ID: 3, Name: "Alex Rivera"}}, nil,
-		[]models.ScheduledSend{{InvoiceID: 1}, {InvoiceID: 2, FailedAt: &failedAt}, {InvoiceID: 3}, {InvoiceID: 4}},
-		[]models.PaymentTry{
+	r.index(&read{
+		staff: []models.Staff{{ID: 3, Name: "Alex Rivera"}},
+		sends: []models.ScheduledSend{
+			{InvoiceID: 1}, {InvoiceID: 2, FailedAt: &failedAt}, {InvoiceID: 3}, {InvoiceID: 4},
+		},
+		tries: []models.PaymentTry{
 			{PaymentID: of(uint64(7)), FailureMessage: "Declined"}, {PaymentID: of(uint64(8)), FailureMessage: "Late"},
 			{PaymentID: of(uint64(9)), FailureMessage: "Gone"},
-		}, []models.ProjectTask{{ID: 5, Name: "Wiring"}})
+		},
+		tasks: []models.ProjectTask{{ID: 5, Name: "Wiring"}},
+	})
 	if !maps.Equal(r.scheduled, map[uint64]bool{1: true}) {
 		t.Errorf("scheduled = %v", r.scheduled)
 	}

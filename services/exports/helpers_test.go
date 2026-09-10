@@ -83,7 +83,7 @@ func newWorld(t *testing.T, partSize int) *world {
 	}
 	w := &world{db: gdb, rules: business()}
 	w.svc = exports.New(gdb, w.rules, sources(t, gdb, w.rules), exports.Options{
-		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond, PartSize: partSize,
+		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond, PartSize: partSize, Version: "test",
 	}, testsupport.Logger())
 	return w
 }
@@ -123,6 +123,45 @@ func sources(t *testing.T, gdb *gorm.DB, st *rules) exports.Sources {
 // them has, of every kind, made by Alex and Sam Ortiz, who are on the team.
 func (w *world) imported(t *testing.T) {
 	t.Helper()
+	run := w.importFile(t, imports.Sample(), false)
+	if run.Import == 0 || run.Result.Problems.Count() != 0 {
+		t.Fatalf("the sample was not imported: %+v", run.Result.Problems)
+	}
+}
+
+// team adds the two members of staff the sample's records name to w's
+// team, once, and is Alex Rivera, its Admin, as the trail names him.
+func (w *world) team(t *testing.T) audit.Actor {
+	t.Helper()
+	var had models.Staff
+	if err := w.db.Where("username = ?", "alex").Limit(1).Find(&had).Error; err != nil {
+		t.Fatal(err)
+	}
+	if had.ID != 0 {
+		return audit.Staff(had.ID, had.Name)
+	}
+	var by audit.Actor
+	for _, st := range []models.Staff{
+		{Username: "alex", Name: "Alex Rivera", Email: "alex@northwind.example", Role: models.RoleAdmin},
+		{Username: "sortiz", Name: "Sam Ortiz", Email: "sam@northwind.example", Role: models.RoleBilling},
+	} {
+		st.CreatedAt, st.UpdatedAt = now, now
+		if err := w.db.Create(&st).Error; err != nil {
+			t.Fatal(err)
+		}
+		if st.Username == "alex" {
+			by = audit.Staff(st.ID, st.Name)
+		}
+	}
+	return by
+}
+
+// importFile imports the import file data into w's database, as Alex
+// Rivera, once his team is there, or works its import out and keeps
+// nothing when dryRun is set, and is what came of it.
+func (w *world) importFile(t *testing.T, data []byte, dryRun bool) *imports.DirectRun {
+	t.Helper()
+	by := w.team(t)
 	log := testsupport.Logger()
 	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
 	if err != nil {
@@ -142,28 +181,12 @@ func (w *world) imported(t *testing.T) {
 		}, log),
 		AboutRecords: activity.AboutRecords,
 	}
-	// The sample's records name two members of staff, who are on the team.
-	var by audit.Actor
-	for _, st := range []models.Staff{
-		{Username: "alex", Name: "Alex Rivera", Email: "alex@northwind.example", Role: models.RoleAdmin},
-		{Username: "sortiz", Name: "Sam Ortiz", Email: "sam@northwind.example", Role: models.RoleBilling},
-	} {
-		st.CreatedAt, st.UpdatedAt = now, now
-		if err := w.db.Create(&st).Error; err != nil {
-			t.Fatal(err)
-		}
-		if st.Username == "alex" {
-			by = audit.Staff(st.ID, st.Name)
-		}
-	}
 	svc := imports.New(w.db, w.rules, uses, imports.Options{Now: clock}, log)
-	run, err := svc.RunDirect(ctx, imports.Direct{Name: imports.SampleName, Data: imports.Sample(), By: by})
+	run, err := svc.RunDirect(ctx, imports.Direct{Name: imports.SampleName, Data: data, By: by, DryRun: dryRun})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Import == 0 || run.Result.Problems.Count() != 0 {
-		t.Fatalf("the sample was not imported: %+v", run.Result.Problems)
-	}
+	return run
 }
 
 // everything makes an export of everything, and is what its file holds, by

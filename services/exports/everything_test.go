@@ -229,7 +229,7 @@ func TestBesideTheCustomersIsOfTheSameMoment(t *testing.T) {
 		}
 	}}
 	w.svc = exports.New(w.db, w.rules, src, exports.Options{
-		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond,
+		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond, Version: "test",
 	}, testsupport.Logger())
 	files := w.everything(t)
 	var due, owed string

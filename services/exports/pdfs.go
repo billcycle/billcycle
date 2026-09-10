@@ -89,7 +89,7 @@ func (s *Service) writePDFs(ctx context.Context, z *zip.Writer, docs []document,
 		}
 		folder := folders[d.kind]
 		name := folder + "/" + taken.unique(folder, entryName(pdf.Name, folder))
-		w, err := s.create(z, name)
+		w, err := s.create(z, name, zip.Deflate)
 		if err != nil {
 			return err
 		}

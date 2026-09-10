@@ -15,8 +15,12 @@ package importfile_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/services/imports/importfile"
@@ -104,5 +108,56 @@ func (failing) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 func TestWriteSaysWhatItCouldNotWrite(t *testing.T) {
 	if err := importfile.Write(failing{}, &importfile.File{}); err == nil {
 		t.Error("it said it wrote")
+	}
+}
+
+// fills is a writer that takes room bytes, and refuses what comes after.
+type fills struct{ room int }
+
+func (f *fills) Write(p []byte) (int, error) {
+	if len(p) > f.room {
+		n := f.room
+		f.room = 0
+		return n, errors.New("disk full")
+	}
+	f.room -= len(p)
+	return len(p), nil
+}
+
+// noise is n characters that do not compress, as a hash written out does
+// not, so that what is written of them leaves the writer's buffers as it
+// goes.
+func noise(n int) string {
+	var b strings.Builder
+	sum := sha256.Sum256(nil)
+	for b.Len() < n {
+		sum = sha256.Sum256(sum[:])
+		b.WriteString(base64.StdEncoding.EncodeToString(sum[:]))
+	}
+	return b.String()[:n]
+}
+
+// A file is written as it is made, so a writer that fills wherever it
+// does stops it there, and says so: in the manifest, in a member's
+// records, as a member is begun, or as the file is ended.
+func TestWriteStopsWhereTheWriterFills(t *testing.T) {
+	f := &importfile.File{
+		Manifest:  importfile.Manifest{WrittenBy: noise(256 << 10), WrittenAt: "2026-12-04T10:15:00-05:00"},
+		Customers: []importfile.Customer{{ID: "c1", Name: noise(256 << 10)}, {ID: "c2", Name: noise(256 << 10)}},
+		Products:  []importfile.Product{{ID: "p1", Name: noise(16 << 10)}},
+	}
+	var whole bytes.Buffer
+	if err := importfile.Write(&whole, f); err != nil {
+		t.Fatal(err)
+	}
+	for room := 0; room < whole.Len(); room += 16 << 10 {
+		t.Run(strconv.Itoa(room), func(t *testing.T) {
+			if err := importfile.Write(&fills{room}, f); err == nil || !strings.Contains(err.Error(), "disk full") {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	if err := importfile.Write(&fills{whole.Len() - 1}, f); err == nil {
+		t.Error("it said it wrote all but its last byte")
 	}
 }

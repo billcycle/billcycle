@@ -55,9 +55,11 @@ type Documents interface {
 }
 
 // Words names a country by its code, in a language, as a document names it
-// (services/documents): "United States".
+// (services/documents): "United States"; and a tax by its name alone, as a
+// document names it before its rate: "Vermont sales tax".
 type Words interface {
 	Country(lang, code string) string
+	TaxName(lang string, x models.InvoiceTax) string
 }
 
 // Customers says what the list of customers shows beside each one
@@ -97,6 +99,9 @@ type Options struct {
 	// models.FilePartSize. Tests shorten it, to make a file of many parts
 	// from a few records.
 	PartSize int
+	// Version is BillCycle's version, which the import file of an export
+	// of everything says wrote it.
+	Version string
 }
 
 // Service makes the exports, keeps their files for a day, and lets them
@@ -113,6 +118,7 @@ type Service struct {
 	now      func() time.Time
 	beat     time.Duration
 	partSize int
+	version  string
 	log      *slog.Logger
 	// since is when the service was made, as the server started: on
 	// SQLite, an export asked for before it and still being made was left
@@ -142,7 +148,7 @@ func New(gdb *gorm.DB, st Settings, src Sources, opts Options, log *slog.Logger)
 		size = models.FilePartSize
 	}
 	return &Service{
-		db: gdb, settings: st, sources: src, now: now, beat: every, partSize: size, since: now(),
+		db: gdb, settings: st, sources: src, now: now, beat: every, partSize: size, version: opts.Version, since: now(),
 		log: log.With("component", "exports"), progress: map[uint64]Progress{}, wake: make(chan struct{}, 1),
 	}
 }

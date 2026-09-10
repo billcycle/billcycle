@@ -53,8 +53,8 @@ func heads(family string, keys ...string) []string {
 
 // create adds a file named name to z, dated now where the business is, for
 // what is written to it next.
-func (s *Service) create(z *zip.Writer, name string) (io.Writer, error) {
-	w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: s.now().In(s.zone())})
+func (s *Service) create(z *zip.Writer, name string, method uint16) (io.Writer, error) {
+	w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: method, Modified: s.now().In(s.zone())})
 	if err != nil {
 		return nil, fmt.Errorf("add %s to the export: %w", name, err)
 	}
@@ -66,7 +66,7 @@ func (s *Service) writeTable(ctx context.Context, z *zip.Writer, t table, m *met
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	w, err := s.create(z, t.name)
+	w, err := s.create(z, t.name, zip.Deflate)
 	if err != nil {
 		return err
 	}
@@ -548,7 +548,9 @@ func productsTable(r *records) table {
 // project's name, whose it is, "" for one of the business's own, how it is
 // billed and at what rate an hour, in its currency, "" when not by the
 // hour; its budget in hours, the days it started and is due, who leads it,
-// where it stands, and the hours logged to it.
+// where it stands, and the hours logged to it. Then what it holds in each
+// custom field on projects, a column each, headed by the field's name: the
+// import file has no place for them, so this is where they are kept.
 func projectsTable(r *records) table {
 	logged := map[uint64]int{}
 	for _, e := range r.entries {
@@ -556,15 +558,25 @@ func projectsTable(r *records) table {
 			logged[*e.ProjectID] += e.Minutes
 		}
 	}
+	var fields []models.CustomField
+	for _, f := range r.fields {
+		if f.RecordKind == models.FieldOnProject {
+			fields = append(fields, f)
+		}
+	}
+	head := []string{
+		say("projects.project"), say("projects.customer"), say("projects.billing"), say("exports.csv.currency"),
+		say("exports.csv.projects.rate"), say("exports.csv.projects.budget"), say("exports.csv.projects.started"),
+		say("projects.due"), say("exports.csv.projects.lead"), say("projects.status"),
+		say("exports.csv.projects.logged"),
+	}
+	for _, f := range fields {
+		head = append(head, f.Name)
+	}
 	return table{
 		name: "projects.csv",
-		head: []string{
-			say("projects.project"), say("projects.customer"), say("projects.billing"), say("exports.csv.currency"),
-			say("exports.csv.projects.rate"), say("exports.csv.projects.budget"), say("exports.csv.projects.started"),
-			say("projects.due"), say("exports.csv.projects.lead"), say("projects.status"),
-			say("exports.csv.projects.logged"),
-		},
-		n: len(r.projects),
+		head: head,
+		n:    len(r.projects),
 		row: func(i int) []string {
 			p := &r.projects[i]
 			rate, budget, lead := "", "", ""
@@ -577,12 +589,34 @@ func projectsTable(r *records) table {
 			if p.LeadID != nil {
 				lead = r.staff[*p.LeadID]
 			}
-			return []string{
+			row := []string{
 				p.Name, r.customerName(p.CustomerID), status("projects.window.billings", p.Billing), p.Currency, rate,
 				budget, p.StartedOn, p.DueOn, lead, status("projects.statuses", p.Status), hours(logged[p.ID]),
 			}
+			return append(row, r.shown(fields, models.FieldOnProject, p.ID)...)
 		},
 	}
+}
+
+// shown is what the record of kind with id holds in each of fields, as a
+// person reads it: yes or no, the choices of a list one after another, and
+// anything else as it was entered; "" for nothing.
+func (r *records) shown(fields []models.CustomField, kind string, id uint64) []string {
+	kept := map[uint64]string{}
+	for _, v := range r.values[held{kind, id}] {
+		kept[v.FieldID] = v.Value
+	}
+	out := make([]string, len(fields))
+	for i := range fields {
+		switch f, v := &fields[i], kept[fields[i].ID]; {
+		case v == "":
+		case f.Kind == models.FieldYesNo:
+			out[i] = yes(v == models.FieldYes)
+		default:
+			out[i] = strings.Join(models.FieldChoices(f.Kind, v), ", ")
+		}
+	}
+	return out
 }
 
 // timeTable is time.csv: each entry of time logged, the latest day first:
