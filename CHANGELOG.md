@@ -282,6 +282,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Import customers, invoices, payments or products from a CSV file, with its columns matched, a dry run and undo.
 * [ENHANCEMENT] BillCycle runs on a MariaDB Galera cluster, whose IDs step by the number of its nodes, and on MariaDB with InnoDB's snapshot isolation on, as it is by default from 11.6.2.
 * [ENHANCEMENT] A deployment guide, and every setting in the README.
+* [FEATURE] Export everything as CSV files, PDFs, the files uploaded and an import file, or a period for your accountant.
 
 ## 0.1.0 / 2026-12-07
 
