@@ -22,6 +22,7 @@ package exports
 import (
 	"time"
 
+	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	exportsvc "github.com/billcycle/billcycle/services/exports"
 )
@@ -68,6 +69,14 @@ type exportResponse struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 	Downloads int        `json:"downloads"`
 	Problem   string     `json:"problem"`
+}
+
+// exportsResponse is the exports as the page lists them, with the day it
+// is where the business is, which For your accountant's period runs up to
+// unless it is changed.
+type exportsResponse struct {
+	response.List[exportResponse]
+	Today string `json:"today"`
 }
 
 // progressResponse is Done of Total things done: each record and each

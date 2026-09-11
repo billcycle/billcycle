@@ -137,6 +137,36 @@ names, does the same dry run, and can undo the import, putting back what it
 changed, while none of it has changed since. It offers a sample file of each
 kind. The command reads import files only.
 
+## Exporting
+
+The same page takes everything back out. Each export is made in the
+background, and its file is kept 24 hours to download.
+
+Export everything makes a ZIP of a CSV file of each kind of record, the PDF
+of every document sent, the files uploaded, and the import file of them all,
+which imports into a fresh BillCycle whole:
+[docs/import-file.md](docs/import-file.md#an-export-of-everything) says what it
+holds and what it leaves out. A payment under dispute is written as it stood
+before the dispute, as the file has no place for one, so what of it went to no
+invoice comes back as account credit, or to give back as staff marked it: it is
+best to settle disputes before moving to a fresh BillCycle.
+
+For your accountant makes a ZIP of five CSV files of a period, its first and
+last days included, as days where the business is (Settings › General's time
+zone). Each record is counted in the one period of the day it happened, so
+that a period exported again comes to the same figures unless something in it
+changed: `invoices.csv` holds the invoices issued in it, as they were issued;
+`late-fees.csv` the late fees added to invoices in it, each with where it
+stands: charged, removed on the day it was, or void with its invoice, so that
+what late fees brought in is what the charged ones come to; `payments.csv` the
+payments whose money came in in it, a bank payment on the day it cleared;
+`credit-notes.csv` the credit notes issued in it; and `refunds.csv` the
+refunds made in it. A voided invoice or credit note is there, as its status
+says; a draft, a payment still clearing and one that failed are not. An
+invoice's balance and status are as they stand on the day of the export. Each
+amount is in its own currency, beside it, and nothing is converted or added up
+across currencies.
+
 ## Endpoints
 
 | Path | Purpose |

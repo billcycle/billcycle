@@ -95,7 +95,7 @@ func (s *Service) makers() map[string]maker {
 // Everything starts an export of everything, by by, made in the background
 // (Run), unless one is being made already.
 func (s *Service) Everything(ctx context.Context, by audit.Actor) (*models.Export, error) {
-	name := "billcycle-export-" + s.today() + ".zip"
+	name := "billcycle-export-" + s.Today() + ".zip"
 	return s.begin(ctx, by, models.Export{Kind: models.ExportEverything, FileName: name})
 }
 

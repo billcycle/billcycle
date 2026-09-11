@@ -99,10 +99,20 @@ func TestExporting(t *testing.T) {
 	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sam", samPassword, computerUA)
 
+	// The list says what day it is where the business is, UTC here, which
+	// the day may turn over during.
+	before := time.Now().UTC().Format(time.DateOnly)
 	rec := a.do(request{method: http.MethodGet, path: exportsPath, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[struct{ Items []exportBody }](t, rec).Items; got == nil || len(got) != 0 {
-		t.Fatalf("before any export: %+v", got)
+	listed := decode[struct {
+		Items []exportBody
+		Today string
+	}](t, rec)
+	if listed.Items == nil || len(listed.Items) != 0 {
+		t.Fatalf("before any export: %+v", listed.Items)
+	}
+	if after := time.Now().UTC().Format(time.DateOnly); listed.Today != before && listed.Today != after {
+		t.Fatalf("today = %q, want %q", listed.Today, after)
 	}
 
 	// Asked for before the maker runs, it waits as being made, and another

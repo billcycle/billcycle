@@ -163,6 +163,6 @@ func (s *Service) zone() *time.Location {
 	return zone
 }
 
-// today is the day it is where the business is, as days are kept:
-// 2026-12-07.
-func (s *Service) today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
+// Today is the day it is where the business is, as days are kept:
+// 2026-12-07. The page starts For your accountant's period from it.
+func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }

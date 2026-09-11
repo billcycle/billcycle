@@ -20,7 +20,8 @@ import (
 )
 
 // getExports lists the exports, the latest first: those being made, and
-// the earlier ones, kept, failed or expired.
+// the earlier ones, kept, failed or expired; with the day it is where the
+// business is.
 func (h *Handler) getExports(c *gin.Context) {
 	list, err := h.exports.List(c.Request.Context())
 	if err != nil {
@@ -31,5 +32,5 @@ func (h *Handler) getExports(c *gin.Context) {
 	for i := range list {
 		out[i] = newExportResponse(&list[i])
 	}
-	response.Items(c, out)
+	response.OK(c, exportsResponse{List: response.List[exportResponse]{Items: out}, Today: h.exports.Today()})
 }

@@ -10362,6 +10362,49 @@ export const en = {
       other: "{code} ({n}).",
     },
   },
+  // Settings › Import & export's Export, as drawn: everything, a period for the accountant, and the exports made before,
+  // each kept a day.
+  exports: {
+    section: "Export",
+    sectionAbout: "Your records and their files, for your own copy, your accountant, or another system.",
+    everything: "Everything",
+    everythingAbout:
+      "A ZIP of CSV files, one for each kind of record, the PDF of every invoice, quote, receipt and credit note, and " +
+      "the files uploaded. Settings, email templates, the activity trail and the emails sent stay out.",
+    exportEverything: "Export everything",
+    onlyAdmins: "Only Admins",
+    accountant: "For your accountant",
+    accountantAbout: "Invoices, payments, credit notes and refunds over a period, as CSV.",
+    from: "From",
+    until: "Until",
+    exportPeriod: "Export the period",
+    thisYear: "This year so far, unless you change it",
+    // One being made: the bar's name, and under it how far it has come and how long it has to go, before the server has
+    // counted what there is to do and after; and who started it, when.
+    making: "Making the export",
+    makingStarting: "Making it… It is kept for 24 hours.",
+    makingIt: "Making it: {percent}%. It is kept for 24 hours.",
+    makingLeft: "Making it: {percent}%, {left}. It is kept for 24 hours.",
+    startedBy: "Started by {who} {when}",
+    justNow: "just now",
+    earlier: "Earlier exports",
+    none: "None yet",
+    logged: "Each is logged under Activity",
+    // An earlier export, by what it is of: an export for the accountant by its period, a month or a year by its name
+    // ("For your accountant, November"). Under it, the day it was asked for, by whom, and how it stands: kept until a
+    // time, with Download, expired, or failed, with why.
+    named: {
+      everything: "Everything",
+      accountant: "For your accountant, {period}",
+      period: "{from} to {until}",
+    },
+    listed: "{day} · {who} · {state}",
+    keptUntil: "until {time}",
+    keptUntilDay: "until {day}, {time}",
+    expired: "expired",
+    failed: "failed",
+    download: "Download",
+  },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {
     eastern: "Eastern",
