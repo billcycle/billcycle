@@ -19,11 +19,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -223,6 +225,45 @@ func TestFile(t *testing.T) {
 			t.Errorf("File(%q) said\n%s\nwant\n%s", c.name, got, c.want)
 		}
 	}
+}
+
+// A streamed file is written whole, as an attachment of its size; one that
+// cannot be read before its first byte fails as any request does; and one
+// cut short ends short of its size, the cause logged.
+func TestStream(t *testing.T) {
+	data := bytes.Repeat([]byte("PK0123456789"), 20_000)
+	t.Run("whole", func(t *testing.T) {
+		w := run(t, func(c *gin.Context) {
+			response.Stream(c, "application/zip", "billcycle-export-2026-12-08.zip", int64(len(data)),
+				bytes.NewReader(data))
+		}, newReq(t, http.MethodGet, "/t", ""))
+		h := w.Header()
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), data) || h.Get("Content-Type") != "application/zip" ||
+			h.Get("Content-Length") != fmt.Sprint(len(data)) || h.Get("Content-Disposition") !=
+			`attachment; filename="billcycle-export-2026-12-08.zip"; filename*=UTF-8''billcycle-export-2026-12-08.zip` {
+			t.Errorf("wrote %d, %v, %d bytes", w.Code, h, w.Body.Len())
+		}
+	})
+	t.Run("before it begins", func(t *testing.T) {
+		w := run(t, func(c *gin.Context) {
+			response.Stream(c, "application/zip", "a.zip", 10, iotest.ErrReader(apierr.Conflict("It is gone.")))
+		}, newReq(t, http.MethodGet, "/t", ""))
+		if w.Code != http.StatusConflict || decode(t, w).Error != "It is gone." || w.Header().Get("Content-Disposition") != "" {
+			t.Errorf("wrote %d: %s", w.Code, w.Body)
+		}
+	})
+	t.Run("cut short", func(t *testing.T) {
+		var buf bytes.Buffer
+		log := slog.New(slog.NewJSONHandler(&buf, nil))
+		w := run(t, func(c *gin.Context) {
+			c.Set(response.LoggerKey, log)
+			body := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(errors.New("part 3 is gone")))
+			response.Stream(c, "application/zip", "a.zip", int64(len(data))*2, body)
+		}, newReq(t, http.MethodGet, "/t", ""))
+		if w.Code != http.StatusOK || w.Body.Len() != len(data) || !strings.Contains(buf.String(), "part 3 is gone") {
+			t.Errorf("wrote %d, %d bytes, logged %s", w.Code, w.Body.Len(), buf.String())
+		}
+	})
 }
 
 func TestBind(t *testing.T) {

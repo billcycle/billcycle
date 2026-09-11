@@ -707,6 +707,7 @@ func runContext(ctx context.Context) error {
 		Projects:       projectService,
 		Time:           timeService,
 		Imports:        importService,
+		Exports:        exportService,
 		Earlier:        earlierService,
 		Reports:        reportService,
 	}

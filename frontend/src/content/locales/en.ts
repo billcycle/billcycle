@@ -9161,11 +9161,14 @@ export const en = {
       },
       // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest"; and
       // taken back out: "undid the import of Dec 4, 2026". An export made: "exported everything:
-      // billcycle-export-2026-12-07.zip".
+      // billcycle-export-2026-12-07.zip", or a period's for the accountant: "exported Nov 1 to Nov 30 for the
+      // accountant"; and an export's file downloaded, by its name.
       data: {
         imported: "imported {file}: {brought}",
         import_undone: "undid the import of {importedOn}",
         exported: "exported everything: {file}",
+        exportedPeriod: "exported {from} to {until} for the accountant",
+        export_downloaded: "downloaded the export {file}",
       },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",

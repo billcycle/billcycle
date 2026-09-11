@@ -278,6 +278,10 @@ export function useEntryWords() {
     if ((e.action === "portal.invited" || e.action === "portal.link_sent") && text(e.details.person)) {
       return `activity.entries.${e.action}Person`;
     }
+    // An export for the accountant is named by its period, which its file's name only repeats.
+    if (e.action === "data.exported" && e.details.kind === "accountant") {
+      return "activity.entries.data.exportedPeriod";
+    }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
@@ -344,6 +348,9 @@ export function useEntryWords() {
       file: text(e.details.file),
       brought: brought(e),
       importedOn: isDay(text(e.details.on)) ? dayAndYear(text(e.details.on)) : "",
+      // The first and last days of an export's period for the accountant.
+      from: isDay(text(e.details.from)) ? calendarDay(text(e.details.from)) : "",
+      until: isDay(text(e.details.until)) ? calendarDay(text(e.details.until)) : "",
       action: e.action,
     });
   }

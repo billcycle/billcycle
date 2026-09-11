@@ -20,11 +20,14 @@
 package response
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -99,9 +102,44 @@ func File(c *gin.Context, contentType, name string, data []byte, download bool) 
 	if download {
 		kind = "attachment"
 	}
-	c.Header("Content-Disposition", kind+`; filename="`+asciiName(name)+`"; filename*=UTF-8''`+encodeName(name))
+	c.Header("Content-Disposition", disposition(kind, name))
 	c.Data(http.StatusOK, contentType, data)
 }
+
+// disposition is a Content-Disposition of kind, inline or attachment, for a
+// file named name, as File says it.
+func disposition(kind, name string) string {
+	return kind + `; filename="` + asciiName(name) + `"; filename*=UTF-8''` + encodeName(name)
+}
+
+// Stream writes 200 with the size bytes body reads, as a file of
+// contentType named name that the browser saves (attachment), as File
+// does, written as it is read: a file too large to hold in memory, such as
+// an export's, read part by part.
+//
+// What body cannot give before its first byte fails as Fail says. Once the
+// answer has begun, a body that cannot go on ends it short of its
+// Content-Length, which the browser takes for a download that failed, as
+// it is: there is no longer a body to say why in, so it is logged.
+func Stream(c *gin.Context, contentType, name string, size int64, body io.Reader) {
+	r := bufio.NewReaderSize(body, streamBuffer)
+	if _, err := r.Peek(1); err != nil && !errors.Is(err, io.EOF) {
+		Fail(c, err)
+		return
+	}
+	c.Header("Content-Disposition", disposition("attachment", name))
+	c.Header("Content-Length", strconv.FormatInt(size, 10))
+	c.Header("Content-Type", contentType)
+	c.Status(http.StatusOK)
+	if _, err := io.Copy(c.Writer, r); err != nil {
+		loggerFrom(c).Error("a file was cut short", "file", name, "size", size, "error", err)
+		c.Abort()
+	}
+}
+
+// streamBuffer is how much of a streamed file is read ahead of what is
+// written.
+const streamBuffer = 64 << 10
 
 // asciiName is name with every character a quoted header value cannot hold
 // as itself replaced: a control character, a quote, a backslash, or anything

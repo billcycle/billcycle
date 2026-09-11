@@ -592,12 +592,13 @@ func TestWriteThatFails(t *testing.T) {
 // staffActor is somebody asking for an export.
 func staffActor() audit.Actor { return audit.Staff(3, "Alex Rivera") }
 
-// The sweep deletes the file of an export made more than a day ago, which
-// stays listed as expired, and what is left of a failed one's; one made
-// within the day keeps its file.
+// The sweep marks expired an export made more than a day ago, which stays
+// listed so, and deletes its file once a download begun within the day has
+// had its time to end; it deletes what is left of a failed one's; and one
+// made within the day keeps its file.
 func TestSweep(t *testing.T) {
 	s := service(t, 0)
-	past, later := clock.Add(-time.Minute), clock.Add(time.Hour)
+	gone, past, later := clock.Add(-DownloadTime), clock.Add(-time.Minute), clock.Add(time.Hour)
 	file := func(id uint64) {
 		p := newParts(t.Context(), s.db, id, s.partSize)
 		if _, err := p.Write([]byte("PK")); err != nil {
@@ -607,10 +608,11 @@ func TestSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old := keep(t, s, models.Export{Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &past})
+	old := keep(t, s, models.Export{Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &gone})
+	ending := keep(t, s, models.Export{Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &past})
 	kept := keep(t, s, models.Export{Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &later})
 	broken := keep(t, s, models.Export{Status: models.ExportFailed, StartedBy: "Sam Ortiz"})
-	for _, id := range []uint64{old.ID, kept.ID, broken.ID} {
+	for _, id := range []uint64{old.ID, ending.ID, kept.ID, broken.ID} {
 		file(id)
 	}
 	if err := s.Sweep(t.Context()); err != nil {
@@ -622,6 +624,7 @@ func TestSweep(t *testing.T) {
 		parts  int64
 	}{
 		{old, models.ExportExpired, 0},
+		{ending, models.ExportExpired, 1},
 		{kept, models.ExportMade, 1},
 		{broken, models.ExportFailed, 0},
 	} {
@@ -651,7 +654,7 @@ func TestSweepThatFails(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := service(t, 0)
-			past := clock.Add(-time.Minute)
+			past := clock.Add(-DownloadTime)
 			e := keep(t, s, models.Export{Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &past})
 			p := newParts(t.Context(), s.db, e.ID, s.partSize)
 			if _, err := p.Write([]byte("PK")); err != nil {
@@ -681,5 +684,54 @@ func TestDefaults(t *testing.T) {
 	}
 	if d := time.Since(s.now()); d < 0 || d > time.Minute {
 		t.Errorf("the clock says %v", s.now())
+	}
+}
+
+// A download whose file's first part is gone, or cannot be read, or that
+// the trail cannot record, or the export cannot count, is refused, saying
+// why, and is neither in the trail nor counted.
+func TestDownloadThatFails(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		kept  bool
+		fault *testsupport.Fault
+		want  error
+	}{
+		{"the first part gone", false, nil, errPartGone},
+		{"the first part unread", true, &testsupport.Fault{Op: testsupport.Query, Table: "file_parts"},
+			testsupport.ErrInjected},
+		{"the trail", true, &testsupport.Fault{Op: testsupport.Create, Table: "activity"}, testsupport.ErrInjected},
+		{"the count", true, &testsupport.Fault{Op: testsupport.Update, Table: "exports"}, testsupport.ErrInjected},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := service(t, 0)
+			later := clock.Add(time.Hour)
+			e := keep(t, s, models.Export{
+				Status: models.ExportMade, StartedBy: "Sam Ortiz", ExpiresAt: &later, ByteCount: 2,
+			})
+			if tt.kept {
+				p := newParts(t.Context(), s.db, e.ID, s.partSize)
+				if _, err := p.Write([]byte("PK")); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.fault != nil {
+				testsupport.Fail(t, s.db, *tt.fault)
+			}
+			if _, err := s.Download(t.Context(), audit.Staff(3, "Alex Rivera"), e.ID); !errors.Is(err, tt.want) {
+				t.Errorf("Download = %v", err)
+			}
+			var said int64
+			if err := s.db.Model(&models.Activity{}).Where("action = ?", ActionDownloaded).Count(&said).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			if got := reread(t, s, e.ID); said != 0 || got.Downloads != 0 {
+				t.Errorf("%d in the trail, counted %d", said, got.Downloads)
+			}
+		})
 	}
 }

@@ -774,6 +774,36 @@ describe("an entry in words", () => {
       "Invoice, quote, and payment numbers go on from where they are, as they moved since",
     ],
     [
+      "an export of everything, by its file",
+      entry(1, "data.exported", {
+        details: { kind: "everything", file: "billcycle-export-2026-12-07.zip", bytes: 2_400_000 },
+      }),
+      "exported everything: billcycle-export-2026-12-07.zip",
+      "",
+    ],
+    [
+      "an export for the accountant, by its period",
+      entry(1, "data.exported", {
+        details: {
+          kind: "accountant",
+          file: "billcycle-accountant-2025-11-01-to-2025-11-30.zip",
+          bytes: 18_000,
+          from: "2025-11-01",
+          until: "2025-11-30",
+        },
+      }),
+      "exported Nov 1, 2025 to Nov 30, 2025 for the accountant",
+      "",
+    ],
+    [
+      "an export downloaded, by its file",
+      entry(1, "data.export_downloaded", {
+        details: { kind: "everything", file: "billcycle-export-2026-12-07.zip" },
+      }),
+      "downloaded the export billcycle-export-2026-12-07.zip",
+      "",
+    ],
+    [
       "a draft written, by what it is for and what it comes to",
       entry(1, "invoices.draft_made", {
         customer: harbor,

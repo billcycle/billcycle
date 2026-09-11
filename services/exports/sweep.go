@@ -23,13 +23,14 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
-// Sweep deletes the file of each export kept its day, which stays listed as
-// expired, and whatever is left of the file of one that failed; and marks
-// failed a making the server that ran it stopped with (staleFailed), so
-// that it is not left listed as being made until someone looks. It runs
-// with the staff clean-up, each hour, in the worker that records its runs,
-// and its writes queue behind any other on SQLite (db.WithTx), as a
-// request's would not.
+// Sweep marks expired each export kept its day, which stays listed so, and
+// deletes its file once a download begun within the day has had its time
+// to end (DownloadTime), and whatever is left of the file of one that
+// failed; and marks failed a making the server that ran it stopped with
+// (staleFailed), so that it is not left listed as being made until someone
+// looks. It runs with the staff clean-up, each hour, in the worker that
+// records its runs, and its writes queue behind any other on SQLite
+// (db.WithTx), as a request's would not.
 func (s *Service) Sweep(ctx context.Context) error {
 	if err := s.staleFailed(ctx, true); err != nil {
 		return err
@@ -56,7 +57,8 @@ func (s *Service) Sweep(ctx context.Context) error {
 	if err := s.db.WithContext(ctx).Model(&models.FilePart{}).Distinct("owner_id").
 		Where("owner_kind = ? AND owner_id IN (?)", models.FilePartExport,
 			s.db.Model(&models.Export{}).Select("id").
-				Where("status IN ?", []string{models.ExportExpired, models.ExportFailed})).
+				Where("status = ? OR (status = ? AND expires_at <= ?)", models.ExportFailed, models.ExportExpired,
+					now.Add(-DownloadTime))).
 		Pluck("owner_id", &left).Error; err != nil {
 		return fmt.Errorf("find the files no export keeps: %w", err)
 	}
