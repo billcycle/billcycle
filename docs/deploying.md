@@ -704,13 +704,15 @@ backend billcycle
    - a warning for each thing worth knowing about the settings, such as
      SQLite in production;
    - `starting billcycle`, with the mode, the address and the database's
-     engine;
+     driver: `mysql` for MySQL and MariaDB alike, which speak the same
+     protocol;
    - `connecting to database` and `database ready`;
    - `applying migrations`, as it makes every table;
    - `BillCycle has no account yet`, with the setup page's address and
      when the page closes, 30 minutes on;
    - `payments online`, `"ready": false` until Settings › Payments has
-     keys;
+     Stripe's keys and its signing secret, and `"paypal_ready": false`
+     until PayPal is connected there;
    - `listening`.
 3. **Check it answers**, from the server:
 
@@ -726,22 +728,34 @@ backend billcycle
    done. Then sign in at `https://billing.example.com/admin/sign-in`.
 
    Whoever opens the setup page first makes the first Admin, so open it
-   as soon as BillCycle starts. Starting BillCycle again, with no account
-   yet, opens the page for another 30 minutes.
+   as soon as BillCycle starts, or keep it from everybody else: refuse
+   admin at the proxy to all but your own network
+   ([Behind a proxy](#behind-a-proxy) says how), or make the first Admin
+   on the server, as below, before the proxy sends BillCycle anything.
+   Starting BillCycle again, with no account yet, opens the page for
+   another 30 minutes.
 
-   Without a browser, or once the page has closed, `billcycle setup` asks
-   the same questions on the server (`billcycle-run setup` under systemd,
-   `docker exec -it billcycle /billcycle setup` in Docker). It prints a
+   Without a browser, or once the page has closed, `billcycle setup` makes
+   the first Admin on the server: `billcycle-run setup` under systemd,
+   `docker exec -it billcycle /billcycle setup` in Docker. It asks for
+   your account, and for the business's name, billing email, time zone
+   and currency, and leaves payments and mail to Settings. It prints a
    temporary password, which signs in once, within 24 hours, at
-   `/admin/sign-in`, where you choose your own.
+   `/admin/sign-in`, where you choose your own. Once there is an Admin,
+   the setup page makes no other.
 5. **You are signed in**, on Home, which lists what is left to set up.
 
-`billcycle admins add USERNAME --name NAME --email EMAIL` adds another
-Admin with a temporary password, and is the way back in when no Admin can
-sign in. `billcycle admins` lists the Admins, and whether each can sign
-in, and `billcycle admins password USERNAME` gives one a temporary
-password in place of a lost one. Everybody else is added under Settings ›
-Team.
+More Admins can be added on the server too, which is the way back in
+when no Admin can sign in:
+
+```bash
+billcycle-run admins add USERNAME --name NAME --email EMAIL   # another Admin, with a temporary password
+billcycle-run admins                                          # the Admins, and whether each can sign in
+billcycle-run admins password USERNAME                        # a temporary password in place of a lost one
+```
+
+In Docker, each is `docker exec -it billcycle /billcycle admins …`.
+Everybody else is added under Settings › Team.
 
 ## What to set first
 
@@ -808,10 +822,21 @@ under Settings › Import & export.
 2. **Do a dry run.** Under Settings › Import & export, upload the file,
    see what was found, and do a dry run: it works the whole import out
    and writes nothing. It lists what the file holds, what stops the
-   import and what is worth knowing. On the server:
+   import and what is worth knowing. On the server, the file goes where
+   BillCycle's user can read it, and the command runs as the service
+   does:
 
    ```bash
-   billcycle import --dry-run billcycle-import.zip
+   sudo install -o billcycle -g billcycle -m 0600 billcycle-import.zip /var/lib/billcycle/
+   billcycle-run import --dry-run /var/lib/billcycle/billcycle-import.zip
+   ```
+
+   In Docker, the file goes in the data directory, and the command runs
+   in the container:
+
+   ```bash
+   sudo install -o 65532 -g 65532 -m 0600 billcycle-import.zip /srv/billcycle/
+   docker exec -it billcycle /billcycle import --dry-run /data/billcycle-import.zip
    ```
 
 3. **Check the totals against the other system's own.** The import adds
@@ -825,23 +850,37 @@ under Settings › Import & export.
    recorded as:
 
    ```bash
-   billcycle import --as alex billcycle-import.zip
+   billcycle-run import --as alex /var/lib/billcycle/billcycle-import.zip
    ```
 
    On SQLite, stop BillCycle first, and start it again after: the import
-   holds the database for as long as it writes. Under systemd, the file
-   must be one the `billcycle` user can read:
+   holds the database for as long as it writes.
 
    ```bash
-   sudo install -o billcycle -g billcycle -m 0600 billcycle-import.zip /var/lib/billcycle/
    sudo systemctl stop billcycle
    billcycle-run import --as alex /var/lib/billcycle/billcycle-import.zip
    sudo systemctl start billcycle
    ```
 
-   The page takes a file of up to 64 MB; the command takes any import
+   In Docker, the command runs in the container, or on SQLite in a
+   container of its own while BillCycle's is stopped:
+
+   ```bash
+   docker exec -it billcycle /billcycle import --as alex /data/billcycle-import.zip
+
+   # on SQLite
+   docker stop billcycle
+   docker run --rm -it -v /srv/billcycle:/data --env-file /etc/billcycle/billcycle.env \
+     "billcycle:$VERSION" import --as alex /data/billcycle-import.zip
+   docker start billcycle
+   ```
+
+   The page takes a file of up to 64 MiB; the command takes any import
    file. The command exits 0 once the file is imported, or its dry run is
-   clean, and 1 when something stops it.
+   clean, and 1 when something stops it. Once the import is in, remove
+   the file, which holds every record:
+   `sudo rm /var/lib/billcycle/billcycle-import.zip`, or
+   `sudo rm /srv/billcycle/billcycle-import.zip` in Docker.
 5. **Undo, if it is wrong.** Settings › Import & export undoes the import
    while nothing new has been added: until a customer opens an earlier
    link, or is invited, or staff add a record.

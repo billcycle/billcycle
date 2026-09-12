@@ -92,15 +92,22 @@ Admin is made there, with a password of their own, and goes on to name the
 business and set up sending mail. Starting BillCycle again while there is
 still no account opens the page for another 30 minutes.
 
-Without a browser, or once the page has closed, the same questions are asked on
-the server. The first Admin is then given a temporary password to sign in with
-once, within 24 hours, and choose their own:
+Without a browser, or once the page has closed, the first Admin is made on the
+server, which asks for the account and for the business's name, billing email,
+time zone and currency, and leaves payments and mail to Settings. The first
+Admin is then given a temporary password to sign in with once, within 24 hours,
+and choose their own:
 
 ```bash
 billcycle setup
 # in Docker
 docker exec -it billcycle /billcycle setup
 ```
+
+A command needs the server's settings, and on a server its user: run anywhere
+else, it opens, or makes, a `billcycle.db` in the directory it is run in.
+[docs/deploying.md](docs/deploying.md#under-systemd) runs each command as the
+service runs, under systemd.
 
 `billcycle admins add USERNAME --name NAME --email EMAIL` adds another Admin the
 same way, and is the way back in when no Admin can sign in. `billcycle admins`
@@ -115,8 +122,10 @@ A business moving to BillCycle brings its records in one file, a BillCycle
 import file: [docs/import-file.md](docs/import-file.md) says what it holds.
 It is uploaded under Settings › Import & export, which reads it, does a dry run
 that writes nothing, imports it, and can undo it while nothing new has been
-added. A file larger than the page takes, 64 MB, or one to import while
-BillCycle is stopped, is imported on the server instead:
+added. A file larger than the page takes, 64 MiB, or one to import while
+BillCycle is stopped, is imported on the server instead, with the command run
+as the server runs ([docs/deploying.md](docs/deploying.md#moving-in-from-another-system)
+says how):
 
 ```bash
 billcycle import --dry-run billcycle-import.zip   # writes nothing
