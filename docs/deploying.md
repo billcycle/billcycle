@@ -30,7 +30,8 @@ running: the proxy in front, backups, upgrades and monitoring.
   server. PostgreSQL is the choice for more than one BillCycle sharing the
   records. MySQL and MariaDB work as well, as does a MariaDB Galera
   cluster.
-- **`SECRET_KEY`**, made once, and kept as carefully as the backups:
+- **`SECRET_KEY`**, made once, and kept as carefully as the backups, but
+  apart from them ([Backups](#backups) says why):
 
   ```bash
   openssl rand -base64 32
@@ -169,8 +170,8 @@ DB_NAME=/var/lib/billcycle/billcycle.db
   and the host, with no path. The links BillCycle emails, the portal's
   address printed on invoices, the setup page's address in the log, and
   the addresses Stripe and PayPal send their events to are all made from
-  it. Being https, it also makes the sign-in cookies `Secure` and
-  `__Host-` prefixed.
+  it, so it stays the same when another server takes over. Being https,
+  it also makes the sign-in cookies `Secure` and `__Host-` prefixed.
 - **`TRUSTED_PROXIES`** lists the proxies in front of BillCycle, as
   addresses or CIDR ranges. Only on a request from one of them does
   BillCycle believe its `X-Forwarded-For`, reading it from the right to
@@ -924,29 +925,52 @@ it starts again.
 
 ## Backups
 
-**What to back up:** the database, and `SECRET_KEY`. A restore needs
-those two and nothing else: the settings, the logo and the other files
-staff upload, and the emails waiting to be sent are all in the database.
+**What to back up:** the database. Everything BillCycle keeps is in it:
+the settings made in admin, the logo and the other files staff upload,
+and the emails waiting to be sent.
+
+**What to keep apart from the backups:** a copy of the settings file,
+`/etc/billcycle/billcycle.env` (Compose's `.env` under Compose), off the
+server. A restore needs its `SECRET_KEY`, and its `PUBLIC_URL` unchanged:
+the links already emailed, and the addresses Stripe and PayPal send
+their events to, are made from it. Keep the copy as carefully as the
+backups, but not beside them: whoever has both has what `SECRET_KEY`
+seals.
 
 **`SECRET_KEY`** seals what the database must not give up to whoever
 copies it: the mail server's password, Stripe's and PayPal's secret keys,
 Stripe's signing secret and the emails waiting in the outbox; and it
-signs the links in emails. Without it the database still opens, but every
-sealed setting has to be typed again, the outbox cannot be sent, and the
-links already emailed open nothing. Keep a copy of it off the server, as
-carefully as the backups but not beside them: whoever has both has what
-it seals. Never change it on its own.
+signs the links in emails. Without it the database still opens, but the
+links already emailed open nothing, and the emails in the outbox fail.
+Sending mail with a password, Stripe and PayPal lose more than their
+secrets: what is left of each no longer passes its check, so the whole
+of it goes back to how it was before it was set up. Each has to be set
+up again in full, Stripe's signing secret included, and customers cannot
+pay online until Stripe or PayPal is. Never change it on its own.
 
 **How often:** at least once a day, and before every upgrade and every
 import; keep a month of them, and a copy away from the server. A restore
 loses what was done since the backup it restores.
+
+**A restore on another server** needs the backup, the copy of the
+settings, and the version of BillCycle that made the backup; and what the
+old server had around it: the proxy's configuration with its
+certificate, and for a database on other machines, a user that may sign
+in from the new server's address, with HAProxy's listener for a Galera
+cluster ([MariaDB Galera clusters](#mariadb-galera-clusters)).
+
+The commands below keep the backups in `/var/backups/billcycle`, which
+root alone reads:
+
+```bash
+sudo install -d -m 0700 /var/backups/billcycle
+```
 
 ### SQLite
 
 While BillCycle runs, with the `sqlite3` program:
 
 ```bash
-sudo install -d -m 0700 /var/backups/billcycle
 sudo sqlite3 /var/lib/billcycle/billcycle.db \
   ".backup '/var/backups/billcycle/billcycle-$(date +%F).db'"
 ```
@@ -971,7 +995,8 @@ owned by 65532, and the container is stopped and started instead.
 
 ### PostgreSQL
 
-As root, signing in as BillCycle's user:
+As root, signing in as BillCycle's user, at BillCycle's `DB_HOST` (and
+its `DB_PORT` with `--port`, where it is set):
 
 ```bash
 sudo pg_dump --format=custom --host=127.0.0.1 --username=billcycle \
@@ -1004,13 +1029,18 @@ docker compose start app
 
 ### MySQL and MariaDB
 
+As root, signing in as BillCycle's user the way BillCycle reaches the
+database, at its `DB_HOST` and `DB_PORT`: `--port=3307` through the
+[Galera](#mariadb-galera-clusters) listener. A dump sent to another port
+reaches another server, or none.
+
 ```bash
-sudo mysqldump --single-transaction --no-tablespaces --host=127.0.0.1 \
-  --user=billcycle --password \
+sudo mariadb-dump --single-transaction --no-tablespaces \
+  --host=127.0.0.1 --port=3306 --user=billcycle --password \
   --result-file=/var/backups/billcycle/billcycle-$(date +%F).sql billcycle
 ```
 
-MariaDB's is `mariadb-dump`, with the same options. `--single-transaction`
+MySQL's is `mysqldump`, with the same options. `--single-transaction`
 reads every table as it stood at one moment, without stopping BillCycle,
 and `--no-tablespaces` leaves out what BillCycle's user may not read and
 does not need.
@@ -1019,15 +1049,37 @@ To restore, stop BillCycle, and read the file into the database: it drops
 each table before making it again.
 
 ```bash
-sudo mysql --host=127.0.0.1 --user=billcycle --password \
+sudo mariadb --host=127.0.0.1 --port=3306 --user=billcycle --password \
   --execute="source /var/backups/billcycle/billcycle-2026-12-22.sql" billcycle
 ```
 
-MariaDB's is `mariadb`, with the same options.
+MySQL's is `mysql`, with the same options.
 
 For a backup that runs on its own, the password goes in a file only root
 reads: `/root/.pgpass` for PostgreSQL, and for MySQL and MariaDB an option
-file named with `--defaults-extra-file`, given first.
+file, which can hold the address as well:
+
+```bash
+sudo install -m 0600 /dev/null /root/billcycle-db.cnf
+sudoedit /root/billcycle-db.cnf
+```
+
+```ini
+[client]
+host=127.0.0.1
+port=3306
+user=billcycle
+password=…
+```
+
+```bash
+sudo mariadb-dump --defaults-extra-file=/root/billcycle-db.cnf \
+  --single-transaction --no-tablespaces \
+  --result-file=/var/backups/billcycle/billcycle-$(date +%F).sql billcycle
+```
+
+`--defaults-extra-file` must come first. In a crontab line, write each
+`%` as `\%`: cron reads a bare one as the end of the command.
 
 Restore with the version of BillCycle that made the backup.
 

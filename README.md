@@ -29,7 +29,7 @@ below.
 ### Docker
 
 ```bash
-openssl rand -base64 32   # once: the SECRET_KEY, kept with your backups
+openssl rand -base64 32   # once: the SECRET_KEY, kept off the server, apart from your backups
 docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
   -e PUBLIC_URL=https://billing.example.com -e SECRET_KEY=<the key> \
   billcycle/billcycle:latest
@@ -52,7 +52,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
-| `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production |
+| `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production, and the same on a server that takes over from another, since emailed links and the addresses of payment events are made from it |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated addresses or CIDR ranges of the proxies in front, whose `X-Forwarded-For` is believed; empty trusts nobody |
 | `HSTS_ENABLED` | `false` | Send `Strict-Transport-Security` for a year; browsers keep it, so turn it on once https is there to stay |
 | `APP_ENV` | `development` | `development` or `production` |
@@ -78,7 +78,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | `DB_CONNECT_RETRIES` | `5` | How many more times a database that is not up yet is tried as the server starts; SQLite is tried once |
 | `DB_CONNECT_BACKOFF` | `2s` | The wait between those tries |
 | `DB_SLOW_QUERY_THRESHOLD` | `200ms` | A query that takes longer is logged as a warning; `0` logs none |
-| `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and backed up with the database |
+| `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and kept, with the other settings, off the server and apart from the database's backups |
 | `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead (refusing an address at `.invalid`, as a mail server would), and production refuses it |
 | `BILLING_PROVIDER` | `dev` in development, `stripe` in production | `stripe` takes payments online through Stripe, once Settings › Payments has its keys, and through PayPal beside it, once PayPal is connected there; `dev` stands in for both and moves no money, and production refuses it |
 | `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
@@ -189,9 +189,12 @@ across currencies.
 
 ## Backups
 
-Back up the database, and keep `SECRET_KEY` safe: a restore needs the two,
-and nothing else. [docs/deploying.md](docs/deploying.md#backups) says how
-often, and gives each engine's commands.
+Back up the database, which holds everything BillCycle keeps. Keep a copy of
+the settings, `SECRET_KEY` and `PUBLIC_URL` among them, off the server and apart
+from the backups: a restore needs `SECRET_KEY`, and `PUBLIC_URL` unchanged, and
+whoever has both a backup and the key has what the key seals.
+[docs/deploying.md](docs/deploying.md#backups) says how often, and gives each
+engine's commands.
 
 ## Development
 
