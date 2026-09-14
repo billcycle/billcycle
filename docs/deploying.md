@@ -137,7 +137,10 @@ Until the first release, neither exists.
 
 A value BillCycle cannot read stops it at start, with a message naming
 the variable: `DB_MAX_OPEN_CONNS=ten`, say, or `SERVER_WRITE_TIMEOUT=60`
-with no unit.
+with no unit. `LOG_LEVEL` is the one let through: a level it does not
+know is read as info. The database's host, port and `DB_SSLMODE` are
+tried only as BillCycle connects, so a wrong one shows as a database
+that cannot be reached.
 
 `LOG_FORMAT=json` writes each line of the log as one JSON object, for
 anything that collects logs; `text` is easier on the eye. Either way the
@@ -1101,10 +1104,13 @@ database, stop them all, start one on the new version, then the others.
 
 ## Health and monitoring
 
-- **`/health`** answers 200 with `{"status":"ok","version":"…",
+- **`GET /health`** answers 200 with `{"status":"ok","version":"…",
   "database":"ok","ui":true}`, and 503 with `"status":"degraded"` while
   the database does not answer. It needs no credential, is never cached,
-  and is left out of the log.
+  and is left out of the log. It answers GET alone: a monitor that sends
+  HEAD is told 405. It asks only that the database answers, as Settings ›
+  Server's check of it does, so a database that answers and refuses
+  queries passes both.
 - **`billcycle healthcheck`** asks `/health` at `ADDR` (`127.0.0.1` in
   place of `0.0.0.0`) and exits 0 when it answers 200, and 1 otherwise. It
   is how the image checks itself, having no `curl`; it reads the same
@@ -1112,11 +1118,13 @@ database, stop them all, start one on the new version, then the others.
 - **`/metrics`** is for Prometheus: requests by route and status, how
   long they took, how many are under way, and the version. With
   `METRICS_TOKEN` set, it answers only a request with `Authorization:
-  Bearer` and the token, and production warns while it is unset. Refuse
-  it at the proxy too, and read it from the machine:
+  Bearer` and the token, `Bearer` written just so, and production warns
+  while it is unset. Refuse it at the proxy too, and read it from the
+  machine, with the token from the settings file, which root alone reads:
 
   ```bash
-  curl -s -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8080/metrics
+  token=$(sudo sed -n 's/^METRICS_TOKEN=//p' /etc/billcycle/billcycle.env)
+  curl -s -H "Authorization: Bearer $token" http://127.0.0.1:8080/metrics
   ```
 
 - **The log** has a line for every request but `/health` and `/metrics`,
