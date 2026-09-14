@@ -717,20 +717,30 @@ only to let an upload take that long, which each set up below does: its
 timeouts count a pause in an upload, not the whole of it.
 
 **Downloads.** BillCycle writes any other answer within
-`SERVER_WRITE_TIMEOUT` of the request's start, a zip of many invoices'
-PDFs included. The
-proxy's own timeouts, below, are longer, so that BillCycle's is the one
-that applies, and the one to raise.
+`SERVER_WRITE_TIMEOUT` of the end of the request's headers, a zip of many
+invoices' PDFs included. The proxy's own timeouts, below, are longer, so
+that BillCycle's is the one that applies, and the one to raise.
+
+**Paths are matched as BillCycle reads them.** BillCycle decodes a path
+before it routes it: `/%6Detrics` is `/metrics` to it, and `/%61dmin/` is
+`/admin/`. A rule at the proxy that refuses a path must match it decoded
+too, or anybody gets past it by writing a letter as `%` and its code.
+nginx and Caddy match the path decoded; HAProxy's rules below decode it
+themselves.
 
 **`/metrics`** is refused at the proxy: whatever reads it reaches
-BillCycle directly. **The webhooks**, `/api/v1/webhooks/stripe` and
+BillCycle directly, on the machine, or through the proxy from an address
+the rule lets in, as each section below shows for a Prometheus at
+10.0.0.7. **The webhooks**, `/api/v1/webhooks/stripe` and
 `/api/v1/webhooks/paypal`, must be reachable from the internet.
 
 **Admin** is at `/admin/`, and its API at `/api/v1/admin/`, at the same
 address as the portal: BillCycle has no address of its own for admin. To
 keep admin to your own network, refuse those two paths at the proxy to
-everybody else; staff then reach admin, and the links in staff's own
-emails, from there alone.
+everybody else, as each section below shows for a network of
+10.0.0.0/24; staff then reach admin, and the links in staff's own emails,
+from there alone. That also keeps the setup page, open for 30 minutes
+while BillCycle has no account, from everybody else.
 
 ### nginx
 
@@ -757,22 +767,44 @@ server {
     # takes the whole of it before passing it on.
     client_max_body_size 65m;
 
+    # Here rather than in each location, which takes them from here only
+    # while it sets none of its own.
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.
+    proxy_read_timeout 90s;
+    proxy_send_timeout 90s;
+
     location / {
         proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.
-        proxy_read_timeout 90s;
-        proxy_send_timeout 90s;
     }
 
     location = /metrics {
         deny all;
     }
+
+    # Admin from your own network alone. Leave these two out to let staff
+    # in from anywhere.
+    location /admin {
+        allow 10.0.0.0/24;
+        deny all;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location /api/v1/admin {
+        allow 10.0.0.0/24;
+        deny all;
+        proxy_pass http://127.0.0.1:8080;
+    }
 }
 ```
 
+- nginx matches a `location` against the path decoded, with `.` and `..`
+  resolved and repeated slashes made one, so `/%6Detrics` meets
+  `location = /metrics` and `/%61dmin/` meets `location /admin`. It passes
+  the path on as the browser wrote it, and BillCycle decodes it the same
+  way.
 - `proxy_set_header Host $host` passes the host the browser asked for;
   nginx sends `127.0.0.1:8080` otherwise.
 - `$proxy_add_x_forwarded_for` adds the client's address to the end of
@@ -780,6 +812,16 @@ server {
   reads it.
 - `client_max_body_size` is 1 MiB unless set, too small for an import
   file. (`m` is MiB to nginx.)
+- For a Prometheus at 10.0.0.7, this takes the place of
+  `location = /metrics` above, and lets it in alone:
+
+  ```nginx
+  location = /metrics {
+      allow 10.0.0.7;
+      deny all;
+      proxy_pass http://127.0.0.1:8080;
+  }
+  ```
 
 `nginx -t` checks the file before `nginx -s reload` loads it.
 
@@ -791,64 +833,125 @@ http on to https itself.
 ```caddy
 billing.example.com {
 	respond /metrics 403
+
+	# Admin from your own network alone. Leave these out to let staff in
+	# from anywhere.
+	@outsiders {
+		path /admin /admin/* /api/v1/admin /api/v1/admin/*
+		not remote_ip 10.0.0.0/24
+	}
+	respond @outsiders 403
+
 	reverse_proxy 127.0.0.1:8080 {
 		health_uri /health
 	}
 }
 ```
 
+- Caddy matches `path` against the path decoded, so `/%6Detrics` meets
+  `/metrics`, and without regard to case.
 - `reverse_proxy` passes the host unchanged, and sets `X-Forwarded-For`
   and `X-Forwarded-Proto` itself, ignoring any the client sent.
 - It sets no limit on a request's size, and no timeout on BillCycle's
   answer: BillCycle's own apply.
 - `health_uri` asks `/health` every 30 seconds, and stops sending requests
   while it does not answer 200.
+- For a Prometheus at 10.0.0.7, these take the place of
+  `respond /metrics 403`, and refuse `/metrics` to everybody else:
+
+  ```caddy
+  @metrics {
+  	path /metrics
+  	not remote_ip 10.0.0.7
+  }
+  respond @metrics 403
+  ```
 
 `caddy validate --config /etc/caddy/Caddyfile` checks the file.
 
 ### HAProxy
 
-Written for HAProxy 3.2, a long-term support release. The certificate
-file holds the certificate, its chain and its private key, in PEM.
+Written for HAProxy 3.2, a long-term support release.
+
+An HAProxy that already serves other sites keeps its frontends, its
+certificates and its defaults. BillCycle adds three things: its
+certificate, beside the others; a line in each frontend that takes the
+other sites' requests, sending BillCycle's host to it; and a backend of
+its own, which holds everything that is BillCycle's, so that none of it
+touches the other sites.
+
+The certificate file holds the certificate, its chain and its private key,
+in PEM. It goes where the frontend's `:443` line finds the others: in the
+directory it names with `crt`, or as a line in its `crt-list`.
+
+The line goes in the frontend on `:443`, and in the one on `:80` too
+where that is another:
 
 ```haproxy
-defaults
+    use_backend billcycle if { req.hdr(host),host_only -i billing.example.com }
+```
+
+`host_only` drops a port from the host before it is compared, and `-i`
+compares it without regard to case.
+
+The backend:
+
+```haproxy
+backend billcycle
     mode http
     timeout connect 5s
-    timeout client 1m
     timeout server 90s
-    timeout http-request 10s
-    timeout http-keep-alive 10s
-
-frontend billing
-    bind :80
-    bind :443 ssl crt /etc/haproxy/certs/billing.example.com.pem alpn h2,http/1.1
     http-request redirect scheme https code 301 unless { ssl_fc }
-    http-request deny if { path /metrics }
+    http-request deny if { path,url_dec -m beg /metrics }
+    # Admin from your own network alone: leave this out to let staff in
+    # from anywhere.
+    http-request deny if { path,url_dec -m beg /admin /api/v1/admin } !{ src 10.0.0.0/24 }
     http-request set-header X-Forwarded-For %[src]
     http-request set-header X-Forwarded-Proto https
-    default_backend billcycle
-
-backend billcycle
     option httpchk
     http-check send meth GET uri /health ver HTTP/1.1 hdr Host billing.example.com
     http-check expect status 200
     server billcycle1 127.0.0.1:8080 check
 ```
 
+Every site's requests reach HAProxy on the same ports, so it is the
+frontend already listening there that tells BillCycle's apart, by their
+host: BillCycle needs no frontend of its own on those ports, and no
+`defaults` section of its own, which would change every proxy after it.
+
+- `path,url_dec` is the path decoded, as BillCycle reads it. `path`
+  alone is the path as the browser wrote it, and `/%6Detrics` gets past
+  a rule on it.
 - HAProxy passes the host unchanged.
 - `set-header X-Forwarded-For %[src]` puts the client's address in place
-  of whatever the client sent. BillCycle reads the first `X-Forwarded-For`
-  line of a request, and `option forwardfor` would add HAProxy's after any
-  the client wrote.
-- `timeout client` and `timeout server` count time with nothing sent, so a
-  slow upload or download that keeps moving is never cut. `timeout server`
-  is longer than `SERVER_WRITE_TIMEOUT`, so that BillCycle's applies.
-  `timeout http-request` bounds the request's headers, not its body.
-- The health check asks `/health` every 2 seconds. After three answers
-  that are not 200, HAProxy takes BillCycle out, and sends it nothing until
-  it answers 200 twice.
+  of whatever the client sent. `option forwardfor`, which adds it after
+  what the client sent, would serve as well, since BillCycle reads the
+  header from the right.
+- `timeout server` counts time with nothing sent, so a slow download that
+  keeps moving is never cut, and is longer than `SERVER_WRITE_TIMEOUT`, so
+  that BillCycle's applies. The frontend's `timeout client` counts a pause
+  in an upload in the same way.
+- The health check asks `GET /health` every 2 seconds. After three
+  answers that are not 200, HAProxy takes BillCycle out, and sends it
+  nothing until it answers 200 twice.
+- For a Prometheus at 10.0.0.7, the `/metrics` rule spares it:
+  `http-request deny if { path,url_dec -m beg /metrics } !{ src 10.0.0.7 }`.
 
+On a server whose HAProxy serves nothing else, BillCycle can have the
+frontend to itself, with the backend above:
+
+```haproxy
+frontend billing
+    mode http
+    bind :80
+    bind :443 ssl crt /etc/haproxy/certs/billing.example.com.pem alpn h2,http/1.1
+    timeout client 1m
+    timeout http-request 10s
+    timeout http-keep-alive 10s
+    default_backend billcycle
+```
+
+`timeout http-request` bounds the request's headers, not its body.
 `haproxy -c -f /etc/haproxy/haproxy.cfg` checks the file.
 
 ## The first start
@@ -1049,8 +1152,13 @@ under Settings › Import & export.
    - nginx: `server_name billing.example.com invoices.example.com;`, in
      both `server` blocks, with a certificate for both names;
    - Caddy: `billing.example.com, invoices.example.com {`;
-   - HAProxy: a certificate for both names in the `crt` file, or a
-     directory holding one for each as `crt`.
+   - HAProxy: a certificate for the name where the frontend finds
+     BillCycle's, and the name beside BillCycle's in its `use_backend`
+     line:
+
+     ```haproxy
+         use_backend billcycle if { req.hdr(host),host_only -i billing.example.com invoices.example.com }
+     ```
 
    `PUBLIC_URL` stays BillCycle's own address. Where BillCycle takes over
    the other system's host name itself, there is nothing more to do.
@@ -1272,8 +1380,10 @@ database, stop them all, start one on the new version, then the others.
   long they took, how many are under way, and the version. With
   `METRICS_TOKEN` set, it answers only a request with `Authorization:
   Bearer` and the token, `Bearer` written just so, and production warns
-  while it is unset. Refuse it at the proxy too, and read it from the
-  machine, with the token from the settings file, which root alone reads:
+  while it is unset. Refuse it at the proxy too, or let a scraper's
+  address alone through ([Behind a proxy](#behind-a-proxy) shows both).
+  On the machine, with the token from the settings file, which root
+  alone reads:
 
   ```bash
   token=$(sudo sed -n 's/^METRICS_TOKEN=//p' /etc/billcycle/billcycle.env)
