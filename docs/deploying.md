@@ -197,6 +197,12 @@ path. BillCycle makes the file, and its directory, on its first start.
 
 For PostgreSQL, MySQL or MariaDB, make an empty database and a user that
 owns it, then name them. BillCycle makes every table as it first starts.
+Make the user's password of letters and digits alone, which every reader
+of the settings takes as written:
+
+```bash
+openssl rand -hex 24
+```
 
 ```bash
 # PostgreSQL
@@ -205,23 +211,29 @@ sudo -u postgres createdb --owner=billcycle billcycle
 ```
 
 ```sql
--- MySQL and MariaDB
+-- MySQL and MariaDB, on the machine BillCycle runs on
 CREATE DATABASE billcycle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'billcycle'@'127.0.0.1' IDENTIFIED BY '…';
 GRANT ALL PRIVILEGES ON billcycle.* TO 'billcycle'@'127.0.0.1';
 ```
+
+In the settings, these take the place of the SQLite lines, `DB_DRIVER`
+and `DB_NAME`:
 
 ```bash
 DB_DRIVER=postgres
 DB_HOST=127.0.0.1
 DB_NAME=billcycle
 DB_USER=billcycle
-DB_PASSWORD=…
+DB_PASSWORD=<what openssl rand -hex 24 printed>
 ```
 
 `DB_DRIVER` is `postgres`, `mysql` or `mariadb`, and `DB_PORT` is the
 engine's own (5432, or 3306) unless set. Write no comment after a value:
-systemd and Docker read it as part of the value.
+systemd and Docker read it as part of the value. Nor quotes nor
+backslashes: systemd reads a backslash, and a quote at the start of a
+value, as a shell would, while Docker reads both as they are, so the same
+line can give the two different passwords.
 
 - **`DB_SSLMODE`** is PostgreSQL's `sslmode`: `disable` unless set. For a
   database on another machine, `require` encrypts the connection, and
@@ -230,8 +242,11 @@ systemd and Docker read it as part of the value.
   network of your own.
 - **`DB_MAX_OPEN_CONNS`** must be at least 2 on these three: as BillCycle
   starts, the lock that keeps two servers from changing the schema at once
-  holds a connection of its own while the schema is brought up to date. A
-  server that finds the lock taken waits for it, for up to two minutes.
+  holds a connection of its own while the schema is brought up to date.
+  Each of BillCycle's commands takes the same lock as it starts. One that
+  finds the lock taken waits for it: for up to two minutes on PostgreSQL,
+  and for 30 seconds on MySQL and MariaDB, where BillCycle gives up on any
+  answer from the database that takes longer than that.
 - A database that is not up yet is tried again `DB_CONNECT_RETRIES` times,
   `DB_CONNECT_BACKOFF` apart (5 times, 2 seconds apart): a database
   starting with the machine is waited for.
@@ -241,24 +256,34 @@ and makes its MySQL and MariaDB tables InnoDB, in utf8mb4.
 
 ### MariaDB Galera clusters
 
-BillCycle runs on a MariaDB Galera cluster as it is.
+BillCycle runs on a MariaDB Galera cluster of MariaDB 10.5 or later as it
+is, with every connection sent to one node at a time. The way below is
+for three nodes, at 10.0.0.11, 10.0.0.12 and 10.0.0.13, with HAProxy on
+the machine BillCycle runs on, at 10.0.0.5, listening for BillCycle on
+`127.0.0.1:3307`.
 
 - **Start one BillCycle at a time.** As it starts, BillCycle takes a lock
   (`GET_LOCK`) while it brings the schema up to date. MariaDB 11.8 grants
-  it on a Galera node, but it holds on that node alone, so two servers
-  starting at once on two nodes would both change the schema. (MariaDB
+  it on a Galera node, but MariaDB lists it among the locks Galera does
+  not support, and nothing makes another node respect it: two servers
+  starting at once on two nodes could both change the schema. (MariaDB
   10.6.13 and 10.11.3 refused `GET_LOCK` on a Galera node altogether.)
-- **Send BillCycle's writes to one node.** Galera checks a transaction
-  against the other nodes only as it commits: two nodes taking writes for
-  the same rows at once make one of them fail there. BillCycle tries a
-  transaction that fails that way again, a few times, but one node taking
-  the writes never has to.
+- **Send every connection to one node, reads as well as writes.** Galera
+  checks a transaction against the other nodes only as it commits: two
+  nodes taking writes for the same rows at once make one of them fail
+  there. And the other nodes apply a commit a moment after it is made,
+  while BillCycle reads on one connection what it has just written on
+  another, as the page after a sign-in reads the sign-in. BillCycle tries
+  again, a few times, a transaction that fails as it commits, but one
+  node taking every connection never has to, and always reads what was
+  just written.
 - **The cluster needs** InnoDB, `binlog_format=ROW` and
   `innodb_autoinc_lock_mode=2`, as Galera itself does. Every BillCycle
   table has a primary key, which Galera needs to copy a row.
 - **IDs step by the cluster's size**, as Galera sets
   `auto_increment_increment` to the number of nodes: with three, a node's
-  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind: it
+  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind on
+  MariaDB 10.5 or later, which tells it the ID of each row it adds: it
   never counts on IDs following one another, and numbers invoices, quotes
   and payments itself.
 - **Leave `innodb_snapshot_isolation` on.** MariaDB 11.6.2 and later turn
@@ -268,9 +293,106 @@ BillCycle runs on a MariaDB Galera cluster as it is.
   `billcycle import`, and undoes one, at READ COMMITTED, where that
   cannot happen, and tries any other transaction that meets it again, as
   it does a deadlock.
+- **An import is one transaction.** BillCycle writes an import, and undoes
+  one, in a single transaction, which Galera certifies and copies to the
+  other nodes as it commits. Galera takes up to 2 GB in one, of any
+  number of rows, unless `wsrep_max_ws_size` or `wsrep_max_ws_rows` says
+  less: far more than a small business's records. But BillCycle gives any
+  one statement, the commit among them, 30 seconds. Rehearse with the
+  real file on the cluster before the switch: import it, read how long it
+  took (the command ends `Imported in …`), and undo it.
 
-One node active and the others as backups, with HAProxy on the machine
-BillCycle runs on (HAProxy 3.2):
+**The database and its user** are made on any one node, and Galera makes
+them on the others. HAProxy connects to the nodes from its machine's own
+address, so that is the address BillCycle's user signs in from:
+
+```sql
+CREATE DATABASE billcycle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'billcycle'@'10.0.0.5' IDENTIFIED BY '…';
+GRANT ALL PRIVILEGES ON billcycle.* TO 'billcycle'@'10.0.0.5';
+```
+
+A server that takes over from this one needs the same user for its own
+address.
+
+**Each node says whether it is in step.** A node cut off from the others,
+or still catching up with them, takes connections and refuses queries,
+and one giving a copy of itself to a node that is joining may hold writes
+until it is done. HAProxy's own MySQL check signs in and asks nothing,
+and BillCycle's `/health` asks only that the database answers, so both
+would keep such a node in while every page failed. Instead, each node
+answers HAProxy on port 9200, from a small check that asks it whether it
+is synced with the others and taking queries.
+
+The check signs in as a user that may sign in from the node itself alone,
+with no password, and do nothing but ask how the node is. It is made once,
+on any node:
+
+```sql
+CREATE USER 'galeracheck'@'localhost';
+```
+
+Then on each node, the check:
+
+```bash
+sudo tee /usr/local/bin/galera-check > /dev/null <<'EOF'
+#!/bin/sh
+# Answers HAProxy's check of this node: 200 while it is synced with the
+# cluster and taking queries, 503 otherwise. It reads HAProxy's request
+# first, so that closing the connection leaves nothing unread.
+cr=$(printf '\r')
+while IFS= read -r line && [ "${line%"$cr"}" != "" ]; do :; done
+synced=$(mariadb --user=galeracheck --batch --skip-column-names \
+  --execute="SHOW GLOBAL STATUS WHERE Variable_name IN ('wsrep_local_state', 'wsrep_ready')" 2>/dev/null |
+  awk '$1 == "wsrep_local_state" && $2 == "4" { s = 1 } $1 == "wsrep_ready" && $2 == "ON" { r = 1 } END { print (s && r) }')
+if [ "$synced" = 1 ]; then
+  printf 'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsynced\n'
+else
+  printf 'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\nConnection: close\r\n\r\nnot synced\n'
+fi
+EOF
+sudo chmod 0755 /usr/local/bin/galera-check
+```
+
+and the socket systemd answers on, to HAProxy's address alone, starting
+the check for each connection as a user of its own:
+
+```bash
+sudo tee /etc/systemd/system/galera-check.socket > /dev/null <<'EOF'
+[Unit]
+Description=HAProxy's check of this Galera node
+
+[Socket]
+ListenStream=9200
+Accept=yes
+IPAddressAllow=10.0.0.5
+IPAddressDeny=any
+
+[Install]
+WantedBy=sockets.target
+EOF
+sudo tee /etc/systemd/system/galera-check@.service > /dev/null <<'EOF'
+[Unit]
+Description=HAProxy's check of this Galera node
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/bin/galera-check
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+User=galeracheck
+RuntimeMaxSec=10
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now galera-check.socket
+```
+
+From BillCycle's machine, `curl -s http://10.0.0.11:9200/` then says
+`synced`.
+
+**The listener**, in HAProxy 3.2 on BillCycle's machine:
 
 ```haproxy
 listen galera
@@ -279,25 +401,52 @@ listen galera
     timeout connect 5s
     timeout client 15m
     timeout server 15m
-    option mysql-check user haproxy
-    server db1 10.0.0.11:3306 check
-    server db2 10.0.0.12:3306 check backup
-    server db3 10.0.0.13:3306 check backup
+    option httpchk
+    server db1 10.0.0.11:3306 check port 9200 on-marked-down shutdown-sessions on-marked-up shutdown-backup-sessions
+    server db2 10.0.0.12:3306 check port 9200 on-marked-down shutdown-sessions backup
+    server db3 10.0.0.13:3306 check port 9200 on-marked-down shutdown-sessions backup
 ```
+
+- db1 takes every connection while it is in step; while it is not, db2
+  takes them all, and while neither is, db3.
+- `on-marked-down shutdown-sessions` closes a node's connections as it is
+  taken out, so that BillCycle opens new ones at once, to the next node,
+  rather than waiting on the old ones.
+- `on-marked-up shutdown-backup-sessions` closes db2's and db3's
+  connections when db1 is back, so that BillCycle's are never on two
+  nodes at once; a request under way on one of them then fails. Should
+  db1 and db2 both go, db2 back takes new connections while db3 still
+  has the old ones, until db1 is back too: restart BillCycle then, to
+  bring every connection to db2.
+- The two 15-minute timeouts are longer than BillCycle keeps a connection
+  unused (`DB_CONN_MAX_IDLE_TIME`, 10 minutes), so that HAProxy never
+  closes one under it.
+
+**The settings**, in place of the SQLite lines, `DB_DRIVER` and
+`DB_NAME`:
 
 ```bash
 DB_DRIVER=mariadb
 DB_HOST=127.0.0.1
 DB_PORT=3307
+DB_NAME=billcycle
+DB_USER=billcycle
+DB_PASSWORD=<what openssl rand -hex 24 printed>
 ```
 
-`mysql-check` needs a user that can sign in with no password, from
-HAProxy's address alone, and able to do nothing:
-`CREATE USER 'haproxy'@'10.0.0.5';`, with HAProxy's address in place of
-`10.0.0.5`. It sees that a node answers, not that it is in step with the
-others. The two timeouts are longer than BillCycle keeps a connection
-unused (`DB_CONN_MAX_IDLE_TIME`, 10 minutes), so that HAProxy never closes
-one under it.
+**HAProxy before BillCycle.** At boot, BillCycle may start before HAProxy
+listens, and then fails to reach the database and is started again every
+5 seconds until it can. Under systemd, a drop-in starts it after HAProxy:
+
+```bash
+sudo install -d /etc/systemd/system/billcycle.service.d
+sudo tee /etc/systemd/system/billcycle.service.d/haproxy.conf > /dev/null <<'EOF'
+[Unit]
+After=haproxy.service
+Wants=haproxy.service
+EOF
+sudo systemctl daemon-reload
+```
 
 ## Under systemd
 
@@ -378,10 +527,12 @@ sudo systemctl enable --now billcycle
 ```
 
 - **The settings** are in `/etc/billcycle/billcycle.env`, one `NAME=value`
-  to a line. systemd reads the file as root and hands its values to
-  BillCycle, so it can be root's alone: `SECRET_KEY` and the database's
-  password are in it. Start from the settings above, rather than from a
-  copy of `.env.example`, whose `APP_ENV` is `development`.
+  to a line, with no quotes and no comment after a value
+  ([The database](#the-database) says why). systemd reads the file as
+  root and hands its values to BillCycle, so it can be root's alone:
+  `SECRET_KEY` and the database's password are in it. Start from the
+  settings above, rather than from a copy of `.env.example`, whose
+  `APP_ENV` is `development`.
 - **The working directory**, `/var/lib/billcycle`, is made by systemd
   (`StateDirectory`), owned by `billcycle`, and the one place the
   hardening lets BillCycle write: the SQLite database goes there. A `.env`
@@ -1110,7 +1261,9 @@ database, stop them all, start one on the new version, then the others.
   and is left out of the log. It answers GET alone: a monitor that sends
   HEAD is told 405. It asks only that the database answers, as Settings ›
   Server's check of it does, so a database that answers and refuses
-  queries passes both.
+  queries passes both: on a Galera cluster, the listener's check of each
+  node is what takes such a node out
+  ([MariaDB Galera clusters](#mariadb-galera-clusters)).
 - **`billcycle healthcheck`** asks `/health` at `ADDR` (`127.0.0.1` in
   place of `0.0.0.0`) and exits 0 when it answers 200, and 1 otherwise. It
   is how the image checks itself, having no `curl`; it reads the same
