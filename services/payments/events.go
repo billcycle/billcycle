@@ -60,12 +60,13 @@ var eventWaits = [EventTries - 1]time.Duration{5 * time.Minute, 25 * time.Minute
 var errLost = errors.New("another instance is trying the event")
 
 // usedKinds are the kinds of event BillCycle acts on: a payment that changed,
-// money given back, a dispute, a saved card its network updated, a saved
-// card, bank account or PayPal account taken off its customer, and a PayPal
-// account saved.
+// money given back, a dispute, a charge the provider changed, for its fee, a
+// saved card its network updated, a saved card, bank account or PayPal
+// account taken off its customer, and a PayPal account saved.
 var usedKinds = map[provider.EventKind]bool{
 	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
-	provider.EventCardChanged: true, provider.EventMethodRemoved: true, provider.EventMethodSaved: true,
+	provider.EventChargeChanged: true, provider.EventCardChanged: true, provider.EventMethodRemoved: true,
+	provider.EventMethodSaved: true,
 }
 
 // Runs keeps how the payments' workers fared at each run, for Settings ›
@@ -305,6 +306,29 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		}
 		f.payment = &res
 		return f, nil
+	case kind == provider.EventChargeChanged:
+		// A charge changed is read for the fee the provider kept, which it
+		// says only once it has attached the charge's balance transaction,
+		// after the payment was answered: its payment is read back as a
+		// payment's event would have it, and lands what it says as one does
+		// (applyPayment). A payment held with its fee already is left
+		// alone, without asking the provider, as is a charge made without
+		// a payment, which BillCycle never makes. One BillCycle does not
+		// hold is read all the same: its try may be landing as the event
+		// comes, as the customer's return can, and the read, made once the
+		// fee was there, lands it with it.
+		if e.ProviderPayment == "" {
+			return f, nil
+		}
+		if known, err := s.feeKnown(ctx, e); err != nil || known {
+			return f, err
+		}
+		res, err := from.Payment(ctx, e.ProviderPayment)
+		if err != nil {
+			return f, fmt.Errorf("read payment %s back: %w", e.ProviderPayment, err)
+		}
+		f.payment = &res
+		return f, nil
 	case kind == provider.EventCardChanged:
 		// Only a card BillCycle lists is read back: an event about any other,
 		// a card saved by other software on the same account, say, is
@@ -347,6 +371,18 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 	return f, nil
 }
 
+// feeKnown reports whether BillCycle holds the payment e is about, by the
+// provider's ID for it, with what the provider kept of it known already.
+func (s *Service) feeKnown(ctx context.Context, e models.PaymentEvent) (bool, error) {
+	var known int64
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Where("provider = ? AND provider_payment = ? AND provider_fee IS NOT NULL", e.Provider, e.ProviderPayment).
+		Count(&known).Error; err != nil {
+		return false, fmt.Errorf("find the payment of charge %s: %w", e.ProviderCharge, err)
+	}
+	return known > 0, nil
+}
+
 // errElsewhere is an event from a provider this server no longer takes
 // payments through, which it cannot read back.
 var errElsewhere = errors.New("the event's provider is not this server's")
@@ -362,6 +398,17 @@ func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.Payment
 		return s.applyRefunds(ctx, tx, e, f)
 	case provider.EventDisputed:
 		return s.applyDispute(ctx, tx, e, f)
+	case provider.EventChargeChanged:
+		if f.payment != nil {
+			return s.applyPayment(ctx, tx, e, *f.payment, f.try)
+		}
+		// Of a payment held with its fee already, which is left as it is,
+		// or of a charge made without a payment, which BillCycle never
+		// makes.
+		if err := s.about(ctx, tx, e); err != nil || e.PaymentID == nil {
+			return models.EventIgnored, err
+		}
+		return models.EventProcessed, nil
 	case provider.EventCardChanged:
 		if f.card == nil {
 			return models.EventIgnored, nil

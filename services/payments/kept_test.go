@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -127,6 +128,141 @@ func TestWhatTheProviderKeptSaidLater(t *testing.T) {
 	})
 	apply(t, paying(t, w, back), 1)
 	keptIs(t, w.payment(t, p.ID), fee(2868), "USD")
+}
+
+// eventCalled is the event kept with the provider's ID id.
+func (w *world) eventCalled(t *testing.T, id string) models.PaymentEvent {
+	t.Helper()
+	var e models.PaymentEvent
+	if err := w.db.Where("event_id = ?", id).Take(&e).Error; err != nil {
+		t.Fatalf("no event %s kept: %v", id, err)
+	}
+	return e
+}
+
+// Stripe attaches a card payment's fee a few seconds after the charge, once
+// the payment has been answered, and says so by changing the charge. A
+// payment held without its fee is read back for it then, and keeps it; one
+// held with its fee is left alone, without asking the provider; one whose
+// try has yet to land lands with it; and a charge of a payment BillCycle
+// never asked for, or of no payment at all, is ignored.
+func TestAChargeChangedSaysWhatTheProviderKept(t *testing.T) {
+	changed := func(id, payment string) provider.Event {
+		return provider.Event{
+			ID: id, Type: "charge.updated", Kind: provider.EventChargeChanged, ChargeID: "ch_" + id, PaymentID: payment,
+		}
+	}
+	t.Run("held", func(t *testing.T) {
+		w := newWorld(t)
+		harbor, _, _ := harborOwes(t, w)
+		prov := stand()
+		out, err := paying(t, w, prov).PayOnline(t.Context(), audit.Contact(harbor), harbor, both(cardPays, 0))
+		if err != nil || out.Payment == nil {
+			t.Fatalf("PayOnline = %+v, %v", out, err)
+		}
+		p := out.Payment.Payment
+		back := prov
+		reads := 0
+		back.reading = func() { reads++ }
+		back.read = &provider.Result{
+			ID: p.ProviderPayment, Status: provider.Succeeded, Amount: p.Gross(), Currency: "usd",
+			Reference: out.Try.Reference, ProviderFee: fee(2868), ProviderFeeCurrency: "usd",
+		}
+		w.clock = w.clock.Add(3 * time.Second)
+		tell(t, w, back, changed("evt_fee", p.ProviderPayment))
+		apply(t, paying(t, w, back), 1)
+		got := w.payment(t, p.ID)
+		keptIs(t, got, fee(2868), "USD")
+		if e := w.eventCalled(t, "evt_fee"); reads != 1 || e.Status != models.EventProcessed || e.PaymentID == nil ||
+			*e.PaymentID != p.ID || !got.UpdatedAt.Equal(w.clock) || got.Status != models.PaymentSucceeded {
+			t.Errorf("after %d reads the event is %+v, the payment %+v", reads, e, got)
+		}
+
+		// Changed again, for whatever reason: the fee is known already.
+		tell(t, w, back, changed("evt_again", p.ProviderPayment))
+		apply(t, paying(t, w, back), 1)
+		if e := w.eventCalled(t, "evt_again"); reads != 1 || e.Status != models.EventProcessed {
+			t.Errorf("after %d reads the event is %+v", reads, e)
+		}
+		keptIs(t, w.payment(t, p.ID), fee(2868), "USD")
+	})
+
+	t.Run("landing", func(t *testing.T) {
+		w := newWorld(t)
+		harbor, _, _ := harborOwes(t, w)
+		prov := stand()
+		_, err := paying(t, w, prov).PayOnline(t.Context(), audit.Contact(harbor), harbor, both(cardApproves, 0))
+		_, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
+		back := prov
+		back.read = &provider.Result{
+			ID: waiting.ProviderPayment, Status: provider.Succeeded, Amount: waiting.Gross(), Currency: "usd",
+			Reference: waiting.Reference, ProviderFee: fee(2868), ProviderFeeCurrency: "usd",
+		}
+		tell(t, w, back, changed("evt_fee", waiting.ProviderPayment))
+		apply(t, paying(t, w, back), 1)
+		made := w.made(t)
+		if len(made) != 1 || made[0].Status != models.PaymentSucceeded {
+			t.Fatalf("made %+v", made)
+		}
+		keptIs(t, made[0], fee(2868), "USD")
+		if e := w.eventCalled(t, "evt_fee"); e.Status != models.EventProcessed {
+			t.Errorf("the event is %+v", e)
+		}
+	})
+
+	t.Run("not BillCycle's", func(t *testing.T) {
+		w := newWorld(t)
+		prov := stand()
+		reads := 0
+		prov.reading = func() { reads++ }
+		prov.read = &provider.Result{ID: "pi_elsewhere", Status: provider.Succeeded, Amount: 5000, Currency: "usd"}
+		tell(t, w, prov, changed("evt_elsewhere", "pi_elsewhere"))
+		tell(t, w, prov, changed("evt_no_payment", ""))
+		apply(t, paying(t, w, prov), 2)
+		for _, id := range []string{"evt_elsewhere", "evt_no_payment"} {
+			if e := w.eventCalled(t, id); e.Status != models.EventIgnored || e.PaymentID != nil {
+				t.Errorf("%s is %+v", id, e)
+			}
+		}
+		if reads != 1 || len(w.made(t)) != 0 {
+			t.Errorf("read %d times, making %+v", reads, w.made(t))
+		}
+	})
+
+	// A payment read back while the provider is out of reach is tried again
+	// later, as any event is.
+	t.Run("out of reach", func(t *testing.T) {
+		w := newWorld(t)
+		harbor, _, _ := harborOwes(t, w)
+		prov := stand()
+		_, err := paying(t, w, prov).PayOnline(t.Context(), audit.Contact(harbor), harbor, both(cardApproves, 0))
+		_, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
+		down := prov
+		down.readErr = fmt.Errorf("dial tcp: %w", provider.ErrUnavailable)
+		tell(t, w, down, changed("evt_fee", waiting.ProviderPayment))
+		apply(t, paying(t, w, down), 1)
+		if e := w.eventCalled(t, "evt_fee"); e.Status != models.EventPending ||
+			e.LastError != "The payment provider could not be reached." || len(w.made(t)) != 0 {
+			t.Errorf("the event is %s: %q", e.Status, e.LastError)
+		}
+	})
+
+	// Whether the payment's fee is known is asked of the database, and the
+	// event is tried again when it does not answer.
+	t.Run("failing", func(t *testing.T) {
+		w := newWorld(t)
+		harbor, _, _ := harborOwes(t, w)
+		prov := stand()
+		_, err := paying(t, w, prov).PayOnline(t.Context(), audit.Contact(harbor), harbor, both(cardApproves, 0))
+		_, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
+		tell(t, w, prov, changed("evt_fee", waiting.ProviderPayment))
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payments"})
+		apply(t, paying(t, w, prov), 1)
+		if e := w.eventCalled(t, "evt_fee"); e.Status != models.EventPending ||
+			!strings.Contains(e.LastError, "find the payment of charge ch_evt_fee") {
+			t.Errorf("the event is %s: %q", e.Status, e.LastError)
+		}
+	})
 }
 
 // A bank payment the provider works its fee out for only once the bank has

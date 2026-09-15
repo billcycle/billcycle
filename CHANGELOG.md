@@ -283,6 +283,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] BillCycle runs on a MariaDB Galera cluster, whose IDs step by the number of its nodes, and on MariaDB with InnoDB's snapshot isolation on, as it is by default from 11.6.2.
 * [ENHANCEMENT] A deployment guide, and every setting in the README.
 * [FEATURE] Export everything as CSV files, PDFs, the files uploaded and an import file, or a period for your accountant.
+* [BUGFIX] A card payment through Stripe shows what Stripe kept of it. Stripe works its fee out a few seconds after the payment and says so with `charge.updated`, which Settings › Payments now lists among the events Stripe is to send.
 
 ## 0.1.0 / 2026-12-07
 

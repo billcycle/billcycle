@@ -426,6 +426,11 @@ const (
 	// EventRefunded is money given back from a charge, by BillCycle or in the
 	// provider's dashboard.
 	EventRefunded EventKind = "refunded"
+	// EventChargeChanged is a charge the provider changed after making it,
+	// as Stripe does when it attaches the charge's balance transaction, and
+	// so the fee it kept, a few seconds after the charge: BillCycle takes the
+	// fee from it, for a payment it holds without one.
+	EventChargeChanged EventKind = "charge_changed"
 	// EventDisputed is a chargeback: the card holder's bank taking the money
 	// back, or a PayPal payer asking PayPal for it.
 	EventDisputed EventKind = "disputed"
@@ -450,8 +455,8 @@ type Event struct {
 
 	// Which of these are set depends on the kind: a payment's ID for
 	// EventPayment, a saved card's or bank account's for EventCardChanged
-	// and EventMethodRemoved, and a charge's for a refund or a dispute (with
-	// its payment's, when the event says).
+	// and EventMethodRemoved, and a charge's for a refund, a dispute or a
+	// charge changed (with its payment's, when the event says).
 	PaymentID       string
 	PaymentMethodID string
 	ChargeID        string

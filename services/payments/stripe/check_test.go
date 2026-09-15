@@ -40,7 +40,7 @@ func TestCheck(t *testing.T) {
 			[]string{"No webhook endpoint in Stripe sends events to " + hookURL}},
 		{"turned off", []any{endpoint(hookURL, "disabled", all...)}, []string{"turned off"}},
 		{"the old engine's events", []any{endpoint(hookURL, "enabled", "checkout.session.completed", "charge.refunded")},
-			[]string{"doesn’t send charge.dispute.created, payment_intent.canceled"}},
+			[]string{"doesn’t send charge.dispute.created, charge.updated, payment_intent.canceled"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

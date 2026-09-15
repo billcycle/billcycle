@@ -96,6 +96,15 @@ describe("A list of payment events", () => {
     ]);
   });
 
+  it("says a charge Stripe changed in plain words, as it does once it knows its fee", async () => {
+    const w = await open([event("evt_fee", { type: "charge.updated", kind: "charge_changed", status: "processed" })]);
+    const cells = w.findAll("tbody td");
+    expect(cells[2]!.get(".bc-cell-sub").text()).toBe(
+      "A charge was updated, as with the fee Stripe kept · Stripe · Today, 9:11 AM",
+    );
+    expect(cells[3]!.text()).toBe("Kestrel Law · Visa ••4242");
+  });
+
   it("says PayPal's events of a PayPal account saved or removed, about the customer and the account's address", async () => {
     const vault = {
       card_brand: "",

@@ -8736,6 +8736,7 @@ export const en = {
     alertFromNobody: "from {provider}.",
     waits: {
       payment: "Until it is processed, what it says is not on the payment.",
+      charge_changed: "Until it is processed, the payment may not show the fee the provider kept.",
       refunded: "Until it is processed, the refund does not show on the payment.",
       disputed: "Until it is processed, the dispute does not show on the payment.",
       card_changed: "Until it is processed, the saved card is not brought up to date.",
@@ -8778,6 +8779,7 @@ export const en = {
       payment_method_detached: "A saved card was removed",
       setup_intent_succeeded: "A card was saved",
       charge_refunded: "A refund went through",
+      charge_updated: "A charge was updated, as with the fee {provider} kept",
       charge_dispute_created: "A customer disputed a payment",
       customer_updated: "Customer details changed at {provider}",
       // PayPal's, by its own names for them.

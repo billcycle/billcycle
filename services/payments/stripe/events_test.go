@@ -101,6 +101,10 @@ func TestParseEvent(t *testing.T) {
 		{"refunded", "charge.refunded",
 			map[string]any{"id": "ch_1", "object": "charge", "customer": "cus_1", "payment_intent": "pi_1"},
 			provider.Event{Kind: provider.EventRefunded, ChargeID: "ch_1", PaymentID: "pi_1", CustomerID: "cus_1"}},
+		{"a charge changed, as its fee came", "charge.updated",
+			map[string]any{"id": "ch_1", "object": "charge", "customer": "cus_1", "payment_intent": "pi_1",
+				"balance_transaction": "txn_1"},
+			provider.Event{Kind: provider.EventChargeChanged, ChargeID: "ch_1", PaymentID: "pi_1", CustomerID: "cus_1"}},
 		{"disputed", "charge.dispute.created",
 			map[string]any{"id": "dp_1", "object": "dispute", "charge": "ch_1", "payment_intent": "pi_1"},
 			provider.Event{Kind: provider.EventDisputed, ChargeID: "ch_1", PaymentID: "pi_1"}},
@@ -132,7 +136,7 @@ func TestParseEvent(t *testing.T) {
 
 func TestEventTypes(t *testing.T) {
 	want := []string{
-		"charge.dispute.created", "charge.refunded",
+		"charge.dispute.created", "charge.refunded", "charge.updated",
 		"payment_intent.canceled", "payment_intent.payment_failed", "payment_intent.processing",
 		"payment_intent.requires_action", "payment_intent.succeeded",
 		"payment_method.automatically_updated", "payment_method.detached", "payment_method.updated",
