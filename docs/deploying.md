@@ -1040,14 +1040,23 @@ Before the first invoice goes out:
    DKIM and DMARC). Send a test tries what is typed before it is saved.
    Until a server is set, every email waits in the outbox.
 5. **Settings › Payments.** Each provider is a few steps on its card:
-   - **Stripe:** paste the publishable key and the secret key (a
-     restricted key needs PaymentIntents, SetupIntents, Customers and
-     PaymentMethods, each Write, and Webhook Endpoints and Events, each
-     Read), and Check with Stripe. Then add the address the card shows,
+   - **Stripe:** paste the publishable key and the secret key, and Check
+     with Stripe. Then add the address the card shows,
      `https://billing.example.com/api/v1/webhooks/stripe`, in Stripe as
      an endpoint, with the events the card lists, and paste the
      endpoint's signing secret (`whsec_…`). Stripe takes no payments until
      the signing secret is saved.
+
+     Use the standard secret key (`sk_live_…`), unless a restricted key
+     with the same permissions has been tried end to end in test mode: a
+     payment by card and one by bank account, a card saved and removed, a
+     refund, and a dispute, which one of Stripe's test cards makes.
+     Stripe's documentation leaves some of what a restricted key needs
+     open. Going by it, the key needs PaymentIntents, SetupIntents,
+     PaymentMethods, Customers and Charges, each Write (refunds come under
+     Charges), and Events, Disputes, Balance and Webhook Endpoints, each
+     Read. Stripe refuses a request the key may not make, saying which
+     permission it lacks, and BillCycle's log keeps what Stripe said.
    - **PayPal:** paste the client ID and secret of a REST app from
      PayPal's developer dashboard, and Check with PayPal. Then add
      `https://billing.example.com/api/v1/webhooks/paypal` to the app, with
