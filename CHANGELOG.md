@@ -14,7 +14,7 @@ release notes from pull request labels, not here.
 
 ## main / unreleased
 
-* [CHANGE] Production needs `SECRET_KEY`, base64 of at least 32 bytes such as `openssl rand -base64 32` makes, to seal the secrets saved in the database. Keep it with your backups: without it they cannot be opened.
+* [CHANGE] Production needs `SECRET_KEY`, base64 of at least 32 bytes such as `openssl rand -base64 32` makes, to seal the secrets saved in the database. Keep a copy off the server and apart from your backups: a restore needs it, and without it they cannot be opened.
 * [FEATURE] `billcycle admins` adds an Admin, or gives somebody a temporary password, on the server.
 * [FEATURE] Staff sign in to admin with a username and password. Five wrong passwords in a row lock the account for 15 minutes, and a session ends after an hour unused or 12 hours at most.
 * [FEATURE] Somebody given a temporary password chooses their own at their first sign-in, against rules checked as they type.
