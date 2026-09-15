@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -332,7 +333,9 @@ func feeTerms(rate int, fixed int64, currency string) string {
 
 // triedDays are the days autopay's tries at the invoice with id were made,
 // as a subject line writes them ("Dec 2"), read through tx: those that
-// counted, declined or gone through, the first first.
+// counted, declined or gone through, the first first. A day tried twice, as
+// when staff try again now on the day autopay tried, is named once: "Tried:
+// Dec 23 and Dec 23" reads as a mistake.
 func (s *Service) triedDays(ctx context.Context, tx *gorm.DB, id uint64) ([]string, error) {
 	var tries []models.PaymentTry
 	if err := tx.WithContext(ctx).Select("id", "created_at").
@@ -346,7 +349,9 @@ func (s *Service) triedDays(ctx context.Context, tx *gorm.DB, id uint64) ([]stri
 	for i, t := range tries {
 		out[i] = utils.MonthDay(t.CreatedAt.In(s.zone()).Format(time.DateOnly))
 	}
-	return out, nil
+	// The tries are in the order they were made, so one day's are side by
+	// side.
+	return slices.Compact(out), nil
 }
 
 // mailFailed queues, through tx, the email that tells c's account owner try,

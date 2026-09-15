@@ -766,6 +766,11 @@ func TestTryingNow(t *testing.T) {
 	if tries := w.autopayTries(t); len(tries) != 2 || tries[1].ChargedBy != "Sam Ortiz" || tries[1].Attempt != 2 {
 		t.Errorf("tried %+v", tries)
 	}
+	// Tried twice on one day, the customer is told of the day once.
+	if failed := w.mailsOf(t, mail.TemplateAutopayFailed); len(failed) != 2 ||
+		!slices.Equal(texts(failed[1].Params["tried"]), []string{"Dec 8"}) {
+		t.Errorf("emailed %+v", failed)
+	}
 
 	held := w.clock.Add(time.Minute)
 	if err := w.db.Model(&inv).Update("autopay_held_until", held).Error; err != nil {
