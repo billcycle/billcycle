@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -24,6 +25,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/initializers"
@@ -259,4 +263,89 @@ func TestInitDatabaseStopsWaitingWhenTheContextEnds(t *testing.T) {
 // exercise paths that deliberately log warnings.
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// loggedValue is a throwaway table with a unique column, for statements
+// whose values must never reach the log.
+type loggedValue struct {
+	ID   uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	Name string `gorm:"column:name;size:100;uniqueIndex"`
+}
+
+func (loggedValue) TableName() string { return "logged_values" }
+
+// What the server logs of its statements holds none of their values, which
+// are what a customer typed or a provider's event as it came: a slow one, a
+// Scan among them, which GORM runs under a logger of its own, one that
+// failed, and a duplicate key nothing said to expect, which names its key.
+func TestInitDatabaseLogsNoValues(t *testing.T) {
+	cfg := config.Config{
+		App: config.AppConfig{Env: config.EnvDevelopment, Version: "test", LogFormat: "json"},
+		Database: config.DatabaseConfig{
+			Driver: config.DriverSQLite, Name: filepath.Join(t.TempDir(), "billcycle.db"),
+			MaxOpenConns: 4, MaxIdleConns: 2, SlowQueryThreshold: time.Nanosecond,
+		},
+	}
+	var buf bytes.Buffer
+	gdb, err := initializers.InitDatabase(t.Context(), cfg, slog.New(slog.NewJSONHandler(&buf, nil)))
+	if err != nil {
+		t.Fatalf("InitDatabase = %v", err)
+	}
+	pool, err := gdb.DB()
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	if err := gdb.AutoMigrate(&loggedValue{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	secret := "pi_3Lsecret_written_by_a_customer"
+	if err := gdb.Create(&loggedValue{Name: secret}).Error; err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	for _, tt := range []struct {
+		name string
+		run  func() error
+		// level is the line's; says what else it says.
+		level, says string
+	}{
+		{"a slow Scan", func() error {
+			var out []loggedValue
+			return gdb.Table("logged_values").Where("name = ?", secret).Scan(&out).Error
+		}, "WARN", "logged_values"},
+		{"a Scan that failed", func() error {
+			var out []loggedValue
+			if err := gdb.Table("no_such_table").Where("name = ?", secret).Scan(&out).Error; err == nil {
+				return errors.New("a Scan of no table went through")
+			}
+			return nil
+		}, "ERROR", "no_such_table"},
+		{"a duplicate key", func() error {
+			err := gdb.Create(&loggedValue{Name: secret}).Error
+			if err == nil {
+				return errors.New("a duplicate key went in")
+			}
+			if !errors.Is(err, gorm.ErrDuplicatedKey) {
+				return fmt.Errorf("a duplicate: %w", err)
+			}
+			return nil
+		}, "ERROR", "logged_values.name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			buf.Reset()
+			if err := tt.run(); err != nil {
+				t.Fatal(err)
+			}
+			line := buf.String()
+			if !strings.Contains(line, `"level":"`+tt.level+`"`) || !strings.Contains(line, tt.says) {
+				t.Errorf("logged %s; want a %s line that says %s", line, tt.level, tt.says)
+			}
+			if strings.Contains(line, secret) {
+				t.Errorf("the log holds the statement's value: %s", line)
+			}
+		})
+	}
+	if _, vars := gormlogger.RecorderParamsFilter(t.Context(), "SELECT ?", secret); vars != nil {
+		t.Errorf("GORM's filter for a Scan's statements keeps their values: %v", vars)
+	}
 }

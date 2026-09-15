@@ -393,7 +393,7 @@ func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Cust
 		m.ExpMonth, m.ExpYear = setup.Card.ExpMonth, setup.Card.ExpYear
 	}
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.listMethod(ctx, tx, by, &m, replaced, autopay)
+		return s.listMethod(ctx, tx, by, &m, replaced, autopay, true)
 	})
 	listed := db.IsDuplicateKey(err)
 	if listed {
@@ -415,10 +415,20 @@ func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Cust
 // customer agreed to that, and takes replaced off the list. One listed
 // already is refused by the unique index on the provider's ID for it, with
 // nothing written (db.IsDuplicateKey).
+//
+// answered says that the caller answers that refusal itself, as
+// methodSaved does by reading the one listed, so the log is told to expect
+// it on that insert alone: anything else here refused as a duplicate, and
+// the same insert on a path that does not answer it, is logged as the
+// error it is.
 func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m *models.PaymentMethod,
-	replaced *models.PaymentMethod, autopay *AutopayChoice,
+	replaced *models.PaymentMethod, autopay *AutopayChoice, answered bool,
 ) error {
-	if err := tx.WithContext(ctx).Create(m).Error; err != nil {
+	insert := ctx
+	if answered {
+		insert = db.ExpectDuplicate(ctx)
+	}
+	if err := tx.WithContext(insert).Create(m).Error; err != nil {
 		return err
 	}
 	details := methodDetails(*m)

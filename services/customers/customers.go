@@ -101,7 +101,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		if err := s.keepCopy(ctx, tx, c, nil); err != nil {
 			return err
 		}
-		if err := tx.WithContext(ctx).Create(c).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}
@@ -191,7 +191,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 			return err
 		}
 		c.UpdatedAt = now
-		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}

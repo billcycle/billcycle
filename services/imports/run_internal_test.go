@@ -551,6 +551,10 @@ func TestARunWaitsItsTurn(t *testing.T) {
 	if _, err := l.svc.DryRun(context.Background(), l.alex, imp.ID, Choices{}); err != nil {
 		t.Fatal(err)
 	}
+	// Each beat it waits, the run's claim is refused by the index on the
+	// right to run, which is how it learns another holds it, and no error
+	// in the server's log.
+	failed := testsupport.Failures(t, l.db)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -561,6 +565,7 @@ func TestARunWaitsItsTurn(t *testing.T) {
 	l.set(t, other.ID, map[string]any{"status": models.ImportImported, "running_key": nil})
 	<-done
 	l.want(t, imp.ID, models.ImportReady)
+	testsupport.Answered(t, failed())
 }
 
 func TestARunGivenUpWhileItWaits(t *testing.T) {

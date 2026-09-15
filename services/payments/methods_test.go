@@ -402,10 +402,14 @@ func TestApprovingACardBeingSaved(t *testing.T) {
 	if err != nil || shown(*m) != "card visa ••3155 12/2030" {
 		t.Fatalf("back from approving: %+v, %v", m, err)
 	}
+	// Listed already, the card is refused by the index on its ID, which is
+	// how it is found listed, and no error in the server's log.
+	failed := testsupport.Failures(t, w.db)
 	again, err := back(setup)
 	if err != nil || again.ID != m.ID || len(w.trailOf(t, payments.ActionMethodSaved)) != 1 {
 		t.Fatalf("back again: %+v, %v", again, err)
 	}
+	testsupport.Answered(t, failed())
 
 	secret, setup = start(cardAlwaysApproves)
 	if err := prov.Authenticate(t.Context(), secret, false); err != nil {

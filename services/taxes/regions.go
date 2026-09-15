@@ -95,7 +95,7 @@ func (s *Service) AddRegion(ctx context.Context, by audit.Actor, in RegionInput)
 		if listed > 0 {
 			return listedAlready(code)
 		}
-		if err := tx.WithContext(ctx).Create(region).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(region).Error; err != nil {
 			if db.IsDuplicateKey(err) {
 				return listedAlready(code)
 			}

@@ -14,6 +14,7 @@
 package db
 
 import (
+	"context"
 	"errors"
 
 	"gorm.io/gorm"
@@ -37,6 +38,29 @@ func IsNotFound(err error) bool {
 // that already exists, not that the request was malformed.
 func IsDuplicateKey(err error) bool {
 	return errors.Is(err, gorm.ErrDuplicatedKey)
+}
+
+// expectDuplicate is the key of ExpectDuplicate's mark on a context.
+type expectDuplicate struct{}
+
+// ExpectDuplicate returns ctx marked as the context of statements whose
+// caller answers a duplicate key itself: an insert that keeps a row once
+// however often it is offered, as a provider's event sent again, or a claim
+// that one holder at a time wins, refused to the rest by a unique index.
+//
+// The server's database logger does not count such a statement's duplicate
+// key as an error (DuplicateExpected). It is how the caller learns the row
+// is there already, as it does every time an event comes twice, and an
+// error line for each would bury the ones that are not. A duplicate key met
+// without the mark is still logged as an error: nothing said to expect it.
+func ExpectDuplicate(ctx context.Context) context.Context {
+	return context.WithValue(ctx, expectDuplicate{}, true)
+}
+
+// DuplicateExpected reports whether ctx was marked by ExpectDuplicate.
+func DuplicateExpected(ctx context.Context) bool {
+	expected, _ := ctx.Value(expectDuplicate{}).(bool)
+	return expected
 }
 
 // IsForeignKeyViolation reports whether err is a foreign-key violation.

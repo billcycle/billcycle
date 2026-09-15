@@ -181,7 +181,8 @@ func (s *Service) Undo(ctx context.Context, by audit.Actor, id uint64) (*models.
 // unless it was moved on meanwhile.
 func (s *Service) claimUndo(ctx context.Context, id uint64) error {
 	now := s.now()
-	res := s.db.WithContext(ctx).Model(&models.Import{}).Where("id = ? AND status = ?", id, models.ImportImported).
+	res := s.db.WithContext(db.ExpectDuplicate(ctx)).Model(&models.Import{}).
+		Where("id = ? AND status = ?", id, models.ImportImported).
 		Updates(map[string]any{
 			"status": models.ImportUndoing, "running_key": models.ImportRunning, "heartbeat_at": now, "problem": "",
 			"updated_at": now,

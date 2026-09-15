@@ -434,7 +434,7 @@ func (s *Service) claim(ctx context.Context, j job) bool {
 			s.log.Error("could not mark the stopped imports failed", "error", err)
 		}
 		now := s.now()
-		res := s.db.WithContext(ctx).Model(&models.Import{}).
+		res := s.db.WithContext(db.ExpectDuplicate(ctx)).Model(&models.Import{}).
 			Where("id = ? AND status = ?", j.id, models.ImportWaiting).Updates(map[string]any{
 			"running_key": models.ImportRunning, "status": status, "heartbeat_at": now, "updated_at": now,
 		})

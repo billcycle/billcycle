@@ -23,8 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
@@ -40,7 +38,6 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 	if err != nil {
 		return nil, err
 	}
-
 	gormCfg := &gorm.Config{
 		Logger: newGormLogger(log, cfg.Database.SlowQueryThreshold, gormlogger.Warn),
 
@@ -137,11 +134,13 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 
 func dialectorFor(d config.DatabaseConfig) (gorm.Dialector, error) {
 	dsn := d.DSN()
+	// Each engine's dialector is db's, whose errors carry none of a
+	// statement's values (db/drivers.go).
 	switch d.Driver {
 	case config.DriverPostgres:
-		return postgres.Open(dsn), nil
+		return db.OpenPostgres(dsn), nil
 	case config.DriverMySQL:
-		return mysql.Open(dsn), nil
+		return db.OpenMySQL(dsn), nil
 	case config.DriverSQLite:
 		// GORM's driver, on the pure Go engine: see db.OpenSQLite for why.
 		return db.OpenSQLite(dsn), nil

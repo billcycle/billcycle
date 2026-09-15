@@ -180,7 +180,7 @@ func (s *Service) makeFirst(ctx context.Context, a *models.Staff, now time.Time,
 	a.CreatedAt, a.UpdatedAt = now, now
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		claim := models.Setting{Name: setupClaim, UpdatedAt: now, UpdatedBy: via}
-		if err := tx.WithContext(ctx).Create(&claim).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(&claim).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return SetupDone()
 			}

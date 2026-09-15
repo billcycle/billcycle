@@ -17,9 +17,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
 const (
@@ -137,7 +140,7 @@ func (s *Service) catchUpOn(ctx context.Context, c catchUp) (int, error) {
 		return 0, fmt.Errorf("could not ask the payment provider for its events: %w", err)
 	}
 	name := c.from.Name()
-	kept := 0
+	var listed []caught
 	for _, raw := range bodies {
 		ev, err := readEvent(c.from, raw)
 		if err == nil && len(raw) > MaxEvent {
@@ -147,19 +150,62 @@ func (s *Service) catchUpOn(ctx context.Context, c catchUp) (int, error) {
 			s.log.Warn("passed by an event the payment provider listed", "provider", name, "error", err)
 			continue
 		}
-		ok, err := s.keepEvent(ctx, name, ev, raw, true)
+		listed = append(listed, caught{ev: ev, raw: raw})
+	}
+	held, err := s.heldEvents(ctx, name, listed)
+	if err != nil {
+		return 0, err
+	}
+	kept := 0
+	for _, e := range listed {
+		if held[e.ev.ID] {
+			continue
+		}
+		ok, err := s.keepEvent(ctx, name, e.ev, e.raw, true)
 		if err != nil {
 			return kept, err
 		}
 		if ok {
 			kept++
-			s.log.Info("payment event caught up", "provider", name, "event", ev.ID, "type", ev.Type)
+			s.log.Info("payment event caught up", "provider", name, "event", e.ev.ID, "type", e.ev.Type)
 		}
 	}
 	if kept > 0 {
 		s.NudgeEvents()
 	}
 	return kept, nil
+}
+
+// caught is an event a catch-up found listed, read, and as it was listed.
+type caught struct {
+	ev  provider.Event
+	raw []byte
+}
+
+// heldEventsAtOnce is how many event IDs heldEvents names in one statement.
+const heldEventsAtOnce = 100
+
+// heldEvents is which of the events listed BillCycle holds already, from the
+// provider called name, by their IDs. Nearly every event a catch-up finds
+// arrived by itself long before, and is passed by without trying to keep it
+// again, which the database would refuse.
+func (s *Service) heldEvents(ctx context.Context, name string, listed []caught) (map[string]bool, error) {
+	ids := make([]string, len(listed))
+	for i, e := range listed {
+		ids[i] = e.ev.ID
+	}
+	held := make(map[string]bool, len(ids))
+	for part := range slices.Chunk(ids, heldEventsAtOnce) {
+		var have []string
+		if err := s.db.WithContext(ctx).Model(&models.PaymentEvent{}).
+			Where("provider = ? AND event_id IN ?", name, part).Pluck("event_id", &have).Error; err != nil {
+			return nil, fmt.Errorf("could not look for the events kept already: %w", err)
+		}
+		for _, id := range have {
+			held[id] = true
+		}
+	}
+	return held, nil
 }
 
 // catchUpSince is where a catch-up at now, whose runs are kept under job,

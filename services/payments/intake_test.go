@@ -105,6 +105,9 @@ func TestAnEventIsKeptOnce(t *testing.T) {
 	}
 	ev := got[0]
 
+	// Each arrival after the first is refused by the index on the event's
+	// ID, which is how it is found kept, and no error in the server's log.
+	failed := testsupport.Failures(t, w.db)
 	var wg sync.WaitGroup
 	errs := make([]error, 3)
 	for i := range 3 {
@@ -117,6 +120,7 @@ func TestAnEventIsKeptOnce(t *testing.T) {
 	if err := svc.Receive(t.Context(), devpay.Name, ev.header, bytes.NewReader(ev.body)); err != nil {
 		t.Fatalf("Receive again = %v", err)
 	}
+	testsupport.Answered(t, failed())
 
 	kept := w.events(t)
 	if len(kept) != 1 {

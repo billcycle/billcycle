@@ -58,7 +58,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Pr
 		if p.Slug, err = FreeSlug(ctx, tx, utils.Slug(base, "product")); err != nil {
 			return err
 		}
-		if err := tx.WithContext(ctx).Create(p).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(p).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}
@@ -111,7 +111,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		}
 		now := s.now()
 		p.UpdatedAt = now
-		if err := tx.WithContext(ctx).Save(p).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(p).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}

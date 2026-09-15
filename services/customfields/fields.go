@@ -145,7 +145,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		if len(last) > 0 {
 			f.SortNo = last[0] + 1
 		}
-		if err := tx.WithContext(ctx).Create(f).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(f).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}
@@ -225,7 +225,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}
 		now := s.now()
 		f.UpdatedAt = now
-		if err := tx.WithContext(ctx).Save(f).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(f).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return errRace
 			}

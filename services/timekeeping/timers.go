@@ -91,7 +91,7 @@ func (s *Service) Start(ctx context.Context, who Who, in TimerInput) (*models.Ti
 		}
 		// Started twice at once, the second meets the first in the index
 		// that keeps one a person.
-		if err := tx.WithContext(ctx).Create(t).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(t).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				return apierr.Conflict("Your timer is running already: stop it to start another.")
 			}
