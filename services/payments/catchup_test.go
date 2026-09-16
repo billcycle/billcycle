@@ -58,12 +58,38 @@ func TestCatchingUpOnEventsThatNeverArrived(t *testing.T) {
 		t.Errorf("caught up %+v", e)
 	}
 	apply(t, svc, 1)
+	failed := testsupport.Failures(t, w.db)
 	box.takeIn(t, prov, svc, "payment_intent.succeeded")
-	if n, err := svc.CatchUp(t.Context()); err != nil || n != 0 || len(w.events(t)) != 1 {
-		t.Errorf("CatchUp again = %d, %v, with %d events kept", n, err, len(w.events(t)))
+	testsupport.Answered(t, failed())
+	// The catch-up passes by the event it holds, rather than meet it again
+	// in the index on its ID.
+	if n, err := svc.CatchUp(t.Context()); err != nil || n != 0 || len(w.events(t)) != 1 || len(failed()) != 1 {
+		t.Errorf("CatchUp again = %d, %v, with %d events kept, meeting %d statements that failed", n, err,
+			len(w.events(t)), len(failed()))
 	}
 	if e := w.eventOf(t, "payment_intent.succeeded"); e.Status != models.EventProcessed || !e.CaughtUp {
 		t.Errorf("the event came to %+v", e)
+	}
+}
+
+// A catch-up asks which of the events listed BillCycle holds already, a
+// hundred at a time, and passes those by without trying to keep them again.
+func TestACatchUpPassesByTheEventsHeld(t *testing.T) {
+	w := newWorld(t)
+	good := sentOnce(t, w)
+	var bodies [][]byte
+	for i := range 120 {
+		bodies = append(bodies, bytes.Replace(good, []byte(`"id":"evt_dev_`), fmt.Appendf(nil, `"id":"evt_dev_m%03d_`, i), 1))
+	}
+	prov := stand()
+	prov.events = func(time.Time, time.Time) ([][]byte, error) { return bodies, nil }
+	svc := paying(t, w, prov)
+	if n, err := svc.CatchUp(t.Context()); err != nil || n != 120 {
+		t.Fatalf("CatchUp = %d, %v; want 120 kept", n, err)
+	}
+	failed := testsupport.Failures(t, w.db)
+	if n, err := svc.CatchUp(t.Context()); err != nil || n != 0 || len(w.events(t)) != 120 || len(failed()) != 0 {
+		t.Errorf("CatchUp again = %d, %v, with %d events kept, meeting %v", n, err, len(w.events(t)), failed())
 	}
 }
 
@@ -162,6 +188,11 @@ func TestWhatACatchUpPassesByAndFailsWith(t *testing.T) {
 			name:  "where the last ended",
 			looks: func(l *looks) { l.lastErr = testsupport.ErrInjected },
 			says:  "could not find where the last catch-up ended", target: testsupport.ErrInjected,
+		},
+		{
+			name:  "looking for those kept already",
+			fault: &testsupport.Fault{Op: testsupport.Query, Table: "payment_events"},
+			says:  "could not look for the events kept already", target: testsupport.ErrInjected,
 		},
 		{
 			name:  "keeping one",

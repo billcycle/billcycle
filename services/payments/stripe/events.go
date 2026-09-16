@@ -40,7 +40,16 @@ const SignatureHeader = "Stripe-Signature"
 // tells of one that changed later. A card's network updating it (a new
 // expiry date, or a new number for a card that was replaced) is how the card
 // on file stays right without the customer typing it again. Refunds and
-// chargebacks can be made in Stripe's dashboard, by nobody in BillCycle.
+// chargebacks can be made in Stripe's dashboard, by nobody in BillCycle, and
+// a chargeback is decided weeks after it came, which charge.dispute.closed
+// says. Money a dispute took can come back after it closed, which
+// charge.dispute.funds_reinstated says: a dispute lost and then won late, or
+// withdrawn late, or the part refunded before, which Stripe usually gives
+// back once a dispute for the whole charge is lost. Like every dispute's
+// event, it is applied by reading where the charge's dispute stands now. A
+// card payment's fee is known only once Stripe attaches the charge's
+// balance transaction, a few seconds after the charge and so after the
+// payment has been answered, which charge.updated says.
 var eventKinds = map[string]provider.EventKind{
 	"payment_intent.succeeded":             provider.EventPayment,
 	"payment_intent.payment_failed":        provider.EventPayment,
@@ -50,7 +59,10 @@ var eventKinds = map[string]provider.EventKind{
 	"payment_method.automatically_updated": provider.EventCardChanged,
 	"payment_method.updated":               provider.EventCardChanged,
 	"charge.refunded":                      provider.EventRefunded,
+	"charge.updated":                       provider.EventChargeChanged,
 	"charge.dispute.created":               provider.EventDisputed,
+	"charge.dispute.closed":                provider.EventDisputeClosed,
+	"charge.dispute.funds_reinstated":      provider.EventDisputeClosed,
 	"payment_method.detached":              provider.EventMethodRemoved,
 }
 
@@ -144,9 +156,9 @@ func (p *Provider) ParseEvent(body []byte) (provider.Event, error) {
 		out.PaymentID = obj.ID
 	case provider.EventCardChanged, provider.EventMethodRemoved:
 		out.PaymentMethodID = obj.ID
-	case provider.EventRefunded:
+	case provider.EventRefunded, provider.EventChargeChanged:
 		out.ChargeID, out.PaymentID = obj.ID, string(obj.PaymentIntent)
-	case provider.EventDisputed:
+	case provider.EventDisputed, provider.EventDisputeClosed:
 		// A dispute names its charge and payment, not the customer: BillCycle
 		// finds the customer from the payment.
 		out.ChargeID, out.PaymentID = string(obj.Charge), string(obj.PaymentIntent)

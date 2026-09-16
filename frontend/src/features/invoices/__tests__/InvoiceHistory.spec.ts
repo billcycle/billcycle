@@ -326,6 +326,72 @@ describe("what happened to an invoice", () => {
     expect(said([entry("invoices.refund")])).toEqual([]);
   });
 
+  it("says autopay no longer charges the invoice after a refund the entry marks as stopping it there", () => {
+    // Money given back from payments towards this invoice and another: autopay stopped at both, at the other alone,
+    // and at neither, as it does at no invoice it charged itself.
+    const refunded = (invoices: unknown, day: number) =>
+      entry(
+        "payments.refunded",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, reason: "customer_asked", note: "", invoices },
+        day,
+      );
+    expect(
+      said([
+        refunded(
+          [
+            { number: "INV-2026-0004", amount: 20000, autopay: "stopped" },
+            { number: "INV-2026-0003", amount: 30000, autopay: "stopped" },
+          ],
+          8,
+        ),
+        refunded(
+          [
+            { number: "INV-2026-0004", amount: 10000 },
+            { number: "INV-2026-0003", amount: 40000, autopay: "stopped" },
+          ],
+          7,
+        ),
+        refunded([{ number: "INV-2026-0004", amount: 5000, autopay: "charged" }], 6),
+      ]).map(([words]) => words),
+    ).toEqual([
+      "Refunded $200.00 of PAY-2026-0001, so autopay no longer charges the invoice",
+      "Refunded $100.00 of PAY-2026-0001",
+      "Refunded $50.00 of PAY-2026-0001",
+    ]);
+  });
+
+  it("says what a lost dispute took back, autopay stopped at it, and what its reversal paid again, in green", () => {
+    // The money a payment's lost dispute took off this invoice, with autopay still to charge it and not; the loss
+    // reversed, the money paying it again; and one reversed after the invoice changed, which paid it nothing.
+    const stripe = { actor_kind: "system" as const, actor_name: "Stripe" };
+    const lost = (invoices: unknown, day: number) =>
+      entry(
+        "payments.refunded",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, reason: "dispute_lost", note: "", invoices },
+        day,
+        stripe,
+      );
+    const reversed = (invoices: unknown, day: number) =>
+      entry(
+        "payments.dispute_reversed",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, settled: invoices !== null, invoices },
+        day,
+        stripe,
+      );
+    expect(
+      said([
+        reversed(null, 9),
+        reversed([{ number: "INV-2026-0004", amount: 50000, paid: true }], 8),
+        lost([{ number: "INV-2026-0004", amount: 50000, autopay: "stopped" }], 7),
+        lost([{ number: "INV-2026-0004", amount: 20000 }], 6),
+      ]).map(([words, , tone]) => [words, tone]),
+    ).toEqual([
+      ["PAY-2026-0001's lost dispute was reversed, and $500.00 paid it again", "ok"],
+      ["Dispute lost: $500.00 of PAY-2026-0001 went back, so autopay no longer charges the invoice", "warn"],
+      ["Dispute lost: $200.00 of PAY-2026-0001 went back", "warn"],
+    ]);
+  });
+
   it("says (autopay) of a payment autopay made, as drawn, and who tried it now when staff did", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     const visa = { method: "card", card: "visa", last4: "4242" };
@@ -395,6 +461,47 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  // Stripe words a payment the bank wants the customer to approve for its developers, and PayPal gives no words: the
+  // card says it in BillCycle's.
+  it("says in BillCycle's words a try the bank, or PayPal, wanted the customer to approve", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const approve = (method: string, reason: string) => ({
+      number: "INV-2026-0004",
+      attempt: 1,
+      method,
+      card: method === "card" ? "mastercard" : "",
+      last4: method === "card" ? "5100" : "",
+      code: "authentication_required",
+      reason,
+      next: "",
+    });
+    expect(
+      said([
+        entry(
+          "payments.autopay_declined",
+          approve(
+            "card",
+            "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+          ),
+          8,
+          system,
+        ),
+        entry("payments.autopay_declined", approve("paypal", ""), 7, system),
+      ]),
+    ).toEqual([
+      [
+        "Autopay tried Mastercard ••5100: declined. The bank wants the customer to approve this payment themselves.",
+        "Today, 9:30 AM",
+        "danger",
+      ],
+      [
+        "Autopay tried PayPal: declined. PayPal wants the customer to approve this payment themselves.",
+        "Yesterday, 9:30 AM",
+        "danger",
+      ],
+    ]);
+  });
+
   it("says autopay stopped after its last try, by what became of the invoice, and who asked for another method", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     expect(
@@ -404,6 +511,11 @@ describe("what happened to an invoice", () => {
         entry("payments.autopay_asked", { method: "bank_account", to: "dana@harborpine.example" }, 7),
         entry("payments.autopay_asked", { method: "card", to: "dana@harborpine.example" }, 6),
         entry("payments.autopay_asked", { method: "paypal", to: "dana@harborpine.example" }, 5),
+        entry(
+          "payments.autopay_asked",
+          { method: "card", code: "authentication_required", to: "dana@harborpine.example" },
+          4,
+        ),
       ]),
     ).toEqual([
       [
@@ -415,6 +527,7 @@ describe("what happened to an invoice", () => {
       ["Sam Ortiz asked dana@harborpine.example for another bank account", "Yesterday, 9:30 AM", "accent"],
       ["Sam Ortiz asked dana@harborpine.example for a new card", "Dec 6, 9:30 AM", "accent"],
       ["Sam Ortiz asked dana@harborpine.example to update PayPal", "Dec 5, 9:30 AM", "accent"],
+      ["Sam Ortiz asked dana@harborpine.example to pay it from its link", "Dec 4, 9:30 AM", "accent"],
     ]);
   });
 

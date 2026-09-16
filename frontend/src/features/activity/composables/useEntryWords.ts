@@ -5,6 +5,7 @@ import { useRouter, type RouteLocationRaw } from "vue-router";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { APPROVE } from "@/features/payments/composables/useTriesWords";
 import { units, type Unit } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
@@ -106,6 +107,11 @@ const TONES: Record<string, string> = {
   "payments.returned": "danger",
   "payments.refunded": "warn",
   "payments.disputed": "danger",
+  "payments.dispute_won": "ok",
+  "payments.inquiry_closed": "ok",
+  "payments.dispute_reversed": "ok",
+  "payments.dispute_over": "danger",
+  "payments.dispute_currency": "danger",
   "payments.method_saved": "ok",
   "payments.method_removed": "warn",
   "payments.autopay_on": "ok",
@@ -142,10 +148,14 @@ const ABOUT_INVOICES = new Set([
 ]);
 
 // entryTone is the colour of an entry's dot, by its action; a reminder's is amber once the invoice was overdue, as on
-// the invoice's History card.
+// the invoice's History card, and a lost dispute reversed is amber while its money is left to record by hand, as on the
+// payment's trail.
 export function entryTone(e: { action: string; details: Record<string, unknown> }): string {
   if (e.action === "invoices.reminded") {
     return e.details.step === "after" ? "warn" : "";
+  }
+  if (e.action === "payments.dispute_reversed" && e.details.settled === false) {
+    return "warn";
   }
   return TONES[e.action] ?? "";
 }
@@ -256,9 +266,13 @@ export function useEntryWords() {
       return "activity.entries.subscriptions.pausedByAutopay";
     }
     // Autopay's try at a PayPal account PayPal declined, not a bank, and asking for that account to be updated, or for
-    // another bank account, are named as the emails name them.
+    // another bank account, are named as the emails name them; and asking the customer to pay an invoice whose payment
+    // the bank, or PayPal, wanted them to approve, as the email asks it.
     if (e.action === "payments.autopay_declined" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_declinedPayPal";
+    }
+    if (e.action === "payments.autopay_asked" && e.details.code === APPROVE) {
+      return "activity.entries.payments.autopay_askedToPay";
     }
     if (e.action === "payments.autopay_asked" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_askedPayPal";
@@ -646,13 +660,15 @@ export function useEntryWords() {
         break;
       // What a payment came to and how it came, by its card or its bank for one paid online, and the invoices it paid, a
       // bank payment started or cleared towards, or one the bank returned was for, with the bank's reason; and what a
-      // disputed one came to, and the card it was paid with.
+      // disputed one came to, and the card it was paid with, as does one whose dispute was won, or whose inquiry closed.
       case "payments.recorded":
       case "payments.paid_online":
       case "payments.bank_started":
       case "payments.cleared":
       case "payments.returned":
-      case "payments.disputed": {
+      case "payments.disputed":
+      case "payments.dispute_won":
+      case "payments.inquiry_closed": {
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(
             t("activity.detail.paidBy", {
@@ -695,6 +711,45 @@ export function useEntryWords() {
         }
         break;
       }
+      // A lost dispute reversed: the money that came back, the invoices it paid again and what of it is account credit
+      // again, or that it is to record by hand, its invoices having changed since.
+      case "payments.dispute_reversed": {
+        if (!/^[A-Z]{3}$/.test(text(d.currency))) {
+          break;
+        }
+        if (whole(d.amount)) {
+          parts.push(t("activity.detail.cameBack", { amount: money(d.amount, text(d.currency), locale.value) }));
+        }
+        const again = objects(d.invoices)
+          .map((i) => text(i.number))
+          .filter(Boolean);
+        if (again.length > 0) {
+          parts.push(t("activity.detail.towards", { invoices: and(again) }));
+        }
+        if (whole(d.unapplied) && Number(d.unapplied) > 0) {
+          parts.push(t("activity.detail.keptAsCredit", { amount: money(d.unapplied, text(d.currency), locale.value) }));
+        }
+        if (d.settled === false) {
+          parts.push(t("activity.detail.byHand"));
+        }
+        break;
+      }
+      // A dispute lost for more than was left of the payment, with what was recorded lost, all that was left, and
+      // that the provider, who told of it, usually gives back what was refunded before, which staff check there; and
+      // one lost in another currency than the payment's, for how much, in its own.
+      case "payments.dispute_over":
+        if (whole(d.left) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(t("activity.detail.recordedLost", { amount: money(d.left, text(d.currency), locale.value) }));
+        }
+        if (e.actor_name) {
+          parts.push(t("activity.detail.checkDispute", { provider: e.actor_name }));
+        }
+        break;
+      case "payments.dispute_currency":
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(t("activity.detail.inCurrency", { amount: money(d.amount, text(d.currency), locale.value) }));
+        }
+        break;
       // What went back of a payment, the invoices it came off, and why: what staff wrote, or the reason it was given.
       case "payments.refunded": {
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {

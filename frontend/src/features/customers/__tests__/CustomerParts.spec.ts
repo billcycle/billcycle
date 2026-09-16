@@ -1159,6 +1159,67 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "danger"]);
   });
 
+  it("says how the provider told a dispute ended: won, or lost, with what went back for it", () => {
+    const card = { method: "card", card: "mastercard", last4: "5100" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.refunded", {
+            actor_kind: "system",
+            actor_name: "Stripe",
+            details: { number: "PAY-2026-0398", amount: 22_000, currency: "USD", reason: "dispute_lost", ...card },
+          }),
+          entry(1, "payments.dispute_won", {
+            actor_kind: "system",
+            actor_name: "Stripe",
+            details: { number: "PAY-2026-0397", amount: 22_000, currency: "USD", ...card },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Stripe said the dispute of payment PAY-2026-0398 was lost, and $220.00 of it went back",
+      "Stripe said the dispute of payment PAY-2026-0397, $220.00 by Mastercard ••5100, was won",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "ok"]);
+  });
+
+  it("says how else the provider told a dispute ended, each in its colour", () => {
+    const card = { method: "card", card: "mastercard", last4: "5100" };
+    const told = (id: number, action: string, details: Record<string, unknown>) =>
+      entry(id, action, {
+        actor_kind: "system",
+        actor_name: "Stripe",
+        details: { number: "PAY-2026-0397", amount: 22_000, currency: "USD", ...card, ...details },
+      });
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          told(5, "payments.dispute_currency", { amount: 21_500, currency: "EUR", paid_in: "USD" }),
+          told(4, "payments.dispute_over", { amount: 23_500, left: 22_000, over: 1_500 }),
+          told(3, "payments.dispute_reversed", { settled: false }),
+          told(2, "payments.dispute_reversed", { settled: true }),
+          told(1, "payments.inquiry_closed", {}),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Stripe said the dispute of payment PAY-2026-0397 was lost for €215.00, in another currency",
+      "Stripe said the dispute of payment PAY-2026-0397 was lost for $235.00, more than was left of it, and $220.00 " +
+        "was recorded lost: check the dispute at Stripe, which usually gives back what was refunded before",
+      "Stripe said the lost dispute of payment PAY-2026-0397 was reversed, and $220.00 came back",
+      "Stripe said the lost dispute of payment PAY-2026-0397 was reversed, and $220.00 came back",
+      "Stripe said the inquiry into payment PAY-2026-0397, $220.00 by Mastercard ••5100, closed with no dispute",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "danger", "warn", "ok", "ok"]);
+  });
+
   it("says account credit applied to an invoice by how much and the invoice's number, in green, by whoever applied it", () => {
     const wrapper = mount(CustomerActivity, {
       props: {
@@ -1322,6 +1383,9 @@ describe("what happened with a customer", () => {
             details: { method: "card", card: "visa", last4: "4242", declined: true, invoice: "INV-2026-0388" },
           }),
           entry(1, "payments.autopay_asked", { details: { ...tried, to: "dana@harborpine.example" } }),
+          entry(0, "payments.autopay_asked", {
+            details: { ...tried, code: "authentication_required", to: "dana@harborpine.example" },
+          }),
         ],
       },
     });
@@ -1335,8 +1399,17 @@ describe("what happened with a customer", () => {
       "BillCycle stopped trying INV-2026-0388 by autopay after the last try was declined",
       "BillCycle paused autopay after the last try at INV-2026-0388 was declined",
       "Sam Ortiz asked the customer for another card for INV-2026-0388",
+      "Sam Ortiz asked the customer to pay INV-2026-0388 from its link",
     ]);
-    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual([
+      "warn",
+      "",
+      "danger",
+      "danger",
+      "warn",
+      "accent",
+      "accent",
+    ]);
   });
 
   it("names PayPal for autopay's try PayPal declined, and asks for what autopay could not charge, as the emails do", () => {

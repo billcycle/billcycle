@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { entryTone } from "@/features/activity/composables/useEntryWords";
 import type { Entry } from "@/features/customers/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { APPROVE } from "@/features/payments/composables/useTriesWords";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { calendarDay, dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
@@ -45,9 +46,10 @@ function total(e: Entry): string {
   return typeof amount === "number" && /^[A-Z]{3}$/.test(currency) ? money(amount, currency, locale.value) : "";
 }
 
-// amount is what a payment came to, in its currency, as the entry recorded it.
-function amount(e: Entry): string {
-  const [minor, currency] = [e.details.amount, text(e.details.currency)];
+// amount is what a payment came to, in its currency, as the entry recorded it, or the amount it recorded as name: as
+// "left", what was recorded lost of a dispute lost for more than was left of its payment.
+function amount(e: Entry, name = "amount"): string {
+  const [minor, currency] = [e.details[name], text(e.details.currency)];
   return typeof minor === "number" && /^[A-Z]{3}$/.test(currency) ? money(minor, currency, locale.value) : "";
 }
 
@@ -91,10 +93,10 @@ function when(e: Entry): string {
 // keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
 // the ones that name what it is for when it has a title and they can; a payment staff charged to the customer's saved
 // card or bank account, with their agreement, has words of its own, however it then went; so does one paid with PayPal
-// that was disputed, which no card holder's bank did, and so does autopay's try PayPal declined, and asking for its
-// account to be updated, or for another bank account, as the emails name them; so do autopay and a subscription paused
-// after autopay's last try at an invoice was declined; and so does autopay turned on with a PayPal account, as drawn; and
-// so does a draft made from a project's time, by its hours.
+// that was disputed, which no card holder's bank did, and so does the money a dispute lost took back; and so does
+// autopay's try PayPal declined, and asking for its account to be updated, or for another bank account, as the emails
+// name them, or for an invoice whose payment the bank wanted approved to be paid from its link; so do autopay and a subscription paused after autopay's last try at an invoice was declined; and so does
+// autopay turned on with a PayPal account, as drawn; and so does a draft made from a project's time, by its hours.
 // Staff's look at the portal names whom they saw it as, once a look records it.
 function keypath(e: Entry): string {
   if (e.action === "portal.viewed" && text(e.details.person)) {
@@ -110,8 +112,14 @@ function keypath(e: Entry): string {
   if (e.action === "payments.disputed" && e.details.method === "paypal") {
     return "customers.entries.payments.disputedPayPal";
   }
+  if (e.action === "payments.refunded" && e.details.reason === "dispute_lost") {
+    return "customers.entries.payments.refundedDisputeLost";
+  }
   if (e.action === "payments.autopay_declined" && e.details.method === "paypal") {
     return "customers.entries.payments.autopay_declinedPayPal";
+  }
+  if (e.action === "payments.autopay_asked" && e.details.code === APPROVE) {
+    return "customers.entries.payments.autopay_askedToPay";
   }
   if (e.action === "payments.autopay_asked" && e.details.method === "paypal") {
     return "customers.entries.payments.autopay_askedPayPal";
@@ -174,6 +182,8 @@ function keypath(e: Entry): string {
         <template #does>{{ does(e) }}</template>
         <template #subscription>{{ text(e.details.subscription) || text(e.details.name) }}</template>
         <template #amount>{{ amount(e) }}</template>
+        <template #left>{{ amount(e, "left") }}</template>
+        <template #provider>{{ e.actor_name }}</template>
         <template #how>{{ how(e) }}</template>
         <template #action>{{ e.action }}</template>
         <template #hours>{{ projectWords.hours(Number(e.details.minutes)) }}</template>

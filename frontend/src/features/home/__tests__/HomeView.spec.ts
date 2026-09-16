@@ -10,6 +10,7 @@ import {
   failingCharge,
   figures,
   firstDay,
+  lostDispute,
   normalDay,
   notSent,
   wildflower,
@@ -737,7 +738,11 @@ describe("admin's home, on a normal day", () => {
     });
 
     it("leaves them out, uncounted, for a role that may not give money back", async () => {
-      const w = await open(day({ more_disputed: 3 }), reader, asked);
+      const w = await open(
+        day({ more_disputed: 3, lost_disputes: [lostDispute], more_lost_disputes: 2 }),
+        reader,
+        asked,
+      );
       expect(card(w, "Needs attention").get(".badge").text()).toBe("4");
       expect(attention(w).map(([what]) => what)).toEqual([
         "Kestrel Law is 45 days overdue",
@@ -745,6 +750,126 @@ describe("admin's home, on a normal day", () => {
         "A payment event failed to process",
         "Invoice could not be delivered",
       ]);
+    });
+
+    it("lists those whose disputes were lost after them, each opening its payment, and counts the rest", async () => {
+      const w = await open(
+        day({ disputed: [disputedPayment], lost_disputes: [lostDispute], more_lost_disputes: 2 }),
+        answering,
+        asked,
+      );
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 1 + 2 + 1 + 1 + 1 + 1));
+      expect(attention(w).slice(0, 4)).toEqual([
+        [
+          "Driftwood Marine Supply disputed a payment",
+          "PAY-2026-0397 · $226.60 · disputed today",
+          "Open /payments/PAY-2026-0397",
+        ],
+        [
+          "A disputed payment went back to Wren Bakery",
+          "PAY-2026-0391 · $480.00 · lost Dec 9",
+          "Open /payments/PAY-2026-0391",
+        ],
+        ["2 more disputes lost", "", "See all /payment-events?q=dispute"],
+        [
+          "Kestrel Law is 45 days overdue",
+          "INV-2026-0042 · $4,400.00 · 3 reminders sent",
+          "Open /invoices/INV-2026-0042",
+        ],
+      ]);
+      const icon = card(w, "Needs attention").findAll(".list-group-item > i")[1]!;
+      expect(icon.classes()).toEqual(["bi", "bi-shield-exclamation", "flex-none", "mt-1", "text-danger"]);
+    });
+
+    // A lost dispute reversed, its money back on the payment, and one reversed after its invoice was paid again, left
+    // to record by hand; one lost for more than was left of its payment, all that was left recorded lost, and one lost
+    // in euros against a payment in dollars.
+    const notes: Attention["dispute_notes"] = [
+      {
+        kind: "reversed",
+        number: "PAY-2026-0391",
+        customer: { slug: "wren-bakery", name: "Wren Bakery" },
+        currency: "USD",
+        amount: 48000,
+        provider: "stripe",
+        at: "2026-12-09T09:15:00Z",
+      },
+      {
+        kind: "reversed_by_hand",
+        number: "PAY-2026-0388",
+        customer: { slug: "kestrel-law", name: "Kestrel Law" },
+        currency: "USD",
+        amount: 25000,
+        provider: "stripe",
+        at: "2026-12-08T16:40:00Z",
+      },
+      {
+        kind: "over",
+        number: "PAY-2026-0380",
+        customer: { slug: "osprey-outfitters", name: "Osprey Outfitters" },
+        currency: "USD",
+        amount: 140772,
+        provider: "stripe",
+        at: "2026-12-05T11:00:00Z",
+      },
+      {
+        kind: "currency",
+        number: "PAY-2026-0377",
+        customer: { slug: "bluebird-bakery", name: "Bluebird Bakery" },
+        currency: "EUR",
+        amount: 215000,
+        provider: "stripe",
+        at: "2026-12-04T10:00:00Z",
+      },
+    ];
+
+    it("lists what the ends of disputes told after the disputes lost, each opening its payment", async () => {
+      const w = await open(day({ disputed: [], dispute_notes: notes, more_dispute_notes: 2 }), answering, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(4 + 2 + 1 + 1 + 1 + 1));
+      expect(attention(w).slice(0, 6)).toEqual([
+        [
+          "A dispute lost to Wren Bakery was reversed",
+          "PAY-2026-0391 · $480.00 back · today",
+          "Open /payments/PAY-2026-0391",
+        ],
+        [
+          "A dispute lost to Kestrel Law was reversed",
+          "PAY-2026-0388 · $250.00 back, to record by hand · yesterday",
+          "Open /payments/PAY-2026-0388",
+        ],
+        [
+          "A dispute lost to Osprey Outfitters was for more than was left",
+          "PAY-2026-0380 · $1,407.72 recorded lost, all that was left · Stripe usually gives back what was refunded " +
+            "before: check the dispute there · Dec 5",
+          "Open /payments/PAY-2026-0380",
+        ],
+        [
+          "A dispute lost to Bluebird Bakery was in another currency",
+          "PAY-2026-0377 · €2,150.00, nothing taken off it · Dec 4",
+          "Open /payments/PAY-2026-0377",
+        ],
+        ["2 more disputes to look into", "", "See all /payment-events?q=dispute"],
+        [
+          "Kestrel Law is 45 days overdue",
+          "INV-2026-0042 · $4,400.00 · 3 reminders sent",
+          "Open /invoices/INV-2026-0042",
+        ],
+      ]);
+      const tones = card(w, "Needs attention")
+        .findAll(".list-group-item > i")
+        .slice(0, 4)
+        .map((i) => i.classes().filter((c) => c.startsWith("bi-") || c.startsWith("text-")));
+      expect(tones).toEqual([
+        ["bi-shield-check", "text-success"],
+        ["bi-shield-exclamation", "text-warning"],
+        ["bi-shield-exclamation", "text-danger"],
+        ["bi-shield-exclamation", "text-danger"],
+      ]);
+    });
+
+    it("leaves what disputes told out, uncounted, for a role that may not give money back", async () => {
+      const w = await open(day({ disputed: [], dispute_notes: notes, more_dispute_notes: 2 }), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("4");
     });
   });
 

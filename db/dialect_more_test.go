@@ -14,6 +14,7 @@
 package db_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -133,6 +134,29 @@ func TestIsDuplicateKeySentinel(t *testing.T) {
 	}
 	if !db.IsDuplicateKey(gorm.ErrDuplicatedKey) {
 		t.Error("the sentinel was not recognised")
+	}
+}
+
+// A context marked as the caller's of a statement that answers a duplicate
+// key itself says so, and so does every context made from it: GORM's
+// statements are run with one. A context never marked does not.
+func TestExpectDuplicate(t *testing.T) {
+	type other struct{}
+	marked := db.ExpectDuplicate(t.Context())
+	for _, tt := range []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{"never marked", t.Context(), false},
+		{"marked", marked, true},
+		{"made from a marked one", context.WithValue(marked, other{}, 1), true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := db.DuplicateExpected(tt.ctx); got != tt.want {
+				t.Errorf("DuplicateExpected = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

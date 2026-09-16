@@ -626,7 +626,7 @@ note is `refunded`:
 | `id` | id | yes | |
 | `payment` | ref(payments) | yes | the payment it gave back from, or through |
 | `amount` | money | yes | above 0 |
-| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; `credit_note` for a credit note's credit, and for that alone; and `at_provider` for one made in the payment provider's own dashboard, as BillCycle records those |
+| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; `dispute_lost` for money a payment's dispute took back, the card holder's bank having decided for them; `credit_note` for a credit note's credit, and for that alone; and `at_provider` for one made in the payment provider's own dashboard, as BillCycle records those |
 | `note` | text 1000 | no | what was written with it: given with `other`. A credit note's refund takes the credit note's reason if left out |
 | `refunded_on` | day | yes | the day it was given back: on or after the payment's `received_on`, and for a credit note's refund on or after its `issued_on` and on or before its `voided_on` |
 | `refunded_by` | user | no | who gave it; the importing Admin if left out |

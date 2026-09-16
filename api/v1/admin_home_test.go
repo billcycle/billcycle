@@ -110,7 +110,26 @@ type homeBody struct {
 			DisputedAt time.Time `json:"disputed_at"`
 		} `json:"disputed"`
 		MoreDisputed int `json:"more_disputed"`
-		Cancelled    []struct {
+		LostDisputes []struct {
+			Number   string    `json:"number"`
+			Customer namedBody `json:"customer"`
+			Currency string    `json:"currency"`
+			Amount   int64     `json:"amount"`
+			Provider string    `json:"provider"`
+			LostOn   string    `json:"lost_on"`
+		} `json:"lost_disputes"`
+		MoreLostDisputes int `json:"more_lost_disputes"`
+		DisputeNotes     []struct {
+			Kind     string    `json:"kind"`
+			Number   string    `json:"number"`
+			Customer namedBody `json:"customer"`
+			Currency string    `json:"currency"`
+			Amount   int64     `json:"amount"`
+			Provider string    `json:"provider"`
+			At       time.Time `json:"at"`
+		} `json:"dispute_notes"`
+		MoreDisputeNotes int `json:"more_dispute_notes"`
+		Cancelled        []struct {
 			Subscription struct {
 				ID         uint64 `json:"id"`
 				Name       string `json:"name"`
@@ -252,7 +271,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
 		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
 		h.Attention.Overdue == nil || h.Attention.LateFees == nil || h.Attention.NotSent == nil ||
-		h.Attention.Disputed == nil ||
+		h.Attention.Disputed == nil || h.Attention.LostDisputes == nil || h.Attention.DisputeNotes == nil ||
 		h.Attention.Clearing == nil || h.Attention.Autopay == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
@@ -322,6 +341,28 @@ func TestHomeOnANormalDay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An earlier dispute of its card fee, lost ten minutes ago, which took
+	// the fee back as a refund Stripe made. That is written in too.
+	lostAt := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	if err := a.db.Create(&models.Refund{
+		PaymentID: p.ID, Amount: 150, Fee: 150, Reason: models.RefundDisputeLost, ProviderRefund: "du_1",
+		RefundedOn: lostAt.Format(time.DateOnly), RefundedBy: "Stripe", CreatedAt: lostAt,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Another dispute of it, lost five minutes ago for $1.50 more than was
+	// left of it, so that $50.00 was recorded lost, all that was left, which
+	// the trail says. That is written in too.
+	notedAt := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Second)
+	if err := a.db.Create(&models.Activity{
+		OccurredAt: notedAt, ActorKind: models.ActorSystem, ActorName: "Stripe", Action: payments.ActionDisputeOver,
+		Details:    `{"amount": 5150, "currency": "USD", "left": 5000, "over": 150, "dispute": "du_2"}`,
+		CustomerID: &p.CustomerID, SubjectKind: models.SubjectPayment, SubjectID: &p.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	// A bank payment Kestrel Law started two days ago, which its bank has
 	// yet to clear, and which pays nothing until it does: it is written in
 	// as well, towards no invoice, so that the figures are as they were.
@@ -376,6 +417,17 @@ func TestHomeOnANormalDay(t *testing.T) {
 		d[0].Currency != "USD" || d[0].Amount != 5150 || d[0].Provider != "stripe" ||
 		!d[0].DisputedAt.Equal(disputedAt) || h.Attention.MoreDisputed != 0 {
 		t.Fatalf("disputed: %+v", h.Attention)
+	}
+	if l := h.Attention.LostDisputes; len(l) != 1 || l[0].Number != paid.Number || l[0].Customer != kestrel ||
+		l[0].Currency != "USD" || l[0].Amount != 150 || l[0].Provider != "stripe" ||
+		l[0].LostOn != lostAt.Format(time.DateOnly) ||
+		h.Attention.MoreLostDisputes != 0 {
+		t.Fatalf("lost disputes: %+v", h.Attention)
+	}
+	if n := h.Attention.DisputeNotes; len(n) != 1 || n[0].Kind != payments.NoteOver || n[0].Number != paid.Number ||
+		n[0].Customer != kestrel || n[0].Currency != "USD" || n[0].Amount != 5000 || n[0].Provider != "stripe" ||
+		!n[0].At.Equal(notedAt) || h.Attention.MoreDisputeNotes != 0 {
+		t.Fatalf("dispute notes: %+v", h.Attention)
 	}
 	if c := h.Attention.Clearing; len(c) != 1 || c[0].Number != "PAY-2026-9001" || c[0].Customer != kestrel ||
 		c[0].Currency != "USD" || c[0].Amount != 65000 || c[0].Bank != "Ledyard Bank" || c[0].Last4 != "3307" ||
@@ -490,9 +542,11 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		{"the money that came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}},
 		{"the sends not made", testsupport.Fault{Op: testsupport.Row, Table: "scheduled_sends"}},
 		{"the late fees added", testsupport.Fault{Op: testsupport.Row, Table: "late_fees"}},
-		// The payments disputed are found from the trail before the
-		// reminders are counted from it.
+		// The payments disputed, and what disputes' ends told staff to
+		// look into, are found from the trail before the reminders are
+		// counted from it.
 		{"the payments disputed", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
+		{"what disputes left to look into", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
 		// The bank payments clearing are read after the money that came in.
 		{"the bank payments clearing", testsupport.Fault{Op: testsupport.Row, Table: "payments", After: 1}},
 		// The invoices autopay could not charge are found after whether an
@@ -501,7 +555,7 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		// The customers are counted for setup first.
 		{"the customers counted", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
 		{"whose they are", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
-		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
+		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 2}},
 		// Monthly recurring is added up by the database, of the row kind;
 		// its figures then read the cancelled ones and the next run, of the
 		// query kind, before the next runs and the cancelled are read.

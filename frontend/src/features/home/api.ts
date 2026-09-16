@@ -137,6 +137,33 @@ export interface Disputed {
   disputed_at: string;
 }
 
+// LostDispute is a payment whose dispute was lost lately (lostDisputeResponse): what the dispute took back, the
+// provider it came through, and the day the loss was recorded on, where the business is ("2026-12-09").
+export interface LostDispute {
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  provider: string;
+  lost_on: string;
+}
+
+// DisputeNote is what the end of a payment's dispute told staff to look into lately (disputeNoteResponse): a lost
+// dispute reversed, its money back on the payment ("reversed") or left to record by hand as its invoices changed since
+// ("reversed_by_hand"), with what came back; one lost for more than was left of the payment ("over"), with what was
+// recorded lost, all that was left; or one lost in another currency than the payment's ("currency"), which took
+// nothing off it, with what it was lost for in its own. The provider it came through, and when the provider told of
+// it.
+export interface DisputeNote {
+  kind: "reversed" | "reversed_by_hand" | "over" | "currency";
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  provider: string;
+  at: string;
+}
+
 // Clearing is a bank payment still clearing (clearingResponse): what is on its way, the bank and the last four digits
 // of the account it comes from, and the day it started.
 export interface Clearing {
@@ -169,7 +196,8 @@ export interface Cancelled {
 
 // Failing is an invoice autopay could not charge (failingResponse): what is still owed of it, how many tries the bank
 // declined, and where autopay is with it: "retrying", with the day of its next try, "" when none is left, or "kept_due"
-// or "uncollectible" after the last try; paused is whether autopay is paused for the customer now.
+// or "uncollectible" after the last try, or "kept_due" after one whose bank wanted the customer to approve it; paused is
+// whether autopay is paused for the customer now.
 export interface Failing {
   number: string;
   customer: Customer;
@@ -185,8 +213,11 @@ export interface Failing {
 // invoices far overdue, the longest overdue first, five at most, with how many more there are; the late fees added over
 // the last two weeks that stand on invoices still owed, the newest first, five at most, with how many more; the
 // scheduled sends that could not be made; the payments disputed over the last three weeks, the latest dispute first, five at most, with how
-// many more; the subscriptions their customers cancelled that are yet to end, the soonest to end first, five at most,
-// with how many more; the bank payments clearing, the earliest started first, five at most, with how many more; and the
+// many more, those whose disputes were lost over the same weeks, the latest first, five at most, with how many more, and
+// what the ends of disputes told staff to look into over the same weeks, the latest first, five at most, with how many
+// more;
+// the subscriptions their customers cancelled that are yet to end, the soonest to end first, five at most, with how
+// many more; the bank payments clearing, the earliest started first, five at most, with how many more; and the
 // invoices autopay could not charge, those it is retrying first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
@@ -196,6 +227,10 @@ export interface Attention {
   not_sent: NotSent[];
   disputed: Disputed[];
   more_disputed: number;
+  lost_disputes: LostDispute[];
+  more_lost_disputes: number;
+  dispute_notes: DisputeNote[];
+  more_dispute_notes: number;
   cancelled: Cancelled[];
   more_cancelled: number;
   clearing: Clearing[];

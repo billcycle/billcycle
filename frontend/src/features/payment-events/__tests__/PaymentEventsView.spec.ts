@@ -486,6 +486,30 @@ describe("Payment events", () => {
         "office@kestrel.example. Until it is processed, the removed method is still listed as saved.",
     );
 
+    // A charge changed waits to bring the payment's fee.
+    wrapper!.unmount();
+    serve(page([succeeded], { counts: { all: 6, failed: 1, ignored: 0 } }), records, {
+      count: 1,
+      latest: event("evt_9", { type: "charge.updated", kind: "charge_changed", status: "failed" }),
+    });
+    const changed = await open();
+    expect(warned(changed)).toBe(
+      "An event failed to process. charge.updated from Stripe for Kestrel Law · Visa ••4242. Until it is " +
+        "processed, the payment may not show the fee the provider kept.",
+    );
+
+    // A dispute decided waits to show how it ended.
+    wrapper!.unmount();
+    serve(page([succeeded], { counts: { all: 6, failed: 1, ignored: 0 } }), records, {
+      count: 1,
+      latest: event("evt_10", { type: "charge.dispute.closed", kind: "dispute_closed", status: "failed" }),
+    });
+    const decided = await open();
+    expect(warned(decided)).toBe(
+      "An event failed to process. charge.dispute.closed from Stripe for Kestrel Law · $220.00. Until it is " +
+        "processed, the payment does not show how its dispute ended.",
+    );
+
     // Not on Failed, which lists them.
     wrapper!.unmount();
     serve(page([disputed]));

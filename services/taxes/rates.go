@@ -64,7 +64,7 @@ func (s *Service) AddRate(ctx context.Context, by audit.Actor, in RateInput) (*m
 		if err := s.onlyDefault(ctx, tx, r); err != nil {
 			return err
 		}
-		if err := tx.WithContext(ctx).Create(r).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(r).Error; err != nil {
 			if db.IsDuplicateKey(err) {
 				return namedAlready(name)
 			}
@@ -128,7 +128,7 @@ func (s *Service) EditRate(ctx context.Context, by audit.Actor, id uint64, in Ra
 		if err := s.onlyDefault(ctx, tx, r); err != nil {
 			return err
 		}
-		if err := tx.WithContext(ctx).Save(r).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(r).Error; err != nil {
 			if db.IsDuplicateKey(err) {
 				return namedAlready(name)
 			}

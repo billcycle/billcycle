@@ -17,10 +17,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
+
+	"github.com/billcycle/billcycle/db"
 )
 
 // gormSlog adapts GORM's logger interface onto slog, so database output is the
@@ -35,13 +38,34 @@ type gormSlog struct {
 	slowerFn time.Duration
 }
 
-// newGormLogger returns a GORM logger that writes through log.
+// newGormLogger returns a GORM logger that writes through log. Making one
+// sets GORM's filter for a Scan's statements too (dropScannedValues), so
+// that no statement this logger is given holds values, whichever way GORM
+// ran it.
 func newGormLogger(log *slog.Logger, slowThreshold time.Duration, level gormlogger.LogLevel) gormlogger.Interface {
+	dropScannedValues()
 	return &gormSlog{
 		log:      log.With("component", "gorm"),
 		level:    level,
 		slowerFn: slowThreshold,
 	}
+}
+
+// scanFilter sets GORM's filter for a Scan's statements once
+// (dropScannedValues).
+var scanFilter sync.Once
+
+// dropScannedValues sets the filter GORM gives the statements a Scan runs to
+// drop their values, before the first statement, as the logger's own does
+// for every other statement (gormSlog.ParamsFilter), for the same reasons.
+// GORM runs a Scan under a logger of its own, which writes the values into
+// the SQL it then gives this server's logger, whatever that logger's filter
+// says: its filter is this package variable of GORM's, which keeps them
+// unless told otherwise. It configures the library, which has no setting of
+// a handle's for it; it holds nothing of BillCycle's, and it is set once,
+// the same for every handle.
+func dropScannedValues() {
+	scanFilter.Do(func() { gormlogger.RecorderParamsFilter = (&gormSlog{}).ParamsFilter })
 }
 
 func (g *gormSlog) LogMode(level gormlogger.LogLevel) gormlogger.Interface {
@@ -68,6 +92,17 @@ func (g *gormSlog) Error(ctx context.Context, msg string, args ...any) {
 	}
 }
 
+// ParamsFilter drops a statement's values from what GORM gives the logger
+// of it, which leaves their placeholders in its SQL, so that no line written
+// here ever holds them. The values are what a customer typed, a provider's
+// event as it came, with its client secret and the payer's address, or a
+// password's hash; and a log is read by more people, and kept for longer,
+// than the database it came from. A statement is logged by its SQL alone.
+// GORM asks this of any logger that has it (gorm.ParamsFilter).
+func (g *gormSlog) ParamsFilter(_ context.Context, sql string, _ ...any) (string, []any) {
+	return sql, nil
+}
+
 // Trace is called once per statement with its timing and error.
 func (g *gormSlog) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
 	if g.level <= gormlogger.Silent {
@@ -81,7 +116,10 @@ func (g *gormSlog) Trace(ctx context.Context, begin time.Time, fc func() (string
 	// ErrRecordNotFound is excluded because it is not an error condition here:
 	// every "does this already exist?" check produces one, and logging them at
 	// error level fills the log with the successful path of ordinary requests.
-	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound) && g.level >= gormlogger.Error:
+	// A duplicate key its statement's caller said to expect is excluded for
+	// the same reason (answered).
+	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound) && !answered(ctx, err) &&
+		g.level >= gormlogger.Error:
 		g.log.ErrorContext(ctx, "query failed",
 			"error", err,
 			"duration_ms", elapsed.Milliseconds(),
@@ -104,4 +142,11 @@ func (g *gormSlog) Trace(ctx context.Context, begin time.Time, fc func() (string
 			"sql", sql,
 		)
 	}
+}
+
+// answered reports whether err is a duplicate key that the caller of the
+// statement meeting it said it answers itself (db.ExpectDuplicate): a
+// provider's event kept already, sent again, or a claim another holds.
+func answered(ctx context.Context, err error) bool {
+	return db.IsDuplicateKey(err) && db.DuplicateExpected(ctx)
 }

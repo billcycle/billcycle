@@ -670,19 +670,22 @@ func (w *world) through(prov payments.Online) *payments.Service {
 
 // A saved method the provider cannot charge as it is kept, or no longer has,
 // and a payment it would have the customer approve, which nobody is there to,
-// are declined tries, as the bank's no is.
+// are declined tries, as the bank's no is. The last leaves the invoice to the
+// customer, kept due, as no later try could be approved either.
 func TestAutopayTriesDeclinedBeforeTheBank(t *testing.T) {
 	tests := []struct {
-		name string
-		prov func(online) online
-		code string
+		name        string
+		prov        func(online) online
+		code, state string
 	}{
-		{"the card can't be used", func(o online) online { o.payErr = provider.ErrCardDetails; return o }, "card_details"},
-		{"the card is gone", func(o online) online { o.payErr = provider.ErrNotFound; return o }, "not_found"},
+		{"the card can't be used", func(o online) online { o.payErr = provider.ErrCardDetails; return o },
+			"card_details", models.AutopayRetrying},
+		{"the card is gone", func(o online) online { o.payErr = provider.ErrNotFound; return o }, "not_found",
+			models.AutopayRetrying},
 		{"the bank wants it approved", func(o online) online {
 			o.answer = &provider.Result{ID: "pi_dev_approve", Status: provider.RequiresAction, ClientSecret: "secret"}
 			return o
-		}, provider.CodeAuthenticationRequired},
+		}, provider.CodeAuthenticationRequired, models.AutopayKeptDue},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -693,8 +696,83 @@ func TestAutopayTriesDeclinedBeforeTheBank(t *testing.T) {
 			if len(tries) != 1 || tries[0].FailureCode != tt.code || tries[0].Status != models.TryFailed {
 				t.Fatalf("tried %+v", tries)
 			}
-			if got := w.reread(t, inv); got.AutopayState != models.AutopayRetrying || got.AutopayTries != 1 {
+			if got := w.reread(t, inv); got.AutopayState != tt.state || got.AutopayTries != 1 {
 				t.Errorf("the invoice is autopay %s, %d tries", got.AutopayState, got.AutopayTries)
+			}
+		})
+	}
+}
+
+// offSession is what Stripe says of a payment made with nobody there whose
+// bank wants it approved: words for the developer, which BillCycle says in
+// its own.
+const offSession = "This payment requires authentication. If the customer is off session, ask them to return to " +
+	"your application and complete the payment."
+
+// A try whose bank wants the customer to approve the payment, which nobody is
+// there to do, is the last autopay makes at the invoice, as every other would
+// be declined the same way: the invoice is kept due, whatever Settings ›
+// Autopay does after the last try, and reminded as any other, for the
+// customer to pay, who is emailed so when Settings says to. Their autopay
+// stays on and their subscription runs on, and staff are not emailed, as
+// autopay stopped at this invoice alone.
+func TestAutopayAndAPaymentTheBankWantsApproved(t *testing.T) {
+	for _, email := range []bool{true, false} {
+		t.Run(fmt.Sprintf("emailing %v", email), func(t *testing.T) {
+			w := newWorld(t)
+			_, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
+			w.staffed(t)
+			w.rules.v.Autopay.EmailFailed, w.rules.v.Autopay.PauseSubscription = email, true
+			prov := stand()
+			prov.answer = &provider.Result{ID: "pi_dev_approve", Status: provider.Failed,
+				FailureCode: provider.CodeAuthenticationRequired, FailureMessage: offSession}
+			svc := w.through(prov)
+
+			pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+			got := w.reread(t, inv)
+			if _, next := got.NextAutopayTry([]int{3, 7, 14}); got.Status != models.InvoiceDue ||
+				got.AutopayState != models.AutopayKeptDue || got.AutopayTries != 1 || got.AutopayQuiet() || next {
+				t.Errorf("the invoice is %s, autopay %s, %d tries, a next try %v", got.Status, got.AutopayState,
+					got.AutopayTries, next)
+			}
+			for _, day := range []string{"2026-12-11", "2026-12-15", "2026-12-22"} {
+				pass(t, svc, day, payments.AutopayPass{})
+			}
+			if c := w.customerNow(t, harbor); c.Autopay != models.AutopayOn {
+				t.Errorf("the customer's autopay is %s", c.Autopay)
+			}
+			var sub models.Subscription
+			if err := w.db.Take(&sub, *inv.SubscriptionID).Error; err != nil || sub.Status != models.SubscriptionActive {
+				t.Errorf("the subscription is %s, %v", sub.Status, err)
+			}
+			trail := w.trailOf(t, payments.ActionAutopayDeclined)
+			if len(trail) != 1 || detailsOf(t, trail[0])["next"] != "" ||
+				detailsOf(t, trail[0])["code"] != provider.CodeAuthenticationRequired {
+				t.Errorf("the trail says %+v", trail)
+			}
+			if gaveUp := w.trailOf(t, payments.ActionAutopayGaveUp); len(gaveUp) != 0 {
+				t.Errorf("the trail says autopay gave up: %+v", gaveUp)
+			}
+			_, err := svc.TryNow(t.Context(), sam, "INV-2026-0434")
+			refusedAs(t, err, http.StatusConflict, apierr.CodeConflict,
+				"Autopay is not retrying INV-2026-0434, so there is no try to make now.")
+			if d, err := svc.DeclinedTry(t.Context(), "INV-2026-0434", 1); err != nil || d.Said != "" || d.Next != "" {
+				t.Errorf("its page says the next try is %+v, %v", d, err)
+			}
+			want := []string{}
+			if email {
+				want = []string{mail.TemplateAutopayFailed}
+			}
+			if queued := w.templatesQueued(t); !slices.Equal(queued, want) {
+				t.Fatalf("emailed %q, want %q", queued, want)
+			}
+			if !email {
+				return
+			}
+			says := w.mailsOf(t, mail.TemplateAutopayFailed)[0].Params
+			if says["approve"] != true || says["last"] != false || says["next"] != "" || says["reason"] != offSession ||
+				says["link"] == "" {
+				t.Errorf("the email says %v", says)
 			}
 		})
 	}
@@ -765,6 +843,11 @@ func TestTryingNow(t *testing.T) {
 	}
 	if tries := w.autopayTries(t); len(tries) != 2 || tries[1].ChargedBy != "Sam Ortiz" || tries[1].Attempt != 2 {
 		t.Errorf("tried %+v", tries)
+	}
+	// Tried twice on one day, the customer is told of the day once.
+	if failed := w.mailsOf(t, mail.TemplateAutopayFailed); len(failed) != 2 ||
+		!slices.Equal(texts(failed[1].Params["tried"]), []string{"Dec 8"}) {
+		t.Errorf("emailed %+v", failed)
 	}
 
 	held := w.clock.Add(time.Minute)

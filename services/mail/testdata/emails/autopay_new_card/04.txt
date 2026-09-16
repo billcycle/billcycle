@@ -1,0 +1,21 @@
+Subject: Please pay invoice INV-2026-0434
+
+Fjord Works
+
+Please pay invoice INV-2026-0434.
+
+Hi Dana,
+
+Autopay could not charge Visa ••3184 for invoice INV-2026-0434: Your bank wants you to approve this payment yourself. Autopay can't approve it for you, so it doesn't try this invoice again. Please pay it now, and approve the payment when your bank asks you to.
+
+Pay now: https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0434
+Amount: $1,250.00
+
+Sam Ortiz asked us to send this. If you have a question, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.

@@ -139,7 +139,9 @@ func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event,
 		if err := s.about(ctx, tx, &row); err != nil {
 			return err
 		}
-		return tx.WithContext(ctx).Create(&row).Error
+		// Kept already, the event is refused by the index on its ID: the
+		// provider sent it again, or the catch-up found it as it arrived.
+		return tx.WithContext(db.ExpectDuplicate(ctx)).Create(&row).Error
 	})
 	switch {
 	case db.IsDuplicateKey(err):

@@ -241,10 +241,13 @@ export interface ProviderEvent {
 export const refundReasons = ["billed_by_mistake", "not_delivered", "customer_asked", "other"] as const;
 export type RefundReason = (typeof refundReasons)[number];
 
+// Why money went back that nobody gave back in BillCycle and the words still name: the payment's dispute was lost, and
+// the provider took the money back for the card holder (models.RefundDisputeLost).
+export const disputeLost = "dispute_lost";
 // Why money went back that nobody gave back in the refund window, which the words still name: it was given back at the
-// payment provider, in its own dashboard (models.RefundAtProvider), or it was a credit note's credit
-// (models.RefundCreditNote). Neither is ever offered.
-export const unofferedReasons = ["at_provider", "credit_note"] as const;
+// payment provider, in its own dashboard (models.RefundAtProvider), it was a credit note's credit
+// (models.RefundCreditNote), or the payment's dispute was lost (disputeLost). None is ever offered.
+export const unofferedReasons = ["at_provider", "credit_note", disputeLost] as const;
 export type UnofferedReason = (typeof unofferedReasons)[number];
 // The reasons a refund is said with, offered or not.
 export const saidReasons: readonly string[] = [...refundReasons, ...unofferedReasons];
@@ -255,7 +258,7 @@ export const saidReasons: readonly string[] = [...refundReasons, ...unofferedRea
 export interface Refund {
   amount: number;
   fee: number;
-  reason: RefundReason;
+  reason: RefundReason | UnofferedReason;
   note: string;
   refunded_on: string;
   refunded_by: string;

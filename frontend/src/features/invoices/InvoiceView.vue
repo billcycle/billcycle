@@ -54,7 +54,7 @@ import RecordPaymentModal from "@/features/payments/components/RecordPaymentModa
 import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { useTriesWords } from "@/features/payments/composables/useTriesWords";
+import { APPROVE, useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
@@ -462,16 +462,20 @@ const askForCard = (): Promise<boolean> =>
 // The notice over an invoice autopay was declined at, while it is owed: how often the bank declined, and why, by the
 // latest it declined; then when autopay tries again, and whether the customer was emailed to update the card, the bank
 // account or the PayPal account it declined, as Settings › Autopay & retries says now; or what the last try left: the
-// invoice kept due or marked uncollectible, and the customer's autopay paused, while it still is.
+// invoice kept due or marked uncollectible, and the customer's autopay paused, while it still is; or, after a try the
+// bank wanted the customer to approve, that autopay tries no more, and the invoice stays due for them to pay.
 const autopayNotice = computed(() => {
   const a = tried.value;
   const declined = a?.tries.filter((tr) => tr.status === "failed") ?? [];
-  if (!a || !open.value || declined.length === 0) {
+  const last = declined.at(-1);
+  if (!a || !open.value || !last) {
     return null;
   }
   let comes: string;
   const failed = triesWords.failed(a);
-  if (a.state === "retrying") {
+  if (a.state === "kept_due" && last.code === APPROVE) {
+    comes = triesWords.approveLeft(a.contact || a.customer.name, a.asked);
+  } else if (a.state === "retrying") {
     const next = a.next ? longDay(a.next) : "";
     comes = !next
       ? t("autopayTries.noneLeft")
@@ -485,9 +489,52 @@ const autopayNotice = computed(() => {
   }
   return {
     lead: t("autopayTries.invoice", { times: triesWords.times(declined.length) }),
-    rest: [declined.at(-1)!.reason, comes].filter(Boolean).join(" "),
+    rest: [triesWords.reason(last), comes].filter(Boolean).join(" "),
     retrying: a.state === "retrying",
   };
+});
+
+// ---- money that went back
+// The notice over an owed invoice whose money went back while autopay was still to charge it: autopay no longer
+// charges it, as charging it again would take what was just given back, and the invoice stays due for the customer to
+// pay from its link, or for staff to charge. A refund marks in its entry each invoice it stopped autopay at, and the
+// notice says what the latest of them gave back, of which payment, in the payment's currency, and whether it was the
+// payment's lost dispute that took it back.
+const wentBack = computed(() => {
+  const x = inv.value;
+  if (!x || !open.value || x.autopay !== "stopped") {
+    return null;
+  }
+  for (const e of x.history) {
+    const shares: unknown[] =
+      e.action === "payments.refunded" && Array.isArray(e.details.invoices) ? e.details.invoices : [];
+    const mine = shares.find(
+      (s): s is { amount: number } =>
+        typeof s === "object" &&
+        s !== null &&
+        "number" in s &&
+        s.number === x.number &&
+        "autopay" in s &&
+        s.autopay === "stopped" &&
+        "amount" in s &&
+        typeof s.amount === "number",
+    );
+    if (mine) {
+      const currency = typeof e.details.currency === "string" && e.details.currency ? e.details.currency : x.currency;
+      const payment = typeof e.details.number === "string" ? e.details.number : "";
+      return {
+        lead: t("invoices.wentBack.lead"),
+        rest: [
+          t(e.details.reason === "dispute_lost" ? "invoices.wentBack.disputeLost" : "invoices.wentBack.refund", {
+            amount: payWords.amount(mine.amount, currency),
+            payment,
+          }),
+          t("invoices.wentBack.rest", { customer: x.customer.name }),
+        ].join(" "),
+      };
+    }
+  }
+  return null;
 });
 
 // ---- late fees
@@ -768,6 +815,17 @@ function wasVoided(s: Sent): void {
         >
           {{ t("autopayTries.tryNow") }}
         </button>
+      </div>
+    </div>
+    <div
+      v-if="wentBack"
+      class="alert alert-warning d-flex gap-2 align-items-start"
+      role="status"
+      data-test="went-back-notice"
+    >
+      <i class="bi bi-arrow-counterclockwise flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ wentBack.lead }}:</b> {{ wentBack.rest }}
       </div>
     </div>
     <div

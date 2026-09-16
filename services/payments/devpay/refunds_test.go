@@ -165,6 +165,72 @@ func TestSimulate(t *testing.T) {
 			t.Errorf("disputing twice = %v, want 409", err)
 		}
 	})
+	// The bank decides a dispute as Stripe's test mode does with the evidence
+	// it is given: won, the charge can be refunded again; lost, it cannot, as
+	// the money is the card holder's. Either way Stripe says so with
+	// charge.dispute.closed, and the charge read back says how it ended.
+	for _, tt := range []struct {
+		kind       string
+		status     provider.DisputeStatus
+		refundable bool
+	}{
+		{devpay.SimulateDisputeWon, provider.DisputeWon, true},
+		{devpay.SimulateDisputeLost, provider.DisputeLost, false},
+	} {
+		t.Run("a chargeback "+string(tt.status), func(t *testing.T) {
+			p, s, _ := newProvider(t)
+			r := paid(t, p, "pay_1", 1499)
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: tt.kind, PaymentID: r.ID}); status(err) != http.StatusConflict {
+				t.Errorf("deciding a dispute never made = %v, want 409", err)
+			}
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateRefund, PaymentID: r.ID, Amount: 499}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateDispute, PaymentID: r.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if ch, _ := p.Charge(ctx, r.ChargeID); ch.Dispute == nil || ch.Dispute.Status != provider.DisputeOpen ||
+				ch.Dispute.Amount != 1000 || !strings.HasPrefix(ch.Dispute.ID, "du_dev_") {
+				t.Errorf("the charge disputed is %+v", ch)
+			}
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: tt.kind, PaymentID: r.ID}); err != nil {
+				t.Fatal(err)
+			}
+			events := s.events(t, p)
+			if last := events[len(events)-1]; last.Type != "charge.dispute.closed" ||
+				last.Kind != provider.EventDisputeClosed || last.ChargeID != r.ChargeID || last.PaymentID != r.ID {
+				t.Errorf("event = %+v", last)
+			}
+			ch, _ := p.Charge(ctx, r.ChargeID)
+			if !ch.Disputed || ch.Dispute == nil || ch.Dispute.Status != tt.status || ch.Dispute.Amount != 1000 {
+				t.Errorf("the charge decided is %+v", ch)
+			}
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: tt.kind, PaymentID: r.ID}); status(err) != http.StatusConflict {
+				t.Errorf("deciding it twice = %v, want 409", err)
+			}
+			_, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_2", PaymentID: r.ID, Amount: 100})
+			if refunded := err == nil; refunded != tt.refundable {
+				t.Errorf("refunding it after = %v", err)
+			}
+		})
+	}
+	t.Run("a chargeback decided after a restart", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		err := p.Simulate(ctx, devpay.Simulation{
+			Kind: devpay.SimulateDisputeLost, PaymentID: "pi_dev_old", Customer: "cus_dev_old", Currency: "USD", Amount: 800,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := s.events(t, p)
+		if len(events) != 1 || events[0].Type != "charge.dispute.closed" || events[0].PaymentID != "pi_dev_old" {
+			t.Fatalf("events = %+v", events)
+		}
+		if ch, err := p.Charge(ctx, events[0].ChargeID); err != nil || ch.Dispute == nil ||
+			ch.Dispute.Status != provider.DisputeLost || ch.Dispute.Amount != 800 {
+			t.Errorf("Charge = %+v, %v", ch, err)
+		}
+	})
 	t.Run("a payment from before a restart", func(t *testing.T) {
 		p, s, _ := newProvider(t)
 		err := p.Simulate(ctx, devpay.Simulation{
@@ -213,6 +279,7 @@ func TestSimulate(t *testing.T) {
 		}{
 			{"no kind", devpay.Simulation{PaymentID: r.ID}, http.StatusUnprocessableEntity},
 			{"a kind it doesn't know", devpay.Simulation{Kind: "autopay", PaymentID: r.ID}, http.StatusUnprocessableEntity},
+			{"a dispute decided, of nothing named", devpay.Simulation{Kind: devpay.SimulateDisputeWon, Amount: 100}, http.StatusNotFound},
 			{"below zero", devpay.Simulation{Kind: devpay.SimulateRefund, PaymentID: r.ID, Amount: -1}, http.StatusUnprocessableEntity},
 			{"more than it was", devpay.Simulation{Kind: devpay.SimulateRefund, PaymentID: r.ID, Amount: 1500}, http.StatusUnprocessableEntity},
 			{"nobody remembers it, and no amount", devpay.Simulation{Kind: devpay.SimulateRefund, PaymentID: "pi_dev_old"}, http.StatusNotFound},

@@ -348,7 +348,8 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 // at, what is still owed of it, how many tries the bank declined, and where
 // autopay is with it (models.Invoice.AutopayState): retrying, with the day
 // of its next try, "" when the retry days set now leave none, or given up on
-// after the last try, the invoice kept due or marked uncollectible. Paused
+// after the last try, the invoice kept due or marked uncollectible, or after
+// one whose bank wanted the customer to approve it, kept due. Paused
 // is whether autopay is paused for the customer now, as the last try leaves
 // it until they choose another card or bank account.
 type FailingInvoice struct {

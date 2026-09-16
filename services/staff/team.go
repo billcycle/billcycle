@@ -341,7 +341,7 @@ func createMember(ctx context.Context, tx *gorm.DB, a *models.Staff) error {
 	if n > 0 {
 		return taken
 	}
-	if err := tx.WithContext(ctx).Create(a).Error; err != nil {
+	if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(a).Error; err != nil {
 		// Two adds of one username at once: the index has the last word.
 		if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 			return taken

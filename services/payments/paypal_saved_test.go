@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments"
@@ -764,5 +765,44 @@ func TestSavingPayPalWithTheDatabaseFailing(t *testing.T) {
 	var row models.MethodSetup
 	if err := p.db.Where("customer_id = ?", p.harbor.ID).Take(&row).Error; err != nil || row.Status != models.SetupStarted {
 		t.Errorf("the saving %+v, %v", row, err)
+	}
+}
+
+// A duplicate key as the PayPal account is listed is none the saving
+// answers: the customer is held and their accounts read first. So nothing
+// tells the log to expect it, and the log writes it as the error it is.
+// The account listed already for another customer stands for a clash
+// nothing foresees.
+func TestAPayPalAccountRefusedAsListedAlready(t *testing.T) {
+	p := savingPal(t)
+	ref, page := p.startsSaving(t, p.svc, p.harbor)
+	p.agrees(t, page, devpaypal.AnswerApprove, stay)
+	saved, err := p.pal.CompleteSetup(t.Context(), strings.TrimPrefix(page, site+devpaypal.PagePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	osprey := p.customer(t, "Osprey Outfitters", "USD")
+	if err := p.db.Create(&models.PaymentMethod{
+		CustomerID: osprey.ID, Provider: devpaypal.Name, ProviderMethod: saved.PaymentMethod,
+		Kind: models.MethodPayPal, SavedBy: "Sam Ortiz", CreatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	failed := testsupport.Failures(t, p.db)
+	if _, err := p.svc.SetupReturned(t.Context(), audit.Contact(p.harbor), p.harbor, ref, 0, nil); !db.IsDuplicateKey(err) {
+		t.Errorf("got %v, want the duplicate key", err)
+	}
+	met := 0
+	for _, f := range failed() {
+		if !db.IsDuplicateKey(f.Err) {
+			continue
+		}
+		met++
+		if f.Expected {
+			t.Errorf("the duplicate key was marked expected, so the log leaves it out: %s", f.SQL)
+		}
+	}
+	if met == 0 {
+		t.Error("no duplicate key was met")
 	}
 }

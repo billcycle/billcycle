@@ -53,7 +53,7 @@ export function useEventWords() {
   // PayPal · stay@blueheroninn.example". An event about nothing BillCycle keeps is about "".
   const about = (e: PaymentEvent): string => {
     let what = [how(e) || money(e)];
-    if (e.kind === "refunded" || e.kind === "disputed") {
+    if (e.kind === "refunded" || e.kind === "disputed" || e.kind === "dispute_closed") {
       what = [money(e)];
     } else if (PAYPAL.has(e.provider)) {
       const account = e.kind === "method_saved" || e.kind === "method_removed";

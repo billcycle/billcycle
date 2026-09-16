@@ -24,8 +24,6 @@ import (
 	"strings"
 	"testing"
 
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
@@ -82,14 +80,14 @@ func OpenDB(t *testing.T) *gorm.DB {
 		if dsn == "" {
 			t.Skipf("%s=postgres but %s is unset", EnvDialect, EnvPostgresDSN)
 		}
-		gdb, err = gorm.Open(postgres.Open(dsn), cfg)
+		gdb, err = gorm.Open(db.OpenPostgres(dsn), cfg)
 
 	case "mysql", "mariadb":
 		dsn := os.Getenv(EnvMySQLDSN)
 		if dsn == "" {
 			t.Skipf("%s=%s but %s is unset", EnvDialect, dialect, EnvMySQLDSN)
 		}
-		gdb, err = gorm.Open(mysql.Open(dsn), cfg)
+		gdb, err = gorm.Open(db.OpenMySQL(dsn), cfg)
 
 	default:
 		t.Fatalf("unknown %s=%q (want sqlite, postgres, mysql or mariadb)", EnvDialect, dialect)

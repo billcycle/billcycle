@@ -63,6 +63,7 @@ const (
 	prefixCharge   = "ch_dev_"
 	prefixSetup    = "seti_dev_"
 	prefixRefund   = "re_dev_"
+	prefixDispute  = "du_dev_"
 	prefixEvent    = "evt_dev_"
 	prefixCard     = "pm_dev_"
 	// prefixBank starts a saved bank account's ID, which a card's never

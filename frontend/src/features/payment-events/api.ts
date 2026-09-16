@@ -8,7 +8,16 @@ import { call } from "@/api/http";
 export type EventStatus = "pending" | "processed" | "ignored" | "failed";
 
 // What an event is about, in BillCycle's words; "" for a kind BillCycle does not use.
-export type EventKind = "payment" | "card_changed" | "refunded" | "disputed" | "method_removed" | "method_saved" | "";
+export type EventKind =
+  | "payment"
+  | "charge_changed"
+  | "card_changed"
+  | "refunded"
+  | "disputed"
+  | "dispute_closed"
+  | "method_removed"
+  | "method_saved"
+  | "";
 
 // PaymentEvent is one event as Payment events lists it (eventResponse).
 export interface PaymentEvent {

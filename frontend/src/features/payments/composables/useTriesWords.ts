@@ -14,11 +14,26 @@ import { useSubscriptionWords } from "@/features/subscriptions/composables/useSu
 import { calendarDay, longDay } from "@/utils/dates";
 
 // Failed is what autopay could not charge, as far as the words name it: the way it pays, and a PayPal account's
-// address, "" for a card or a bank account.
-export type Failed = Pick<AutopayTry, "method" | "payer_email">;
+// address, "" for a card or a bank account; and, for a try that was declined, why in its code, by which a try the bank
+// wanted the customer to approve is told apart (APPROVE), after which they are asked to pay the invoice, not to update
+// anything.
+export type Failed = Pick<AutopayTry, "method" | "payer_email"> & { code?: string };
 
 // card is what the words name before anything is known of what autopay charges: a card, as drawn.
 const card: Failed = { method: "card", payer_email: "" };
+
+// APPROVE is the code of a try the bank, or PayPal, declined as it wants the customer to approve the payment, which
+// nobody is there to do when autopay charges: autopay tries the invoice no more, and the words for it are BillCycle's,
+// as the payment provider words that one for its developers ("ask them to return to your application").
+export const APPROVE = "authentication_required";
+
+// Declined is a declined try as far as the words say why: its code, what the bank said, and what it charged, as a try
+// or the trail's entry of one has them.
+export interface Declined {
+  code: string;
+  reason: string;
+  method: string;
+}
 
 export function useTriesWords() {
   const { t, te } = useI18n();
@@ -28,14 +43,24 @@ export function useTriesWords() {
   const times = (n: number): string =>
     n === 1 ? t("autopayTries.once") : n === 2 ? t("autopayTries.twice") : t("autopayTries.times", { n });
 
+  // Why a try was declined, in the bank's words, or in BillCycle's when the bank, or PayPal, wanted the customer to
+  // approve the payment.
+  function reason(tr: Declined): string {
+    if (tr.code !== APPROVE) {
+      return tr.reason;
+    }
+    return tr.method === "paypal" ? t("autopayTries.approvePayPal") : t("autopayTries.approve");
+  }
+
   // What a try came to, in the bank's words for one declined, and who tried it now, which follows the bank's sentence,
   // or the words that end none of their own.
   function result(tr: AutopayTry): string {
-    const sentence = tr.status === "failed" && tr.reason !== "";
+    const why = reason(tr);
+    const sentence = tr.status === "failed" && why !== "";
     const said =
       tr.status === "failed"
         ? sentence
-          ? t("autopayTries.declined", { reason: tr.reason })
+          ? t("autopayTries.declined", { reason: why })
           : t("autopayTries.declinedBare")
         : tr.status === "succeeded"
           ? t("autopayTries.paid")
@@ -95,6 +120,11 @@ export function useTriesWords() {
     return uncollectible ? t("autopayTries.afterThatUncollectible", said) : t("autopayTries.afterThatKept", said);
   }
 
+  // What a try the bank wanted the customer to approve left: the invoice kept due, for contact to pay, who was emailed
+  // its link when emailed says so.
+  const approveLeft = (contact: string, emailed: boolean): string =>
+    emailed ? t("autopayTries.approveKeptEmailed", { contact }) : t("autopayTries.approveKept", { contact });
+
   // What the last try left: the invoice kept due or marked uncollectible, and autopay paused for the customer, while
   // it still is, until m is updated or another method chosen.
   function gaveUp(state: "kept_due" | "uncollectible", paused: boolean, customer: string, m: Failed): string {
@@ -124,14 +154,22 @@ export function useTriesWords() {
     return asked ? t("autopayTries.againAsked", said) : t("autopayTries.again", said);
   }
 
-  // The button that asks the customer for another, and what its toast says once contact was emailed.
+  // The button that asks the customer for another, and what its toast says once contact was emailed. After a try the
+  // bank, or PayPal, wanted the customer to approve, the card is fine and autopay tries the invoice no more, so they
+  // are asked to pay it, from its link, instead.
   function askFor(m: Failed): string {
+    if (m.code === APPROVE) {
+      return t("autopayTries.askToPay");
+    }
     if (m.method === "paypal") {
       return t("autopayTries.askForPayPal");
     }
     return m.method === "bank_account" ? t("autopayTries.askForBank") : t("autopayTries.askForCard");
   }
   function asked(contact: string, m: Failed): string {
+    if (m.code === APPROVE) {
+      return t("autopayTries.askedToastToPay", { contact });
+    }
     if (m.method === "paypal") {
       return t("autopayTries.askedToastPayPal", { contact, what: what(m) });
     }
@@ -140,5 +178,20 @@ export function useTriesWords() {
       : t("autopayTries.askedToast", { contact });
   }
 
-  return { times, result, lastDeclined, nth, failed, what, after, afterThat, gaveUp, comesNext, askFor, asked };
+  return {
+    times,
+    reason,
+    result,
+    lastDeclined,
+    nth,
+    failed,
+    what,
+    after,
+    afterThat,
+    approveLeft,
+    gaveUp,
+    comesNext,
+    askFor,
+    asked,
+  };
 }

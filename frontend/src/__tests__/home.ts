@@ -30,6 +30,10 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "runs" |
       not_sent: [],
       disputed: [],
       more_disputed: 0,
+      lost_disputes: [],
+      more_lost_disputes: 0,
+      dispute_notes: [],
+      more_dispute_notes: 0,
       cancelled: [],
       more_cancelled: 0,
       clearing: [],
@@ -115,6 +119,17 @@ export const disputedPayment: Attention["disputed"][number] = {
   disputed_at: "2026-12-09T14:02:00Z",
 };
 
+// lostDispute is Wren Bakery's payment by card whose dispute was lost today, all $480.00 of it gone back to their
+// card.
+export const lostDispute: Attention["lost_disputes"][number] = {
+  number: "PAY-2026-0391",
+  customer: { slug: "wren-bakery", name: "Wren Bakery" },
+  currency: "USD",
+  amount: 48000,
+  provider: "stripe",
+  lost_on: "2026-12-09",
+};
+
 // clearingPayment is $650.00 Bluebird Bakery started paying from their bank account on December 4, which their bank
 // has yet to clear, as the drawing has it.
 export const clearingPayment: Attention["clearing"][number] = {
@@ -173,6 +188,10 @@ export function normalDay(more: Partial<Home> = {}): Home {
       not_sent: [notSent],
       disputed: [],
       more_disputed: 0,
+      lost_disputes: [],
+      more_lost_disputes: 0,
+      dispute_notes: [],
+      more_dispute_notes: 0,
       cancelled: [],
       more_cancelled: 0,
       clearing: [],

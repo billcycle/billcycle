@@ -213,9 +213,11 @@ const QuotePartOneTime = "one_time"
 // waiting for the day it charges it; declined, with tries left; charged,
 // paid or a bank payment under way, which a bank that returns it leaves to
 // be paid by hand; declined at the last try, and kept due or marked
-// uncollectible, as Settings › Autopay says; or stopped before any try,
-// autopay having been turned off or paused, or the subscription taken off
-// it, before the day came, which leaves it to be paid by hand.
+// uncollectible, as Settings › Autopay says, or kept due after a try whose
+// bank wanted the customer to approve the payment, which no later try could
+// be, for them to pay; or stopped before any try, autopay having been
+// turned off or paused, or the subscription taken off it, before the day
+// came, which leaves it to be paid by hand.
 const (
 	AutopayWaiting       = "waiting"
 	AutopayRetrying      = "retrying"

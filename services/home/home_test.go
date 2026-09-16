@@ -137,18 +137,22 @@ func (b *books) FeesAdded(_ context.Context, since string) ([]invoices.FeeAdded,
 	return append([]invoices.FeeAdded{}, b.added...), nil
 }
 
-// till is the money that came in as home reads it, the payments disputed,
-// the bank payments clearing, and the invoices autopay could not charge,
-// with the read named by fail failing. from and to are the period the money
-// was read for, and since the moment the disputes were.
+// till is the money that came in as home reads it, the payments disputed and
+// those whose disputes were lost, what disputes' ends told staff to look
+// into, the bank payments clearing, and the invoices autopay could not
+// charge, with the read named by fail failing. from and to are the period
+// the money was read for, since and notesSince the moments the disputes and
+// the notes were read from, and lostSince the day the losses were.
 type till struct {
-	came     []payments.Received
-	disputed []payments.Disputed
-	clearing []payments.Clearing
-	failing  []payments.FailingInvoice
-	fail     string
-	from, to string
-	since    time.Time
+	came                []payments.Received
+	disputed            []payments.Disputed
+	lost                []payments.LostDispute
+	notes               []payments.DisputeNote
+	clearing            []payments.Clearing
+	failing             []payments.FailingInvoice
+	fail                string
+	from, to, lostSince string
+	since, notesSince   time.Time
 }
 
 func (c *till) Received(_ context.Context, from, to string) ([]payments.Received, error) {
@@ -165,6 +169,22 @@ func (c *till) Disputed(_ context.Context, since time.Time) ([]payments.Disputed
 		return nil, errBroken
 	}
 	return c.disputed, nil
+}
+
+func (c *till) LostDisputes(_ context.Context, since string) ([]payments.LostDispute, error) {
+	c.lostSince = since
+	if c.fail == "lost" {
+		return nil, errBroken
+	}
+	return c.lost, nil
+}
+
+func (c *till) DisputeNotes(_ context.Context, since time.Time) ([]payments.DisputeNote, error) {
+	c.notesSince = since
+	if c.fail == "notes" {
+		return nil, errBroken
+	}
+	return c.notes, nil
 }
 
 func (c *till) Clearing(context.Context) ([]payments.Clearing, error) {
@@ -300,8 +320,9 @@ func TestHome(t *testing.T) {
 				got.Runs == nil || len(got.Runs) != 0 || subs.days != 0 ||
 				!reflect.DeepEqual(got.Attention, Attention{
 					Overdue: []FarOverdue{}, LateFees: []LateFee{}, NotSent: []invoices.NotSent{},
-					Disputed: []payments.Disputed{}, Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
-					Autopay: []payments.FailingInvoice{},
+					Disputed: []payments.Disputed{}, LostDisputes: []payments.LostDispute{},
+					DisputeNotes: []payments.DisputeNote{}, Cancelled: []subscriptions.Ending{},
+					Clearing: []payments.Clearing{}, Autopay: []payments.FailingInvoice{},
 				}) {
 				t.Fatalf("the first day's figures are %+v, runs %v and %+v", got.Figures, got.Runs, got.Attention)
 			}
@@ -367,6 +388,12 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}, disputed: []payments.Disputed{{
 		Number: "PAY-2026-0002", Slug: "harbor-pine-dental", Customer: "Harbor & Pine Dental", Currency: "USD",
 		Amount: 82400, Provider: "stripe", DisputedAt: failedAt,
+	}}, lost: []payments.LostDispute{{
+		Number: "PAY-2026-0001", Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
+		Amount: 41200, Provider: "stripe", LostOn: "2026-12-08",
+	}}, notes: []payments.DisputeNote{{
+		Kind: payments.NoteOver, Number: "PAY-2026-0004", Slug: "osprey-outfitters", Customer: "Osprey Outfitters",
+		Currency: "USD", Amount: 15000, Provider: "stripe", At: failedAt,
 	}}, clearing: []payments.Clearing{{
 		Number: "PAY-2026-0003", Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
 		Amount: 65000, Bank: "Ledyard Bank", Last4: "3307", StartedOn: "2026-12-04",
@@ -402,8 +429,8 @@ func TestHomeOnANormalDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, newYork); !c.since.Equal(want) {
-		t.Fatalf("disputes read since %s, want %s", c.since, want)
+	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, newYork); !c.since.Equal(want) || c.lostSince != "2026-11-18" {
+		t.Fatalf("disputes read since %s, and losses since %s, want %s", c.since, c.lostSince, want)
 	}
 	want := Figures{
 		Outstanding:      Sum{240000, 5},
@@ -431,7 +458,8 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Attention, Attention{
 		Overdue: late, LateFees: []LateFee{{FeeAdded: b.added[0], Days: 14}}, NotSent: b.notSent,
-		Disputed: c.disputed, Cancelled: subs.endings, Clearing: c.clearing, Autopay: c.failing,
+		Disputed: c.disputed, LostDisputes: c.lost, DisputeNotes: c.notes, Cancelled: subs.endings,
+		Clearing: c.clearing, Autopay: c.failing,
 	}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
 	}
@@ -505,13 +533,27 @@ func TestHomeListsFiveLateFees(t *testing.T) {
 }
 
 // Five payments disputed are listed, the latest dispute first, and the rest
-// are counted. With a time zone this server does not know, the days are UTC's.
+// are counted, and so are five whose disputes were lost, and five things
+// disputes' ends told staff to look into, over the same days.
+// With a time zone this server does not know, the days are UTC's.
 func TestHomeListsFiveDisputed(t *testing.T) {
 	c := &till{}
 	for n := range 7 {
 		c.disputed = append(c.disputed, payments.Disputed{
 			Number: fmt.Sprintf("PAY-2026-%04d", 7-n), Currency: "USD", Amount: 10000,
 			DisputedAt: time.Date(2026, 12, 8-n, 15, 0, 0, 0, time.UTC),
+		})
+	}
+	for n := range 6 {
+		c.lost = append(c.lost, payments.LostDispute{
+			Number: fmt.Sprintf("PAY-2026-%04d", 16-n), Currency: "USD", Amount: 10000,
+			LostOn: fmt.Sprintf("2026-12-%02d", 8-n),
+		})
+	}
+	for n := range 8 {
+		c.notes = append(c.notes, payments.DisputeNote{
+			Kind: payments.NoteReversed, Number: fmt.Sprintf("PAY-2026-%04d", 28-n), Currency: "USD", Amount: 10000,
+			At: time.Date(2026, 12, 8-n, 17, 0, 0, 0, time.UTC),
 		})
 	}
 	v := business()
@@ -524,8 +566,17 @@ func TestHomeListsFiveDisputed(t *testing.T) {
 	if a := got.Attention; !reflect.DeepEqual(a.Disputed, c.disputed[:Listed]) || a.MoreDisputed != 2 {
 		t.Fatalf("listed %+v and %d more", a.Disputed, a.MoreDisputed)
 	}
-	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC); !c.since.Equal(want) || c.since.Location() != time.UTC {
-		t.Fatalf("disputes read since %s, want %s", c.since, want)
+	if a := got.Attention; !reflect.DeepEqual(a.LostDisputes, c.lost[:Listed]) || a.MoreLostDisputes != 1 {
+		t.Fatalf("listed %+v and %d more lost", a.LostDisputes, a.MoreLostDisputes)
+	}
+	if a := got.Attention; !reflect.DeepEqual(a.DisputeNotes, c.notes[:Listed]) || a.MoreDisputeNotes != 3 {
+		t.Fatalf("listed %+v and %d more notes", a.DisputeNotes, a.MoreDisputeNotes)
+	}
+	want := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
+	if !c.since.Equal(want) || c.since.Location() != time.UTC || c.lostSince != "2026-11-18" ||
+		!c.notesSince.Equal(want) {
+		t.Fatalf("disputes read since %s, losses since %s and notes since %s, want %s", c.since, c.lostSince,
+			c.notesSince, want)
 	}
 }
 
@@ -620,6 +671,8 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		}, nil, "read INV-2026-0001's due date"},
 		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: "received"}, ""},
 		{"the payments disputed", mailer{}, team{}, billed(""), &till{fail: "disputed"}, ""},
+		{"the disputes lost", mailer{}, team{}, billed(""), &till{fail: "lost"}, ""},
+		{"what disputes left to look into", mailer{}, team{}, billed(""), &till{fail: "notes"}, ""},
 		{"the bank payments clearing", mailer{}, team{}, billed(""), &till{fail: "clearing"}, ""},
 		{"the invoices autopay could not charge", mailer{}, team{}, billed(""), &till{fail: "failing"}, ""},
 		{"a day a payment came in that is no day", mailer{}, team{}, billed(""), &till{

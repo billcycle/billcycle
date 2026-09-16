@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -98,6 +99,64 @@ func TestAskingForANewCard(t *testing.T) {
 	if asked := w.mailsOf(t, mail.TemplateAutopayNewCard); len(asked) != 2 || asked[1].Params["next"] != "" {
 		t.Errorf("emailed %+v", asked)
 	}
+}
+
+// Asked about an invoice whose bank wanted the customer to approve the
+// payment, the customer is asked to pay it by a link of its own, approving
+// the payment as they do, rather than for another card: the card is fine,
+// and autopay tries the invoice no more, so another would not pay it. That
+// needs no method saved, so it is asked whatever Settings › Customer portal
+// says, and the trail's entry keeps why the bank declined, for staff's pages
+// to word it. With the link not made, nothing is asked.
+func TestAskingToPayAnInvoiceTheBankWantedApproved(t *testing.T) {
+	// declined is a world whose bank wanted Harbor to approve autopay's first
+	// try at INV-2026-0434, with customers not let save a method.
+	declined := func(t *testing.T) (*world, *payments.Service, models.Customer, models.Invoice) {
+		w := newWorld(t)
+		_, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
+		w.rules.v.Autopay.EmailFailed = false
+		prov := stand()
+		prov.answer = &provider.Result{ID: "pi_dev_approve", Status: provider.Failed,
+			FailureCode: provider.CodeAuthenticationRequired, FailureMessage: offSession}
+		svc := w.through(prov)
+		pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+		w.rules.v.Portal.SaveMethods = false
+		return w, svc, harbor, inv
+	}
+
+	t.Run("asked", func(t *testing.T) {
+		w, svc, harbor, inv := declined(t)
+		if err := svc.AskForCard(t.Context(), sam, "INV-2026-0434"); err != nil {
+			t.Fatal(err)
+		}
+		asked := w.mailsOf(t, mail.TemplateAutopayNewCard)
+		if len(asked) != 1 || asked[0].ToAddress != harbor.Email || asked[0].DocumentID == nil ||
+			*asked[0].DocumentID != inv.ID {
+			t.Fatalf("emailed %+v", asked)
+		}
+		link, _ := asked[0].Params["link"].(string)
+		if says := asked[0].Params; says["approve"] != true || says["next"] != "" || says["reason"] != offSession ||
+			!strings.HasPrefix(link, site+"/") {
+			t.Errorf("the email says %v", says)
+		}
+		trail := w.trailOf(t, payments.ActionAutopayAsked)
+		if len(trail) != 1 || detailsOf(t, trail[0])["code"] != provider.CodeAuthenticationRequired ||
+			detailsOf(t, trail[0])["to"] != harbor.Email {
+			t.Errorf("the trail is %+v", trail)
+		}
+	})
+
+	t.Run("without its link", func(t *testing.T) {
+		w, svc, _, _ := declined(t)
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Create, Table: "document_links"})
+		if err := svc.AskForCard(t.Context(), sam, "INV-2026-0434"); err == nil {
+			t.Fatal("asked without a link")
+		}
+		asked, trail := w.mailsOf(t, mail.TemplateAutopayNewCard), w.trailOf(t, payments.ActionAutopayAsked)
+		if len(asked) != 0 || len(trail) != 0 {
+			t.Errorf("asked %+v, the trail %+v", asked, trail)
+		}
+	})
 }
 
 // Settings › Autopay's days before a charge, the customer is emailed what

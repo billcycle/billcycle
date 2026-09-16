@@ -695,6 +695,15 @@ describe("Payments' Refunds tab", () => {
     expect(cell.find(".text-body-secondary").exists()).toBe(false);
   });
 
+  it("says the money a dispute lost took back went back for that", async () => {
+    await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds({
+        items: [refundOf({ reason: "dispute_lost", note: "", refunded_by: "Stripe" })],
+      }),
+    });
+    expect(wrapper!.get(".card tbody tr").findAll("td").at(-1)!.text()).toBe("Dispute lost");
+  });
+
   it("says what went back this year in each currency, and nothing for a reason it has no words for", async () => {
     await open("/payments?show=refunds", biller, {
       "GET /admin/payments/refunds": twoRefunds({

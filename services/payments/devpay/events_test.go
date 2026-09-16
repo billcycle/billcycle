@@ -69,6 +69,7 @@ func TestParseEvent(t *testing.T) {
 		{"a payment given up", `{"id":"evt_1","type":"payment_intent.canceled","created":1,"payment_intent":"pi_1"}`, provider.EventPayment, false},
 		{"a refund", `{"id":"evt_1","type":"charge.refunded","created":1,"charge":"ch_1"}`, provider.EventRefunded, false},
 		{"a chargeback", `{"id":"evt_1","type":"charge.dispute.created","created":1,"charge":"ch_1"}`, provider.EventDisputed, false},
+		{"a chargeback decided", `{"id":"evt_1","type":"charge.dispute.closed","created":1,"charge":"ch_1"}`, provider.EventDisputeClosed, false},
 		{"a card updated", `{"id":"evt_1","type":"payment_method.automatically_updated","created":1,"payment_method":"pm_1"}`, provider.EventCardChanged, false},
 		{"a card saved", `{"id":"evt_1","type":"setup_intent.succeeded","created":1,"setup_intent":"seti_1"}`, "", false},
 		{"something else", `{"id":"evt_1","type":"customer.created","created":1}`, "", false},

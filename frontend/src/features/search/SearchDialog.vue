@@ -17,7 +17,7 @@ import { getInvoiceTries, getPayments, type InvoiceAutopay, type Sum } from "@/f
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { useTriesWords, type Failed } from "@/features/payments/composables/useTriesWords";
+import { APPROVE, useTriesWords, type Failed } from "@/features/payments/composables/useTriesWords";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import {
   opened,
@@ -475,8 +475,12 @@ function declinedRows(f: Found): Row[] {
 }
 
 // asks is what the row that asks for another says, by what autopay could not charge: a new card, as drawn, another bank
-// account, or that the PayPal account, named by its address as the emails name it, be updated.
+// account, or that the PayPal account, named by its address as the emails name it, be updated; or, after a try the
+// bank, or PayPal, wanted the customer to approve, which leaves the invoice theirs to pay, that they pay it.
 function asks(contact: string, failed: Failed): { words: string; sub: string } {
+  if (failed.code === APPROVE) {
+    return { words: t("search.askToPay", { contact }), sub: t("search.askToPaySub") };
+  }
   if (failed.method === "paypal") {
     return {
       words: t("search.askPayPal", { contact, what: triesWords.what(failed) }),

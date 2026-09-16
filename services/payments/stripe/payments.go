@@ -505,7 +505,56 @@ func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, erro
 	for _, r := range refunds {
 		out.Refunds = append(out.Refunds, r.refund)
 	}
+	if !ch.Disputed {
+		return out, nil
+	}
+	if out.Dispute, err = p.disputeOf(ctx, id); err != nil {
+		return provider.Charge{}, err
+	}
 	return out, nil
+}
+
+// disputeOf is the latest dispute of the charge with id, as it stands now:
+// Stripe's charge says only that it was disputed. A charge is disputed once,
+// but its dispute is listed all the same, the latest taken, should the bank
+// ever dispute it again.
+func (p *Provider) disputeOf(ctx context.Context, id string) (*provider.Dispute, error) {
+	params := &sdk.DisputeListParams{Charge: sdk.String(id)}
+	params.Limit = sdk.Int64(100)
+	var latest *sdk.Dispute
+	for d, err := range p.client.V1Disputes.List(ctx, params).All(ctx) {
+		if err != nil {
+			return nil, wrap("list the disputes of charge "+id, err)
+		}
+		if latest == nil || d.Created > latest.Created {
+			latest = d
+		}
+	}
+	if latest == nil {
+		return nil, nil
+	}
+	return &provider.Dispute{
+		ID: latest.ID, Amount: latest.Amount, Currency: string(latest.Currency), Status: disputeStatus(latest.Status),
+	}, nil
+}
+
+// disputeStatus is where a dispute at Stripe stands, in BillCycle's words. An
+// inquiry Stripe closed without its becoming a chargeback took nothing, and
+// is said as what it was, not as a dispute won; one prevented ended with a
+// refund of its own. Any other is still being decided, an appeal of one
+// included.
+func disputeStatus(s sdk.DisputeStatus) provider.DisputeStatus {
+	switch s {
+	case sdk.DisputeStatusWon:
+		return provider.DisputeWon
+	case sdk.DisputeStatusWarningClosed:
+		return provider.DisputeInquiryClosed
+	case sdk.DisputeStatusLost:
+		return provider.DisputeLost
+	case sdk.DisputeStatusPrevented:
+		return provider.DisputeClosed
+	}
+	return provider.DisputeOpen
 }
 
 // cardOf is what of a payment method's card is shown, or nil for one that is

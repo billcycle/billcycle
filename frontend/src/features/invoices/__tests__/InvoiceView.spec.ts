@@ -1230,6 +1230,91 @@ describe("money given back from an invoice", () => {
     });
     await hidden;
   });
+
+  it("says over an owed invoice whose money went back that autopay no longer charges it, and how it is paid", async () => {
+    // refunded is a refund of PAY-2026-0001 at an hour today, which stopped autopay at this invoice when it says so.
+    const refunded = (amount: number, autopay: string, hour: number): HistoryEntry => ({
+      occurred_at: new Date(2026, 11, 8, hour, 5).toISOString(),
+      actor_kind: "staff",
+      actor_name: "Sam Ortiz",
+      action: "payments.refunded",
+      details: {
+        number: "PAY-2026-0001",
+        currency: "USD",
+        amount,
+        reason: "customer_asked",
+        invoices: [{ number: "INV-2026-0004", amount, ...(autopay ? { autopay } : {}) }],
+      },
+    });
+    // owedAgain is the invoice once a refund gave back $200.00 of the payment autopay was still to charge it after,
+    // the latest of two refunds that stopped it; more changes it.
+    const owedAgain = (more: Partial<Sent> = {}): Sent =>
+      sentInvoice({
+        amount_paid: 83869,
+        balance: 20000,
+        autopay: "stopped",
+        payments: [paidBy({ status: "part_refunded" })],
+        history: [refunded(20000, "stopped", 12), refunded(5000, "stopped", 11), ...paidInFull.history],
+        ...more,
+      });
+    const notice = () => wrapper!.find('[data-test="went-back-notice"]');
+    const tries = { "GET /admin/payments/tries/INV-2026-0004": retryingAutopay({ state: "stopped", tries: [] }) };
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owedAgain(), ...tries }, refunder);
+    expect(notice().classes()).toEqual(expect.arrayContaining(["alert", "alert-warning"]));
+    expect(notice().attributes("role")).toBe("status");
+    expect(notice().find(".bi-arrow-counterclockwise").exists()).toBe(true);
+    expect(notice().get("b").text()).toBe("Autopay no longer charges this invoice:");
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay no longer charges this invoice: $200.00 of PAY-2026-0001 went back in a refund. It stays due for Harbor & Pine Dental to pay from its link, or for staff to charge.",
+    );
+    expect(history()[0]).toBe(
+      "Refunded $200.00 of PAY-2026-0001, so autopay no longer charges the invoice | Today, 12:05 PM",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    // Not over one paid again, one autopay stopped at as it was turned off, before any refund, nor one it charged.
+    for (const more of [
+      { status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-08" },
+      { history: [refunded(20000, "", 12), ...paidInFull.history] },
+      { autopay: "charged" },
+    ] as Partial<Sent>[]) {
+      await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owedAgain(more), ...tries }, refunder);
+      expect(notice().exists()).toBe(false);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("says over an owed invoice whose money a lost dispute took that it went back as the dispute was lost", async () => {
+    const lost: HistoryEntry = {
+      occurred_at: new Date(2026, 11, 8, 12, 5).toISOString(),
+      actor_kind: "system",
+      actor_name: "Stripe",
+      action: "payments.refunded",
+      details: {
+        number: "PAY-2026-0001",
+        currency: "USD",
+        amount: 103869,
+        reason: "dispute_lost",
+        invoices: [{ number: "INV-2026-0004", amount: 103869, autopay: "stopped" }],
+      },
+    };
+    const tries = { "GET /admin/payments/tries/INV-2026-0004": retryingAutopay({ state: "stopped", tries: [] }) };
+    const owed = sentInvoice({
+      amount_paid: 0,
+      balance: 103869,
+      autopay: "stopped",
+      payments: [paidBy({ status: "refunded" })],
+      history: [lost, ...paidInFull.history],
+    });
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owed, ...tries }, refunder);
+    expect(wrapper!.get('[data-test="went-back-notice"] .flex-grow-1').text()).toBe(
+      "Autopay no longer charges this invoice: $1,038.69 of PAY-2026-0001 went back as its dispute was lost. It stays due for Harbor & Pine Dental to pay from its link, or for staff to charge.",
+    );
+    expect(history()[0]).toBe(
+      "Dispute lost: $1,038.69 of PAY-2026-0001 went back, so autopay no longer charges the invoice | Today, 12:05 PM",
+    );
+  });
 });
 
 describe("late fees on an invoice", () => {
@@ -2198,6 +2283,37 @@ describe("an invoice autopay could not charge", () => {
         .findAll("button")
         .map((b) => b.text()),
     ).toEqual(["Ask for a new card"]);
+  });
+
+  // A payment the bank wanted the customer to approve is said in BillCycle's words, not Stripe's for its developers,
+  // and autopay tries the invoice no more: it stays due for the customer to pay.
+  it.each([
+    [
+      true,
+      "Autopay was declined once: The bank wants the customer to approve this payment themselves. Autopay can't, so it doesn't try again: the invoice stays due, and Dana Whitlock was emailed its link to pay it.",
+    ],
+    [
+      false,
+      "Autopay was declined once: The bank wants the customer to approve this payment themselves. Autopay can't, so it doesn't try again: the invoice stays due for Dana Whitlock to pay.",
+    ],
+  ])("says a payment the bank wants approved is left to the customer (emailed %s)", async (emailed, said) => {
+    const approve = declinedTry(1, 2, {
+      code: "authentication_required",
+      reason:
+        "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+    });
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({
+        [`GET ${INVOICE}`]: sentInvoice({ autopay: "kept_due" }),
+        [TRIES]: retryingAutopay({ state: "kept_due", next: "", tries: [approve], asked: emailed }),
+      }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(said);
+    expect(notice().find("button").exists()).toBe(false);
+    expect(autopayCard().text()).toContain("Try 1 of 4: declined. The bank wants the customer to approve this payment");
+    expect(autopayCard().text()).not.toContain("off session");
   });
 
   it("offers Try now in the notice only to a role that may charge, and reads no tries of an invoice autopay did not try", async () => {

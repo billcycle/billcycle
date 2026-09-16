@@ -15,6 +15,7 @@ package db
 
 import (
 	"errors"
+	"strings"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -46,7 +47,9 @@ func OpenSQLite(dsn string) gorm.Dialector {
 }
 
 // Translate turns this engine's constraint errors into GORM's, which is what lets a
-// caller ask whether a write conflicted without knowing which engine it is on.
+// caller ask whether a write conflicted without knowing which engine it is on. A
+// duplicate key names the columns SQLite names, which is all it says of it: SQLite
+// quotes no value in its messages (drivers.go).
 func (sqliteDialector) Translate(err error) error {
 	var e *puresqlite.Error
 	if !errors.As(err, &e) {
@@ -54,10 +57,25 @@ func (sqliteDialector) Translate(err error) error {
 	}
 	switch e.Code() {
 	case sqlitecodes.SQLITE_CONSTRAINT_UNIQUE, sqlitecodes.SQLITE_CONSTRAINT_PRIMARYKEY:
-		return gorm.ErrDuplicatedKey
+		return duplicateKey{key: sqliteKey(e.Error())}
 	case sqlitecodes.SQLITE_CONSTRAINT_FOREIGNKEY:
 		return gorm.ErrForeignKeyViolated
 	default:
 		return err
 	}
+}
+
+// sqliteKey is what SQLite's message for a unique key it refused names of
+// it, "UNIQUE constraint failed: widgets.name (2067)": the columns, without
+// the code after them; "" when it names none.
+func sqliteKey(msg string) string {
+	at := strings.LastIndex(msg, "constraint failed: ")
+	if at < 0 {
+		return ""
+	}
+	key := msg[at+len("constraint failed: "):]
+	if end := strings.LastIndex(key, " ("); end >= 0 {
+		key = key[:end]
+	}
+	return key
 }

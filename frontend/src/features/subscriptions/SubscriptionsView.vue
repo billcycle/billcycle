@@ -225,7 +225,8 @@ const failingNotice = computed(() => {
   if (!s || !a || a.invoice !== s.invoice) {
     return null;
   }
-  const reason = tries.lastDeclined(a)?.reason ?? "";
+  const last = tries.lastDeclined(a);
+  const reason = last ? tries.reason(last) : "";
   // The subscription the invoice is of, which the Failing tab lists; the invoice itself should it be on a later page.
   const of = page.value?.items.find((i) => i.retrying?.invoice === s.invoice);
   return {

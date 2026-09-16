@@ -159,25 +159,33 @@ type customerResponse struct {
 // first, with how many more there are; the late fees added over the last two
 // weeks that stand on invoices still owed, the newest first, with how many
 // more there are; the scheduled sends that could not be made; the payments disputed over the last three weeks, the latest dispute
-// first, with how many more there are; the subscriptions their customers
-// cancelled that are yet to end, the soonest to end first, with how many
-// more there are; the bank payments clearing, the earliest started first,
-// with how many more there are; and the invoices autopay could not charge,
-// those it is retrying first, with how many more there are.
+// first, with how many more there are, and those whose disputes were lost
+// over the same weeks, the latest first, with how many more there are, and
+// what disputes' ends told staff to look into over the same weeks, the
+// latest first, with how many more there are; the
+// subscriptions their customers cancelled that are yet to end, the soonest
+// to end first, with how many more there are; the bank payments clearing,
+// the earliest started first, with how many more there are; and the invoices
+// autopay could not charge, those it is retrying first, with how many more
+// there are.
 type attentionResponse struct {
-	Overdue       []farOverdueResponse `json:"overdue"`
-	MoreOverdue   int                  `json:"more_overdue"`
-	LateFees      []lateFeeResponse    `json:"late_fees"`
-	MoreLateFees  int                  `json:"more_late_fees"`
-	NotSent       []notSentResponse    `json:"not_sent"`
-	Disputed      []disputedResponse   `json:"disputed"`
-	MoreDisputed  int                  `json:"more_disputed"`
-	Cancelled     []cancelledResponse  `json:"cancelled"`
-	MoreCancelled int                  `json:"more_cancelled"`
-	Clearing      []clearingResponse   `json:"clearing"`
-	MoreClearing  int                  `json:"more_clearing"`
-	Autopay       []failingResponse    `json:"autopay"`
-	MoreAutopay   int                  `json:"more_autopay"`
+	Overdue          []farOverdueResponse  `json:"overdue"`
+	MoreOverdue      int                   `json:"more_overdue"`
+	LateFees         []lateFeeResponse     `json:"late_fees"`
+	MoreLateFees     int                   `json:"more_late_fees"`
+	NotSent          []notSentResponse     `json:"not_sent"`
+	Disputed         []disputedResponse    `json:"disputed"`
+	MoreDisputed     int                   `json:"more_disputed"`
+	LostDisputes     []lostDisputeResponse `json:"lost_disputes"`
+	MoreLostDisputes int                   `json:"more_lost_disputes"`
+	DisputeNotes     []disputeNoteResponse `json:"dispute_notes"`
+	MoreDisputeNotes int                   `json:"more_dispute_notes"`
+	Cancelled        []cancelledResponse   `json:"cancelled"`
+	MoreCancelled    int                   `json:"more_cancelled"`
+	Clearing         []clearingResponse    `json:"clearing"`
+	MoreClearing     int                   `json:"more_clearing"`
+	Autopay          []failingResponse     `json:"autopay"`
+	MoreAutopay      int                   `json:"more_autopay"`
 }
 
 // cancelledResponse is a subscription its customer cancelled that is yet to
@@ -257,6 +265,32 @@ type disputedResponse struct {
 	DisputedAt time.Time        `json:"disputed_at"`
 }
 
+// lostDisputeResponse is a payment whose dispute was lost: its number, whose
+// it is, what the dispute took back, the provider it came through, and the
+// day the loss was recorded on, where the business is, as YYYY-MM-DD.
+type lostDisputeResponse struct {
+	Number   string           `json:"number"`
+	Customer customerResponse `json:"customer"`
+	Currency string           `json:"currency"`
+	Amount   int64            `json:"amount"`
+	Provider string           `json:"provider"`
+	LostOn   string           `json:"lost_on"`
+}
+
+// disputeNoteResponse is what a dispute's end told staff to look into: its
+// kind (payments.NoteReversed and the rest), the payment's number and whose
+// it is, the amount the kind says (payments.DisputeNote), in currency, the
+// provider it came through, and when the provider told of it.
+type disputeNoteResponse struct {
+	Kind     string           `json:"kind"`
+	Number   string           `json:"number"`
+	Customer customerResponse `json:"customer"`
+	Currency string           `json:"currency"`
+	Amount   int64            `json:"amount"`
+	Provider string           `json:"provider"`
+	At       time.Time        `json:"at"`
+}
+
 // clearingResponse is a bank payment still clearing: its number, whose it is,
 // what is on its way, the bank and the last four digits of the account it
 // comes from, and the day it started.
@@ -273,7 +307,8 @@ type clearingResponse struct {
 // failingResponse is an invoice autopay could not charge: its number, whose
 // it is, what is still owed of it, how many tries the bank declined, and
 // where autopay is with it, "retrying", with the day of its next try, "" when
-// none is left, or "kept_due" or "uncollectible" after the last try; paused
+// none is left, or "kept_due" or "uncollectible" after the last try, or
+// "kept_due" after one whose bank wanted the customer to approve it; paused
 // is whether autopay is paused for the customer now.
 type failingResponse struct {
 	Number   string           `json:"number"`
@@ -307,19 +342,23 @@ func toResponse(h home.Home) homeResponse {
 		},
 		Runs: make([]dayResponse, 0, len(h.Runs)),
 		Attention: attentionResponse{
-			Overdue:       make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
-			MoreOverdue:   h.Attention.MoreOverdue,
-			LateFees:      make([]lateFeeResponse, 0, len(h.Attention.LateFees)),
-			MoreLateFees:  h.Attention.MoreLateFees,
-			NotSent:       make([]notSentResponse, 0, len(h.Attention.NotSent)),
-			Disputed:      make([]disputedResponse, 0, len(h.Attention.Disputed)),
-			MoreDisputed:  h.Attention.MoreDisputed,
-			Cancelled:     make([]cancelledResponse, 0, len(h.Attention.Cancelled)),
-			MoreCancelled: h.Attention.MoreCancelled,
-			Clearing:      make([]clearingResponse, 0, len(h.Attention.Clearing)),
-			MoreClearing:  h.Attention.MoreClearing,
-			Autopay:       make([]failingResponse, 0, len(h.Attention.Autopay)),
-			MoreAutopay:   h.Attention.MoreAutopay,
+			Overdue:          make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
+			MoreOverdue:      h.Attention.MoreOverdue,
+			LateFees:         make([]lateFeeResponse, 0, len(h.Attention.LateFees)),
+			MoreLateFees:     h.Attention.MoreLateFees,
+			NotSent:          make([]notSentResponse, 0, len(h.Attention.NotSent)),
+			Disputed:         make([]disputedResponse, 0, len(h.Attention.Disputed)),
+			MoreDisputed:     h.Attention.MoreDisputed,
+			LostDisputes:     make([]lostDisputeResponse, 0, len(h.Attention.LostDisputes)),
+			MoreLostDisputes: h.Attention.MoreLostDisputes,
+			DisputeNotes:     make([]disputeNoteResponse, 0, len(h.Attention.DisputeNotes)),
+			MoreDisputeNotes: h.Attention.MoreDisputeNotes,
+			Cancelled:        make([]cancelledResponse, 0, len(h.Attention.Cancelled)),
+			MoreCancelled:    h.Attention.MoreCancelled,
+			Clearing:         make([]clearingResponse, 0, len(h.Attention.Clearing)),
+			MoreClearing:     h.Attention.MoreClearing,
+			Autopay:          make([]failingResponse, 0, len(h.Attention.Autopay)),
+			MoreAutopay:      h.Attention.MoreAutopay,
 		},
 	}
 	for _, d := range h.Runs {
@@ -370,6 +409,18 @@ func toResponse(h home.Home) homeResponse {
 		out.Attention.Disputed = append(out.Attention.Disputed, disputedResponse{
 			Number: d.Number, Customer: customerResponse{Slug: d.Slug, Name: d.Customer},
 			Currency: d.Currency, Amount: d.Amount, Provider: d.Provider, DisputedAt: d.DisputedAt.UTC(),
+		})
+	}
+	for _, d := range h.Attention.LostDisputes {
+		out.Attention.LostDisputes = append(out.Attention.LostDisputes, lostDisputeResponse{
+			Number: d.Number, Customer: customerResponse{Slug: d.Slug, Name: d.Customer},
+			Currency: d.Currency, Amount: d.Amount, Provider: d.Provider, LostOn: d.LostOn,
+		})
+	}
+	for _, n := range h.Attention.DisputeNotes {
+		out.Attention.DisputeNotes = append(out.Attention.DisputeNotes, disputeNoteResponse{
+			Kind: n.Kind, Number: n.Number, Customer: customerResponse{Slug: n.Slug, Name: n.Customer},
+			Currency: n.Currency, Amount: n.Amount, Provider: n.Provider, At: n.At.UTC(),
 		})
 	}
 	for _, c := range h.Attention.Clearing {

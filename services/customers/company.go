@@ -325,7 +325,7 @@ func (s *Service) changeOwnHolding(ctx context.Context, by audit.Actor, slug str
 			}
 		}
 		c.UpdatedAt = now
-		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
+		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(c).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
 				return s.nameTaken()
 			}

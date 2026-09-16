@@ -105,9 +105,10 @@ func TestWriteTheSamplesRefunds(t *testing.T) {
 }
 
 // A refund comes off what its payment paid as it came in first, then off
-// the credit it applied, and the rest off the credit it left; a credit note
-// both applied and given back may say either, as BillCycle marks one by
-// what used the last of it.
+// the credit it applied, and the rest off the credit it left, the money a
+// lost dispute took back among them, with its reason; a credit note both
+// applied and given back may say either, as BillCycle marks one by what used
+// the last of it.
 func TestRefundsOfCreditAndOfCreditNotes(t *testing.T) {
 	for _, status := range []string{models.CreditNoteApplied, models.CreditNoteRefunded} {
 		t.Run(status, func(t *testing.T) {
@@ -124,7 +125,7 @@ func TestRefundsOfCreditAndOfCreditNotes(t *testing.T) {
 			f.Refunds = append(f.Refunds,
 				importfile.Refund{
 					ID: "ref-summit", Payment: "pay-summit-september", Amount: "200.00",
-					Reason: models.RefundCustomerAsked, RefundedOn: "2026-11-15",
+					Reason: models.RefundDisputeLost, RefundedOn: "2026-11-15",
 					Allocations: []importfile.RefundAllocation{{Invoice: "inv-2026-0011", Amount: "50.00"}},
 				},
 				importfile.Refund{
@@ -164,10 +165,13 @@ func TestRefundsOfCreditAndOfCreditNotes(t *testing.T) {
 				if inv := invs["INV-2026-0001"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 95000 {
 					t.Errorf("INV-2026-0001: %+v", inv)
 				}
-				var r models.Refund
+				var r, lost models.Refund
 				tx.Where("amount = ?", 5550).Take(&r)
 				if r.Note != "Check 1182, mailed." || r.CreditNoteID == nil {
 					t.Errorf("the credit note's refund: %+v", r)
+				}
+				if tx.Where("amount = ?", 20000).Take(&lost); lost.Reason != models.RefundDisputeLost {
+					t.Errorf("the dispute's refund: %+v", lost)
 				}
 				if cn := notesOf(t, tx)["CN-2026-0003"]; cn.Status != status || cn.Unused != 0 {
 					t.Errorf("CN-2026-0003: %+v", cn)

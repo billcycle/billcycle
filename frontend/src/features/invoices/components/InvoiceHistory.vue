@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 
 import type { HistoryEntry } from "@/features/invoices/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { APPROVE, useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
@@ -21,14 +22,16 @@ import { startSentence } from "@/utils/words";
 // not drawn.
 //
 // Autopay's work at it is there too: a payment it made says "(autopay)", as drawn; each try the bank declined is in red,
-// in the bank's words; and autopay giving up after the last try (in red) and a new card asked for (in blue), which are
-// not drawn, say what became of the invoice and whom staff asked.
+// in the bank's words, or BillCycle's for a payment the bank wanted the customer to approve; and autopay giving up
+// after the last try (in red) and a new card asked for (in blue), which are not drawn, say what became of the invoice
+// and whom staff asked.
 //
 // So are its late fees: each added (in amber), with the rule it was worked out by, as drawn, and each staff removed,
 // with who did, which is not drawn.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
 const { t, te } = useI18n();
 const payWords = usePaymentWords();
+const triesWords = useTriesWords();
 const taxWords = useTaxWords();
 
 const TONES: Record<string, string> = {
@@ -42,6 +45,7 @@ const TONES: Record<string, string> = {
   "payments.cleared": "ok",
   "payments.returned": "danger",
   "payments.refunded": "warn",
+  "payments.dispute_reversed": "ok",
   "payments.credit_applied": "ok",
   "payments.autopay_declined": "danger",
   "payments.autopay_gave_up": "danger",
@@ -66,6 +70,10 @@ const NOT_ACTIONS = new Set([
   "bankStartedCharged",
   "bankReturned",
   "refund",
+  "refundStopsAutopay",
+  "refundDisputeLost",
+  "refundDisputeLostStopsAutopay",
+  "disputeReversed",
   "creditApplied",
   "creditAtSend",
   "autopay",
@@ -123,9 +131,33 @@ function paid(e: HistoryEntry, key: string): string {
   const amount = share(e);
   return amount ? t(key, { amount, how: how(e), who: e.actor_name }) : "";
 }
+// refunded is what a refund gave back of a payment towards the invoice, or what the payment's lost dispute took back,
+// and that autopay no longer charges the invoice when that left it owed while autopay was still to charge it, which
+// the entry marks against it.
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
-  return amount ? t("invoices.history.refund", { amount, payment: text(e.details.number) }) : "";
+  if (!amount) {
+    return "";
+  }
+  const stops = (Array.isArray(e.details.invoices) ? e.details.invoices : []).some(
+    (x) => typeof x === "object" && x !== null && x.number === props.number && x.autopay === "stopped",
+  );
+  const lost = e.details.reason === "dispute_lost";
+  const key = lost
+    ? stops
+      ? "invoices.history.refundDisputeLostStopsAutopay"
+      : "invoices.history.refundDisputeLost"
+    : stops
+      ? "invoices.history.refundStopsAutopay"
+      : "invoices.history.refund";
+  return t(key, { amount, payment: text(e.details.number) });
+}
+
+// reversed is what a payment's lost dispute, decided for the business after all, paid the invoice again; nothing for
+// one whose money was left to record by hand, which paid no invoice.
+function reversed(e: HistoryEntry): string {
+  const amount = share(e);
+  return amount ? t("invoices.history.disputeReversed", { amount, payment: text(e.details.number) }) : "";
 }
 
 // credited is what account credit applied to the invoice says: how much it paid, and who applied it, or that it came
@@ -163,10 +195,15 @@ function fee(e: HistoryEntry): string {
   return t("invoices.history.lateFeeAdded", { amount, rule });
 }
 
-// tried is what autopay's try at the invoice came to, in the bank's words, and who tried it now when staff did, which
-// follows the bank's sentence, or the word alone when the bank gave no reason.
+// tried is what autopay's try at the invoice came to, in the bank's words, or BillCycle's when the bank wanted the
+// customer to approve the payment, and who tried it now when staff did, which follows the bank's sentence, or the word
+// alone when the bank gave no reason.
 function tried(e: HistoryEntry): string {
-  const reason = text(e.details.reason);
+  const reason = triesWords.reason({
+    code: text(e.details.code),
+    reason: text(e.details.reason),
+    method: text(e.details.method),
+  });
   const result = reason
     ? t("invoices.history.autopay.declined", { how: how(e), reason })
     : t("invoices.history.autopay.declinedBare", { how: how(e) });
@@ -177,9 +214,13 @@ function tried(e: HistoryEntry): string {
 }
 
 // asked is staff asking the customer for another, by what autopay could not charge: a new card, another bank account,
-// or that the PayPal account be updated.
+// or that the PayPal account be updated; or, after a try the bank wanted them to approve, to pay the invoice from its
+// link.
 function asked(e: HistoryEntry): string {
   const said = { who: e.actor_name, to: text(e.details.to) };
+  if (e.details.code === APPROVE) {
+    return t("invoices.history.autopay.askedToPay", said);
+  }
   if (e.details.method === "paypal") {
     return t("invoices.history.autopay.askedPayPal", said);
   }
@@ -222,6 +263,9 @@ function said(e: HistoryEntry): string {
   }
   if (e.action === "payments.refunded") {
     return refunded(e);
+  }
+  if (e.action === "payments.dispute_reversed") {
+    return reversed(e);
   }
   if (e.action === "payments.credit_applied") {
     return credited(e);

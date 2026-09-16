@@ -2000,6 +2000,11 @@ func with(template string, set map[string]any) map[string]any {
 // come, which has none to open; after a declined try, with the tries left or
 // none; when staff ask for another card, or from the customer's page for a
 // payment method of the kinds they can add; and to staff, when it stops.
+// offSession is what Stripe says of a payment made with nobody there that
+// the bank wants approved: words for the developer, which no email shows.
+const offSession = "This payment requires authentication. If the customer is off session, ask them to return to " +
+	"your application and complete the payment."
+
 func TestAutopayEmails(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	tests := []struct {
@@ -2051,6 +2056,46 @@ func TestAutopayEmails(t *testing.T) {
 			[]string{"Dec 8 and Dec 11 and Dec 15 and Dec 22", "That was the last try, so autopay is paused until " +
 				"you choose another card or bank account for it. Please pay the invoice now."},
 			[]string{"Next try", "We try 4 times"}},
+		// A bank that wants the customer to approve the payment is said in
+		// BillCycle's words, as Stripe words that one for its developers,
+		// and autopay tries no more: the customer pays the invoice.
+		{"after a try the bank wants approved", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"approve": true, "next": "", "next_short": "", "reason": offSession, "tried": []any{"Dec 11"},
+		}), "Autopay failed: please pay invoice INV-2026-0434",
+			[]string{"We tried to charge Visa ••4242 for invoice INV-2026-0434 on December 11, 2026, and the bank " +
+				"declined it: Your bank wants you to approve this payment yourself.", "Autopay can't approve it for " +
+				"you, so it doesn't try this invoice again. Please pay it now, and approve the payment when your bank " +
+				"asks you to.", "Pay now"},
+			[]string{"off session", "Next try", "Nothing to do", "We try 4 times", "That was the last try",
+				"for autopay", "another card"}},
+		{"after PayPal wanted a try approved", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"approve": true, "paypal": true, "method": "PayPal (stay@blueheroninn.example)", "reason": "", "next": "",
+			"next_short": "",
+		}), "Autopay failed: please pay invoice INV-2026-0434",
+			[]string{"and PayPal declined it: PayPal wants you to approve this payment yourself.",
+				"approve the payment when PayPal asks you to."},
+			[]string{"your bank", "Next try", "have autopay charge a card or bank account"}},
+		// Asked after the bank wanted a try approved, the customer is asked
+		// to pay the invoice by its link, as the card is fine and autopay
+		// tries the invoice no more: not for another card for autopay.
+		{"asking to pay after the bank wanted a try approved", TemplateAutopayNewCard,
+			with(TemplateAutopayNewCard, map[string]any{
+				"approve": true, "reason": offSession, "next": "", "link": "https://billing.fjord.example/i/2f-eFwv",
+			}),
+			"Please pay invoice INV-2026-0434",
+			[]string{"Please pay invoice INV-2026-0434.", "Autopay could not charge Visa ••4242 for invoice " +
+				"INV-2026-0434: Your bank wants you to approve this payment yourself. Autopay can't approve it for " +
+				"you, so it doesn't try this invoice again. Please pay it now, and approve the payment when your bank " +
+				"asks you to.", "Pay now", "https://billing.fjord.example/i/2f-eFwv", "Sam Ortiz asked us to send this."},
+			[]string{"off session", "We try again", "Add another", "Choose another for autopay", "Please update", "Charges"}},
+		{"asking PayPal's payer to pay after PayPal wanted a try approved", TemplateAutopayNewCard,
+			with(TemplateAutopayNewCard, map[string]any{
+				"approve": true, "paypal": true, "method": "PayPal (stay@blueheroninn.example)", "reason": "",
+				"next": "", "link": "https://billing.fjord.example/i/2f-eFwv",
+			}),
+			"Please pay invoice INV-2026-0434",
+			[]string{"PayPal wants you to approve this payment yourself.", "approve the payment when PayPal asks you to."},
+			[]string{"your bank", "Choose another for autopay", "Charges"}},
 		{"asking for a new card", TemplateAutopayNewCard, samples[TemplateAutopayNewCard],
 			"Please update the card autopay charges",
 			[]string{"Please update your card.", "Autopay could not charge Visa ••4242 for invoice INV-2026-0434: " +

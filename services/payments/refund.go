@@ -220,6 +220,12 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	if err != nil {
 		return err
 	}
+	for _, o := range off {
+		if o["autopay"] != nil {
+			s.log.Info("autopay stopped at an invoice whose money went back", "invoice", o["number"],
+				"payment", p.Number, "amount", o["amount"])
+		}
+	}
 	status := models.PaymentPartRefunded
 	switch {
 	case p.Status == models.PaymentDisputed:
@@ -256,7 +262,7 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	if p.Provider != "" {
 		details["card"], details["last4"] = p.CardBrand, p.Last4
 	}
-	if r.Reason == models.RefundAtProvider {
+	if r.Reason == models.RefundAtProvider || r.Reason == models.RefundDisputeLost {
 		details["provider"], details["provider_refund"] = p.Provider, r.ProviderRefund
 	}
 	return audit.Record(ctx, tx, now, audit.Event{
@@ -265,11 +271,12 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 }
 
 // recordGiven records refund given, which the payment provider made of p
-// outside BillCycle, in its own dashboard, through tx, with p locked: as a
-// refund staff gave in BillCycle would be, but for the reason, which nobody
-// gave in BillCycle, and the card fee, which goes back in the same share of
-// what is left of it as of all that is left, as no one said to keep it. The
-// trail says the provider gave it.
+// outside BillCycle, in its own dashboard (models.RefundAtProvider), or as
+// the payment's dispute was lost (models.RefundDisputeLost), for reason,
+// through tx, with p locked: as a refund staff gave in BillCycle would be,
+// but for the reason, which nobody gave in BillCycle, and the card fee, which
+// goes back in the same share of what is left of it as of all that is left,
+// as no one said to keep it. The trail says the provider gave it.
 //
 // The provider's refund must fit what is left of p: one that does not, or of
 // a payment none of which can go back, is refused in words that say why, as
@@ -277,7 +284,9 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 // disputed since is no such payment: the refund was given before the dispute
 // came, whatever order the provider's events arrived in, and the payment
 // stays disputed (keepRefund), as the card's bank still decides.
-func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment, given provider.Refund) error {
+func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment, given provider.Refund,
+	reason string,
+) error {
 	if p.Status != models.PaymentDisputed {
 		if err := canGoBack(p); err != nil {
 			return err
@@ -290,7 +299,7 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 	amountLeft, feeLeft := left(p, before)
 	name := providerName(p.Provider)
 	r := models.Refund{
-		Amount: given.Amount, Reason: models.RefundAtProvider, ProviderRefund: utils.Truncate(given.ID, 255),
+		Amount: given.Amount, Reason: reason, ProviderRefund: utils.Truncate(given.ID, 255),
 		RefundedBy: name,
 	}
 	if err := split(&r, true, amountLeft, feeLeft, p); err != nil {
@@ -309,7 +318,7 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 		return err
 	}
 	s.log.Info("payment refunded at the provider", "payment", p.ID, "number", p.Number, "amount", r.Amount,
-		"refund", r.ProviderRefund)
+		"refund", r.ProviderRefund, "reason", r.Reason)
 	return nil
 }
 
@@ -572,7 +581,16 @@ func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]room, amo
 // one that was paid due again, what came off beyond what the payment paid it
 // as it came in coming off the credit it applied to it. It is what the trail
 // says of each invoice (its number, how much came off it, and whether that
-// made it due again), and how much came off what no invoice took.
+// made it due again, and whether autopay stopped at it), and how much came
+// off what no invoice took.
+//
+// An invoice autopay was still to charge, waiting for its day or trying it
+// again, is left to be paid by hand, as autopay leaves one it stopped at
+// (stopCharging): the money that paid it, by hand before autopay's day or
+// between its tries, went back to the payer, and autopay would otherwise
+// charge their saved card for it by itself, with no word to them, as soon
+// as its day had come. The customer's autopay stays on, for their other
+// invoices; this one is paid from its link, or charged by staff.
 func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 	now time.Time) ([]map[string]any, int64, error) {
 	out := []map[string]any{}
@@ -604,10 +622,18 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 		if due {
 			changes["status"], changes["paid_on"] = models.InvoiceDue, ""
 		}
+		stopped := inv.AutopayState == models.AutopayWaiting || inv.AutopayState == models.AutopayRetrying
+		if stopped {
+			changes["autopay_state"], changes["autopay_held_until"] = models.AutopayStopped, nil
+		}
 		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
 			return nil, 0, fmt.Errorf("mark %s owed again: %w", *inv.Number, err)
 		}
-		out = append(out, map[string]any{"number": *inv.Number, "amount": amount, "due": due})
+		said := map[string]any{"number": *inv.Number, "amount": amount, "due": due}
+		if stopped {
+			said["autopay"] = models.AutopayStopped
+		}
+		out = append(out, said)
 	}
 	return out, unapplied, nil
 }

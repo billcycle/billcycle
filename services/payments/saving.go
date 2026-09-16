@@ -271,7 +271,9 @@ func (s *Service) payPalReturned(ctx context.Context, by audit.Actor, c models.C
 			// mark the saving saved.
 			m = *have
 		default:
-			if err := s.listMethod(ctx, tx, by, &m, nil, agreedBefore(row)); err != nil {
+			// The customer is held and their accounts read first, so a
+			// duplicate key here is not one this answers, and is logged.
+			if err := s.listMethod(ctx, tx, by, &m, nil, agreedBefore(row), false); err != nil {
 				return err
 			}
 		}

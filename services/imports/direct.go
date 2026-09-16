@@ -176,7 +176,7 @@ func (s *Service) claimDirect(ctx context.Context, tx *gorm.DB, imp *models.Impo
 	if err := s.giveUp(ctx, tx, open, imp.CreatedAt); err != nil {
 		return err
 	}
-	if err := tx.WithContext(ctx).Create(imp).Error; err != nil {
+	if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(imp).Error; err != nil {
 		// A run that began meanwhile holds the right to run.
 		if db.IsDuplicateKey(err) {
 			return errRunning()

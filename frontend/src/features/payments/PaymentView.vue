@@ -16,7 +16,7 @@ import {
   getPayment,
   keepAsCredit,
   receiptPDF,
-  refundReasons,
+  saidReasons,
   type BankEmail,
   type Payment,
   type ProviderEvent,
@@ -288,14 +288,13 @@ const told = computed(() => p.value?.contact || t("payments.view.theCustomer"));
 const reasonOf = (said: string): string => said.trim().replace(/[.!]+$/, "");
 const returnedWhy = computed(() => reasonOf(p.value?.failure ?? ""));
 
-// What went back of it, and why: a refund's note when staff wrote one, or the reason it was given for; nothing for a
-// trail's entry that wrote down neither, rather than a key with no words.
+// What went back of it, and why: a refund's note when staff wrote one, or the reason it was given for, a dispute lost
+// among them; nothing for a trail's entry that wrote down neither, rather than a key with no words.
 const refunds = computed(() => p.value?.refunds ?? []);
 const refunded = computed(() => refunds.value.reduce((sum, r) => sum + r.amount, 0));
 const last = computed(() => refunds.value.at(-1) ?? null);
-const reasons: readonly string[] = refundReasons;
 const why = (r: { reason: string; note: string }): string =>
-  r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+  r.note || (saidReasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 const canRefund = computed(() => session.can("payments.refund") && (p.value?.refundable ?? 0) > 0);
 // What the payment provider keeps of its own on a refund, in its words, for one the words know; and whether the last
 // refund of a payment that carried a card fee kept all of it.
@@ -380,8 +379,13 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 
 // The trail says who recorded the payment, in bold, how it came and the invoices it went to, as the entry recorded
 // them, each number kept whole where the line breaks, or, for one paid online, who paid them with which card, in blue
-// as the drawing has it; who gave back how much of it, and why, in amber; and who kept money marked to give back as
-// account credit after all, in green; an entry it has no words for yet is left out. The receipt's emails join it once
+// as the drawing has it; who gave back how much of it, and why, in amber, a dispute lost among them; who kept money
+// marked to give back as account credit after all, and the provider's word that a dispute was won, that an inquiry
+// closed with no dispute, or that a lost dispute was reversed, its money back, in green, or in amber when that money
+// is left to record by hand; and the provider's word that a dispute was lost for more than was left of the payment,
+// with what was recorded lost and that the provider usually gives back what was refunded before, or in another
+// currency, which BillCycle took no more off, in red; an entry it has no words for yet is left out. The
+// receipt's emails join it once
 // they have gone, at the time the last of them went, among the entries by time, the latest first; and so, for a bank
 // payment, do the emails that told the customer it started, as the drawing has them, and that the bank returned it,
 // each naming who they went to.
@@ -393,7 +397,16 @@ const ACTIONS = [
   "payments.returned",
   "payments.refunded",
   "payments.kept_as_credit",
+  "payments.dispute_won",
+  "payments.inquiry_closed",
+  "payments.dispute_reversed",
+  "payments.dispute_over",
+  "payments.dispute_currency",
 ];
+// disputeAmount is what an entry about a dispute's end says of money, by the name it gave it, in the currency it
+// names, which the payment's is but for a dispute lost in another.
+const disputeAmount = (e: TrailEntry, name: string): string =>
+  words.amount(Number(e.details[name] ?? 0), String(e.details.currency || (p.value?.currency ?? "USD")));
 const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
 type TrailItem =
   | { at: string; entry: TrailEntry }
@@ -973,6 +986,56 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                       ><b>{{ item.entry.actor_name }}</b></template
                     >
                     <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.dispute_won'" class="ok">
+                  <I18nT keypath="payments.view.disputeWonEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    > </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.inquiry_closed'" class="ok">
+                  <I18nT keypath="payments.view.inquiryClosedEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    > </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li
+                  v-else-if="item.entry.action === 'payments.dispute_reversed'"
+                  :class="item.entry.details.settled === false ? 'warn' : 'ok'"
+                >
+                  <I18nT
+                    :keypath="
+                      item.entry.details.settled === false
+                        ? 'payments.view.disputeReversedByHandEntry'
+                        : 'payments.view.disputeReversedEntry'
+                    "
+                    scope="global"
+                  >
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    >
+                    <template #amount>{{ disputeAmount(item.entry, "amount") }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.dispute_over'" class="danger">
+                  <I18nT keypath="payments.view.disputeOverEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    >
+                    <template #amount>{{ disputeAmount(item.entry, "amount") }}</template>
+                    <template #left>{{ disputeAmount(item.entry, "left") }}</template>
+                    <template #provider>{{ item.entry.actor_name }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.dispute_currency'" class="danger">
+                  <I18nT keypath="payments.view.disputeCurrencyEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    >
+                    <template #amount>{{ disputeAmount(item.entry, "amount") }}</template> </I18nT
                   ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else-if="item.entry.action === 'payments.cleared'" class="ok">

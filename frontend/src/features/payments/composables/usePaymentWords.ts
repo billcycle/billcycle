@@ -114,7 +114,7 @@ export function usePaymentWords() {
   };
 
   // why is why a refund was given, as the list says it: the note staff wrote, or else the reason it was given for, one
-  // the refund window never offers among them, as an export's refunds.csv says it too.
+  // the refund window never offers among them (a dispute lost, say), as an export's refunds.csv says it too.
   const why = (r: Pick<ListedRefund, "note" | "reason">): string =>
     r.note || (saidReasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 
