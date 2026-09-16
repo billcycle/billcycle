@@ -490,6 +490,45 @@ const autopayNotice = computed(() => {
   };
 });
 
+// ---- money that went back
+// The notice over an owed invoice whose money went back while autopay was still to charge it: autopay no longer
+// charges it, as charging it again would take what was just given back, and the invoice stays due for the customer to
+// pay from its link, or for staff to charge. A refund marks in its entry each invoice it stopped autopay at, and the
+// notice says what the latest of them gave back, of which payment, in the payment's currency.
+const wentBack = computed(() => {
+  const x = inv.value;
+  if (!x || !open.value || x.autopay !== "stopped") {
+    return null;
+  }
+  for (const e of x.history) {
+    const shares: unknown[] =
+      e.action === "payments.refunded" && Array.isArray(e.details.invoices) ? e.details.invoices : [];
+    const mine = shares.find(
+      (s): s is { amount: number } =>
+        typeof s === "object" &&
+        s !== null &&
+        "number" in s &&
+        s.number === x.number &&
+        "autopay" in s &&
+        s.autopay === "stopped" &&
+        "amount" in s &&
+        typeof s.amount === "number",
+    );
+    if (mine) {
+      const currency = typeof e.details.currency === "string" && e.details.currency ? e.details.currency : x.currency;
+      const payment = typeof e.details.number === "string" ? e.details.number : "";
+      return {
+        lead: t("invoices.wentBack.lead"),
+        rest: [
+          t("invoices.wentBack.refund", { amount: payWords.amount(mine.amount, currency), payment }),
+          t("invoices.wentBack.rest", { customer: x.customer.name }),
+        ].join(" "),
+      };
+    }
+  }
+  return null;
+});
+
 // ---- late fees
 // The notice over an overdue invoice with a late fee standing: "22 days overdue. A late fee of $25.00 was added on Nov
 // 28. Reminders went out 3, 7 and 14 days after the due date." Several fees are said together, by how many, what they
@@ -768,6 +807,17 @@ function wasVoided(s: Sent): void {
         >
           {{ t("autopayTries.tryNow") }}
         </button>
+      </div>
+    </div>
+    <div
+      v-if="wentBack"
+      class="alert alert-warning d-flex gap-2 align-items-start"
+      role="status"
+      data-test="went-back-notice"
+    >
+      <i class="bi bi-arrow-counterclockwise flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ wentBack.lead }}:</b> {{ wentBack.rest }}
       </div>
     </div>
     <div

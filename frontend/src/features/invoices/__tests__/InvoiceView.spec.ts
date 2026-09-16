@@ -1230,6 +1230,60 @@ describe("money given back from an invoice", () => {
     });
     await hidden;
   });
+
+  it("says over an owed invoice whose money went back that autopay no longer charges it, and how it is paid", async () => {
+    // refunded is a refund of PAY-2026-0001 at an hour today, which stopped autopay at this invoice when it says so.
+    const refunded = (amount: number, autopay: string, hour: number): HistoryEntry => ({
+      occurred_at: new Date(2026, 11, 8, hour, 5).toISOString(),
+      actor_kind: "staff",
+      actor_name: "Sam Ortiz",
+      action: "payments.refunded",
+      details: {
+        number: "PAY-2026-0001",
+        currency: "USD",
+        amount,
+        reason: "customer_asked",
+        invoices: [{ number: "INV-2026-0004", amount, ...(autopay ? { autopay } : {}) }],
+      },
+    });
+    // owedAgain is the invoice once a refund gave back $200.00 of the payment autopay was still to charge it after,
+    // the latest of two refunds that stopped it; more changes it.
+    const owedAgain = (more: Partial<Sent> = {}): Sent =>
+      sentInvoice({
+        amount_paid: 83869,
+        balance: 20000,
+        autopay: "stopped",
+        payments: [paidBy({ status: "part_refunded" })],
+        history: [refunded(20000, "stopped", 12), refunded(5000, "stopped", 11), ...paidInFull.history],
+        ...more,
+      });
+    const notice = () => wrapper!.find('[data-test="went-back-notice"]');
+    const tries = { "GET /admin/payments/tries/INV-2026-0004": retryingAutopay({ state: "stopped", tries: [] }) };
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owedAgain(), ...tries }, refunder);
+    expect(notice().classes()).toEqual(expect.arrayContaining(["alert", "alert-warning"]));
+    expect(notice().attributes("role")).toBe("status");
+    expect(notice().find(".bi-arrow-counterclockwise").exists()).toBe(true);
+    expect(notice().get("b").text()).toBe("Autopay no longer charges this invoice:");
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay no longer charges this invoice: $200.00 of PAY-2026-0001 went back in a refund. It stays due for Harbor & Pine Dental to pay from its link, or for staff to charge.",
+    );
+    expect(history()[0]).toBe(
+      "Refunded $200.00 of PAY-2026-0001, so autopay no longer charges the invoice | Today, 12:05 PM",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    // Not over one paid again, one autopay stopped at as it was turned off, before any refund, nor one it charged.
+    for (const more of [
+      { status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-08" },
+      { history: [refunded(20000, "", 12), ...paidInFull.history] },
+      { autopay: "charged" },
+    ] as Partial<Sent>[]) {
+      await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owedAgain(more), ...tries }, refunder);
+      expect(notice().exists()).toBe(false);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
 });
 
 describe("late fees on an invoice", () => {

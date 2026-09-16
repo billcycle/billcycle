@@ -326,6 +326,40 @@ describe("what happened to an invoice", () => {
     expect(said([entry("invoices.refund")])).toEqual([]);
   });
 
+  it("says autopay no longer charges the invoice after a refund the entry marks as stopping it there", () => {
+    // Money given back from payments towards this invoice and another: autopay stopped at both, at the other alone,
+    // and at neither, as it does at no invoice it charged itself.
+    const refunded = (invoices: unknown, day: number) =>
+      entry(
+        "payments.refunded",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, reason: "customer_asked", note: "", invoices },
+        day,
+      );
+    expect(
+      said([
+        refunded(
+          [
+            { number: "INV-2026-0004", amount: 20000, autopay: "stopped" },
+            { number: "INV-2026-0003", amount: 30000, autopay: "stopped" },
+          ],
+          8,
+        ),
+        refunded(
+          [
+            { number: "INV-2026-0004", amount: 10000 },
+            { number: "INV-2026-0003", amount: 40000, autopay: "stopped" },
+          ],
+          7,
+        ),
+        refunded([{ number: "INV-2026-0004", amount: 5000, autopay: "charged" }], 6),
+      ]).map(([words]) => words),
+    ).toEqual([
+      "Refunded $200.00 of PAY-2026-0001, so autopay no longer charges the invoice",
+      "Refunded $100.00 of PAY-2026-0001",
+      "Refunded $50.00 of PAY-2026-0001",
+    ]);
+  });
+
   it("says (autopay) of a payment autopay made, as drawn, and who tried it now when staff did", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     const visa = { method: "card", card: "visa", last4: "4242" };

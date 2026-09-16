@@ -220,6 +220,12 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	if err != nil {
 		return err
 	}
+	for _, o := range off {
+		if o["autopay"] != nil {
+			s.log.Info("autopay stopped at an invoice whose money went back", "invoice", o["number"],
+				"payment", p.Number, "amount", o["amount"])
+		}
+	}
 	status := models.PaymentPartRefunded
 	switch {
 	case p.Status == models.PaymentDisputed:
@@ -572,7 +578,16 @@ func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]room, amo
 // one that was paid due again, what came off beyond what the payment paid it
 // as it came in coming off the credit it applied to it. It is what the trail
 // says of each invoice (its number, how much came off it, and whether that
-// made it due again), and how much came off what no invoice took.
+// made it due again, and whether autopay stopped at it), and how much came
+// off what no invoice took.
+//
+// An invoice autopay was still to charge, waiting for its day or trying it
+// again, is left to be paid by hand, as autopay leaves one it stopped at
+// (stopCharging): the money that paid it, by hand before autopay's day or
+// between its tries, went back to the payer, and autopay would otherwise
+// charge their saved card for it by itself, with no word to them, as soon
+// as its day had come. The customer's autopay stays on, for their other
+// invoices; this one is paid from its link, or charged by staff.
 func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 	now time.Time) ([]map[string]any, int64, error) {
 	out := []map[string]any{}
@@ -604,10 +619,18 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 		if due {
 			changes["status"], changes["paid_on"] = models.InvoiceDue, ""
 		}
+		stopped := inv.AutopayState == models.AutopayWaiting || inv.AutopayState == models.AutopayRetrying
+		if stopped {
+			changes["autopay_state"], changes["autopay_held_until"] = models.AutopayStopped, nil
+		}
 		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
 			return nil, 0, fmt.Errorf("mark %s owed again: %w", *inv.Number, err)
 		}
-		out = append(out, map[string]any{"number": *inv.Number, "amount": amount, "due": due})
+		said := map[string]any{"number": *inv.Number, "amount": amount, "due": due}
+		if stopped {
+			said["autopay"] = models.AutopayStopped
+		}
+		out = append(out, said)
 	}
 	return out, unapplied, nil
 }

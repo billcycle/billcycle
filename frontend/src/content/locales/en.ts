@@ -4902,8 +4902,10 @@ export const en = {
       charged: "Paid {amount} by {how}, charged by {who}",
       bankStartedCharged: "Payment started {amount} by {how}, charged by {who}",
       bankReturned: "Payment of {amount} by {how} returned",
-      // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
+      // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414"; and the same of an
+      // invoice autopay was still to charge, which it then no longer does.
       refund: "Refunded {amount} of {payment}",
+      refundStopsAutopay: "Refunded {amount} of {payment}, so autopay no longer charges the invoice",
       // The customer's account credit applied to it, by what it paid: "Paid $120.00 from account credit, applied by
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
@@ -4945,6 +4947,14 @@ export const en = {
       cancel: "Cancel",
       void: "Void invoice",
       voided: "{number} is void.",
+    },
+    // The notice over an owed invoice whose money went back while autopay was still to charge it, which it then no
+    // longer does: "Autopay no longer charges this invoice: $50.00 of PAY-2026-0414 went back in a refund. It stays due
+    // for Atlas Fabrication to pay from its link, or for staff to charge."
+    wentBack: {
+      lead: "Autopay no longer charges this invoice",
+      refund: "{amount} of {payment} went back in a refund.",
+      rest: "It stays due for {customer} to pay from its link, or for staff to charge.",
     },
     // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
     // was added on Nov 28. Reminders went out 3, 7 and 14 days after the due date." Several: "2 late fees, $50.00 in

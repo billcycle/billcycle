@@ -284,6 +284,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A deployment guide, and every setting in the README.
 * [FEATURE] Export everything as CSV files, PDFs, the files uploaded and an import file, or a period for your accountant.
 * [BUGFIX] A card payment through Stripe shows what Stripe kept of it. Stripe works its fee out a few seconds after the payment and says so with `charge.updated`, which Settings › Payments now lists among the events Stripe is to send.
+* [BUGFIX] An invoice paid while autopay was still to charge it, then refunded, stays due for the customer to pay from its link or for staff to charge: autopay no longer takes again the money that went back. The invoice's page and History say so.
 
 ## 0.1.0 / 2026-12-07
 

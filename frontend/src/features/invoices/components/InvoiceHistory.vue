@@ -123,9 +123,20 @@ function paid(e: HistoryEntry, key: string): string {
   const amount = share(e);
   return amount ? t(key, { amount, how: how(e), who: e.actor_name }) : "";
 }
+// refunded is what a refund gave back of a payment towards the invoice, and that autopay no longer charges the
+// invoice when the refund left it owed while autopay was still to charge it, which the entry marks against it.
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
-  return amount ? t("invoices.history.refund", { amount, payment: text(e.details.number) }) : "";
+  if (!amount) {
+    return "";
+  }
+  const stops = (Array.isArray(e.details.invoices) ? e.details.invoices : []).some(
+    (x) => typeof x === "object" && x !== null && x.number === props.number && x.autopay === "stopped",
+  );
+  return t(stops ? "invoices.history.refundStopsAutopay" : "invoices.history.refund", {
+    amount,
+    payment: text(e.details.number),
+  });
 }
 
 // credited is what account credit applied to the invoice says: how much it paid, and who applied it, or that it came
