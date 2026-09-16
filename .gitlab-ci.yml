@@ -126,11 +126,16 @@ typecheck:
 # shows which test failed and which lines are covered.
 test:
   stage: test
+  # The suite one package at a time, under the race detector and counting
+  # coverage, takes over an hour on a fast machine (2026-12-23), the API's
+  # package alone more than go test's default ten minutes, and make cover-check
+  # then runs it again for the floor.
+  timeout: 3h
   script:
     - go install gotest.tools/gotestsum@${GOTESTSUM_VERSION}
     - go install github.com/boumenot/gocover-cobertura@${COBERTURA_VERSION}
     - export PATH="$GOPATH/bin:$PATH"
-    - gotestsum --junitfile report.xml --format testname -- -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile=coverage.out -p 1 ./...
+    - gotestsum --junitfile report.xml --format testname -- -timeout 60m -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile=coverage.out -p 1 ./...
     - go tool cover -func=coverage.out | tail -1
     - gocover-cobertura < coverage.out > coverage.cobertura.xml
     - make cover-check
@@ -149,6 +154,7 @@ test:
 # one database and parallel packages would drop each other's tables.
 test-engines:
   stage: test
+  timeout: 3h
   parallel:
     matrix:
       - ENGINE: postgres
@@ -186,7 +192,7 @@ test-engines:
       esac
     # A service that is up is not a database accepting connections yet.
     - for i in $(seq 1 60); do go test -count=1 -run TestOpenDB ./testsupport/... >/dev/null 2>&1 && break; sleep 2; done
-    - go test -race -shuffle=on -p 1 ./...
+    - go test -timeout 60m -race -shuffle=on -p 1 ./...
   rules: *on-develop-changes
 
 # The binary, with the interface built into it, in Chromium and Firefox. The
